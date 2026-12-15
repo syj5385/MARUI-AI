@@ -1,0 +1,15 @@
+Port 2222
+HostKey /run/runner-identity/host_ed25519
+AuthorizedKeysFile /run/runner-identity/authorized_keys
+PermitRootLogin prohibit-password
+AllowUsers root
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+DisableForwarding yes
+PermitTunnel no
+PermitUserEnvironment no
+Subsystem sftp internal-sftp
+ForceCommand /usr/local/bin/guest-command

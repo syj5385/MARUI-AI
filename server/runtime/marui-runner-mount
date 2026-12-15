@@ -1,0 +1,25 @@
+# One-shot helper only. The SSH runner stays under docker-default.
+profile marui-runner-mount flags=(attach_disconnected,mediate_deleted) {
+  file,
+  signal (receive),
+  capability sys_admin,
+  capability sys_chroot,
+  capability sys_ptrace,
+  ptrace (read,trace) peer=docker-default,
+  mount options=(rbind) /proc/ -> /guest/proc/,
+  mount options=(rbind) /sys/ -> /guest/sys/,
+  mount options=(rbind) /dev/ -> /guest/dev/,
+  mount options=(bind) /etc/hosts -> /guest/etc/hosts,
+  mount options=(bind) /etc/resolv.conf -> /guest/etc/resolv.conf,
+}
+
+# Online expansion of a runner's loop-backed ext4 filesystem.
+profile marui-runner-disk flags=(attach_disconnected,mediate_deleted) {
+  file,
+  signal,
+  capability sys_admin,
+  capability sys_resource,
+  capability mknod,
+  mount fstype=ext4 /dev/loop[0-9]* -> /tmp/fs/,
+  umount /tmp/fs/,
+}

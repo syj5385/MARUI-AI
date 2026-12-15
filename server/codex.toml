@@ -1,0 +1,43 @@
+approval_policy = "never"
+default_permissions = "gateway"
+web_search = "disabled"
+forced_login_method = "chatgpt"
+cli_auth_credentials_store = "file"
+hide_agent_reasoning = true
+allow_login_shell = false
+[mcp_servers]
+[shell_environment_policy]
+inherit = "none"
+[features]
+shell_tool = false
+shell_snapshot = false
+view_image = false
+apply_patch_freeform = false
+multi_agent = false
+apps = false
+plugins = false
+skill_mcp_dependency_install = false
+
+[permissions.gateway.filesystem]
+":minimal" = "read"
+"/usr/local" = "read"
+":workspace_roots" = "read"
+"/state" = "deny"
+"/home" = "deny"
+"/run" = "deny"
+"/proc" = "deny"
+
+[permissions.gateway.network]
+enabled = false
+
+[permissions.code-runner.filesystem]
+":minimal" = "read"
+"/usr/local" = "read"
+":workspace_roots" = "write"
+"/state" = "deny"
+"/home" = "deny"
+"/run" = "deny"
+"/proc" = "deny"
+
+[permissions.code-runner.network]
+enabled = false

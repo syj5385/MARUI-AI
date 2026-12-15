@@ -1,0 +1,3827 @@
+"""HTTP API for the local Codex Gateway."""
+import asyncio
+import base64
+import csv
+import hmac
+import io
+import json
+import logging
+import os
+import re
+import secrets
+import time
+from collections import Counter, defaultdict, deque
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Literal
+
+import edge_tts
+from aiohttp import ClientError
+from cryptography.fernet import InvalidToken
+from edge_tts.exceptions import EdgeTTSException, NoAudioReceived
+from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+from . import media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
+from .terminal_activity import activity as terminal_activity
+from .antigravity import Antigravity
+from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
+from .attachments import ATTACHMENT_BODY_LIMIT, Attachment, image_reference, reply_reference
+from .backend import BackendError, CODEX_VERSION, Codex
+from .general_instructions import InstructionText
+from .keys import can_approve_general_tools, can_approve_service_terminal, copy_token, issue, revoke
+from .managed_services import (
+    HOUSEHOLD_LEDGER_SERVICE_ID, SERVICE_CATALOG, get_service_definition,
+    normalize_mcp_bindings, primary_mcp_ref, serialize_ledger_ref, service_readiness, service_view,
+)
+from .service_memory import MemoryError as ServiceMemoryError
+from .marui import (
+    EXPIRED_QUEUE_REPLY, EXPIRED_RUN_REPLY, MARUI_ONLINE_SECONDS, MARUI_QUEUE_SECONDS,
+    MARUI_RUN_SECONDS, MARUI_TEXT_LIMIT, result_view,
+)
+from .routing_skill import (
+    INSTALL_POLICY, ServiceId,
+)
+from .service import Gateway, MAX_QUEUE, MAX_TURNS, RETENTION
+from . import chat_plan, schedules, task_progress, skill_files as packages
+from .service_batch import batch_view
+from .service_cache import (
+    get_cache_settings, invalidate_service_cache, list_cacheable_services, record_service_cache, save_cache_settings,
+)
+from .service_tools import BANK_SKILL_ID, has_web_tools, script_tools, selected_service_skills
+from .sheets_mcp_client import SheetsMcpError
+from .store import Store, TERMINAL, digest, encoded, uid, utc
+from .web_login import COOKIE, PASSWORD_MAX, SESSION_SECONDS, WebLogin
+
+VERSION = "1.0.0"
+BODY_LIMIT = int(os.getenv("MAX_BODY_BYTES", "131072"))
+RATE_LIMIT = int(os.getenv("RATE_LIMIT", "60"))
+SSE_HEARTBEAT = float(os.getenv("SSE_HEARTBEAT_SECONDS", "15"))
+DEFAULT_TTL = int(os.getenv("SESSION_TTL_SECONDS", "3600"))
+TTL = Annotated[int, Field(ge=1, le=604800)]
+Text = Annotated[str, StringConstraints(min_length=1, max_length=32000)]
+KeyInstructions = InstructionText
+Name = Annotated[str, StringConstraints(min_length=1, max_length=120)]
+Model = Annotated[str, StringConstraints(min_length=1, max_length=120)]
+Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+SessionStatus = Literal["active", "idle", "closed", "expired", "unavailable"]
+Bearer = HTTPBearer(auto_error=False)
+KEY_WEB = Path(__file__).with_name("key_web")
+HOME_WEB = Path(__file__).with_name("home_web")
+CHAT_WEB = Path(__file__).with_name("chat_web")
+UPDATE_NOTES = Path(__file__).resolve().parent.parent / "update.md"
+CHAT_COOKIE = "__Host-llm-chat"
+CHAT_LOGIN_SECONDS = 30 * 24 * 60 * 60
+CHAT_SKILLS_PATH = "/v1/skills"
+BRAVE_KEY_PATH = CHAT_SKILLS_PATH + "/brave-key"
+CHAT_SETTINGS_PATH = "/v1/settings"
+CHAT_GENERAL_SETTINGS_PATH = "/v1/settings/general"
+CHAT_TOOL_APPROVAL_PATH = "/v1/settings/general/tool-approval"
+CHAT_GENERAL_CACHE_PATH = "/v1/settings/general/cache"
+CHAT_MEMORY_PATH = "/v1/settings/memory"
+CHAT_SERVICES_PATH = "/v1/managed-services"
+SKILLS_BODY_LIMIT = 1024 * 1024
+CHAT_COOKIE_PATHS = {BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
+                     CHAT_MEMORY_PATH, CHAT_SERVICES_PATH, CHAT_TOOL_APPROVAL_PATH,
+                     "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
+TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
+TTS_VOICES = {TTS_DEFAULT_VOICE, "ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural"}
+TTS_RATE = re.compile(r"[+-][0-9]{1,3}%")
+TTS_TIMEOUT = 20.0
+log = logging.getLogger(__name__)
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class RunnerSettings(Strict):
+    runner_enabled: bool = False
+    runner_disk_gib: Annotated[int, Field(ge=1, le=2147483647)] = 8
+    runner_external_network: bool = False
+
+
+class KeySpec(RunnerSettings):
+    purpose: Name
+    access: Literal["codex", "antigravity", "both"]
+    shell_access: bool = False
+    general_tool_access: bool = False
+    marui_execution: bool = False
+    default_instructions: KeyInstructions | None = None
+
+    @field_validator("purpose", mode="before")
+    @classmethod
+    def printable_purpose(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if not value.isprintable():
+                raise ValueError("Invalid key purpose")
+        return value
+
+    @property
+    def codex(self):
+        return self.access != "antigravity"
+
+    @property
+    def antigravity(self):
+        return self.access != "codex"
+
+
+class MaruiRequest(Strict):
+    request_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f-]{36}$")]
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MARUI_TEXT_LIMIT)]
+
+
+class MaruiResult(Strict):
+    claim_id: Annotated[str, StringConstraints(pattern=r"^claim_[0-9a-f]{32}$")]
+    ok: bool
+    reply: Text
+
+
+class WebPassword(Strict):
+    password: Annotated[str, StringConstraints(min_length=1, max_length=PASSWORD_MAX)]
+
+
+class KeyInstructionsEdit(RunnerSettings):
+    default_instructions: KeyInstructions | None
+    marui_execution: bool | None = None
+    general_tool_access: bool | None = None
+
+
+class RunnerChannelEdit(Strict):
+    connected: bool
+
+
+class ChatSettingsEdit(Strict):
+    default_instructions: KeyInstructions | None
+
+
+class GeneralSettingsEdit(Strict):
+    service_cache_enabled: bool
+    service_session_cache_enabled: bool | None = None
+    disabled_service_ids: Annotated[list[ServiceId], Field(max_length=100)] = Field(default_factory=list)
+    default_backend: Literal["codex", "antigravity"] | None = None
+    default_model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    default_reasoning_effort: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+
+
+class ToolApprovalSettingsEdit(Strict):
+    mode: Literal["ask", "conditional", "auto"]
+
+
+class BraveKeyEdit(Strict):
+    skill_id: str
+    value: Annotated[str, StringConstraints(max_length=1024, pattern=r"^[!-~]+$")] | None
+
+
+class SkillFile(Strict):
+    path: Annotated[str, StringConstraints(min_length=1, max_length=180)]
+    content: Annotated[str, StringConstraints(max_length=16000)]
+
+    @field_validator("path")
+    @classmethod
+    def relative_path(cls, value):
+        parts = value.split("/")
+        if value.casefold() in {"keys", "keys/brave-key.log"} or value.casefold().startswith("keys/brave-key.log/"):
+            raise ValueError("Reserved credential path")
+        if ("\\" in value or not value.isprintable() or parts[0].casefold() == "skill.md"
+                or any(not part or part != part.strip() or part in {".", ".."} for part in parts)):
+            raise ValueError("Invalid skill file path")
+        return value
+
+
+class KeySkill(Strict):
+    id: Annotated[str, StringConstraints(pattern=r"^(?:skill_[0-9a-f]{32}|google-sheet-bank-account|terminal)$")] | None = None
+    files: Annotated[list[SkillFile], Field(max_length=25)] | None = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)]
+
+    @field_validator("name")
+    @classmethod
+    def printable_name(cls, value):
+        if not value.isprintable():
+            raise ValueError("Invalid skill name")
+        return value
+
+
+class KeySkillsEdit(Strict):
+    revision: Annotated[int, Field(ge=0)]
+    skills: Annotated[list[KeySkill], Field(max_length=21)]
+
+    @model_validator(mode="after")
+    def validate_skills(self):
+        if len({skill.name.casefold() for skill in self.skills}) != len(self.skills):
+            raise ValueError("Skill names must be unique")
+        if sum(len(skill.content) for skill in self.skills) > 61000:
+            raise ValueError("Combined skill content exceeds 61000 characters")
+        return self
+
+
+class ImportFile(Strict):
+    path: Annotated[str, StringConstraints(min_length=1, max_length=400)]
+    content: Annotated[str, StringConstraints(max_length=16000)]
+
+
+class SkillImport(Strict):
+    source: Literal["zip", "folder", "inbox"]
+    name: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+    archive: Annotated[str, StringConstraints(max_length=800000)] | None = None
+    files: Annotated[list[ImportFile], Field(max_length=26)] = Field(default_factory=list)
+
+
+class InstantSettings(Strict):
+    backend: Literal["codex", "antigravity"]
+    model: Model
+    reasoning_effort: Model | None
+    context_minutes: Literal[0, 5, 10, 15, 30, 60, 180, 360, 720, 1440]
+    context_limit: Literal[0, 8192, 16384, 32768, 65536, 131072]
+
+
+class Create(Strict):
+    backend: Literal["codex", "antigravity"] = "codex"
+    name: Name | None = None
+    model: Model = "codex"
+    instructions: Text | None = None
+    reasoning_effort: Effort | None = None
+    ttl_seconds: TTL = DEFAULT_TTL
+
+
+class ServiceStart(Create):
+    restart_session_id: Annotated[str, StringConstraints(pattern=r"^sess_[a-f0-9]{32}$")] | None = None
+    legacy_session_id: Annotated[str, StringConstraints(pattern=r"^sess_[a-f0-9]{32}$")] | None = None
+
+
+class SpreadsheetRefItem(Strict):
+    spreadsheet_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+
+
+class LedgerRefInput(Strict):
+    spreadsheet_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    spreadsheets: Annotated[list[SpreadsheetRefItem], Field(max_length=20)] | None = None
+
+    @model_validator(mode="after")
+    def require_at_least_one(self):
+        if not self.spreadsheet_id and not self.spreadsheets:
+            raise ValueError("spreadsheet_id or spreadsheets is required")
+        return self
+
+
+class McpBinding(Strict):
+    id: ServiceId
+    connection_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
+
+
+class RunnerModes(Strict):
+    runner_file_mode: Literal["ask", "conditional", "auto"] = "ask"
+    runner_shell_mode: Literal["ask", "conditional", "auto"] = "ask"
+
+    def modes_for(self, current):
+        return tuple(getattr(self, field) if field in self.model_fields_set else current[field]
+                     for field in ("runner_file_mode", "runner_shell_mode"))
+
+
+class ServiceBindings(RunnerModes):
+    chat_memory: bool = True
+    chat_instructions: bool = False
+    ubuntu_runner: bool = False
+    skill_ids: Annotated[list[Annotated[str, StringConstraints(pattern=r"^(?:skill_[0-9a-f]{32}|google-sheet-bank-account|terminal)$")]], Field(max_length=21)] = Field(default_factory=list)
+    mcp_bindings: Annotated[list[McpBinding | ServiceId], Field(max_length=10)] = Field(default_factory=list)
+
+
+class ServiceRunnerChoice(RunnerModes):
+    ubuntu_runner: bool
+    expected_revision: Annotated[int, Field(ge=0)] | None = None
+
+
+class ManagedServiceCreate(ServiceBindings):
+    service_id: ServiceId = HOUSEHOLD_LEDGER_SERVICE_ID
+    display_name: Name | None = None
+    model: Model = "codex"
+    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=16000)] | None = None
+    mcp_connection_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
+    ledger_ref: LedgerRefInput | str | None = None
+    enabled: bool = True
+
+
+class ManagedServiceUpdate(ServiceBindings):
+    display_name: Name | None = None
+    expected_revision: Annotated[int, Field(ge=0)] | None = None
+    model: Model | None = None
+    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=16000)] | None = None
+    mcp_connection_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
+    ledger_ref: LedgerRefInput | str | None = None
+    enabled: bool | None = None
+
+
+class MemoryPutBody(Strict):
+    content: Annotated[str, StringConstraints(max_length=16000)]
+    expected_revision: Annotated[int, Field(ge=0)] | None = None
+    summary: Annotated[str, StringConstraints(max_length=200)] = ""
+
+
+class GeneralMemoryPutBody(Strict):
+    content: Annotated[str, StringConstraints(max_length=16000)]
+    expected_revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class Edit(Strict):
+    name: Name | None = None
+    pinned: bool = False
+
+    @model_validator(mode="after")
+    def require_change(self):
+        if not self.model_fields_set:
+            raise ValueError("Specify a session name or pin state")
+        return self
+
+
+class AgentOptions(Strict):
+    model: Model | None = None
+    reasoning: Model | None = None
+
+
+class ToolDecision(Strict):
+    decision: Literal["allow", "allow_turn", "allow_service", "deny"]
+
+
+class Fork(Strict):
+    name: Name | None = None
+
+
+class PlanDecision(Strict):
+    action: Literal["approve", "revise", "cancel"]
+    revision: int = Field(ge=1)
+    note: str = Field("", max_length=4000)
+
+
+class Chat(Strict):
+    reply_to_clarification: str | None = Field(None, max_length=128)
+    auto_title: bool = False
+    plan_mode: bool = False
+    message: Text
+    attachments: list[Attachment] = Field(default_factory=list, max_length=4)
+    stream: bool = False
+    asynchronous: bool = Field(False, alias="async")
+    marui_auto_route: bool | None = None
+
+
+class TtsRequest(Strict):
+    text: str
+    voice: str = TTS_DEFAULT_VOICE
+    rate: str = "+0%"
+
+
+class Message(Strict):
+    role: Literal["developer", "system", "user", "assistant"]
+    content: Text
+
+
+class StreamOptions(Strict):
+    include_usage: bool = False
+
+
+class Completion(Strict):
+    model: Model
+    messages: list[Message] = Field(min_length=1, max_length=2)
+    stream: bool = False
+    stream_options: StreamOptions | None = None
+
+
+class ApiError(BackendError):
+    def __init__(self, code, status, message=None, param=None):
+        super().__init__(code, status)
+        self.message = message
+        self.param = param
+
+
+def error_data(exc):
+    return {"error": {
+        "message": getattr(exc, "message", None) or exc.code.replace("_", " "),
+        "type": "server_error" if exc.status >= 500 else "invalid_request_error",
+        "code": exc.code, "param": getattr(exc, "param", None),
+    }}
+
+
+def error_reply(exc, request_id=None):
+    headers = {"Retry-After": "5"} if exc.status in (429, 503) else {}
+    if request_id:
+        headers["X-Request-ID"] = request_id
+    return JSONResponse(error_data(exc), exc.status, headers=headers)
+
+
+class RequestBoundary:
+    def __init__(self, app, *, scheme):
+        self.app = app
+        self.scheme = scheme
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        state = scope.setdefault("state", {})
+        request_id = state["request_id"] = uid("req")
+        state["received"] = time.monotonic()
+        headers = dict(scope["headers"])
+        origin = headers.get(b"origin", b"").decode("latin-1")
+        path = scope["path"]
+        key_api = path.startswith("/v1/admin/")
+        allowed_origins = {"https://localhost:5447", *os.getenv("ALLOWED_ORIGINS", "").split()}
+        same_origin = self.scheme + "://" + headers.get(b"host", b"").decode("latin-1")
+        if key_api or self.scheme == "http":
+            allowed_origins = {same_origin}
+        elif path.startswith("/v1/"):
+            allowed_origins.add(same_origin)
+        if origin and origin not in allowed_origins:
+            await error_reply(ApiError("origin_forbidden", 403), request_id)(scope, receive, send)
+            return
+        if scope["method"] in {"POST", "PATCH", "PUT"}:
+            limit = BODY_LIMIT
+            if path.startswith("/v1/sessions/") and path.endswith("/chat"):
+                limit = ATTACHMENT_BODY_LIMIT
+            elif path == CHAT_SKILLS_PATH:
+                limit = SKILLS_BODY_LIMIT
+            body = bytearray()
+            while True:
+                part = await receive()
+                if part["type"] == "http.disconnect":
+                    return
+                body.extend(part.get("body", b""))
+                if len(body) > limit:
+                    await error_reply(ApiError("body_too_large", 413), request_id)(scope, receive, send)
+                    return
+                if not part.get("more_body"):
+                    break
+            original = receive
+
+            async def replay():
+                nonlocal body
+                if body is not None:
+                    result, body = body, None
+                    return {"type": "http.request", "body": bytes(result), "more_body": False}
+                return await original()
+
+            receive = replay
+
+        async def with_id(message):
+            if message["type"] == "http.response.start":
+                reply_headers = message.setdefault("headers", [])
+                reply_headers.append((b"x-request-id", request_id.encode()))
+                if (key_api or path in {"/keys", "/guides", "/conversions", "/marui", "/offline.html", "/manifest.webmanifest", "/manifest.json", "/sw.js"}
+                        or path.startswith(("/keys/", "/guides/", "/conversions/", "/v1/browser/"))):
+                    media_sources = b"img-src 'self' blob:; media-src 'self' blob:; frame-src 'self' https://www.youtube-nocookie.com; " if path in {"/conversions", "/marui", "/conversions/updates", "/offline.html"} else b"img-src 'self'; "
+                    reply_headers.extend([
+                        (b"cache-control", b"no-store"),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"referrer-policy", b"no-referrer"),
+                        (b"content-security-policy", b"default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; manifest-src 'self'; "
+                         + media_sources + b"connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"),
+                    ])
+                elif path == CHAT_SKILLS_PATH or (path.startswith("/v1/") and headers.get(b"x-chat-client") == b"web"):
+                    reply_headers.append((b"cache-control", b"no-store"))
+            await send(message)
+
+        await self.app(scope, receive, with_id)
+
+
+# A routed reply can arrive after its originating turn has finished.
+LAST_MESSAGE_AT_SQL = """(
+    SELECT MAX(at) FROM (
+        SELECT MAX(t.completed_at) AS at
+        FROM turns t WHERE t.session_id=s.session_id AND t.status='completed' AND t.superseded_by_turn_id IS NULL
+        UNION ALL
+        SELECT MAX(COALESCE(r.completed_at, r.created_at))
+        FROM marui_requests r WHERE r.session_id=s.session_id
+        UNION ALL
+        SELECT MAX(r.completed_at) FROM turns t JOIN marui_requests r ON r.source_turn_id=t.turn_id
+        WHERE t.session_id=s.session_id
+        UNION ALL
+        SELECT MAX(task.completed_at) FROM turns t JOIN service_tasks task ON task.source_turn_id=t.turn_id
+        WHERE t.session_id=s.session_id
+    )
+)"""
+
+
+def view_session(row):
+    names = ("session_id", "parent_session_id", "backend", "model", "reasoning_effort", "name", "status", "ttl_seconds")
+    if row.get("managed_service_id"):
+        channel_type = "managed_service"
+    elif row.get("service_connection_id"):
+        channel_type = "service_channel"
+    else:
+        channel_type = "conversation"
+    return {
+        **{name: row[name] for name in names},
+        **({"instant": True, "context_minutes": row["context_minutes"], "context_limit": row["context_limit"]}
+           if row.get("instant") else {}),
+        "channel_type": channel_type,
+        "connection_id": row.get("service_connection_id"),
+        "registration_id": row.get("managed_service_id"),
+        "service_id": row.get("service_id"),
+        **{name: utc(row[name]) for name in ("created_at", "updated_at", "last_used_at", "pinned_at")},
+    }
+
+
+def view_turn(row, timings=None):
+    return {
+        "session_id": row["session_id"], "turn_id": row["turn_id"], "request_id": row["request_id"],
+        "status": row["status"], "message": chat_plan.assistant_message(row["output"])
+        if row["output"] is not None else None,
+        "usage": json.loads(row["usage"]) if row["usage"] else None,
+        **({"context_event": row["context_event"]} if row.get("context_event") else {}),
+        "metrics": timings or {}, "error": row["error"],
+        **({"backend_message": row["backend_message"]} if row.get("backend_message") else {}),
+        **{name: utc(row[name]) for name in ("created_at", "started_at", "completed_at")},
+    }
+
+
+def openai_usage(usage):
+    return {
+        "prompt_tokens": usage["input_tokens"], "completion_tokens": usage["output_tokens"],
+        "total_tokens": usage["total_tokens"],
+    } if usage else None
+
+
+def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
+    secure = os.getenv("GATEWAY_DIRECT_HTTP") != "1"
+    scheme = "https" if secure else "http"
+    admin_cookie = COOKIE if secure else "llm-admin-http"
+    chat_cookie = CHAT_COOKIE if secure else "llm-chat-http"
+    db = store or Store()
+    codex = backend or Codex()
+    antigravity = antigravity or Antigravity()
+    service = Gateway(db, codex, antigravity, sheets_mcp=sheets_mcp)
+    web_login = WebLogin(db)
+    rates = defaultdict(deque)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        await db.open()
+        await service.start()
+        timer = asyncio.create_task(schedules.worker(service))
+        from . import key_runner
+        runner_socket = os.getenv("KEY_RUNNER_CONTROL_SOCKET")
+        controller_sync = asyncio.create_task(key_runner.reconcile(db, runner_socket)) if runner_socket else None
+        try:
+            yield
+        finally:
+            if controller_sync is not None:
+                controller_sync.cancel()
+                await asyncio.gather(controller_sync, return_exceptions=True)
+            timer.cancel()
+            await asyncio.gather(timer, return_exceptions=True)
+            await service.stop()
+            await db.close()
+
+    app = FastAPI(
+        title="Codex LLM Gateway", version=VERSION, lifespan=lifespan,
+        docs_url=None, redoc_url=None, openapi_url=None,
+    )
+    app.add_middleware(RequestBoundary, scheme=scheme)
+    app.state.gateway = service
+
+    @app.exception_handler(BackendError)
+    async def backend_error(_, exc):
+        return error_reply(exc)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_, exc):
+        issue = exc.errors()[0]
+        param = ".".join(map(str, issue["loc"]))
+        if "chat/completions" in _.url.path and (
+            issue["type"] == "extra_forbidden" or (param.startswith("body.messages") and issue["type"] != "missing")
+        ):
+            return error_reply(ApiError("unsupported_parameter", 501, param=param))
+        return error_reply(ApiError("validation_error", 422, param=param))
+
+    @app.exception_handler(Exception)
+    async def unexpected(request, _):
+        log.error("Unhandled request error %s", request.state.request_id)
+        return error_reply(ApiError("internal_error", 500), request.state.request_id)
+
+    async def bearer_client(credentials):
+        if credentials is None or len(credentials.credentials) > 256:
+            raise ApiError("invalid_api_key", 401)
+        candidate = digest(credentials.credentials)
+        async with db.lock:
+            clients = await db.all("""
+                SELECT owner_id, role, token_hash, codex_access, antigravity_access, shell_access,
+                       general_tool_access, marui_execution, ledger_execution
+                FROM clients WHERE enabled=1
+            """)
+        match = None
+        for client in clients:
+            if hmac.compare_digest(candidate, client["token_hash"]):
+                match = client
+        if not match:
+            raise ApiError("invalid_api_key", 401)
+        return match
+
+    def charge_client(match):
+        now = time.monotonic()
+        requests = rates[match["owner_id"]]
+        while requests and requests[0] <= now - 60:
+            requests.popleft()
+        if len(requests) >= RATE_LIMIT:
+            raise ApiError("rate_limit", 429)
+        requests.append(now)
+        return match
+
+    async def principal(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(Bearer)]):
+        if "authorization" in request.headers:
+            return charge_client(await bearer_client(credentials))
+        path = request.url.path
+        token = request.cookies.get(chat_cookie, "")
+        artifact_download = request.method == "GET" and request.scope["route"].name == "download_artifact"
+        if not (len(token) == 43 and (request.headers.get("x-chat-client") == "web" or artifact_download)
+                and (path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/")))):
+            raise ApiError("invalid_api_key", 401)
+        if request.method not in {"GET", "HEAD"}:
+            require_browser_origin(request)
+        async with db.lock:
+            match = await db.one("""
+                SELECT l.session_hash AS login, c.owner_id, c.role, c.codex_access, c.antigravity_access, c.shell_access,
+                       c.general_tool_access, c.marui_execution, c.ledger_execution
+                FROM chat_logins l JOIN clients c ON c.owner_id=l.owner_id
+                WHERE l.session_hash=? AND l.expires_at>? AND c.enabled=1 AND c.token_hash=l.key_hash
+            """, (digest(token), time.time()))
+        if not match:
+            raise ApiError("invalid_api_key", 401)
+        if request.method == "GET" and path.startswith("/v1/services/tasks/"):
+            return match
+        return charge_client(match)
+
+    Owner = Depends(principal)
+
+    def require_browser_origin(request):
+        if request.headers.get("origin") != scheme + "://" + request.headers.get("host", ""):
+            raise ApiError("origin_forbidden", 403)
+
+    async def console_admin(
+        request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(Bearer)],
+    ):
+        if "authorization" in request.headers:
+            if charge_client(await bearer_client(credentials))["role"] != "operator":
+                raise ApiError("operator_required", 403)
+            return
+        if request.method not in {"GET", "HEAD"}:
+            require_browser_origin(request)
+        await web_login.authorize(request.cookies.get(admin_cookie))
+
+    ConsoleAdmin = Depends(console_admin)
+
+    def require_backend(who, backend):
+        if backend == "antigravity":
+            antigravity.require_owner(who["owner_id"], who["antigravity_access"])
+        elif not who["codex_access"]:
+            raise ApiError("codex_access_required", 403)
+
+    def key_summary(row, managed_services=()):
+        backends = ["codex"] if row["codex_access"] else []
+        if row["antigravity_access"] or row["owner_id"] == antigravity.owner:
+            backends.append("antigravity")
+        return {
+            "owner_id": row["owner_id"], "purpose": row["purpose"], "role": row["role"],
+            "enabled": bool(row["enabled"]), "created_at": utc(row["created_at"]), "backends": backends,
+            "shell_access": can_approve_service_terminal(row),
+            "runner_enabled": bool(row["runner_enabled"]),
+            "runner_disk_gib": row["runner_disk_gib"],
+            "runner_external_network": bool(row["runner_external_network"]),
+            "general_tool_access": can_approve_general_tools(row),
+            "marui_execution": bool(row["marui_execution"]),
+            "ledger_execution": bool(row["ledger_execution"]),
+            "can_copy": bool(row["enabled"] and row["can_copy"]),
+            "default_instructions": db.general_context.instructions(row["owner_id"]) or None,
+            "protected": row["role"] == "operator" or row["owner_id"] == antigravity.owner,
+            "managed_services": list(managed_services),
+        }
+
+    async def save_runner_settings(owner_id, body):
+        fields = body.model_fields_set
+        if {"runner_enabled", "runner_disk_gib", "runner_external_network"} & fields:
+            await db.run("""
+                UPDATE clients SET runner_enabled=COALESCE(?,runner_enabled), runner_disk_gib=COALESCE(?,runner_disk_gib),
+                    runner_external_network=COALESCE(?,runner_external_network) WHERE owner_id=?
+            """, (int(body.runner_enabled) if "runner_enabled" in fields else None,
+                  body.runner_disk_gib if "runner_disk_gib" in fields else None,
+                  int(body.runner_external_network) if "runner_external_network" in fields else None, owner_id))
+
+    async def owner_managed_services(owner_id, codex_access):
+        rows = await db.all("""
+            SELECT m.*, s.status AS session_status, p.display_name, p.skill_ids, p.mcp_bindings, p.revision
+            FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
+            LEFT JOIN managed_service_profiles p USING (registration_id)
+            WHERE m.owner_id=? ORDER BY m.created_at, m.registration_id
+        """, (owner_id,))
+        return [service_view(r, codex_access=bool(codex_access), session_status=r.get("session_status")) for r in rows]
+
+    async def key_row(owner_id):
+        row = await db.one("""
+            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_enabled, runner_disk_gib, runner_external_network,
+                   general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
+            FROM clients WHERE owner_id=?
+        """, (owner_id,))
+        if row is None:
+            raise ApiError("key_not_found", 404)
+        services_list = await owner_managed_services(owner_id, row["codex_access"])
+        return key_summary(row, services_list)
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    async def home():
+        return RedirectResponse("/marui", headers={"Cache-Control": "no-store"})
+
+    @app.api_route("/guides", methods=["GET", "HEAD"], include_in_schema=False)
+    async def home_page():
+        return FileResponse(HOME_WEB / "index.html", media_type="text/html")
+
+    @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+    async def favicon():
+        return FileResponse(HOME_WEB / "favicon.ico", media_type="image/x-icon")
+
+    @app.api_route("/apple-touch-icon.png", methods=["GET", "HEAD"], include_in_schema=False)
+    async def touch_icon():
+        return FileResponse(HOME_WEB / "apple-touch-icon.png", media_type="image/png")
+
+    @app.get("/guides/style.css", include_in_schema=False)
+    async def home_styles():
+        return FileResponse(HOME_WEB / "style.css", media_type="text/css")
+
+    @app.get("/guides/app.js", include_in_schema=False)
+    async def home_script():
+        return FileResponse(HOME_WEB / "app.js", media_type="application/javascript")
+
+    @app.api_route("/conversions", methods=["GET", "HEAD"], include_in_schema=False)
+    @app.api_route("/marui", methods=["GET", "HEAD"], include_in_schema=False)
+    async def chat_page():
+        return FileResponse(CHAT_WEB / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+    @app.api_route("/marui/", methods=["GET", "HEAD"], include_in_schema=False)
+    async def marui_slash():
+        return RedirectResponse("/marui", headers={"Cache-Control": "no-store"})
+
+    @app.api_route("/conversions/cat-icon.svg", methods=["GET", "HEAD"], include_in_schema=False)
+    async def chat_cat_icon():
+        return FileResponse(CHAT_WEB / "cat-icon.svg", media_type="image/svg+xml")
+
+    @app.api_route("/conversions/cat-touch-icon.png", methods=["GET", "HEAD"], include_in_schema=False)
+    async def chat_cat_touch_icon():
+        return FileResponse(CHAT_WEB / "cat-touch-icon.png", media_type="image/png")
+
+    @app.api_route("/conversions/icon-192.png", methods=["GET", "HEAD"], include_in_schema=False)
+    async def pwa_icon_192():
+        return FileResponse(CHAT_WEB / "icon-192.png", media_type="image/png")
+
+    @app.api_route("/conversions/icon-512.png", methods=["GET", "HEAD"], include_in_schema=False)
+    async def pwa_icon_512():
+        return FileResponse(CHAT_WEB / "icon-512.png", media_type="image/png")
+
+    @app.api_route("/conversions/icon-maskable-512.png", methods=["GET", "HEAD"], include_in_schema=False)
+    async def pwa_icon_maskable_512():
+        return FileResponse(CHAT_WEB / "icon-maskable-512.png", media_type="image/png")
+
+    @app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"], include_in_schema=False)
+    @app.api_route("/manifest.json", methods=["GET", "HEAD"], include_in_schema=False)
+    async def pwa_manifest():
+        return FileResponse(CHAT_WEB / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @app.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)
+    async def pwa_service_worker():
+        return FileResponse(
+            CHAT_WEB / "sw.js",
+            media_type="application/javascript",
+            headers={"Service-Worker-Allowed": "/"},
+        )
+
+    @app.api_route("/offline.html", methods=["GET", "HEAD"], include_in_schema=False)
+    async def pwa_offline_page():
+        return FileResponse(CHAT_WEB / "offline.html", media_type="text/html")
+
+    @app.get("/conversions/pwa.js", include_in_schema=False)
+    async def chat_pwa_script():
+        return FileResponse(CHAT_WEB / "pwa.js", media_type="application/javascript")
+
+    @app.get("/conversions/style.css", include_in_schema=False)
+    async def chat_styles():
+        return FileResponse(CHAT_WEB / "style.css", media_type="text/css")
+
+    @app.get("/conversions/app.js", include_in_schema=False)
+    async def chat_script():
+        return FileResponse(CHAT_WEB / "app.js", media_type="application/javascript")
+
+    @app.get("/conversions/schedules.js", include_in_schema=False)
+    async def schedule_script():
+        return FileResponse(CHAT_WEB / "schedules.js", media_type="application/javascript")
+
+    @app.get("/conversions/theme.js", include_in_schema=False)
+    async def chat_theme_script():
+        return FileResponse(CHAT_WEB / "theme.js", media_type="application/javascript")
+
+    @app.get("/conversions/skills.js", include_in_schema=False)
+    async def chat_skills_script():
+        return FileResponse(CHAT_WEB / "skills.js", media_type="application/javascript")
+
+    async def has_valid_chat_cookie(request: Request) -> bool:
+        token = request.cookies.get(chat_cookie, "")
+        if len(token) != 43:
+            return False
+        async with db.lock:
+            row = await db.one("""
+                SELECT 1 FROM chat_logins l JOIN clients c USING (owner_id)
+                WHERE l.session_hash=? AND l.expires_at>? AND c.enabled=1 AND c.token_hash=l.key_hash
+            """, (digest(token), time.time()))
+        return row is not None
+
+    @app.get("/conversions/markdown-it.js", include_in_schema=False)
+    async def chat_markdown():
+        return FileResponse(CHAT_WEB / "vendor" / "markdown-it.js", media_type="application/javascript")
+
+    @app.get("/conversions/updates.js", include_in_schema=False)
+    async def chat_updates_script():
+        return FileResponse(CHAT_WEB / "updates.js", media_type="application/javascript")
+
+    @app.api_route("/conversions/updates", methods=["GET", "HEAD"], include_in_schema=False)
+    async def chat_updates_page(request: Request):
+        if not await has_valid_chat_cookie(request):
+            return RedirectResponse("/conversions", status_code=302, headers={"Cache-Control": "no-store"})
+        return FileResponse(CHAT_WEB / "updates.html", media_type="text/html")
+
+    @app.get("/conversions/update.md", include_in_schema=False)
+    async def chat_update_notes(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(Bearer)):
+        authorized = False
+        if credentials is not None:
+            try:
+                await bearer_client(credentials)
+                authorized = True
+            except ApiError:
+                authorized = False
+        if not authorized and await has_valid_chat_cookie(request):
+            authorized = True
+        if not authorized:
+            raise ApiError("invalid_api_key", 401)
+        if not UPDATE_NOTES.is_file():
+            raise ApiError("update_notes_not_found", 404)
+        return PlainTextResponse(
+            UPDATE_NOTES.read_text(encoding="utf-8"),
+            media_type="text/markdown; charset=utf-8",
+        )
+
+    @app.post("/v1/browser/login", include_in_schema=False)
+    async def chat_login(request: Request, who=Owner):
+        require_browser_origin(request)
+        token = secrets.token_urlsafe(32)
+        previous = request.cookies.get(chat_cookie, "")
+        now = time.time()
+        async with db.tx():
+            await db.run("DELETE FROM chat_logins WHERE expires_at<=?", (now,))
+            if len(previous) == 43:
+                await db.run("DELETE FROM chat_logins WHERE session_hash=?", (digest(previous),))
+            await db.run("""
+                INSERT INTO chat_logins (session_hash, owner_id, key_hash, expires_at) VALUES (?,?,?,?)
+            """, (digest(token), who["owner_id"], who["token_hash"], now + CHAT_LOGIN_SECONDS))
+        response = JSONResponse({"status": "signed_in"})
+        response.set_cookie(chat_cookie, token, secure=secure, httponly=True, samesite="strict",
+                            max_age=CHAT_LOGIN_SECONDS)
+        return response
+
+    @app.post("/v1/browser/logout", include_in_schema=False)
+    async def chat_logout(request: Request):
+        require_browser_origin(request)
+        token = request.cookies.get(chat_cookie, "")
+        if len(token) == 43:
+            async with db.tx():
+                await db.run("DELETE FROM chat_logins WHERE session_hash=?", (digest(token),))
+        response = JSONResponse({"status": "signed_out"})
+        response.delete_cookie(chat_cookie, secure=secure, httponly=True, samesite="strict")
+        return response
+
+    @app.get("/keys", include_in_schema=False)
+    async def key_page():
+        return FileResponse(KEY_WEB / "index.html", media_type="text/html")
+
+    @app.get("/keys/style.css", include_in_schema=False)
+    async def key_styles():
+        return FileResponse(KEY_WEB / "style.css", media_type="text/css")
+
+    @app.get("/keys/actions.js", include_in_schema=False)
+    async def shared_actions():
+        return FileResponse(KEY_WEB / "actions.js", media_type="application/javascript")
+
+    @app.get("/keys/app.js", include_in_schema=False)
+    async def key_script():
+        return FileResponse(KEY_WEB / "app.js", media_type="application/javascript")
+
+    @app.post("/v1/admin/login", include_in_schema=False)
+    async def admin_login(request: Request, body: WebPassword):
+        require_browser_origin(request)
+        token = await web_login.login(body.password, request.cookies.get(admin_cookie))
+        response = JSONResponse({"status": "signed_in"})
+        response.set_cookie(admin_cookie, token, secure=secure, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+        return response
+
+    @app.post("/v1/admin/logout", include_in_schema=False)
+    async def admin_logout(request: Request):
+        require_browser_origin(request)
+        web_login.logout(request.cookies.get(admin_cookie))
+        response = JSONResponse({"status": "signed_out"})
+        response.delete_cookie(admin_cookie, secure=secure, httponly=True, samesite="strict")
+        return response
+
+    @app.get("/v1/admin/keys")
+    async def list_keys(_=ConsoleAdmin):
+        async with db.lock:
+            rows = await db.all("""
+                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_enabled, runner_disk_gib, runner_external_network,
+                       general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
+                FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
+            """)
+            svc_rows = await db.all("""
+                SELECT m.*, s.status AS session_status
+                FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
+                ORDER BY m.created_at, m.registration_id
+            """)
+        by_owner = defaultdict(list)
+        codex_by_owner = {row["owner_id"]: bool(row["codex_access"]) for row in rows}
+        for svc in svc_rows:
+            if svc["owner_id"] in codex_by_owner:
+                by_owner[svc["owner_id"]].append(
+                    service_view(svc, codex_access=codex_by_owner[svc["owner_id"]], session_status=svc.get("session_status"))
+                )
+        return {"data": [key_summary(row, by_owner.get(row["owner_id"], ())) for row in rows]}
+
+    async def set_marui_execution(owner_id, enabled):
+        await db.run("UPDATE clients SET marui_execution=? WHERE owner_id=?", (enabled, owner_id))
+        if enabled:
+            return
+        await db.run("""
+            UPDATE marui_requests SET status='failed', completed_at=?, reply=?
+            WHERE status='queued' AND session_id IN (SELECT session_id FROM sessions WHERE owner_id=?)
+        """, (time.time(), "외부 기기에서의 실행 권한이 해제됐습니다.", owner_id))
+
+    async def update_legacy_marui_execution(owner_id, row, enabled):
+        if enabled is None or enabled == row["marui_execution"]:
+            return
+        await set_marui_execution(owner_id, enabled)
+
+    @app.post("/v1/admin/keys", status_code=201)
+    async def create_key(request: Request, body: KeySpec, _=ConsoleAdmin):
+        async with db.tx():
+            owner_id, token = await issue(db, body.purpose, codex=body.codex, antigravity=body.antigravity,
+                                          shell=body.shell_access, general_tools=body.general_tool_access,
+                                          default_instructions=body.default_instructions or None,
+                                          marui_execution=body.marui_execution)
+            await save_runner_settings(owner_id, body)
+            created = await key_row(owner_id)
+        if "authorization" in request.headers:
+            created["token"] = token
+        return created
+
+    @app.post("/v1/admin/keys/{owner_id}/runner/restart", status_code=202)
+    async def restart_key_runner(owner_id: str, _=ConsoleAdmin):
+        if not os.getenv("KEY_RUNNER_CONTROL_SOCKET"):
+            raise ApiError("runner_controller_unavailable", 503)
+        async with db.tx():
+            updated = await db.run("""UPDATE clients SET runner_restart_generation=runner_restart_generation+1
+                WHERE owner_id=? AND enabled=1 AND runner_enabled=1""", (owner_id,))
+            if not updated:
+                raise ApiError("runner_disabled", 409)
+        return {"requested": True}
+
+    @app.post("/v1/admin/keys/{owner_id}/copy")
+    async def key_copy(request: Request, owner_id: str):
+        require_browser_origin(request)
+        if "authorization" in request.headers:
+            raise ApiError("web_login_required", 401)
+        await web_login.authorize(request.cookies.get(admin_cookie))
+        async with db.lock:
+            row = await db.one("""
+                SELECT token_hash, token_ciphertext FROM clients WHERE owner_id=? AND enabled=1
+            """, (owner_id,))
+            if not row or row["token_ciphertext"] is None:
+                raise ApiError("key_original_unavailable", 404)
+            try:
+                token = copy_token(db, row)
+            except (InvalidToken, ValueError):
+                raise ApiError("key_copy_unavailable", 503) from None
+        return {"token": token}
+
+    @app.patch("/v1/admin/keys/{owner_id}")
+    async def edit_key(owner_id: str, body: KeySpec, _=ConsoleAdmin):
+        async with db.tx():
+            row = await key_row(owner_id)
+            if row["protected"] or not row["enabled"]:
+                raise ApiError("key_edit_forbidden", 409)
+            await save_runner_settings(owner_id, body)
+            shell = int(body.shell_access) if "shell_access" in body.model_fields_set else None
+            general_tools = int(body.general_tool_access) if "general_tool_access" in body.model_fields_set else None
+            await db.run("""
+                UPDATE clients SET purpose=?, codex_access=?, antigravity_access=?, shell_access=COALESCE(?,shell_access),
+                    general_tool_access=COALESCE(?,general_tool_access),
+                    general_tool_approval_mode=CASE WHEN ?=0 THEN 'ask' ELSE general_tool_approval_mode END
+                WHERE owner_id=?
+            """, (body.purpose, int(body.codex), int(body.antigravity), shell, general_tools, general_tools, owner_id))
+            await update_legacy_marui_execution(
+                owner_id, row, body.marui_execution if "marui_execution" in body.model_fields_set else None,
+            )
+            if "default_instructions" in body.model_fields_set:
+                db.general_context.write_instructions(owner_id, body.default_instructions or "")
+            return await key_row(owner_id)
+
+    @app.patch("/v1/admin/keys/{owner_id}/instructions")
+    async def edit_key_instructions(owner_id: str, body: KeyInstructionsEdit, _=ConsoleAdmin):
+        async with db.tx():
+            row = await key_row(owner_id)
+            if not row["enabled"]:
+                raise ApiError("key_edit_forbidden", 409)
+            await save_runner_settings(owner_id, body)
+            if row["role"] != "operator" and body.general_tool_access is not None:
+                await db.run("""
+                    UPDATE clients SET general_tool_access=?,
+                        general_tool_approval_mode=CASE WHEN ?=0 THEN 'ask' ELSE general_tool_approval_mode END
+                    WHERE owner_id=?
+                """, (int(body.general_tool_access), int(body.general_tool_access), owner_id))
+            await update_legacy_marui_execution(owner_id, row, body.marui_execution)
+            db.general_context.write_instructions(owner_id, body.default_instructions or "")
+            return await key_row(owner_id)
+
+    async def key_skills(owner_id):
+        row = await db.one("SELECT enabled FROM clients WHERE owner_id=?", (owner_id,))
+        if row is None:
+            raise ApiError("key_not_found", 404)
+        if not row["enabled"]:
+            raise ApiError("key_edit_forbidden", 409)
+        return await packages.load(db, owner_id)
+
+    def skill_files(entry, previous):
+        files = [file.model_dump() for file in entry.files] if entry.files is not None else previous
+        paths = {file["path"].casefold() for file in files}
+        if len(paths) != len(files) or any(
+            path.rsplit("/", depth)[0] in paths
+            for path in paths for depth in range(1, path.count("/") + 1)
+        ):
+            raise ApiError("conflicting_skill_paths", 422)
+        return files
+
+    def validate_skill_scripts(item):
+        if any(file["path"] == "scripts.json" or (file["path"].startswith("scripts/") and file["path"].endswith(".py"))
+               for file in item["files"]):
+            try:
+                script_tools([item])
+                for file in item["files"]:
+                    if file["path"].startswith("scripts/") and file["path"].endswith(".py"):
+                        compile(file["content"], file["path"], "exec")
+            except (SheetsMcpError, SyntaxError, ValueError):
+                raise ApiError("invalid_service_skill_files", 422)
+
+    async def update_key_skills(owner_id, body):
+        async with db.tx():
+            current = await key_skills(owner_id)
+            if body.revision != current["revision"]:
+                raise ApiError("key_skills_changed", 409)
+            by_id = {skill["id"]: skill for skill in current["skills"]}
+            by_name = {skill["name"].casefold(): skill for skill in current["skills"]}
+            skills = []
+            for entry in body.skills:
+                if entry.id is not None and entry.id not in by_id:
+                    raise ApiError("invalid_skill_id", 422)
+                previous = by_id[entry.id] if entry.id else by_name.get(entry.name.casefold())
+                files = skill_files(entry, previous["files"] if previous else [])
+                skills.append({
+                    "id": previous["id"] if previous else uid("skill"),
+                    "name": entry.name, "content": entry.content, "files": files,
+                })
+            if len({skill["id"] for skill in skills}) != len(skills):
+                raise ApiError("invalid_skill_id", 422)
+            files = [file for skill in skills for file in skill["files"]]
+            if len(files) > 102 or sum(len(file["content"]) for file in files) > 122000:
+                raise ApiError("skill_files_limit", 422)
+            for item in skills:
+                validate_skill_scripts(item)
+            if skills == current["skills"]:
+                return current
+            revision = body.revision + 1
+            await packages.save(db, owner_id, revision, skills)
+            return await key_skills(owner_id)
+
+    async def brave_skill_id(owner, skills):
+        if owner != os.getenv("BRAVE_KEY_OWNER_ID"):
+            return None
+        row = await db.one("""SELECT p.skill_ids FROM managed_services m
+            JOIN managed_service_profiles p USING(registration_id)
+            WHERE m.owner_id=? AND m.service_id='web-search'""", (owner,))
+        linked = json.loads(row["skill_ids"]) if row else []
+        return next((s["id"] for s in skills if s["id"] in linked and has_web_tools([s])), None)
+
+    async def skills_view(owner):
+        async with db.lock:
+            result = await key_skills(owner)
+            skill_id = await brave_skill_id(owner, result["skills"])
+            if skill_id:
+                key = web_research.BRAVE_KEY
+                result["brave_key"] = {"skill_id": skill_id, "configured": key.is_file() and key.stat().st_size > 0}
+            root = skill_import.inbox(db, owner)
+            available = sorted(p.name for p in root.iterdir() if not p.is_symlink() and
+                               (p.is_dir() or (p.is_file() and p.suffix.lower() == ".zip")))
+            return {**result, "can_edit": True, "imports": available}
+
+    @app.post(CHAT_SKILLS_PATH)
+    async def preview_import(body: SkillImport, who=Owner):
+        try:
+            item = KeySkill.model_validate(await asyncio.to_thread(skill_import.preview, db, who["owner_id"], body))
+            skill_files(item, [])
+            entry = item.model_dump(exclude_none=True)
+            validate_skill_scripts({**entry, "id": "preview"})
+            return entry
+        except (ValueError, OSError, EOFError, RuntimeError, skill_import.zipfile.BadZipFile, skill_import.zlib.error) as exc:
+            code = str(exc) if str(exc) in {"skill_main_required", "skill_import_limit"} else "invalid_skill_package"
+            raise ApiError(code, 422) from exc
+
+    @app.get(CHAT_SKILLS_PATH)
+    async def chat_skills(who=Owner):
+        return await skills_view(who["owner_id"])
+
+    @app.put(CHAT_SKILLS_PATH)
+    async def save_chat_skills(body: KeySkillsEdit, who=Owner):
+        await update_key_skills(who["owner_id"], body)
+        return await skills_view(who["owner_id"])
+
+    @app.put(BRAVE_KEY_PATH)
+    async def save_brave_key(body: BraveKeyEdit, who=Owner):
+        owner = who["owner_id"]
+        async with db.lock:
+            current = await key_skills(owner)
+            if body.skill_id != await brave_skill_id(owner, current["skills"]):
+                raise ApiError("brave_key_forbidden", 403)
+            try:
+                web_research.save_brave_key(body.value)
+            except OSError:
+                raise ApiError("brave_key_write_failed", 503) from None
+        return {"configured": bool(body.value)}
+
+    @app.get(CHAT_SETTINGS_PATH)
+    async def chat_settings(who=Owner):
+        async with db.lock:
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
+                raise ApiError("invalid_api_key", 401)
+            return {"default_instructions": db.general_context.instructions(who["owner_id"])}
+
+    @app.put(CHAT_SETTINGS_PATH)
+    async def save_chat_settings(body: ChatSettingsEdit, who=Owner):
+        async with db.tx():
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
+                raise ApiError("invalid_api_key", 401)
+            db.general_context.write_instructions(who["owner_id"], body.default_instructions or "")
+        return {"default_instructions": body.default_instructions or ""}
+
+    async def general_settings_view(owner_id: str) -> dict:
+        settings = await get_cache_settings(db, owner_id)
+        services = await list_cacheable_services(db, owner_id)
+        return {
+            "service_cache_enabled": settings["enabled"],
+            "service_session_cache_enabled": settings["service_session_cache_enabled"],
+            "disabled_service_ids": settings["disabled_service_ids"],
+            "default_backend": settings["default_backend"],
+            "default_model": settings["default_model"],
+            "default_reasoning_effort": settings["default_reasoning_effort"],
+            "services": services,
+            "total_cached_count": sum(item["cached_count"] for item in services),
+        }
+
+    @app.get(CHAT_GENERAL_SETTINGS_PATH + "/runner/channels")
+    async def runner_channels(who=Owner):
+        async with db.lock:
+            key = await db.one("SELECT runner_enabled FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],))
+            if not key:
+                raise ApiError("invalid_api_key", 401)
+            rows = await db.all("SELECT channel, connected FROM runner_channels WHERE owner_id=?", (who["owner_id"],))
+        channels = {"general": False, "instant": False}
+        channels.update({row["channel"]: bool(row["connected"]) for row in rows})
+        return {"enabled": bool(key["runner_enabled"]), "channels": channels}
+
+    @app.put(CHAT_GENERAL_SETTINGS_PATH + "/runner/{channel}")
+    async def set_channel_runner(channel: Literal["general", "instant"], body: RunnerChannelEdit, who=Owner):
+        async with db.tx():
+            owner = who["owner_id"]
+            key = await db.one("SELECT runner_enabled FROM clients WHERE owner_id=? AND enabled=1", (owner,))
+            if not key or (body.connected and not key["runner_enabled"]):
+                raise ApiError("runner_disabled", 403)
+            await db.run("""INSERT INTO runner_channels(owner_id,channel,connected) VALUES(?,?,?)
+                ON CONFLICT(owner_id,channel) DO UPDATE SET connected=excluded.connected""",
+                (owner, channel, int(body.connected)))
+        return {"channel": channel, "connected": body.connected}
+
+    @app.get(CHAT_GENERAL_SETTINGS_PATH)
+    async def get_general_settings(who=Owner):
+        async with db.lock:
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
+                raise ApiError("invalid_api_key", 401)
+            return await general_settings_view(who["owner_id"])
+
+    @app.put(CHAT_GENERAL_SETTINGS_PATH)
+    async def put_general_settings(body: GeneralSettingsEdit, who=Owner):
+        async with db.tx():
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
+                raise ApiError("invalid_api_key", 401)
+            update_defaults = bool(
+                body.model_fields_set & {"default_backend", "default_model", "default_reasoning_effort"}
+            )
+            await save_cache_settings(
+                db, who["owner_id"],
+                enabled=body.service_cache_enabled,
+                service_session_cache_enabled=body.service_session_cache_enabled,
+                disabled_service_ids=body.disabled_service_ids,
+                default_backend=body.default_backend,
+                default_model=body.default_model,
+                default_reasoning_effort=body.default_reasoning_effort,
+                update_defaults=update_defaults,
+            )
+            return await general_settings_view(who["owner_id"])
+
+    @app.get(CHAT_TOOL_APPROVAL_PATH)
+    async def get_tool_approval_settings(scope: Literal["shell", "tool"] | None = None,
+                                         backend: Literal["codex", "antigravity"] = "antigravity", who=Owner):
+        async with db.lock:
+            client = await db.one("""
+                SELECT role, shell_access, general_tool_access, general_tool_approval_mode, general_shell_approval_mode
+                FROM clients WHERE owner_id=? AND enabled=1
+            """, (who["owner_id"],))
+            if client is None:
+                raise ApiError("invalid_api_key", 401)
+            if scope == "shell" or (scope is None and backend == "codex"):
+                return {"enabled": True, "mode": client["general_shell_approval_mode"]}
+            return {"enabled": can_approve_general_tools(client), "mode": client["general_tool_approval_mode"]}
+
+    @app.put(CHAT_TOOL_APPROVAL_PATH)
+    async def put_tool_approval_settings(body: ToolApprovalSettingsEdit, scope: Literal["shell", "tool"] | None = None,
+                                         backend: Literal["codex", "antigravity"] = "antigravity", who=Owner):
+        async with db.tx():
+            client = await db.one("SELECT role, shell_access, general_tool_access FROM clients WHERE owner_id=? AND enabled=1",
+                                  (who["owner_id"],))
+            if client is None:
+                raise ApiError("invalid_api_key", 401)
+            if scope == "shell" or (scope is None and backend == "codex"):
+                await db.run("UPDATE clients SET general_shell_approval_mode=? WHERE owner_id=?", (body.mode, who["owner_id"]))
+            else:
+                if not can_approve_general_tools(client):
+                    raise ApiError("general_tool_access_required", 403)
+                await db.run("UPDATE clients SET general_tool_approval_mode=? WHERE owner_id=?", (body.mode, who["owner_id"]))
+            return {"enabled": True, "mode": body.mode}
+
+    @app.delete(CHAT_GENERAL_CACHE_PATH)
+    async def clear_general_service_cache(service_id: str | None = None, who=Owner):
+        async with db.tx():
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
+                raise ApiError("invalid_api_key", 401)
+            cleared = await invalidate_service_cache(db, who["owner_id"], service_id)
+            view = await general_settings_view(who["owner_id"])
+            return {**view, "cleared": cleared}
+
+    @app.get(CHAT_MEMORY_PATH)
+    async def chat_memory(names_only: bool = False, who=Owner):
+        async with db.lock:
+            if names_only:
+                return {"topics": [{"name": path.name} for path in db.general_context.topics(who["owner_id"])]}
+            return {"topics": db.general_context.read_topics(who["owner_id"])}
+
+    @app.get(CHAT_MEMORY_PATH + "/documents")
+    async def general_documents(who=Owner):
+        async with db.lock:
+            context = db.general_context
+            owner = who["owner_id"]
+            return {"paths": [*context.documents(owner), "memory.md", "topics/",
+                              *("topics/" + path.name for path in context.topics(owner))]}
+
+    @app.get(CHAT_MEMORY_PATH + "/documents/{name}")
+    async def general_document(name: str, who=Owner):
+        async with db.lock:
+            try:
+                return db.general_context.document_view(who["owner_id"], name)
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.put(CHAT_MEMORY_PATH + "/documents/{name}")
+    async def save_general_document(name: str, body: GeneralMemoryPutBody, who=Owner):
+        async with db.tx():
+            try:
+                return db.general_context.save_document(who["owner_id"], name, body.content, body.expected_revision)
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.get(CHAT_MEMORY_PATH + "/index/content")
+    async def chat_memory_index(who=Owner):
+        async with db.lock:
+            return {"name": "memory.md", "content": db.general_context.index(who["owner_id"])}
+
+    @app.get(CHAT_MEMORY_PATH + "/{topic}")
+    async def chat_memory_file(topic: str, who=Owner):
+        async with db.lock:
+            try:
+                return db.general_context.read_topic_file(who["owner_id"], topic)
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.put(CHAT_MEMORY_PATH + "/{topic}")
+    async def save_chat_memory_file(topic: str, body: GeneralMemoryPutBody, who=Owner):
+        async with db.tx():
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
+                raise ApiError("invalid_api_key", 401)
+            try:
+                return db.general_context.update_topic_file(who["owner_id"], topic, body.content, body.expected_revision)
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.delete("/v1/admin/keys/{owner_id}")
+    async def revoke_key(owner_id: str, _=ConsoleAdmin):
+        async with db.tx():
+            row = await key_row(owner_id)
+            if row["protected"]:
+                raise ApiError("key_edit_forbidden", 409)
+            if not await revoke(db, owner_id):
+                raise ApiError("key_sessions_busy", 409)
+            service.memory.purge_owner(owner_id)
+            return {"owner_id": owner_id, "status": "deleted", "enabled": False}
+
+    async def target_client_row(owner_id: str):
+        row = await db.one("""
+            SELECT owner_id, role, enabled, codex_access, antigravity_access, shell_access
+            FROM clients WHERE owner_id=?
+        """, (owner_id,))
+        if row is None:
+            raise ApiError("key_not_found", 404)
+        if not row["enabled"]:
+            raise ApiError("key_edit_forbidden", 409)
+        return row
+
+    async def managed_service_row(owner_id: str, registration_id: str):
+        row = await db.one("""
+            SELECT m.*, s.status AS session_status, p.display_name, p.skill_ids, p.mcp_bindings, p.revision
+            FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
+            LEFT JOIN managed_service_profiles p USING (registration_id)
+            WHERE m.owner_id=? AND m.registration_id=?
+        """, (owner_id, registration_id))
+        if row is None:
+            raise ApiError("service_not_found", 404)
+        return row
+
+    async def managed_service_busy(registration_id: str, session_id: str | None):
+        if session_id and await busy(session_id):
+            return True
+        return bool(await db.one("""
+            SELECT 1 FROM service_tasks WHERE registration_id=? AND status IN ('queued','running') LIMIT 1
+        """, (registration_id,)))
+
+    async def resolve_managed_model(requested_model: str):
+        try:
+            return await codex.model(requested_model)
+        except BackendError as exc:
+            if exc.code in {"inference_disabled", "codex_sign_in_required", "backend_unavailable", "backend_backoff"}:
+                return requested_model
+            raise
+
+    def parse_mcp_bindings_input(raw_bindings, fallback_ref=None):
+        entries = [item.model_dump() if isinstance(item, McpBinding) else item for item in raw_bindings]
+        raw_ids = [item["id"] if isinstance(item, dict) else item for item in entries]
+        if len(set(raw_ids)) != len(raw_ids):
+            raise ApiError("invalid_service_mcp_binding", 422)
+        return normalize_mcp_bindings(entries, fallback_ref)
+
+    async def validate_service_bindings(owner_id, skill_ids, mcp_bindings):
+        skills = await key_skills(owner_id)
+        known = {item["id"] for item in skills["skills"]}
+        if len(set(skill_ids)) != len(skill_ids) or set(skill_ids) - known:
+            raise ApiError("invalid_service_skill", 422)
+        connector_ids = [item["id"] for item in mcp_bindings]
+        if len(set(connector_ids)) != len(connector_ids) or set(connector_ids) - service.connectors.keys():
+            raise ApiError("invalid_service_mcp_binding", 422)
+
+    async def save_service_profile(registration_id, display_name, skill_ids, mcp_bindings):
+        await db.run("""
+            INSERT INTO managed_service_profiles(registration_id, display_name, skill_ids, mcp_bindings, revision)
+            VALUES (?,?,?,?,1)
+            ON CONFLICT(registration_id) DO UPDATE SET display_name=excluded.display_name,
+                skill_ids=excluded.skill_ids, mcp_bindings=excluded.mcp_bindings, revision=revision+1
+        """, (registration_id, display_name, encoded(skill_ids), encoded(mcp_bindings)))
+
+    @app.get("/v1/admin/services/catalog")
+    async def list_service_catalog(_=ConsoleAdmin):
+        return {
+            "data": [
+                {
+                    "service_id": item.service_id,
+                    "display_name": item.display_name,
+                    "description": item.description,
+                    "backend": item.backend,
+                    "default_instructions": item.default_instructions,
+                }
+                for item in SERVICE_CATALOG.values()
+            ]
+        }
+
+    @app.get("/v1/admin/keys/{owner_id}/services")
+    async def list_managed_services(owner_id: str, _=ConsoleAdmin):
+        async with db.lock:
+            client = await target_client_row(owner_id)
+            return {"data": await owner_managed_services(owner_id, client["codex_access"])}
+
+    @app.post("/v1/admin/keys/{owner_id}/services", status_code=201)
+    async def create_managed_service(owner_id: str, body: ManagedServiceCreate, _=ConsoleAdmin):
+        definition = get_service_definition(body.service_id)
+        if definition is None and not body.display_name:
+            raise ApiError("service_display_name_required", 422)
+        display_name = body.display_name or definition.display_name
+        skill_ids = body.skill_ids
+        mcp_ref = (body.mcp_connection_ref or "").strip() or None
+        raw_mcp_bindings = body.mcp_bindings
+        if body.service_id == HOUSEHOLD_LEDGER_SERVICE_ID:
+            if "mcp_bindings" not in body.model_fields_set:
+                raw_mcp_bindings = [McpBinding(id="google-sheets", connection_ref=mcp_ref)]
+        mcp_bindings = parse_mcp_bindings_input(raw_mcp_bindings, mcp_ref)
+        mcp_ref = primary_mcp_ref(mcp_bindings, mcp_ref)
+        async with service.session_lock("managed-service:" + owner_id + ":" + body.service_id):
+            async with db.lock:
+                client = await target_client_row(owner_id)
+                if not client["codex_access"]:
+                    raise ApiError("codex_access_required", 403)
+                existing = await db.one(
+                    "SELECT registration_id FROM managed_services WHERE owner_id=? AND service_id=?",
+                    (owner_id, body.service_id),
+                )
+                if existing:
+                    raise ApiError("service_already_registered", 409)
+                profile = (await packages.ledger_profile(db, owner_id)
+                           if body.service_id == HOUSEHOLD_LEDGER_SERVICE_ID else {})
+            model = await resolve_managed_model(body.model)
+            instructions = body.instructions
+            if instructions is None and definition:
+                instructions = profile.get("default_instructions", definition.default_instructions)
+            ledger_serialized = serialize_ledger_ref(
+                body.ledger_ref.model_dump() if isinstance(body.ledger_ref, LedgerRefInput) else body.ledger_ref
+            )
+            spec = Create(
+                backend="codex", name=f"{display_name} 서비스",
+                model=model, instructions=instructions, ttl_seconds=604800,
+            )
+            now = time.time()
+            reg_id = uid("svc")
+            async with db.tx():
+                client = await target_client_row(owner_id)
+                if not client["codex_access"]:
+                    raise ApiError("codex_access_required", 403)
+                if await db.one(
+                    "SELECT 1 FROM managed_services WHERE owner_id=? AND service_id=?",
+                    (owner_id, body.service_id),
+                ):
+                    raise ApiError("service_already_registered", 409)
+                if body.service_id == HOUSEHOLD_LEDGER_SERVICE_ID and "skill_ids" not in body.model_fields_set:
+                    catalog = await key_skills(owner_id)
+                    skill_ids = [s["id"] for s in catalog["skills"] if s["id"] == BANK_SKILL_ID]
+                await validate_service_bindings(owner_id, skill_ids, mcp_bindings)
+                await db.run("""
+                    INSERT INTO managed_services (
+                        registration_id, owner_id, service_id, enabled, ubuntu_runner, backend, model,
+                        instructions, mcp_connection_ref, ledger_ref, session_id, created_at, updated_at, chat_memory, chat_instructions, runner_file_mode, runner_shell_mode
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?,?)
+                """, (reg_id, owner_id, body.service_id, int(body.enabled), int(body.ubuntu_runner), "codex", model,
+                      instructions, mcp_ref, ledger_serialized, now, now, body.chat_memory, body.chat_instructions,
+                      body.runner_file_mode, body.runner_shell_mode))
+                sid = await new_session(owner_id, spec, model, managed_service_id=reg_id)
+                if not definition or body.display_name or skill_ids or mcp_bindings:
+                    await save_service_profile(reg_id, display_name, skill_ids, mcp_bindings)
+                await db.run("UPDATE managed_services SET session_id=?, updated_at=? WHERE registration_id=?",
+                             (sid, now, reg_id))
+                row = await managed_service_row(owner_id, reg_id)
+                return service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
+
+    @app.patch("/v1/admin/keys/{owner_id}/services/{registration_id}")
+    async def update_managed_service(owner_id: str, registration_id: str, body: ManagedServiceUpdate, _=ConsoleAdmin):
+        async with service.session_lock("managed-service-reg:" + registration_id):
+            async with db.lock:
+                client = await target_client_row(owner_id)
+                current = await managed_service_row(owner_id, registration_id)
+            model = current["model"]
+            if "model" in body.model_fields_set and body.model is not None:
+                model = await resolve_managed_model(body.model)
+            instructions = body.instructions if "instructions" in body.model_fields_set else current["instructions"]
+            mcp_ref = ((body.mcp_connection_ref or "").strip() or None) if "mcp_connection_ref" in body.model_fields_set else current["mcp_connection_ref"]
+            if "ledger_ref" in body.model_fields_set:
+                ledger_serialized = serialize_ledger_ref(
+                    body.ledger_ref.model_dump() if isinstance(body.ledger_ref, LedgerRefInput) else body.ledger_ref
+                )
+            else:
+                ledger_serialized = current["ledger_ref"]
+            enabled = int(body.enabled) if "enabled" in body.model_fields_set and body.enabled is not None else current["enabled"]
+            if enabled and not client["codex_access"]:
+                raise ApiError("codex_access_required", 403)
+            now = time.time()
+            async with db.tx():
+                client = await target_client_row(owner_id)
+                current = await managed_service_row(owner_id, registration_id)
+                if body.expected_revision is not None and body.expected_revision != (current["revision"] or 0):
+                    raise ApiError("service_config_changed", 409)
+                runner = body.ubuntu_runner if "ubuntu_runner" in body.model_fields_set else current["ubuntu_runner"]
+                if runner != current["ubuntu_runner"] and await managed_service_busy(registration_id, current["session_id"]):
+                    raise ApiError("service_channel_busy", 409)
+                profile_fields = {"runner_file_mode", "runner_shell_mode", "chat_memory", "chat_instructions", "ubuntu_runner", "instructions", "skill_ids", "mcp_bindings", "display_name", "model",
+                                  "mcp_connection_ref", "ledger_ref"}
+                if body.model_fields_set & profile_fields:
+                    skill_ids = body.skill_ids if "skill_ids" in body.model_fields_set else json.loads(current["skill_ids"] or "[]")
+                    if "mcp_bindings" in body.model_fields_set:
+                        fallback_ref = mcp_ref if "mcp_connection_ref" in body.model_fields_set else None
+                        mcp_bindings = parse_mcp_bindings_input(body.mcp_bindings, fallback_ref)
+                        mcp_ref = primary_mcp_ref(mcp_bindings, mcp_ref if "mcp_connection_ref" in body.model_fields_set else None)
+                    else:
+                        mcp_bindings = normalize_mcp_bindings(current["mcp_bindings"], current["mcp_connection_ref"])
+                        if "mcp_connection_ref" in body.model_fields_set and len(mcp_bindings) == 1:
+                            mcp_bindings = [{"id": mcp_bindings[0]["id"], "connection_ref": mcp_ref}]
+                        elif "mcp_connection_ref" in body.model_fields_set:
+                            for item in mcp_bindings:
+                                if item["id"] == "google-sheets":
+                                    item["connection_ref"] = mcp_ref
+                    if body.model_fields_set & {"skill_ids", "mcp_bindings"}:
+                        await validate_service_bindings(owner_id, skill_ids, mcp_bindings)
+                    await save_service_profile(registration_id, body.display_name or current["display_name"], skill_ids, mcp_bindings)
+                await db.run("""
+                    UPDATE managed_services
+                    SET model=?, instructions=?, mcp_connection_ref=?, ledger_ref=?, enabled=?, ubuntu_runner=?, updated_at=?,
+                        chat_memory=?,chat_instructions=?,runner_file_mode=?,runner_shell_mode=?
+                    WHERE registration_id=? AND owner_id=?
+                """, (model, instructions, mcp_ref, ledger_serialized, enabled, int(runner), now,
+                      body.chat_memory if "chat_memory" in body.model_fields_set else current["chat_memory"],
+                      body.chat_instructions if "chat_instructions" in body.model_fields_set else current["chat_instructions"],
+                      *body.modes_for(current),
+                      registration_id, owner_id))
+                if not enabled:
+                    await db.run("""
+                        UPDATE service_tasks SET status='cancelled', completed_at=?, reply=?
+                        WHERE registration_id=? AND status='queued'
+                    """, (now, "서비스가 일시중지되어 대기 중인 요청을 취소했습니다.", registration_id))
+                await invalidate_service_cache(db, owner_id, current["service_id"])
+                row = await managed_service_row(owner_id, registration_id)
+                return service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
+
+    @app.get(CHAT_SERVICES_PATH)
+    async def chat_managed_services(who=Owner):
+        async with db.lock:
+            skills = await key_skills(who["owner_id"])
+            connected = await db.all("""
+                SELECT s.*, c.service_id, settings.instructions AS work_instructions, settings.revision,
+                   COALESCE(settings.chat_memory,1) AS chat_memory, COALESCE(settings.chat_instructions,0) AS chat_instructions
+                FROM service_connections c
+                JOIN sessions s ON s.session_id=c.session_id AND s.owner_id=c.owner_id
+                LEFT JOIN connected_service_settings settings USING (connection_id)
+                WHERE c.owner_id=? AND s.ephemeral=0 AND s.status!='closed'
+                ORDER BY s.created_at DESC, s.session_id
+            """, (who["owner_id"],))
+            now = time.time()
+            return {
+                "data": await owner_managed_services(who["owner_id"], who["codex_access"]),
+                "connected_services": [
+                    connected_service_view(row, who, now)
+                    for row in connected
+                ],
+                "skills": [{"id": item["id"], "name": item["name"]} for item in skills["skills"]],
+                "mcp_bindings": [{"id": name, "name": name} for name in sorted(service.connectors)],
+            }
+
+    def verify_runner_modes(body, who):
+        if body and not can_approve_service_terminal(who) and any(
+            getattr(body, field) != "ask" for field in ("runner_file_mode", "runner_shell_mode")
+        ):
+            raise ApiError("shell_access_required", 403)
+
+    @app.post(CHAT_SERVICES_PATH, status_code=201)
+    async def chat_create_managed_service(body: ManagedServiceCreate, who=Owner):
+        verify_runner_modes(body, who)
+        return await create_managed_service(who["owner_id"], body)
+
+    async def owned_managed_service(who, session_id):
+        async with db.lock:
+            session = await session_row(who["owner_id"], session_id)
+            registration_id = session["managed_service_id"]
+            if not registration_id:
+                raise ApiError("service_not_found", 404)
+            service_row = await managed_service_row(who["owner_id"], registration_id)
+            if service_row["session_id"] != session_id:
+                raise ApiError("service_config_changed", 409)
+        return registration_id
+
+    def connected_service_view(row, who, now):
+        return {
+            **view_session(row),
+            "display_name": row["name"] or ("마루이 서비스" if row["service_id"] == "marui" else row["service_id"]),
+            "service_online": marui_session_fields(row, who, now)["service_online"],
+            "instructions": row["work_instructions"],
+            "chat_memory": bool(row["chat_memory"]),
+            "chat_instructions": bool(row["chat_instructions"]),
+            "revision": row["revision"] or 0,
+        }
+
+    async def connected_service_row(owner_id, session_id):
+        return await db.one("""
+            SELECT s.*, c.service_id, settings.instructions AS work_instructions, settings.revision,
+                   COALESCE(settings.chat_memory,1) AS chat_memory, COALESCE(settings.chat_instructions,0) AS chat_instructions
+            FROM sessions s JOIN service_connections c
+                ON c.connection_id=s.service_connection_id AND c.session_id=s.session_id AND c.owner_id=s.owner_id
+            LEFT JOIN connected_service_settings settings USING (connection_id)
+            WHERE s.owner_id=? AND s.session_id=? AND s.ephemeral=0 AND s.status!='closed'
+        """, (owner_id, session_id))
+
+    @app.patch("/v1/sessions/{session_id}/service-settings")
+    async def chat_update_managed_service(session_id: str, body: ManagedServiceUpdate, who=Owner):
+        verify_runner_modes(body, who)
+        owner_id = who["owner_id"]
+        async with db.tx():
+            session = await session_row(owner_id, session_id)
+            if session["service_connection_id"]:
+                row = await connected_service_row(owner_id, session_id)
+                if row is None:
+                    raise ApiError("service_config_changed", 409)
+                if body.model_fields_set - {"instructions", "chat_memory", "chat_instructions", "expected_revision"}:
+                    raise ApiError("connected_service_settings_read_only", 403)
+                revision = row["revision"] or 0
+                if body.expected_revision is not None and body.expected_revision != revision:
+                    raise ApiError("service_config_changed", 409)
+                changes = body.model_dump(include={"instructions", "chat_memory", "chat_instructions"}, exclude_unset=True)
+                if changes:
+                    settings = {"instructions": row["work_instructions"], "chat_memory": row["chat_memory"],
+                                "chat_instructions": row["chat_instructions"]} | changes
+                    await db.run("""
+                        INSERT INTO connected_service_settings(connection_id,instructions,chat_memory,chat_instructions,revision)
+                        VALUES (?,?,?,?,?) ON CONFLICT(connection_id) DO UPDATE SET instructions=excluded.instructions,
+                        chat_memory=excluded.chat_memory, chat_instructions=excluded.chat_instructions, revision=excluded.revision
+                    """, (row["service_connection_id"], settings["instructions"], settings["chat_memory"],
+                          settings["chat_instructions"], revision + 1))
+                    row.update(work_instructions=settings["instructions"], chat_memory=settings["chat_memory"],
+                               chat_instructions=settings["chat_instructions"], revision=revision + 1)
+                return connected_service_view(row, who, time.time())
+        registration_id = await owned_managed_service(who, session_id)
+        return await update_managed_service(who["owner_id"], registration_id, body)
+
+    @app.post("/v1/sessions/{session_id}/service-pause")
+    async def chat_pause_managed_service(session_id: str, who=Owner):
+        registration_id = await owned_managed_service(who, session_id)
+        return await pause_managed_service(who["owner_id"], registration_id)
+
+    @app.post("/v1/sessions/{session_id}/service-resume")
+    async def chat_resume_managed_service(session_id: str, body: ServiceRunnerChoice | None = None, who=Owner):
+        verify_runner_modes(body, who)
+        registration_id = await owned_managed_service(who, session_id)
+        return await resume_managed_service(who["owner_id"], registration_id, body)
+
+    @app.post("/v1/sessions/{session_id}/service-restart")
+    async def chat_restart_managed_service(session_id: str, body: ServiceRunnerChoice | None = None, who=Owner):
+        verify_runner_modes(body, who)
+        registration_id = await owned_managed_service(who, session_id)
+        return await restart_managed_service(who["owner_id"], registration_id, body)
+
+    @app.delete("/v1/sessions/{session_id}/service")
+    async def chat_delete_managed_service(session_id: str, who=Owner):
+        registration_id = await owned_managed_service(who, session_id)
+        return await delete_managed_service(who["owner_id"], registration_id)
+
+    async def service_memory_scope(who, session_id):
+        async with db.lock:
+            session = await session_row(who["owner_id"], session_id)
+            if session["service_connection_id"]:
+                row = await connected_service_row(who["owner_id"], session_id)
+                if row is None:
+                    raise ApiError("service_config_changed", 409)
+                return row["service_connection_id"]
+        return await owned_managed_service(who, session_id)
+
+    @app.get("/v1/sessions/{session_id}/service-memory")
+    async def chat_list_service_memory(session_id: str, who=Owner):
+        registration_id = await service_memory_scope(who, session_id)
+        try:
+            return await service.memory.list_files(who["owner_id"], registration_id)
+        except ServiceMemoryError as exc:
+            raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.put("/v1/sessions/{session_id}/service-memory/{topic}")
+    async def chat_put_service_memory(session_id: str, topic: str, body: MemoryPutBody, who=Owner):
+        registration_id = await service_memory_scope(who, session_id)
+        try:
+            return await service.memory.put_topic(
+                who["owner_id"], registration_id, topic, body.content,
+                source="user", expected_revision=body.expected_revision, summary=body.summary,
+            )
+        except ServiceMemoryError as exc:
+            raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.delete("/v1/sessions/{session_id}/service-memory/{topic}")
+    async def chat_delete_service_memory(session_id: str, topic: str, who=Owner):
+        registration_id = await service_memory_scope(who, session_id)
+        try:
+            return await service.memory.delete_topic(who["owner_id"], registration_id, topic, source="user")
+        except ServiceMemoryError as exc:
+            raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.post("/v1/admin/keys/{owner_id}/services/{registration_id}/pause")
+    async def pause_managed_service(owner_id: str, registration_id: str, _=ConsoleAdmin):
+        return await update_managed_service(owner_id, registration_id, ManagedServiceUpdate(enabled=False))
+
+    async def apply_runner_choice(current, choice):
+        if choice is None:
+            return
+        if choice.expected_revision is not None and choice.expected_revision != (current["revision"] or 0):
+            raise ApiError("service_config_changed", 409)
+        modes = choice.modes_for(current)
+        if choice.ubuntu_runner == bool(current["ubuntu_runner"]) and modes == (current["runner_file_mode"], current["runner_shell_mode"]):
+            return
+        registration = current["registration_id"]
+        if await managed_service_busy(registration, current["session_id"]):
+            raise ApiError("service_channel_busy", 409)
+        await db.run("UPDATE managed_services SET ubuntu_runner=?,runner_file_mode=?,runner_shell_mode=? WHERE registration_id=?",
+                     (int(choice.ubuntu_runner), *modes, registration))
+        await db.run("""INSERT INTO managed_service_profiles(registration_id,revision) VALUES (?,1)
+                        ON CONFLICT(registration_id) DO UPDATE SET revision=revision+1""", (registration,))
+        await invalidate_service_cache(db, current["owner_id"], current["service_id"])
+
+    @app.post("/v1/admin/keys/{owner_id}/services/{registration_id}/resume")
+    async def resume_managed_service(owner_id: str, registration_id: str, body: ServiceRunnerChoice | None = None, _=ConsoleAdmin):
+        async with service.session_lock("managed-service-reg:" + registration_id):
+            async with db.lock:
+                client = await target_client_row(owner_id)
+                if not client["codex_access"]:
+                    raise ApiError("codex_access_required", 403)
+                current = await managed_service_row(owner_id, registration_id)
+            definition = get_service_definition(current["service_id"])
+            now = time.time()
+            async with db.tx():
+                client = await target_client_row(owner_id)
+                if not client["codex_access"]:
+                    raise ApiError("codex_access_required", 403)
+                current = await managed_service_row(owner_id, registration_id)
+                await apply_runner_choice(current, body)
+                sid = current["session_id"]
+                if not sid or current["session_status"] == "closed":
+                    label = current.get("display_name") or (definition.display_name if definition else current["service_id"])
+                    spec = Create(
+                        backend="codex",
+                        name=f"{label} 서비스",
+                        model=current["model"], instructions=current["instructions"], ttl_seconds=604800,
+                    )
+                    sid = await new_session(owner_id, spec, current["model"], managed_service_id=registration_id)
+                await db.run("""
+                    UPDATE managed_services SET enabled=1, session_id=?, updated_at=?
+                    WHERE registration_id=? AND owner_id=?
+                """, (sid, now, registration_id, owner_id))
+                row = await managed_service_row(owner_id, registration_id)
+                return service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
+
+    @app.post("/v1/admin/keys/{owner_id}/services/{registration_id}/restart")
+    async def restart_managed_service(owner_id: str, registration_id: str, body: ServiceRunnerChoice | None = None, _=ConsoleAdmin):
+        async with service.session_lock("managed-service-reg:" + registration_id):
+            async with db.lock:
+                client = await target_client_row(owner_id)
+                if not client["codex_access"]:
+                    raise ApiError("codex_access_required", 403)
+                current = await managed_service_row(owner_id, registration_id)
+                old_id = current["session_id"]
+                if await managed_service_busy(registration_id, old_id):
+                    raise ApiError("service_channel_busy", 409)
+                old_session = await db.one("SELECT * FROM sessions WHERE session_id=?", (old_id,)) if old_id else None
+            definition = get_service_definition(current["service_id"])
+            model = await resolve_managed_model(current["model"])
+            label = current.get("display_name") or (definition.display_name if definition else current["service_id"])
+            spec = Create(
+                backend="codex",
+                name=f"{label} 서비스",
+                model=model, instructions=current["instructions"], ttl_seconds=604800,
+            )
+            now = time.time()
+            async with db.tx():
+                client = await target_client_row(owner_id)
+                current = await managed_service_row(owner_id, registration_id)
+                old_id = current["session_id"]
+                if await managed_service_busy(registration_id, old_id):
+                    raise ApiError("service_channel_busy", 409)
+                await apply_runner_choice(current, body)
+                new_id = await new_session(owner_id, spec, model, managed_service_id=registration_id)
+                if old_id:
+                    await db.run("UPDATE sessions SET status='closed', updated_at=? WHERE session_id=?", (now, old_id))
+                await db.run(
+                    "UPDATE managed_services SET session_id=?, model=?, updated_at=? WHERE registration_id=? AND owner_id=?",
+                    (new_id, model, now, registration_id, owner_id),
+                )
+                row = await managed_service_row(owner_id, registration_id)
+                result = service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
+            if old_session:
+                await dispose_replaced_session(old_session, client, delete=False)
+            return result
+
+    @app.delete("/v1/admin/keys/{owner_id}/services/{registration_id}")
+    async def delete_managed_service(owner_id: str, registration_id: str, _=ConsoleAdmin):
+        async with service.session_lock("managed-service-reg:" + registration_id):
+            async with db.tx():
+                await target_client_row(owner_id)
+                current = await managed_service_row(owner_id, registration_id)
+                if await managed_service_busy(registration_id, current["session_id"]):
+                    raise ApiError("service_channel_busy", 409)
+                old_id = current["session_id"]
+                if old_id:
+                    await db.run("UPDATE sessions SET status='closed', updated_at=? WHERE session_id=?", (time.time(), old_id))
+                await db.run("DELETE FROM managed_services WHERE registration_id=? AND owner_id=?", (registration_id, owner_id))
+                await invalidate_service_cache(db, owner_id, current["service_id"])
+            service.memory.purge_service(owner_id, registration_id)
+            return {"registration_id": registration_id, "status": "deleted"}
+
+    @app.get("/v1/admin/keys/{owner_id}/services/{registration_id}/memory")
+    async def admin_list_service_memory(owner_id: str, registration_id: str, _=ConsoleAdmin):
+        async with db.lock:
+            await target_client_row(owner_id)
+            await managed_service_row(owner_id, registration_id)
+        try:
+            return await service.memory.list_files(owner_id, registration_id)
+        except ServiceMemoryError as exc:
+            raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.get("/v1/admin/keys/{owner_id}/services/{registration_id}/memory/history")
+    async def admin_service_memory_history(owner_id: str, registration_id: str, _=ConsoleAdmin):
+        async with db.lock:
+            await target_client_row(owner_id)
+            await managed_service_row(owner_id, registration_id)
+        return {"data": await service.memory.read_history(owner_id, registration_id)}
+
+    @app.put("/v1/admin/keys/{owner_id}/services/{registration_id}/memory/{topic}")
+    async def admin_put_service_memory(owner_id: str, registration_id: str, topic: str, body: MemoryPutBody, _=ConsoleAdmin):
+        async with db.lock:
+            await target_client_row(owner_id)
+            await managed_service_row(owner_id, registration_id)
+        try:
+            return await service.memory.put_topic(
+                owner_id, registration_id, topic, body.content,
+                source="admin", expected_revision=body.expected_revision, summary=body.summary,
+            )
+        except ServiceMemoryError as exc:
+            raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.delete("/v1/admin/keys/{owner_id}/services/{registration_id}/memory/{topic}")
+    async def admin_delete_service_memory(owner_id: str, registration_id: str, topic: str, _=ConsoleAdmin):
+        async with db.lock:
+            await target_client_row(owner_id)
+            await managed_service_row(owner_id, registration_id)
+        try:
+            return await service.memory.delete_topic(owner_id, registration_id, topic, source="admin")
+        except ServiceMemoryError as exc:
+            raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.get("/v1/services/tasks/{task_id}/activity")
+    async def task_activity(task_id: str, after: int = Query(0, ge=0), who=Owner):
+        owner = who["owner_id"]
+        async with db.lock:
+            if not await db.one("SELECT 1 FROM service_tasks WHERE task_id=? AND owner_id=? AND service_id='terminal'",
+                                (task_id, owner)):
+                raise ApiError("service_task_not_found", 404)
+
+        async def follow():
+            cursor = after
+            heartbeat = time.monotonic() + SSE_HEARTBEAT
+            while True:
+                async with db.lock:
+                    task = await db.one("SELECT t.status FROM service_tasks t JOIN clients c USING(owner_id) "
+                                        "WHERE t.task_id=? AND t.owner_id=? AND c.enabled=1", (task_id, owner))
+                    rows = await terminal_activity(db, task_id, cursor) if task else []
+                for row in rows:
+                    cursor = row["id"]
+                    yield f"id: {cursor}\nevent: terminal.activity\ndata: {encoded(row)}\n\n"
+                if not task or task["status"] not in {"queued", "running"}:
+                    return
+                if time.monotonic() >= heartbeat:
+                    yield ": heartbeat\n\n"
+                    heartbeat = time.monotonic() + SSE_HEARTBEAT
+                await asyncio.sleep(0.3)
+
+        return StreamingResponse(follow(), media_type="text/event-stream",
+                                 headers={"Cache-Control":"no-store", "X-Accel-Buffering":"no"})
+
+    async def service_progress(task_id, source_session_id):
+        # Only project fixed stage codes. Internal event payloads can contain private content.
+        event = await db.one("""
+            SELECT e.event_type, CASE WHEN e.event_type='turn.progress'
+                THEN json_extract(e.payload, '$.stage') END AS stage
+            FROM service_tasks m JOIN turns t ON t.service_task_id=m.task_id
+            JOIN sessions s ON s.session_id=t.session_id AND s.owner_id=m.owner_id
+            JOIN events e ON e.turn_id=t.turn_id
+            WHERE m.task_id=? AND m.source_session_id=? AND m.status='running'
+              AND t.session_id=m.service_session_id AND t.status='running'
+              AND e.event_type IN ('turn.progress','message.delta')
+            ORDER BY e.sequence DESC LIMIT 1
+        """, (task_id, source_session_id))
+        if event:
+            if event["event_type"] == "message.delta":
+                return "writing"
+            if event["stage"] in {"model_wait", "tool", "web", "tool_returned", "retry", "error"}:
+                return event["stage"]
+        return "running"
+
+    @app.get("/v1/services/tasks/{task_id}")
+    async def get_service_task(task_id: str, who=Owner):
+        async with db.lock:
+            row = await db.one(
+                """SELECT t.*, p.display_name FROM service_tasks t
+                   LEFT JOIN managed_service_profiles p ON p.registration_id=t.registration_id
+                   WHERE t.task_id=? AND t.owner_id=?""",
+                (task_id, who["owner_id"]),
+            )
+            approval_details = ({"activity": await terminal_activity(db, task_id)}
+                                if row and row["service_id"] == "terminal" else {})
+            attachments = await artifact_references(db, row["source_session_id"], row["source_turn_id"]) if row else []
+            if row:
+                approval_details["reports"] = await task_progress.snapshot(db, row["source_turn_id"])
+            if row and row["status"] == "running":
+                approval_details["stage"] = await service_progress(task_id, row["source_session_id"])
+                internal = await db.one(
+                    """SELECT turn_id, session_id FROM turns WHERE service_task_id=?
+                       AND status='running' AND cancel_requested=0""", (task_id,),
+                )
+                scopes = []
+                if can_approve_service_terminal(who):
+                    scopes.append("service_terminal")
+                if can_approve_general_tools(who):
+                    scopes.append("general")
+                if internal and (pending := service.approvals.pending_for(internal["turn_id"], scopes=scopes)):
+                    approval_details.update(approval_turn=internal, approvals=pending)
+        if row is None:
+            raise ApiError("service_task_not_found", 404)
+        parsed_result = json.loads(row["result_json"]) if row.get("result_json") else None
+        defn = get_service_definition(row["service_id"])
+        return {
+            "task_id": row["task_id"],
+            "registration_id": row["registration_id"],
+            "service_id": row["service_id"],
+            "display_name": row.get("display_name") or (defn.display_name if defn else row["service_id"]),
+            "source_session_id": row["source_session_id"],
+            "source_turn_id": row["source_turn_id"],
+            "request": row["message"],
+            "status": row["status"],
+            "awaiting_confirmation": row["status"] == "awaiting_confirmation",
+            "reply": row["reply"],
+            "result": parsed_result,
+            "created_at": utc(row["created_at"]),
+            "started_at": utc(row["started_at"]),
+            "completed_at": utc(row["completed_at"]),
+            **({"attachments": attachments} if attachments else {}),
+            **approval_details,
+        }
+
+    async def session_row(owner, session_id):
+        result = await db.one(
+            """SELECT s.*, COALESCE(c.service_id, m.service_id) AS service_id,
+                      m.enabled AS managed_enabled, m.mcp_connection_ref AS managed_mcp_ref,
+                      m.ledger_ref AS managed_ledger_ref, p.mcp_bindings AS managed_mcp_bindings
+               FROM sessions s
+               LEFT JOIN service_connections c ON c.connection_id=s.service_connection_id
+               LEFT JOIN managed_services m ON m.registration_id=s.managed_service_id
+               LEFT JOIN managed_service_profiles p ON p.registration_id=m.registration_id
+               WHERE s.session_id=? AND s.owner_id=? AND s.ephemeral=0""",
+            (session_id, owner),
+        )
+        if not result:
+            raise ApiError("session_not_found", 404)
+        return result
+
+    async def turn_row(session_id, turn_id):
+        result = await db.one("SELECT * FROM turns WHERE session_id=? AND turn_id=?", (session_id, turn_id))
+        if not result:
+            raise ApiError("turn_not_found", 404)
+        return result
+
+    async def current_turn(result):
+        metric = await db.one("SELECT timings FROM metrics WHERE turn_id=?", (result["turn_id"],))
+        item = view_turn(result, json.loads(metric["timings"]) if metric else None)
+        if item["message"] is not None:
+            images = await db.all("SELECT position, mime FROM reply_images WHERE turn_id=? ORDER BY position", (result["turn_id"],))
+            if images:
+                item["message"]["images"] = [reply_reference(result["session_id"], result["turn_id"], image["position"], image["mime"])
+                                             for image in images]
+        if result.get("marui_auto_route"):
+            forwarded = await db.one("""
+                SELECT r.*, c.service_id, s.service_connection_id AS connection_id
+                FROM marui_requests r JOIN sessions s USING (session_id)
+                LEFT JOIN service_connections c ON c.connection_id=s.service_connection_id
+                WHERE r.source_turn_id=?
+            """, (result["turn_id"],))
+            if forwarded:
+                route = result_view(forwarded, time.time())
+                item["marui_forward"] = {
+                    "session_id": forwarded["session_id"], "request_id": route["request_id"],
+                    "status": route["status"], "request": forwarded["message"], "completed_at": route["completed_at"],
+                    "service_id": forwarded["service_id"] or "marui", "connection_id": forwarded["connection_id"],
+                }
+                if route["reply"]:
+                    item["message"] = {"role": "assistant", "content": route["reply"]}
+        svc_task = await db.one(
+            """SELECT t.*, p.display_name FROM service_tasks t
+               LEFT JOIN managed_service_profiles p ON p.registration_id=t.registration_id
+               WHERE t.source_turn_id=?""",
+            (result["turn_id"],),
+        )
+        if svc_task:
+            parsed_result = json.loads(svc_task["result_json"]) if svc_task.get("result_json") else None
+            defn = get_service_definition(svc_task["service_id"])
+            item["service_forward"] = {
+                "task_id": svc_task["task_id"],
+                "created_at": item["created_at"],
+                "activity": await terminal_activity(db, svc_task["task_id"]),
+                "registration_id": svc_task["registration_id"],
+                "service_id": svc_task["service_id"],
+                "display_name": svc_task.get("display_name") or (defn.display_name if defn else svc_task["service_id"]),
+                "status": svc_task["status"], "request": svc_task["message"],
+                "awaiting_confirmation": svc_task["status"] == "awaiting_confirmation",
+                "completed_at": utc(svc_task["completed_at"]),
+                "result": parsed_result,
+            }
+            if svc_task["reply"]:
+                item["message"] = {"role": "assistant", "content": svc_task["reply"]}
+        if item["message"] is not None:
+            attachments = await artifact_references(db, result["session_id"], result["turn_id"])
+            if attachments:
+                item["message"]["attachments"] = attachments
+        plan = await db.one("SELECT * FROM chat_plans WHERE turn_id=?", (result["turn_id"],))
+        if plan and result["status"] not in {"failed","unknown","timed_out","cancelled"}:
+            tasks = json.loads(plan["tasks"])
+            phase = plan["phase"]
+            config = json.loads(result["service_route_config"] or "[]")
+            labels = {e["service_id"]: e.get("display_name", e["service_id"]) for e in config}
+            labels["general"] = "일반 대화"
+            state = {"phase": phase, "revision": plan["revision"], "approvals": []}
+            rows = await chat_plan.results(db, result["turn_id"], time.time())
+            state["step_statuses"] = [r["status"] for r in rows if r["position"] < len(tasks)]
+            state["deliveries"] = [
+                {"service_id": r["service_id"], "display_name": r["display_name"], "status": r["status"],
+                 "task_id": r["task_id"], "activity": await terminal_activity(db, r["task_id"]),
+                 "request": r["managed_request"] if r["task_id"] else r["message"]}
+                for r in rows if r["task_id"] or r["request_id"]
+            ]
+            if phase in {"approval", "planning"}:
+                lines = ["계획 중…" if phase == "planning" else "계획 완료 · 승인 대기"]
+                if phase == "approval" and plan["preview"]:
+                    lines.append(plan["preview"])
+                elif phase == "approval":
+                    for i,t in enumerate(tasks,1):
+                        after = ", ".join(map(str,t["after"]))
+                        approach = t.get("approach") or t["request"]  # Plans stored before approach was introduced.
+                        lines.append(f"{i}. {labels.get(t['service_id'],t['service_id'])} — {approach}" +
+                                     (f" ({after}번 이후)" if after else ""))
+                item["message"] = {"role":"assistant","content":"\n\n".join(lines)}
+            elif phase in {"executing","summarizing","summary_failed"}:
+                parts = [r for r in rows if r["position"] < len(tasks)]
+                done = [r for r in parts if r["status"] not in {"queued","running"}]
+                heading = {"summarizing":"결과 정리 중…","summary_failed":"결과 정리에 실패했습니다."}.get(
+                    phase, f"계획완료\n실행중 ({len(done)}/{len(tasks)})")
+                active = [tasks[r["position"]].get("title") for r in parts if r["status"] == "running"]
+                state["active_titles"] = [title for title in active if title]
+                state["total_steps"] = len(tasks)
+                if phase == "executing":
+                    heading += "".join(f"\n- {title}" for title in active if title)
+                previews = [r["display_name"] + " · " + (r["output"] or r["error"] or r["status"]) for r in done]
+                item["message"] = {"role":"assistant", "content":"\n\n".join([heading,*previews]),
+                                   **({"attachments":attachments} if attachments else {})}
+                state["running_steps"] = 0
+                for part in parts:
+                    if part["status"] != "running":
+                        continue
+                    internal = await db.one("SELECT session_id,turn_id FROM turns WHERE service_task_id=? AND status='running'",
+                                            (part["task_id"],)) if part["task_id"] else {"session_id":result["session_id"],"turn_id":part["part_turn_id"]}
+                    scopes = ("service_terminal", "general") if part["task_id"] else ("general", "general_other", "general_terminal", "terminal")
+                    if internal and (pending := service.approvals.pending_for(internal["turn_id"], scopes=scopes)):
+                        state["approvals"].append({"approval_turn":internal,"approvals":pending})
+                    else:
+                        state["running_steps"] += 1
+            item["plan"] = state
+        elif (batch := await batch_view(db, result["turn_id"], time.time())) is not None:
+            item["message"] = {**(item["message"] or {}), "role": "assistant", "content": batch.pop("content")}
+            for part in batch["parts"]:
+                files = await artifact_references(db, result["session_id"], part.pop("part_turn_id"))
+                if files:
+                    item["message"].setdefault("attachments", []).extend(files)
+            item["service_batch"] = batch
+        reports = await task_progress.snapshot(db, result["turn_id"])
+        if reports:
+            item["reports"] = reports
+            if svc_task:
+                item["service_forward"]["reports"] = reports
+        if item.get("plan"):
+            deliveries = item["plan"]["deliveries"]
+        elif item.get("service_batch"):
+            deliveries = item["service_batch"]["parts"]
+        else:
+            deliveries = [item["service_forward"]] if svc_task else []
+        for delivery in deliveries:
+            if delivery.get("task_id") and delivery["status"] == "running":
+                delivery["stage"] = await service_progress(delivery["task_id"], result["session_id"])
+        message = item["message"] or {}
+        if item["status"] == "completed" and not (message.get("content") or "").strip() and not (message.get("images") or message.get("attachments")):
+            item.update(status="failed", error="empty_response", message=None)
+        notices = await db.all("SELECT code FROM turn_notices WHERE turn_id=? ORDER BY code", (result["turn_id"],))
+        if notices:
+            item["notices"] = [notice["code"] for notice in notices]
+        if result.get("superseded_by_turn_id"):
+            item["superseded_by_turn_id"] = result["superseded_by_turn_id"]
+        card = await db.one("""SELECT q.* FROM automation_cards a JOIN schedules q USING(schedule_id)
+            WHERE a.turn_id=? AND q.status IN ('active','paused')""", (result["turn_id"],))
+        if card:
+            item["schedule"] = schedules.view(card)
+        return item
+
+    async def busy(session_id):
+        return await db.one(
+            "SELECT 1 FROM turns WHERE session_id=? AND status IN ('queued','running')", (session_id,),
+        )
+
+    def idempotent(request, body):
+        key = request.headers.get("idempotency-key")
+        if key is None:
+            return None
+        if not key.isascii() or not 1 <= len(key) <= 128 or not key.isprintable():
+            raise ApiError("invalid_idempotency_key", 400)
+        fields = body.model_dump(mode="json")
+        if isinstance(body, Chat):
+            if body.reply_to_clarification is None:
+                fields.pop("reply_to_clarification")
+            if not body.plan_mode:
+                fields.pop("plan_mode", None)
+            if not body.attachments:
+                fields.pop("attachments")
+            if body.marui_auto_route is None:
+                fields.pop("marui_auto_route")
+        if isinstance(body, Create) and body.backend == "codex":
+            fields.pop("backend")
+        return (request.url.path, key, digest(encoded(fields)))
+
+    async def previous(owner, idem):
+        if idem is None:
+            return None
+        route, key, body_hash = idem
+        result = await db.one(
+            "SELECT * FROM idempotency WHERE owner_id=? AND route=? AND key=? AND expiry>?",
+            (owner, route, key, time.time()),
+        )
+        if result and result["body_hash"] != body_hash:
+            raise ApiError("idempotency_conflict", 409)
+        return result["result_reference"] if result else None
+
+    async def remember(owner, idem, ref):
+        if idem:
+            await db.run("INSERT OR REPLACE INTO idempotency VALUES (?,?,?,?,?,?)", (owner, *idem, ref, time.time() + RETENTION))
+
+    async def new_session(owner, spec, model, *, parent=None, thread=None, agent_session=None, ephemeral=False,
+                          connection_id=None, managed_service_id=None, general_memory_tools=0):
+        if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (owner,)):
+            raise ApiError("invalid_api_key", 401)
+        sid = uid("sess")
+        now = time.time()
+        await db.run("""
+            INSERT INTO sessions(session_id, owner_id, codex_thread_id, parent_session_id, model, reasoning_effort,
+                name, instructions, status, created_at, updated_at, last_used_at, ttl_seconds, ephemeral,
+                backend, antigravity_session_id, service_connection_id, managed_service_id, general_memory_tools)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (sid, owner, thread, parent, model, spec.reasoning_effort, spec.name, spec.instructions,
+             "active", now, now, now, spec.ttl_seconds, int(ephemeral), spec.backend, agent_session,
+             connection_id, managed_service_id, int(general_memory_tools)),
+        )
+        return sid
+
+    async def queue(request, sid, message, marui_request_id=None, marui_policy=None, service_route_config=None, urgent=False):
+        outstanding = await db.one("SELECT COUNT(*) AS n FROM turns WHERE status='queued'")
+        if outstanding["n"] >= MAX_QUEUE:
+            raise ApiError("queue_full", 429)
+        tid = uid("turn")
+        result = {"turn_id": tid, "session_id": sid, "request_id": request.state.request_id}
+        await db.run("""
+            INSERT INTO turns(turn_id, session_id, status, request_id, input, created_at, marui_request_id,
+                              marui_auto_route, marui_policy, service_route_config, urgent)
+            VALUES (?,?,'queued',?,?,?,?,?,?,?,?)""",
+            (tid, sid, result["request_id"], encoded(message), time.time(), marui_request_id,
+             int(marui_policy is not None), marui_policy, service_route_config, int(bool(urgent))),
+        )
+        await db.event(result, "turn.queued", request_id=result["request_id"])
+        return tid
+
+    async def events(sid, tid, cursor=0):
+        heartbeat = time.monotonic() + SSE_HEARTBEAT
+        while True:
+            async with db.lock:
+                turn = await db.one("SELECT status FROM turns WHERE session_id=? AND turn_id=?", (sid, tid))
+                if not turn:
+                    return
+                rows = await db.all(
+                    "SELECT * FROM events WHERE turn_id=? AND sequence>? ORDER BY sequence LIMIT 64", (tid, cursor),
+                )
+            for row in rows:
+                cursor = row["sequence"]
+                yield row
+            if not rows and turn["status"] in TERMINAL:
+                return
+            if time.monotonic() >= heartbeat:
+                yield None
+                heartbeat = time.monotonic() + SSE_HEARTBEAT
+            if not rows:
+                await asyncio.sleep(0.12)
+
+    async def session_stream(sid, tid, cursor=0):
+        async for row in events(sid, tid, cursor):
+            if row:
+                yield f"id: {row['sequence']}\nevent: {row['event_type']}\ndata: {row['payload']}\n\n"
+            else:
+                yield ": heartbeat\n\n"
+
+    def streaming(source, tid):
+        return StreamingResponse(source, media_type="text/event-stream", headers={
+            "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "X-Turn-ID": tid,
+        })
+
+    async def wait_turn(sid, tid):
+        async for _ in events(sid, tid):
+            pass
+        async with db.lock:
+            result = await turn_row(sid, tid)
+            if result["status"] != "completed":
+                raise ApiError(result["error"] or result["status"], result["error_status"] or 502)
+            return result, await current_turn(result)
+
+    @app.get("/health")
+    async def health():
+        return {"status": "ok"}
+
+    @app.get("/ready")
+    async def ready(who=Owner):
+        async with db.lock:
+            await db.one("SELECT 1")
+        if who["codex_access"]:
+            await codex.ready()
+        else:
+            require_backend(who, "antigravity")
+            await antigravity.connect()
+        return {"status": "ready"}
+
+    @app.get("/v1/capabilities")
+    async def capabilities(who=Owner):
+        return {
+            "version": VERSION, "codex_version": CODEX_VERSION,
+            "agent_backends": (["codex"] if who["codex_access"] else [])
+            + (["antigravity"] if antigravity.allowed(who["owner_id"], who["antigravity_access"]) else []),
+            "features": {"session_chat": True, "stream": True, "event_replay": True, "fork": True,
+                         "include_usage": True, "tools": False, "images": False, "codex_exec": False,
+                         "tool_approvals": True,
+                         "marui_execution": bool(who["marui_execution"]), "service_channels": True,
+                         "live_inference_enabled": codex.live, "openai_multimessage_history": False},
+            "openai_text_roles": [["user"], ["system", "user"], ["developer", "user"]],
+            "limits": {"concurrent_turns": MAX_TURNS, "queue_size": MAX_QUEUE, "events_retention_seconds": RETENTION},
+        }
+
+    @app.get("/openapi.json", include_in_schema=False)
+    async def openapi(_=Owner):
+        return app.openapi()
+
+    @app.get("/v1/models")
+    async def models(details: bool = False, who=Owner):
+        catalog = []
+        for model in await codex.models() if who["codex_access"] else []:
+            model_id = model.get("model") or model["id"]
+            item = {"id": model_id, "object": "model", "created": 0, "owned_by": "openai"}
+            if details:
+                item.update(
+                    name=model.get("displayName") or model_id,
+                    default=bool(model.get("isDefault")),
+                    reasoning_efforts=[level["reasoningEffort"] for level in model.get("supportedReasoningEfforts", [])],
+                    default_reasoning_effort=model.get("defaultReasoningEffort"),
+                    image_input="image" in model.get("inputModalities", ["text", "image"]),
+                )
+            catalog.append(item)
+        return {"object": "list", "data": catalog}
+
+    @app.post("/v1/tts", response_class=Response, responses={200: {"content": {"audio/mpeg": {
+        "schema": {"type": "string", "format": "binary"},
+    }}}})
+    async def synthesize_tts(body: TtsRequest, _=Owner):
+        speech = body.text.strip()
+        if not speech or sum(not char.isspace() for char in speech) > 2000:
+            raise ApiError("validation_error", 422, "text must contain 1 to 2000 non-whitespace characters", "body.text")
+
+        voice = body.voice.strip()
+        if voice not in TTS_VOICES:
+            voice = TTS_DEFAULT_VOICE
+        rate = body.rate.strip() or "+0%"
+        if TTS_RATE.fullmatch(rate) is None:
+            raise ApiError("validation_error", 422, "invalid rate format (expected e.g. +0% or -15%)", "body.rate")
+
+        audio = bytearray()
+        try:
+            async with asyncio.timeout(TTS_TIMEOUT):
+                stream = edge_tts.Communicate(speech, voice=voice, rate=rate).stream()
+                async for chunk in stream:
+                    if chunk["type"] == "audio":
+                        audio.extend(chunk["data"])
+        except TimeoutError as exc:
+            raise ApiError("tts_timeout", 503, "TTS synthesis timed out") from exc
+        except NoAudioReceived as exc:
+            raise ApiError("tts_empty_audio", 502, "TTS returned empty audio") from exc
+        except (ClientError, EdgeTTSException) as exc:
+            raise ApiError("tts_upstream_error", 502, "TTS synthesis failed") from exc
+
+        if not audio:
+            raise ApiError("tts_empty_audio", 502, "TTS returned empty audio")
+        return Response(bytes(audio), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+    @app.get("/v1/antigravity/models")
+    async def antigravity_models(details: bool = False, who=Owner):
+        antigravity.require_owner(who["owner_id"], who["antigravity_access"])
+        sid, options = await antigravity.open()
+        try:
+            model = next((option for option in options if option["category"] == "model"), None)
+            if not model or not model["choices"]:
+                raise ApiError("antigravity_models_unavailable", 503)
+            result = {"data": model["choices"], "default": model["current_value"]}
+            if details:
+                result["reasoning"] = next((item for item in options if item["category"] == "reasoning"), None)
+                result["image_input"] = antigravity.image_input
+            return result
+        finally:
+            await antigravity.close(sid)
+
+    @asynccontextmanager
+    async def allocate_session(who, body, *, default_medium=False):
+        require_backend(who, body.backend)
+        if body.backend == "codex":
+            resolved = await codex.model(body.model, body.reasoning_effort)
+            effort = body.reasoning_effort
+            if default_medium and effort is None:
+                for entry in await codex.models():
+                    if resolved in (entry.get("model"), entry.get("id")):
+                        levels = {item["reasoningEffort"] for item in entry.get("supportedReasoningEfforts", [])}
+                        if "medium" in levels:
+                            effort = "medium"
+                        break
+            yield resolved, None, effort
+            return
+        if isinstance(body, Create) and body.instructions is not None:
+            raise ApiError("antigravity_custom_instructions_unsupported", 501)
+        agent_session, options = await antigravity.open(tools=True)
+        try:
+            selected = None if body.model in {"codex", "antigravity"} else body.model
+            requested_reasoning = body.reasoning_effort
+            if selected:
+                options = await antigravity.configure(agent_session, model=selected)
+            if default_medium and requested_reasoning is None:
+                reason_opt = next((item for item in options if item["category"] == "reasoning"), None)
+                if reason_opt:
+                    medium_choice = next(
+                        (choice["value"] for choice in reason_opt.get("choices", []) if choice["value"].lower() == "medium"),
+                        None,
+                    )
+                    if medium_choice:
+                        requested_reasoning = medium_choice
+            if requested_reasoning:
+                options = await antigravity.configure(agent_session, reasoning=requested_reasoning)
+            model = next((item["current_value"] for item in options if item["category"] == "model"), "antigravity")
+            effort = next((item["current_value"] for item in options if item["category"] == "reasoning"), requested_reasoning)
+            yield model, agent_session, effort
+        except BaseException:
+            try:
+                await antigravity.close(agent_session)
+            except BackendError:
+                log.warning("Unable to close unused Antigravity session")
+            raise
+
+    def protect_instant(session):
+        if session.get("instant"):
+            raise ApiError("instant_session_protected", 409)
+
+    @app.post("/v1/sessions/instant")
+    async def instant_session(who=Owner):
+        owner = who["owner_id"]
+        async with service.session_lock("instant:" + owner):
+            async with db.lock:
+                row = await db.one("SELECT * FROM sessions WHERE owner_id=? AND instant=1", (owner,))
+                db.general_context.ensure_instant(owner)
+                if row:
+                    return view_session(row)
+            if who["codex_access"]:
+                catalog = await codex.models()
+                model = next((m["id"] for m in catalog if "gpt-6.2-sol" in (m["id"], m.get("model"))), "codex")
+                spec = Create(name="Instant", model=model)
+            else:
+                spec = Create(name="Instant", backend="antigravity")
+            async with allocate_session(who, spec, default_medium=True) as (model, agent, effort):
+                if agent:
+                    await antigravity.delete(agent)
+                async with db.tx():
+                    sid = await new_session(owner, spec.model_copy(update={"reasoning_effort": effort}), model)
+                    await db.run("UPDATE sessions SET instant=1 WHERE session_id=?", (sid,))
+                    return view_session(await session_row(owner, sid))
+
+    @app.put("/v1/sessions/instant")
+    async def configure_instant(body: InstantSettings, who=Owner):
+        current = await instant_session(who)
+        sid = current["session_id"]
+        async with service.session_lock(sid):
+            async with allocate_session(who, body) as (model, agent, effort):
+                if agent:
+                    await antigravity.delete(agent)
+                async with db.tx():
+                    if await busy(sid):
+                        raise ApiError("session_busy", 409)
+                    await db.run("""UPDATE sessions SET model=?, backend=?, reasoning_effort=?, context_minutes=?,
+                                 context_limit=?, updated_at=? WHERE session_id=? AND instant=1""",
+                                 (model, body.backend, effort, body.context_minutes, body.context_limit, time.time(), sid))
+                    return view_session(await session_row(who["owner_id"], sid))
+
+    @app.post("/v1/sessions", status_code=201)
+    async def create(request: Request, body: Create, who=Owner):
+        owner, idem = who["owner_id"], idempotent(request, body)
+        require_backend(who, body.backend)
+        async with service.session_lock("create-session:" + owner):
+            async with db.lock:
+                ref = await previous(owner, idem)
+                if ref:
+                    return view_session(await session_row(owner, ref))
+            async with allocate_session(who, body, default_medium=True) as (model, agent_session, effort):
+                spec = body.model_copy(update={"reasoning_effort": effort})
+                async with db.tx():
+                    ref = await new_session(owner, spec, model, agent_session=agent_session)
+                    await remember(owner, idem, ref)
+                    return view_session(await session_row(owner, ref))
+
+    async def dispose_replaced_session(session, who, *, delete):
+        try:
+            if session["backend"] == "antigravity":
+                if delete and antigravity.allowed(who["owner_id"], who["antigravity_access"]):
+                    await antigravity.delete(session["antigravity_session_id"])
+                else:
+                    await antigravity.close(session["antigravity_session_id"])
+            elif session["codex_thread_id"]:
+                await codex.unload(session["codex_thread_id"])
+        except BackendError:
+            log.warning("Unable to release replaced provider session")
+
+    @app.post("/v1/sessions/{session_id}/restart")
+    async def restart_conversation(request: Request, session_id: str, body: Create, who=Owner):
+        owner, idem = who["owner_id"], idempotent(request, body)
+        if idem is None:
+            raise ApiError("idempotency_key_required", 400)
+        async with service.session_lock(session_id):
+            async with db.tx():
+                ref = await previous(owner, idem)
+                if ref:
+                    return view_session(await session_row(owner, ref))
+                old = await session_row(owner, session_id)
+                protect_instant(old)
+                await expire_marui_requests(session_id, time.time())
+                if old["service_connection_id"] or old["managed_service_id"]:
+                    raise ApiError("conversation_restart_required", 409)
+                if await service_busy(session_id):
+                    raise ApiError("session_busy", 409)
+            async with allocate_session(who, body, default_medium=True) as (model, agent_session, effort):
+                spec = body.model_copy(update={"reasoning_effort": effort})
+                async with db.tx():
+                    current = await session_row(owner, session_id)
+                    await expire_marui_requests(session_id, time.time())
+                    if await service_busy(session_id):
+                        raise ApiError("session_busy", 409)
+                    ref = await new_session(owner, spec, model, agent_session=agent_session)
+                    if current["pinned_at"] is not None:
+                        await db.run("UPDATE sessions SET pinned_at=? WHERE session_id=?", (current["pinned_at"], ref))
+                    await db.run("""
+                        DELETE FROM idempotency WHERE result_reference=? OR result_reference IN
+                        (SELECT turn_id FROM turns WHERE session_id=?)
+                    """, (session_id, session_id))
+                    await db.run("DELETE FROM sessions WHERE session_id=?", (session_id,))
+                    await remember(owner, idem, ref)
+                    replacement = view_session(await session_row(owner, ref))
+        await dispose_replaced_session(old, who, delete=True)
+        return replacement
+
+    def service_token(request):
+        token = request.headers.get("x-service-token", "")
+        if "authorization" not in request.headers or not re.fullmatch(r"[a-f0-9]{64}", token):
+            raise ApiError("service_token_required", 403)
+        return digest(token)
+
+    async def service_binding(owner, connection_id, request):
+        binding = await db.one("""
+            SELECT * FROM service_connections WHERE owner_id=? AND connection_id=? AND token_hash=?
+        """, (owner, connection_id, service_token(request)))
+        if binding is None or not binding["session_id"]:
+            raise ApiError("service_connection_not_found", 404)
+        return binding
+
+    async def service_busy(session_id):
+        return await busy(session_id) or await db.one("""
+            SELECT 1 FROM marui_requests WHERE session_id=? AND status IN ('queued','running')
+        """, (session_id,))
+
+    @app.post("/v1/service-connections/{service_id}/start")
+    async def start_service(request: Request, service_id: ServiceId, body: ServiceStart, who=Owner):
+        owner, token_hash = who["owner_id"], service_token(request)
+        async with service.session_lock("service-start:" + owner + ":" + service_id + ":" + token_hash):
+            async with db.lock:
+                binding = await db.one("""
+                    SELECT * FROM service_connections WHERE owner_id=? AND service_id=? AND token_hash=?
+                """, (owner, service_id, token_hash))
+                old_id = binding["session_id"] if binding else None
+                if old_id and body.restart_session_id != old_id:
+                    return {**view_session(await session_row(owner, old_id)), "service_id": service_id}
+            connection_id = binding["connection_id"] if binding else uid("conn")
+            async with service.session_lock(old_id or connection_id):
+                async with db.tx():
+                    if old_id:
+                        await expire_marui_requests(old_id, time.time())
+                        if await service_busy(old_id):
+                            raise ApiError("service_channel_busy", 409)
+                    old = await session_row(owner, old_id) if old_id else None
+                async with allocate_session(who, body) as (model, agent_session, _effort):
+                    async with db.tx():
+                        if old_id and await service_busy(old_id):
+                            raise ApiError("service_channel_busy", 409)
+                        if not binding:
+                            await db.run("""
+                                INSERT INTO service_connections (connection_id, owner_id, service_id, token_hash)
+                                VALUES (?,?,?,?)
+                            """, (connection_id, owner, service_id, token_hash))
+                        new_id = await new_session(
+                            owner, body, model, agent_session=agent_session, connection_id=connection_id,
+                        )
+                        if old_id:
+                            await db.run("UPDATE sessions SET status='closed', updated_at=? WHERE session_id=?",
+                                         (time.time(), old_id))
+                        if service_id == "marui" and body.legacy_session_id:
+                            await detach_legacy_marui(owner, body.legacy_session_id)
+                        await db.run("UPDATE service_connections SET session_id=? WHERE connection_id=?",
+                                     (new_id, connection_id))
+                        result = {**view_session(await session_row(owner, new_id)), "service_id": service_id}
+            if old:
+                await dispose_replaced_session(old, who, delete=False)
+            return result
+
+    async def detach_legacy_marui(owner, session_id):
+        if not await db.one("""
+            SELECT 1 FROM sessions WHERE owner_id=? AND session_id=? AND service_connection_id IS NULL
+        """, (owner, session_id)):
+            return
+        await expire_marui_requests(session_id, time.time())
+        if not await db.one("""
+            SELECT 1 FROM marui_requests WHERE session_id=? AND status IN ('queued','running')
+        """, (session_id,)):
+            await db.run("""
+                UPDATE sessions SET marui_seen_at=NULL WHERE session_id=? AND owner_id=? AND service_connection_id IS NULL
+            """, (session_id, owner))
+
+    def marui_session_fields(session, who, now):
+        seen = session["marui_seen_at"]
+        enabled = bool(who["marui_execution"] and seen is not None and not session["service_connection_id"] and not session.get("managed_service_id"))
+        if session.get("managed_service_id"):
+            ready, _, _ = service_readiness(
+                {
+                    "enabled": session.get("managed_enabled"),
+                    "service_id": session.get("service_id"),
+                    "session_id": session["session_id"],
+                    "mcp_connection_ref": session.get("managed_mcp_ref"),
+                    "ledger_ref": session.get("managed_ledger_ref"),
+                    "mcp_bindings": session.get("managed_mcp_bindings"),
+                },
+                codex_access=bool(who["codex_access"]),
+                session_status=session["status"],
+            )
+            service_online = ready
+        else:
+            service_online = bool(
+                session["service_connection_id"] and seen is not None
+                and session["status"] != "closed" and seen > now - MARUI_ONLINE_SECONDS
+            )
+        return {
+            "marui_execution": enabled, "marui_online": enabled and seen > now - MARUI_ONLINE_SECONDS,
+            "service_online": service_online,
+        }
+
+    @app.get("/v1/sessions")
+    async def sessions(status: SessionStatus | None = None, backend: Literal["codex", "antigravity"] | None = None,
+                       limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
+                       marui_only: bool = False, who=Owner):
+        if marui_only and not who["marui_execution"]:
+            return {"data": [], "next_offset": None}
+        async with db.lock:
+            rows = await db.all(f"""
+                SELECT s.*, {LAST_MESSAGE_AT_SQL} AS last_message_at, COALESCE(c.service_id, m.service_id) AS service_id,
+                       m.enabled AS managed_enabled, m.mcp_connection_ref AS managed_mcp_ref,
+                       m.ledger_ref AS managed_ledger_ref, p.mcp_bindings AS managed_mcp_bindings
+                FROM sessions s
+                LEFT JOIN service_connections c ON c.connection_id=s.service_connection_id
+                LEFT JOIN managed_services m ON m.registration_id=s.managed_service_id
+                LEFT JOIN managed_service_profiles p ON p.registration_id=m.registration_id
+                WHERE s.owner_id=? AND s.ephemeral=0 AND (? IS NULL OR s.status=?)
+                    AND (? IS NULL OR s.backend=?)
+                    AND (s.service_connection_id IS NULL OR s.session_id=c.session_id)
+                    AND (s.managed_service_id IS NULL OR s.session_id=m.session_id)
+                    AND (NOT ? OR (s.marui_seen_at IS NOT NULL AND s.service_connection_id IS NULL AND s.managed_service_id IS NULL))
+                ORDER BY (CASE WHEN ? THEN s.marui_seen_at ELSE s.pinned_at END) DESC,
+                    s.created_at DESC, s.session_id
+                LIMIT ? OFFSET ?""",
+                (who["owner_id"], status, status, backend, backend, marui_only, marui_only, limit + 1, offset),
+            )
+        now = time.time()
+        data = [{**view_session(row), **marui_session_fields(row, who, now),
+                 **({"title_pending": True} if row["session_id"] in service.title_tasks else {}),
+                 "last_message_at": utc(row["last_message_at"])} for row in rows[:limit]]
+        return {"data": data, "next_offset": offset + limit if len(rows) > limit else None}
+
+    def turn_input_payload(session_id, row):
+        if row.get("automated"):
+            return None
+        value = json.loads(row["input"]) if row["input"] else None
+        if isinstance(value, dict):
+            return {"role": "user", "content": value["message"], "attachments": [
+                image_reference(session_id, row["turn_id"], "user", position, file["name"])
+                if file["kind"] == "image" else {"name": file["name"], "kind": file["kind"]}
+                for position, file in enumerate(value["attachments"])
+            ]}
+        return {"role": "user", "content": value} if value is not None else None
+
+    async def forward_schedule(request, owner, sid, text):
+        async with db.tx():
+            source = await session_row(owner, sid)
+            if (source["status"] not in ("active", "idle") or source["service_connection_id"]
+                    or source["managed_service_id"] or source["marui_seen_at"] is not None or await busy(sid)):
+                return {"message": "현재 대화에서 마루이 앱에 예약을 전달할 수 없습니다."}
+            tid = await queue(request, sid, text, service_route_config=schedules.APP_ROUTE)
+        service.wake.set()
+        _, result = await wait_turn(sid, tid)
+        return {"message": result["message"]["content"], "turn_id": tid}
+
+    schedules.routes(app, service, Owner, session_row, current_turn, ApiError, forward_schedule)
+
+    @app.get("/v1/sessions/{session_id}")
+    async def get_session(session_id: str, who=Owner):
+        async with db.lock:
+            session = await session_row(who["owner_id"], session_id)
+            result = view_session(session)
+            if session_id in service.title_tasks:
+                result["title_pending"] = True
+            activity = await db.one(f"SELECT {LAST_MESSAGE_AT_SQL} AS at FROM sessions s WHERE s.session_id=?",
+                                    (session_id,))
+            result["last_message_at"] = utc(activity["at"])
+            pending_rows = await db.all("""
+                SELECT turn_id, status, input, created_at FROM turns WHERE session_id=? AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id) AND status IN ('running','queued')
+                    AND marui_request_id IS NULL AND superseded_by_turn_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                ORDER BY (status='running') DESC, urgent DESC, ordinal
+            """, (session_id,))
+            pending = {"turn_id": pending_rows[0]["turn_id"], "status": pending_rows[0]["status"]} if pending_rows else None
+            pending_turns = [{
+                "turn_id": row["turn_id"],
+                "status": row["status"],
+                "created_at": utc(row["created_at"]),
+                "input": turn_input_payload(session_id, row),
+            } for row in pending_rows]
+            marui = marui_session_fields(session, who, time.time())
+            active = None
+            if marui["marui_execution"]:
+                active = await db.one("""
+                    SELECT * FROM marui_requests WHERE session_id=? AND status IN ('queued','running')
+                """, (session_id,))
+            return {**result, **marui, "current_turn": pending, "pending_turns": pending_turns,
+                    "marui_active_request": marui_view(active) if active else None}
+
+    async def marui_enabled(owner_id):
+        return await db.one(
+            "SELECT 1 FROM clients WHERE owner_id=? AND enabled=1 AND marui_execution=1", (owner_id,),
+        )
+
+    async def marui_session(who, session_id):
+        session = await session_row(who["owner_id"], session_id)
+        protect_instant(session)
+        if not await marui_enabled(who["owner_id"]):
+            raise ApiError("marui_execution_disabled", 403)
+        require_backend(who, session["backend"])
+        return session
+
+    def marui_view(row):
+        return result_view(row, time.time())
+
+    async def expire_marui_requests(session_id, now):
+        await db.run("""
+            UPDATE marui_requests SET status='failed',
+                completed_at=CASE WHEN status='queued' THEN created_at+? ELSE claimed_at+? END,
+                reply=CASE WHEN status='queued' THEN ? ELSE ? END
+            WHERE session_id=? AND ((status='queued' AND created_at<=?)
+                                 OR (status='running' AND claimed_at<=?))
+        """, (MARUI_QUEUE_SECONDS, MARUI_RUN_SECONDS, EXPIRED_QUEUE_REPLY, EXPIRED_RUN_REPLY,
+              session_id, now - MARUI_QUEUE_SECONDS, now - MARUI_RUN_SECONDS))
+
+    @app.post("/v1/sessions/{session_id}/marui/requests", status_code=202)
+    async def enqueue_marui(session_id: str, body: MaruiRequest, who=Owner):
+        now = time.time()
+        async with db.tx():
+            session = await marui_session(who, session_id)
+            if session["service_connection_id"]:
+                raise ApiError("service_channel_execution_only", 403)
+            await expire_marui_requests(session_id, now)
+            old = await db.one("SELECT * FROM marui_requests WHERE request_id=? AND session_id=?",
+                               (body.request_id, session_id))
+            if old:
+                if old["message"] != body.message:
+                    raise ApiError("marui_request_conflict", 409)
+                return marui_view(old)
+            active = await db.one("""
+                SELECT 1 FROM marui_requests WHERE session_id=? AND status IN ('queued','running')
+            """, (session_id,))
+            if active:
+                raise ApiError("marui_request_active", 409)
+            if session["marui_seen_at"] is None or session["marui_seen_at"] <= now - MARUI_ONLINE_SECONDS:
+                raise ApiError("marui_app_offline", 409)
+            await db.run("""
+                INSERT INTO marui_requests (request_id, session_id, message, status, created_at)
+                VALUES (?,?,?,'queued',?) ON CONFLICT(request_id) DO NOTHING
+            """, (body.request_id, session_id, body.message, now))
+            row = await db.one("SELECT * FROM marui_requests WHERE request_id=? AND session_id=?",
+                               (body.request_id, session_id))
+            if row is None:
+                raise ApiError("marui_request_conflict", 409)
+            return marui_view(row)
+
+    @app.get("/v1/sessions/{session_id}/marui/requests/{request_id}")
+    async def get_marui_request(session_id: str, request_id: str, who=Owner):
+        async with db.tx():
+            await marui_session(who, session_id)
+            await expire_marui_requests(session_id, time.time())
+            row = await db.one("SELECT * FROM marui_requests WHERE request_id=? AND session_id=?",
+                               (request_id, session_id))
+            if row is None:
+                raise ApiError("marui_request_not_found", 404)
+            return marui_view(row)
+
+    async def claim_session(session, now):
+        session_id = session["session_id"]
+        await db.run("""
+            UPDATE sessions SET marui_seen_at=? WHERE session_id=? AND (marui_seen_at IS NULL OR marui_seen_at<=?)
+        """, (now, session_id, now - 12))
+        await expire_marui_requests(session_id, now)
+        row = await db.one("SELECT * FROM marui_requests WHERE session_id=? AND status='queued'", (session_id,))
+        if row is None or await busy(session_id):
+            return {"request": None}
+        if row["source_turn_id"] and (session["status"] != "active" or session["last_used_at"] + session["ttl_seconds"] <= now):
+            await db.run("""
+                UPDATE marui_requests SET status='failed', reply=?, completed_at=? WHERE request_id=?
+            """, ("서비스 채널이 활성 상태를 벗어나 요청을 실행하지 않았습니다.", now, row["request_id"]))
+            return {"request": None}
+        claim_id = uid("claim")
+        await db.run("""
+            UPDATE marui_requests SET status='running', claim_id=?, claimed_at=? WHERE request_id=?
+        """, (claim_id, now, row["request_id"]))
+        return {"request": {"request_id": row["request_id"], "message": row["message"], "claim_id": claim_id}}
+
+    @app.post("/v1/sessions/{session_id}/marui/claim")
+    async def claim_marui(request: Request, session_id: str, who=Owner):
+        if "authorization" not in request.headers:
+            raise ApiError("marui_device_key_required", 403)
+        async with db.tx():
+            session = await marui_session(who, session_id)
+            if session["service_connection_id"]:
+                raise ApiError("service_channel_execution_only", 403)
+            return await claim_session(session, time.time())
+
+    async def finish_delivery(session_id, request_id, body, now):
+        await expire_marui_requests(session_id, now)
+        row = await db.one("""
+            SELECT * FROM marui_requests WHERE session_id=? AND request_id=? AND claim_id=?
+        """, (session_id, request_id, body.claim_id))
+        if row is None:
+            raise ApiError("marui_request_not_found", 404)
+        if row["status"] == "running":
+            await db.run("""
+                UPDATE marui_requests SET status=?, reply=?, completed_at=? WHERE request_id=?
+            """, ("completed" if body.ok else "failed", body.reply, now, request_id))
+            if row["source_turn_id"]:
+                await db.run("UPDATE turns SET output=? WHERE turn_id=?", (body.reply, row["source_turn_id"]))
+                if body.ok and (body.reply or "").strip():
+                    target_meta = await db.one(
+                        """
+                        SELECT s.owner_id, COALESCE(c.service_id, 'marui') AS service_id
+                        FROM sessions s
+                        LEFT JOIN service_connections c ON c.connection_id=s.service_connection_id
+                        WHERE s.session_id=?
+                        """,
+                        (session_id,),
+                    )
+                    if target_meta:
+                        sid = target_meta["service_id"]
+                        await record_service_cache(
+                            db,
+                            target_meta["owner_id"],
+                            service_id=sid,
+                            display_name="마루이 서비스" if sid == "marui" else sid,
+                            source_type="connected",
+                            source_turn_id=row["source_turn_id"],
+                            query=row["message"],
+                            reply=body.reply,
+                            now=now,
+                        )
+        return {"received": True}
+
+    @app.post("/v1/sessions/{session_id}/marui/requests/{request_id}/result")
+    async def finish_marui(request: Request, session_id: str, request_id: str, body: MaruiResult, who=Owner):
+        if "authorization" not in request.headers:
+            raise ApiError("marui_device_key_required", 403)
+        async with db.tx():
+            session = await session_row(who["owner_id"], session_id)
+            if session["service_connection_id"]:
+                raise ApiError("service_channel_execution_only", 403)
+            return await finish_delivery(session_id, request_id, body, time.time())
+
+    @app.post("/v1/service-connections/{connection_id}/claim")
+    async def claim_service(request: Request, connection_id: str, who=Owner):
+        async with db.tx():
+            connection = await service_binding(who["owner_id"], connection_id, request)
+            session = await session_row(who["owner_id"], connection["session_id"])
+            require_backend(who, session["backend"])
+            return {"session_id": session["session_id"], **await claim_session(session, time.time())}
+
+    @app.post("/v1/service-connections/{connection_id}/requests/{request_id}/result")
+    async def finish_service(request: Request, connection_id: str, request_id: str, body: MaruiResult, who=Owner):
+        async with db.tx():
+            connection = await service_binding(who["owner_id"], connection_id, request)
+            return await finish_delivery(connection["session_id"], request_id, body, time.time())
+
+    @app.patch("/v1/sessions/{session_id}")
+    async def edit_session(session_id: str, body: Edit, who=Owner):
+        async with db.tx():
+            row = await session_row(who["owner_id"], session_id)
+            protect_instant(row)
+            if row["service_connection_id"] or row["managed_service_id"]:
+                raise ApiError("service_channel_execution_only", 403)
+            name = body.name if "name" in body.model_fields_set else row["name"]
+            now = time.time()
+            pinned_at = row["pinned_at"]
+            if "pinned" in body.model_fields_set:
+                pinned_at = (pinned_at or now) if body.pinned else None
+            await db.run("UPDATE sessions SET name=?, pinned_at=?, updated_at=? WHERE session_id=?",
+                         (name, pinned_at, now, session_id))
+            return view_session(await session_row(who["owner_id"], session_id))
+
+    @app.post("/v1/sessions/{session_id}/chat")
+    async def chat(request: Request, session_id: str, body: Chat, who=Owner):
+        if body.stream and body.asynchronous:
+            raise ApiError("incompatible_stream_and_async", 400)
+        owner, idem = who["owner_id"], idempotent(request, body)
+        if sum(len(item.frames) for item in body.attachments) > 4:
+            raise ApiError("too_many_attachment_images", 422)
+        title_fallback = None
+        message = body.message
+        if body.attachments:
+            message = {"message": message, "attachments": [item.model_dump() for item in body.attachments]}
+        async with service.session_lock(session_id):
+            async with db.tx():
+                session = await session_row(owner, session_id)
+                require_backend(who, session["backend"])
+                claim = request.headers.get("x-marui-claim")
+                connection_id = session["service_connection_id"]
+                if session["managed_service_id"]:
+                    raise ApiError("service_channel_execution_only", 403)
+                if connection_id:
+                    if not claim:
+                        raise ApiError("service_channel_execution_only", 403)
+                    connection = await service_binding(owner, connection_id, request)
+                    if connection["session_id"] != session_id:
+                        raise ApiError("service_channel_inactive", 409)
+                tid = await previous(owner, idem)
+                if not tid:
+                    if body.reply_to_clarification is not None:
+                        latest = await db.one("""SELECT turn_id, status, output FROM turns
+                            WHERE session_id=? AND superseded_by_turn_id IS NULL AND marui_request_id IS NULL
+                              AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                            ORDER BY ordinal DESC LIMIT 1""", (session_id,))
+                        if (not latest or latest["turn_id"] != body.reply_to_clarification
+                                or latest["status"] != "completed" or not chat_plan.clarification(latest["output"])):
+                            raise ApiError("clarification_outdated", 409, "이미 이어진 대화입니다. 최신 메시지를 확인해 주세요.")
+                    relay = None
+                    if claim or session["marui_seen_at"] is not None:
+                        await expire_marui_requests(session_id, time.time())
+                        relay = await db.one("""
+                            SELECT request_id, claim_id, source_turn_id FROM marui_requests
+                            WHERE session_id=? AND status='running'
+                        """, (session_id,))
+                    if claim and ("authorization" not in request.headers or relay is None
+                                  or claim != relay["claim_id"] or (not connection_id and not await marui_enabled(owner))):
+                        raise ApiError("marui_claim_invalid", 403)
+                    if relay and not claim:
+                        raise ApiError("session_busy", 409)
+                    if relay and relay["source_turn_id"] and (
+                        session["status"] != "active" or session["last_used_at"] + session["ttl_seconds"] <= time.time()
+                    ):
+                        raise ApiError("marui_target_inactive", 409, "마루이 대화가 활성 상태를 벗어나 실행을 중단했습니다.")
+                    if session["status"] not in {"active", "idle"}:
+                        raise ApiError("session_requires_resume", 409)
+                    policy_snapshot = None
+                    if (who["marui_execution"] and not relay and session["marui_seen_at"] is None
+                            and not body.attachments and len(body.message) <= MARUI_TEXT_LIMIT
+                            and body.marui_auto_route is not False and
+                            (body.marui_auto_route or "authorization" not in request.headers)):
+                        policy_snapshot = INSTALL_POLICY.model_dump_json()
+                    service_route_snapshot = None
+                    if not relay and session["marui_seen_at"] is None:
+                        svc_rows = await db.all("""
+                            SELECT m.*, s.status AS session_status, p.display_name, p.mcp_bindings, p.skill_ids
+                            FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
+                            LEFT JOIN managed_service_profiles p USING (registration_id)
+                            WHERE m.owner_id=? AND m.enabled=1
+                        """, (owner,))
+                        stored = await packages.load(db, owner) if svc_rows else None
+                        pending = {
+                            item["service_id"]: item["task_id"] for item in await db.all("""
+                                SELECT t.service_id, t.task_id FROM service_tasks t
+                                WHERE t.source_session_id=? AND t.status='awaiting_confirmation'
+                                  AND NOT EXISTS (
+                                    SELECT 1 FROM service_tasks newer
+                                    WHERE newer.source_session_id=t.source_session_id AND newer.registration_id=t.registration_id
+                                      AND newer.rowid>t.rowid
+                                  )
+                            """, (session_id,))
+                        }
+                        route_entries = []
+                        for svc_row in svc_rows:
+                            ready, _, _ = service_readiness(
+                                svc_row, codex_access=bool(who["codex_access"]),
+                                session_status=svc_row.get("session_status"),
+                            )
+                            defn = get_service_definition(svc_row["service_id"])
+                            if not ready:
+                                continue
+                            skills = selected_service_skills(encoded(stored["skills"]) if stored else None, svc_row)
+                            if svc_row["service_id"] == "web-search" and not has_web_tools(skills):
+                                continue
+                            profile = (await packages.ledger_profile(db, owner)
+                                       if svc_row["service_id"] == HOUSEHOLD_LEDGER_SERVICE_ID
+                                       and any(s["id"] == BANK_SKILL_ID for s in skills) else {})
+                            label = svc_row["display_name"] or (defn.display_name if defn else svc_row["service_id"])
+                            # Share public capability labels only. Service prompts and memory stay isolated.
+                            route_entries.append({
+                                "service_id": svc_row["service_id"], "display_name": label,
+                                "description": profile.get("description", defn.description if defn else label),
+                                "skills": [skill["name"] for skill in skills],
+                                "intents": {"dispatch": "현재 요청에 이 서비스의 기능이 필요할 때"},
+                                "ignore": "인용, 가정, 단순한 기능 설명, 실행 의도가 불분명한 요청",
+                                "pending_task_id": pending.get(svc_row["service_id"]),
+                            })
+                            if defn and defn.intents and who["ledger_execution"]:
+                                route_entries.append({
+                                    "service_id": defn.service_id,
+                                    "intents": profile.get("intents", defn.intents),
+                                    "ignore": defn.ignore_rule,
+                                })
+                        if not body.attachments and len(body.message) <= MARUI_TEXT_LIMIT and body.marui_auto_route is not False:
+                            relays = await db.all("""
+                                SELECT DISTINCT c.service_id FROM service_connections c
+                                JOIN sessions s ON s.session_id=c.session_id
+                                WHERE c.owner_id=? AND s.status<>'closed'
+                            """, (owner,))
+                            registered_ids = {entry["service_id"] for entry in route_entries}
+                            for target in relays:
+                                service_id = target["service_id"]
+                                if service_id not in registered_ids:
+                                    is_marui = service_id == "marui"
+                                    relay_intent = (
+                                        "마루이 앱에 연결된 스마트홈 기기의 상태 조회나 명시적인 제어 요청을 "
+                                        "마루이 서비스에 전달할 때"
+                                        if is_marui else "사용자가 이 외부 서비스의 기능을 요청할 때"
+                                    )
+                                    route_entries.append({
+                                        **target,
+                                        "display_name": "마루이 서비스" if is_marui else service_id,
+                                        "intents": {"relay": relay_intent},
+                                        "ignore": "인용, 기능 설명, 가정 또는 불명확한 요청",
+                                    })
+                        if route_entries:
+                            service_route_snapshot = encoded(route_entries)
+                    if (body.auto_title and session["name"] is None and not session["instant"]
+                            and not connection_id and not relay and session["marui_seen_at"] is None
+                            and not session["parent_session_id"] and not await db.one(
+                                "SELECT 1 FROM turns WHERE session_id=? LIMIT 1", (session_id,)
+                            )):
+                        title_fallback = " ".join(body.message.split())[:60]
+                        await db.run("UPDATE sessions SET name=? WHERE session_id=?", (title_fallback, session_id))
+                    tid = await queue(
+                        request, session_id, message, relay["request_id"] if relay else None,
+                        policy_snapshot, service_route_snapshot,
+                    )
+                    if not relay and session["marui_seen_at"] is None:
+                        await db.run("UPDATE turns SET plan_mode=? WHERE turn_id=?", (int(body.plan_mode),tid))
+                    await remember(owner, idem, tid)
+                    service.received[tid] = request.state.received
+                    service.wake.set()
+            if title_fallback:
+                service.title_tasks[session_id] = asyncio.create_task(
+                    service.generate_title(session, body.message, title_fallback)
+                )
+        if body.stream:
+            return streaming(session_stream(session_id, tid), tid)
+        if body.asynchronous:
+            async with db.lock:
+                result = await current_turn(await turn_row(session_id, tid))
+            return JSONResponse(result, 202, headers={"X-Turn-ID": tid})
+        _row, result = await wait_turn(session_id, tid)
+        return JSONResponse(result, headers={"X-Turn-ID": tid})
+
+    async def transition(who, session_id, operation):
+        owner = who["owner_id"]
+        async with service.session_lock(session_id):
+            async with db.lock:
+                session = await session_row(owner, session_id)
+                protect_instant(session)
+                if session["service_connection_id"] or session["managed_service_id"]:
+                    raise ApiError("service_channel_execution_only", 403)
+                if await busy(session_id):
+                    raise ApiError("session_busy", 409)
+            thread = session["codex_thread_id"]
+            is_antigravity = session["backend"] == "antigravity"
+            upstream_deleted = False
+            if operation == "resume":
+                require_backend(who, session["backend"])
+                try:
+                    await service.resume_backend_session(session, who)
+                except BackendError as exc:
+                    if not is_antigravity and exc.code == "backend_rejected":
+                        async with db.tx():
+                            await db.run("UPDATE sessions SET status='unavailable', updated_at=? WHERE session_id=?",
+                                         (time.time(), session_id))
+                        raise ApiError("codex_thread_unavailable", 503) from exc
+                    raise
+            elif is_antigravity and operation == "close":
+                await antigravity.close(session["antigravity_session_id"])
+            elif is_antigravity and antigravity.allowed(owner, who["antigravity_access"]):
+                upstream_deleted = await antigravity.delete(session["antigravity_session_id"])
+            elif thread:
+                await codex.unload(thread)
+            async with db.tx():
+                if operation == "delete":
+                    await db.run("""
+                        DELETE FROM idempotency WHERE result_reference=? OR result_reference IN
+                        (SELECT turn_id FROM turns WHERE session_id=?)""", (session_id, session_id))
+                    await db.run("DELETE FROM sessions WHERE session_id=?", (session_id,))
+                    field = "antigravity_history_deleted" if is_antigravity else "codex_history_deleted"
+                    return {"session_id": session_id, "status": "deleted", field: upstream_deleted}
+                status = "active" if operation == "resume" else "closed"
+                now = time.time()
+                await db.run("UPDATE sessions SET status=?, updated_at=?, last_used_at=? WHERE session_id=?",
+                             (status, now, now, session_id))
+                return view_session(await session_row(owner, session_id))
+
+    @app.post("/v1/sessions/{session_id}/resume")
+    async def resume(session_id: str, who=Owner):
+        return await transition(who, session_id, "resume")
+
+    @app.post("/v1/sessions/{session_id}/close")
+    async def close(session_id: str, who=Owner):
+        return await transition(who, session_id, "close")
+
+    @app.delete("/v1/sessions/{session_id}")
+    async def delete(session_id: str, who=Owner):
+        return await transition(who, session_id, "delete")
+
+    @app.post("/v1/sessions/{session_id}/fork", status_code=201)
+    async def fork(request: Request, session_id: str, body: Fork | None = None, who=Owner):
+        body = body or Fork()
+        owner, idem = who["owner_id"], idempotent(request, body)
+        async with service.session_lock(session_id):
+            async with db.lock:
+                original = await session_row(owner, session_id)
+                protect_instant(original)
+                if original["service_connection_id"] or original["managed_service_id"]:
+                    raise ApiError("service_channel_execution_only", 403)
+                require_backend(who, original["backend"])
+                ref = await previous(owner, idem)
+                if ref:
+                    return view_session(await session_row(owner, ref))
+                if await busy(session_id):
+                    raise ApiError("session_busy", 409)
+            thread = original["codex_thread_id"]
+            agent_session = None
+            if original["backend"] == "antigravity":
+                agent_session, _ = await antigravity.open(old=original["antigravity_session_id"], fork=True,
+                                                         tools=True)
+            if thread:
+                _, thread = await codex.thread(original["model"], original["instructions"], old=thread, fork=True,
+                                                tools=True)
+            spec = Create(name=body.name, backend=original["backend"], model=original["model"],
+                          reasoning_effort=original["reasoning_effort"] if original["backend"] == "codex" else None,
+                          instructions=original["instructions"], ttl_seconds=original["ttl_seconds"])
+            async with db.tx():
+                ref = await new_session(owner, spec, spec.model, parent=session_id, thread=thread,
+                                        agent_session=agent_session,
+                                        general_memory_tools=original["general_memory_tools"])
+                for row in await db.all("""
+                    SELECT * FROM turns WHERE session_id=? AND status='completed' AND superseded_by_turn_id IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                    ORDER BY ordinal
+                """, (session_id,)):
+                    turn_id = uid("turn")
+                    batch = await batch_view(db, row["turn_id"], time.time())
+                    output = batch["content"] if batch else row["output"]
+                    await db.run("""
+                        INSERT INTO turns(turn_id,session_id,request_id,status,input,output,usage,created_at,started_at,completed_at)
+                        VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                        (turn_id, ref, uid("req"), row["status"], row["input"], output, row["usage"],
+                         row["created_at"], row["started_at"], row["completed_at"]),
+                    )
+                    await db.run("""INSERT INTO reply_images (turn_id, position, mime, data)
+                                    SELECT ?, position, mime, data FROM reply_images WHERE turn_id=?""",
+                                 (turn_id, row["turn_id"]))
+                    await copy_artifacts(db, row["turn_id"], turn_id)
+                    if batch:
+                        for part in batch["parts"]:
+                            await copy_artifacts(db, part["part_turn_id"], turn_id, append=True)
+                await remember(owner, idem, ref)
+                return view_session(await session_row(owner, ref))
+
+    async def antigravity_options(session_id, who, settings):
+        owner = who["owner_id"]
+        async with service.session_lock(session_id):
+            async with db.lock:
+                row = await session_row(owner, session_id)
+                protect_instant(row)
+                if row["service_connection_id"] and settings is not None:
+                    raise ApiError("service_channel_execution_only", 403)
+                if row["backend"] != "antigravity":
+                    raise ApiError("antigravity_session_required", 409)
+                if row["status"] not in {"active", "idle"}:
+                    raise ApiError("session_requires_resume", 409)
+                if await busy(session_id):
+                    raise ApiError("session_busy", 409)
+            antigravity.require_owner(owner, who["antigravity_access"])
+            sid, options = await antigravity.open(old=row["antigravity_session_id"], tools=True)
+            if settings is not None:
+                try:
+                    options = await antigravity.configure(sid, model=settings.model, reasoning=settings.reasoning)
+                finally:
+                    model = next((item["current_value"] for item in antigravity.loaded.get(sid, [])
+                                  if item["category"] == "model"), None)
+                    reasoning = next((item["current_value"] for item in antigravity.loaded.get(sid, [])
+                                      if item["category"] == "reasoning"), None)
+                    async with db.tx():
+                        await db.run(
+                            "UPDATE sessions SET model=?, reasoning_effort=?, updated_at=? WHERE session_id=?",
+                            (model or row["model"], reasoning, time.time(), session_id),
+                        )
+            return {"data": options}
+
+    @app.get("/v1/sessions/{session_id}/options")
+    async def get_agent_options(session_id: str, who=Owner):
+        return await antigravity_options(session_id, who, None)
+
+    @app.patch("/v1/sessions/{session_id}/options")
+    async def set_agent_options(session_id: str, body: AgentOptions, who=Owner):
+        return await antigravity_options(session_id, who, body)
+
+    @app.delete("/v1/sessions/instant/history")
+    async def clear_instant_history(who=Owner):
+        async with db.tx():
+            session = await db.one("SELECT session_id FROM sessions WHERE instant=1 AND owner_id=?", (who["owner_id"],))
+            if not session:
+                raise ApiError("session_not_found", 404)
+            sid = session["session_id"]
+            if await service_busy(sid) or await db.one("""
+                SELECT 1 FROM service_tasks WHERE source_session_id=? AND status IN ('queued','running')
+                UNION ALL SELECT 1 FROM marui_requests r JOIN turns t ON t.turn_id=r.source_turn_id
+                WHERE t.session_id=? AND r.status IN ('queued','running')""", (sid, sid)):
+                raise ApiError("session_busy", 409)
+            await db.run("""DELETE FROM idempotency WHERE owner_id=? AND result_reference IN
+                           (SELECT turn_id FROM turns WHERE session_id=?)""", (who["owner_id"], sid))
+            await db.run("DELETE FROM turns WHERE session_id=?", (sid,))
+            await db.run("UPDATE automation_settings SET checked=0,sent=0 WHERE owner_id=?", (who["owner_id"],))
+            await db.run("UPDATE sessions SET context_start=0,context_summary=NULL WHERE session_id=?", (sid,))
+            return {"cleared": True}
+
+    async def list_turns(owner, session_id, limit, offset, history=False, include_incomplete=False, before=None):
+        async with db.lock:
+            session = await session_row(owner, session_id)
+            if history and before is not None and session.get("instant"):
+                rows = await db.all("""SELECT *, EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id) AS automated FROM turns WHERE session_id=? AND ordinal<?
+                    AND marui_request_id IS NULL AND superseded_by_turn_id IS NULL
+                    AND (status='completed' OR (? AND status IN ('failed','cancelled','timed_out','unknown')))
+                    AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                    ORDER BY ordinal DESC LIMIT ?""", (session_id, before, include_incomplete, limit + 1))
+                page = list(reversed(rows[:limit]))
+                items = [dict(await current_turn(row), input=turn_input_payload(session_id, row)) for row in page]
+                return {"data": items, "before": page[0]["ordinal"] if len(rows)>limit else None, "next_offset": None}
+            if history:
+                rows = await db.all("""
+                    WITH timeline AS (
+                        SELECT turn_id AS ref, 0 AS external, created_at FROM turns
+                        WHERE session_id=? AND marui_request_id IS NULL AND superseded_by_turn_id IS NULL AND (
+                            status='completed' OR (? AND status IN ('failed','cancelled','timed_out','unknown')))
+                          AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                        UNION ALL
+                        SELECT request_id, 1, created_at FROM marui_requests
+                        WHERE session_id=? AND (status='completed' OR (? AND status='failed'))
+                    )
+                    SELECT t.*, EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=t.turn_id) AS automated, m.request_id AS external_id, m.message AS external_message, m.reply AS external_reply,
+                        m.created_at AS external_created_at, m.completed_at AS external_completed_at
+                    FROM timeline x LEFT JOIN turns t ON x.external=0 AND t.turn_id=x.ref
+                    LEFT JOIN marui_requests m ON x.external=1 AND m.request_id=x.ref
+                    ORDER BY x.created_at, x.ref LIMIT ? OFFSET ?
+                """, (session_id, include_incomplete, session_id, include_incomplete, limit + 1, offset))
+            else:
+                rows = await db.all("""
+                    SELECT * FROM turns WHERE session_id=?
+                        AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                    ORDER BY ordinal LIMIT ? OFFSET ?
+                """, (session_id, limit + 1, offset))
+            items = []
+            for row in rows[:limit]:
+                if row.get("external_id"):
+                    items.append({
+                        "external_request_id": row["external_id"], "status": "completed",
+                        "created_at": utc(row["external_created_at"]), "completed_at": utc(row["external_completed_at"]),
+                        "input": {"role": "user", "content": row["external_message"]},
+                        "message": {"role": "assistant", "content": row["external_reply"]},
+                    })
+                    continue
+                item = await current_turn(row)
+                if history:
+                    item["input"] = turn_input_payload(session_id, row)
+                items.append(item)
+        return {"data": items, "next_offset": offset + limit if len(rows) > limit else None}
+
+    @app.get("/v1/sessions/{session_id}/history")
+    async def history(session_id: str, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
+                      include_incomplete: bool = False, before: int | None = Query(None, ge=1, le=2**63-1), who=Owner):
+        return await list_turns(who["owner_id"], session_id, limit, offset, history=True, include_incomplete=include_incomplete, before=before)
+
+    @app.get("/v1/sessions/{session_id}/turns")
+    async def turns(session_id: str, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0), who=Owner):
+        return await list_turns(who["owner_id"], session_id, limit, offset)
+
+    @app.get("/v1/sessions/{session_id}/turns/{turn_id}")
+    async def turn(session_id: str, turn_id: str, who=Owner):
+        async with db.lock:
+            await session_row(who["owner_id"], session_id)
+            return await current_turn(await turn_row(session_id, turn_id))
+
+    @app.post("/v1/sessions/{session_id}/turns/{turn_id}/plan")
+    async def decide_plan(session_id: str, turn_id: str, body: PlanDecision, who=Owner):
+        async with db.tx():
+            session = await session_row(who["owner_id"],session_id)
+            require_backend(who,session["backend"])
+            if session["status"] not in {"idle","active"}:
+                raise ApiError("session_requires_resume",409)
+            row = await turn_row(session_id,turn_id)
+            plan = await db.one("SELECT * FROM chat_plans WHERE turn_id=?",(turn_id,))
+            if not plan or not row["plan_mode"] or plan["phase"] != "approval" or plan["revision"] != body.revision:
+                raise ApiError("plan_decision_stale",409)
+            if body.action == "approve":
+                await db.run("UPDATE chat_plans SET phase='executing' WHERE turn_id=?",(turn_id,))
+            elif body.action == "cancel":
+                await db.run("UPDATE chat_plans SET phase='cancelled' WHERE turn_id=?",(turn_id,))
+                await db.run("UPDATE turns SET output='계획을 취소했습니다.' WHERE turn_id=?",(turn_id,))
+            else:
+                if not body.note.strip():
+                    raise ApiError("plan_revision_required",422)
+                await db.run("""UPDATE chat_plans SET phase='planning',revision=revision+1,note=? WHERE turn_id=?""",
+                             (plan["note"]+"\n"+body.note.strip(),turn_id))
+                await db.run("UPDATE turns SET status='queued',output=NULL,completed_at=NULL WHERE turn_id=?",(turn_id,))
+            service.wake.set()
+            return await current_turn(await turn_row(session_id,turn_id))
+
+    @app.post("/v1/sessions/{session_id}/turns/{turn_id}/retry", status_code=202)
+    async def retry_turn(request: Request, session_id: str, turn_id: str, who=Owner):
+        async with db.lock:
+            await session_row(who["owner_id"], session_id)
+            row = await turn_row(session_id, turn_id)
+            item = await current_turn(row)
+        if item["status"] not in {"failed", "cancelled", "timed_out", "unknown"} or not row["input"]:
+            raise ApiError("turn_retry_unavailable", 409)
+        value = json.loads(row["input"])
+        fields = value if isinstance(value, dict) else {"message": value}
+        return await chat(request, session_id, Chat.model_validate({
+            **fields, "async": True, "plan_mode": bool(row["plan_mode"]), "marui_auto_route": bool(row["marui_auto_route"]),
+        }), who)
+
+    @app.get("/v1/sessions/{session_id}/turns/{turn_id}/images/{source}/{position}")
+    async def turn_image(session_id: str, turn_id: str, source: Literal["user", "assistant"], position: int, who=Owner):
+        async with db.lock:
+            await session_row(who["owner_id"], session_id)
+            row = await turn_row(session_id, turn_id)
+            if source == "assistant":
+                image = await db.one("SELECT mime, data FROM reply_images WHERE turn_id=? AND position=?", (turn_id, position))
+            else:
+                value = json.loads(row["input"]) if row["input"] else None
+                files = value["attachments"] if isinstance(value, dict) else []
+                image = None
+                if 0 <= position < len(files) and files[position]["kind"] == "image":
+                    image = {"mime": "image/jpeg", "data": base64.b64decode(files[position]["frames"][0])}
+        if image is None:
+            raise ApiError("image_not_found", 404)
+        return Response(image["data"], media_type=image["mime"], headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        })
+
+    preview_base = "/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{position}"
+    active_preview_actions = set()
+    active_preview_streams = set()
+    conversion_slot = asyncio.Semaphore(1)
+
+    async def interactive_context(owner, session_id, turn_id, position):
+        async with db.lock:
+            session = await session_row(owner, session_id)
+            turn = await turn_row(session_id, turn_id)
+            if (session["status"] not in {"active", "idle", "expired"} or session["service_id"]
+                    or turn["status"] != "completed" or turn["superseded_by_turn_id"]):
+                raise ApiError("preview_unavailable", 409)
+            row = await db.one(
+                "SELECT data FROM reply_artifacts JOIN reply_views USING(turn_id,position) "
+                "WHERE turn_id=? AND position=? AND mime=?", (turn_id, position, interactive_view.MIME))
+            if not row:
+                old = await db.one("SELECT name,data FROM reply_artifacts WHERE turn_id=? AND position=? AND name GLOB '*.marui.json'",
+                                   (turn_id, position))
+                if old and interactive_view.expense_template(old["name"], old["data"]):
+                    return interactive_view.View(template="shared_expense"), "instant" if session["instant"] else "general"
+        if not row or not (view := interactive_view.parse(row["data"])):
+            raise ApiError("preview_unavailable", 404)
+        # Expiry unloads the model thread. Only the fixed, separately authorized ledger UI
+        # works from history. Generated code and live streams still require an active session.
+        if session["status"] == "expired" and not view.template:
+            raise ApiError("session_requires_resume", 409)
+        return view, "instant" if session["instant"] else "general"
+
+    @app.get(preview_base + "/controls")
+    async def preview_controls(session_id: str, turn_id: str, position: int, who=Owner):
+        view, _ = await interactive_context(who["owner_id"], session_id, turn_id, position)
+        return view.controls()
+
+    from . import cards
+
+    @app.get(preview_base + "/state")
+    async def card_state(session_id: str, turn_id: str, position: int, who=Owner):
+        view, _ = await interactive_context(who["owner_id"], session_id, turn_id, position)
+        if not (view.inline or view.template):
+            raise ApiError("preview_unavailable", 404)
+        async with db.lock:
+            return await cards.read(db, turn_id, position)
+
+    @app.put(preview_base + "/state")
+    async def save_card_state(session_id: str, turn_id: str, position: int, body: interactive_view.StateUpdate, who=Owner):
+        view, _ = await interactive_context(who["owner_id"], session_id, turn_id, position)
+        if not view.inline or len(encoded(body.state).encode()) > 16384:
+            raise ApiError("invalid_card_state", 422)
+        async with db.tx():
+            if not await cards.save(db, turn_id, position, body.revision, body.state):
+                raise ApiError("card_state_conflict", 409)
+        return {"revision": body.revision + 1}
+
+    @app.post(preview_base + "/expense/{operation}")
+    async def expense_card(session_id: str, turn_id: str, position: int, operation: Literal["refresh","prepare","confirm","cancel"],
+                           body: interactive_view.Invocation, who=Owner):
+        owner = who["owner_id"]
+        view, channel = await interactive_context(owner, session_id, turn_id, position)
+        if view.template != "shared_expense" or not can_approve_general_tools(who):
+            raise ApiError("skill_operation_denied", 403)
+        if not await key_runner.channel_enabled(db, owner, channel):
+            raise ApiError("runner_disconnected", 403)
+        lock = service.session_lock("expense:" + turn_id + ":" + str(position))
+        if lock.locked():
+            raise ApiError("preview_busy", 409)
+        try:
+            async with lock, asyncio.timeout(45):
+                return await cards.expense(service, owner, session_id, turn_id, position, operation, body)
+        except TimeoutError:
+            raise ApiError("preview_result_unknown", 504) from None
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code, 409) from None
+
+    @app.post(preview_base + "/actions/{action_id}")
+    async def preview_action(session_id: str, turn_id: str, position: int, action_id: str,
+                             body: interactive_view.Invocation, request: Request, who=Owner):
+        owner = who["owner_id"]
+        view, channel = await interactive_context(owner, session_id, turn_id, position)
+        action = next((item for item in view.actions if item.id == action_id), None)
+        if not action or set(body.inputs) != {field.id for field in action.inputs}:
+            raise ApiError("invalid_preview_action", 422)
+        if not await key_runner.channel_enabled(db, owner, channel):
+            raise ApiError("runner_disconnected", 403)
+        if owner in active_preview_actions:
+            raise ApiError("preview_busy", 409)
+        active_preview_actions.add(owner)
+        try:
+            idem = (request.url.path, body.request_id, digest(encoded(body.inputs)))
+            async with db.tx():
+                prior = await previous(owner, idem)
+                if prior:
+                    if view.inline and prior.startswith("result:"):
+                        return JSONResponse(json.loads(prior[7:]), headers={"Cache-Control": "no-store"})
+                    raise ApiError("preview_already_requested", 409)
+                await remember(owner, idem, "dispatched")
+            async with asyncio.timeout(30):
+                runner = key_runner.SkillRunner(db, owner, channel, asyncio.Event(), timeout_seconds=30)
+                result = await runner.run(action.python, body.inputs)
+            if len(encoded(result).encode()) > 65536:
+                raise ApiError("preview_result_too_large", 413)
+            if view.inline:
+                async with db.tx():
+                    await remember(owner, idem, "result:" + encoded(result))
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
+        except TimeoutError:
+            raise ApiError("preview_result_unknown", 504) from None
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code, 409) from None
+        finally:
+            active_preview_actions.discard(owner)
+
+    @app.post(preview_base + "/live")
+    async def preview_live(session_id: str, turn_id: str, position: int, who=Owner):
+        owner = who["owner_id"]
+        view, channel = await interactive_context(owner, session_id, turn_id, position)
+
+        async def permitted():
+            if not await key_runner.channel_enabled(db, owner, channel):
+                return False
+            async with db.lock:
+                return await db.one(
+                    "SELECT 1 FROM clients c JOIN sessions s USING(owner_id) JOIN turns t USING(session_id) "
+                    "WHERE c.owner_id=? AND c.runner_external_network=1 AND t.turn_id=? "
+                    "AND s.status IN ('active','idle') AND t.superseded_by_turn_id IS NULL "
+                    "AND (? IS NULL OR c.token_hash=?) "
+                    "AND (? IS NULL OR EXISTS(SELECT 1 FROM chat_logins l WHERE l.session_hash=? "
+                    "AND l.owner_id=c.owner_id AND l.key_hash=c.token_hash AND l.expires_at>?))",
+                    (owner, turn_id, who.get("token_hash"), who.get("token_hash"), who.get("login"), who.get("login"), time.time()))
+
+        if not view.stream or not await permitted():
+            raise ApiError("preview_stream_unavailable", 403)
+        if owner in active_preview_streams:
+            raise ApiError("preview_busy", 409)
+        active_preview_streams.add(owner)
+        process = None
+        try:
+            process = await interactive_view.start_stream(owner, view.stream.source)
+            first = await asyncio.wait_for(interactive_view.read_frame(process.stdout), 12)
+        except BaseException as exc:
+            active_preview_streams.discard(owner)
+            if process:
+                await interactive_view.close_stream(process)
+            if isinstance(exc, (OSError, EOFError, TimeoutError, ValueError, SheetsMcpError, asyncio.LimitOverrunError)):
+                raise ApiError("preview_stream_unavailable", 503) from None
+            raise
+
+        async def frames():
+            try:
+                frame = first
+                checked = 0
+                while True:
+                    if time.monotonic() - checked >= 1:
+                        if not await permitted():
+                            break
+                        checked = time.monotonic()
+                    yield frame
+                    frame = await asyncio.wait_for(interactive_view.read_frame(process.stdout), 8)
+            except (EOFError, TimeoutError, ValueError, asyncio.LimitOverrunError):
+                return
+            finally:
+                active_preview_streams.discard(owner)
+                await interactive_view.close_stream(process)
+
+        return StreamingResponse(frames(), media_type="text/plain",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @app.get("/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{position}")
+    async def download_artifact(session_id: str, turn_id: str, position: int, request: Request, preview: bool = False, original_image: bool = False, who=Owner):
+        async with db.lock:
+            await session_row(who["owner_id"], session_id)
+            await turn_row(session_id, turn_id)
+            artifact = await db.one(
+                "SELECT name, data, mime FROM reply_artifacts LEFT JOIN reply_views USING(turn_id,position) WHERE turn_id=? AND position=?", (turn_id, position),
+            )
+        if artifact is None:
+            raise ApiError("artifact_not_found", 404)
+        if preview:
+            if not artifact["mime"]:
+                raise ApiError("preview_unavailable", 404)
+            if artifact["mime"] == interactive_view.MIME:
+                view = interactive_view.parse(artifact["data"])
+                if not view:
+                    raise ApiError("preview_unavailable", 404)
+                return reply_views.preview_response(reply_views.card_html(view), "text/html", request)
+            if mime := media_preview.OUTPUT_TYPES.get(artifact["mime"]):
+                async with conversion_slot:
+                    async with db.lock:
+                        row = await db.one("SELECT converted FROM reply_views WHERE turn_id=? AND position=?", (turn_id, position))
+                    if not row:
+                        raise ApiError("preview_unavailable", 404)
+                    data = row["converted"]
+                    if data is None:
+                        try:
+                            data = await asyncio.to_thread(media_preview.convert, artifact["data"], artifact["mime"])
+                        except (OSError, ValueError) as exc:
+                            raise ApiError("preview_unavailable", 422) from exc
+                        async with db.tx():
+                            await db.run("UPDATE reply_views SET converted=? WHERE turn_id=? AND position=?", (data, turn_id, position))
+                return reply_views.preview_response(data, mime, request)
+            return reply_views.preview_response(artifact["data"], artifact["mime"], request)
+        mime = "application/octet-stream"
+        if original_image:
+            mime = artifact["mime"]
+            if not mime or not mime.startswith("image/"):
+                raise ApiError("preview_unavailable", 404)
+        return Response(artifact["data"], media_type=mime, headers={
+            "Content-Disposition": artifact_disposition(artifact["name"]),
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        })
+
+    def merge_turn_inputs(running_row, queued_row):
+        def unpack(raw):
+            value = json.loads(raw) if raw else ""
+            if isinstance(value, dict):
+                return value.get("message") or "", list(value.get("attachments") or [])
+            return (value or "") if isinstance(value, str) else "", []
+
+        queued_text, queued_files = unpack(queued_row["input"])
+        if not running_row:
+            return {"message": queued_text, "attachments": queued_files} if queued_files else queued_text
+        running_text, running_files = unpack(running_row["input"])
+        combined_text = "\n\n".join(part for part in (running_text.strip(), queued_text.strip()) if part)
+        merged_files = []
+        frame_budget = 4
+        for item in queued_files:
+            frames = len(item.get("frames") or [])
+            if frames <= frame_budget:
+                merged_files.append(item)
+                frame_budget -= frames
+        prior_files = []
+        for item in running_files:
+            frames = len(item.get("frames") or [])
+            if frames <= frame_budget:
+                prior_files.append(item)
+                frame_budget -= frames
+        all_files = prior_files + merged_files
+        return {"message": combined_text, "attachments": all_files} if all_files else combined_text
+
+    @app.post("/v1/sessions/{session_id}/turns/{turn_id}/send-now", status_code=202)
+    async def send_queued_now(request: Request, session_id: str, turn_id: str, who=Owner):
+        owner = who["owner_id"]
+        async with service.session_lock(session_id):
+            async with db.tx():
+                session = await session_row(owner, session_id)
+                require_backend(who, session["backend"])
+                queued_row = await turn_row(session_id, turn_id)
+                if queued_row["status"] != "queued":
+                    raise ApiError("turn_not_queued", 409)
+                running_row = await db.one("""
+                    SELECT * FROM turns WHERE session_id=? AND status='running' AND marui_request_id IS NULL
+                        AND superseded_by_turn_id IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                    ORDER BY ordinal LIMIT 1
+                """, (session_id,))
+                merged = merge_turn_inputs(running_row, queued_row)
+                await service.finish(queued_row, "cancelled", error="cancelled", http_status=409)
+                new_tid = await queue(
+                    request, session_id, merged,
+                    marui_policy=queued_row["marui_policy"],
+                    service_route_config=queued_row["service_route_config"],
+                    urgent=True,
+                )
+                if queued_row["plan_mode"] is not None or (running_row and running_row["plan_mode"]):
+                    await db.run("UPDATE turns SET plan_mode=? WHERE turn_id=?",
+                                 (int(bool(queued_row["plan_mode"] or (running_row and running_row["plan_mode"]))),new_tid))
+                await db.run("UPDATE turns SET superseded_by_turn_id=? WHERE turn_id=?", (new_tid, turn_id))
+                superseded = [turn_id]
+                if running_row:
+                    running_id = running_row["turn_id"]
+                    await db.run("UPDATE turns SET cancel_requested=1, superseded_by_turn_id=? WHERE turn_id=?",
+                                 (new_tid, running_id))
+                    superseded.insert(0, running_id)
+                new_row = await turn_row(session_id, new_tid)
+                payload = await current_turn(new_row)
+                input_view = turn_input_payload(session_id, new_row)
+            service.received.pop(turn_id, None)
+            service.received[new_tid] = time.monotonic()
+            if running_row and (signal := service.cancel_signals.get(running_id)):
+                signal.set()
+            service.wake.set()
+            return {"turn": payload, "input": input_view, "superseded_turn_ids": superseded}
+
+    @app.post("/v1/sessions/{session_id}/turns/{turn_id}/cancel")
+    async def cancel(session_id: str, turn_id: str, who=Owner):
+        async with db.tx():
+            await session_row(who["owner_id"], session_id)
+            row = await turn_row(session_id, turn_id)
+            if row["status"] == "queued":
+                await service.finish(row, "cancelled", error="cancelled", http_status=409)
+                service.received.pop(turn_id, None)
+            elif row["status"] == "running":
+                await db.run("UPDATE turns SET cancel_requested=1 WHERE turn_id=?", (turn_id,))
+                signal = service.cancel_signals.get(turn_id)
+                if signal:
+                    signal.set()
+            return await current_turn(await turn_row(session_id, turn_id))
+
+    @app.post("/v1/sessions/{session_id}/turns/{turn_id}/approvals/{approval_id}")
+    async def decide_tool(session_id: str, turn_id: str, approval_id: str, body: ToolDecision, who=Owner):
+        runner_future = None
+        async with db.tx():
+            grants = await db.one("SELECT role, shell_access, general_tool_access FROM clients WHERE owner_id=? AND enabled=1",
+                                  (who["owner_id"],))
+            if grants is None:
+                raise ApiError("shell_approval_required", 403)
+            session = await session_row(who["owner_id"], session_id)
+            require_backend(who, session["backend"])
+            row = await turn_row(session_id, turn_id)
+            if row["status"] != "running" or row["cancel_requested"]:
+                raise ApiError("approval_closed", 409)
+            if body.decision == "allow_service":
+                if not can_approve_service_terminal(grants):
+                    raise ApiError("shell_approval_required", 403)
+                pending = service.approvals.runner_settings_request(turn_id, approval_id)
+                if pending is None:
+                    raise ApiError("approval_closed", 409)
+                runner_future, target = pending
+                registration = session["managed_service_id"]
+                if registration != target["registration_id"]:
+                    raise ApiError("approval_closed", 409)
+                current = await managed_service_row(who["owner_id"], registration)
+                if not current["enabled"] or not current["ubuntu_runner"] or current["session_id"] != session_id:
+                    raise ApiError("approval_closed", 409)
+                if (current["revision"] or 0) != target["revision"]:
+                    raise ApiError("service_config_changed", 412)
+                await db.run("""UPDATE managed_services SET runner_file_mode='auto',runner_shell_mode='auto',
+                    updated_at=? WHERE registration_id=? AND owner_id=?""", (time.time(), registration, who["owner_id"]))
+                await db.run("""INSERT INTO managed_service_profiles(registration_id,revision) VALUES(?,1)
+                    ON CONFLICT(registration_id) DO UPDATE SET revision=revision+1""", (registration,))
+                await invalidate_service_cache(db, who["owner_id"], current["service_id"])
+            elif not service.approvals.decide(turn_id, approval_id, body.decision,
+                                              operator=grants["role"] == "operator",
+                                              general_tools=can_approve_general_tools(grants),
+                                              service_terminal=can_approve_service_terminal(grants)):
+                raise ApiError("approval_closed", 409)
+        if runner_future is not None:
+            runner_future.set_result("allow_service")
+        return {"decision": body.decision}
+
+    @app.get("/v1/sessions/{session_id}/turns/{turn_id}/progress")
+    async def follow_work(session_id: str, turn_id: str, who=Owner):
+        # The original turn's event stream ends at handoff. Watch its children separately.
+        async with db.lock:
+            await session_row(who["owner_id"], session_id)
+            await turn_row(session_id, turn_id)
+
+        async def follow():
+            previous = None
+            heartbeat = time.monotonic() + SSE_HEARTBEAT
+            while True:
+                async with db.lock:
+                    state = await db.one("""
+                        SELECT t.status IN ('queued','running') OR EXISTS (
+                          SELECT 1 FROM chat_plans WHERE turn_id=t.turn_id AND phase IN ('executing','summarizing','planning')
+                        ) OR EXISTS (
+                          SELECT 1 FROM service_tasks WHERE source_turn_id IN (
+                            SELECT t.turn_id UNION ALL SELECT part_turn_id FROM service_batch_parts WHERE batch_turn_id=t.turn_id
+                          ) AND status IN ('running','queued')
+                        ) AS active FROM turns t JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
+                        WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled=1
+                    """, (turn_id, session_id, who["owner_id"]))
+                    if not state:
+                        return
+                    reports = await task_progress.snapshot(db, turn_id)
+                if reports != previous:
+                    yield f"event: work.reports\ndata: {encoded(reports)}\n\n"
+                    previous = reports
+                if not state["active"]:
+                    return
+                if time.monotonic() >= heartbeat:
+                    yield ": heartbeat\n\n"
+                    heartbeat = time.monotonic() + SSE_HEARTBEAT
+                await asyncio.sleep(.4)
+
+        return streaming(follow(), turn_id)
+
+    @app.get("/v1/sessions/{session_id}/turns/{turn_id}/events")
+    async def replay_events(session_id: str, turn_id: str,
+                            last_event_id: Annotated[int, Header(ge=0, alias="Last-Event-ID")] = 0, who=Owner):
+        async with db.lock:
+            await session_row(who["owner_id"], session_id)
+            row = await turn_row(session_id, turn_id)
+            cursor = await db.one("SELECT MAX(sequence) AS seq FROM events WHERE turn_id=?", (turn_id,))
+            if cursor["seq"] is None and row["status"] in TERMINAL:
+                raise ApiError("events_expired", 410, "Events unavailable. Retrieve the turn status endpoint.")
+            if last_event_id > (cursor["seq"] or 0):
+                raise ApiError("invalid_event_cursor", 400)
+        return streaming(session_stream(session_id, turn_id, last_event_id), turn_id)
+
+    @app.post("/v1/chat/completions")
+    async def completion(request: Request, body: Completion, who=Owner):
+        require_backend(who, "codex")
+        roles = [message.role for message in body.messages]
+        if roles not in (["user"], ["system", "user"], ["developer", "user"]):
+            raise ApiError("unsupported_message_roles", 501, param="messages")
+        if body.stream_options is not None and not body.stream:
+            raise ApiError("stream_options_requires_stream", 400)
+        owner, idem = who["owner_id"], idempotent(request, body)
+        async with db.lock:
+            tid = await previous(owner, idem)
+        if not tid:
+            model = await codex.model(body.model)
+            spec = Create(model=model, instructions=body.messages[0].content if len(roles) == 2 else None)
+            async with db.tx():
+                tid = await previous(owner, idem)
+                if not tid:
+                    sid = await new_session(owner, spec, model, ephemeral=True)
+                    tid = await queue(request, sid, body.messages[-1].content)
+                    await remember(owner, idem, tid)
+                    service.received[tid] = request.state.received
+                    service.wake.set()
+        async with db.lock:
+            row = await db.one("SELECT * FROM turns WHERE turn_id=?", (tid,))
+        if not row:
+            raise ApiError("turn_not_found", 404)
+        sid = row["session_id"]
+        base = {"id": "chatcmpl-" + tid.removeprefix("turn_"), "created": int(row["created_at"]), "model": body.model}
+        if not body.stream:
+            _row, result = await wait_turn(sid, tid)
+            return JSONResponse({
+                **base, "object": "chat.completion",
+                "choices": [{"index": 0, "message": result["message"], "finish_reason": "stop"}],
+                "usage": openai_usage(result["usage"]),
+            }, headers={"X-Turn-ID": tid})
+
+        def chunk(delta=None, finish=None, *, usage=None):
+            message = {**base, "object": "chat.completion.chunk", "choices": [
+                {"index": 0, "delta": delta or {}, "finish_reason": finish},
+            ] if usage is None else []}
+            if body.stream_options and body.stream_options.include_usage:
+                message["usage"] = usage
+            return "data: " + encoded(message) + "\n\n"
+
+        async def generate():
+            yield chunk({"role": "assistant"})
+            usage, emitted = None, ""
+            async for event in events(sid, tid):
+                if event is None:
+                    yield ": heartbeat\n\n"
+                    continue
+                kind = event["event_type"]
+                data = json.loads(event["payload"])
+                if kind == "message.delta":
+                    emitted += data["delta"]
+                    yield chunk({"content": data["delta"]})
+                elif kind == "message.completed":
+                    final = data["message"]["content"]
+                    if final.startswith(emitted) and len(final) > len(emitted):
+                        yield chunk({"content": final[len(emitted):]})
+                    elif not final.startswith(emitted):
+                        yield "data: " + encoded(error_data(ApiError("inconsistent_backend_stream", 502))) + "\n\n"
+                        return
+                elif kind == "usage":
+                    usage = openai_usage(data["usage"])
+                elif kind == "turn.completed":
+                    yield chunk(finish="stop")
+                    if body.stream_options and body.stream_options.include_usage and usage is not None:
+                        yield chunk(usage=usage)
+                    yield "data: [DONE]\n\n"
+                    return
+                elif kind in {"turn.failed", "turn.cancelled", "turn.timed_out"}:
+                    yield "data: " + encoded(error_data(ApiError(data["error"] or "backend_error", 502))) + "\n\n"
+                    return
+
+        return streaming(generate(), tid)
+
+    @app.get("/v1/metrics")
+    async def metrics(format: Literal["json", "csv"] = "json", who=Owner):
+        async with db.lock:
+            rows = await db.all("""
+                SELECT m.*, s.model FROM metrics m JOIN sessions s USING(session_id) WHERE owner_id=?
+                ORDER BY m.rowid DESC LIMIT 10000""", (who["owner_id"],),
+            )
+        if format == "csv":
+            output = io.StringIO()
+            writer = csv.writer(output)
+            writer.writerow(("request_id", "session_id", "turn_id", "model", "status", "timings", "usage"))
+            for row in rows:
+                writer.writerow(tuple(row[key] for key in (
+                    "request_id", "session_id", "turn_id", "model", "status", "timings", "usage"
+                )))
+            return PlainTextResponse(output.getvalue(), media_type="text/csv")
+        latencies = sorted(value for row in rows if (value := json.loads(row["timings"]).get("e2e_ms")) is not None)
+        percentiles = {f"p{q}": latencies[round((len(latencies) - 1) * q / 100)] if latencies else None for q in (50, 95, 99)}
+        return {"counts": dict(Counter(row["status"] for row in rows)), "e2e_ms": percentiles,
+                "models": dict(Counter(row["model"] for row in rows)),
+                "sessions": dict(Counter(row["session_id"] for row in rows)),
+                "turns": [{**row, "timings": json.loads(row["timings"]), "usage": json.loads(row["usage"])
+                           if row["usage"] else None} for row in rows]}
+
+    @app.get("/metrics")
+    async def prometheus(who=Owner):
+        if who["role"] != "operator":
+            raise ApiError("operator_required", 403)
+        async with db.lock:
+            rows = await db.all("SELECT status, COUNT(*) AS n FROM turns GROUP BY status")
+            active = await db.one("SELECT COUNT(*) AS n FROM sessions WHERE status IN ('active','idle') AND ephemeral=0")
+        values = [f'llm_gateway_turns{{status="{row["status"]}"}} {row["n"]}' for row in rows]
+        values += [f"llm_gateway_active_sessions {active['n']}", f"llm_gateway_backend_restarts {codex.restarts}"]
+        return PlainTextResponse("\n".join(values) + "\n", media_type="text/plain; version=0.0.4")
+
+    return app
+
+
+app = create_app()

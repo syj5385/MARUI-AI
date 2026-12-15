@@ -1,0 +1,42 @@
+services:
+  gateway:
+    environment:
+      ANTIGRAVITY_SOCKET: /run/agy/acp.sock
+      ANTIGRAVITY_OWNER_ID: ${ANTIGRAVITY_OWNER_ID:-}
+      ANTIGRAVITY_TERMINAL_SOCKET: /run/marui-tools/terminal.sock
+    volumes:
+      - type: volume
+        source: antigravity-socket
+        target: /run/agy
+        read_only: true
+        volume:
+          nocopy: true
+      - antigravity-terminal:/run/marui-tools
+  antigravity:
+    build: ./antigravity
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    networks: [antigravity-egress]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    volumes:
+      - antigravity-data:/state/agy
+      - antigravity-socket:/run/agy
+      - antigravity-terminal:/run/marui-tools:ro
+      - ./antigravity/settings.json:/state/agy/.gemini/antigravity-cli/settings.json:ro
+      - antigravity-keyring:/state/keyring
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  antigravity-data:
+  antigravity-socket:
+  antigravity-keyring:
+  antigravity-terminal:
+networks:
+  antigravity-egress:

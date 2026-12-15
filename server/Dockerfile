@@ -1,0 +1,41 @@
+FROM node:22-bookworm-slim AS codex
+ARG CODEX_VERSION=0.169.1
+RUN npm install --global "@openai/codex@${CODEX_VERSION}" && codex --version
+
+FROM python:3.12-slim-bookworm AS base
+COPY --from=codex /usr/local/bin/node /usr/local/bin/node
+COPY --from=codex /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
+    && ln -s "$(find /usr/local/lib/node_modules -type f -path '*/codex-resources/bwrap')" /usr/local/bin/marui-bwrap \
+    && ln -s "$(find /usr/local/lib/node_modules -type f -path '*/vendor/*/bin/codex')" /usr/local/bin/marui-codex-native \
+    && test -x /usr/local/bin/marui-bwrap && test -x /usr/local/bin/marui-codex-native \
+    && groupadd --gid 10447 gateway \
+    && useradd --uid 10447 --gid gateway --create-home gateway \
+    && install -d -m 0700 -o gateway -g gateway /state/gateway /state/codex /state/key-copy /run/marui-tools /run/web-search-keys /run/key-runner \
+    && install -d -m 0555 /workspace
+ENV HOME=/home/gateway CODEX_HOME=/state/codex DATA_DIR=/state/gateway WORKSPACE_DIR=/workspace \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends net-tools openssh-client netcat-openbsd && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY codex.toml /etc/gateway/codex.toml
+COPY app app
+COPY scripts scripts
+COPY update.md update.md
+USER gateway
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-proxy-headers", "--no-access-log"]
+
+FROM docker:29-cli AS docker-client
+
+FROM base AS runner-controller
+COPY --from=docker-client /usr/local/bin/docker /usr/local/bin/docker
+USER root
+RUN install -d -m 0700 -o gateway -g gateway /run/key-runner
+USER gateway
+CMD ["python", "-m", "app.runner_controller", "--root", "/run/key-runner", "--namespace", "gateway"]
+
+FROM base AS gateway
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libheif-examples util-linux && rm -rf /var/lib/apt/lists/*
+USER gateway

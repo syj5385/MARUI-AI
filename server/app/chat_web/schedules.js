@@ -1,0 +1,517 @@
+"use strict";
+(() => {
+  const base = sessionsAPI + "/automation";
+  const body = el("schedule-body");
+  let dropdownScope;
+
+  function clearScheduleBody(...children) {
+    dropdownScope?.abort();
+    dropdownScope = null;
+    body.replaceChildren(...children);
+  }
+
+  function bindScheduleDropdowns() {
+    dropdownScope = new AbortController();
+    for (const select of body.querySelectorAll("select")) {
+      bindDropdown(select, dropdownScope.signal);
+    }
+  }
+  const dialog = el("chat-settings");
+  const tabs = el("schedule-tabs");
+  const submit = el("schedule-save");
+  const form = el("schedule-form");
+  const editor = el("schedule-editor");
+  const fields = form.elements;
+  const clock = new Intl.DateTimeFormat("ko-KR", {dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Seoul"});
+  const local = date => new Date(+new Date(date) + 32400000).toISOString().slice(0,16);
+  const labels = {message:"단순 메시지",ai:"AI 작업",service:"서비스 실행",proactive:"자율 발화",
+    completed:"완료",failed:"실패",retry:"재시도 예정",skipped:"건너뜀",unknown:"결과 미확인",
+    cancelled:"취소",timed_out:"시간 초과",awaiting_confirmation:"승인 대기"};
+  let tab = "list", data, editing, filter = "", sequence = 0, category = "all", stateFilter = "";
+  const path = sid => sessionPath(sid) + "/schedules";
+  const name = s => s.instant ? "Instant" : s.name || s.service_id || s.session_id.slice(-10);
+  const sessionName = sid => name(data.sessions.find(s => s.session_id === sid) || {session_id:sid});
+  const explain = e => e.detail && /[가-힣]/.test(e.detail) ? e.detail : "처리하지 못했습니다. 시간과 설정을 확인해 주세요.";
+  function button(label, handler) {
+    const b = node("button","button quiet",label);
+    b.type = "button";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await handler(); } catch (e) { window.alert(explain(e)); }
+      finally { b.disabled = false; }
+    };
+    return b;
+  }
+
+  async function changed(sid) {
+    if (el("chat-settings").open && currentSettingsPanel === "schedule") await load();
+    if (selected?.session_id !== sid) return;
+    if (!el("session-schedules").hidden) await showSchedules();
+    const cards = el("messages").querySelectorAll("[data-schedule]");
+    if (cards.length) {
+      const list = (await api(path(sid))).data;
+      for (const old of cards) {
+        const item = list.find(x => x.schedule_id === old.dataset.schedule);
+        if (item) card(old.parentElement,item);
+        old.remove();
+      }
+    }
+  }
+
+  function actions(parent,item) {
+    const line = node("div","schedule-actions");
+    async function perform(verb) {
+      if (verb === "delete" && !confirm("이 예약을 삭제할까요?")) return;
+      if (verb === "run" && !confirm("예약 시각을 유지하고 지금 한 번 실행할까요?")) return;
+      await api(path(item.session_id) + "/" + item.schedule_id + "/" + verb,"POST");
+      await changed(item.session_id);
+      if (verb === "run") el("schedule-feedback").textContent = "실행 요청을 접수했습니다.";
+    }
+    function action(icon, label, handler) {
+      return window.actionIcon(button(label, handler), icon, label);
+    }
+    const remove = action("remove", "삭제", () => perform("delete"));
+    remove.classList.add("danger-text");
+    line.append(action("edit", "수정", () => edit(item)), item.status === "paused" ?
+      action("resume", "재개", () => perform("resume")) : action("pause", "일시정지", () => perform("pause")),
+      action("run", "지금 실행", () => perform("run")), remove);
+    parent.append(line);
+  }
+
+  function card(parent,item,full=false) {
+    const box = node("div","schedule-card");
+    box.dataset.schedule = item.schedule_id;
+    const when = item.status === "paused" ? "일시정지" : clock.format(new Date(item.next_run_at)) + " (한국 시간)";
+    box.append(node("strong","",item.title), node("p","",item.content),
+      node("small","",[labels[item.kind], item.repeat_label, when].join(" · ")));
+    if (full) box.append(button(sessionName(item.session_id),async()=>{
+      el("chat-settings").close();
+      await openSession(item.session_id);
+    }));
+    actions(box,item);
+    parent.append(box);
+  }
+
+  function showList(){
+    const line = node("div","schedule-actions");
+    const select = node("select");
+    select.id = "schedule-session-filter";
+    select.setAttribute("aria-label","세션 필터");
+    select.add(new Option("모든 세션",""));
+    for (const s of data.sessions) select.add(new Option(name(s),s.session_id));
+    select.value = filter;
+    filter = select.value;
+    const state = node("select");
+    state.id = "schedule-status-filter";
+    state.setAttribute("aria-label","예약 상태");
+    state.add(new Option("모든 상태",""));
+    state.add(new Option("활성","active"));
+    state.add(new Option("일시정지","paused"));
+    state.value = stateFilter;
+    state.onchange = () => { stateFilter=state.value; select.onchange(); };
+    const list = node("div");
+    select.onchange = () => {
+      filter = select.value;
+      list.replaceChildren();
+      for (const item of data.data) if ((!filter || item.session_id === filter) && (!stateFilter || stateFilter===item.status)) card(list,item,true);
+      if (!list.childElementCount) list.append(node("p","muted","등록된 예약이 없습니다."));
+    };
+    const add = button("", () => edit(null, filter || selected?.session_id));
+    window.actionIcon(add, "add", "예약 추가");
+    add.setAttribute("aria-haspopup", "dialog");
+    add.setAttribute("aria-controls", "schedule-editor");
+    line.append(select, state, add);
+    body.append(line,list);
+    bindScheduleDropdowns();
+    select.onchange();
+  }
+
+  function refreshFields() {
+    const s = data.sessions.find(x=>x.session_id===fields.session_id.value);
+    const managed = !!(s?.service_id || s?.service_connection_id);
+    fields.kind.querySelector('[value="ai"]').disabled = managed;
+    if (managed && fields.kind.value==="ai") fields.kind.value="message";
+    fields.model.parentElement.hidden = fields.kind.value!=="ai" || s?.backend!=="codex";
+    const service = fields.kind.value==="service";
+    fields.service_id.parentElement.hidden = !service;
+    fields.service_id.required = service;
+    for (const op of fields.service_id.options) op.disabled = !!s?.service_id && op.value !== s.service_id;
+    if (s?.service_id) fields.service_id.value = s.service_id;
+    for (const select of form.querySelectorAll("select")) dropdowns.get(select)?.();
+    const once = fields.repeat.value==="once";
+    el("schedule-days").hidden = fields.repeat.value!=="custom";
+    fields.until.parentElement.hidden = fields.limit.parentElement.hidden = once;
+  }
+  form.onchange = refreshFields;
+  async function edit(item,sid) {
+    data = await api(base+"/overview");
+    editing = item;
+    form.reset();
+    el("schedule-heading").textContent = item ? "예약 수정" : "예약 추가";
+    el("schedule-editor-error").textContent = "";
+    fields.session_id.replaceChildren(...data.sessions.filter(s=>s.status!=="closed").map(s=>new Option(name(s),s.session_id)));
+    fields.session_id.disabled = !!item || el("details").open;
+    if (item || sid) fields.session_id.value = item?.session_id || sid;
+    fields.model.replaceChildren(new Option("세션 기본 모델",""), ...models.filter(m=>m.backend==="codex").map(m=>new Option(m.id,m.id)));
+    fields.model.value = item?.model || "";
+    fields.service_id.replaceChildren(...data.services.map(s=>new Option(s.display_name || s.service_id,s.service_id)));
+    for (const k of ["title","content","kind","service_id","repeat"]) if (item?.[k]) fields[k].value = item[k];
+    fields.at.value = local(item?.at || Date.now()+3600000);
+    fields.limit.value = item?.remaining ?? "";
+    fields.until.value = item?.until ? local(item.until) : "";
+    const days = el("schedule-days");
+    days.replaceChildren();
+    [..."월화수목금토일"].forEach((day,i)=>{
+      const label = node("label");
+      const check = node("input");
+      check.type = "checkbox";
+      check.value = i;
+      check.checked = item?.days?.includes(i) || false;
+      label.append(check,day);
+      days.append(label);
+    });
+    renderContentDraft();
+    refreshFields();
+    editor.showModal();
+  }
+  function renderContentDraft() {
+    renderMarkdownPreview(el("schedule-content-preview"), fields.content.value, "연필을 눌러 내용을 작성하세요.");
+  }
+  fields.content.addEventListener("input", renderContentDraft);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const sid = fields.session_id.value;
+    if (!fields.content.value.trim()) {
+      el("schedule-editor-error").textContent = "보낼 메시지 또는 실행할 작업을 작성하세요.";
+      el("schedule-content-edit").focus();
+      return;
+    }
+    const spec = {};
+    for (const k of ["title","content","kind","repeat","at"]) spec[k] = fields[k].value;
+    if (!fields.model.parentElement.hidden && fields.model.value) spec.model=fields.model.value;
+    if (spec.kind==="service") spec.service_id=fields.service_id.value;
+    if (spec.repeat!=="once") {
+      spec.limit = Number(fields.limit.value) || null;
+      spec.until = fields.until.value || null;
+    }
+    if (spec.repeat==="custom") spec.days = [...el("schedule-days").querySelectorAll(":checked")].map(c=>+c.value);
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled=true;
+    try {
+      await api(path(sid)+(editing?"/"+editing.schedule_id:""),editing?"PUT":"POST",spec);
+      editor.close();
+      await changed(sid);
+    } catch(e) { el("schedule-editor-error").textContent=explain(e); }
+    finally { submit.disabled=false; }
+  };
+  el("close-schedule").onclick=()=>editor.close();
+  el("new-schedule").onclick=()=>edit(null,selected.session_id).catch(e=>window.alert(explain(e)));
+  el("schedule-channel").onchange=async e=>{
+    const control=e.target;
+    control.disabled=true;
+    try {
+      await api(path(selected.session_id),"PUT",{enabled:el("channel-enabled").checked,push:el("channel-push").checked});
+    } catch(error){control.checked=!control.checked;window.alert(explain(error));}
+    finally {control.disabled=false;}
+  };
+  el("schedule-command").onsubmit=async event=>{
+    event.preventDefault();
+    const f=event.target, sid=selected.session_id;
+    const status=el("schedule-answer");
+    status.textContent="예약 요청을 확인하고 있습니다…";
+    f.querySelector("button").disabled=true;
+    try {
+      const answer=await api(path(sid)+"/command","POST",{text:f.querySelector("input").value});
+      if (selected?.session_id===sid && !el("session-schedules").hidden) {
+        status.textContent=answer.message;
+        f.reset();
+        await changed(sid);
+      }
+    } catch(e) {status.textContent=explain(e);}
+    finally { f.querySelector("button").disabled=false; }
+  };
+
+  const aiFields = {proactive:"Instant에서 AI 자율 발화 허용",start:"허용 시작",end:"허용 종료",maximum:"하루 최대 횟수",
+    gap:"최소 간격 (분)",interval:"판단 주기 (분)",recent:"최근 대화 활용",memory:"장기기억 활용",
+    wait_reply:"미응답 시 추가 발화 중지",guidance:"자율 발화 지침"};
+  const preferences = {enabled:"예약 메시지 사용",chat:"대화에서 예약 관리 허용",quiet:"방해 금지 사용",
+    quiet_start:"방해 금지 시작",quiet_end:"방해 금지 종료",exception:"직접 예약한 알림은 예외",
+    missed:"놓친 예약 처리",retries:"실행 전 오류 재시도 횟수",retention:"실행 기록 보관 기간 (일)",
+    push:"웹 푸시 사용",sound:"알림 소리",preview:"내용 미리보기",skip_open:"확인한 메시지 알림 생략",failure:"실패 알림"};
+  const limits={maximum:[1,24],gap:[10,1440],interval:[10,1440],retries:[0,5],retention:[1,365]};
+  async function enablePush() {
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && !matchMedia("(display-mode: standalone)").matches)
+      throw new Error("홈 화면에 마루이를 추가한 뒤 홈 화면 아이콘으로 열어 알림을 켜세요.");
+    if (!("PushManager" in window) || !("serviceWorker" in navigator) || !("Notification" in window)
+        || await Notification.requestPermission()!=="granted")
+      throw new Error("푸시를 지원하는 브라우저에서 알림 권한을 허용하세요.");
+    const registration=await navigator.serviceWorker.ready;
+    const {key}=await api(base+"/push");
+    const subscription=await registration.pushManager.getSubscription() ||
+      await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    await api(base+"/push","PUT",subscription.toJSON());
+  }
+  const nativeAlerts = /\bMaruiAndroidNotifications\b/.test(navigator.userAgent);
+  const helpText = {
+    enabled:"등록된 예약 메시지의 실행을 허용합니다.",
+    chat:"켜면 대화로 예약을 추가·변경·취소할 수 있어요. 예약 요청인지 판단하기 위해 모델 호출이 추가될 수 있어요. 꺼도 기존 예약은 유지돼요.",
+    quiet:"지정한 시간 동안 알림을 제한합니다.", quiet_start:"방해 금지를 시작하는 한국 시각입니다.", quiet_end:"방해 금지가 끝나는 한국 시각입니다.",
+    exception:"직접 예약한 알림을 방해 금지 시간에도 받을 수 있게 합니다.",
+    missed:"서버 중단 등으로 실행 시각을 놓쳤을 때 다시 실행할 범위를 선택합니다.",
+    retries:"실행을 시작하기 전에 오류가 발생했을 때 다시 시도할 횟수입니다.",
+    retention:"예약 실행 기록을 보관할 일수입니다.", push:"이 브라우저에서 웹 푸시 알림을 받습니다. 기기의 알림 권한이 필요합니다.",
+    sound:"알림을 받을 때 소리를 사용할지 정합니다.", preview:"알림에 메시지 본문을 함께 표시합니다.",
+    skip_open:"이미 확인한 메시지의 알림을 생략합니다.", failure:"예약 실행이 실패했을 때 알림을 받습니다.",
+    proactive:"Instant에서 모델이 먼저 말을 걸지 판단하도록 허용합니다. 판단할 때 모델 사용량이 발생합니다.",
+    start:"자율 발화를 허용하기 시작하는 한국 시각입니다.", end:"자율 발화 허용이 끝나는 한국 시각입니다.",
+    maximum:"하루 동안 AI가 먼저 보낼 수 있는 메시지 수의 상한입니다.", gap:"자율 발화 메시지 사이에 확보할 최소 시간입니다.",
+    interval:"AI가 새 메시지를 보낼지 검토하는 간격입니다. 매번 메시지를 보내지는 않습니다.",
+    recent:"자율 발화가 필요한지 판단할 때 최근 대화를 참고합니다.", memory:"자율 발화를 판단할 때 사용자 프로필과 기억 주제 미리보기를 참고합니다.",
+    wait_reply:"이전 자율 발화에 답하지 않으면 다음 자율 발화를 보류합니다.", guidance:"AI가 언제 어떤 내용으로 먼저 말을 걸지 안내합니다. 연필을 눌러 원문을 편집하세요."
+  };
+  function options(ai) {
+    const current=data.settings;
+    const controls=node("form","session-settings-form");
+    controls.append(node("small","",ai?"Instant에서만 동작합니다. 판단 시 모델 사용량이 발생할 수 있습니다. 시간은 한국 기준입니다.":maruiAndroid?"모든 시간은 한국 기준입니다. 앱 알림은 이 기기에서 따로 설정합니다.":"모든 시간은 한국 기준입니다. 푸시를 받을 각 기기에서 저장하세요."));
+    for (const [key,label] of Object.entries(ai?aiFields:preferences)) {
+      if (key === "push" && maruiAndroid) {
+        if (nativeAlerts) {
+          const link = node("a", "native-alert-settings", "이 기기에서 앱 알림 설정 ›");
+          link.href = "/conversions/notification-settings";
+          controls.append(link);
+        } else controls.append(node("small", "", "앱 알림은 MaruiAndroid 2.6 이상에서 지원합니다."));
+        continue;
+      }
+      if (key === "guidance") {
+        const section = node("section", "schedule-guidance");
+        const heading = node("div", "editor-label-row");
+        const preview = node("div", "markdown-preview");
+        const edit = window.actionIcon(node("button"), "edit", label + " 편집");
+        edit.type = "button";
+        const render = () => renderMarkdownPreview(preview, current.guidance, "작성된 자율 발화 지침이 없습니다.");
+        edit.onclick = () => showFullscreenEditor({
+          title: label, text: current.guidance, maxLength: 2000, trigger: edit,
+          onSave: async guidance => {
+            const saved = await api(base + "/settings/guidance", "PUT", {guidance});
+            current.guidance = saved.guidance;
+            render();
+          },
+        });
+        const title = node("h3", "section-label", label);
+        title.append(settingHelpButton(label, helpText[key]));
+        heading.append(title, edit);
+        section.append(heading, preview);
+        controls.append(section);
+        render();
+        continue;
+      }
+      const value=current[key], line=node("div","schedule-option-row");
+      const input=node(key==="missed"?"select":"input");
+      if(key==="missed") {
+        input.id = "schedule-missed";
+        for(const [k,v] of Object.entries({hour:"1시간 이내 한 번 실행",latest:"복구 시 한 번 실행",skip:"건너뛰기"})) input.add(new Option(v,k));
+      } else if (typeof value==="boolean") {
+        input.type="checkbox";
+        input.checked=value;
+        if (key==="proactive") {
+          input.className="toggle-switch";
+          input.setAttribute("role","switch");
+          line.classList.add("setting-toggle-row");
+        }
+      }
+      else if (limits[key]) {input.type="number";[input.min,input.max]=limits[key];input.required=true;}
+      else {input.type="time";input.required=true;}
+      input.name=key;
+      input.value=value;
+      input.id ||= "schedule-option-" + key;
+      const caption = node("span", "setting-caption");
+      const name = node("label", "", label);
+      name.htmlFor = input.id;
+      caption.append(name, settingHelpButton(label, helpText[key]));
+      line.append(caption, input);
+      controls.append(line);
+    }
+    controls.id="schedule-options";
+    submit.hidden=false;
+    controls.oninput=()=>{el("schedule-feedback").textContent="";};
+    controls.onsubmit=async e=>{
+      e.preventDefault();
+      submit.disabled=true;
+      const next={...current};
+      for(const input of controls.elements) if(input.name) next[input.name]=input.type==="checkbox"?input.checked:input.type==="number"?+input.value:input.value;
+      try {
+        if(!ai && !maruiAndroid && next.push) await enablePush();
+        const preservePush = maruiAndroid || ai;
+        Object.assign(current,await api(base+"/settings"+(preservePush?"?keep_web_push=true":""),"PUT",next));
+        if (controls.isConnected) el("schedule-feedback").textContent="저장했습니다.";
+      } catch(e) {window.alert(/[가-힣]/.test(e.message)?e.message:explain(e));}
+      finally {submit.disabled=false;}
+    };
+    body.append(controls);
+    if (!ai) bindScheduleDropdowns();
+  }
+  async function historyList(token) {
+    const head=node("div","skill-panel-head settings-head");
+    const purge=button("",async()=>{
+      if (!confirm("모든 세션의 실행 기록을 영구 삭제할까요? 복구할 수 없습니다. 예약과 대화 메시지는 유지됩니다.")) return;
+      await api(base+"/runs","DELETE");
+      await load();
+    });
+    window.actionIcon(purge, "remove", "실행 기록 전체 삭제");
+    purge.id="schedule-purge";
+    head.append(node("strong","","전체 실행 기록"),purge);
+    const list=node("div");
+    const choice=node("select");
+    choice.id = "schedule-history-filter";
+    choice.setAttribute("aria-label","실행 기록 필터");
+    for(const [k,v] of Object.entries({all:"전체",scheduled:"예약",proactive:"자율 발화",failed:"실패 및 재시도"}))
+      choice.add(new Option(v,k));
+    choice.value=category;
+    choice.onchange=()=>{category=choice.value;void load();};
+    let before="";
+    const more=button("더 보기",fetchPage);
+    async function fetchPage(){
+      const rows=(await api(base+"/runs?category="+category+before)).data;
+      if(token!==sequence)return;
+      for(const row of rows){
+        const entry=node("details","schedule-card");
+        entry.append(node("summary","", (labels[row.status]||row.status)+" · "+row.title),
+          node("small","",clock.format(new Date(row.created*1000))+" · "+sessionName(row.session_id)),
+          node("p","",row.detail || "상세 내용 없음"));
+        if(row.model || row.tokens) entry.append(node("p","muted",[row.model,row.tokens?row.tokens+" 토큰":""].filter(Boolean).join(" · ")));
+        entry.append(button("대화 열기",async()=>{el("chat-settings").close();await openSession(row.session_id);}));
+        list.append(entry);
+      }
+      if(!list.childElementCount)list.append(node("p","muted","실행 기록이 없습니다."));
+      more.hidden=rows.length<100;
+      before="&before="+rows.at(-1)?.id;
+    }
+    body.append(head,choice,list,more);
+    bindScheduleDropdowns();
+    await fetchPage();
+  }
+  async function load(){
+    const token=++sequence;
+    submit.hidden=true;
+    body.scrollTop=0;
+    el("schedule-feedback").textContent="";
+    clearScheduleBody(node("p","muted","불러오는 중…"));
+    for (const b of tabs.children) {
+      if (b.dataset.tab===tab) b.setAttribute("aria-current","page");
+      else b.removeAttribute("aria-current");
+    }
+    try {
+      const result=await api(base+"/overview");
+      if(token!==sequence)return;
+      data=result;
+      body.replaceChildren();
+      if(tab==="list")showList();
+      else if(tab==="runs")await historyList(token);
+      else options(tab==="ai");
+    }catch(e){if(token===sequence)clearScheduleBody(node("p","muted",explain(e)),button("다시 시도",load));}
+  }
+  function syncHeader() {
+    const detail = compactSettings.matches && dialog.dataset.scheduleView === "detail";
+    el("chat-settings-title").textContent = detail
+      ? tabs.querySelector('[data-tab="'+tab+'"]').textContent : settingsTitles.schedule;
+    const label = detail ? "예약 메뉴로 돌아가기" : "설정 목록으로 돌아가기";
+    el("chat-settings-back").setAttribute("aria-label",label);
+  }
+
+  function enter() {
+    tab = "list";
+    dialog.dataset.scheduleView = compactSettings.matches ? "menu" : "split";
+    syncHeader();
+    el("chat-settings-title").focus({preventScroll: true});
+    if (!compactSettings.matches) void load();
+  }
+
+  function back(fromHistory) {
+    if (dialog.dataset.scheduleView === "detail") {
+      if (!fromHistory) popModalHistoryFor(["schedule-detail"]);
+      dialog.dataset.scheduleView = "menu";
+      syncHeader();
+      tabs.querySelector('[data-tab="'+tab+'"]').focus();
+      return;
+    }
+    if (!fromHistory) popModalHistoryFor(["chat-settings-panel"]);
+    reset();
+    if (compactSettings.matches) {
+      currentSettingsPanel = "general";
+      dialog.dataset.view = "menu";
+      syncSettingsHeader();
+      el("schedule-settings-nav").focus();
+    } else {
+      void showChatSettingsPanel("general");
+      el("general-settings-nav").focus();
+    }
+  }
+
+  function reset() {
+    sequence++;
+    delete dialog.dataset.scheduleView;
+    clearScheduleBody();
+    filter = stateFilter = "";
+    category = "all";
+    submit.hidden=true;
+    el("schedule-feedback").textContent="";
+    el("chat-settings-back").setAttribute("aria-label","설정 목록으로 돌아가기");
+    for (const b of tabs.children) b.removeAttribute("aria-current");
+  }
+
+  for (const b of tabs.children) b.onclick = () => {
+    tab = b.dataset.tab;
+    if (compactSettings.matches) {
+      pushModalHistory("schedule-detail");
+      dialog.dataset.scheduleView = "detail";
+      syncHeader();
+      el("chat-settings-back").focus();
+    }
+    void load();
+  };
+  compactSettings.addEventListener("change",()=>{
+    if (!dialog.dataset.scheduleView) return;
+    const wasMenu = dialog.dataset.scheduleView === "menu";
+    if (compactSettings.matches) pushModalHistory("schedule-detail");
+    else popModalHistoryFor(["schedule-detail"]);
+    dialog.dataset.scheduleView = compactSettings.matches ? "detail" : "split";
+    syncHeader();
+    if (wasMenu && !body.childElementCount) void load();
+  });
+  el("schedule-settings-nav").onclick=()=>void showChatSettingsPanel("schedule");
+  dialog.addEventListener("close",reset);
+  window.scheduleUI={load,actions,card,enter,back,syncHeader};
+
+  let polling=false;
+  const cursor=new Map();
+  async function poll(){
+    if(polling || document.hidden || !el("signin").hidden)return;
+    polling=true;
+    const sid=selected?.session_id || "", token=viewToken;
+    const after=cursor.get(sid) || Date.now()/1000;
+    try{
+      const result=await api(base+"/messages?sid="+encodeURIComponent(sid)+"&after="+after);
+      if(token!==viewToken || document.hidden || !el("signin").hidden)return;
+      let dirty=false;
+      for(const id of result.unread) if(id!==sid&&!unreadSessions.has(id)){unreadSessions.add(id);dirty=true;}
+      el("brand-home").classList.toggle("instant-unread",result.unread.some(id=>id!==sid && id===instantConfig?.session_id));
+      if(dirty)renderSessions();
+      if(!sid || activeTurnFor(sid))return;
+      const fresh=result.data.filter(t=>!el("messages").querySelector('[data-turn-id="'+CSS.escape(t.turn_id)+'"]'));
+      if(fresh.length){
+        const pane=el("history");
+        const nearEnd=pane.scrollHeight-pane.scrollTop-pane.clientHeight<120;
+        const fragment=document.createDocumentFragment();
+        renderHistoryPage(fresh,sid,fragment);
+        el("messages").append(fragment);
+        if(nearEnd)scrollToEnd();
+        recordSessionMessage(sid, fresh.at(-1).completed_at);
+      }
+      if(result.data.length)await api(base+"/seen","POST",result.data.map(t=>t.turn_id));
+      cursor.set(sid,result.data.at(-1)?.ready || after);
+    }catch{ /* Retry on the next visible polling interval. */ }
+    finally{polling=false;}
+  }
+  setInterval(poll,5000);
+  document.addEventListener("visibilitychange",poll);
+})();

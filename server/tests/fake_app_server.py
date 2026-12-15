@@ -1,0 +1,781 @@
+"""Deterministic JSONL subprocess. Emits deltas before the turn/start response."""
+import json
+import base64
+import os
+import re
+import sys
+import uuid
+from pathlib import Path
+
+threads = {}
+service_destinations = {}
+thread_instructions = {}
+key_instructions = {}
+connected_service_settings = {}
+service_memory = {}
+service_memory_injections = {}
+key_injection_counts = {}
+recent_memories = {}
+requested_memories = {}
+instruction_edits = {}
+document_snapshots = {}
+artifact_markers = {}
+memory_markers = {}
+key_skills = {}
+marui_markers = {}
+service_markers = {}
+plan_turns = {}
+cache_payload = {}
+service_routing_prompts = {}
+service_tool_turns = {}
+general_tool_turns = {}
+fact_result_ids = {}
+active = {}
+approval_turns = {}
+tool_threads = set()
+dynamic_tool_names = {}
+
+
+def send(**message):
+    print(json.dumps(message, ensure_ascii=False), flush=True)
+
+
+def event(method, **params):
+    send(method=method, params=params)
+
+
+def memory_call(thread, turn, tool, arguments, **context):
+    tool_id = turn + "-" + tool
+    general_tool_turns[tool_id] = thread, turn, context
+    event("item/started", threadId=thread, turnId=turn, item={"id": tool_id, "type": "dynamicToolCall", "tool": tool})
+    send(id=tool_id, method="item/tool/call", params={
+        "threadId": thread, "turnId": turn, "tool": tool, "arguments": arguments,
+    })
+
+
+def memory_example(text):
+    if text.startswith("우리집에는 다양한 스마트기기가 있어."):
+        return "집 안 스마트기기 요청을 마루이 서비스 채널로 전달하고 응답을 알려줍니다.", text, "document-agent", []
+    return {
+        "예약은 보통 아침 8시가 좋아.": ("기본 예약 시간은 아침 8시다.", text, "document-schedule", []),
+        "나는 답변을 표로 보는 게 편해.": ("적절할 때 표로 답변합니다.", text, "preferences", ["답변", "표"]),
+        "보통 긴 문장은 읽기 어려워.": ("짧은 문장으로 답합니다.", "사용자 메시지에 없는 예시", "preferences", ["답변"]),
+        "test-service:notes:보고서는 월요일에 작성해.": (
+            "보고서는 월요일에 작성합니다.", "보고서는 월요일에 작성해.", "workflows", ["보고서"],
+        ),
+        '침실 조명 이름은 "별빛등"이야.': ("침실 조명 이름은 별빛등입니다.", text, "smart-home", ["침실", "조명", "별빛등"]),
+        "그럼 이 내용을 장기기억에 업데이트 해야하지 않겠어?": (
+            "스마트홈 조회 결과는 표로 보고합니다.", "스마트홈 조회 결과는 표로 보여줘.", "workflows", ["스마트홈", "표"],
+        ),
+    }.get(text)
+
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method, params = request.get("method"), request.get("params", {})
+    if method is None and request.get("id") in general_tool_turns:
+        thread, turn, context = general_tool_turns.pop(request["id"])
+        result = request["result"]
+        output = json.loads(result["contentItems"][0]["text"])
+        event("item/completed", threadId=thread, turnId=turn, item={
+            "id": request["id"], "type": "dynamicToolCall", "tool": request["id"].split("-", 1)[1],
+        })
+        if context.get("service_proposal") and result["success"]:
+            memory_call(thread, turn, "general_fact_lookup", context["service_proposal"], reply="확인했습니다.")
+            continue
+        if context.get("style_evidence"):
+            evidence = context["style_evidence"]
+            memory_call(thread, turn, "service_memory_update", {"topic":"RESPONSE_STYLE.md",
+                        "key":"답변 순서", "value":evidence, "evidence":evidence,
+                        "expected_revision":output["revision"]}, write_reference=True)
+            continue
+        if context.get("progress_first"):
+            assert result["success"] and output["updated"]
+            memory_call(thread, turn, "report_progress", {"current": "분류 중", "next": "집계 예정",
+                        "completed": 2, "total": 5}, reply="분류했습니다.")
+            continue
+        if context.get("web_query") and result["success"]:
+            memory_call(thread, turn, "skill_1_web_open", {"url": output["candidates"][0]["url"]},
+                        write_reference=True)
+            continue
+        if context.get("fact_field") and result["success"] and "result_id" in output:
+            fact_result_ids[thread] = output["result_id"]
+            memory_call(thread, turn, "general_memory_write", {
+                "topic": context.get("topic", "smart-home"),
+                "observation": {"result_id": output["result_id"], "fields": [context["fact_field"]]},
+            }, write_reference=True)
+            continue
+        if context.get("read_match") and output.get("entries"):
+            entry = output["entries"][0]
+            topic = entry["reference_topics"][0] if context.get("follow_reference") else entry["topic"]
+            memory_call(thread, turn, "general_memory_read", {"topic": topic}, lookup=True)
+            continue
+        if arguments := context.get("write_after_read"):
+            assert arguments["replaces"] in output["files"][0]["content"]
+            memory_call(thread, turn, "general_memory_write", arguments, reply="조명 이름을 확인했습니다.")
+            continue
+        if context.get("lookup"):
+            reply = json.dumps({"lookup": output, "agent": key_instructions.get(thread)}, ensure_ascii=False)
+        elif context.get("write_reference"):
+            reply = json.dumps(output)
+        elif "reply" in context:
+            reply = context["reply"]
+        else:
+            reply = json.dumps({"injections": key_injection_counts.get(thread, 0), "memories": output["entries"]})
+        event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=reply)
+        event("item/completed", threadId=thread, turnId=turn, item={"id": "assistant", "type": "agentMessage", "text": reply})
+        event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed"})
+        continue
+    if method is None and request.get("id") in service_tool_turns:
+        thread, turn, step = service_tool_turns.pop(request["id"])
+        result = request["result"]
+        text_out = result["contentItems"][0]["text"]
+        if step == "query":
+            parsed = json.loads(text_out)
+            used = parsed.get("values", [[None, None, 0]])[1][2] if len(parsed.get("values", [])) > 1 else 0
+            reply = f"이번 회계월 공동생활비 사용액은 {used:,}원입니다." if result["success"] else text_out
+        elif step == "memory":
+            parsed = json.loads(text_out)
+            reply = f"장기기억에 반영했습니다: {parsed.get('key')} -> {parsed.get('value')}"
+        elif step == "draft":
+            parsed = json.loads(text_out)
+            reply = f"초안을 준비했습니다(draft_id={parsed['draft_id']}, version={parsed['version']}, 금액={parsed['entry']['amount']}원). 기록할까요?"
+        elif step == "confirm":
+            parsed = json.loads(text_out)
+            if result["success"]:
+                reply = f"기록 완료: {parsed['entry']['ledger']} {parsed['entry']['amount']:,}원 ({parsed['sheet']['range']})"
+            else:
+                reply = f"기록 거부: {parsed.get('error')} - {parsed.get('message')}"
+        elif step == "batch-delete-preview":
+            assert result["success"]
+            reply = "테스트용 가계부 항목 3건을 확인했습니다. 삭제할까요?"
+        else:
+            reply = text_out
+        event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=reply)
+        event("item/completed", threadId=thread, turnId=turn, item={"id": "assistant", "type": "agentMessage", "text": reply})
+        event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed"})
+        continue
+    if method is None and request.get("id") in approval_turns:
+        thread, turn = approval_turns.pop(request["id"])
+        result = request["result"]
+        approved = result["success"]
+        if request["id"].endswith("-1"):
+            following = turn + "-2"
+            approval_turns[following] = thread, turn
+            send(id=following, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                 "tool": "marui_terminal", "arguments": {"command": "echo second"}})
+            continue
+        event("item/completed", threadId=thread, turnId=turn,
+              item={"id": "assistant", "type": "agentMessage", "text": "allowed" if approved else "declined"})
+        event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed"})
+        continue
+    if "id" not in request or not method:
+        continue
+    rid = request["id"]
+    thread, turn = params.get("threadId"), params.get("turnId")
+    if method == "initialize":
+        print("simulated non-protocol output", flush=True)
+        result = {}
+    elif method == "account/read":
+        result = {"account": {"type": "chatgpt"}, "requiresOpenaiAuth": True}
+    elif method == "model/list":
+        result = {"data": [{"id": "test", "model": "test", "isDefault": True,
+                            "supportedReasoningEfforts": [{"reasoningEffort": "low"}]}], "nextCursor": None}
+    elif method == "thread/start" and type(params.get("ephemeral")) is not bool:
+        send(id=rid, error={"code": -32600, "message": "ephemeral must be a JSON boolean"})
+        continue
+    elif method in {"thread/start", "thread/fork", "thread/resume"}:
+        if method != "thread/resume":
+            inherited_tools = dynamic_tool_names.get(thread)
+            new = uuid.uuid4().hex
+            threads[new] = list(threads.get(thread, ()))
+            thread = new
+            if params.get("dynamicTools"):
+                assert params["dynamicTools"][0]["type"] == "function"
+                tool_threads.add(thread)
+                dynamic_tool_names[thread] = {t["name"] for t in params["dynamicTools"]}
+            elif inherited_tools:
+                tool_threads.add(thread)
+                dynamic_tool_names[thread] = inherited_tools
+        else:
+            threads.setdefault(thread, [])
+        thread_instructions[thread] = params.get("developerInstructions") or ""
+        result = {"thread": {"id": thread}}
+    elif method == "thread/unsubscribe":
+        result = {"status": "unsubscribed"}
+    elif method == "thread/inject_items":
+        for item in params["items"]:
+            if item["role"] in ("user", "assistant"):
+                threads[thread].append(item["content"][0]["text"])
+                continue
+            assert item["role"] == "developer"
+            assert item["content"][0]["type"] == "input_text"
+            instruction = item["content"][0]["text"]
+            if instruction.startswith("Gateway Marui routing"):
+                marui_markers[thread] = json.loads(instruction.split("\n", 1)[1])["markers"]
+            elif instruction.startswith("Gateway managed-service routing"):
+                service_routing_prompts[thread] = instruction
+                payload_svc = json.loads(instruction.split("\n", 1)[1])["services"]
+                service_markers[thread] = {
+                    (s["service_id"], intent): marker
+                    for s in payload_svc
+                    for intent, marker in s["markers"].items()
+                }
+            elif instruction.startswith("Gateway key skills"):
+                key_skills[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.startswith("Gateway general session instructions editor"):
+                instruction_edits[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.lstrip().startswith("When asked to build a shared household expense upload card"):
+                assert '{"template":"shared_expense"}' in instruction and "output_files" in instruction
+            elif instruction.startswith("Gateway downloadable files"):
+                artifact_markers[thread] = next(line.split(" ", 2)[1] for line in instruction.splitlines()
+                                                if line.startswith("<<<MARUI_FILE "))
+            elif instruction.startswith("Gateway automatic general-instruction memory"):
+                memory_markers[thread] = next(line for line in instruction.splitlines()
+                                              if line.startswith("<<<MARUI_MEMORY "))
+            elif instruction.startswith("General conversation documents."):
+                document_snapshots[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.startswith(("Gateway general memory index", "Instant mode.")):
+                pass
+            elif instruction.startswith("Gateway service execution context"):
+                key_instructions.pop(thread, None)
+            elif instruction.startswith("Gateway connected service settings"):
+                connected_service_settings[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.startswith("Temporary unexpired read-only cache"):
+                cache_payload[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.startswith("Gateway relevant general memories"):
+                recent_memories[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.startswith("Gateway requested general memory"):
+                requested_memories[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.startswith("Gateway service long-term memory"):
+                service_memory[thread] = json.loads(instruction.split("\n", 1)[1])
+                service_memory_injections[thread] = service_memory_injections.get(thread, 0) + 1
+            elif instruction.startswith("Gateway execution protocol"):
+                plan_turns[thread] = instruction.split("Current turn: ",1)[1].split()[0]
+            elif instruction.startswith(("Execute this approved", "Write the final answer", "Gateway terminal service workspace")):
+                pass
+            elif instruction.startswith("For durable user assertions"):
+                service_destinations[thread] = json.loads(instruction.split("Services and write permissions: ", 1)[1])
+            elif instruction.startswith(("Pending confirmation", "Use ubuntu_runner_shell", "If marui_terminal is absent", "For project files", "For multi-step work", "If report_progress")):
+                pass
+            else:
+                key_instructions[thread] = json.loads(instruction.split("\n", 1)[1])
+                key_injection_counts[thread] = key_injection_counts.get(thread, 0) + 1
+        result = {}
+    elif method == "turn/start":
+        turn = uuid.uuid4().hex
+        text = params["input"][0]["text"]
+        marui_marker = marui_markers.pop(thread, None)
+        svc_marker = service_markers.pop(thread, None)
+        if thread_instructions[thread].startswith(("Classify the user's scheduling intent", "Set reset_context")):
+            request = json.loads(text)["request"]
+            answer = json.dumps({"action": "none", "reset_context": request in (
+                "새 주제로 시작하자. 2+2?", "여기서부터 백지로 가자")})
+        elif thread_instructions[thread].startswith("Write one short conversation title"):
+            answer = "제주도 여행 일정" if "제주도" in json.loads(text)["request"] else "invalid\ntitle"
+        elif thread_instructions[thread].startswith("Summarize this prior") or text == "instant-history":
+            answer = "summary-42" if text != "instant-history" else params["input"][-1]["text"]
+        else:
+            answer = None
+        if answer is not None:
+            send(id=rid, result={"turn":{"id":turn}})
+            event("item/completed", threadId=thread, turnId=turn, item={"id":"reply","type":"agentMessage","text":answer})
+            event("turn/completed", threadId=thread, turn={"id":turn, "status":"completed"})
+            continue
+        if text == "check-attachments":
+            assert params["input"][1]["text"].endswith("\n\nfile body")
+            assert params["input"][3] == {"type": "image", "url": "data:image/jpeg;base64,/9j//9k="}
+            result_image = {"id": "inline", "type": "imageGeneration", "status": "completed", "result": "/9j//9k="}
+            root = Path(os.environ["CODEX_HOME"]) / "generated_images"
+            for owner in (thread, "other-thread"):
+                folder = root / owner
+                folder.mkdir(parents=True, exist_ok=True)
+                file = folder / "test.jpg"
+                file.write_bytes(base64.b64decode(result_image["result"]))
+                event("item/completed", threadId=thread, turnId=turn, item={
+                    "id": owner, "type": "imageGeneration", "status": "completed", "savedPath": str(file), "fileId": owner,
+                })
+            event("item/completed", threadId=thread, turnId=turn, item=result_image)
+        active[turn] = thread
+        result = {"turn": {"id": turn}}
+        if text in ("거실 공기질은 거실 큐브로 측정해.", "거실 조회 전에 센서를 확인해.", "정산은 앞으로 합계부터 알려줘.", "정산 수수료는 500원이에요.", "정산 전에 미분류 항목을 확인해.", "정산 수수료는 500원이에요. 저장하지 마."):
+            is_rule = "항목" in text or "전에" in text
+            target = {"service_id":"notes", "document":"instructions" if is_rule else "memory"}
+            if text.startswith("거실"):
+                target["service_id"] = next(item["service_id"] for item in service_destinations[thread] if item.get("app") == "marui")
+            if text == "정산은 앞으로 합계부터 알려줘.":
+                target["topic"] = "RESPONSE_STYLE.md"
+            call = {"service":"gateway", "connector":"service_documents", "tool":"read", "arguments":target}
+            proposal = call | {"tool":"propose","arguments":target | {"value":text,"evidence":text}
+                               | ({} if is_rule else {"key":"답변 순서" if "topic" in target else "정산 수수료"})}
+            send(id=rid,result=result)
+            memory_call(thread, turn, "general_fact_lookup", call, service_proposal=proposal, write_reference=True)
+            continue
+        if text in ("capacity", "capacity-recovered", "provider-failure"):
+            send(id=rid, result=result)
+            if text == "provider-failure":
+                event("turn/completed", threadId=thread, turn={"id": turn, "status": "failed",
+                      "error": {"message": "Provider temporarily unavailable."}})
+            else:
+                event("error", threadId=thread, turnId=turn, willRetry=True, error={
+                    "message": "Reconnecting... 1/5",
+                    "additionalDetails": "Selected model is at capacity. Please try a different model."})
+                if text == "capacity":
+                    continue
+                event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed",
+                      "items": [{"type": "agentMessage", "id": "ok", "text": "Recovered"}]})
+            active.pop(turn)
+            continue
+        artifact_token = artifact_markers.pop(thread, None)
+        memory_marker = memory_markers.pop(thread, None)
+        memories = recent_memories.pop(thread, [])
+        lookup = requested_memories.pop(thread, None)
+        cache = cache_payload.pop(thread, [])
+        if text in {"test-download", "test-invalid-upload-card", "test-inline-ui", "test-interactive-runner", "test-inline-wav"} or text.startswith("test-reuse "):
+            assert artifact_token
+            start = "<<<MARUI_FILE " + artifact_token + " "
+            end = "<<<END_MARUI_FILE " + artifact_token + ">>>"
+            payload = start + '{"name":"자료.csv","encoding":"text"}\nname,count\n예시,1\n\n' + end
+            if text == "test-invalid-upload-card":
+                spec = {"type": "card", "title": "공동생활비", "html": "<form></form>", "runner": {}}
+                payload = (start + '{"name":"upload.marui.json","encoding":"text"}\n' + json.dumps(spec)
+                           + "\n" + end + "\n" + start + '{"name":"index.html","encoding":"text"}\n'
+                           + "<button>업로드</button>\n" + end)
+            if text == "test-inline-ui":
+                payload = start + '{"name":"form.html","encoding":"text","preview":true,"width":"small"}\n<button onclick="this.textContent=2">1</button>\n' + end
+            if text == "test-interactive-runner":
+                spec = {"html": "<div>Counter</div>", "stream": {"source": "front", "label": "Live"},
+                        "actions": [{"id": "count", "label": "Count", "inputs": [{"id": "n", "label": "N"}],
+                                     "python": "def run(args):\n    return {'value': int(args['n']) + 1}"}]}
+                payload = start + '{"name":"example.marui.json","encoding":"text","preview":true}\n' + json.dumps(spec) + "\n" + end
+            if text == "test-inline-wav":
+                import base64, io, wave
+                buffer = io.BytesIO()
+                with wave.open(buffer, "wb") as wav:
+                    wav.setparams((1, 2, 8000, 0, "NONE", ""))
+                    wav.writeframes(bytes(16000))
+                payload = start + '{"name":"sample.wav","encoding":"base64","preview":true}\n' + base64.b64encode(buffer.getvalue()).decode() + "\n" + end
+            if text.startswith("test-reuse "):
+                payload = start + json.dumps({"reuse": text.split()[1]}) + "\n" + end
+            reply = "CSV를 첨부했습니다.\n" + payload
+            send(id=rid, result=result)
+            for chunk in ("CSV를 첨부했습니다.\n", payload[:12], payload[12:]):
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=chunk)
+            event("item/completed", threadId=thread, turnId=turn, item={"id": "assistant", "type": "agentMessage", "text": reply})
+            event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed"})
+            continue
+        if edit := instruction_edits.pop(thread, None):
+            assert edit["request"] == text
+            token = edit["token"]
+            if text == "일반 세션 지침에 한국어로 답하라고 추가해줘.":
+                new_instructions = (edit["current"] + "\n한국어로 답합니다.").strip()
+            elif text == "INSTANT.md에서 두 문장을 한 문장으로 바꿔줘.":
+                assert edit["filename"] == "INSTANT.md"
+                new_instructions = edit["current"].replace("두 문장", "한 문장")
+            elif text.startswith("AGENT.md 옆에 notes.md"):
+                new_instructions = (edit["current"] + "\n- 메모").lstrip()
+            elif text.startswith("우리집에는 다양한 스마트기기가 있어."):
+                new_instructions = (edit["current"] + "\n집 안 스마트기기 요청을 마루이 서비스 채널로 전달하고 응답을 알려줍니다.").strip()
+            elif text == "Clear the general session instructions.":
+                new_instructions = ""
+            elif text == "일반 세션 지침을 업데이트해줘: 잘못된 응답":
+                token, new_instructions = "wrong-token", "저장되면 안 됩니다."
+            else:
+                new_instructions = None
+            if edit.get("transport") in {"native", "bridge"} and new_instructions is not None:
+                args = {"token": token, "filename": edit["filename"], "content": new_instructions}
+                name = "general_markdown_edit"
+                if edit["transport"] == "bridge":
+                    args = {"service": "gateway", "connector": "markdown", "tool": name, "arguments": args}
+                    name = "general_fact_lookup"
+                send(id=rid, result=result)
+                memory_call(thread, turn, name, args, reply="편집 요청 처리")
+                continue
+            proposal = ("일반 답변" if edit.get("transport") != "legacy" else
+                        json.dumps({"token": token, "instructions": new_instructions}, ensure_ascii=False))
+            send(id=rid, result=result)
+            event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=proposal)
+            event("item/completed", threadId=thread, turnId=turn, item={"id": "assistant", "type": "agentMessage", "text": proposal})
+            event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed"})
+            continue
+        if text.startswith("runner-probe"):
+            send(id=rid, result=result)
+            if "ubuntu_runner_shell" in dynamic_tool_names.get(thread, set()):
+                memory_call(thread, turn, "ubuntu_runner_shell", {"script": "pwd"}, write_reference=True)
+            else:
+                reply = json.dumps({"history":threads[thread], "connected":False})
+                event("item/completed",threadId=thread,turnId=turn,item={"id":"assistant","type":"agentMessage","text":reply})
+                event("turn/completed",threadId=thread,turn={"id":turn,"status":"completed"})
+            continue
+        if text == "no-answer" and text not in threads[thread]:
+            threads[thread].append(text)
+            send(id=rid, result=result)
+            event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed"})
+            continue
+        if text.startswith(("wishlist-item", "wishlist-rule")):
+            send(id=rid, result=result)
+            item = text.startswith("wishlist-item")
+            memory_call(thread, turn, "general_memory_write", {
+                "topic": "wishlist" if item else "workflows",
+                "rule": "장갑 https://www.musinsa.com/products/7562179" if item else "사고 싶은 물건은 [wishlist.md](wishlist.md)에 추가한다.",
+                "evidence": "wishlist-item" if text == "wishlist-item-invalid" else (
+                    "이 장갑을 저장해" if item else "앞으로 사고 싶은 물건은 같은 파일에 추가해"),
+            }, reply="저장했습니다.")
+            continue
+        if text == "write a short greeting":
+            send(id=rid, result=result)
+            memory_call(thread, turn, "report_progress", {"current": "인사말 작성 중"}, reply="write a short greeting")
+            continue
+        if text == "test-report" or (text == "test-service:notes:test-report" and not svc_marker):
+            assert "report_progress" in dynamic_tool_names[thread]
+            send(id=rid, result=result)
+            memory_call(thread, turn, "report_progress", {"current": "데이터 확인 중", "title": "자료 분류"},
+                        progress_first=True)
+            continue
+        if text == "test-tool-approval":
+            assert thread in tool_threads
+            send(id=rid, result=result)
+            tool_id = turn + "-1"
+            approval_turns[tool_id] = thread, turn
+            send(id=tool_id, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                 "tool": "marui_terminal", "arguments": {"command": "pwd"}})
+            continue
+        if "general_memory_search" in dynamic_tool_names.get(thread, set()):
+            if text.startswith("Instant에서는 두 문장이 편해"):
+                docs = document_snapshots[thread]
+                assert set(docs) == {"USER.md", "SCHEDULE.md", "RESPONSE_STYLE.md", "INSTANT.md"}
+                assert "기존 문구" in docs["INSTANT.md"]
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_write", {
+                    "topic": "document-instant", "rule": "두 문장으로 답한다.", "evidence": text,
+                }, write_reference=True)
+                continue
+            if text == "Instant는 세 문장이 좋아.":
+                assert "한 문장으로 답한다." in document_snapshots[thread]["INSTANT.md"]
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_write", {
+                    "topic": "document-instant", "rule": "세 문장으로 답한다.", "evidence": text,
+                    "replaces": "한 문장으로 답한다.",
+                }, write_reference=True)
+                continue
+            if text == "내 모니터는 A 모델이야. 장기기억에 저장해줘.":
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_write", {
+                    "topic": "document-user", "evidence": "내 모니터는 A 모델이야.", "rule": "모니터는 A 모델입니다.",
+                }, reply="확인했습니다.")
+                continue
+            if text == "test-workspace-edit":
+                assert not {"workspace_read_file", "workspace_apply_patch"} & dynamic_tool_names[thread]
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_fact_lookup", {
+                    "service": "gateway", "connector": "workspace", "tool": "workspace_apply_patch",
+                    "arguments": {"patch": "*** Begin Patch\n*** Add File: notes.txt\n+ok\n*** End Patch"},
+                }, write_reference=True)
+                continue
+            if text.startswith('{"original":"시험 기관의 공식 주소를 검색'):
+                summary = json.loads(text)
+                page, = summary["results"][0]["sources"]
+                fact_result_ids[thread] = page["result_id"]
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_write", {
+                    "topic": "organizations", "observation": {"result_id": page["result_id"], "fields": [
+                        "잘못된 주소" if "불일치" in summary["original"] else "시험 기관 주소는 서울시 중구입니다."]},
+                }, write_reference=True)
+                continue
+            if text.startswith("시험용 기기를 조회해줘"):
+                send(id=rid, result=result)
+                field = "status" if "상태" in text else "room" if "위치" in text else "name"
+                memory_call(thread, turn, "general_fact_lookup", {
+                    "service": "smart-home", "connector": "home-mcp", "tool": "list_devices", "arguments": {},
+                }, fact_field="devices.0." + field, write_reference=True)
+                continue
+            if text in {"다른 턴의 조회 결과를 써줘.", "다른 턴의 조회 결과를 기억해줘."}:
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_write", {
+                    "topic": "smart-home",
+                    "observation": {"result_id": fact_result_ids[thread], "fields": ["devices.0.name"]},
+                }, write_reference=True)
+                continue
+            if text.startswith("앞으로 취침 모드 요청에는"):
+                topic = re.search(r"`([a-z-]+\.md)`", text).group(1)
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_write", {
+                    "topic": "workflows", "rule": f"취침 모드 요청은 [{topic}]({topic})를 참고합니다.",
+                    "keywords": ["취침 모드"], "evidence": text,
+                }, write_reference=True)
+                continue
+            if text == "취침 모드 안내해줘.":
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_search", {"query": "취침 모드"},
+                            read_match=True, follow_reference=True)
+                continue
+            if text == "침실 조명 이름은 달빛등이야. 장기기억에 수정해줘.":
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_read", {"topic": "smart-home.md"}, write_after_read={
+                    "topic": "smart-home", "rule": "침실 조명 이름은 달빛등입니다.",
+                    "evidence": "침실 조명 이름은 달빛등이야.", "keywords": ["침실", "조명"],
+                    "replaces": "침실 조명 이름은 별빛등입니다.",
+                })
+                continue
+            if text == "test-context:침실 조명을 켜줘" or text == "그거 이름이 뭐였지?":
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_search", {"query": "침실 조명"},
+                            read_match=text == "그거 이름이 뭐였지?")
+                continue
+            if text == "장기기억을 읽을 수 있어?" or (filename := re.search(r"[a-z-]+\.md", text)) and (
+                "읽어줘" in text or "보여줘" in text
+            ):
+                send(id=rid, result=result)
+                args = {} if text == "장기기억을 읽을 수 있어?" else {"topic": filename.group()}
+                memory_call(thread, turn, "general_memory_read", args, lookup=True)
+                continue
+            if example := memory_example(text):
+                rule, evidence, topic, keywords = example
+                send(id=rid, result=result)
+                reply = (svc_marker or {}).get(("notes", "dispatch"), "응답 " + text)
+                memory_call(thread, turn, "general_memory_write",
+                            {"rule": rule, "evidence": evidence, "topic": topic, "keywords": keywords}, reply=reply)
+                continue
+        if text == "시험 기관 공식 주소 확인":
+            assert "skill_1_web_search" in dynamic_tool_names[thread]
+            assert "general_memory_read" not in dynamic_tool_names[thread]
+            send(id=rid, result=result)
+            memory_call(thread, turn, "skill_1_web_search", {"query": "시험 기관 공식 주소"}, web_query=True)
+            continue
+        if text.startswith("test-service:notes:앞으로") and not svc_marker:
+            send(id=rid, result=result)
+            memory_call(thread, turn, "memory_read", {"topic":"RESPONSE_STYLE.md"}, style_evidence=text.split(":",2)[2])
+            continue
+        if text == "test-service:notes:bash" and "ubuntu_runner_shell" in dynamic_tool_names.get(thread, set()):
+            send(id=rid, result=result)
+            tool_id = turn + "-bash"
+            service_tool_turns[tool_id] = thread, turn, "bash"
+            source = "set -eu\nuname -s\nprintf 'print(6 * 7)\\n' > calc.py\npython3 calc.py"
+            send(id=tool_id, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                 "tool": "ubuntu_runner_shell", "arguments": {"script": source, "output_files": ["calc.py", "picture.jpg"]}})
+            continue
+        if text == "test-service:terminal:hello" and "terminal_run_code" in dynamic_tool_names.get(thread, set()):
+            send(id=rid, result=result)
+            tool_id = turn + "-terminal"
+            service_tool_turns[tool_id] = thread, turn, "terminal"
+            send(id=tool_id, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                 "tool": "terminal_run_code", "arguments": {"language": "python", "source": "print('Hello World')",
+                                                              "output_files": ["result.txt"]}})
+            continue
+        if text == "가계부에 태블릿, 가방, 가방 고리는 테스트 항목이라 지우고" and "service_wait_for_confirmation" in dynamic_tool_names.get(thread, set()):
+            send(id=rid, result=result)
+            tool_id = turn + "-batch-delete-preview"
+            service_tool_turns[tool_id] = thread, turn, "batch-delete-preview"
+            send(id=tool_id, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                 "tool": "service_wait_for_confirmation", "arguments": {"reference": "test-ledger-items"}})
+            continue
+        if "sheets_read_range" in dynamic_tool_names.get(thread, set()):
+            if text == "이번 회계월 공동생활비 사용액을 알려줘":
+                send(id=rid, result=result)
+                tool_id = turn + "-svc-q"
+                service_tool_turns[tool_id] = thread, turn, "query"
+                send(id=tool_id, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                     "tool": "sheets_read_range", "arguments": {"range": "12월!A3:K6"}})
+                continue
+            if text == "앞으로 주유비는 공동생활비로 넣어줘":
+                send(id=rid, result=result)
+                tool_id = turn + "-svc-m"
+                service_tool_turns[tool_id] = thread, turn, "memory"
+                send(id=tool_id, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                     "tool": "memory_update", "arguments": {"key": "주유비", "value": "공동생활비 / 기름값"}})
+                continue
+            if text.startswith("지출 기록:"):
+                send(id=rid, result=result)
+                tool_id = turn + "-svc-d"
+                service_tool_turns[tool_id] = thread, turn, "draft"
+                send(id=tool_id, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                     "tool": "ledger_prepare_draft", "arguments": {
+                         "date": "2026-12-07", "ledger": "공동생활비", "category": "기름값",
+                         "item": "GS주유소", "amount": 50000, "payment_method": text.rsplit(maxsplit=1)[-1],
+                     }})
+                continue
+            if text.startswith("초안 승인:"):
+                _, draft_id, ver = text.split(":")
+                send(id=rid, result=result)
+                tool_id = turn + "-svc-c"
+                service_tool_turns[tool_id] = thread, turn, "confirm"
+                send(id=tool_id, method="item/tool/call", params={"threadId": thread, "turnId": turn,
+                     "tool": "ledger_confirm_draft", "arguments": {"draft_id": draft_id, "version": int(ver)}})
+                continue
+        if text == "stop-process":
+            sys.exit(3)
+        if text not in {"hold", "fail"}:
+            previous = threads[thread][-1:] if text == "previous" else []
+            answer = "응답 " + (previous[0] if previous else text)
+            if text == "check-key-instructions":
+                answer = "\n".join(filter(None, (thread_instructions.get(thread), key_instructions.get(thread)))) or "NO_INSTRUCTIONS"
+            if text == "check-connected-service-settings":
+                answer = json.dumps(connected_service_settings.get(thread), ensure_ascii=False)
+            if text in ("test-service:household-ledger:check-managed-memory", "test-service:notes:check-managed-memory") and not svc_marker:
+                answer = json.dumps({
+                    "instructions": thread_instructions.get(thread),
+                    "memory": service_memory.get(thread),
+                    "injections": service_memory_injections.get(thread, 0),
+                }, ensure_ascii=False)
+            if text.startswith("test-context:"):
+                answer = json.dumps({"injections": key_injection_counts.get(thread, 0), "memories": memories})
+            if lookup is not None:
+                answer = json.dumps({"lookup": lookup, "agent": key_instructions.get(thread)}, ensure_ascii=False)
+            if text == "test-cache-payload":
+                answer = json.dumps(cache)
+            if text == "test-context:compact":
+                event("item/completed", threadId=thread, turnId=turn, item={"type": "contextCompaction"})
+            if text == "check-key-skills" or (text == "test-service:notes:check-key-skills" and not svc_marker):
+                answer = json.dumps(key_skills.get(thread), ensure_ascii=False)
+            threads[thread].append(text)
+            intent = {"거실 조명 켜줘": "control", "거실 조명 상태 알려줘": "status"}.get(text)
+            svc_intent = None
+            if text.startswith("test-service:"):
+                destination = text.split(":")[1]
+                svc_intent = (destination, "dispatch")
+            elif text == "이번 회계월 공동생활비 사용액을 알려줘":
+                svc_intent = ("household-ledger", "ledger_query") if (svc_marker and ("household-ledger", "ledger_query") in svc_marker) else ("household-ledger", "dispatch")
+            elif text == "앞으로 주유비는 공동생활비로 넣어줘" or text.startswith("지출 기록:") or text.startswith("초안 승인:"):
+                svc_intent = ("household-ledger", "ledger_record") if (svc_marker and ("household-ledger", "ledger_record") in svc_marker) else ("household-ledger", "dispatch")
+            if text.startswith("시험 기관의 공식 주소를 검색"):
+                assert not {"general_web_open", "general_web_search"} & dynamic_tool_names[thread]
+                assert ("web-search", "dispatch") in svc_marker
+                answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["공식 주소"],
+                    "tasks": [{"service_id": "web-search", "intent": "dispatch", "source": text,
+                               "approach": "공식 주소를 조회합니다.", "request": "시험 기관 공식 주소 확인", "after": []}],
+                    "preview": "- {{step:1}}"}, ensure_ascii=False)
+            elif text == "우리집 통장 계좌들 알아?":
+                preamble = "가계부 서비스에 등록 계좌를 조회할 수 있는지 확인하겠습니다."
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="progress", delta=preamble)
+                event("item/completed", threadId=thread, turnId=turn,
+                      item={"id": "progress", "type": "agentMessage", "text": preamble})
+                answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["등록 계좌"],
+                    "tasks": [{"service_id": "household-ledger", "intent": "dispatch", "source": text,
+                               "approach": "등록 계좌를 조회합니다.", "request": "등록 계좌 목록을 조회해 주세요.", "after": [], "cache_tier":"short"}],
+                    "preview": "- {{step:1}}"}, ensure_ascii=False)
+                for chunk in (answer[:5], answer[5:]):
+                    event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=chunk)
+            elif text.startswith('{"original"') and "우리집 통장" in text:
+                ledger_result, = json.loads(text)["results"]
+                assert ledger_result["status"] == "completed" and "등록 계좌 목록" in ledger_result["result"]
+                answer = "등록 계좌 조회가 완료되었습니다."
+            elif text == "전등 점검, 생활비 조회, 인사":
+                answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["전등 점검","생활비 집계","인사"],
+                    "preview": "**작업 계획**\n\n- {{step:1}}\n- {{step:2}}\n- {{step:3}}", "tasks": [
+                    {"service_id": "marui", "intent": "relay", "source": "전등 점검",
+                     "approach": "거실 전등의 현재 상태를 확인합니다.", "request": "거실 전등 상태를 조회해 주세요.", "after": []},
+                    {"service_id": "household-ledger", "intent": "dispatch", "source": "생활비 조회",
+                     "approach": "장부에서 생활비 사용액을 합산합니다.", "request": "생활비 사용액을 집계해 주세요.", "after": []},
+                    {"service_id": "general", "intent": "answer", "source": "인사",
+                     "approach": "짧은 인사말을 작성합니다.", "request": "write a short greeting", "after": [1]}]})
+            elif text.startswith('{"original"') and "전등 점검" in text:
+                evidence = json.loads(text)["results"]
+                assert all(item["status"] == "completed" for item in evidence)
+                assert evidence[0]["result"] == "전등 꺼짐"
+                assert "생활비 사용액" in evidence[1]["result"]
+                assert "write a short greeting" in evidence[2]["result"]
+                answer = "전등과 생활비를 확인했습니다."
+            elif text == "먼저 기준을 정하고 마지막으로 비교해줘":
+                titles = ["기준", "비교"]
+                answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": titles,
+                    "preview": "\n".join("{{step:" + str(i+1) + "}}" for i in range(len(titles))),
+                    "tasks": [{"service_id":"general", "intent":"answer", "source":text, "request":title,
+                               "approach":title, "after":[1] if i else []} for i,title in enumerate(titles)]})
+            elif text.startswith("https://www.musinsa.com/products/7562179"):
+                titles = ["목록 생성", "규칙 저장"]
+                answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": titles,
+                    "preview": "{{step:1}} + {{step:2}}",
+                    "tasks": [{"service_id":"general", "intent":"answer", "source":text,
+                               "request":request, "approach":titles[i], "after":[1] if i else []}
+                              for i,request in enumerate(["wishlist-item-invalid" if "invalid" in text else "wishlist-item", "wishlist-rule"])]})
+            elif text.startswith('{"original"') and "wishlist-item" in text:
+                answer = "저장 실패" if "failed" in text else "저장 완료"
+            elif text == "test-clarification":
+                answer = json.dumps({"gateway_clarification": "어디에서 진행할까요?", "options": ["터미널", "일반 대화"]})
+            elif text == "test-approved-plan":
+                answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["인사"], "preview": "- {{step:1}}", "tasks": [
+                    {"service_id": "general", "intent": "answer", "source": text,
+                     "approach": "짧은 인사말을 작성합니다.", "request": "write a short greeting", "after": []}]})
+            elif text.startswith('{"original"') and "write a short greeting" in text:
+                answer = "최종 인사입니다."
+            elif text == "test-multipart-markdown":
+                preamble = "마루이의 역할을 확인해서 설명할게요."
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="preamble", delta=preamble)
+                event("item/completed", threadId=thread, turnId=turn,
+                      item={"id": "preamble", "type": "agentMessage", "text": preamble})
+                answer = "## 나는 마루이예요\n\n우리 집의 AI 비서예요."
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[:2])
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[2:])
+            elif svc_marker and text.startswith("내일 수원 날씨를 한번 알아보고, 가계부에 태블릿"):
+                prompt = service_routing_prompts[thread]
+                assert "explicitly requested actions" in prompt
+                assert "스마트홈 기기의 상태 조회나 명시적인 제어 요청" in prompt
+                ledger_route = json.loads(svc_marker[("household-ledger", "dispatch")])
+                answer = json.dumps({
+                    "service_batch": ledger_route["service_route"],
+                    "general_reply": "수원 날씨 테스트 응답",
+                    "tasks": [
+                        {"service_id": "household-ledger", "intent": "dispatch",
+                         "request": "가계부에 태블릿, 가방, 가방 고리는 테스트 항목이라 지우고"},
+                        {"service_id": "marui", "intent": "relay", "request": "침실 전등을 꺼줘"},
+                    ],
+                }, ensure_ascii=False)
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer)
+            elif svc_marker and text.startswith(("복합 조회:", "잘못된 복합 조회:")):
+                ledger_route = json.loads(svc_marker[("household-ledger", "dispatch")])
+                ledger_part = "지난달 식비 알려줘" if text.startswith("복합") else "요청에 없는 가계부 내용"
+                answer = json.dumps({
+                    "service_batch": ledger_route["service_route"],
+                    "general_reply": "HEPA는 고효율 미립자 필터입니다.",
+                    "tasks": [
+                        {"service_id": "household-ledger", "intent": "dispatch", "request": ledger_part},
+                        {"service_id": "marui", "intent": "relay", "request": "공기청정기 상태 알려줘"},
+                    ],
+                }, ensure_ascii=False)
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[:9])
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[9:])
+            elif marui_marker and intent in marui_marker:
+                answer = marui_marker[intent]
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[:8])
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[8:])
+            elif svc_marker and svc_intent in svc_marker:
+                answer = svc_marker[svc_intent]
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[:8])
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[8:])
+            elif svc_marker and text == "test-smart-home" and ("smart-home", "relay") in svc_marker:
+                answer = svc_marker[("smart-home", "relay")]
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer)
+            elif svc_marker and text == "test-service1" and ("service1", "relay") in svc_marker:
+                answer = svc_marker[("service1", "relay")]
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer)
+            else:
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer)
+            if memory_marker and (example := memory_example(text)):
+                rule, evidence, topic, keywords = example
+                tail = "\n" + memory_marker + "\n" + json.dumps({"rule": rule, "evidence": evidence, "topic": topic, "keywords": keywords})
+                answer += tail
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=tail[:12])
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=tail[12:])
+            event("item/completed", threadId=thread, turnId=turn,
+                  item={"id": "assistant", "type": "agentMessage", "text": answer})
+            usage = {"inputTokens": 3, "outputTokens": 2, "totalTokens": 5,
+                     "cachedInputTokens": 0, "reasoningOutputTokens": 0}
+            event("thread/tokenUsage/updated", threadId=thread, turnId=turn,
+                  tokenUsage={"last": usage, "total": usage})
+        send(id=rid, result=result)
+        if text != "hold":
+            active.pop(turn)
+            final = {"id": turn, "status": "failed" if text == "fail" else "completed"}
+            if text == "check-attachments":
+                final["items"] = [result_image]
+            event("turn/completed", threadId=thread, turn=final)
+        continue
+    elif method == "turn/interrupt":
+        if turn in active:
+            active.pop(turn)
+            event("turn/completed", threadId=thread, turn={"id": turn, "status": "interrupted"})
+        result = {}
+    else:
+        send(id=rid, error={"code": -32601, "message": "Unknown method"})
+        continue
+    send(id=rid, result=result)

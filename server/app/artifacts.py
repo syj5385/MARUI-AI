@@ -1,0 +1,205 @@
+"""Bounded, turn-scoped downloadable files from generated content."""
+import base64
+import binascii
+import json
+from secrets import token_urlsafe
+from urllib.parse import quote
+
+MAX_FILES = 4
+MAX_FILE_BYTES = 512 * 1024
+MAX_BASE64_CHARS = 4 * ((MAX_FILE_BYTES + 2) // 3)
+
+
+def valid_name(name):
+    return (isinstance(name, str) and 0 < len(name) <= 160 and name == name.strip()
+            and not name.startswith(".") and name.isprintable()
+            and not any(char in name for char in '/\\:'))
+
+
+def artifact_bytes(name, content, encoding):
+    if not valid_name(name) or not isinstance(content, str):
+        return None
+    try:
+        if encoding == "text" and len(content) <= MAX_FILE_BYTES:
+            data = content.encode("utf-8")
+        elif encoding == "base64" and len(content) <= MAX_BASE64_CHARS:
+            data = base64.b64decode("".join(content.split()), validate=True)
+        else:
+            return None
+    except (UnicodeError, ValueError, binascii.Error):
+        return None
+    return data if len(data) <= MAX_FILE_BYTES else None
+
+
+def reference(session_id, turn_id, row):
+    result = {
+        "kind": "file", "name": row["name"], "size": row["size"],
+        "url": f"/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{row['position']}",
+    }
+    if "mime" in row.keys() and row["mime"]:
+        result["preview"] = {"text/html": "ui", "application/vnd.marui.interactive+json": "interactive"}.get(row["mime"], row["mime"].split("/")[0])
+        result["preview_width"] = row["width"]
+        if result["preview"] == "interactive":
+            spec = json.loads(row["view_data"])
+            result["preview_has_html"] = bool(spec.get("html", "").strip())
+            if spec.get("stream") and spec.get("inline"):
+                result["has_stream"] = True
+            if spec.get("template"):
+                result["template"] = spec["template"]
+            if spec.get("inline"):
+                result["inline"] = True
+    elif row["name"].endswith(".marui.json"):
+        from .interactive_view import expense_template, legacy_expense
+        if expense_template(row["name"], row["view_data"]):
+            result.update(preview="interactive", template="shared_expense", legacy_card=legacy_expense(row["view_data"]))
+        else:
+            result["preview_unavailable"] = True
+    return result
+
+
+def disposition(name):
+    return "attachment; filename*=UTF-8''" + quote(name, safe="")
+
+
+async def references(db, session_id, turn_id):
+    rows = await db.all("SELECT MIN(a.position) AS position, a.name, length(a.data) AS size, v.mime, v.width, "
+                        "CASE WHEN v.mime='application/vnd.marui.interactive+json' OR a.name GLOB '*.marui.json' THEN a.data END AS view_data "
+                        "FROM reply_artifacts a LEFT JOIN reply_views v USING(turn_id,position) WHERE a.turn_id=? GROUP BY a.name,a.data,v.mime,v.width ORDER BY MIN(a.position)",
+                        (turn_id,))
+    return [reference(session_id, turn_id, row) for row in rows]
+
+
+async def copy_artifacts(db, source, destination, *, append=False, general_plan_step=False):
+    offset = 0
+    if append:
+        row = await db.one("SELECT COALESCE(MAX(position)+1, 0) AS offset FROM reply_artifacts WHERE turn_id=?",
+                           (destination,))
+        offset = row["offset"]
+    await db.run("""
+        INSERT INTO reply_artifacts (turn_id, position, name, data)
+        SELECT ?, position+?, name, data FROM reply_artifacts WHERE turn_id=?
+        ON CONFLICT(turn_id, position) DO NOTHING
+    """, (destination, offset, source))
+
+    await db.run("""
+        INSERT INTO reply_views (turn_id, position, mime, width)
+        SELECT ?, position+?, mime, width FROM reply_views WHERE turn_id=? AND (mime!='application/vnd.marui.interactive+json' OR ?)
+        ON CONFLICT(turn_id, position) DO NOTHING
+    """, (destination, offset, source, general_plan_step))
+
+
+class OutputTail:
+    def __init__(self, start):
+        self.start = start
+        self.pending = ""
+        self.started = False
+
+    def visible(self, delta):
+        if self.started:
+            return ""
+        value = self.pending + delta
+        if self.start in value:
+            self.started = True
+            self.pending = ""
+            return value.split(self.start, 1)[0]
+        for size in range(min(len(value), len(self.start) - 1), 0, -1):
+            if value.endswith(self.start[:size]):
+                self.pending = value[-size:]
+                return value[:-size]
+        self.pending = ""
+        return value
+
+
+class ArtifactOutput:
+    def __init__(self):
+        self.token = token_urlsafe(18)
+        self.start = f"<<<MARUI_FILE {self.token} "
+        self.end = f"<<<END_MARUI_FILE {self.token}>>>"
+        self.tail = OutputTail(self.start)
+        self.files = {}
+        self.display = {}
+        self.preview_errors = {}
+        self.reuse = {}
+        self.catalog = None
+
+    def prompt(self):
+        return (
+            "Gateway downloadable files for this turn only. When the user wants a file, attach its exact generated "
+            "contents after the visible reply, using one block per file, at most 4 files (512 KiB per file). "
+            "Use a single filename without directories. For text, use encoding text and raw file contents. "
+            "For binary, use encoding base64 and valid base64 of the actual file; do not guess bytes. "
+            "Do not use Markdown fences around the blocks. Use this exact format (the final delimiter needs its own line):\n"
+            + self.start + '{"name":"example.txt","encoding":"text"}\n'
+            + "file contents\n" + self.end
+            + "\nDo not invent a download URL or claim unverified file creation. If this turn routes to a service, "
+            "send only the routing marker and let the service return the requested files. "
+            "For files on the Ubuntu runner use ubuntu_runner_shell with output_files, including for a previously created file. Omit script to attach an existing file directly. Never print runner file bytes into the conversation. For terminal_run_code, request the filenames in output_files; "
+            "the Gateway attaches those files automatically."
+        )
+
+    def visible(self, delta):
+        return self.tail.visible(delta)
+
+    def add(self, name, content, encoding):
+        if not valid_name(name) or name in self.files or len(self.files) >= MAX_FILES:
+            return False
+        data = artifact_bytes(name, content, encoding)
+        if data is None:
+            return False
+        self.files[name] = data
+        return True
+
+    def add_runner_file(self, name, content):
+        if self.catalog is None or not name.endswith(".marui.json"):
+            return self.add(name, content, "base64")
+        from .interactive_view import parse
+        data = artifact_bytes(name, content, "base64")
+        if data is None:
+            return False
+        if name not in self.preview_errors and (name in self.files or len(self.files) >= MAX_FILES):
+            return False
+        self.files[name] = data
+        if parse(data):
+            self.preview_errors.pop(name, None)
+            self.display.setdefault(name, "medium")
+        else:
+            self.preview_errors[name] = ("Invalid card. Use {\"template\":\"shared_expense\"} alone for shared expenses, or html, inline, actions and stream. "
+                                         "Provide at least one valid action or stream. Correct and reattach this file.")
+        return True
+
+    def finish(self, output):
+        visible, marker, remainder = (output or "").partition(self.start)
+        if not marker:
+            return output
+        for block in remainder.split(self.start, MAX_FILES * 2)[:MAX_FILES * 2]:
+            header, newline, rest = block.partition("\n")
+            contents, end, _ = rest.partition("\n" + self.end)
+            if rest.startswith(self.end):
+                contents, end = "", self.end
+            if not newline or not end or len(header) > 1024:
+                continue
+            try:
+                metadata = json.loads(header)
+            except ValueError:
+                continue
+            if not isinstance(metadata, dict):
+                continue
+            if self.catalog is not None:
+                width = metadata.pop("width", None)
+                if width not in ("small", "medium", "wide"):
+                    width = None
+                if set(metadata) == {"display"} and valid_name(metadata["display"]):
+                    self.display[metadata["display"]] = width or "medium"
+                    continue
+                if set(metadata) == {"reuse"} and isinstance(metadata["reuse"], str) and metadata["reuse"] in self.catalog:
+                    self.reuse[metadata["reuse"]] = width
+                    continue
+                if metadata.get("preview") is True and set(metadata) == {"name", "encoding", "preview"}:
+                    if (self.add(metadata["name"], contents, metadata["encoding"])
+                            or (valid_name(metadata["name"]) and metadata["name"] in self.files
+                                and self.files[metadata["name"]] == artifact_bytes(metadata["name"], contents, metadata["encoding"]))):
+                        self.display[metadata["name"]] = width or "medium"
+                    continue
+            if set(metadata) == {"name", "encoding"}:
+                self.add(metadata["name"], contents, metadata["encoding"])
+        return visible.rstrip()

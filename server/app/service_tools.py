@@ -1,0 +1,267 @@
+"""Resolve a service's configured skills and operator-registered MCP connections."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from contextlib import suppress
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import aiohttp
+
+from .general_fact_policy import valid_fields
+from .managed_services import normalize_mcp_bindings
+from .sheets_mcp_client import SheetsMcpClient, SheetsMcpError
+from .store import encoded
+
+log = logging.getLogger(__name__)
+BANK_SKILL_ID = "google-sheet-bank-account"
+BANK_DIRECTORY = Path(__file__).with_name("legacy") / "google_sheet_bank_account"
+TERMINAL_SKILL_ID = "terminal"
+TERMINAL_DIRECTORY = Path(__file__).with_name("builtin_skills") / "terminal"
+TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+SCRIPT_PATH = re.compile(r"scripts/[A-Za-z0-9_-]+\.py")
+OPERATION_NAME = re.compile(r"(context|state\.(get|put|list)|memory\.(read|update|write)|terminal\.run|web\.(search|open)|mcp\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
+BANK_PACKAGE_VERSION = 2
+
+
+@dataclass(frozen=True)
+class ServiceTool:
+    spec: dict
+    handler: Callable[[dict], Awaitable[dict]]
+
+    async def call(self, arguments):
+        if not isinstance(arguments, dict):
+            return False, encoded({"error": "invalid_tool_arguments"})
+        try:
+            result = await self.handler(arguments)
+            return "error" not in result, encoded(result)
+        except SheetsMcpError as exc:
+            return False, encoded({"error": exc.code})
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return False, encoded({"error": "service_tool_unavailable"})
+
+
+@dataclass(frozen=True)
+class Connector:
+    client: SheetsMcpClient
+    allowed_tools: frozenset[str]
+    memory_fields: dict[str, list[str]] = field(default_factory=dict)
+
+
+def load_connectors(sheets: SheetsMcpClient) -> dict[str, Connector]:
+    connectors = {"google-sheets": Connector(sheets, frozenset({
+        "sheets_list_spreadsheets", "sheets_list_tabs", "sheets_create_tab",
+        "sheets_read_range", "sheets_batch_update",
+    }))}
+    for name, entry in json.loads(os.getenv("SERVICE_MCP_CONNECTORS") or "{}").items():
+        if not TOOL_NAME.fullmatch(name) or name in connectors:
+            raise ValueError("Invalid SERVICE_MCP_CONNECTORS name")
+        key = entry.get("signing_key") or os.environ.get(entry.get("signing_key_env", ""))
+        if not key:
+            raise ValueError(f"Missing signing key for connector {name}")
+        allowed = frozenset(entry["tools"])
+        memory_fields = entry.get("memory_fields", {})
+        if not isinstance(memory_fields, dict) or any(
+            tool not in allowed or not valid_fields(fields) for tool, fields in memory_fields.items()
+        ):
+            raise ValueError("Invalid SERVICE_MCP_CONNECTORS memory_fields")
+        connectors[name] = Connector(SheetsMcpClient(entry["url"], key), allowed, memory_fields)
+    return connectors
+
+
+def skill_package(skill_id, name, directory):
+    return {
+        "id": skill_id, "name": name,
+        "content": (directory / "SKILL.md").read_text(encoding="utf-8").strip(),
+        "files": [
+            {"path": str(path.relative_to(directory)), "content": path.read_text(encoding="utf-8")}
+            for path in [directory / "scripts.json", *sorted((directory / "scripts").glob("*.py"))]
+        ],
+    }
+
+
+def bank_skill(override=None):
+    # Only pre-v37 migrations and optional local integration tests use the old bundle.
+    if not (BANK_DIRECTORY / "SKILL.md").is_file():
+        saved = json.loads(override) if override else {}
+        if saved.get("id") == BANK_SKILL_ID and saved.get("content") and saved.get("files"):
+            saved.pop("package_version", None)
+            return saved
+        raise RuntimeError("Incomplete legacy override: restore the private skill before migration")
+    defaults = skill_package(BANK_SKILL_ID, "GoogleSheetBankAccount", BANK_DIRECTORY)
+    if override is None:
+        return defaults
+    saved = json.loads(override)
+    if saved.pop("package_version", 0) >= BANK_PACKAGE_VERSION:
+        return saved
+    files = {item["path"]: item["content"] for item in defaults["files"]}
+    custom = {item["path"]: item["content"] for item in saved["files"]}
+    previous_manifest = json.loads(custom.pop("scripts.json", "{}"))
+    files["scripts.json"] = json.dumps(json.loads(files["scripts.json"]) | previous_manifest, ensure_ascii=False, indent=2)
+    files.update(custom)
+    saved["files"] = [{"path": path, "content": content} for path, content in files.items()]
+    return saved
+
+
+def terminal_skill():
+    return skill_package(TERMINAL_SKILL_ID, "Terminal", TERMINAL_DIRECTORY)
+
+
+def default_skills():
+    return [terminal_skill()]
+
+
+def selected_service_skills(stored, service):
+    skills = default_skills() if stored is None else json.loads(stored)
+    available = {item["id"]: item for item in skills}
+    ids = json.loads(service.get("skill_ids") or "[]")
+    return [available[item] for item in ids if item in available]
+
+
+def has_web_tools(skills):
+    for skill in skills:
+        for file in skill.get("files", []):
+            if file["path"] == "scripts.json":
+                entries = json.loads(file["content"])
+                operations = {op for entry in entries.values() for op in entry.get("operations", [])}
+                if {"web.search", "web.open"} <= operations:
+                    return True
+    return False
+
+
+def tool_spec(name, description, schema):
+    return {"type": "function", "name": name, "description": description, "inputSchema": schema}
+
+
+def matches_input(value, schema):
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    kind = schema.get("type")
+    if kind == "object":
+        if not isinstance(value, dict) or any(key not in value for key in schema.get("required", [])):
+            return False
+        fields = schema.get("properties", {})
+        return all(
+            matches_input(item, fields[key]) if key in fields else schema.get("additionalProperties") is not False
+            for key, item in value.items()
+        )
+    if kind == "array":
+        return isinstance(value, list) and all(matches_input(item, schema.get("items", {})) for item in value)
+    types = {"string": (str,), "integer": (int,), "number": (int, float), "boolean": (bool,), "null": (type(None),)}
+    return kind is None or type(value) in types.get(kind, ())
+
+
+def script_tools(skills, bridge=None, runner=None):
+    result = {}
+    for position, skill in enumerate(skills, start=1):
+        files = {file["path"]: file["content"] for file in skill.get("files") or []}
+        try:
+            entries = json.loads(files.get("scripts.json", "{}"))
+        except ValueError as exc:
+            raise SheetsMcpError("invalid_skill_manifest") from exc
+        if not isinstance(entries, dict) or len(entries) > 24:
+            raise SheetsMcpError("invalid_skill_manifest")
+        for name, entry in entries.items():
+            path = entry.get("path") if isinstance(entry, dict) else None
+            if not TOOL_NAME.fullmatch(name) or not isinstance(path, str) or not SCRIPT_PATH.fullmatch(path) or path not in files:
+                raise SheetsMcpError("invalid_skill_manifest")
+            schema = entry.get("input_schema")
+            if not isinstance(schema, dict) or schema.get("type") != "object":
+                raise SheetsMcpError("invalid_skill_manifest")
+            includes = entry.get("includes", [])
+            operations = entry.get("operations", [])
+            if (not isinstance(includes, list) or len(includes) > 9
+                    or not all(isinstance(item, str) and SCRIPT_PATH.fullmatch(item) and item in files for item in includes)
+                    or path in includes or len(set(includes)) != len(includes)
+                    or not isinstance(operations, list) or len(operations) > 24
+                    or not all(isinstance(item, str) and OPERATION_NAME.fullmatch(item) for item in operations)
+                    or (includes and not operations)):
+                raise SheetsMcpError("invalid_skill_manifest")
+            alias = name if skill["id"] in {BANK_SKILL_ID, TERMINAL_SKILL_ID} and operations else f"skill_{position}_{name[:52]}"
+            if alias in result:
+                raise SheetsMcpError("duplicate_skill_tool")
+
+            sources = [{"path": item, "source": files[item]} for item in [*includes, path]]
+
+            async def invoke(arguments, sources=sources, input_schema=schema, operations=operations,
+                             skill_id=skill["id"], entry_name=name):
+                if not matches_input(arguments, input_schema):
+                    raise SheetsMcpError("invalid_skill_arguments")
+                if not operations:
+                    return await runner.run(sources[-1]["source"], arguments)
+                if bridge is None:
+                    raise SheetsMcpError("skill_bridge_unavailable")
+                return await runner.workflow(sources, {"entry": entry_name, "arguments": arguments}, bridge.bind(skill_id, operations))
+
+            description = f"{skill['name']} · {entry.get('description') or name}"
+            result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke)
+    return result
+
+
+async def skill_tools(connectors, owner_id, service, skills, *, bridge=None, runner=None):
+    result = script_tools(skills, bridge, runner) if runner is not None else {}
+    if skills:
+        packages = {
+            skill["id"]: {"SKILL.md": skill["content"], **{
+                file["path"]: file["content"] for file in skill.get("files") or []
+            }} for skill in skills
+        }
+
+        async def read_file(arguments):
+            skill_id, path = arguments.get("skill_id"), arguments.get("path")
+            if not isinstance(skill_id, str) or not isinstance(path, str):
+                raise SheetsMcpError("invalid_tool_arguments")
+            files = packages.get(skill_id, {})
+            if path not in files:
+                raise SheetsMcpError("skill_file_not_found")
+            verify_only = arguments.get("verify_only", False)
+            if not isinstance(verify_only, bool):
+                raise SheetsMcpError("invalid_tool_arguments")
+            content = files[path]
+            if verify_only:
+                return {"skill_id": skill_id, "path": path, "readable": True, "nonempty": bool(content.strip())}
+            return {"skill_id": skill_id, "path": path, "content": content}
+
+        name = "service_skill_read_file"
+        result[name] = ServiceTool(tool_spec(name,
+            "Read one text file from an attached skill using its listed skill_id and exact relative path. "
+            "Use verify_only=true to test access without returning content. Keep credentials out of replies.",
+            {"type": "object", "properties": {"skill_id": {"type": "string"}, "path": {"type": "string"},
+                                             "verify_only": {"type": "boolean"}},
+             "required": ["skill_id", "path"], "additionalProperties": False}), read_file)
+    bindings = normalize_mcp_bindings(service.get("mcp_bindings"), service.get("mcp_connection_ref"))
+    for position, binding in enumerate(bindings, start=1):
+        name = binding["id"]
+        ref = binding.get("connection_ref")
+        connector = connectors.get(name)
+        if not connector or not ref or (name == "google-sheets" and any(item["id"] == BANK_SKILL_ID for item in skills)):
+            continue
+        client = connector.client
+        try:
+            remote_tools = await client.list_tools(owner_id, ref)
+        except (SheetsMcpError, aiohttp.ClientError, TimeoutError, ValueError) as exc:
+            log.warning("Service MCP discovery failed for connector %s: %s", name, type(exc).__name__)
+            continue
+        for remote in remote_tools:
+            if not isinstance(remote, dict):
+                continue
+            tool_name = remote.get("name")
+            schema = remote.get("inputSchema")
+            if not isinstance(tool_name, str) or tool_name not in connector.allowed_tools or not isinstance(schema, dict) or schema.get("type") != "object":
+                continue
+            if not TOOL_NAME.fullmatch(tool_name):
+                continue
+            alias = f"mcp_{position}_{tool_name[:52]}"
+            if alias in result:
+                continue
+
+            async def invoke(arguments, client=client, ref=ref, tool_name=tool_name):
+                return await client.call_tool(owner_id, ref, tool_name, arguments)
+
+            description = str(remote.get("description") or tool_name)[:600]
+            result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke)
+    return result

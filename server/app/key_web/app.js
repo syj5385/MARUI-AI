@@ -1,0 +1,433 @@
+"use strict";
+
+const el = (id) => document.getElementById(id);
+const login = el("login-form");
+const issue = el("issue-form");
+const edit = el("edit-form");
+const revoke = el("revoke-form");
+const dialog = el("key-dialog");
+const endpoint = "/v1/admin";
+const backendNames = { codex: "Codex", antigravity: "Antigravity" };
+const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
+const INSTRUCTIONS_PLACEHOLDER = "해당 Gateway키로 실행되는 환경 전체에서 사용되는 가이드라인이 필요한 경우 작성해주세요.";
+
+const markdown = typeof window.markdownit === "function"
+  ? window.markdownit({ html: false, linkify: false, breaks: true })
+  : null;
+if (markdown) {
+  markdown.validateLink = (url) => /^https?:\/\//i.test(url);
+  markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tokens[index].content);
+  markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+    tokens[index].attrSet("target", "_blank");
+    tokens[index].attrSet("rel", "noopener noreferrer");
+    return renderer.renderToken(tokens, index, options);
+  };
+}
+
+let editingKey = null;
+let issuedKeyId = null;
+let pending = false;
+
+function message(id, text = "", error = false) {
+  const target = el(id);
+  target.textContent = text;
+  target.classList.toggle("error", error);
+  target.hidden = !text;
+}
+
+function renderMarkdownPreview(container, source, emptyText = INSTRUCTIONS_PLACEHOLDER) {
+  if (!container) return;
+  const text = source || "";
+  if (!text.trim()) {
+    container.classList.add("is-empty");
+    container.replaceChildren(node("p", "muted", emptyText));
+    return;
+  }
+  container.classList.remove("is-empty");
+  if (markdown) container.innerHTML = markdown.render(text);
+  else container.textContent = text;
+}
+
+function syncInstructionPreview(textarea) {
+  if (!textarea) return;
+  renderMarkdownPreview(el(textarea.id + "-preview"), textarea.value, INSTRUCTIONS_PLACEHOLDER);
+}
+
+function selectedAccess(container, name) {
+  const checked = [...container.querySelectorAll(`input[name="${name}"]:checked`)].map((input) => input.value);
+  const hasCodex = checked.includes("codex");
+  const hasAntigravity = checked.includes("antigravity");
+  if (hasCodex && hasAntigravity) return "both";
+  if (hasCodex) return "codex";
+  if (hasAntigravity) return "antigravity";
+  return null;
+}
+
+async function api(path, method = "GET", data) {
+  const headers = { Accept: "application/json" };
+  if (data) headers["Content-Type"] = "application/json";
+  const response = await fetch(endpoint + path, {
+    method, headers, body: data ? JSON.stringify(data) : undefined,
+    cache: "no-store", credentials: "same-origin", redirect: "error",
+  });
+  if (!response.ok) {
+    const details = await response.json().catch(() => ({}));
+    const errors = {
+      401: "관리 비밀번호를 확인하세요.",
+      403: "관리 페이지에 접근할 수 없습니다.",
+      404: "해당 키를 찾을 수 없습니다.",
+      409: "이 키의 설정을 변경할 수 없습니다.",
+      422: "사용처와 모델 접근 설정을 확인하세요.",
+      429: "요청이 많습니다. 잠시 후 다시 시도하세요.",
+    };
+    const error = new Error(errors[response.status] || "Gateway 요청 실패 (HTTP " + response.status + ")");
+    if (details.error?.code === "origin_forbidden") error.message = "현재 서버 주소에서 관리 페이지를 다시 여세요.";
+    if (details.error?.code === "web_password_not_configured") {
+      error.message = "Mac 터미널에서 ./keygen.sh web-password를 실행해 관리 비밀번호를 설정하세요.";
+    }
+    if (details.error?.code === "key_original_unavailable") error.message = "이 키의 원본이 보관되어 있지 않습니다.";
+    if (details.error?.code === "key_sessions_busy") error.message = "이 키의 진행 중인 대화가 끝난 뒤 다시 폐기하세요.";
+    if (details.error?.code === "key_skills_changed") {
+      error.message = "다른 곳에서 스킬을 수정했습니다. 변경 내용을 복사해 두고 스킬 관리를 다시 여세요.";
+    }
+    if (details.error?.code === "key_copy_unavailable") error.message = "키를 복사할 수 없습니다.";
+    if (details.error?.code === "service_already_registered") error.message = "이 키에 이미 같은 서비스가 등록되어 있습니다.";
+    if (details.error?.code === "codex_access_required") error.message = "Codex 접근 권한이 있는 키에서만 서비스를 사용할 수 있습니다.";
+    if (details.error?.code === "service_channel_busy") error.message = "진행 중인 서비스 작업이 끝난 뒤 다시 시도하세요.";
+    if (details.error?.code === "memory_version_conflict") error.message = "장기기억이 다른 곳에서 변경됐습니다. 다시 불러오세요.";
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
+}
+
+async function run(button, status, task) {
+  if (pending) return;
+  pending = true;
+  if (button) button.disabled = true;
+  el("logout").disabled = true;
+  message(status);
+  try {
+    await task();
+  } catch (error) {
+    if (!el("workspace").hidden && error.status === 401) {
+      showLogin();
+      message("login-error", "로그인이 만료됐습니다. 비밀번호를 다시 입력하세요.", true);
+    } else {
+      message(status, error.status ? error.message : "서버에 연결할 수 없습니다.", true);
+    }
+  } finally {
+    pending = false;
+    if (button) button.disabled = false;
+    el("logout").disabled = false;
+  }
+}
+
+function node(tag, css, text) {
+  const element = document.createElement(tag);
+  element.className = css;
+  element.textContent = text;
+  return element;
+}
+
+function action(label, css, handler) {
+  const button = node("button", "button quiet " + css, label);
+  button.type = "button";
+  button.addEventListener("click", handler);
+  return window.actionIcon(button, { 복사: "copy", 수정: "edit", 폐기: "remove", "러너 재시작": "reload" }[label], "키 " + label);
+}
+
+async function copyKey(ownerId, status) {
+  const original = api("/keys/" + encodeURIComponent(ownerId) + "/copy", "POST");
+  if (!navigator.clipboard && !window.isSecureContext) {
+    const {token} = await original;
+    window.prompt("HTTP에서는 자동 복사가 제한됩니다. 아래 키를 직접 복사하세요.", token);
+    return;
+  }
+  try {
+    if (typeof ClipboardItem === "function" && navigator.clipboard.write) {
+      const text = original.then(({ token }) => new Blob([token], { type: "text/plain" }));
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+    } else {
+      await navigator.clipboard.writeText((await original).token);
+    }
+  } catch {
+    await original;
+    message(status, "복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.", true);
+    return;
+  }
+  message(status, "키를 클립보드에 복사했습니다.");
+}
+
+function showKeys(keys) {
+  const active = keys.filter((key) => key.enabled).length;
+  el("key-count").textContent = "사용 중 " + active + "개 / 전체 " + keys.length + "개";
+  el("empty").hidden = keys.length !== 0;
+  el("keys").replaceChildren(...keys.map((key) => {
+    const item = document.createElement("li");
+    const name = node("div", "key-name", key.purpose || "사용처 미지정");
+    name.title = name.textContent;
+    const id = node("code", "key-id", key.owner_id);
+
+    const badges = node("div", "badges", "");
+    badges.append(node("span", key.enabled ? "badge active" : "badge revoked", key.enabled ? "사용 중" : "폐기됨"));
+    for (const backend of key.backends) badges.append(node("span", "badge", backendNames[backend]));
+    if (key.enabled && key.runner_enabled) badges.append(node("span", "badge", "Ubuntu runner"));
+    if (key.enabled && key.general_tool_access) badges.append(node("span", "badge", "파일 수정 승인"));
+    if (key.default_instructions) badges.append(node("span", "badge", "기본 지침"));
+    if (key.protected) badges.append(node("span", "badge", "보호됨"));
+    if (key.enabled && !key.can_copy) badges.append(node("span", "badge", "원본 미보관"));
+    const date = node("time", "key-date", dateFormat.format(new Date(key.created_at)));
+    date.dateTime = key.created_at;
+    badges.append(date);
+
+    item.append(name, id, badges);
+    if (key.enabled) {
+      const actions = node("div", "key-actions", "");
+      if (key.can_copy) {
+        actions.append(action("복사", "", (event) => {
+          void run(event.currentTarget, "workspace-status", () => copyKey(key.owner_id, "workspace-status"));
+        }));
+      }
+      if (key.runner_enabled) {
+        actions.append(action("러너 재시작", "", (event) => {
+          void run(event.currentTarget, "workspace-status", async () => {
+            await api("/keys/" + encodeURIComponent(key.owner_id) + "/runner/restart", "POST", {});
+            message("workspace-status", "러너 재시작을 요청했습니다.");
+          });
+        }));
+      }
+      actions.append(action("수정", "", () => showEdit(key)));
+      if (!key.protected) actions.append(action("폐기", "danger-text", () => showRevoke(key)));
+      item.append(actions);
+    }
+    return item;
+  }));
+}
+
+async function refresh() {
+  showKeys((await api("/keys")).data);
+}
+
+function showDialog(title, section, { replace = false } = {}) {
+  if ((dialog.open && !replace) || (pending && section !== el("issued"))) return false;
+  el("dialog-title").textContent = title;
+  for (const body of [issue, el("issued"), edit, revoke]) body.hidden = body !== section;
+  message("dialog-status");
+  if (!dialog.open) dialog.showModal();
+  return true;
+}
+
+function showIssue() {
+  if (!showDialog("새 키 발급", issue)) return;
+  issue.reset();
+  syncInstructionPreview(el("default-instructions"));
+  el("purpose").focus();
+}
+
+function showEdit(key) {
+  if (!showDialog("키 설정 수정", edit)) return;
+  editingKey = key;
+  el("edit-key-settings").hidden = key.protected;
+  el("edit-purpose").value = key.purpose || "";
+  el("edit-purpose").disabled = key.protected;
+  el("edit-access-codex").checked = key.backends.includes("codex");
+  el("edit-access-antigravity").checked = key.backends.includes("antigravity");
+  el("edit-runner-enabled").checked = key.runner_enabled;
+  el("edit-runner-disk").value = key.runner_disk_gib;
+  el("edit-runner-network").checked = key.runner_external_network;
+  el("edit-general-tool-access").checked = key.general_tool_access;
+  el("edit-general-tool-access-option").hidden = key.role === "operator";
+  el("edit-default-instructions").value = key.default_instructions || "";
+  syncInstructionPreview(el("edit-default-instructions"));
+  if (key.protected) {
+    edit.querySelector('[data-expand-target="edit-default-instructions"]')?.focus();
+  } else {
+    el("edit-purpose").focus();
+  }
+}
+
+function showRevoke(key) {
+  if (!showDialog("키 폐기", revoke)) return;
+  editingKey = key;
+  el("revoke-description").textContent = (key.purpose || "사용처 미지정") + " 키를 폐기할까요?";
+  el("close-dialog").focus();
+}
+
+function showLogin() {
+  editingKey = null;
+  issuedKeyId = null;
+  if (dialog.open) dialog.close();
+  login.reset();
+  issue.reset();
+  syncInstructionPreview(el("default-instructions"));
+  showKeys([]);
+  message("login-error");
+  message("workspace-status");
+  el("workspace").hidden = true;
+  el("logout").hidden = true;
+  el("signin").hidden = false;
+  el("admin-password").focus();
+}
+
+function showWorkspace() {
+  login.reset();
+  el("signin").hidden = true;
+  el("workspace").hidden = false;
+  el("logout").hidden = false;
+}
+
+login.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void run(event.submitter, "login-error", async () => {
+    await api("/login", "POST", { password: el("admin-password").value });
+    login.reset();
+    await refresh();
+    showWorkspace();
+  });
+});
+
+issue.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const access = selectedAccess(issue, "access_backend");
+  if (!access) {
+    message("dialog-status", "모델 접근 권한을 하나 이상 선택하세요.", true);
+    return;
+  }
+  const values = new FormData(issue);
+  void run(event.submitter, "dialog-status", async () => {
+    const created = await api("/keys", "POST", {
+      purpose: values.get("purpose"),
+      access,
+      runner_enabled: el("issue-runner-enabled").checked,
+      runner_disk_gib: el("issue-runner-disk").valueAsNumber,
+      runner_external_network: el("issue-runner-network").checked,
+      general_tool_access: values.has("general_tool_access"),
+      default_instructions: values.get("default_instructions").trim() || null,
+    });
+    issue.reset();
+    syncInstructionPreview(el("default-instructions"));
+    showDialog("새 키를 발급했습니다", el("issued"), { replace: true });
+    issuedKeyId = created.owner_id;
+    el("copy-token").focus();
+    await refresh();
+  });
+});
+
+edit.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const access = editingKey.protected ? null : selectedAccess(edit, "edit_access_backend");
+  if (!editingKey.protected && !access) {
+    message("dialog-status", "모델 접근 권한을 하나 이상 선택하세요.", true);
+    return;
+  }
+  void run(event.submitter, "dialog-status", async () => {
+    const path = "/keys/" + encodeURIComponent(editingKey.owner_id);
+    const instructions = {
+      default_instructions: el("edit-default-instructions").value.trim() || null,
+      runner_enabled: el("edit-runner-enabled").checked,
+      runner_disk_gib: el("edit-runner-disk").valueAsNumber,
+      runner_external_network: el("edit-runner-network").checked,
+    };
+    if (editingKey.role !== "operator") instructions.general_tool_access = el("edit-general-tool-access").checked;
+    if (editingKey.protected) await api(path + "/instructions", "PATCH", instructions);
+    else await api(path, "PATCH", {
+      purpose: el("edit-purpose").value,
+      access,
+      ...instructions,
+    });
+    await refresh();
+    dialog.close();
+    message("workspace-status", "키 설정을 저장했습니다.");
+    el("refresh").focus();
+  });
+});
+
+revoke.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void run(event.submitter, "dialog-status", async () => {
+    await api("/keys/" + encodeURIComponent(editingKey.owner_id), "DELETE");
+    await refresh();
+    dialog.close();
+    message("workspace-status", "키와 연결된 Gateway 기록을 삭제했습니다.");
+    el("refresh").focus();
+  });
+});
+
+el("open-issue").addEventListener("click", () => showIssue());
+el("copy-token").addEventListener("click", (event) => {
+  if (issuedKeyId) void run(event.currentTarget, "dialog-status", () => copyKey(issuedKeyId, "dialog-status"));
+});
+el("logout").addEventListener("click", (event) => {
+  void run(event.currentTarget, "workspace-status", async () => {
+    await api("/logout", "POST");
+    showLogin();
+  });
+});
+el("refresh").addEventListener("click", (event) => void run(event.currentTarget, "workspace-status", refresh));
+el("close-dialog").addEventListener("click", () => {
+  if (!pending || !el("issued").hidden) dialog.close();
+});
+dialog.addEventListener("cancel", (event) => {
+  if (pending && el("issued").hidden) event.preventDefault();
+});
+dialog.addEventListener("close", () => {
+  issuedKeyId = null;
+  editingKey = null;
+  message("dialog-status");
+});
+
+let fullscreenTarget = null;
+let fullscreenTrigger = null;
+
+function openFullscreenEditor(button) {
+  const target = el(button.dataset.expandTarget);
+  if (!target || target.disabled) return;
+  const fsDialog = el("fullscreen-editor");
+  if (fsDialog.open) return;
+  fullscreenTarget = target;
+  fullscreenTrigger = button;
+  const labelEl = document.querySelector(`label[for="${target.id}"]`);
+  el("fullscreen-editor-title").textContent = (labelEl?.textContent.trim()) || "편집";
+  const editor = el("fullscreen-editor-text");
+  editor.value = target.value;
+  editor.readOnly = target.readOnly;
+  if (target.maxLength > 0) editor.maxLength = target.maxLength;
+  else editor.removeAttribute("maxlength");
+  el("fullscreen-editor-done").hidden = target.readOnly;
+  el("fullscreen-editor-cancel").textContent = target.readOnly ? "닫기" : "취소";
+  fsDialog.showModal();
+  editor.focus();
+}
+
+for (const button of document.querySelectorAll("[data-expand-target]")) {
+  button.addEventListener("click", () => openFullscreenEditor(button));
+}
+el("fullscreen-editor-cancel").addEventListener("click", () => el("fullscreen-editor").close());
+el("fullscreen-editor-done").addEventListener("click", () => {
+  if (fullscreenTarget && !fullscreenTarget.readOnly && !fullscreenTarget.disabled) {
+    fullscreenTarget.value = el("fullscreen-editor-text").value;
+    syncInstructionPreview(fullscreenTarget);
+    fullscreenTarget.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  el("fullscreen-editor").close();
+});
+el("fullscreen-editor").addEventListener("close", () => {
+  const trigger = fullscreenTrigger;
+  fullscreenTarget = null;
+  fullscreenTrigger = null;
+  if (trigger && !trigger.disabled) trigger.focus();
+});
+
+syncInstructionPreview(el("default-instructions"));
+syncInstructionPreview(el("edit-default-instructions"));
+
+const loginButton = login.querySelector("button[type=submit]");
+void run(loginButton, "login-error", async () => {
+  try {
+    await refresh();
+    showWorkspace();
+  } catch (error) {
+    if (error.status !== 401) throw error;
+  }
+});

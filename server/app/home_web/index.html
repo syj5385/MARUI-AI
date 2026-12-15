@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#F4F4F5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Marui AI">
+  <meta name="description" content="Marui 인공지능의 Codex·Antigravity API, Gateway 키 발급, 스킬 관리와 웹에서 마루이 앱을 통한 기기 제어를 안내합니다.">
+  <title>Marui 인공지능 · Gateway 안내</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
+  <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
+  <link rel="stylesheet" href="/keys/style.css?v=palettes-1">
+  <link rel="stylesheet" href="/guides/style.css?v=palettes-1">
+  <script src="/conversions/theme.js?v=palettes-1"></script>
+  <script defer src="/keys/actions.js?v=1"></script>
+  <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
+  <script defer src="/guides/app.js?v=common-actions-1"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+  <header class="topbar home-topbar">
+    <div class="topbar-inner">
+      <div class="home-topbar-main">
+        <a class="brand-cat" href="/guides" aria-label="마루이 LLM 안내" title="마루이 LLM 안내">
+          <svg aria-hidden="true" viewBox="0 0 64 64" width="34" height="34">
+            <path class="cat-body" d="M9.5 29.5 8 9.6c-.1-1.6 1.7-2.6 3-1.6l11.6 8.6a27 27 0 0 1 18.8 0L53 8c1.3-1 3.1 0 3 1.6l-1.5 19.9c2 3.3 3 6.9 3 10.6C57.5 51.3 46 58 32 58S6.5 51.3 6.5 40.1c0-3.7 1-7.3 3-10.6Z"/>
+            <path class="cat-ear" d="m13 14.6 7.4 5.6a28 28 0 0 0-6.6 5.4Zm38 0-7.4 5.6a28 28 0 0 1 6.6 5.4Z"/>
+            <ellipse class="cat-eye" cx="22.5" cy="36" rx="3.6" ry="4.4"/>
+            <ellipse class="cat-eye" cx="41.5" cy="36" rx="3.6" ry="4.4"/>
+            <circle class="cat-shine" cx="23.8" cy="34.4" r="1.3"/>
+            <circle class="cat-shine" cx="42.8" cy="34.4" r="1.3"/>
+            <ellipse class="cat-cheek" cx="15.5" cy="44" rx="3.6" ry="2.3"/>
+            <ellipse class="cat-cheek" cx="48.5" cy="44" rx="3.6" ry="2.3"/>
+            <path class="cat-nose" d="M29.6 41.8h4.8c.8 0 1.2.9.7 1.5l-2.4 2.3a1 1 0 0 1-1.4 0l-2.4-2.3c-.5-.6-.1-1.5.7-1.5Z"/>
+            <path class="cat-line" d="M32 46c0 2.4-1.8 3.8-4 3.8m4-3.8c0 2.4 1.8 3.8 4 3.8"/>
+          </svg>
+          <span class="cat-speech" aria-hidden="true">안내</span>
+        </a>
+      </div>
+      <nav class="home-nav" aria-label="주요 메뉴">
+        <a href="/conversions">대화하기</a>
+        <a href="#skills-guide">스킬 관리</a>
+        <a href="#marui-execution">마루이 제어</a>
+        <a href="#api">API 사용법</a>
+        <a href="#cli-login">CLI 로그인</a>
+        <a href="#reference">지원 API</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="home-main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div>
+        <h1 id="hero-title">마루이 LLM</h1>
+        <p>마루랑 루이가 실행하는 LLM 서버입니다. 앱에 필요한 모델 권한을 발급하고, 질문을 보내 답변을 받을 수 있습니다.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="/conversions">대화하기</a>
+        </div>
+      </div>
+      <aside class="hero-aside" aria-label="서버 연결 정보">
+        <div class="connection-address">
+          <span>Gateway 주소</span>
+          <code data-server-origin>https://localhost:5447</code>
+        </div>
+        <dl class="connection-rows">
+          <div><dt>인증</dt><dd>Bearer Gateway 키</dd></div>
+          <div><dt>응답 형식</dt><dd>JSON 또는 SSE 스트림</dd></div>
+        </dl>
+      </aside>
+    </section>
+
+    <section class="doc-section" aria-labelledby="features-title">
+      <h2 id="features-title">어떤 기능을 사용할 수 있나요?</h2>
+      <div class="provider-grid">
+        <article class="card provider">
+          <h3>Codex</h3>
+          <p>OpenAI 호환 텍스트 채팅 API로 질문을 보내고, 키에서 사용할 수 있는 모델을 조회할 수 있습니다.</p>
+          <a href="#api" data-backend-link="codex">Codex 호출 예제</a>
+        </article>
+        <article class="card provider">
+          <h3>Antigravity</h3>
+          <p>로그인된 Google 계정이 제공하는 모델을 선택하고, 대화별로 모델과 추론 강도를 변경할 수 있습니다.</p>
+          <a href="#api" data-backend-link="antigravity">Antigravity 호출 예제</a>
+        </article>
+      </div>
+      <p class="section-note">세션 API를 사용하면 두 백엔드에서 대화를 이어가고, 응답을 스트리밍하거나 진행 중인 요청을 취소할 수 있습니다.</p>
+    </section>
+
+    <section id="keys-guide" class="doc-section" aria-labelledby="keys-guide-title">
+      <h2 id="keys-guide-title">Gateway 키 발급</h2>
+      <div class="card key-guide">
+        <ol>
+          <li><strong>키 관리 페이지에서 로그인</strong><span>서버 운영자가 설정한 웹 관리 비밀번호를 입력합니다.</span></li>
+          <li><strong>사용처와 모델 권한 선택</strong><span>Codex 전용, Antigravity 전용, 둘 다 중에서 선택합니다.</span></li>
+          <li><strong>키 발급 후 복사</strong><span>비밀번호로 로그인한 키 관리 페이지에서 복사를 누르면 보관된 키를 클립보드로 가져올 수 있습니다. 앱에 입력하거나 API의 Bearer 인증에 사용합니다.</span></li>
+        </ol>
+        <a class="button primary" href="/keys">키 발급 페이지 열기</a>
+      </div>
+    </section>
+
+    <section id="instant-guide" class="doc-section" aria-labelledby="instant-title">
+      <h2 id="instant-title">Instant로 짧은 대화 이어가기</h2>
+      <p class="section-note">웹 대화를 열면 같은 Gateway 키로 사용하던 Instant가 열립니다. 상단 고양이를 누르면 새 일반 대화로 이동하고 다시 누르면 Instant로 돌아옵니다. 대화 목록의 <strong>일반 세션</strong> 오른쪽에 있는 <strong>+</strong>로도 새 일반 대화를 시작할 수 있습니다. 대화 목록은 세로로 긴 화면에서는 전체 화면으로, 가로 화면과 펼친 폴드폰에서는 왼쪽 메뉴로 열립니다.</p>
+      <p class="section-note">대화의 프롬프트·코드·Markdown 블록은 오른쪽 위 <strong>복사하기</strong>를 눌러 해당 블록의 내용만 복사합니다.</p>
+      <p class="section-note"><strong>시각화 카드</strong> 시각화 카드 아래의 ‘첨부 파일’을 누르면 원본 파일 목록이 펼쳐집니다. 파일 이름을 눌러 내려받거나 ‘첨부 파일’을 다시 눌러 목록을 접을 수 있습니다. 목록을 열고 닫아도 카드에 입력한 내용은 유지됩니다. 미리보기가 없는 답변의 파일은 바로 표시됩니다. 시각화 카드의 기본 화면과 입력란이 채팅 테마와 글자 크기 변경을 바로 반영합니다. 카드 폭이 좁아지면 문서 선택란과 거래일 등 각 입력란이 제목과 함께 다음 줄로 이동합니다. 그래프나 그림에 직접 지정한 색상은 유지됩니다. 시각화 카드 안에서 입력, 실행, 결과 확인을 이어갈 수 있습니다. 공동생활비 카드에서 날짜와 결제수단, 분류, 금액, 항목을 입력하고 ‘업로드 내용 확인’을 누르세요. 초안과 문서를 검토한 뒤 ‘확인하고 저장’을 누르면 가계부 스킬이 시트에 기록하고 재조회합니다. ‘수정’으로 돌아가거나 ‘새로고침’으로 회계월 합계와 최근 등록 내역을 확인할 수 있습니다. 응답이 끊기면 같은 카드에서 저장 여부를 먼저 확인하세요. 활성 대화를 다시 열면 확인 대기 중인 초안이나 마지막 저장 결과를 불러옵니다.</p>
+      <p class="section-note"><strong>대화 속 미리보기</strong> 일반·Instant 대화에서는 직접 눌러보는 화면이나 생성된 음성·영상을 답변 안에서 열 수 있습니다. 시간이 오래 걸리는 작업은 제안된 범위를 선택한 뒤 진행합니다. 파일 이름을 누르면 내려받을 수 있습니다. 대화형 화면은 내용에 맞춰 높이가 바뀌며, 차트 아래의 범례와 상세 정보까지 대화창을 스크롤해 볼 수 있습니다. 대화 목록이 전체 화면으로 열릴 때는 미리보기가 본문 너비를 채웁니다. 목록이 부분 패널로 열릴 때는 모델이 선택한 작은 폭·보통 폭·넓은 폭을 적용합니다. 너비 지정이 없는 기존 미리보기는 보통 폭으로 표시합니다.</p>
+      <p class="section-note">일반 대화에서 계획을 다시 요청하면 같은 대화의 최근 사용자 요구사항을 인용할 수 있습니다. 대화목록을 연 상태에서 뒤로가기를 누르면 목록만 닫히고 현재 대화가 유지됩니다. Plan의 일반 대화 단계에서 만든 실시간 보기 카드는 최종 답변에서도 열 수 있습니다. MP4 첨부는 대화 안에서 바로 재생할 수 있습니다. PNG·GIF는 원본으로 표시하고 HEIC·HEIF는 JPEG, MOV·MKV는 MP4 미리보기를 만들어 표시합니다. 첨부 링크에서는 원본을 받을 수 있습니다. 유튜브 영상 링크 아래의 채팅에서 재생을 누르면 공식 플레이어가 열립니다. Android 앱에서는 2.9부터 지원합니다. 서버 재시작으로 중단된 Plan 요약은 완료된 단계의 결과로 이어집니다. 표시할 HTML이 없는 카드에는 실행 및 실시간 보기 컨트롤만 표시됩니다. 실행형 미리보기에서 실행 및 실시간 보기를 열고 값을 입력한 뒤 버튼을 누르면 해당 답변에 저장된 Python 작업이 키 전용 Ubuntu runner에서 실행됩니다. 일반·Instant 대화의 runner 연결이 필요합니다. 실시간 영상은 소리를 제외한 최대 초당 5프레임으로 표시되며 영상 닫기 또는 대화 이동으로 종료됩니다.</p>
+      <p class="section-note"><strong>서비스별 주제 기억</strong> 일반·Instant 대화에서 마루이홈 같은 연결형 서비스의 전용 장기기억과 업무 지침을 갱신할 수 있습니다. 서비스 설정에서 대화로 변경할 항목을 선택하세요. 기본값은 장기기억 허용, 업무 지침 해제입니다. 서비스에 계속 적용할 답변 형식이나 말투를 알려주면 모델이 해당 서비스의 RESPONSE_STYLE.md에 기록합니다. 같은 주제의 파일이 있으면 기존 파일을 갱신하고, 다른 주제에는 필요한 파일을 새로 만듭니다. 서비스 설정에서 대화로 장기기억 변경을 켜야 합니다.</p>
+      <p class="section-note"><strong>선택형 질문</strong> 모델이 선택형 질문을 하면 항목을 고르고 오른쪽 아래의 답변 보내기 텍스트를 누릅니다. 마지막 추가 의견 칸에는 선택에 붙일 조건을 쓰거나 의견만 입력할 수 있습니다. 열린 질문에는 기존 대화 입력창으로 답합니다. 웹과 MaruiAndroid 앱에서 같은 방식으로 사용합니다.</p>
+      <p class="section-note"><strong>요청 진행 상태</strong> 일반 대화에서 직접 처리하거나 서비스에 맡긴 요청은 원래 대화의 실행 중 영역에서 확인할 수 있습니다. 진행 문구는 최대 두 줄 안에서 바뀌며 답변과 별도로 쌓이지 않습니다. 여러 단계의 작업은 주요 시점에 모델이 확인한 내용과 수량을 보고합니다. 긴 작업은 새로운 정보가 있을 때 15~30초 간격으로 보고하도록 안내하지만, 도구 실행 중에는 보고가 늦어질 수 있습니다. 이때 최근 보고와 실행 단계, 경과 시간을 확인하세요. 작업이 끝나면 결과 한 줄과 최종 답변이 남습니다. 간단한 답변은 진행 보고를 생략할 수 있습니다.</p>
+      <p class="section-note"><strong>자동 스크롤</strong> 대화를 맨 아래에서 보고 있으면 새 답변과 진행 내용이 늘어날 때 자동으로 아래를 따라갑니다. 이전 내용을 읽으려면 위로 스크롤하세요. 다시 맨 아래로 내려오면 자동 스크롤이 재개됩니다. 입력창 위의 재연결 안내는 연결이 복구될 때까지, 복사 완료 알림은 3초간 표시됩니다. 기기의 동작 줄이기를 켜면 점은 움직이지 않습니다.</p>
+      <p class="section-note"><strong>오류와 재전송</strong> 재시도 대기 중에는 백엔드가 보낸 오류 문구를 확인할 수 있습니다. 최종 실패하면 답변 위치에 오류가 남습니다. 원문이 없거나 인증 정보가 감지되면 오류 코드를 표시합니다. 재시도가 끝난 뒤 질문 옆의 재전송 버튼으로 다시 보낼 수 있습니다.</p>
+      <p class="section-note"><strong>Plan 모드</strong> 계획을 검토한 뒤 답변 아래에서 강조된 <strong>계획대로 실행</strong>을 누르세요. 변경할 내용이 있으면 계획 수정을 눌러 입력하고, 진행을 멈추려면 취소를 누르세요.</p>
+      <p class="section-note">일반 대화에서 “내가 만든 프로젝트 보여줘”라고 하면 같은 키의 터미널 프로젝트를 최근 작업순으로 확인할 수 있습니다. “윤년 계산기 코드 보여줘”는 현재 대화의 작업 대상을 유지하고, “윤년 계산기 이어서 작업하자”는 이 대화의 작업 대상을 전환합니다. 이름이 비슷한 프로젝트가 여럿이면 대상을 확인합니다.</p>
+      <p class="section-note"><strong>터미널 프로젝트 작업</strong> 승인 전에 모델이 설명한 작업 목적, 관련 파일, 수행할 동작과 예상 변경 사항을 확인하세요. Gateway가 파일 변경 여부를 <strong>확인 필요</strong>로 표시하면 <strong>실제 실행 명령어 보기</strong>를 펼쳐 검토하세요. 항상 허용은 이번 서비스 요청에만 적용됩니다.</p>
+      <p class="section-note"><strong>사진 미리보기</strong> 실행 카드 형식에 오류가 있으면 채팅에 안내가 표시됩니다. 함께 첨부한 index.html 또는 하나뿐인 HTML 페이지는 화면 미리보기로 열립니다. 실제 실행은 정상 등록된 카드에서 가능합니다. 답변 사진을 열면 오른쪽 위에 저장, 공유, 닫기 아이콘이 순서대로 표시됩니다. 답변에 파일로 첨부된 사진도 그림을 누르면 전체화면에서 원본을 저장하거나 공유할 수 있습니다. Android에서 첨부 사진 공유는 앱 2.11부터 지원합니다.</p>
+      <p class="section-note"><strong>보낸 내용 복사</strong> 웹 대화에서 내가 보낸 말풍선의 날짜·시각 오른쪽에 있는 복사 아이콘을 누르면 본문만 바로 복사됩니다. 줄바꿈과 마크다운은 유지되고 작성자, 시각, 첨부 목록은 제외됩니다. 키보드로는 복사 아이콘에 포커스를 두고 Enter를 누르세요.</p>
+      <p class="section-note"><strong>웹 조사</strong> 일반 대화에서 최신 정보나 후기, 출처 확인이 필요하면 같은 키의 웹 서치 서비스에 조사를 맡기고 원문 링크와 함께 답변합니다. 검색을 원치 않으면 “웹 검색 없이 답해 줘”라고 요청하세요. 설정 → 스킬 관리에서 web-search를 확인하고 서비스 세션에서 같은 스킬을 연결하세요. 일반 대화는 단계당 기본 5분, 웹 서치 작업은 기본 15분입니다.</p>
+      <p class="section-note"><strong>검색 경로</strong> Brave API 키가 없거나 요청이 실패하면 같은 공개 검색어를 Bing RSS로 보냅니다. 답변에서 사용한 경로를 확인하세요. Bing RSS에서는 지역·기간 필터가 적용되지 않습니다. 설정 → 스킬 관리 → web-search 지침에서 작업당 최대 검색 횟수(기본 10회)를 변경할 수 있습니다. 서비스 세션에 지정한 상한이 우선하며 모델이 지침에 따라 관리합니다. 자동 전환은 한 번으로 세고 원문 열람은 제외합니다. 지정된 계정에서는 설정 → 스킬 관리 → web-search → keys → brave-key.log에서 서버 공용 키를 입력하고 키 저장을 누르세요. 저장 후 등록 상태만 표시됩니다.</p>
+      <p class="section-note"><strong>일반 대화 제목</strong> 웹에서 새 일반 대화에 첫 메시지를 보내면 선택한 모델이 요청 본문 앞 4,000자를 바탕으로 40자 이내의 제목을 만듭니다. 제목 생성에는 별도 모델 호출이 한 번 추가되며 첨부 파일 내용은 보내지 않습니다. 생성한 제목은 실제 세션 이름으로 저장됩니다. 생성에 실패하면 첫 요청의 앞부분을 유지합니다. 대화 목록에서 이름을 직접 변경하면 그 이름이 유지됩니다.</p>
+      <div class="card key-guide">
+        <ol>
+          <li><strong>대화 맥락 관리</strong><span>기본적으로 마지막 응답 후 30분이 지나면 새 맥락에서 시작합니다. 32K 토큰에 도달하면 다음 요청 전에 핵심 내용을 요약해 대화를 이어 갑니다. 대화창의 ? 버튼에서 현재 기준을 확인하세요.</span></li>
+          <li><strong>메시지 예약</strong><span>일반 대화나 Instant에 “평일 오전 8시에 출근 준비하라고 알려줘”처럼 요청하세요. “1분뒤에 안녕이라고 인사”처럼 짧은 요청도 모델이 예약 여부를 판단합니다. 대화에서 예약 관리 허용을 켜면 메시지마다 모델 호출이 추가됩니다. 등록 결과와 시각은 예약 카드에서 확인하세요. 세션 정보에서 닫기 왼쪽의 시계를 누르면 해당 대화의 예약만 보입니다. 서비스 채널에서도 시계로 예약을 추가하거나 변경할 수 있습니다. 시각은 한국 기준입니다.</span></li>
+          <li><strong>설정 화면 조작</strong><span>본문을 스크롤해도 저장·취소 등은 화면 하단에 남습니다. 항목을 추가하려면 +, 편집하려면 연필, 삭제하려면 휴지통 아이콘을 누르세요.</span></li>
+          <li><strong>마루이 홈 루틴</strong><span>마루이 홈의 루틴 조회·변경·삭제, 특정 회차 건너뛰기와 실행 기록 조회를 연결된 앱으로 전달합니다. “기상 루틴에서 주말 실행만 꺼 줘”처럼 루틴과 변경 범위를 지정하세요. 여러 기기를 같은 시간에 작동시키려면 한 요청으로 보내세요. 지원하는 마루이 앱 버전이 필요합니다.</span></li>
+          <li><strong>스마트홈 예약</strong><span>“밤 11시에 거실 조명 꺼줘” 또는 “30분 뒤 아일랜드 조명 꺼줘”라고 요청하면 마루이 앱이 지금 요청을 받아 예약하고 실행합니다. 앱의 등록 답변을 확인하세요. 연결에 실패해도 서버에 대신 예약하지 않습니다. “30분 뒤 조명 끄라고 알려줘”는 기존처럼 서버에 알림으로 등록됩니다.</span></li>
+          <li><strong>키 전용 SSH 러너</strong><span>전용 컨트롤러가 연결된 환경에서는 Ubuntu, 설치한 패키지와 작업 파일이 키별 저장공간을 공유합니다. 외부 네트워크 옵션은 인터넷과 LAN 접속에 함께 적용됩니다.</span></li>
+          <li><strong>러너 연결</strong><span>키 관리에서 Ubuntu runner 사용을 허용한 뒤 일반·Instant 설정 또는 각 서비스 설정에서 연결하세요. 연결한 채널은 같은 /workspace에서 파일을 읽고 쓰고 프로그램을 실행할 수 있습니다. 러너에서 만든 JPEG 사진은 대화 안에서 볼 수 있고, 생성한 파일은 첨부해 내려받을 수 있습니다(최대 4개, 파일당 512 KiB). 채널 연결을 끄면 다음 명령부터 차단됩니다.</span></li>
+          <li><strong>서비스에 기억하기</strong><span>일반 대화에서 서비스 이름을 생략해도 모델이 내용에 맞는 서비스를 선택할 수 있습니다. 반복할 절차는 업무 지침에, 계속 참고할 사실은 장기기억에 저장합니다. 서비스 설정에서 두 변경 권한을 각각 켤 수 있습니다. 저장 위치와 결과는 요청한 대화에서 확인하세요.</span></li>
+          <li><strong>대화에서 기억 관리</strong><span>일반 대화와 Instant에서는 모델이 같은 키의 기존 지침과 대화 내용을 보고 무엇을 어디에 기억할지 판단합니다. “기억해 줘”라고 말하지 않아도 저장될 수 있습니다. 원하지 않으면 “이 내용은 저장하지 마”라고 알려주세요. “INSTANT.md에 일상 질문은 두 문장 이내로 답하라고 추가해 줘”처럼 직접 수정할 수도 있습니다. 설정 → 일반 &amp; Instant 대화 세션 → 대화 지침 및 장기기억에서 저장 결과를 확인하세요.</span></li>
+          <li><strong>대화에서 서비스 이용하기</strong><span>AGENT.md가 비어 있어도 모델이 사용 가능한 서비스와 요청을 살펴보고 직접 답하거나 필요한 작업을 서비스에 맡깁니다. 여러 작업이 있으면 실행 순서도 정합니다. 최신 결과가 필요하면 “지금 다시 조회해 줘”라고 요청하세요.</span></li>
+          <li><strong>기억과 대화 맥락</strong><span>모델은 주제명과 키워드를 보고 필요한 기억만 선택합니다. Instant에서 “이전 얘기는 잊고 새로 시작하자”라고 요청하면 이전 맥락을 제외하고 대화 기록은 유지합니다. AI 자율 발화에 사용할 기억과 최근 대화는 설정에서 각각 선택할 수 있습니다.</span></li>
+          <li><strong>계획에서 기억 저장</strong><span>“이 장갑을 사고 싶은 목록에 저장하고 앞으로도 같은 파일에 추가해 줘”처럼 요청할 수 있습니다. 여러 단계로 나뉘어도 원래 요청을 근거로 저장합니다. 저장에 실패한 단계는 완료 건수에서 빠지고 그 결과가 필요한 다음 단계는 실행되지 않습니다.</span></li>
+          <li><strong>파일과 예약 본문 편집</strong><span>스킬 트리에서 파일을 열고 연필로 원문을 편집합니다. 초안을 적용한 후 스킬 설정에서 저장하세요. 예약 본문도 연필로 편집한 뒤 예약 화면에서 저장합니다.</span></li>
+          <li><strong>예약 판단 지침</strong><span>설정 → 일반 &amp; Instant 대화 세션 → 대화 지침 및 장기기억에서 SCHEDULE.md를 열고 연필을 눌러 편집하세요. 다음 요청부터 모델이 키별 지침과 사용자 프로필, 최근 대화 최대 8턴, 모델이 필요할 때 선택한 기억 파일 최대 5개을 참고합니다. 예를 들어 “내일 오전 10시에 진료가 있어”라고 말한 뒤 “한 시간 전에 알려줘”라고 요청할 수 있습니다.</span></li>
+          <li><strong>예약 및 자동 메시지</strong><span>설정과 마찬가지로 창이 좁으면 전체 화면 메뉴에서 항목을 고르세요. 창이 넓으면 세로로 들고 있어도 왼쪽 메뉴와 오른쪽 본문이 함께 보입니다. AI 자율 발화와 알림 및 실행 설정을 변경한 뒤 화면 하단의 저장을 누르세요. 예약 필터와 놓친 예약 처리 목록은 기본 모델 설정처럼 입력칸 아래에서 열립니다. 예약 관리에서 필터 오른쪽의 <strong>+</strong>를 눌러 단순 메시지, AI 작업, 서비스 실행을 예약하세요. 지금 실행은 예약을 유지하면서 실제 작업을 추가로 실행합니다. 웹 푸시는 받을 기기에서 알림 권한을 허용하고 저장하세요.</span></li>
+          <li><strong>AI 자율 발화</strong><span>설정 제목 옆 물음표를 누르면 해당 항목의 설명을 볼 수 있습니다. 자율 발화 지침은 Markdown으로 표시됩니다. 제목 오른쪽의 연필을 눌러 전체 화면에서 편집하고 저장하세요. ‘Instant에서 AI 자율 발화 허용’ 스위치는 기본적으로 꺼져 있습니다. Instant에서만 작동하며 허용 시간과 횟수, 최근 대화와 기억 사용 여부를 설정할 수 있습니다. 발화 판단에도 모델 사용량이 발생합니다.</span></li>
+          <li><strong>스마트폰 알림</strong><span>같은 Gateway 키로 설정 → 예약 및 자동 메시지 → 알림 및 실행을 엽니다. iPhone은 홈 화면에 추가한 웹앱에서 웹 푸시 사용을 켜고 저장하세요. MaruiAndroid 2.6은 이 기기에서 앱 알림 설정 → 켜기를 누릅니다. 각 기기에서 알림 권한을 허용하세요. Android는 수신 상태가 표시되며 약 20초마다 서버를 확인합니다. 절전 중에는 늦어질 수 있고 강제 종료·재부팅 후 앱을 다시 열어야 합니다.</span></li>
+          <li><strong>실행 기록 삭제</strong><span>설정 → 예약 및 자동 메시지 → 실행 기록의 휴지통을 누르면 현재 키의 모든 실행 기록을 영구 삭제합니다. 기존 대화와 등록된 예약은 유지됩니다.</span></li>
+          <li><strong>새 주제 시작</strong><span>“새 주제로 시작하자”라고 요청하면 이전 맥락을 비웁니다. 이전 대화 기록과 장기기억은 유지합니다. 기록까지 지우려면 세션 정보 오른쪽 아래의 빨간색 <strong>Instant 대화 기록 삭제</strong>를 선택하세요.</span></li>
+          <li><strong>화면 테마</strong><span>설정 → 테마에서 라이트 13종과 다크 7종을 선택할 수 있습니다. 기본값인 시스템 설정은 라이트 모드에서 모노 스톤, 다크 모드에서 로즈우드 엠버를 적용합니다. 직접 선택한 테마는 다음 실행에도 유지됩니다.</span></li>
+          <li><strong>설정 변경</strong><span>대화 목록의 설정 → 일반 &amp; Instant 대화 세션에서 유지 시간, 크기와 INSTANT.md를 편집합니다. 일반 대화와 장기기억을 공유하며 답변 길이와 구성에는 INSTANT.md를 우선합니다. 일반 설정의 ‘기본 모델’에서 일반 대화와 Instant 대화의 모델과 추론 강도를 각각 설정합니다. 각 대화 제목 옆 물음표에서 두 설정의 설명을 함께 볼 수 있습니다. 화면 글자 크기도 일반 설정에서 조절할 수 있습니다. 터치 기기에서는 두 손가락 확대를 제한하고 입력란의 글자 크기를 최소 16px로 유지합니다. 글자가 작으면 일반 설정에서 화면 글자 크기를 키우세요. 선택 목록은 각 항목 아래에 열리며 방향키와 Enter로도 선택할 수 있습니다.</span></li>
+        </ol>
+        <a class="button primary" href="/conversions">대화 열기</a>
+      </div>
+    </section>
+
+    <section id="skills-guide" class="doc-section" aria-labelledby="skills-guide-title">
+      <h2 id="skills-guide-title">Gateway 키별 스킬 관리</h2>
+      <p class="section-note">스킬은 Gateway 키에 저장됩니다. 변경 사항은 같은 키를 사용하는 Codex·Antigravity 대화의 다음 요청부터 적용됩니다.</p>
+      <div class="card key-guide">
+        <ol>
+          <li><strong>대화에서 스킬 열기</strong><span>Gateway 키로 웹 대화에 연결하고, 대화 목록 하단의 <strong>설정 → 스킬 관리</strong>를 누릅니다. 드롭다운에서 스킬을 선택하면 이름과 파일 트리를 볼 수 있습니다.</span></li>
+          <li><strong>스킬 추가 또는 삭제</strong><span>새 키에는 Terminal이 제공됩니다. +를 누른 뒤 세로 목록에서 새 스킬 작성 또는 파일에서 가져오기를 선택하세요. ZIP이나 폴더의 파일을 확인한 뒤 설치합니다. 서비스 연결은 서비스 설정에서 선택합니다.</span></li>
+          <li><strong>파일 편집 및 저장</strong><span>스킬 지침과 하위 파일은 Gateway 키별로 SQLite에 저장됩니다. 같은 이름의 스킬도 키마다 따로 편집할 수 있습니다. 편집 후 <strong>스킬 저장</strong>을 누릅니다.</span></li>
+        </ol>
+        <a class="button primary" href="/conversions">웹 대화 열기</a>
+      </div>
+      <p class="section-note">모델에는 <code>SKILL.md</code> 본문이 전달됩니다. 서비스 세션은 연결된 스킬의 전체 파일 목록을 받고, 필요한 텍스트 파일을 상대 경로로 읽습니다. keys/ 파일도 읽을 수 있으며 읽은 내용은 서비스 모델에 전달됩니다. 접근 여부만 확인할 때는 service_skill_read_file의 verify_only 옵션으로 파일 본문 없이 읽기 가능 여부와 비어 있는지만 확인합니다. 참고 문서와 양식 같은 하위 파일은 스킬 관리 화면에서 열어 읽고 편집할 수 있습니다. <a href="/keys">키 관리</a>에서도 발급된 키의 스킬을 관리할 수 있습니다.</p>
+    </section>
+
+    <section id="marui-execution" class="doc-section" aria-labelledby="marui-execution-title">
+      <h2 id="marui-execution-title">웹에서 마루이로 기기 제어하기</h2>
+      <p class="section-note">휴대폰이나 PC의 웹 대화에서 “거실 조명 꺼줘”라고 보내면, 연결된 마루이 앱이 SmartThings를 제어하고 같은 대화에 결과를 표시합니다. 외부 실행을 지원하는 Gateway와 마루이 앱이 필요합니다.</p>
+      <div class="card key-guide">
+        <ol>
+          <li><strong>마루이 앱 연결</strong><span>앱의 AI 비서 설정에 같은 키를 등록하고 <strong>서비스 채널 시작</strong>을 누릅니다. 이 버튼이 없는 구버전 앱에서는 AI 대화를 한 번 시작합니다. 요청을 받으려면 앱을 열어 두세요.</span></li>
+          <li><strong>웹에서 요청 보내기</strong><span>같은 키로 웹 대화에 연결하고 평소 쓰던 대화에서 기기 제어를 요청합니다. Gateway는 활성 상태인 온라인 대화를 우선 사용합니다. 활성 후보가 없으면 온라인 대화 중 가장 최근에 사용한 재개 가능한 대화 한 곳을 재개합니다. 실행 결과는 원래 대화에 표시합니다.</span></li>
+        </ol>
+        <a class="button primary" href="/conversions">웹 대화 열기</a>
+      </div>
+      <p class="section-note">기기 상태나 동작을 명확하게 요청하세요. 조건에 맞는 앱이 여러 대이면 가장 최근에 연결된 한 대가 처리합니다. 연결된 마루이 대화를 직접 열었을 때는 입력창의 <strong>마루이에서 실행</strong> 옵션으로 그 대화에서 바로 실행할 수 있습니다.</p>
+      <p class="section-note">단말을 구분하려면 단말마다 다른 대화 세션을 사용하세요. 여러 단말이 같은 세션에 연결된 경우 요청을 먼저 받은 한 대가 실행합니다.</p>
+      <details class="card expandable">
+        <summary>마루이 앱의 루틴·백업·대화 재개</summary>
+        <p><strong>루틴 시작 지연</strong>은 루틴을 실행한 시점부터 설정한 시간이 지난 뒤 동작을 시작합니다. 목록에서 예정 시각을 확인하거나 취소할 수 있습니다.</p>
+        <p><strong>설정 백업</strong>은 앱 설정에서 루틴, 예약, 대시보드와 테마 등을 공용 Documents 폴더에 내보내고 재설치 후 가져오는 기능입니다. SmartThings, LG ThinQ, Gateway 연동 키는 백업 파일에서 제외됩니다.</p>
+        <p><strong>대화 자동 재개</strong>는 마루이 앱에서 전송할 때 세션 재개가 필요하다는 응답을 받으면 같은 대화를 재개하고 메시지를 한 번 다시 보냅니다.</p>
+      </details>
+    </section>
+
+    <section id="api" class="doc-section" aria-labelledby="api-title">
+      <h2 id="api-title">첫 질문 보내기</h2>
+      <p class="section-note">새 설치에서 <code>./setup.sh --http</code>를 실행하면 Caddy 없이 <code>http://127.0.0.1:8000</code>으로 접속합니다. HTTP에서는 키와 대화 내용이 암호화되지 않습니다. 내부망에서만 사용하고 원격 접속에는 HTTPS를 권장합니다. HTTP 예제에서는 <code>--cacert</code> 옵션을 생략하세요.</p>
+      <ol class="request-flow" aria-label="요청 흐름">
+        <li>질문과 키 전송</li>
+        <li>Gateway가 권한 확인</li>
+        <li>모델이 답변 생성</li>
+        <li>JSON 응답 수신</li>
+      </ol>
+      <p class="section-note">Mac의 LLMServer 폴더에서 아래 연결 설정을 실행합니다. 키는 터미널에서 화면에 표시되지 않게 입력됩니다. 다른 PC에서 호출한다면 <code>GATEWAY_CA</code>를 그 PC의 Caddy CA 파일 경로로 바꾸세요.</p>
+      <div class="snippet">
+        <div class="snippet-head"><span>연결 설정</span><button type="button" class="button quiet copy" data-copy="setup-code" hidden>복사</button></div>
+        <pre><code id="setup-code">GATEWAY_URL="<span data-server-origin>https://localhost:5447</span>"
+GATEWAY_CA="../../Container/_shared/certs/caddy-root-ca.crt"
+printf 'Gateway 키: '
+read -r -s GATEWAY_KEY
+printf '\n'
+
+curl -sS --cacert "$GATEWAY_CA" \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  "$GATEWAY_URL/v1/capabilities"</code></pre>
+      </div>
+      <p class="section-note"><code>agent_backends</code>에 사용할 백엔드가 표시되면 아래에서 해당 예제를 실행합니다. JSON 요청에는 <code>Content-Type: application/json</code>을 붙입니다.</p>
+
+      <div class="example-tabs" role="tablist" aria-label="백엔드 호출 예제" hidden>
+        <button type="button" role="tab" id="tab-codex" aria-selected="true" aria-controls="example-codex">Codex</button>
+        <button type="button" role="tab" id="tab-antigravity" aria-selected="false" aria-controls="example-antigravity" tabindex="-1">Antigravity</button>
+      </div>
+
+      <section class="example" id="example-codex" aria-labelledby="example-codex-title">
+        <h3 id="example-codex-title">Codex에 질문하기</h3>
+        <p><code>codex</code>는 기본 모델 별칭입니다. 직접 고르려면 <code>GET /v1/models</code>의 모델 ID를 사용합니다.</p>
+        <div class="snippet">
+          <div class="snippet-head"><span>요청 · POST /v1/chat/completions</span><button type="button" class="button quiet copy" data-copy="codex-code" hidden>복사</button></div>
+          <pre><code id="codex-code">curl -sS --cacert "$GATEWAY_CA" \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"codex","messages":[{"role":"user","content":"안녕하세요. 한 문장으로 답해 주세요."}]}' \
+  "$GATEWAY_URL/v1/chat/completions"</code></pre>
+        </div>
+        <p>응답 JSON에서 <code>choices[0].message.content</code>를 읽습니다.</p>
+        <pre class="response"><code>{"choices":[{"message":{"role":"assistant","content":"안녕하세요!"}}]}</code></pre>
+      </section>
+
+      <section class="example" id="example-antigravity" aria-labelledby="example-antigravity-title">
+        <h3 id="example-antigravity-title">Antigravity 대화 시작하기</h3>
+        <p>먼저 세션을 만듭니다. 모델을 지정하려면 <code>GET /v1/antigravity/models</code>에서 조회한 <code>value</code>를 요청 본문의 <code>model</code>에 넣습니다.</p>
+        <div class="snippet">
+          <div class="snippet-head"><span>요청 · POST /v1/sessions</span><button type="button" class="button quiet copy" data-copy="session-code" hidden>복사</button></div>
+          <pre><code id="session-code">curl -sS --cacert "$GATEWAY_CA" \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"backend":"antigravity","name":"첫 대화"}' \
+  "$GATEWAY_URL/v1/sessions"</code></pre>
+        </div>
+        <p>반환된 <code>session_id</code>로 질문을 보냅니다. 같은 세션에 새 메시지를 보내면 대화가 이어집니다.</p>
+        <div class="snippet">
+          <div class="snippet-head"><span>요청 · POST /v1/sessions/{session_id}/chat</span><button type="button" class="button quiet copy" data-copy="agent-code" hidden>복사</button></div>
+          <pre><code id="agent-code">SESSION_ID='반환된 session_id로 바꾸세요'
+curl -sS --cacert "$GATEWAY_CA" \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"안녕하세요. 한 문장으로 답해 주세요."}' \
+  "$GATEWAY_URL/v1/sessions/$SESSION_ID/chat"</code></pre>
+        </div>
+        <p>응답 JSON에서 <code>message.content</code>를 읽습니다.</p>
+        <pre class="response"><code>{"status":"completed","message":{"role":"assistant","content":"안녕하세요!"}}</code></pre>
+      </section>
+
+      <details class="card expandable">
+        <summary>스트리밍과 비동기 응답</summary>
+        <p>질문 본문에 <code>"stream":true</code>를 추가하고 <code>curl -N</code>으로 호출하면 생성되는 답변을 SSE로 받을 수 있습니다. Codex 호환 API에서는 청크의 <code>choices[0].delta.content</code>를 이어 붙입니다. 세션 API에서는 <code>message.delta</code> 이벤트를 읽습니다.</p>
+        <p>세션 질문에 <code>"async":true</code>를 주면 <code>202 Accepted</code>와 <code>turn_id</code>를 먼저 받습니다. 이후 상태를 조회하거나 이벤트 스트림에 연결합니다. 한 요청에는 <code>stream</code>과 <code>async</code> 중 하나만 활성화할 수 있습니다.</p>
+      </details>
+    </section>
+
+    <section id="reference" class="doc-section reference" aria-labelledby="reference-title">
+      <h2 id="reference-title">지원 API 전체</h2>
+      <p class="section-note">인증이 필요한 일반 API에는 Gateway 키를 사용합니다. 세션 ID와 질문 처리 ID는 해당 API의 응답에서 확인합니다.</p>
+      <nav class="reference-nav" aria-label="API 분류">
+        <a href="#connection-api">연결·모델</a>
+        <a href="#session-api">질문·대화</a>
+        <a href="#turn-api">요청·지표</a>
+        <a href="#marui-api">마루이 외부 실행</a>
+        <a href="#admin-api">운영자</a>
+      </nav>
+
+      <section id="connection-api" class="api-group" aria-labelledby="connection-title">
+        <h3 id="connection-title">연결, 권한과 모델</h3>
+        <table aria-labelledby="connection-title">
+          <thead><tr><th scope="col">기능</th><th scope="col">HTTP 요청</th><th scope="col">설명</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">서버 상태</th><td><code>GET /health</code></td><td>키 없이 Gateway 응답 상태를 확인합니다.</td></tr>
+            <tr><th scope="row">준비 상태</th><td><code>GET /ready</code></td><td>백엔드가 요청을 받을 준비가 됐는지 확인합니다.</td></tr>
+            <tr><th scope="row">권한과 기능</th><td><code>GET /v1/capabilities</code></td><td>현재 키의 백엔드 권한과 서버 기능, 제한을 확인합니다.</td></tr>
+            <tr><th scope="row">Codex 모델</th><td><code>GET /v1/models</code></td><td>OpenAI 호환 형식으로 Codex 모델 목록을 조회합니다.</td></tr>
+            <tr><th scope="row">한국어 음성 합성</th><td><code>POST /v1/tts</code></td><td>Gateway 키로 텍스트를 보내고 MP3를 받습니다. 음성 합성에는 Microsoft Edge 온라인 서비스를 사용합니다.</td></tr>
+            <tr><th scope="row">Antigravity 모델</th><td><code>GET /v1/antigravity/models</code></td><td>계정에서 사용할 수 있는 모델과 기본값을 조회합니다.</td></tr>
+            <tr><th scope="row">내 키의 스킬</th><td><code>GET /v1/skills</code></td><td>연결된 키의 내장·Markdown 스킬과 하위 파일을 조회합니다.</td></tr>
+            <tr><th scope="row">내 키의 스킬 저장</th><td><code>PUT /v1/skills</code></td><td>웹 관리 인증을 거쳐 연결된 키의 스킬과 파일을 저장합니다. 다른 변경이 먼저 저장됐으면 HTTP 409를 반환합니다.</td></tr>
+            <tr><th scope="row">API 명세</th><td><code>GET /openapi.json</code></td><td>OpenAPI 요청·응답 스키마를 조회합니다.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="session-api" class="api-group" aria-labelledby="session-title">
+        <h3 id="session-title">질문과 대화 관리</h3>
+        <table aria-labelledby="session-title">
+          <thead><tr><th scope="col">기능</th><th scope="col">HTTP 요청</th><th scope="col">설명</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Codex에 바로 질문</th><td><code>POST /v1/chat/completions</code></td><td>OpenAI 호환 요청으로 JSON 또는 스트리밍 응답을 받습니다.</td></tr>
+            <tr><th scope="row">새 대화 만들기</th><td><code>POST /v1/sessions</code></td><td>백엔드와 모델을 선택해 세션을 만듭니다. <code>ttl_seconds</code>로 만료 시간을 정할 수 있습니다.</td></tr>
+            <tr><th scope="row">대화 목록</th><td><code>GET /v1/sessions</code></td><td>내 대화를 조회합니다. 백엔드와 상태로 필터링하거나 <code>marui_only=true</code>로 마루이 대화만 조회할 수 있습니다.</td></tr>
+            <tr><th scope="row">대화 상세</th><td><code>GET /v1/sessions/{session_id}</code></td><td>대화 상태, 모델, 현재 처리 중인 요청을 확인합니다.</td></tr>
+            <tr><th scope="row">대화 이름 변경</th><td><code>PATCH /v1/sessions/{session_id}</code></td><td>대화의 이름을 변경합니다.</td></tr>
+            <tr><th scope="row">질문·이어가기</th><td><code>POST /v1/sessions/{session_id}/chat</code></td><td>첫 질문이나 후속 질문을 보냅니다. 일반 JSON, 스트리밍, 비동기 응답을 지원합니다.</td></tr>
+            <tr><th scope="row">대화 기록</th><td><code>GET /v1/sessions/{session_id}/history</code></td><td>완료된 질문과 답변을 조회합니다.</td></tr>
+            <tr><th scope="row">대화 닫기</th><td><code>POST /v1/sessions/{session_id}/close</code></td><td>대화를 닫습니다. 나중에 같은 세션을 재개할 수 있습니다.</td></tr>
+            <tr><th scope="row">대화 재개</th><td><code>POST /v1/sessions/{session_id}/resume</code></td><td>기존 세션을 다시 엽니다.</td></tr>
+            <tr><th scope="row">대화 분기</th><td><code>POST /v1/sessions/{session_id}/fork</code></td><td>완료된 이력을 바탕으로 새 세션을 만듭니다.</td></tr>
+            <tr><th scope="row">대화 삭제</th><td><code>DELETE /v1/sessions/{session_id}</code></td><td>Gateway 기록을 삭제합니다. 백엔드 기록 삭제 여부는 응답에서 확인합니다.</td></tr>
+            <tr><th scope="row">Antigravity 옵션 조회</th><td><code>GET /v1/sessions/{session_id}/options</code></td><td>대화에서 선택할 수 있는 모델과 추론 강도를 확인합니다.</td></tr>
+            <tr><th scope="row">Antigravity 옵션 변경</th><td><code>PATCH /v1/sessions/{session_id}/options</code></td><td>대화의 모델 또는 추론 강도를 변경합니다.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="turn-api" class="api-group" aria-labelledby="turn-title">
+        <h3 id="turn-title">요청 상태, 스트리밍과 지표</h3>
+        <table aria-labelledby="turn-title">
+          <thead><tr><th scope="col">기능</th><th scope="col">HTTP 요청</th><th scope="col">설명</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">질문 처리 목록</th><td><code>GET /v1/sessions/{session_id}/turns</code></td><td>세션에 보낸 질문의 처리 상태를 조회합니다.</td></tr>
+            <tr><th scope="row">개별 질문 상태·결과</th><td><code>GET /v1/sessions/{session_id}/turns/{turn_id}</code></td><td>진행 상태와 완료된 답변을 확인합니다.</td></tr>
+            <tr><th scope="row">서비스·Plan 진행 보고</th><td><code>GET /v1/sessions/{session_id}/turns/{turn_id}/progress</code></td><td>원래 요청에서 최신 진행 보고를 실시간으로 받습니다. 일반 대화는 기존 이벤트 스트림의 <code>turn.report</code>를 사용합니다.</td></tr>
+            <tr><th scope="row">질문 취소</th><td><code>POST /v1/sessions/{session_id}/turns/{turn_id}/cancel</code></td><td>대기 중이거나 실행 중인 질문을 취소합니다.</td></tr>
+            <tr><th scope="row">이벤트 이어받기</th><td><code>GET /v1/sessions/{session_id}/turns/{turn_id}/events</code></td><td><code>Last-Event-ID</code>로 마지막 이벤트 다음부터 SSE를 이어받습니다.</td></tr>
+            <tr><th scope="row">내 요청 지표</th><td><code>GET /v1/metrics</code></td><td>응답 시간과 제공된 사용량을 JSON 또는 CSV로 조회합니다.</td></tr>
+            <tr><th scope="row">서버 지표</th><td><code>GET /metrics</code></td><td>운영 키로 Prometheus 지표를 조회합니다.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="marui-api" class="api-group" aria-labelledby="marui-api-title">
+        <h3 id="marui-api-title">마루이 외부 실행</h3>
+        <p class="section-note">외부 실행 권한이 있는 Gateway 키를 사용합니다. <code>marui_execution</code>은 세션 등록과 권한 여부를 나타냅니다. <code>marui_online</code>이 <code>true</code>이면 최근 30초 이내에 앱 연결이 확인된 상태입니다. <code>status</code>는 LLM 대화 자체의 상태입니다.</p>
+        <p class="section-note">대상을 자동으로 고르려면 연결되지 않은 세션의 <code>POST /v1/sessions/{session_id}/chat</code> 본문에 <code>"marui_auto_route": true</code>를 추가합니다. 전달 결과는 원래 턴의 <code>marui_forward</code>에서 확인할 수 있습니다.</p>
+        <p class="section-note">외부 앱에서 온라인인 세션의 <code>session_id</code>를 선택해 실행 요청을 보냅니다. 같은 요청을 재전송할 때는 같은 <code>request_id</code>를 사용합니다.</p>
+        <table aria-labelledby="marui-api-title">
+          <thead><tr><th scope="col">기능</th><th scope="col">HTTP 요청</th><th scope="col">설명</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">연결된 마루이 대화</th><td><code>GET /v1/sessions?marui_only=true</code></td><td>이 키로 등록된 마루이 대화와 각 앱의 연결 여부를 확인합니다.</td></tr>
+            <tr><th scope="row">개별 대화 연결 상태</th><td><code>GET /v1/sessions/{session_id}</code></td><td>선택한 세션의 외부 실행 가능 여부와 현재 앱 연결 상태를 확인합니다.</td></tr>
+            <tr><th scope="row">외부 실행 요청</th><td><code>POST /v1/sessions/{session_id}/marui/requests</code></td><td>요청 UUID와 텍스트를 보내고 접수 상태를 받습니다.</td></tr>
+            <tr><th scope="row">실행 결과 조회</th><td><code>GET /v1/sessions/{session_id}/marui/requests/{request_id}</code></td><td>대기, 실행 중, 완료, 실패를 확인합니다. 처리가 끝나면 <code>reply</code>에 결과가 들어갑니다.</td></tr>
+            <tr><th scope="row">앱에서 요청 받기</th><td><code>POST /v1/sessions/{session_id}/marui/claim</code></td><td>마루이 앱이 Bearer 키로 대기 중인 요청을 받습니다.</td></tr>
+            <tr><th scope="row">앱에서 결과 보고</th><td><code>POST /v1/sessions/{session_id}/marui/requests/{request_id}/result</code></td><td>마루이 앱이 실행 결과를 웹 대화에 전달합니다.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="admin-api" class="api-group" aria-labelledby="admin-title">
+        <h3 id="admin-title">운영자용 키 관리</h3>
+        <table aria-labelledby="admin-title">
+          <thead><tr><th scope="col">기능</th><th scope="col">HTTP 요청</th><th scope="col">설명</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">키 목록</th><td><code>GET /v1/admin/keys</code></td><td>키의 사용처, 권한, 상태를 조회합니다.</td></tr>
+            <tr><th scope="row">키 발급</th><td><code>POST /v1/admin/keys</code></td><td>사용처, 백엔드 권한과 외부 실행 허용 여부를 지정해 새 키를 발급합니다.</td></tr>
+            <tr><th scope="row">키 수정</th><td><code>PATCH /v1/admin/keys/{owner_id}</code></td><td>일반 키의 사용처, 모델 접근 권한과 외부 실행 허용 여부를 변경합니다.</td></tr>
+            <tr><th scope="row">키의 스킬 조회</th><td><code>GET /v1/admin/keys/{owner_id}/skills</code></td><td>지정한 키의 내장 스킬과 Markdown 지침을 조회합니다.</td></tr>
+            <tr><th scope="row">키의 스킬 저장</th><td><code>PUT /v1/admin/keys/{owner_id}/skills</code></td><td>지정한 키의 스킬 목록과 Markdown 지침을 저장합니다.</td></tr>
+            <tr><th scope="row">키 폐기</th><td><code>DELETE /v1/admin/keys/{owner_id}</code></td><td>해당 키와 이 키로 만든 Gateway 대화 기록을 영구 삭제합니다.</td></tr>
+            <tr><th scope="row">웹 관리 로그인</th><td><code>POST /v1/admin/login</code></td><td>관리 비밀번호로 웹 세션을 엽니다.</td></tr>
+            <tr><th scope="row">웹 관리 로그아웃</th><td><code>POST /v1/admin/logout</code></td><td>웹 관리 세션을 종료합니다.</td></tr>
+          </tbody>
+        </table>
+        <p class="section-note">키 관리 API는 운영 권한이 있는 Bearer 키 또는 웹 관리 로그인 세션이 필요합니다.</p>
+      </section>
+    </section>
+
+    <section id="cli-login" class="doc-section" aria-labelledby="cli-login-title">
+      <h2 id="cli-login-title">CLI 다시 로그인하기</h2>
+      <p class="section-note">Codex와 Antigravity CLI는 각각 전용 Docker 컨테이너의 볼륨에 로그인 정보를 보관합니다. 계정을 변경하거나 인증이 만료되면 Mac의 <code>LLMServer</code> 폴더에서 아래 명령을 실행합니다.</p>
+      <div class="snippet">
+        <div class="snippet-head"><span>Codex 다시 로그인 · gateway 컨테이너</span><button type="button" class="button quiet copy" data-copy="codex-login-code" hidden>복사</button></div>
+        <pre><code id="codex-login-code">docker compose exec gateway codex logout
+docker compose exec gateway codex login --device-auth
+docker compose exec gateway codex login status
+docker compose restart gateway</code></pre>
+      </div>
+      <p class="section-note">기기 코드 인증이 허용된 계정으로 로그인합니다. 인증 정보는 <code>codex-data</code> 볼륨에 저장되며 호스트 로그인과는 분리됩니다.</p>
+      <div class="snippet">
+        <div class="snippet-head"><span>Antigravity CLI 다시 로그인 · antigravity 컨테이너</span><button type="button" class="button quiet copy" data-copy="agy-login-code" hidden>복사</button></div>
+        <pre><code id="agy-login-code">docker compose exec antigravity agy acp --login
+docker compose restart antigravity</code></pre>
+      </div>
+      <p class="section-note">인증 정보는 <code>antigravity</code> 컨테이너 내부의 GNOME Keyring(<code>antigravity-data</code>·<code>antigravity-keyring</code> 볼륨)에 저장되며 호스트의 <code>agy</code> 로그인은 공유되지 않습니다. 변경 후 이전 연결이 유지되면 <code>docker compose restart gateway</code>를 함께 실행합니다.</p>
+    </section>
+
+    <section class="doc-section" aria-labelledby="trouble-title">
+      <h2 id="trouble-title">요청이 안 될 때</h2>
+      <dl class="troubleshooting">
+        <div><dt>401 / 403</dt><dd>Gateway 키와 선택한 백엔드 권한을 확인합니다.</dd></div>
+        <div><dt>429 / 503</dt><dd>응답의 <code>Retry-After</code>를 확인합니다. 로그인 관련 오류라면 <a href="#cli-login">CLI 다시 로그인하기</a> 절차로 백엔드 로그인 상태를 갱신합니다.</dd></div>
+        <div><dt>마루이 앱 연결 안 됨</dt><dd>마루이 앱을 열고 웹에서 앱과 같은 세션을 선택했는지 확인합니다. 앱에 전달되지 않은 요청은 일정 시간이 지나면 만료됩니다.</dd></div>
+        <div><dt>인증서 오류</dt><dd>브라우저나 클라이언트가 기존 Caddy 루트 CA를 신뢰하는지 확인합니다.</dd></div>
+        <div><dt>응답이 중간에 끊김</dt><dd>받아둔 <code>session_id</code>와 <code>turn_id</code>로 상태를 먼저 조회합니다. 새로 보내기 전에 기존 요청이 끝났는지 확인합니다.</dd></div>
+      </dl>
+    </section>
+  </main>
+</body>
+</html>

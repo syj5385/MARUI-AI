@@ -1,0 +1,95 @@
+name: llm-gateway
+x-log: &log
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  gateway:
+    build: .
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./runtime/codex-security-seccomp.json
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    volumes:
+      - key-runner-control:/run/key-runner:ro
+      - search-keys:/run/web-search-keys:rw
+      - gateway-data:/state/gateway
+      - key-copy-data:/state/key-copy
+      - codex-data:/state/codex
+      - ./codex.toml:/state/codex/config.toml:ro
+    environment:
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-https://localhost:5447}
+      LEGACY_LEDGER_OWNER_ID: ${LEGACY_LEDGER_OWNER_ID:-}
+      LIVE_INFERENCE: ${LIVE_INFERENCE:-0}
+      BRAVE_KEY_OWNER_ID: ${BRAVE_KEY_OWNER_ID:-}
+      GATEWAY_KEY_COPY_DIR: /state/key-copy
+      SHEETS_MCP_URL: ${SHEETS_MCP_URL:-http://sheets-mcp:8080/mcp}
+      SHEETS_MCP_SIGNING_KEY: ${SHEETS_MCP_SIGNING_KEY:-}
+      KEY_RUNNER_CONTROL_SOCKET: /run/key-runner/control.sock
+      KEY_RUNNER_SSH_DIR: /run/key-runner
+      SERVICE_MCP_CONNECTORS: ${SERVICE_MCP_CONNECTORS:-}
+    networks:
+      - default
+      - llm_mcp_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+    logging: *log
+  runner-image:
+    build: ./runtime/key-runner
+    image: llm-gateway-key-runner:bounded
+    entrypoint: ["/bin/true"]
+    network_mode: none
+  runner-controller:
+    build:
+      context: .
+      target: runner-controller
+    depends_on:
+      runner-image:
+        condition: service_completed_successfully
+    init: true
+    restart: unless-stopped
+    read_only: true
+    network_mode: none
+    environment:
+      RUNNER_APPARMOR: ${RUNNER_APPARMOR:-0}
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - key-runner-control:/run/key-runner
+    logging: *log
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_HTTPS_PORT:-5447}:443/tcp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    logging: *log
+volumes:
+  caddy-data:
+  search-keys:
+  key-runner-control:
+  gateway-data:
+  key-copy-data:
+  codex-data:
+
+networks:
+  llm_mcp_internal:
+    internal: true

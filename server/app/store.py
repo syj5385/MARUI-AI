@@ -1,0 +1,735 @@
+"""SQLite transactions for turns, events, client keys, and recovery."""
+import asyncio
+import hashlib
+import json
+import os
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+import aiosqlite
+from cryptography.fernet import Fernet
+
+from .general_context import GeneralContextStore
+from .routing_skill import INSTALL_POLICY
+
+DATA = Path(os.getenv("DATA_DIR", "data"))
+TERMINAL = {"completed", "failed", "cancelled", "timed_out", "unknown"}
+LEGACY_SKILLS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS client_skills (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    skills TEXT NOT NULL, revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS client_service_skill_overrides (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    skill_id TEXT NOT NULL,
+    skill_json TEXT NOT NULL,
+    PRIMARY KEY (owner_id, skill_id)
+);
+CREATE TABLE IF NOT EXISTS marui_routing_skills (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    policy TEXT NOT NULL
+);
+"""
+CATALOG_SCHEMA = """CREATE TABLE IF NOT EXISTS skill_catalogs (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    skills TEXT NOT NULL CHECK(json_valid(skills) AND json_type(skills)='array'),
+    revision INTEGER NOT NULL,
+    ledger_profile TEXT CHECK(ledger_profile IS NULL OR json_valid(ledger_profile))
+);"""
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS instant_cleanup (sid TEXT PRIMARY KEY, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS clients (
+    owner_id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
+);
+""" + CATALOG_SCHEMA + """
+CREATE TABLE IF NOT EXISTS skill_state (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    registration_id TEXT NOT NULL REFERENCES managed_services ON DELETE CASCADE,
+    skill_id TEXT NOT NULL,
+    source_session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    item_key TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    value_json TEXT NOT NULL,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (owner_id, registration_id, skill_id, source_session_id, item_key)
+);
+CREATE TABLE IF NOT EXISTS web_admin (
+    id INTEGER PRIMARY KEY CHECK (id=1), salt BLOB NOT NULL, password_hash BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_logins (
+    session_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    key_hash TEXT NOT NULL, expires_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_logins_expiry ON chat_logins(expires_at);
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients,
+    codex_thread_id TEXT UNIQUE, parent_session_id TEXT REFERENCES sessions ON DELETE SET NULL,
+    model TEXT NOT NULL, reasoning_effort TEXT, name TEXT, instructions TEXT,
+    status TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+    last_used_at REAL NOT NULL, ttl_seconds INTEGER NOT NULL,
+    ephemeral INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS schedules (
+    schedule_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    repeat_label TEXT, spec TEXT NOT NULL DEFAULT '{}',
+    remaining INTEGER, pause_until REAL, retry_at REAL, attempts INTEGER DEFAULT 0,
+    next_run_at REAL,
+    status TEXT NOT NULL CHECK(status IN ('active','paused','completed','cancelled')),
+    CHECK(status != 'active' OR next_run_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS schedule_due ON schedules(status, next_run_at);
+CREATE INDEX IF NOT EXISTS schedules_by_session ON schedules(session_id, status, next_run_at);
+CREATE TABLE IF NOT EXISTS service_connections (
+    connection_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    service_id TEXT NOT NULL, token_hash TEXT NOT NULL,
+    session_id TEXT UNIQUE REFERENCES sessions ON DELETE SET NULL,
+    UNIQUE(owner_id, service_id, token_hash)
+);
+CREATE TABLE IF NOT EXISTS connected_service_settings (
+    connection_id TEXT PRIMARY KEY REFERENCES service_connections ON DELETE CASCADE,
+    instructions TEXT,
+    revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS turns (
+    ordinal INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT UNIQUE NOT NULL,
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    codex_turn_id TEXT, status TEXT NOT NULL, request_id TEXT NOT NULL,
+    input TEXT, output TEXT, usage TEXT, error TEXT, error_status INTEGER,
+    created_at REAL NOT NULL, started_at REAL, completed_at REAL,
+    cancel_requested INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS turn_session_status ON turns(session_id, status, ordinal);
+CREATE TABLE IF NOT EXISTS work_reports (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    root_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    task_id TEXT, label TEXT NOT NULL, payload TEXT NOT NULL, updated_at REAL NOT NULL, revision INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_by_root ON work_reports(root_id, updated_at);
+CREATE TABLE IF NOT EXISTS session_notifications (
+    session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+    enabled INTEGER NOT NULL, push INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS automation_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    config TEXT NOT NULL, checked REAL DEFAULT 0, sent REAL DEFAULT 0, today TEXT, count INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS automation_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    kind TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, detail TEXT, created REAL NOT NULL,
+    model TEXT, tokens INTEGER
+);
+CREATE INDEX IF NOT EXISTS automation_history ON automation_runs(session_id, created);
+CREATE TABLE IF NOT EXISTS automation_messages (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, schedule_id TEXT REFERENCES schedules ON DELETE SET NULL,
+    ready REAL, seen INTEGER DEFAULT 0, pushed INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, model TEXT
+);
+CREATE INDEX IF NOT EXISTS automation_delivery ON automation_messages(ready, seen);
+CREATE TABLE IF NOT EXISTS automation_cards (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    schedule_id TEXT NOT NULL REFERENCES schedules ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS notification_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    turn_id TEXT NOT NULL UNIQUE REFERENCES automation_messages(turn_id) ON DELETE CASCADE,
+    created REAL NOT NULL, failed INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_devices (
+    endpoint TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    subscription TEXT NOT NULL, login TEXT REFERENCES chat_logins(session_hash) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS web_push_key (id INTEGER PRIMARY KEY, pem BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS web_sources (
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE, url TEXT NOT NULL,
+    title TEXT NOT NULL, published TEXT, retrieved_at TEXT NOT NULL, excerpt TEXT NOT NULL,
+    PRIMARY KEY(turn_id, url)
+);
+CREATE TABLE IF NOT EXISTS chat_plans (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE, phase TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1, tasks TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS plan_phase ON chat_plans(phase);
+CREATE TABLE IF NOT EXISTS service_batches (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    general_reply TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS service_batch_parts (
+    batch_turn_id TEXT NOT NULL REFERENCES service_batches(turn_id) ON DELETE CASCADE,
+    part_turn_id TEXT NOT NULL UNIQUE REFERENCES turns(turn_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    service_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    PRIMARY KEY (batch_turn_id, position)
+);
+CREATE TABLE IF NOT EXISTS reply_images (
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
+    PRIMARY KEY(turn_id, position)
+);
+CREATE TABLE IF NOT EXISTS reply_artifacts (
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, name TEXT NOT NULL, data BLOB NOT NULL,
+    PRIMARY KEY (turn_id, position)
+);
+CREATE TABLE IF NOT EXISTS reply_views (
+    turn_id TEXT NOT NULL, position INTEGER NOT NULL, mime TEXT NOT NULL,
+    PRIMARY KEY(turn_id, position),
+    FOREIGN KEY(turn_id, position) REFERENCES reply_artifacts(turn_id, position) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS card_state (
+    turn_id TEXT NOT NULL, position INTEGER NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL,
+    PRIMARY KEY(turn_id,position),
+    FOREIGN KEY(turn_id,position) REFERENCES reply_artifacts(turn_id,position) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS turn_notices (
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    code TEXT NOT NULL, PRIMARY KEY(turn_id, code)
+);
+CREATE TABLE IF NOT EXISTS events (
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL, event_type TEXT NOT NULL, payload TEXT NOT NULL,
+    timestamp REAL NOT NULL, PRIMARY KEY(turn_id, sequence)
+);
+CREATE TABLE IF NOT EXISTS idempotency (
+    owner_id TEXT NOT NULL REFERENCES clients, route TEXT NOT NULL, key TEXT NOT NULL,
+    body_hash TEXT NOT NULL, result_reference TEXT NOT NULL, expiry REAL NOT NULL,
+    PRIMARY KEY(owner_id, route, key)
+);
+CREATE TABLE IF NOT EXISTS marui_requests (
+    request_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    message TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    claim_id TEXT,
+    claimed_at REAL,
+    reply TEXT,
+    completed_at REAL
+);
+CREATE INDEX IF NOT EXISTS marui_requests_session ON marui_requests(session_id, status, created_at);
+CREATE TABLE IF NOT EXISTS managed_services (
+    registration_id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    service_id TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    backend TEXT NOT NULL DEFAULT 'codex',
+    model TEXT NOT NULL,
+    instructions TEXT,
+    mcp_connection_ref TEXT,
+    ledger_ref TEXT,
+    session_id TEXT UNIQUE REFERENCES sessions ON DELETE SET NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    UNIQUE(owner_id, service_id)
+);
+CREATE TABLE IF NOT EXISTS service_tasks (
+    task_id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    registration_id TEXT NOT NULL REFERENCES managed_services(registration_id) ON DELETE CASCADE,
+    service_id TEXT NOT NULL,
+    source_session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    source_turn_id TEXT UNIQUE NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    service_session_id TEXT REFERENCES sessions ON DELETE SET NULL,
+    message TEXT NOT NULL,
+    status TEXT NOT NULL,
+    reply TEXT,
+    result_json TEXT,
+    created_at REAL NOT NULL,
+    started_at REAL,
+    completed_at REAL
+);
+CREATE TABLE IF NOT EXISTS terminal_storage_scopes (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE, scope TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS terminal_storage_cleanup (scope TEXT PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS terminal_storage_revoked AFTER DELETE ON terminal_storage_scopes
+BEGIN INSERT OR IGNORE INTO terminal_storage_cleanup VALUES (OLD.scope); END;
+CREATE TABLE IF NOT EXISTS terminal_projects (
+    session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE, project TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS terminal_project_catalog (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    project TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, updated_at REAL NOT NULL,
+    PRIMARY KEY(owner_id, project)
+);
+CREATE TABLE IF NOT EXISTS terminal_activity (
+    id INTEGER PRIMARY KEY, task_id TEXT NOT NULL REFERENCES service_tasks ON DELETE CASCADE,
+    at REAL NOT NULL, text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS terminal_activity_by_task ON terminal_activity(task_id, id);
+CREATE TABLE IF NOT EXISTS managed_service_profiles (
+    registration_id TEXT PRIMARY KEY REFERENCES managed_services ON DELETE CASCADE,
+    display_name TEXT,
+    skill_ids TEXT NOT NULL DEFAULT '[]',
+    mcp_bindings TEXT NOT NULL DEFAULT '[]',
+    revision INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS service_tasks_status ON service_tasks(status, created_at);
+CREATE TABLE IF NOT EXISTS ledger_drafts (
+    draft_id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    registration_id TEXT NOT NULL REFERENCES managed_services(registration_id) ON DELETE CASCADE,
+    source_session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    source_turn_id TEXT REFERENCES turns(turn_id) ON DELETE SET NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL,
+    transaction_id TEXT UNIQUE NOT NULL,
+    payload_json TEXT NOT NULL,
+    sheet_result_json TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    expires_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ledger_drafts_owner ON ledger_drafts(owner_id, registration_id, status);
+CREATE TABLE IF NOT EXISTS metrics (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL, session_id TEXT NOT NULL, status TEXT NOT NULL,
+    timings TEXT NOT NULL, usage TEXT
+);
+CREATE TABLE IF NOT EXISTS general_cache_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    service_session_cache_enabled INTEGER NOT NULL DEFAULT 1,
+    disabled_service_ids TEXT NOT NULL DEFAULT '[]',
+    default_backend TEXT,
+    default_model TEXT,
+    default_reasoning_effort TEXT,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS service_response_cache (
+    cache_id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    service_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    query TEXT NOT NULL,
+    reply TEXT NOT NULL,
+    ttl_tier TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS service_response_cache_owner ON service_response_cache(owner_id, service_id, expires_at);
+"""
+SCHEMA_VERSION = 47
+
+
+def uid(prefix):
+    return prefix + "_" + uuid4().hex
+
+
+def utc(value):
+    if value is None:
+        return None
+    return datetime.fromtimestamp(value, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def encoded(value):
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+class Store:
+    def __init__(self, path=DATA):
+        self.path = path
+        self.lock = asyncio.Lock()
+        self.general_context = GeneralContextStore(Path(path))
+
+    async def open(self):
+        self.path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.path.chmod(0o700)
+        self.db = await aiosqlite.connect(self.path / "gateway.sqlite3", isolation_level=None)
+        self.db.row_factory = aiosqlite.Row
+        await self.db.execute("PRAGMA busy_timeout=5000")
+        await self.db.execute("PRAGMA foreign_keys=ON")
+        await self.db.execute("PRAGMA secure_delete=ON")
+        await self.db.execute("PRAGMA journal_mode=WAL")
+        try:
+            version = (await self.one("PRAGMA user_version"))["user_version"]
+            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
+            version = (await self.one("PRAGMA user_version"))["user_version"]
+            if version > SCHEMA_VERSION:
+                raise RuntimeError("Unsupported database version")
+            if version < 47:
+                # Earlier migrations also use load/save, so convert the catalog first.
+                from .skill_files import migrate_snapshots
+                await migrate_snapshots(self)
+            if version < 2:
+                await self.db.execute("ALTER TABLE clients ADD COLUMN purpose TEXT")
+            if version < 3:
+                await self.db.execute("ALTER TABLE sessions ADD COLUMN backend TEXT NOT NULL DEFAULT 'codex'")
+                await self.db.execute("ALTER TABLE sessions ADD COLUMN antigravity_session_id TEXT")
+                await self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_antigravity ON sessions(antigravity_session_id)")
+            if version < 4:
+                await self.db.execute("ALTER TABLE clients ADD COLUMN antigravity_access INTEGER NOT NULL DEFAULT 0")
+            if version < 5:
+                await self.db.execute("ALTER TABLE clients ADD COLUMN codex_access INTEGER NOT NULL DEFAULT 1")
+            if version < 6:
+                await self.db.execute("ALTER TABLE clients ADD COLUMN shell_access INTEGER NOT NULL DEFAULT 0")
+            if version < 7:
+                await self.db.execute("ALTER TABLE clients ADD COLUMN default_instructions TEXT")
+            if version < 8:
+                await self.db.execute("ALTER TABLE clients ADD COLUMN marui_execution INTEGER NOT NULL DEFAULT 0")
+                await self.db.execute("ALTER TABLE sessions ADD COLUMN marui_seen_at REAL")
+                await self.db.execute("ALTER TABLE turns ADD COLUMN marui_request_id TEXT")
+            if version < 9:
+                await self.db.execute("ALTER TABLE turns ADD COLUMN marui_auto_route INTEGER NOT NULL DEFAULT 0")
+                await self.db.execute(
+                    "ALTER TABLE marui_requests ADD COLUMN source_turn_id TEXT REFERENCES turns(turn_id) ON DELETE CASCADE"
+                )
+                await self.db.execute("CREATE UNIQUE INDEX marui_requests_source_turn ON marui_requests(source_turn_id)")
+            if version < 10:
+                await self.db.execute("ALTER TABLE clients ADD COLUMN token_ciphertext BLOB")
+            if version < 11:
+                await self.db.execute("ALTER TABLE turns ADD COLUMN marui_policy TEXT")
+                await self.db.execute("""
+                    INSERT INTO marui_routing_skills (owner_id, policy)
+                    SELECT owner_id, ? FROM clients WHERE enabled=1 AND marui_execution=1
+                    ON CONFLICT(owner_id) DO NOTHING
+                """, (INSTALL_POLICY.model_dump_json(),))
+            if version < 12:
+                await self.db.execute("ALTER TABLE sessions ADD COLUMN service_connection_id TEXT REFERENCES service_connections ON DELETE SET NULL")
+            if version < 13:
+                await self.db.execute("ALTER TABLE sessions ADD COLUMN managed_service_id TEXT REFERENCES managed_services(registration_id) ON DELETE SET NULL")
+                await self.db.execute("ALTER TABLE turns ADD COLUMN service_route_config TEXT")
+                await self.db.execute("ALTER TABLE turns ADD COLUMN service_task_id TEXT")
+            if version < 14:
+                await self.db.execute("ALTER TABLE clients ADD COLUMN ledger_execution INTEGER NOT NULL DEFAULT 0")
+            if version < 15:
+                await self.db.execute("ALTER TABLE sessions ADD COLUMN service_config_revision INTEGER NOT NULL DEFAULT 0")
+            if version < 16:
+                await self.db.execute("ALTER TABLE sessions ADD COLUMN service_tool_signature TEXT")
+                await self.db.execute("ALTER TABLE service_tasks ADD COLUMN route_intent TEXT NOT NULL DEFAULT 'legacy'")
+            if version < 17:
+                from .managed_services import normalize_mcp_bindings
+                # Skill overrides are migrated once, with their owner, at version 37.
+                for row in await self.all("""
+                    SELECT p.registration_id, p.mcp_bindings, m.mcp_connection_ref
+                    FROM managed_service_profiles p
+                    JOIN managed_services m USING (registration_id)
+                """):
+                    normalized = normalize_mcp_bindings(row["mcp_bindings"], row["mcp_connection_ref"])
+                    await self.db.execute(
+                        "UPDATE managed_service_profiles SET mcp_bindings=? WHERE registration_id=?",
+                        (encoded(normalized), row["registration_id"]),
+                    )
+                await self.db.execute("PRAGMA user_version=17")
+            if version < 18:
+                from .service_tools import TERMINAL_SKILL_ID, terminal_skill
+
+                for row in await self.all("SELECT owner_id, skills FROM client_skills"):
+                    skills = json.loads(row["skills"])
+                    if any(item.get("id") == TERMINAL_SKILL_ID for item in skills):
+                        continue
+                    terminal = terminal_skill()
+                    names = {item["name"].casefold() for item in skills}
+                    suffix = 2
+                    while terminal["name"].casefold() in names:
+                        terminal["name"] = f"Terminal {suffix}"
+                        suffix += 1
+                    await self.db.execute(
+                        "UPDATE client_skills SET skills=?, revision=revision+1 WHERE owner_id=?",
+                        (encoded([*skills, terminal]), row["owner_id"]),
+                    )
+                await self.db.execute("PRAGMA user_version=18")
+            if version < 19:
+                from .service_tools import TERMINAL_SKILL_ID, terminal_skill
+
+                manifest = next(file["content"] for file in terminal_skill()["files"] if file["path"] == "scripts.json")
+                output_field = json.loads(manifest)["terminal_run_code"]["input_schema"]["properties"]["output_files"]
+                for row in await self.all("SELECT owner_id, skills FROM client_skills"):
+                    skills = json.loads(row["skills"])
+                    updated = False
+                    for skill in skills:
+                        if skill.get("id") != TERMINAL_SKILL_ID:
+                            continue
+                        file = next((item for item in skill.get("files", []) if item["path"] == "scripts.json"), None)
+                        if not file:
+                            continue
+                        entries = json.loads(file["content"])
+                        entry = entries.get("terminal_run_code", {})
+                        properties = entry.get("input_schema", {}).get("properties")
+                        if "terminal.run" in entry.get("operations", []) and isinstance(properties, dict) and "output_files" not in properties:
+                            properties["output_files"] = output_field
+                            file["content"] = json.dumps(entries, ensure_ascii=False, indent=2)
+                            updated = True
+                    if updated:
+                        await self.db.execute("UPDATE client_skills SET skills=?, revision=revision+1 WHERE owner_id=?",
+                                              (encoded(skills), row["owner_id"]))
+                await self.db.execute("PRAGMA user_version=19")
+            if version < 20:
+                for row in await self.all("SELECT owner_id, default_instructions FROM clients WHERE default_instructions IS NOT NULL"):
+                    self.general_context.migrate(row["owner_id"], row["default_instructions"])
+                await self.db.execute("UPDATE clients SET default_instructions=NULL")
+                await self.db.execute("PRAGMA user_version=20")
+            if version < 21:
+                columns = await self.all("PRAGMA table_info(sessions)")
+                if not any(column["name"] == "pinned_at" for column in columns):
+                    await self.db.execute("ALTER TABLE sessions ADD COLUMN pinned_at REAL")
+                await self.db.execute("PRAGMA user_version=21")
+            if version < 22:
+                columns = await self.all("PRAGMA table_info(turns)")
+                if not any(column["name"] == "urgent" for column in columns):
+                    await self.db.execute("ALTER TABLE turns ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0")
+                await self.db.execute("PRAGMA user_version=22")
+            if version < 23:
+                columns = await self.all("PRAGMA table_info(turns)")
+                if not any(column["name"] == "superseded_by_turn_id" for column in columns):
+                    await self.db.execute("ALTER TABLE turns ADD COLUMN superseded_by_turn_id TEXT")
+                await self.db.execute("PRAGMA user_version=23")
+            if version < 24:
+                await self.db.execute("PRAGMA user_version=24")
+            if version < 25:
+                columns = {column["name"] for column in await self.all("PRAGMA table_info(general_cache_settings)")}
+                if "default_backend" not in columns:
+                    await self.db.execute("ALTER TABLE general_cache_settings ADD COLUMN default_backend TEXT")
+                if "default_model" not in columns:
+                    await self.db.execute("ALTER TABLE general_cache_settings ADD COLUMN default_model TEXT")
+                if "default_reasoning_effort" not in columns:
+                    await self.db.execute("ALTER TABLE general_cache_settings ADD COLUMN default_reasoning_effort TEXT")
+                await self.db.execute("PRAGMA user_version=25")
+            if version < 26:
+                columns = {column["name"] for column in await self.all("PRAGMA table_info(general_cache_settings)")}
+                if "service_session_cache_enabled" not in columns:
+                    await self.db.execute(
+                        "ALTER TABLE general_cache_settings ADD COLUMN service_session_cache_enabled INTEGER NOT NULL DEFAULT 1"
+                    )
+                await self.db.execute("PRAGMA user_version=26")
+            if version < 27:
+                columns = {column["name"] for column in await self.all("PRAGMA table_info(clients)")}
+                if "general_tool_access" not in columns:
+                    await self.db.execute("ALTER TABLE clients ADD COLUMN general_tool_access INTEGER NOT NULL DEFAULT 0")
+                if "general_tool_approval_mode" not in columns:
+                    await self.db.execute("ALTER TABLE clients ADD COLUMN general_tool_approval_mode TEXT NOT NULL DEFAULT 'ask'")
+                await self.db.execute("PRAGMA user_version=27")
+            if version < 28:
+                columns = {column["name"] for column in await self.all("PRAGMA table_info(clients)")}
+                if not {"codex_tool_approval_mode", "general_shell_approval_mode"} & columns:
+                    await self.db.execute("ALTER TABLE clients ADD COLUMN codex_tool_approval_mode TEXT")
+                await self.db.execute("PRAGMA user_version=28")
+            if version < 29:
+                columns = {column["name"] for column in await self.all("PRAGMA table_info(clients)")}
+                if "general_shell_approval_mode" not in columns:
+                    await self.db.execute("ALTER TABLE clients RENAME COLUMN codex_tool_approval_mode TO general_shell_approval_mode")
+                await self.db.execute("PRAGMA user_version=29")
+            if version < 30:
+                columns = {column["name"] for column in await self.all("PRAGMA table_info(sessions)")}
+                if "general_memory_tools" not in columns:
+                    await self.db.execute("ALTER TABLE sessions ADD COLUMN general_memory_tools INTEGER NOT NULL DEFAULT 0")
+                await self.db.execute("PRAGMA user_version=30")
+            if version < 31:
+                columns = {c["name"] for c in await self.all("PRAGMA table_info(turns)")}
+                if "plan_mode" not in columns:
+                    await self.db.execute("ALTER TABLE turns ADD COLUMN plan_mode INTEGER")
+                await self.db.execute("PRAGMA user_version=31")
+            if version < 32:
+                columns = {c["name"] for c in await self.all("PRAGMA table_info(chat_plans)")}
+                for field in ("preview", "repair_reason"):
+                    if field not in columns:
+                        await self.db.execute(f"ALTER TABLE chat_plans ADD COLUMN {field} TEXT")
+                await self.db.execute("PRAGMA user_version=32")
+            if version < 33:
+                from .service_tools import terminal_skill
+                # Update only the previously shipped text; retain user-authored skill instructions.
+                for row in await self.all("SELECT owner_id, skills FROM client_skills"):
+                    skills = json.loads(row["skills"])
+                    for skill in skills:
+                        if skill.get("id") == "terminal" and digest(skill.get("content", "")) == "28638f12123a0b4c4ae39629aadeff59d0c3b3c66760df69775d0a3bb109b4e1":
+                            skill["content"] = terminal_skill()["content"]
+                            await self.db.execute("UPDATE client_skills SET skills=?, revision=revision+1 WHERE owner_id=?",
+                                                  (encoded(skills), row["owner_id"]))
+                            break
+                await self.db.execute("PRAGMA user_version=33")
+            if version < 34:
+                columns = await self.all("PRAGMA table_info(managed_services)")
+                if not any(column["name"] == "ubuntu_runner" for column in columns):
+                    await self.db.execute("ALTER TABLE managed_services ADD COLUMN ubuntu_runner INTEGER NOT NULL DEFAULT 0")
+                await self.db.execute("PRAGMA user_version=34")
+            if version < 35:
+                for table, definitions in (
+                    ("sessions", ("instant INTEGER NOT NULL DEFAULT 0", "context_minutes INTEGER DEFAULT 30",
+                                  "context_limit INTEGER DEFAULT 32768", "context_start INTEGER DEFAULT 0",
+                                  "context_summary TEXT")),
+                    ("turns", ("context_event TEXT", "context_tokens INTEGER")),
+                ):
+                    columns = {c["name"] for c in await self.all(f"PRAGMA table_info({table})")}
+                    for definition in definitions:
+                        if definition.split()[0] not in columns:
+                            await self.db.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
+                await self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS instant_owner ON sessions(owner_id) WHERE instant=1")
+                await self.db.execute("PRAGMA user_version=35")
+            if version < 36:
+                if not any(c["name"] == "backend_message" for c in await self.all("PRAGMA table_info(turns)")):
+                    await self.db.execute("ALTER TABLE turns ADD COLUMN backend_message TEXT")
+                await self.db.execute("PRAGMA user_version=36")
+            if version < 37:
+                from .skill_files import migrate
+                await migrate(self)
+                await self.run("DROP TABLE marui_routing_skills")
+                await self.run("PRAGMA user_version=37")
+            if version < 38:
+                columns = {c["name"] for c in await self.all("PRAGMA table_info(managed_services)")}
+                if "chat_memory" not in columns:
+                    await self.run("ALTER TABLE managed_services ADD COLUMN chat_memory INTEGER NOT NULL DEFAULT 1")
+                    await self.run("ALTER TABLE managed_services ADD COLUMN chat_instructions INTEGER NOT NULL DEFAULT 0")
+                    from .skill_files import load
+                    for row in await self.all("""SELECT m.owner_id,m.registration_id,p.skill_ids FROM managed_services m
+                            LEFT JOIN managed_service_profiles p USING(registration_id)"""):
+                        ids = json.loads(row["skill_ids"] or "[]")
+                        catalog = await load(self, row["owner_id"])
+                        writes = any(operation in {"memory.update","memory.write"}
+                            for skill in catalog["skills"] if skill["id"] in ids
+                            for file in skill["files"] if file["path"] == "scripts.json"
+                            for entry in json.loads(file["content"]).values() for operation in entry.get("operations", []))
+                        await self.run("UPDATE managed_services SET chat_memory=? WHERE registration_id=?",
+                                       (int(writes),row["registration_id"]))
+                await self.run("PRAGMA user_version=38")
+            if version < 39:
+                columns = {row["name"] for row in await self.all("PRAGMA table_info(managed_services)")}
+                for column in ("runner_file_mode", "runner_shell_mode"):
+                    if column in columns:
+                        continue
+                    await self.run(f"ALTER TABLE managed_services ADD COLUMN {column} TEXT NOT NULL DEFAULT 'ask' "
+                                   f"CHECK ({column} IN ('ask','conditional','auto'))")
+                await self.run("PRAGMA user_version=39")
+            if version < 40:
+                if not any(row["name"] == "width" for row in await self.all("PRAGMA table_info(reply_views)")):
+                    await self.run("ALTER TABLE reply_views ADD COLUMN width TEXT NOT NULL DEFAULT 'medium' "
+                                   "CHECK (width IN ('small','medium','wide'))")
+                await self.run("PRAGMA user_version=40")
+            if version < 41:
+                columns = {row["name"] for row in await self.all("PRAGMA table_info(connected_service_settings)")}
+                for column, default in (("chat_memory", 1), ("chat_instructions", 0)):
+                    if column not in columns:
+                        await self.run(f"ALTER TABLE connected_service_settings ADD COLUMN {column} INTEGER NOT NULL DEFAULT {default}")
+                await self.run("PRAGMA user_version=41")
+            if version < 42:
+                columns = {row["name"] for row in await self.all("PRAGMA table_info(clients)")}
+                if "runner_enabled" not in columns:
+                    await self.run("ALTER TABLE clients ADD COLUMN runner_enabled INTEGER NOT NULL DEFAULT 0 CHECK (runner_enabled IN (0, 1))")
+                    await self.run("UPDATE clients SET runner_enabled=shell_access")
+                if "runner_disk_gib" not in columns:
+                    await self.run("ALTER TABLE clients ADD COLUMN runner_disk_gib INTEGER NOT NULL DEFAULT 8 CHECK (runner_disk_gib >= 1)")
+                if "runner_external_network" not in columns:
+                    await self.run("ALTER TABLE clients ADD COLUMN runner_external_network INTEGER NOT NULL DEFAULT 0 CHECK (runner_external_network IN (0, 1))")
+                await self.run("PRAGMA user_version=42")
+            if version < 43:
+                await self.run("""CREATE TABLE IF NOT EXISTS runner_channels (
+                    owner_id TEXT NOT NULL REFERENCES clients(owner_id) ON DELETE CASCADE,
+                    channel TEXT NOT NULL CHECK(channel IN ('general','instant')),
+                    connected INTEGER NOT NULL CHECK(connected IN (0,1)), PRIMARY KEY(owner_id,channel))""")
+                await self.run("PRAGMA user_version=43")
+            if version < 44:
+                columns = {row["name"] for row in await self.all("PRAGMA table_info(clients)")}
+                if "runner_restart_generation" not in columns:
+                    await self.run("ALTER TABLE clients ADD COLUMN runner_restart_generation INTEGER NOT NULL DEFAULT 0")
+                await self.run("PRAGMA user_version=44")
+            if version < 45:
+                from .reply_views import media_type
+                if not any(row["name"] == "converted" for row in await self.all("PRAGMA table_info(reply_views)")):
+                    await self.run("ALTER TABLE reply_views ADD COLUMN converted BLOB")
+                async with self.db.execute("""
+                    SELECT a.turn_id,a.position,a.name,substr(a.data,1,4096) AS header
+                    FROM reply_artifacts a LEFT JOIN reply_views v USING(turn_id,position)
+                    WHERE v.turn_id IS NULL AND (lower(a.name) GLOB '*.png' OR lower(a.name) GLOB '*.gif'
+                    OR lower(a.name) GLOB '*.heic' OR lower(a.name) GLOB '*.heif'
+                    OR lower(a.name) GLOB '*.mov' OR lower(a.name) GLOB '*.mkv')
+                """) as cursor:
+                    async for row in cursor:
+                        if mime := media_type(row["name"], row["header"]):
+                            await self.run("INSERT OR IGNORE INTO reply_views(turn_id,position,mime,width) VALUES(?,?,?,'medium')",
+                                           (row["turn_id"],row["position"],mime))
+                await self.run("PRAGMA user_version=45")
+            if version < 46:
+                from .reply_views import fallback_html
+                turns = await self.all("""SELECT DISTINCT turn_id FROM reply_artifacts WHERE name GLOB '*.marui.json'
+                    AND NOT EXISTS (SELECT 1 FROM reply_views v WHERE v.turn_id=reply_artifacts.turn_id
+                                    AND v.mime IN ('text/html','application/vnd.marui.interactive+json'))""")
+                for turn in turns:
+                    files = await self.all("""SELECT position,name,data FROM reply_artifacts WHERE turn_id=?
+                        AND (name GLOB '*.marui.json' OR lower(name) GLOB '*.html') ORDER BY position""", (turn["turn_id"],))
+                    page = fallback_html({row["name"]: row["data"] for row in files})
+                    if page:
+                        for row in files:
+                            if row["name"] == page:
+                                await self.run("INSERT OR IGNORE INTO reply_views(turn_id,position,mime,width) VALUES(?,?,'text/html','medium')",
+                                               (turn["turn_id"], row["position"]))
+                await self.run("PRAGMA user_version=46")
+            if version < 47:
+                await self.run("PRAGMA user_version=47")
+            stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
+            self.key_cipher = self.load_key_cipher(existing=bool(stored))
+            await self.db.commit()
+        except BaseException:
+            await self.db.rollback()
+            await self.db.close()
+            raise
+        (self.path / "gateway.sqlite3").chmod(0o600)
+
+    def load_key_cipher(self, *, existing):
+        override = os.getenv("GATEWAY_KEY_COPY_DIR")
+        directory = Path(override) if override else self.path / "key-copy"
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = directory / "fernet.key"
+        if not path.exists():
+            if existing:
+                raise RuntimeError("Gateway key-copy encryption key is missing")
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(Fernet.generate_key())
+                output.flush()
+                os.fsync(output.fileno())
+        path.chmod(0o600)
+        return Fernet(path.read_bytes())
+
+    @asynccontextmanager
+    async def tx(self):
+        async with self.lock:
+            await self.db.execute("BEGIN IMMEDIATE")
+            try:
+                yield self
+            except BaseException:
+                await self.db.rollback()
+                raise
+            else:
+                await self.db.commit()
+
+    async def run(self, sql, params=()):
+        async with self.db.execute(sql, params) as cursor:
+            return cursor.rowcount
+
+    async def all(self, sql, params=()):
+        async with self.db.execute(sql, params) as cursor:
+            return [dict(row) for row in await cursor.fetchall()]
+
+    async def one(self, sql, params=()):
+        async with self.db.execute(sql, params) as cursor:
+            row = await cursor.fetchone()
+            return dict(row) if row is not None else None
+
+    async def event(self, turn, kind, **body):
+        turn_id = turn["turn_id"]
+        row = await self.one("SELECT MAX(sequence) AS last FROM events WHERE turn_id=?", (turn_id,))
+        seq = (row["last"] or 0) + 1
+        at = time.time()
+        payload = {
+            **body, "turn_id": turn_id, "session_id": turn["session_id"],
+            "sequence": seq, "timestamp": utc(at),
+        }
+        await self.run("INSERT INTO events VALUES (?,?,?,?,?)", (turn_id, seq, kind, encoded(payload), at))
+
+    async def notice(self, turn, code):
+        if await self.run("INSERT OR IGNORE INTO turn_notices VALUES (?,?)", (turn["turn_id"], code)):
+            await self.event(turn, "turn.notice", code=code)
+
+    async def close(self):
+        await self.db.close()

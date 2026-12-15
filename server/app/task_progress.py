@@ -1,0 +1,99 @@
+"""User-facing work reports. The model never supplies a destination or a final status."""
+import json
+import re
+import time
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from .backend import backend_message
+from .store import encoded
+
+NAME = "report_progress"
+GUIDANCE = (
+    "For multi-step work, call report_progress at meaningful milestones, before a long action, "
+    "and roughly every 15–30 seconds while able to report new facts. Skip greetings and quick answers. "
+    "Use the user's language. Give a short stable task title (noun phrase, no status), a concrete current "
+    "action or verified result, and optionally the next step and measured counts. Never guess progress, "
+    "claim final success, repeat unchanged reports, wait just to report, or include reasoning, private "
+    "instructions, credentials, raw records, commands or tool output. Only describe this request. "
+    "Reports are separate from the final answer. The Gateway relays delegated work automatically; "
+    "do not poll, repeat the request or invent service updates."
+)
+
+
+class Report(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    title: str = Field(default="", max_length=42)
+    current: str = Field(min_length=1, max_length=100)
+    next: str = Field(default="", max_length=100)
+    completed: int | None = Field(default=None, ge=0, le=10**9)
+    total: int | None = Field(default=None, ge=1, le=10**9)
+
+    @model_validator(mode="after")
+    def check(self):
+        if (self.completed is None) != (self.total is None) or (self.total and self.completed > self.total):
+            raise ValueError("invalid counts")
+        for text in (self.title, self.current, self.next):
+            if text and (not backend_message(text) or re.search(
+                r"[\x00-\x1f\x7f\u2028-\u202e<>]|https?://|[a-zA-Z0-9_-]{32,}|(?:비밀번호|인증키|토큰)\s*[:=]", text
+            )):
+                raise ValueError("unsafe report")
+        return self
+
+
+SPEC = {"type": "function", "name": NAME, "description": "Publish a brief, user-visible progress update for this task.",
+        "inputSchema": Report.model_json_schema()}
+
+
+async def publish(db, turn, signal, arguments):
+    try:
+        report = Report.model_validate(arguments).model_dump(exclude_none=True)
+    except ValidationError:
+        return False, encoded({"error": "invalid_progress"})
+    tid = turn["turn_id"]
+    async with db.tx():
+        # Bind both the producing turn and its destination to the authenticated task.
+        row = await db.one("""
+            SELECT COALESCE(p.batch_turn_id,src.turn_id) AS root, m.task_id,
+                   COALESCE(p.display_name,profile.display_name,m.service_id,'') AS label
+            FROM turns t JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
+            LEFT JOIN service_tasks m ON m.task_id=t.service_task_id AND m.owner_id=s.owner_id
+                AND m.service_session_id=s.session_id AND m.status='running'
+            LEFT JOIN managed_service_profiles profile ON profile.registration_id=m.registration_id
+            JOIN turns src ON src.turn_id=COALESCE(m.source_turn_id,t.turn_id)
+            LEFT JOIN service_batch_parts p ON p.part_turn_id=src.turn_id
+            JOIN turns root ON root.turn_id=COALESCE(p.batch_turn_id,src.turn_id) AND root.session_id=src.session_id
+            JOIN sessions dest ON dest.session_id=src.session_id AND dest.owner_id=s.owner_id
+            WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled=1
+              AND t.status='running' AND t.cancel_requested=0 AND root.cancel_requested=0
+              AND (t.service_task_id IS NULL OR m.source_session_id=src.session_id)
+        """, (tid, turn["session_id"], turn["owner_id"]))
+        if not row or signal.is_set():
+            return False, encoded({"error": "inactive_task"})
+        previous = await db.one("SELECT payload, revision FROM work_reports WHERE turn_id=?", (tid,))
+        if previous:
+            last = json.loads(previous["payload"])
+            report["title"] = last["title"] or report["title"]
+            if last == report or previous["revision"] >= 120:
+                return True, encoded({"updated": False})
+        now = time.time()
+        await db.run("""
+            INSERT INTO work_reports(turn_id,root_id,task_id,label,payload,updated_at,revision)
+            VALUES(?,?,?,?,?,?,1) ON CONFLICT(turn_id) DO UPDATE SET
+            payload=excluded.payload,updated_at=excluded.updated_at,revision=revision+1
+        """, (tid, row["root"], row["task_id"], row["label"], encoded(report), now))
+        if row["root"] == tid:
+            await db.event(turn, "turn.report", report=report)
+    return True, encoded({"updated": True})
+
+
+async def snapshot(db, root):
+    rows = await db.all("""
+        SELECT r.payload,r.label,r.updated_at,r.task_id,t.status,m.status AS service_status
+        FROM work_reports r JOIN turns t USING(turn_id)
+        LEFT JOIN service_tasks m ON m.task_id=r.task_id
+        WHERE r.root_id=? ORDER BY r.updated_at DESC
+    """, (root,))
+    return [{**json.loads(r["payload"]), "label": r["label"], "updated_at": r["updated_at"],
+             "task_id": r["task_id"], "active": r["status"] == "running" and
+             (not r["task_id"] or r["service_status"] == "running")} for r in rows]

@@ -1,0 +1,18 @@
+{
+  "terminal_run_code": {
+    "path": "scripts/run_code.py",
+    "description": "승인받은 C 또는 Python 프로그램을 빌드하고 실행합니다.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "language": {"type": "string", "enum": ["c", "python"]},
+        "source": {"type": "string", "minLength": 1, "maxLength": 8000},
+        "stdin": {"type": "string", "maxLength": 1000},
+        "output_files": {"type": "array", "items": {"type": "string"}, "maxItems": 4}
+      },
+      "required": ["language", "source"],
+      "additionalProperties": false
+    },
+    "operations": ["terminal.run"]
+  }
+}

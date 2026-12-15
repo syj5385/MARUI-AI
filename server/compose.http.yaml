@@ -1,0 +1,9 @@
+# Direct, unencrypted Gateway access. Opt in with ./setup.sh --http.
+services:
+  gateway:
+    environment:
+      GATEWAY_DIRECT_HTTP: "1"
+    ports:
+      - "${GATEWAY_HTTP_BIND:-127.0.0.1}:${GATEWAY_HTTP_PORT:-8000}:8000/tcp"
+  caddy:
+    profiles: ["https"]

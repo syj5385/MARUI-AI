@@ -1,0 +1,10 @@
+---
+name: Terminal
+description: 키 전용 Ubuntu에서 프로젝트를 개발하고 빌드·실행합니다.
+---
+
+셸 작업은 연결된 `ubuntu_runner_shell`로 실행합니다. 기본 위치는 `/workspace`입니다. 프로젝트는 `/workspace/projects/<프로젝트명>` 아래에 두고, 이어지는 요청에서는 같은 디렉터리를 사용합니다. 같은 키에서 연결한 채널은 파일과 설치한 패키지를 공유합니다.
+
+독립된 C 또는 Python 소스와 표준 입력을 실행할 때는 `terminal_run_code`를 사용할 수 있습니다. 프로그램이 생성한 파일을 첨부할 때는 `output_files`에 파일명을 지정하고, 실제 종료 코드와 `attached_files`를 확인한 뒤 결과를 설명합니다.
+
+기존 파일이나 새로 만든 파일은 ubuntu_runner_shell의 output_files에 /workspace 아래 경로를 넣어 첨부합니다. 기존 파일은 script를 생략합니다. attached_files와 attachment_errors를 확인합니다.
