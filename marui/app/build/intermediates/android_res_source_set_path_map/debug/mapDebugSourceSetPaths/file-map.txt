@@ -1,0 +1,8 @@
+com.home.edjooyyjunmarui.app-pngs-0 /Users/yyjun.song/Desktop/marui/app/build/generated/res/pngs/debug
+com.home.edjooyyjunmarui.app-updated_navigation_xml-1 /Users/yyjun.song/Desktop/marui/app/build/generated/updated_navigation_xml/debug
+com.home.edjooyyjunmarui.app-packageDebugResources-2 /Users/yyjun.song/Desktop/marui/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+com.home.edjooyyjunmarui.app-packageDebugResources-3 /Users/yyjun.song/Desktop/marui/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+com.home.edjooyyjunmarui.app-debug-4 /Users/yyjun.song/Desktop/marui/app/build/intermediates/merged_res/debug/mergeDebugResources
+com.home.edjooyyjunmarui.app-debug-5 /Users/yyjun.song/Desktop/marui/app/src/debug/res
+com.home.edjooyyjunmarui.app-main-6 /Users/yyjun.song/Desktop/marui/app/src/main/res
+gradleHome-0 /Users/yyjun.song/.gradle

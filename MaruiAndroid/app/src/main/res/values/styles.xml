@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="GatewayTheme" parent="GatewayBase" />
+    <style name="GatewayBase" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/marui_background</item>
+        <item name="android:colorAccent">@color/marui_accent</item>
+        <item name="android:windowLightStatusBar">@bool/marui_light</item>
+        <item name="android:statusBarColor">@color/marui_background</item>
+        <item name="android:navigationBarColor">@color/marui_background</item>
+    </style>
+
+    <style name="MaruiPrimaryButton" parent="android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/marui_primary_surface</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/marui_accent_fg</item>
+    </style>
+
+    <style name="MaruiSecondaryButton" parent="android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/marui_surface</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/marui_accent</item>
+    </style>
+</resources>

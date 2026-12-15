@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/main_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/marui_background"
+    android:orientation="vertical">
+
+    <Button
+        android:id="@+id/return_to_login"
+        style="@style/MaruiSecondaryButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:text="@string/return_to_login"
+        android:textColor="@color/marui_ink"
+        android:visibility="gone" />
+
+    <WebView
+        android:id="@+id/chat_webview"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/marui_background"
+        android:visibility="gone" />
+
+    <include
+        layout="@layout/view_login"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>

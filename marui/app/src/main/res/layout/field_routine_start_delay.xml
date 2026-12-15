@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/tvRoutineStartDelay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/etRoutineStartDelay"
+        android:paddingTop="12dp"
+        android:paddingBottom="4dp"
+        android:text="실행 요청 후 시작까지 (분)"
+        android:textSize="13sp" />
+
+    <EditText
+        android:id="@+id/etRoutineStartDelay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="0분은 즉시 시작"
+        android:inputType="number"
+        android:paddingStart="14dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp"
+        android:singleLine="true"
+        android:textSize="14sp" />
+
+</LinearLayout>

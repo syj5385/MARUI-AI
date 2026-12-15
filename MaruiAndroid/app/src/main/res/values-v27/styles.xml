@@ -1,0 +1,5 @@
+<resources>
+    <style name="GatewayTheme" parent="GatewayBase">
+        <item name="android:windowLightNavigationBar">@bool/marui_light</item>
+    </style>
+</resources>

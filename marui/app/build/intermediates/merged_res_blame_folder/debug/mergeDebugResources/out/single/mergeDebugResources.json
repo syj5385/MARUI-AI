@@ -1,0 +1,218 @@
+[
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_drop.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_drop.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_activity_assistant.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/activity_assistant.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/anim_marui_fade_in.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/anim/marui_fade_in.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_ventilation.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_ventilation.xml"
+    },
+    {
+        "merged": "com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_robot_vacuum.xml.flat",
+        "source": "com.home.edjooyyjunmarui.app-main-33:/drawable/ic_robot_vacuum.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_smart_home_settings.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_smart_home_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_lightbulb.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_lightbulb.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_assistant_settings.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_assistant_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_activity_smart_home.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/activity_smart_home.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_schedule_list.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_schedule_list.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_light_on.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_light_on.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_activity_monitor.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/activity_monitor.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_play_scene.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_play_scene.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_close.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_close.xml"
+    },
+    {
+        "merged": "com.home.edjooyyjunmarui.app-debug-31:/layout_activity_main.xml.flat",
+        "source": "com.home.edjooyyjunmarui.app-main-33:/layout/activity_main.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_ai_star.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_ai_star.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_rain.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_rain.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/anim_marui_fade_out.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/anim/marui_fade_out.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_tv.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_tv.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_chevron_right.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_chevron_right.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_cloud.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_cloud.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_monitor.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_monitor.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_device_controller.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_device_controller.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_temp_sensor_picker.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_temp_sensor_picker.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_item_device_card.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/item_device_card.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_widget_settings.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_widget_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_power.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_power.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_monitor_settings.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_monitor_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_routine_arrive.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_routine_arrive.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_activity_main.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/activity_main.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_light_off.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_light_off.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_routine_list.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_routine_list.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_settings.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_settings.xml"
+    },
+    {
+        "merged": "com.home.edjooyyjunmarui.app-debug-31:/layout_activity_assistant.xml.flat",
+        "source": "com.home.edjooyyjunmarui.app-main-33:/layout/activity_assistant.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_check.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_check.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_clock.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_clock.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_refresh.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_refresh.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_mic.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_mic.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_star_filled.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_star_filled.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_theme_settings.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_theme_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_routine_away.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_routine_away.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_wind.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_wind.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_plug.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_plug.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_room_picker.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_room_picker.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_snow.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_snow.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_sun.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_sun.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_home.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_home.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_mic_off.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_mic_off.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_weather_location.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_weather_location.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_back.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_back.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_launcher_marui.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_launcher_marui.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_star_outline.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_star_outline.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/drawable_ic_sensor.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/drawable/ic_sensor.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-debug-31:/layout_dialog_schedule_editor.xml.flat",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_schedule_editor.xml"
+    }
+]

@@ -1,0 +1,78 @@
+[
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_schedule_list.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_schedule_list.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/activity_smart_home.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/activity_smart_home.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/activity_main.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/activity_main.xml"
+    },
+    {
+        "merged": "com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/activity_assistant.xml",
+        "source": "com.home.edjooyyjunmarui.app-main-33:/layout/activity_assistant.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_smart_home_settings.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_smart_home_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_assistant_settings.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_assistant_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_temp_sensor_picker.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_temp_sensor_picker.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_device_controller.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_device_controller.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/item_device_card.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/item_device_card.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_monitor_settings.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_monitor_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_routine_list.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_routine_list.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/activity_assistant.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/activity_assistant.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_widget_settings.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_widget_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_theme_settings.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_theme_settings.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/activity_monitor.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/activity_monitor.xml"
+    },
+    {
+        "merged": "com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/activity_main.xml",
+        "source": "com.home.edjooyyjunmarui.app-main-33:/layout/activity_main.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_schedule_editor.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_schedule_editor.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_weather_location.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_weather_location.xml"
+    },
+    {
+        "merged": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-mergeDebugResources-30:/layout/dialog_room_picker.xml",
+        "source": "/Users/yyjun.song/.gradle/daemon/9.5.0/com.home.edjooyyjunmarui.app-main-33:/layout/dialog_room_picker.xml"
+    }
+]

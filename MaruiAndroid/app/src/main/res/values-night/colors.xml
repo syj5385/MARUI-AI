@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="marui_background">#1D1518</color>
+    <color name="marui_paper">#281D21</color>
+    <color name="marui_ink">#F8EFF2</color>
+    <color name="marui_muted">#B098A1</color>
+    <color name="marui_line">#3E2E34</color>
+    <color name="marui_accent">#E89A68</color>
+    <color name="marui_accent_fg">#1D1518</color>
+    <bool name="marui_light">false</bool>
+</resources>
