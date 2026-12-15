@@ -2,6 +2,8 @@
 
 ## macOS와 Ubuntu에서 시작하기
 
+웹 안내의 [Ubuntu 서버 설치](https://localhost:5447/guides#install)에서 접속 방식과 러너 사용 여부에 맞는 명령을 복사할 수 있습니다. 원격 서버에서는 해당 서버 주소의 `/guides#install`을 여세요.
+
 Mac은 Docker Desktop, Ubuntu는 Docker Engine과 Compose v2 이상을 사용합니다. 실행 계정에서 `docker info`가 성공해야 합니다. 기본 구성은 로컬 Docker 엔진을 사용합니다. 개인 스킬과 기존 서버의 인증서는 필요하지 않습니다.
 
 ```sh
@@ -12,7 +14,7 @@ docker compose exec -T gateway python -c "import urllib.request; print(urllib.re
 ./keygen.sh web-password
 ```
 
-`setup.sh`는 없는 경우에만 `.env`, `compose.yaml`, `Caddyfile`을 예시에서 복사합니다. 새 Ubuntu 설치 시 Docker 소켓의 그룹 번호를 `.env`에 기록합니다. 이미 설치한 경우 호스트를 옮겼다면 `stat -c %g /var/run/docker.sock`의 결과와 `DOCKER_SOCKET_GID`를 맞추세요. 소켓을 모든 사용자에게 개방하지 마세요. Ubuntu에서 Docker가 AppArmor를 사용하면 설치 스크립트가 관리자 권한으로 러너 초기화 전용 프로필 두 개를 설치하고 새 설정에 `RUNNER_APPARMOR=1`을 기록합니다. SSH 러너에는 Docker 기본 정책이 유지됩니다. 기존 호스트 설정을 옮기는 경우 Compose에도 해당 환경 변수와 그룹 설정을 반영하세요.
+`setup.sh`는 없는 경우에만 `.env`, `compose.yaml`, `Caddyfile`을 예시에서 복사합니다. 새 Ubuntu 설치 시 Docker 소켓의 그룹 번호를 `.env`에 기록합니다. 이미 설치한 경우 호스트를 옮겼다면 `stat -c %g /var/run/docker.sock`의 결과와 `DOCKER_SOCKET_GID`를 맞추세요. 소켓을 모든 사용자에게 개방하지 마세요. Ubuntu에서 Docker가 AppArmor를 사용하면 설치 스크립트가 관리자 권한으로 Gateway 격리 프로필과 러너 초기화 전용 프로필 두 개를 설치하고 새 설정에 `RUNNER_APPARMOR=1`을 기록합니다. SSH 러너에는 Docker 기본 정책이 유지됩니다. 기존 호스트 설정을 옮기는 경우 Compose에도 해당 환경 변수와 그룹 설정을 반영하세요.
 
 - 기본 HTTPS 주소는 `https://localhost:5447`입니다. Caddy가 내부 인증서를 생성합니다. `docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > ./gateway-local-ca.crt`로 공개 루트 인증서를 복사하고 `curl --cacert ./gateway-local-ca.crt https://localhost:5447/health`로 검증할 수 있습니다. 원격 Ubuntu는 SSH 포트 포워딩으로 접근하세요. 공용 인터넷에 자동 노출되지 않습니다.
 - 실제 추론에는 `.env`의 `LIVE_INFERENCE=1`, `docker compose up -d gateway` 및 아래의 Codex 로그인이 필요합니다. Sheets MCP는 별도로 연결합니다. 문서의 192.0.2.x와 203.0.113.x는 예시 주소입니다.
@@ -34,6 +36,30 @@ curl -fsS http://127.0.0.1:8000/health
 HTTP는 비밀번호, 키, 대화 내용을 평문으로 전송합니다. 다른 기기에서 직접 접속해야 한다면 시작 전에 `.env`의 `GATEWAY_HTTP_BIND`를 서버의 신뢰할 수 있는 내부망 IP로 지정하고 방화벽에서 접속 범위를 제한하세요. 포트는 `GATEWAY_HTTP_PORT`로 변경합니다. 외부망에는 공개하지 마세요. localhost 외 HTTP 주소에서는 브라우저의 푸시 알림, 오프라인 설치 및 클립보드 기능이 제한될 수 있습니다. HTTPS 프록시 뒤에서는 기본 HTTPS 인증 정책을 유지하세요.
 
 설치 모드는 `.env`의 `COMPOSE_FILE=compose.yaml:compose.http.yaml`로 유지됩니다. 기존 HTTPS 설치는 자동 전환하지 않습니다. 전환하려면 먼저 현재 구성으로 `docker compose down`을 실행하고 볼륨은 유지하세요. 그런 다음 `.env`의 COMPOSE_FILE에서 compose.yaml 바로 뒤에 `:compose.http.yaml`을 추가하거나 HTTPS 복귀 시 제거합니다. 다른 오버레이는 유지하고 `docker compose config --services`로 Caddy 포함 여부를 확인한 뒤 다시 시작하세요.
+
+### Ubuntu에서 Gateway 격리 오류 복구
+
+Ubuntu 24.04에서 Docker가 AppArmor를 사용하는 경우 `./setup.sh`는 러너 포함 여부와 관계없이 Gateway에만 `marui-gateway` 프로필을 연결합니다. 설치에는 Python 3, AppArmor 4, 로컬 Docker Engine과 관리자 권한이 필요합니다. `.env`의 기존 COMPOSE_FILE 목록에 `compose.apparmor.yaml`이 추가됩니다. 이후에는 프로젝트 폴더에서 `docker compose`를 사용하세요. 파일을 직접 지정하면 이 오버레이도 마지막에 포함해야 합니다.
+
+기존 v48 서버에서 `isolation_policy_unavailable`과 `bwrap: Failed to make / slave: Permission denied`가 함께 발생하면 업데이트한 소스 또는 패치 파일을 기존 서버 폴더에 넣고 작업이 끝난 뒤 실행합니다.
+
+```sh
+python3 scripts/gateway_apparmor.py --apply
+```
+
+기존 이미지로 먼저 임시 컨테이너에서 격리를 검사합니다. 검사에 성공하면 기존 HTTP 또는 HTTPS 구성을 유지하고 Gateway만 다시 만듭니다. 연결이 잠시 끊길 수 있습니다. 마지막에 `marui-gateway: gateway-sandbox-ok`를 확인하세요. CLI 실행 계정이 .env를 관리해야 합니다. Compose 파일 선택을 셸에서 재정의하지 마세요.
+
+새 컨테이너의 첫 상태 검사에서는 비공개 상태 파일 읽기, 작업 공간 쓰기, 네트워크 연결이 모두 차단되는지 검증합니다. 실패하면 `docker compose logs --tail 50 gateway`와 `docker inspect "$(docker compose ps -q gateway)" --format '{{json .State.Health.Log}}'`를 확인하세요. AppArmor 프로필이 있는 다른 호스트로 이전할 때도 먼저 설치 스크립트를 실행하세요. AppArmor가 없는 Mac으로 옮길 때는 COMPOSE_FILE에서 `:compose.apparmor.yaml`만 제거하세요.
+
+## 개발 에이전트와 키별 RAM
+
+- **키 관리 → 새 키 발급 또는 키 설정 수정 → RAM 한도**에서 1·2·4·8·16 GiB를 선택하세요. 한 키에 연결한 모든 채널이 이 한도를 공유합니다. 기본값은 1 GiB입니다. 영구 디스크의 크기와 파일은 유지됩니다.
+- 변경 후 키 목록에서 **적용됨**을 확인하세요. Docker에 할당된 메모리보다 큰 값은 적용할 수 없습니다. 실행 중인 프로세스가 있거나 현재 사용량이 새 한도 이상이면 **축소 대기**로 표시하고 주기적으로 다시 시도합니다. 백그라운드 프로그램이 계속 실행 중이면 종료한 뒤 새로고침하세요.
+- **설정 → 서비스 세션 만들기 → 개발 에이전트 기본값 사용**으로 등록할 수 있습니다. 서비스 ID는 `terminal`이며 기본 스킬은 **Terminal**입니다. 키 관리에서 Runner 사용과 서비스의 실행 승인을 허용하고 서비스 설정의 Runner 연결을 확인하세요. 키별로 편집한 지침, 스킬과 사용자가 붙인 서비스 이름은 유지됩니다.
+- 일반·Instant에서 연결된 Runner로 간단한 실행이나 변환을 처리하고, 복잡한 개발과 장시간 테스트는 모델이 개발 에이전트에 맡길 수 있습니다. “여기서 직접 실행해 줘” 또는 “개발 에이전트에 맡겨 줘”라고 지정할 수 있습니다. Runner가 없는 환경에서는 실행하지 않고 설계와 코드 작성을 도울 수 있습니다.
+- 개발 요청에 필요한 경우 모델은 최신 요구사항, 제외 사항, 검사 조건, 프로젝트와 현재 첨부 파일을 선별합니다. Gateway는 같은 대화의 최근 완료된 12회 문답에서 최대 8개 인용문을 대조합니다. Instant 초기화 이전의 발언은 인용할 수 없습니다. 압축된 내용은 요약으로 표시합니다. 선택된 자료는 개발 서비스의 작업 기록에 남습니다. 비밀번호나 키는 첨부하지 마세요.
+- 프로젝트는 `/workspace/projects/<이름>` 아래에서 관리합니다. 프로젝트를 조회할 때와 작업 대상을 전환할 때를 구분합니다. 같은 키의 일반·Instant 셸 및 개발 명령을 한 번에 하나씩 실행합니다. 별도로 시작한 백그라운드 프로세스까지 잠그지는 않습니다.
+- 서버 업데이트 시 Gateway와 runner-controller를 함께 빌드하고 교체하세요. 기존 Compose 설정과 볼륨을 유지합니다. DB 스키마 48은 첫 시작에 적용되므로 업데이트 전 Gateway DB와 키 복사 데이터를 함께 백업하세요. Ubuntu와 macOS, 직접 HTTP와 Caddy HTTPS에 동일한 기능이 적용됩니다.
 
 ## 키별 데이터 보관
 
@@ -71,7 +97,7 @@ Android 채팅 앱은 [MaruiAndroid](../MaruiAndroid/README.md)에서 개발합�
 
 일반 대화의 계획 실행 중에도 장기기억에 저장할 수 있습니다. 각 단계는 원래 사용자 요청에서 저장 근거를 확인하며, 저장이 거부되거나 파일 쓰기에 실패한 단계는 완료 건수에서 제외됩니다. 해당 단계에 의존하는 작업은 실행하지 않습니다.
 
-**터미널 프로젝트 작업** 승인 카드에서 모델이 설명한 목적, 관련 파일, 수행할 동작과 예상 변경 사항을 확인할 수 있습니다. Gateway는 실제 명령을 기준으로 파일 변경 여부를 따로 표시합니다. **확인 필요**가 표시되면 **실제 실행 명령어 보기**를 펼쳐 검토하세요. **항상 허용**은 이번 서비스 요청에만 적용됩니다.
+**개발 에이전트 실행 승인**을 요청받으면 언어와 코드를 확인하세요. 이번만 허용은 해당 요청 한 번에만 적용됩니다. 서비스 전체 자동 허용은 해당 서비스의 이후 실행 설정도 변경합니다.
 
 Plan 모드에서 계획이 완성되면 답변 아래에 **계획대로 실행**, 계획 수정, 취소가 텍스트 버튼으로 표시됩니다. 실행 버튼은 테마 강조색과 굵은 글씨로 구분됩니다.
 
@@ -153,7 +179,7 @@ Instant는 요청마다 임시 실행 공간을 사용합니다. Gateway 대화 
 
 ### 키 전용 Ubuntu 러너 사용
 
-키 관리에서 **Ubuntu runner 사용 허용**을 켜고 저장공간과 외부 네트워크를 설정합니다. 일반·Instant 대화는 일반 설정에서, 서비스는 각 서비스 설정에서 러너를 연결합니다. 연결한 채널은 SSH로 같은 키의 `/workspace`를 공유합니다. 명령 실행과 패키지 설치 결과는 재시작 후에도 유지됩니다. 채널 연결을 끄면 이후 명령이 차단됩니다. 키 관리의 재시작 버튼으로 해당 키의 러너를 다시 시작할 수 있습니다.
+키 관리에서 **Ubuntu runner 사용 허용**을 켜고 RAM, 저장공간과 외부 네트워크를 설정합니다. 일반·Instant 대화는 일반 설정에서, 서비스는 각 서비스 설정에서 러너를 연결합니다. 연결한 채널은 SSH로 같은 키의 `/workspace`를 공유합니다. 명령 실행과 패키지 설치 결과는 재시작 후에도 유지됩니다. 채널 연결을 끄면 이후 명령이 차단됩니다. 키 관리의 재시작 버튼으로 해당 키의 러너를 다시 시작할 수 있습니다.
 
 ### 대화에서 지침과 장기기억 관리하기
 
@@ -382,9 +408,9 @@ docker compose restart antigravity
 | 인증서 오류 | 브라우저나 클라이언트가 서버의 Caddy 루트 CA를 신뢰하는지 확인합니다. |
 | 응답이 중간에 끊김 | 새 질문을 보내기 전에 기존 `session_id`와 `turn_id`로 처리 상태와 결과를 조회합니다. |
 
-## 터미널 프로젝트 찾기
+## 개발 에이전트와 프로젝트 찾기
 
-일반 대화에서 “내가 만든 프로젝트 보여줘”라고 하면 같은 키의 터미널 프로젝트를 최근 작업순으로 확인할 수 있습니다. “윤년 계산기 코드 보여줘”는 현재 대화의 작업 대상을 유지하고, “윤년 계산기 이어서 작업하자”는 이 대화의 작업 대상을 전환합니다. 이름이 비슷한 프로젝트가 여럿이면 대상을 확인합니다.
+일반 대화에서 “내가 만든 프로젝트 보여줘”라고 하면 같은 키의 개발 프로젝트를 최근 작업순으로 확인할 수 있습니다. “윤년 계산기 코드 보여줘”는 현재 대화의 작업 대상을 유지하고, “윤년 계산기 이어서 작업하자”는 이 대화의 작업 대상을 전환합니다. 이름이 비슷한 프로젝트가 여럿이면 대상을 확인합니다.
 
 ## 대화에서 선택하여 답하기
 

@@ -1,0 +1,24 @@
+# Added by setup.sh only on Docker Engine hosts running AppArmor.
+services:
+  gateway:
+    security_opt:
+      - apparmor=marui-gateway
+    # Also works on existing v48 images. /tmp is a per-container tmpfs.
+    # This marker avoids spawning a sandbox every 15s. Codex.get still
+    # independently enforces the policy on every backend connection.
+    healthcheck:
+      timeout: 20s
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import asyncio, urllib.request
+          from pathlib import Path
+          urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()
+          checked = Path('/tmp/.gateway-sandbox-verified')
+          if not checked.exists():
+              from app.backend import Codex
+              if not asyncio.run(Codex().verify_isolation()):
+                  raise SystemExit('isolation_policy_unavailable: check marui-gateway AppArmor, seccomp and codex.toml')
+              checked.touch(mode=0o600)

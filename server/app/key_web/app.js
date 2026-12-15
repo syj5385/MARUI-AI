@@ -81,6 +81,7 @@ async function api(path, method = "GET", data) {
       429: "요청이 많습니다. 잠시 후 다시 시도하세요.",
     };
     const error = new Error(errors[response.status] || "Gateway 요청 실패 (HTTP " + response.status + ")");
+    if (details.error?.code === "runner_ram_exceeds_host") error.message = "Docker에 할당된 메모리 이내에서 RAM 한도를 선택하세요.";
     if (details.error?.code === "origin_forbidden") error.message = "현재 서버 주소에서 관리 페이지를 다시 여세요.";
     if (details.error?.code === "web_password_not_configured") {
       error.message = "Mac 터미널에서 ./keygen.sh web-password를 실행해 관리 비밀번호를 설정하세요.";
@@ -172,7 +173,12 @@ function showKeys(keys) {
     const badges = node("div", "badges", "");
     badges.append(node("span", key.enabled ? "badge active" : "badge revoked", key.enabled ? "사용 중" : "폐기됨"));
     for (const backend of key.backends) badges.append(node("span", "badge", backendNames[backend]));
-    if (key.enabled && key.runner_enabled) badges.append(node("span", "badge", "Ubuntu runner"));
+    if (key.enabled && key.runner_enabled) {
+      const state = { ready: "적용됨", pending: "적용 대기", offline: "연결 대기", error: "적용 오류",
+        capacity: "호스트 용량 초과", busy: "축소 대기", unmanaged: "컨트롤러 미설정" };
+      badges.append(node("span", "badge", "Ubuntu runner · RAM " + key.runner_ram_gib + " GiB · " +
+        (state[key.runner_status] || "확인 중")));
+    }
     if (key.enabled && key.general_tool_access) badges.append(node("span", "badge", "파일 수정 승인"));
     if (key.default_instructions) badges.append(node("span", "badge", "기본 지침"));
     if (key.protected) badges.append(node("span", "badge", "보호됨"));
@@ -205,8 +211,16 @@ function showKeys(keys) {
   }));
 }
 
-async function refresh() {
-  showKeys((await api("/keys")).data);
+let runnerRefresh;
+async function refresh(attempts = 5) {
+  clearTimeout(runnerRefresh);
+  const {data} = await api("/keys");
+  showKeys(data);
+  if (attempts && data.some(key => ["pending", "offline", "busy"].includes(key.runner_status))) {
+    runnerRefresh = setTimeout(() => {
+      if (!dialog.open && !pending && !el("workspace").hidden) void refresh(attempts - 1).catch(() => {});
+    }, 3000);
+  }
 }
 
 function showDialog(title, section, { replace = false } = {}) {
@@ -234,6 +248,9 @@ function showEdit(key) {
   el("edit-access-codex").checked = key.backends.includes("codex");
   el("edit-access-antigravity").checked = key.backends.includes("antigravity");
   el("edit-runner-enabled").checked = key.runner_enabled;
+  el("edit-shell-access").checked = key.shell_access;
+  el("edit-shell-access").disabled = key.role === "operator";
+  edit.elements.runner_ram_gib.value = String(key.runner_ram_gib);
   el("edit-runner-disk").value = key.runner_disk_gib;
   el("edit-runner-network").checked = key.runner_external_network;
   el("edit-general-tool-access").checked = key.general_tool_access;
@@ -255,6 +272,7 @@ function showRevoke(key) {
 }
 
 function showLogin() {
+  clearTimeout(runnerRefresh);
   editingKey = null;
   issuedKeyId = null;
   if (dialog.open) dialog.close();
@@ -300,6 +318,8 @@ issue.addEventListener("submit", (event) => {
       purpose: values.get("purpose"),
       access,
       runner_enabled: el("issue-runner-enabled").checked,
+      shell_access: el("issue-shell-access").checked,
+      runner_ram_gib: Number(issue.elements.runner_ram_gib.value),
       runner_disk_gib: el("issue-runner-disk").valueAsNumber,
       runner_external_network: el("issue-runner-network").checked,
       general_tool_access: values.has("general_tool_access"),
@@ -326,6 +346,8 @@ edit.addEventListener("submit", (event) => {
     const instructions = {
       default_instructions: el("edit-default-instructions").value.trim() || null,
       runner_enabled: el("edit-runner-enabled").checked,
+      shell_access: el("edit-shell-access").checked,
+      runner_ram_gib: Number(edit.elements.runner_ram_gib.value),
       runner_disk_gib: el("edit-runner-disk").valueAsNumber,
       runner_external_network: el("edit-runner-network").checked,
     };

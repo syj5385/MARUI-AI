@@ -1,9 +1,23 @@
 """Fail closed if the pinned CLI cannot enforce the configured tool sandbox."""
 import asyncio
+import logging
 import os
 import sys
 import tempfile
 from pathlib import Path
+
+
+log = logging.getLogger(__name__)
+
+
+def failure_reason(code, stderr):
+    # Never expose subprocess output, paths, credentials or the environment.
+    if b"Failed to make / slave" in stderr:
+        return "mount propagation denied (check marui-gateway AppArmor profile)"
+    if b"bwrap:" in stderr:
+        return "bubblewrap setup failed (check AppArmor, user namespaces and seccomp)"
+    return {11: "private state readable", 12: "workspace writable", 13: "network reachable"}.get(
+        code, "sandbox process failed or returned unexpected output")
 
 
 # This probe receives file paths to random, non-secret sentinel files.
@@ -55,17 +69,21 @@ async def verify_sandbox(executable, workspace):
             executable, "sandbox", "--permission-profile", "gateway", "--",
             sys.executable, "-I", "-c", PROBE, port, *paths,
             cwd=workspace, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         try:
-            stdout, _ = await asyncio.wait_for(process.communicate(), 12)
+            stdout, stderr = await asyncio.wait_for(process.communicate(), 12)
         except (TimeoutError, asyncio.CancelledError):
             if process.returncode is None:
                 process.kill()
             await process.wait()
             raise
-        return process.returncode == 0 and stdout.strip() == b"gateway-sandbox-ok"
-    except (OSError, TimeoutError, KeyError):
+        if process.returncode == 0 and stdout.strip() == b"gateway-sandbox-ok":
+            return True
+        log.warning("Gateway isolation: %s", failure_reason(process.returncode, stderr))
+        return False
+    except (OSError, TimeoutError, KeyError) as exc:
+        log.warning("Gateway isolation probe failed (%s)", type(exc).__name__)
         return False
     finally:
         if listener:

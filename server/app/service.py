@@ -11,7 +11,7 @@ from weakref import WeakValueDictionary
 
 import aiohttp
 
-from . import task_progress, instant, chat_plan, markdown_edit, workspace_files
+from . import task_progress, instant, chat_plan, markdown_edit, workspace_files, development
 from .antigravity import PRODUCT_GUIDE
 from .approvals import Approvals, proposal
 from . import key_runner, reply_views, interactive_view
@@ -359,11 +359,37 @@ class Gateway:
             except OSError:
                 pass
 
+    async def authorize_runner(self, turn, signal, source, language="bash"):
+        if not isinstance(source, str) or turn.get("read_only_plan") or turn.get("instructions_edit"):
+            return False
+        if turn.get("managed_service_id"):
+            scope = "service_terminal"
+            tool = {"source": source, "language": language}
+        else:
+            async with self.db.lock:
+                key = await self.db.one("SELECT general_shell_approval_mode FROM clients WHERE owner_id=? AND enabled=1",
+                                        (turn["owner_id"],))
+            if not key:
+                return False
+            if key["general_shell_approval_mode"] is None:
+                # Existing installations without a per-command policy use their channel grant.
+                return True
+            scope = "general_terminal"
+            tool = {"kind": "execute", "rawInput": {"command": source}}
+        return await self.approvals.request(turn, signal,
+            {"title": "Ubuntu Runner 실행", "details": encoded({"language": language, "source": source})},
+            scope=scope, tool=tool)
+
     async def approved_terminal(self, turn, signal, name, command):
         if turn.get("read_only_plan") or turn.get("instructions_edit"):
             return False, "runner_disconnected"
         channel = "instant" if turn.get("instant") else "general"
-        result = await key_runner.execute(self.db, turn["owner_id"], channel, {"script": command}, signal)
+        if not await key_runner.channel_enabled(self.db, turn["owner_id"], channel):
+            return False, "runner_disconnected"
+        if not await self.authorize_runner(turn, signal, command):
+            return False, "runner_denied"
+        async with self.session_lock("workspace:" + turn["owner_id"]):
+            result = await key_runner.execute(self.db, turn["owner_id"], channel, {"script": command}, signal)
         return result.get("exit_code") == 0, encoded(result)
 
     async def run_service_code(self, turn, signal, arguments):
@@ -462,6 +488,9 @@ class Gateway:
             async with self.db.tx():
                 try:
                     tasks, preview = chat_plan.parse(turn, payload if payload is not None else raw)
+                    for step in tasks:
+                        if "development_context" in step:
+                            await development.verify(self.db, turn, step)
                 except ValueError as exc:
                     row = await self.db.one("SELECT cancel_requested FROM turns WHERE turn_id=?", (turn["turn_id"],))
                     if row["cancel_requested"]:
@@ -688,7 +717,7 @@ class Gateway:
                     raw_input = json.loads(turn["input"]) if turn.get("input") else ""
                     if isinstance(raw_input, dict):
                         parts = [str(raw_input.get("message") or "")]
-                        for att in (() if service_id == "web-search" else raw_input.get("attachments") or ()):
+                        for att in (() if service_id in {"web-search", "terminal"} else raw_input.get("attachments") or ()):
                             if att.get("kind") == "text" and att.get("content"):
                                 parts.append(f"\n\n--- 첨부 파일: {att.get('name', 'file')} ---\n{att['content']}")
                         user_message = "".join(parts).strip()
@@ -1350,8 +1379,20 @@ class Gateway:
                 async with self.db.tx():
                     await self.db.event(turn, "plan.preparing")
             if turn.get("plan_mode") is not None:
-                if not turn.get("instant") and not turn.get("automation_kind") and general_session_message(turn) is not None:
+                if not turn.get("automation_kind") and general_session_message(turn) is not None:
                     turn["plan_source_messages"] = await self.recent_user_inputs(turn)
+                if ("terminal", "dispatch") in chat_plan.service_route_markers(turn):
+                    channel = "instant" if turn.get("instant") else "general"
+                    direct = await key_runner.channel_enabled(self.db, turn["owner_id"], channel)
+                    async with self.db.lock:
+                        dev = await self.db.one("""SELECT m.session_id FROM managed_services m JOIN clients c USING(owner_id)
+                            WHERE m.owner_id=? AND m.service_id='terminal' AND (c.role='operator' OR c.shell_access=1)""",
+                            (turn["owner_id"],))
+                        selected = await self.db.one("SELECT project FROM terminal_projects WHERE session_id=?", (turn["session_id"],))
+                    ready = bool(dev and dev["session_id"] and await key_runner.channel_enabled(
+                        self.db, turn["owner_id"], "service:" + dev["session_id"]))
+                    turn["development_guidance"] = development.ROUTING + " Capabilities and current folder (data): " + encoded({
+                        "direct_runner": direct, "developer_runner": ready, "selected_project": selected and selected["project"]})
                 turn["phase_guidance"] = chat_plan.guidance(turn)
             elif turn.get("plan_target") == "summary":
                 turn["phase_guidance"] = ("Write the final answer to the original user in their language using only the "
@@ -1529,8 +1570,16 @@ class Gateway:
                 service_channel = "service:" + session_id
                 service_runner_allowed = is_managed and not turn["read_only_plan"] and await key_runner.channel_enabled(
                     self.db, turn["owner_id"], service_channel)
+                if service_runner_allowed and managed_service["service_id"] == "terminal":
+                    async with self.db.lock:
+                        service_runner_allowed = bool(await self.db.one("""SELECT 1 FROM clients
+                            WHERE owner_id=? AND enabled AND (role='operator' OR shell_access=1)""", (turn["owner_id"],)))
+
                 async def run_code(arguments):
-                    return await self.run_service_code(turn, signal, arguments)
+                    if not await self.authorize_runner(turn, signal, arguments.get("source"), arguments.get("language")):
+                        return {"error": "runner_denied"}
+                    async with self.session_lock("workspace:" + turn["owner_id"]):
+                        return await self.run_service_code(turn, signal, arguments)
 
                 bridge = SkillBridge(
                     self.db, self.memory, self.connectors, self.session_lock,
@@ -1565,7 +1614,11 @@ class Gateway:
                         service_documents.ServiceMemoryEntry.model_json_schema()), update_service_memory)
                 if is_managed and not turn["read_only_plan"] and service_runner_allowed:
                     async def run_service_shell(arguments):
-                        return await key_runner.shell_with_files(self.db, turn["owner_id"], service_channel, arguments, signal, export)
+                        if managed_service["service_id"] == "terminal" and "script" in arguments:
+                            if not await self.authorize_runner(turn, signal, arguments["script"]):
+                                return {"error": "runner_denied"}
+                        async with self.session_lock("workspace:" + turn["owner_id"]):
+                            return await key_runner.shell_with_files(self.db, turn["owner_id"], service_channel, arguments, signal, export)
                     registered_tools[key_runner.NAME] = ServiceTool(key_runner.SPEC, run_service_shell)
                 dynamic_tools = [tool.spec for tool in registered_tools.values()] if is_managed else None
                 if use_memory_tools:
@@ -1586,6 +1639,9 @@ class Gateway:
                          "required": ["reference"], "additionalProperties": False}))
                 if is_managed:
                     signature = digest(encoded(dynamic_tools))
+                    if managed_service["service_id"] == "terminal" and service_task:
+                        # Never replay another conversation's excerpts through a shared model thread.
+                        signature = digest(signature + service_task["task_id"])
                     async with self.db.tx():
                         stamp = await self.db.one(
                             "SELECT service_tool_signature FROM sessions WHERE session_id=?", (session_id,),
@@ -1669,7 +1725,10 @@ class Gateway:
                         if name == key_runner.NAME:
                             if not runner_connected:
                                 return False, encoded({"error": "runner_disconnected"})
-                            result = await key_runner.shell_with_files(self.db, turn["owner_id"], runner_channel, args, signal, export)
+                            if isinstance(args, dict) and "script" in args and not await self.authorize_runner(turn, signal, args["script"]):
+                                return False, encoded({"error": "runner_denied"})
+                            async with self.session_lock("workspace:" + turn["owner_id"]):
+                                result = await key_runner.shell_with_files(self.db, turn["owner_id"], runner_channel, args, signal, export)
                             return result.get("exit_code") == 0, encoded(result)
                         if name == TERMINAL_TOOL and interactive:
                             return await terminal(request)
@@ -1762,6 +1821,8 @@ class Gateway:
                 base_context = None
                 previous_context = conn.general_context.get(thread_id, set())
                 if is_managed:
+                    if managed_service["service_id"] == "terminal":
+                        instructions.append(development.AGENT + " Runner available: " + str(service_runner_allowed))
                     if active_skills:
                         instructions.append(key_skill_context(encoded(active_skills), include_scripted=True))
                     if service_task:
@@ -2330,12 +2391,21 @@ class Gateway:
                         UPDATE sessions SET model=?, instructions=?, codex_thread_id=NULL, service_config_revision=?
                         WHERE session_id=?
                     """, (svc["model"], config["instructions"], svc["revision"], service_session_id))
+                payload, context = task["message"], {}
+                if task["service_id"] == "terminal":
+                    try:
+                        payload, context = await development.delivery(self.db, task)
+                    except ValueError:
+                        await self._complete_service_task(task_id, source_turn_id, "failed",
+                            "참고할 대화나 첨부 파일이 변경되어 개발 요청을 실행하지 않았습니다.",
+                            {"status": "failed", "reason": "invalid_development_context"})
+                        return
                 internal_turn_id = uid("turn")
                 await self.db.run("""
                     INSERT INTO turns(
                         turn_id, session_id, status, request_id, input, created_at, service_task_id
                     ) VALUES (?,?,'queued',?,?,?,?)
-                """, (internal_turn_id, service_session_id, task["request_id"], encoded(task["message"]), now, task_id))
+                """, (internal_turn_id, service_session_id, task["request_id"], encoded(payload), now, task_id))
                 await self.db.run(
                     "UPDATE service_tasks SET service_session_id=? WHERE task_id=?",
                     (service_session_id, task_id),
@@ -2376,6 +2446,8 @@ class Gateway:
                         "awaiting_confirmation": awaiting,
                         "pending_drafts": remote_drafts,
                     }
+                    if context.get("project"):
+                        structured["project"] = context["project"]
                     if intermediate.get("web_providers"):
                         structured["web_providers"] = intermediate["web_providers"]
                     if confirmation:
@@ -2385,6 +2457,8 @@ class Gateway:
                     await self._complete_service_task(task_id, source_turn_id, final_status, reply, structured)
                     display_name = (svc["display_name"] if svc else None) or task["service_id"]
                     if final_status == "completed":
+                        if context:
+                            await development.remember_project(self.db, task, context)
                         await record_service_cache(
                             self.db,
                             task["owner_id"],

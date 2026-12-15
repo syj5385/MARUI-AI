@@ -1,0 +1,50 @@
+# Ubuntu 24.04. Docker still drops ALL capabilities, sets no-new-privileges,
+# applies the Codex seccomp filter and runs as UID 10447 on a read-only root.
+abi <abi/4.0>,
+profile marui-gateway flags=(attach_disconnected,mediate_deleted) {
+  file,
+  network inet,
+  network inet6,
+  network unix,
+  network netlink,
+  signal (receive),
+  signal (send) peer=marui-gateway,
+  ptrace (read,readby) peer=marui-gateway,
+  userns,
+  # Bubblewrap gains these only in its own child user namespace.
+  capability sys_admin,
+  capability net_admin,
+  capability sys_ptrace,
+  capability setpcap,
+
+  # Bubblewrap staging, then detach the old root.
+  mount options=(silent,rslave) -> /,
+  mount fstype=tmpfs options=(nosuid,nodev) -> /tmp/,
+  mount options=(rbind) /tmp/newroot/ -> /tmp/newroot/,
+  pivot_root oldroot=/tmp/oldroot/ /tmp/,
+  mount options=(silent,rprivate) -> /oldroot/,
+  umount /oldroot/,
+  pivot_root oldroot=/newroot/ /newroot/,
+  umount /,
+
+  # Codex read-only profile, empty masks and minimal devices.
+  mount fstype=tmpfs options=(nosuid,nodev) -> /newroot/,
+  mount fstype=tmpfs options=(nosuid,nodev) -> /newroot/{dev,proc,home,run,state}/,
+  mount fstype=devpts options=(nosuid,noexec) -> /newroot/dev/pts/,
+  mount fstype=proc options=(nosuid,nodev,noexec) -> /newroot/proc/,
+  mount options=(rbind) /oldroot/dev/{null,zero,full,random,urandom,tty} -> /newroot/dev/{null,zero,full,random,urandom,tty},
+  mount options=(rbind) /oldroot/usr/ -> /newroot/usr/,
+  mount options=(rbind) /oldroot/usr/{bin,sbin,lib,lib64,local}/ -> /newroot/{bin,sbin,lib,lib64,usr/local}/,
+  mount options=(rbind) /oldroot/etc/ -> /newroot/etc/,
+  mount options=(rbind) /oldroot/workspace/ -> /newroot/workspace/,
+  mount options=(rbind) /oldroot/state/codex/tmp/arg0-linux/codex-arg0*/ -> /newroot/state/codex/tmp/arg0-linux/codex-arg0*/,
+  mount options=(ro,nosuid,nodev,remount,bind,silent,relatime) -> /newroot/**,
+  # workspace_files.prepare binds only its temporary document directory.
+  mount options=(rbind) /oldroot/tmp/tmp*/ -> /newroot/workspace/,
+
+  deny /sys/** wklx,
+  deny /sys/{kernel/security,firmware,devices/virtual/powercap}/** r,
+  deny /proc/{sysrq-trigger,kcore,kmem,mem} rwklx,
+  deny /proc/{sys,bus,fs,irq,acpi,scsi}/** wklx,
+  deny /proc/* w,
+}

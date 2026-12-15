@@ -692,6 +692,19 @@ for line in sys.stdin:
                 answer = "저장 실패" if "failed" in text else "저장 완료"
             elif text == "test-clarification":
                 answer = json.dumps({"gateway_clarification": "어디에서 진행할까요?", "options": ["터미널", "일반 대화"]})
+            elif text == "test-developer-plan":
+                answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables":["개발"], "preview":"{{step:1}}",
+                    "tasks":[{"service_id":"terminal", "intent":"dispatch","source":text,"approach":"개발 후 검사합니다.",
+                        "request":"build camera viewer","after":[],"development_context":{
+                        "project":"camera","select_project":True,"exclusions":["녹화"],
+                        "references":[{"role":"user","quote":"dark mode"},{"role":"assistant","quote":"응답 dark mode"}],
+                        "files":["example.py"]}}]})
+            elif text.startswith("build camera viewer"):
+                assert "응답 dark mode" in text and "unrelated" not in text
+                assert "print(42)" in params["input"][1]["text"]
+                answer = "개발 에이전트에 전달됨"
+            elif text.startswith('{"original"') and "build camera viewer" in text:
+                answer = "개발 요약 완료"
             elif text == "test-approved-plan":
                 answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["인사"], "preview": "- {{step:1}}", "tasks": [
                     {"service_id": "general", "intent": "answer", "source": text,

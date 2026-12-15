@@ -317,7 +317,7 @@ CREATE TABLE IF NOT EXISTS service_response_cache (
 );
 CREATE INDEX IF NOT EXISTS service_response_cache_owner ON service_response_cache(owner_id, service_id, expires_at);
 """
-SCHEMA_VERSION = 47
+SCHEMA_VERSION = 48
 
 
 def uid(prefix):
@@ -666,6 +666,22 @@ class Store:
                 await self.run("PRAGMA user_version=46")
             if version < 47:
                 await self.run("PRAGMA user_version=47")
+            if version < 48:
+                columns = {c["name"] for c in await self.all("PRAGMA table_info(clients)")}
+                if "runner_ram_gib" not in columns:
+                    await self.run("""ALTER TABLE clients ADD COLUMN runner_ram_gib INTEGER NOT NULL
+                        DEFAULT 1 CHECK (runner_ram_gib IN (1,2,4,8,16))""")
+                # Preserve custom titles, instructions, registrations, service threads and skill revisions.
+                await self.run("""UPDATE sessions SET name='개발 에이전트 서비스'
+                    WHERE name IN ('터미널 서비스','Terminal 서비스','terminal 서비스')
+                    AND session_id IN (SELECT m.session_id FROM managed_services m
+                        LEFT JOIN managed_service_profiles p USING(registration_id)
+                        WHERE m.service_id='terminal' AND COALESCE(p.display_name,'terminal')
+                            IN ('터미널','Terminal','terminal'))""")
+                await self.run("""UPDATE managed_service_profiles SET display_name='개발 에이전트'
+                    WHERE display_name IN ('터미널','Terminal','terminal') AND registration_id IN
+                        (SELECT registration_id FROM managed_services WHERE service_id='terminal')""")
+                await self.run("PRAGMA user_version=48")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored))
             await self.db.commit()

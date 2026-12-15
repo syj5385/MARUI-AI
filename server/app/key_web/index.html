@@ -18,7 +18,7 @@
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/keys/app.js?v=common-actions-1"></script>
+  <script defer src="/keys/app.js?v=runner-ram-1"></script>
 </head>
 <body>
   <header class="topbar key-topbar">
@@ -128,10 +128,22 @@
         <fieldset>
           <legend>키 전용 Ubuntu runner 설정</legend>
           <label class="option"><input id="issue-runner-enabled" type="checkbox">Ubuntu runner 사용 허용</label>
+          <fieldset>
+            <legend>RAM 한도 (GiB)</legend>
+            <div class="model-chips">
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="1" checked> 1</label>
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="2"> 2</label>
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="4"> 4</label>
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="8"> 8</label>
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="16"> 16</label>
+            </div>
+            <small class="option-help">같은 키의 대화와 서비스가 공유하는 실행 메모리입니다. 작업 중에는 한도 축소가 보류될 수 있습니다.</small>
+          </fieldset>
           <label for="issue-runner-disk">저장공간 한도 (GiB)</label>
           <input id="issue-runner-disk" type="number" min="1" max="2147483647" step="1" value="8" required>
+          <label class="option"><input id="issue-shell-access" type="checkbox">서비스의 Runner 실행 승인 허용</label>
           <label class="option"><input id="issue-runner-network" type="checkbox">외부 네트워크 접근 허용 (인터넷 및 LAN)</label>
-          <small class="option-help">전용 runner를 생성할 때 사용할 설정입니다.</small>
+          <small class="option-help">저장공간은 파일과 설치한 패키지를 보관하는 영구 디스크입니다.</small>
         </fieldset>
         <div class="editor-label-row">
           <label for="default-instructions">기본지침 (Markdown)</label>
@@ -172,10 +184,22 @@
         <fieldset>
           <legend>키 전용 Ubuntu runner 설정</legend>
           <label class="option"><input id="edit-runner-enabled" type="checkbox">Ubuntu runner 사용 허용</label>
+          <fieldset>
+            <legend>RAM 한도 (GiB)</legend>
+            <div class="model-chips">
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="1" checked> 1</label>
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="2"> 2</label>
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="4"> 4</label>
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="8"> 8</label>
+              <label class="model-chip"><input type="radio" name="runner_ram_gib" value="16"> 16</label>
+            </div>
+            <small class="option-help">같은 키의 대화와 서비스가 공유하는 실행 메모리입니다. 작업 중에는 한도 축소가 보류될 수 있습니다.</small>
+          </fieldset>
           <label for="edit-runner-disk">저장공간 한도 (GiB)</label>
           <input id="edit-runner-disk" type="number" min="1" max="2147483647" step="1" value="8" required>
+          <label class="option"><input id="edit-shell-access" type="checkbox">서비스의 Runner 실행 승인 허용</label>
           <label class="option"><input id="edit-runner-network" type="checkbox">외부 네트워크 접근 허용 (인터넷 및 LAN)</label>
-          <small class="option-help">전용 runner를 생성할 때 사용할 설정입니다.</small>
+          <small class="option-help">저장공간은 파일과 설치한 패키지를 보관하는 영구 디스크입니다.</small>
         </fieldset>
         <label class="option" id="edit-general-tool-access-option">
           <input id="edit-general-tool-access" type="checkbox" aria-labelledby="edit-general-tool-title" aria-describedby="edit-general-tool-help">

@@ -100,8 +100,16 @@ class Strict(BaseModel):
 
 class RunnerSettings(Strict):
     runner_enabled: bool = False
+    runner_ram_gib: Annotated[int, Field(ge=1, le=16)] = 1
     runner_disk_gib: Annotated[int, Field(ge=1, le=2147483647)] = 8
     runner_external_network: bool = False
+
+    @field_validator("runner_ram_gib")
+    @classmethod
+    def supported_ram(cls, value):
+        if value not in (1, 2, 4, 8, 16):
+            raise ValueError("Unsupported RAM limit")
+        return value
 
 
 class KeySpec(RunnerSettings):
@@ -146,6 +154,7 @@ class WebPassword(Strict):
 
 
 class KeyInstructionsEdit(RunnerSettings):
+    shell_access: bool | None = None
     default_instructions: KeyInstructions | None
     marui_execution: bool | None = None
     general_tool_access: bool | None = None
@@ -689,6 +698,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "enabled": bool(row["enabled"]), "created_at": utc(row["created_at"]), "backends": backends,
             "shell_access": can_approve_service_terminal(row),
             "runner_enabled": bool(row["runner_enabled"]),
+            "runner_ram_gib": row["runner_ram_gib"],
+            "runner_status": key_runner.status(db, row["owner_id"], row["runner_ram_gib"]) if row["runner_enabled"] else "disabled",
             "runner_disk_gib": row["runner_disk_gib"],
             "runner_external_network": bool(row["runner_external_network"]),
             "general_tool_access": can_approve_general_tools(row),
@@ -702,12 +713,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def save_runner_settings(owner_id, body):
         fields = body.model_fields_set
-        if {"runner_enabled", "runner_disk_gib", "runner_external_network"} & fields:
+        capacity = getattr(db, "runner_capacity", None)
+        if "runner_ram_gib" in fields and capacity is not None and body.runner_ram_gib * 2**30 > capacity:
+            raise ApiError("runner_ram_exceeds_host", 422)
+        if {"runner_enabled", "runner_ram_gib", "runner_disk_gib", "runner_external_network"} & fields:
             await db.run("""
                 UPDATE clients SET runner_enabled=COALESCE(?,runner_enabled), runner_disk_gib=COALESCE(?,runner_disk_gib),
-                    runner_external_network=COALESCE(?,runner_external_network) WHERE owner_id=?
+                    runner_ram_gib=COALESCE(?,runner_ram_gib), runner_external_network=COALESCE(?,runner_external_network) WHERE owner_id=?
             """, (int(body.runner_enabled) if "runner_enabled" in fields else None,
                   body.runner_disk_gib if "runner_disk_gib" in fields else None,
+                  body.runner_ram_gib if "runner_ram_gib" in fields else None,
                   int(body.runner_external_network) if "runner_external_network" in fields else None, owner_id))
 
     async def owner_managed_services(owner_id, codex_access):
@@ -721,7 +736,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def key_row(owner_id):
         row = await db.one("""
-            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_enabled, runner_disk_gib, runner_external_network,
+            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                    general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
             FROM clients WHERE owner_id=?
         """, (owner_id,))
@@ -934,13 +949,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def list_keys(_=ConsoleAdmin):
         async with db.lock:
             rows = await db.all("""
-                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_enabled, runner_disk_gib, runner_external_network,
+                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                        general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
                 FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
             """)
             svc_rows = await db.all("""
-                SELECT m.*, s.status AS session_status
+                SELECT m.*, s.status AS session_status, p.display_name
                 FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
+                LEFT JOIN managed_service_profiles p USING(registration_id)
                 ORDER BY m.created_at, m.registration_id
             """)
         by_owner = defaultdict(list)
@@ -1037,6 +1053,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not row["enabled"]:
                 raise ApiError("key_edit_forbidden", 409)
             await save_runner_settings(owner_id, body)
+            if row["role"] != "operator" and body.shell_access is not None:
+                await db.run("UPDATE clients SET shell_access=? WHERE owner_id=?", (int(body.shell_access),owner_id))
             if row["role"] != "operator" and body.general_tool_access is not None:
                 await db.run("""
                     UPDATE clients SET general_tool_access=?,
@@ -1475,6 +1493,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     (owner_id, body.service_id),
                 ):
                     raise ApiError("service_already_registered", 409)
+                if body.service_id == "terminal" and "skill_ids" not in body.model_fields_set:
+                    catalog = await key_skills(owner_id)
+                    skill_ids = [s["id"] for s in catalog["skills"] if s["id"] == "terminal"]
                 if body.service_id == HOUSEHOLD_LEDGER_SERVICE_ID and "skill_ids" not in body.model_fields_set:
                     catalog = await key_skills(owner_id)
                     skill_ids = [s["id"] for s in catalog["skills"] if s["id"] == BANK_SKILL_ID]
@@ -3191,6 +3212,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                            (SELECT turn_id FROM turns WHERE session_id=?)""", (who["owner_id"], sid))
             await db.run("DELETE FROM turns WHERE session_id=?", (sid,))
             await db.run("UPDATE automation_settings SET checked=0,sent=0 WHERE owner_id=?", (who["owner_id"],))
+            await db.run("DELETE FROM terminal_projects WHERE session_id=?", (sid,))
             await db.run("UPDATE sessions SET context_start=0,context_summary=NULL WHERE session_id=?", (sid,))
             return {"cleared": True}
 

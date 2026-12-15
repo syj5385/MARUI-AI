@@ -1230,6 +1230,7 @@ async def test_service_runner_access_and_output(server, monkeypatch, service_id,
     source = await session(server)
     response = await server.post("/v1/managed-services", headers=KEY, json={
         "service_id":service_id,"display_name":service_id,"model":"test","ubuntu_runner":connected,
+        "runner_shell_mode":"auto", "runner_file_mode":"auto",
         "skill_ids":["terminal"] if service_id == "terminal" else []})
     assert response.status_code == 201, response.text
     sid = response.json()["session_id"]

@@ -141,6 +141,26 @@ async def seed_guest(volume):
         "touch /guest/.marui-initialized; fi")
 
 
+async def set_memory(name, ram):
+    async def limit():
+        return int(await command("docker", "inspect", "--format", "{{.HostConfig.Memory}}", name))
+
+    current = await limit()
+    target = ram * 2**30
+    if current == target:
+        return True
+    if not current or target < current:
+        # Defer a reduction while a job is active or its working set exceeds the new limit.
+        usage = await command("docker", "exec", name, "sh", "-ec",
+            "cat /sys/fs/cgroup/memory.current 2>/dev/null || cat /sys/fs/cgroup/memory/memory.usage_in_bytes")
+        if int(usage) >= target or len((await command("docker", "top", name, "-eo", "pid")).splitlines()) > 2:
+            return False
+    await command("docker", "update", "--memory", f"{ram}g", "--memory-swap", f"{2*ram}g", name)
+    if await limit() != target:
+        raise RuntimeError("Runner memory limit did not change")
+    return True
+
+
 class Controller:
     def __init__(self, root, namespace):
         self.root = root
@@ -154,6 +174,8 @@ class Controller:
             owned = await command("docker", "ps", "-a", "--filter", f"label={LABEL}={self.namespace}",
                                   "--format", '{{.Names}} {{.State}}')
             states = dict(row.split() for row in owned.splitlines())
+            capacity = int(await command("docker", "info", "--format", "{{.MemTotal}}"))
+            report = {}
             prefix = "marui-" + self.namespace + "-"
             for name in sorted(set(states) | {prefix+s for s in desired}):
                 if not name.startswith(prefix) or not re.fullmatch("[a-f0-9]{64}", scope := name[len(prefix):]):
@@ -168,79 +190,95 @@ class Controller:
                     if states[name] == "running":
                         await command("docker", "stop", "-t", "2", name)
                     continue
-                folder = await asyncio.to_thread(prepare_identity, self.root, scope)
-                policy = desired[scope]
-                size = policy["disk_gib"]
-                if self.disks.get(scope, (None,))[0] != size or name not in states:
-                    volume = await root_disk(name, size, self.namespace)
-                    self.disks[scope] = (size, volume)
-                volume = self.disks[scope][1]
-                isolated = name + "-internal"
-                egress = name + "-egress"
-                await ensure_network(isolated, self.namespace, True)
-                if name not in states:
-                    await seed_guest(volume)
-                    identity_volume = name + "-ssh"
-                    await command("docker", "volume", "create", "--label", f"{LABEL}={self.namespace}", identity_volume)
-                    archive = io.BytesIO()
-                    with tarfile.open(fileobj=archive, mode="w") as bundle:
-                        for filename in ("host_ed25519", "authorized_keys"):
-                            bundle.add(folder / "runner-identity" / filename, arcname=filename)
-                    await command("docker", "run", "--rm", "-i", "--network", "none", "--read-only",
-                                  "-v", identity_volume + ":/identity", "--entrypoint", "sh", IMAGE, "-ec",
-                                  "tar --no-same-owner -xf - -C /identity && chmod 600 /identity/*",
-                                  stdin=archive.getvalue())
-                    await command("docker", "create", "--name", name, "--network", isolated,
-                                  "--label", f"{LABEL}={self.namespace}", "--label", "local.marui.root-volume=" + volume,
-                                  "--read-only", "-v", volume + ":/guest", "--tmpfs", "/tmp:size=16m",
-                                  "--memory", "1g", "--pids-limit", "256", "--security-opt", "no-new-privileges",
-                                  "-v", identity_volume + ":/run/runner-identity:ro",
-                                  "--entrypoint", "/bin/sleep", IMAGE, "infinity")
-                actual = await command("docker", "inspect", "--format",
-                    '{{index .Config.Labels "local.marui.root-volume"}}', name)
-                if actual != volume:
-                    raise RuntimeError("runner volume changed; verified offline rebind required")
-                stamp = folder / "restart-generation"
-                requested = str(policy.get("restart", 0))
-                previous = stamp.read_text() if stamp.exists() else "0"
-                if states.get(name) == "running" and previous != requested:
-                    await command("docker", "stop", "-t", "2", name)
-                    states[name] = "exited"
-                if states.get(name) != "running":
-                    await command("docker", "start", name)
-                if previous != requested:
-                    tmp = stamp.with_suffix(".tmp")
-                    tmp.write_text(requested)
-                    tmp.replace(stamp)
-                mounted = await command("docker", "exec", name, "sh", "-c", "for p in proc dev sys etc/hosts etc/resolv.conf; do mountpoint -q /guest/$p || { echo no; exit; }; done; echo yes")
-                if mounted == "no":
-                    await command("docker", "run", "--rm", "--network", "none", "--read-only",
-                                  "--pid", "container:" + name, "--cap-drop", "ALL", "--cap-add", "SYS_ADMIN",
-                                  "--cap-add", "SYS_PTRACE", "--cap-add", "SYS_CHROOT",
-                                  *helper_security("mount"), "--entrypoint", "python3", IMAGE, "/usr/local/bin/mount-guest.py")
-                networks = json.loads(await command("docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name))
-                if egress in networks and not policy["external"]:
-                    await command("docker", "network", "disconnect", egress, name)
-                if egress not in networks and policy["external"]:
-                    await ensure_network(egress, self.namespace, False)
-                    await command("docker", "network", "connect", egress, name)
-                if scope not in self.listeners:
-                    sock.unlink(missing_ok=True)
-                    self.listeners[scope] = await asyncio.start_unix_server(
-                        lambda r,w,n=name: tunnel(n,r,w), path=str(sock))
-                    sock.chmod(0o600)
+                ram = desired[scope].get("ram_gib", 1)
+                try:
+                    if ram * 2**30 > capacity:
+                        state = "capacity"
+                    else:
+                        state = await self.ensure(name, scope, sock, desired[scope], states, ram)
+                except (RuntimeError, OSError, ValueError, TimeoutError):
+                    log.exception("Runner reconciliation failed for %s", scope[:12])
+                    state = "error"
+                report[scope] = {"ram_gib": ram, "state": state}
+            return {"capacity": capacity, "states": report}
+
+    async def ensure(self, name, scope, sock, policy, states, ram):
+        folder = await asyncio.to_thread(prepare_identity, self.root, scope)
+        size = policy["disk_gib"]
+        if self.disks.get(scope, (None,))[0] != size or name not in states:
+            volume = await root_disk(name, size, self.namespace)
+            self.disks[scope] = (size, volume)
+        volume = self.disks[scope][1]
+        isolated = name + "-internal"
+        egress = name + "-egress"
+        await ensure_network(isolated, self.namespace, True)
+        if name not in states:
+            await seed_guest(volume)
+            identity_volume = name + "-ssh"
+            await command("docker", "volume", "create", "--label", f"{LABEL}={self.namespace}", identity_volume)
+            archive = io.BytesIO()
+            with tarfile.open(fileobj=archive, mode="w") as bundle:
+                for filename in ("host_ed25519", "authorized_keys"):
+                    bundle.add(folder / "runner-identity" / filename, arcname=filename)
+            await command("docker", "run", "--rm", "-i", "--network", "none", "--read-only",
+                          "-v", identity_volume + ":/identity", "--entrypoint", "sh", IMAGE, "-ec",
+                          "tar --no-same-owner -xf - -C /identity && chmod 600 /identity/*",
+                          stdin=archive.getvalue())
+            await command("docker", "create", "--name", name, "--network", isolated,
+                          "--label", f"{LABEL}={self.namespace}", "--label", "local.marui.root-volume=" + volume,
+                          "--read-only", "-v", volume + ":/guest", "--tmpfs", "/tmp:size=16m",
+                          "--memory", f"{ram}g", "--pids-limit", "256", "--security-opt", "no-new-privileges",
+                          "-v", identity_volume + ":/run/runner-identity:ro",
+                          "--entrypoint", "/bin/sleep", IMAGE, "infinity")
+        actual = await command("docker", "inspect", "--format",
+            '{{index .Config.Labels "local.marui.root-volume"}}', name)
+        if actual != volume:
+            raise RuntimeError("runner volume changed; verified offline rebind required")
+        # Never replace the container or remount its disk for a memory change.
+        stamp = folder / "restart-generation"
+        requested = str(policy.get("restart", 0))
+        previous = stamp.read_text() if stamp.exists() else "0"
+        if states.get(name) == "running" and previous != requested:
+            await command("docker", "stop", "-t", "2", name)
+            states[name] = "exited"
+        if states.get(name) != "running":
+            await command("docker", "start", name)
+        if previous != requested:
+            tmp = stamp.with_suffix(".tmp")
+            tmp.write_text(requested)
+            tmp.replace(stamp)
+        mounted = await command("docker", "exec", name, "sh", "-c", "for p in proc dev sys etc/hosts etc/resolv.conf; do mountpoint -q /guest/$p || { echo no; exit; }; done; echo yes")
+        if mounted == "no":
+            await command("docker", "run", "--rm", "--network", "none", "--read-only",
+                          "--pid", "container:" + name, "--cap-drop", "ALL", "--cap-add", "SYS_ADMIN",
+                          "--cap-add", "SYS_PTRACE", "--cap-add", "SYS_CHROOT",
+                          *helper_security("mount"), "--entrypoint", "python3", IMAGE, "/usr/local/bin/mount-guest.py")
+        networks = json.loads(await command("docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name))
+        if egress in networks and not policy["external"]:
+            await command("docker", "network", "disconnect", egress, name)
+        if egress not in networks and policy["external"]:
+            await ensure_network(egress, self.namespace, False)
+            await command("docker", "network", "connect", egress, name)
+        if scope not in self.listeners:
+            sock.unlink(missing_ok=True)
+            self.listeners[scope] = await asyncio.start_unix_server(
+                lambda r,w,n=name: tunnel(n,r,w), path=str(sock))
+            sock.chmod(0o600)
+        if not await set_memory(name, ram):
+            return "busy"
+        return "ready"
 
     async def sync(self, request):
         desired = await request.json()
         if not isinstance(desired, dict) or any(
             not re.fullmatch("[a-f0-9]{64}", scope) or not isinstance(policy, dict)
+            or type(policy.get("ram_gib", 1)) is not int or policy.get("ram_gib", 1) not in (1, 2, 4, 8, 16)
             or type(policy.get("disk_gib")) is not int or not 1 <= policy["disk_gib"] <= 2147483647
             or type(policy.get("restart", 0)) is not int or policy.get("restart", 0) < 0
             or type(policy.get("external")) is not bool for scope, policy in desired.items()
         ):
             raise web.HTTPBadRequest()
-        await self.apply(desired)
-        return web.Response(status=204)
+        return web.json_response(await self.apply(desired))
 
 
 def main():

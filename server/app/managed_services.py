@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 
 from .store import encoded, utc
+from . import development
 
 HOUSEHOLD_LEDGER_SERVICE_ID = "household-ledger"
 LEDGER_EXECUTION_SKILL = "household-ledger-execution"
@@ -52,6 +53,11 @@ class ServiceDefinition:
 
 
 SERVICE_CATALOG: dict[str, ServiceDefinition] = {
+    "terminal": ServiceDefinition(
+        service_id="terminal", display_name=development.NAME, description=development.DESCRIPTION,
+        backend="codex", default_instructions=development.DEFAULT,
+        intents={"dispatch": development.DESCRIPTION}, ignore_rule="간단한 실행은 연결된 일반 또는 Instant 세션에서 처리합니다.",
+    ),
     HOUSEHOLD_LEDGER_SERVICE_ID: ServiceDefinition(
         service_id=HOUSEHOLD_LEDGER_SERVICE_ID,
         display_name="가계부",

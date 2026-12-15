@@ -21,6 +21,7 @@ const errors = {
   invalid_api_key: "Gateway 키를 확인하세요.",
   codex_access_required: "이 키에 Codex 권한이 없습니다.",
   antigravity_owner_required: "이 키에 Antigravity 권한이 없습니다.",
+  isolation_policy_unavailable: "Gateway 격리 검사에 실패했습니다. 서버 안내의 Ubuntu 설치 항목에서 AppArmor 설정과 Gateway 로그를 확인하세요.",
   codex_sign_in_required: "서버에서 Codex 로그인이 필요합니다.",
   unexpected_backend_tool: "Codex가 이 대화에서 지원하지 않는 도구를 호출해 응답이 중단됐습니다.",
   backend_overloaded: "모델 서버가 혼잡합니다. 잠시 후 다시 시도하세요.",
@@ -4466,6 +4467,7 @@ async function openServiceEditor(sessionId = null) {
     const entry = sessionId === null ? null : entries.find((item) => item.session_id === sessionId);
     if (sessionId !== null && !entry) throw new Error("편집할 서비스 세션을 찾을 수 없습니다.");
     applyServiceRecordToEditor(entry);
+    el("developer-preset").hidden = Boolean(entry) || entries.some(item => item.service_id === "terminal");
     save.disabled = false;
     if (entry) void loadServiceEditorMemory();
   } catch (error) {
@@ -5252,6 +5254,16 @@ async function loadGeneralMemoryTree() {
 
 el("service-settings-nav").addEventListener("click", () => void showChatSettingsPanel("service"));
 el("skill-settings-nav").addEventListener("click", () => void showChatSettingsPanel("skill"));
+el("developer-preset").addEventListener("click", () => {
+  el("service-editor-name").value = "개발 에이전트";
+  el("service-editor-id").value = "terminal";
+  if (serviceEditorCatalog.skills.some(item => item.id === "terminal") && !serviceEditorSkills.includes("terminal")) {
+    serviceEditorSkills.push("terminal");
+    renderServiceSkillBindings();
+  }
+  el("service-editor-runner").checked = true;
+  notice("service-editor-status", "코드 실행에는 키 관리의 Runner 사용 허용과 서비스 실행 승인 권한이 필요합니다. 업무 지침을 비워 두면 기본 개발 지침을 사용합니다.");
+});
 el("create-service").addEventListener("click", () => void openServiceEditor());
 el("edit-service").addEventListener("click", () => {
   if (isServiceChannel()) void openServiceEditor(selected.session_id);

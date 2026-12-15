@@ -115,3 +115,16 @@ pre { font-size: .9rem; line-height: 1.6; }
   .reference td code { font-size: .8rem; }
   .troubleshooting div { grid-template-columns: minmax(0, 1fr); }
 }
+
+#install { overflow-wrap: anywhere; }
+#install h3 { margin-top: 1.65rem; }
+#install p { margin: .65rem 0; line-height: 1.65; color: var(--muted); }
+#install a { color: var(--link); text-underline-offset: .2em; }
+#install details { margin-top: .9rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: .72rem; }
+#install summary { cursor: pointer; font-weight: 650; }
+#install pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#install-options { display: flex; flex-wrap: wrap; gap: 0 1.3rem; margin: .8rem 0; }
+#install-options legend { color: var(--muted); }
+#install-options label { display: flex; gap: .5rem; align-items: center; min-height: 2.75rem; cursor: pointer; }
+#install .connection-rows { background: var(--panel); border-radius: .72rem; padding: .9rem 1rem; }
+#install .connection-rows dd { min-width: 0; }

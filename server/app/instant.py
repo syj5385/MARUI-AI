@@ -183,6 +183,8 @@ async def prepare(service, turn):
         if service.cancel_signals[turn["turn_id"]].is_set():
             raise BackendError("cancelled", 409)
         async with db.tx():
+            if not summary:
+                await db.run("DELETE FROM terminal_projects WHERE session_id=?", (sid,))
             await db.run("UPDATE sessions SET context_start=?,context_summary=? WHERE session_id=?",
                          (start, summary or None, sid))
             await db.run("UPDATE turns SET context_event=? WHERE turn_id=?", (event, turn["turn_id"]))

@@ -1,5 +1,6 @@
 """Owner-scoped SSH transport. The controller owns the client configuration."""
 import asyncio
+import time
 import os
 import json
 import shlex
@@ -23,7 +24,25 @@ SPEC = {
 }
 
 
+def status(db, owner, ram=None):
+    if not os.getenv("KEY_RUNNER_CONTROL_SOCKET"):
+        return "unmanaged"
+    if time.monotonic() - getattr(db, "runner_checked", -1000) > 45:
+        return "offline"
+    result = db.runner_states.get(digest(owner))
+    if not result or (ram and result["ram_gib"] != ram):
+        return "pending"
+    return result["state"]
+
+
+def available(db, owner):
+    # Standalone transports use a preconfigured client, with no controller.
+    return status(db, owner) in {"unmanaged", "ready", "busy"}
+
+
 async def channel_enabled(db, owner, channel):
+    if not available(db, owner):
+        return False
     async with db.lock:
         if channel.startswith("service:"):
             return bool(await db.one("""
@@ -211,16 +230,21 @@ async def reconcile(db, socket):
                                      timeout=aiohttp.ClientTimeout(total=90)) as http:
         while True:
             async with db.lock:
-                rows = await db.all("SELECT owner_id,runner_disk_gib,runner_external_network,runner_restart_generation FROM clients WHERE enabled=1 AND runner_enabled=1 ORDER BY owner_id")
-            desired = {digest(row["owner_id"]): {"disk_gib": row["runner_disk_gib"],
+                rows = await db.all("SELECT owner_id,runner_ram_gib,runner_disk_gib,runner_external_network,runner_restart_generation FROM clients WHERE enabled=1 AND runner_enabled=1 ORDER BY owner_id")
+            desired = {digest(row["owner_id"]): {"disk_gib": row["runner_disk_gib"], "ram_gib": row["runner_ram_gib"],
                        "external": bool(row["runner_external_network"]), "restart": row["runner_restart_generation"]} for row in rows}
             if desired != last or elapsed >= 10:
                 try:
                     async with http.put("http://controller/desired", json=desired) as response:
                         response.raise_for_status()
+                        report = await response.json()
+                        db.runner_capacity = report["capacity"]
+                        db.runner_states = report["states"]
+                        db.runner_checked = time.monotonic()
                     last = desired
                     elapsed = 0
-                except (aiohttp.ClientError, TimeoutError):
+                except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+                    db.runner_checked = -1000
                     logging.getLogger(__name__).warning("Key runner controller unavailable")
                     last = None
             await asyncio.sleep(1)

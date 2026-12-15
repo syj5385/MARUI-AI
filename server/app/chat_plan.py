@@ -4,6 +4,7 @@ import re
 import time
 
 from .artifacts import copy_artifacts
+from . import development
 from .managed_services import service_route_markers
 from .marui import result_view
 from .store import TERMINAL, encoded, uid
@@ -81,8 +82,7 @@ def guidance(turn):
         'Chat already renders supported YouTube video URLs as inline players. For a request to show an existing '
         'YouTube video, return its direct watch or share URL in general chat. If a URL must be found or checked, '
         'use the available web-search service. Do not plan terminal, file creation or player implementation just to show a link. '
-        'For terminal project discovery, source inspection, switching and follow-up work, use terminal/dispatch '
-        'when listed, with cache_tier none. Preserve whether the user asked to view or switch. '
+        + turn.get("development_guidance", "") + " "
         'For timed home device control use marui/relay with the original timing and repetition intact. '
         'The app schedules the action. Never turn it into immediate device control. '
         'In each request specify the intended use of the result and the concrete conditions it must satisfy. '
@@ -140,7 +140,7 @@ def parse(turn, raw):
         source += "\n" + turn["plan_revision_note"]
     source_messages = [source, *turn.get("plan_source_messages", [])]
     for index, task in enumerate(tasks):
-        if not isinstance(task, dict) or set(task) - {"cache_tier"} != {"service_id", "intent", "source", "approach", "request", "after"}:
+        if not isinstance(task, dict) or set(task) - {"cache_tier", "development_context"} != {"service_id", "intent", "source", "approach", "request", "after"}:
             raise ValueError("task fields")
         if task.get("cache_tier", "none") not in ("none", "short", "medium", "long"):
             raise ValueError("invalid cache tier")
@@ -152,6 +152,10 @@ def parse(turn, raw):
                 or len(task["approach"]) > 1200 or len(task["request"]) > 24000 or not isinstance(task["after"], list)
                 or any(type(n) is not int or not 1 <= n <= index for n in task["after"])):
             raise ValueError("invalid task")
+        if (task["service_id"], task["intent"]) == ("terminal", "dispatch"):
+            development.validate(task)
+        elif "development_context" in task:
+            raise ValueError("development context is only for terminal/dispatch")
     titles = data.get("deliverables")
     if not isinstance(titles, list) or len(titles) != len(tasks) or not all(
             isinstance(title, str) and 0 < len(title.strip()) <= 180 for title in titles):

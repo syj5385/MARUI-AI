@@ -24,9 +24,13 @@ docker compose version >/dev/null
 docker info >/dev/null
 gid=0
 apparmor=0
+gateway_apparmor=0
 if [ "$(uname -s)" = Linux ] && [ -S /var/run/docker.sock ]; then
     gid=$(stat -c '%g' /var/run/docker.sock)
-    if [ "$gateway_only" = 0 ] && docker info --format '{{json .SecurityOptions}}' | grep -q 'name=apparmor'; then
+    if docker info --format '{{json .SecurityOptions}}' | grep -q 'name=apparmor'; then
+        gateway_apparmor=1
+    fi
+    if [ "$gateway_only" = 0 ] && [ "$gateway_apparmor" = 1 ]; then
         echo "Installing AppArmor profiles for runner setup helpers only."
         if [ "$(id -u)" = 0 ]; then
             install -m 0644 runtime/marui-runner-mount /etc/apparmor.d/marui-runner-mount
@@ -56,6 +60,10 @@ for name in compose.yaml Caddyfile; do
         cp "$template" "$name"
     fi
 done
+if [ "$gateway_apparmor" = 1 ]; then
+    echo "Installing the Gateway AppArmor profile and Compose overlay."
+    python3 scripts/gateway_apparmor.py
+fi
 docker compose config --quiet
 if [ "$http" = 1 ]; then
     echo "Direct HTTP is unencrypted. Check GATEWAY_HTTP_BIND and GATEWAY_HTTP_PORT in .env before starting."

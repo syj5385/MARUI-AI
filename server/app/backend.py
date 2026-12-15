@@ -267,8 +267,10 @@ class Codex:
             if (os.getuid() == 0 or not shutil.which(self.command[0]) or not config.is_file() or not policy.is_file()
                     or config.read_bytes() != policy.read_bytes() or os.access(config, os.W_OK)
                     or WORKSPACE.stat().st_mode & 0o222):
+                log.warning("Gateway isolation: check non-root UID, Codex binary, read-only config and workspace")
                 return False
-        except OSError:
+        except OSError as exc:
+            log.warning("Gateway isolation: cannot inspect policy (%s)", type(exc).__name__)
             return False
         return await verify_sandbox(self.command[0], WORKSPACE)
 
