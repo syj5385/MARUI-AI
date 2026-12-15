@@ -1,6 +1,8 @@
 """Persistent instructions and selective long-term memory for a Gateway key."""
+from bisect import bisect_right
 import hashlib
 import json
+from pathlib import Path
 import re
 import shutil
 
@@ -35,6 +37,8 @@ DOCUMENT_TOPICS = {
     "document-schedule": SCHEDULE, "document-agent": "AGENT.md",
 }
 DEFAULT_DOCUMENTS = ("AGENT.md", PROFILE, STYLE, SCHEDULE, INSTANT)
+KEY_DEFAULTS = Path(__file__).with_name("general_defaults")
+STARTER_TOPICS = ("workflows.md", "visualization-card.md")
 EMPTY_INDEX = "# 장기기억 색인\n"
 KEYWORDS = re.compile(r" <!-- keywords: (\[.*\]) -->$")
 TOKEN = re.compile(r"[0-9a-z가-힣]+")
@@ -79,12 +83,80 @@ def _editable_content(raw):
     return "\n".join(KEYWORDS.sub("", line) for line in raw.splitlines())
 
 
+def _target(lines, replaces):
+    positions = [i for i, line in enumerate(lines) if any(note == replaces for note, _ in _entries(line))]
+    if len(positions) != 1:
+        raise MemoryError("general_memory_target_unverified", "Entry changed or ambiguous", 409)
+    return positions[0]
+
+
+def _replace_line(line, old, new, keywords=()):
+    # Keep indentation, list markers, trailing whitespace and existing retrieval hints.
+    prefix = re.match(r"^\s*(?:[-*+] |\d+\. )?", line)[0]
+    suffix = line[len(prefix) + len(old):]
+    if keywords:
+        suffix = " <!-- keywords: " + json.dumps(keywords, ensure_ascii=False) + " -->"
+    return prefix + new + suffix
+
+
+def _duplicate(replaces):
+    if replaces is not None:
+        raise MemoryError("general_memory_conflict", "New value already exists. Old value retained", 409)
+    return False
+
+
+def _bounded_prefixes(contents, budget):
+    """Share space, then spend spare characters on whole lines in selection order."""
+    if sum(map(len, contents)) <= budget:
+        return list(map(len, contents))
+    ends = []
+    for text in contents:
+        offsets = [0]
+        offset = 0
+        for line in text.splitlines(keepends=True):
+            offset += len(line)
+            if offset == len(text) or any(_entries(line)):
+                offsets.append(offset)
+        ends.append(offsets)
+    sizes = [0] * len(contents)
+    # Water-fill the shares before rounding to avoid favoring the last large file.
+    order = sorted(range(len(contents)), key=lambda i: len(contents[i]))
+    remaining = budget
+    for position, i in enumerate(order):
+        share = min(len(contents[i]), remaining // (len(order) - position))
+        remaining -= share
+        sizes[i] = ends[i][bisect_right(ends[i], share) - 1]
+        budget -= sizes[i]
+    # An oversized first line must not starve complete entries in other files.
+    for i, offsets in enumerate(ends):
+        size = offsets[bisect_right(offsets, sizes[i] + budget) - 1]
+        budget -= size - sizes[i]
+        sizes[i] = size
+    return sizes
+
+
 class GeneralContextStore:
     def __init__(self, root):
         self.root = root / "general_context"
 
     def scope(self, owner_id):
         return self.root / _safe_segment(owner_id, "owner")
+
+    def initialize_key(self, owner_id, instructions, *, rollback):
+        """Seed only a newly issued owner. Never backfill an existing or cleared scope."""
+        scope = self.scope(owner_id)
+        scope.mkdir(parents=True, mode=0o700, exist_ok=False)
+        rollback.callback(self.purge, owner_id)
+        for name in DEFAULT_DOCUMENTS:
+            if name == "AGENT.md" and instructions is not None:
+                self.write_instructions(owner_id, instructions)
+            else:
+                self.write_markdown(owner_id, name, (KEY_DEFAULTS / name).read_text(encoding="utf-8").rstrip("\n"))
+        for name in STARTER_TOPICS:
+            text = (KEY_DEFAULTS / "topics" / name).read_text(encoding="utf-8")
+            validate_memory_content(text, source="admin")
+            _atomic_write_text(scope / "topics" / name, text)
+        self.index(owner_id)
 
     def instructions(self, owner_id):
         path = self.markdown_path(owner_id, "AGENT.md")
@@ -158,27 +230,27 @@ class GeneralContextStore:
             raise MemoryError("protected_document_policy", "Edit permissions in Settings", 403)
         validate_memory_content(updated, source="model")
 
-    def remember_document(self, owner_id, name, rule, replaces):
+    def remember_document(self, owner_id, name, rule, replaces, *, check_only=False):
         validate_memory_content(rule, source="model")
         current = self.markdown(owner_id, name) or ""
         lines = current.splitlines()
-        if any(value == rule for value, _ in _entries(current)):
+        position = _target(lines, replaces) if replaces is not None else None
+        if rule == replaces:
             return False
-        if replaces:
-            matches = [i for i, line in enumerate(lines) if line.strip() in (replaces, "- " + replaces, "* " + replaces, "+ " + replaces)]
-            if len(matches) != 1:
-                raise MemoryError("general_memory_target_unverified", "Entry changed or ambiguous", 409)
-            i = matches[0]
-            lines[i] = lines[i][:lines[i].rindex(replaces)] + rule
+        if any(value == rule for value, _ in _entries(current)):
+            return _duplicate(replaces)
+        if position is not None:
+            lines[position] = _replace_line(lines[position], replaces, rule)
         else:
             lines.append("- " + rule)
         updated = "\n".join(lines)
         self.validate_model_document(name, current, updated)
-        self.write_markdown(owner_id, name, updated)
+        if not check_only:
+            self.write_markdown(owner_id, name, updated)
         return True
 
     def topics(self, owner_id):
-        return sorted((self.scope(owner_id) / "topics").glob("*.md"))
+        return sorted(p for p in (self.scope(owner_id) / "topics").glob("*.md") if p.is_file() and not p.is_symlink())
 
     def index(self, owner_id):
         scope = self.scope(owner_id)
@@ -192,36 +264,40 @@ class GeneralContextStore:
             _atomic_write_text(path, expected)
         return expected
 
-    def remember(self, owner_id, topic, note, keywords=(), replaces=None):
+    def remember(self, owner_id, topic, note, keywords=(), replaces=None, *, expected_revision=None, check_only=False):
         topic = normalize_topic(topic)
         validate_memory_content("\n".join((note, *keywords)), source="model")
         files = self.topics(owner_id)
+        path = self.scope(owner_id) / "topics" / topic
+        if path.is_symlink():
+            raise MemoryError("invalid_memory_topic", "Invalid memory path", 400)
+        body = path.read_text(encoding="utf-8") if path.exists() else f"# {path.stem}\n"
+        if expected_revision is not None and (path not in files or hashlib.sha256(body.encode()).hexdigest() != expected_revision):
+            raise MemoryError("memory_version_conflict", "Topic changed since read", 409)
+        lines = body.splitlines()
+        position = _target(lines, replaces) if replaces is not None else None
+        if note == replaces:
+            return False
         self.validate_topic_links(owner_id, note, files=files)
         normalized = note.rstrip(".。").casefold()
-        for path in files:
-            if any(existing.rstrip(".。").casefold() == normalized for existing, _ in _entries(path.read_text(encoding="utf-8"))):
-                return False
-        path = self.scope(owner_id) / "topics" / topic
+        for other in files:
+            raw = body if other == path else other.read_text(encoding="utf-8")
+            if any(value.rstrip(".。").casefold() == normalized
+                   for i, line in enumerate(raw.splitlines()) if other != path or i != position
+                   for value, _ in _entries(line)):
+                return _duplicate(replaces)
         if path not in files and len(files) >= MAX_TOPICS:
             raise MemoryError("memory_topic_limit", "General memory topic limit reached", 422)
-        body = path.read_text(encoding="utf-8") if path.exists() else f"# {path.stem}\n"
-        line = "- " + note
-        if keywords:
-            line += " <!-- keywords: " + json.dumps(keywords, ensure_ascii=False) + " -->"
-        if replaces is None:
-            updated = body.rstrip() + "\n" + line + "\n"
+        if position is None:
+            lines.append(_replace_line("- ", "", note, keywords))
         else:
-            lines = body.splitlines()
-            position = next((i for i, existing in enumerate(lines)
-                             if any(value == replaces for value, _ in _entries(existing))), None)
-            if position is None:
-                raise MemoryError("memory_entry_changed", "The memory being replaced has changed", 409)
-            lines[position] = line
-            updated = "\n".join(lines) + "\n"
+            lines[position] = _replace_line(lines[position], replaces, note, keywords)
+        updated = "\n".join(lines) + "\n"
         if len(updated) > MAX_FILE_CHARS:
             raise MemoryError("memory_content_too_large", "General memory topic is full", 422)
-        _atomic_write_text(path, updated)
-        self.index(owner_id)
+        if not check_only:
+            _atomic_write_text(path, updated)
+            self.index(owner_id)
         return True
 
     def validate_topic_links(self, owner_id, note, *, files=None):
@@ -272,25 +348,31 @@ class GeneralContextStore:
         matches.sort(key=lambda item: item[0], reverse=True)
         return [entry for _, entry in matches[:5]]
 
-    def lookup(self, owner_id, filenames=(), *, index=None):
+    def lookup(self, owner_id, filenames=(), *, index=None, observed=None):
         available = {path.name: path for path in self.topics(owner_id)}
         if index is None:
             index = self.index(owner_id)
         # A read of memory.md returns the index itself. A general overview also
         # supplies a bounded sample of recent entries across the available topics.
-        requested = [name for name in filenames if name != "memory.md"]
-        selected = requested if filenames else list(available)
+        requested = list(dict.fromkeys(name for name in filenames if name != "memory.md"))
         result = {"index": index, "files": [], "missing": [name for name in requested if name not in available]}
-        budget = MAX_FILE_CHARS if requested else 3500
-        for name in selected:
-            if name not in available:
-                continue
-            raw = available[name].read_text(encoding="utf-8")
-            if requested:
-                content = _editable_content(raw)
-                result["files"].append({"name": name, "content": content[:budget], "truncated": len(content) > budget})
-                budget -= min(len(content), budget)
-                continue
+        if filenames:
+            sources = {name: available[name].read_text(encoding="utf-8") for name in requested if name in available}
+            contents = [_editable_content(raw) for raw in sources.values()]
+            sizes = _bounded_prefixes(contents, MAX_FILE_CHARS)
+            for (name, raw), text, size in zip(sources.items(), contents, sizes):
+                prefix = text[:size].removesuffix("\n")
+                file = {"name": name, "content": prefix, "truncated": size < len(text)}
+                if file["truncated"]:
+                    file.update(omitted_entries=sum(1 for _ in _entries(text[size:])),
+                                reason="budget", read_separately=name)
+                result["files"].append(file)
+                if observed is not None:
+                    observed.extend(self.observed_entries(name, raw, (v for v, _ in _entries(prefix))))
+            return result
+        budget = 3500
+        for name, path in available.items():
+            raw = path.read_text(encoding="utf-8")
             entries = [note for note, _ in _entries(raw)]
             included = []
             for entry in entries[-2:]:
@@ -298,8 +380,18 @@ class GeneralContextStore:
                     break
                 budget -= len(entry)
                 included.append(entry)
+            if observed is not None:
+                observed.extend(self.observed_entries(name, raw, included))
             result["files"].append({"name": name, "entries": included, "truncated": len(included) < len(entries)})
         return result
+
+    @staticmethod
+    def observed_entries(name, raw, notes):
+        topic = name.removesuffix(".md")
+        if topic not in DOCUMENT_TOPICS:
+            revision = hashlib.sha256(raw.encode()).hexdigest()
+            for note in notes:
+                yield {"topic": topic, "text": note, "revision": revision}
 
     def read_topics(self, owner_id):
         return [

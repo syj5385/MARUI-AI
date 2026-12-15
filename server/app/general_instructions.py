@@ -180,7 +180,11 @@ class GeneralInstructionMemory:
         self.prior_user_messages = prior_user_messages
         self.evidence_sources = [(text, QUOTED_TEXT.sub(lambda match: " " * len(match[0]), text))
                                  for text in (message, *prior_user_messages)]
-        self.relevant = {(entry["topic"], entry["text"]) for entry in relevant}
+        self.relevant = set()
+        self.revisions = {}
+        self.queued_topics = set()
+        self.conflicts = set()
+        self.observe(relevant)
         self.tail = OutputTail(f"<<<MARUI_MEMORY {token_urlsafe(18)}>>>")
         self.rejection = None
         self.fact_policy = lookup_policy or {}
@@ -233,7 +237,8 @@ class GeneralInstructionMemory:
             "For a standing workflow that refers to an existing memory file, include a Markdown link such as "
             "[smart-home.md](smart-home.md) in the rule and put the triggering request's words in keywords. "
             "When the user corrects an existing memory, keep its topic and include replaces with the exact text "
-            "of the old entry from the current relevant memories; otherwise omit replaces. "
+            "of the old entry from the current relevant memories. Do not replace an item when the user adds another. "
+            "Leave ambiguous targets unchanged. Otherwise omit replaces. "
             "The Gateway will validate and save it. Let the Gateway report successful storage. "
             "If there is nothing worthwhile to save, omit the marker and JSON.\n" + self.tail.start
             + '\n{"rule":"<durable user rule>","evidence":"<exact user excerpt>","topic":"smart-home","keywords":["<device name>"]}'
@@ -253,7 +258,16 @@ class GeneralInstructionMemory:
         return visible.rstrip(), None if self.rejection else proposal
 
     def observe(self, entries):
-        self.relevant.update((entry["topic"], entry["text"]) for entry in entries)
+        for entry in entries:
+            topic = entry["topic"]
+            if revision := entry.get("revision"):
+                if self.revisions.get(topic) != revision:
+                    # A later read cannot re-authorize an already queued edit on a new revision.
+                    if topic in self.queued_topics and topic in self.revisions:
+                        continue
+                    self.relevant = {pair for pair in self.relevant if pair[0] != topic}
+                    self.revisions[topic] = revision
+            self.relevant.add((topic, entry["text"]))
 
     def validate(self, proposal, *, current_message_only=False):
         rule = proposal.rule

@@ -184,15 +184,15 @@ async def prepare(service, turn):
             raise BackendError("cancelled", 409)
         async with db.tx():
             if not summary:
+                await db.run("INSERT OR IGNORE INTO document_resets VALUES(?)", (turn["turn_id"],))
                 await db.run("DELETE FROM terminal_projects WHERE session_id=?", (sid,))
             await db.run("UPDATE sessions SET context_start=?,context_summary=? WHERE session_id=?",
                          (start, summary or None, sid))
             await db.run("UPDATE turns SET context_event=? WHERE turn_id=?", (event, turn["turn_id"]))
             await db.event(turn, "instant.context", detail=event)
     turn["context_start"] = start
-    style = db.general_context.markdown(turn["owner_id"], "INSTANT.md") or ""
     turn["instant_guidance"] = ("Instant mode. Apply INSTANT.md over RESPONSE_STYLE.md only for response length "
-        "and structure. Respect explicit user requests. INSTANT.md: " + encoded(style))
+        "and structure. Respect explicit user requests.")
     if turn.get("instant_reset"):
         turn["instant_guidance"] += " Reset already completed. Answer remaining requests once, or acknowledge briefly."
     if summary or history:

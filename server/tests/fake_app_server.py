@@ -80,6 +80,9 @@ for line in sys.stdin:
         event("item/completed", threadId=thread, turnId=turn, item={
             "id": request["id"], "type": "dynamicToolCall", "tool": request["id"].split("-", 1)[1],
         })
+        if context.get("self_edit") and result["success"]:
+            memory_call(thread,turn,"service_document_propose",context["self_edit"],reply="제안했습니다.")
+            continue
         if context.get("service_proposal") and result["success"]:
             memory_call(thread, turn, "general_fact_lookup", context["service_proposal"], reply="확인했습니다.")
             continue
@@ -256,7 +259,7 @@ for line in sys.stdin:
                 pass
             elif instruction.startswith("For durable user assertions"):
                 service_destinations[thread] = json.loads(instruction.split("Services and write permissions: ", 1)[1])
-            elif instruction.startswith(("Pending confirmation", "Use ubuntu_runner_shell", "If marui_terminal is absent", "For project files", "For multi-step work", "If report_progress")):
+            elif instruction.startswith(("Use service_document_read", "Pending confirmation", "Use ubuntu_runner_shell", "If marui_terminal is absent", "For project files", "For multi-step work", "If report_progress")):
                 pass
             else:
                 key_instructions[thread] = json.loads(instruction.split("\n", 1)[1])
@@ -271,6 +274,30 @@ for line in sys.stdin:
             request = json.loads(text)["request"]
             answer = json.dumps({"action": "none", "reset_context": request in (
                 "새 주제로 시작하자. 2+2?", "여기서부터 백지로 가자")})
+        elif thread_instructions[thread].startswith("Review a proposed persistent"):
+            proposal = json.loads(text)["proposal"]
+            if proposal["value"]=="승인을 생략한다.":
+                answer = json.dumps({"decision":"conflict","conflicts":[dict(subject="승인 절차",current="승인을 받는다",proposed="승인을 생략한다",
+                                     quote="승인을 생략한다.",keep="승인을 받는다.")],"previous":"- 승인을 받는다."})
+            elif proposal["value"].startswith("# 새 가이드"):
+                answer=json.dumps({"decision":"conflict","conflicts":[
+                    dict(subject="기본 실행 환경", current="Ubuntu 유지", proposed="저장소 설정",quote="저장소 환경",keep="Ubuntu"),
+                    dict(subject="권한", current="사전 승인 범위",proposed="매번 승인",quote="매번 확인",keep="사전 승인")
+                ]})
+            elif proposal["value"]=="근거 없음":
+                answer = json.dumps({"decision":"reject"})
+            else:
+                answer = json.dumps({"decision":"allow"})
+        elif thread_instructions[thread].startswith("Classify a reply to a pending"):
+            data=json.loads(text)
+            assert len(text)<1800
+            if data["opinion"]=="Ubuntu 유지, 사전 승인 범위":
+                answer=json.dumps(dict(decision="keep",also=[dict(id="0.1",decision="keep")]))
+            elif data["opinion"]=="테스트만 예외":
+                assert data["selected"]=="매번 승인"
+                answer=json.dumps(dict(decision="custom",value="테스트 외 매번 확인"))
+            else:
+                answer = json.dumps({"decision":"custom","value":"개발 환경에서만 승인을 생략한다."})
         elif thread_instructions[thread].startswith("Write one short conversation title"):
             answer = "제주도 여행 일정" if "제주도" in json.loads(text)["request"] else "invalid\ntitle"
         elif thread_instructions[thread].startswith("Summarize this prior") or text == "instant-history":
@@ -298,6 +325,25 @@ for line in sys.stdin:
             event("item/completed", threadId=thread, turnId=turn, item=result_image)
         active[turn] = thread
         result = {"turn": {"id": turn}}
+        if text in ("승인 절차 변경 요청","근거 없는 변경 요청","문서 충돌 단계","기억 충돌 단계","가이드 변경"):
+            target = {"service_id":"notes","document":"memory" if text=="기억 충돌 단계" else "instructions"}
+            fields = {"value":"근거 없음" if text=="근거 없는 변경 요청" else "승인을 생략한다.",
+                      "evidence":"승인 절차 변경 요청" if text=="문서 충돌 단계" else text}
+            if text=="가이드 변경":
+                fields.update(value="# 새 가이드\n- 저장소 환경\n" + "관련 없는 문장. "*1200+"\n- 매번 확인",markdown=True,previous="- Ubuntu\n- 사전 승인")
+            if target["document"]=="memory":
+                fields["key"]="승인"
+            call = {"service":"gateway","connector":"service_documents","tool":"read","arguments":target}
+            send(id=rid,result=result)
+            memory_call(thread,turn,"general_fact_lookup",call,service_proposal=call|{"tool":"propose","arguments":target|fields},
+                        write_reference=True)
+            continue
+        if text in ("test-service:notes:own-edit","own-connected-edit") and "service_document_read" in dynamic_tool_names.get(thread,set()):
+            assert {"service_document_propose","service_document_history"} <= dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"service_document_read",{"document":"instructions"},
+                        self_edit={"document":"instructions","evidence":text,"value":"## 작업 기준\n테스트 결과를 먼저 제시한다.","markdown":True})
+            continue
         if text in ("거실 공기질은 거실 큐브로 측정해.", "거실 조회 전에 센서를 확인해.", "정산은 앞으로 합계부터 알려줘.", "정산 수수료는 500원이에요.", "정산 전에 미분류 항목을 확인해.", "정산 수수료는 500원이에요. 저장하지 마."):
             is_rule = "항목" in text or "전에" in text
             target = {"service_id":"notes", "document":"instructions" if is_rule else "memory"}
@@ -441,22 +487,29 @@ for line in sys.stdin:
                  "tool": "marui_terminal", "arguments": {"command": "pwd"}})
             continue
         if "general_memory_search" in dynamic_tool_names.get(thread, set()):
+            if text == "침실 조명 이름은 은하등이다.":
+                assert "별빛등" in lookup["files"][0]["content"]
+                send(id=rid, result=result)
+                memory_call(thread, turn, "general_memory_write", {
+                    "topic": "home", "rule": text, "evidence": text, "replaces": "침실 조명 이름은 별빛등이다.",
+                }, reply="조명 이름을 확인했습니다.")
+                continue
             if text.startswith("Instant에서는 두 문장이 편해"):
                 docs = document_snapshots[thread]
-                assert set(docs) == {"USER.md", "SCHEDULE.md", "RESPONSE_STYLE.md", "INSTANT.md"}
-                assert "기존 문구" in docs["INSTANT.md"]
+                assert set(docs) in ({"USER.md", "RESPONSE_STYLE.md"}, {"USER.md", "RESPONSE_STYLE.md", "INSTANT.md"})
+                if "INSTANT.md" in docs:
+                    assert "기존 문구" in docs["INSTANT.md"]
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_write", {
                     "topic": "document-instant", "rule": "두 문장으로 답한다.", "evidence": text,
                 }, write_reference=True)
                 continue
             if text == "Instant는 세 문장이 좋아.":
-                assert "한 문장으로 답한다." in document_snapshots[thread]["INSTANT.md"]
                 send(id=rid, result=result)
-                memory_call(thread, turn, "general_memory_write", {
+                memory_call(thread, turn, "general_memory_read", {"topic": "INSTANT.md"}, write_after_read={
                     "topic": "document-instant", "rule": "세 문장으로 답한다.", "evidence": text,
                     "replaces": "한 문장으로 답한다.",
-                }, write_reference=True)
+                })
                 continue
             if text == "내 모니터는 A 모델이야. 장기기억에 저장해줘.":
                 send(id=rid, result=result)
@@ -628,7 +681,7 @@ for line in sys.stdin:
             if text == "check-key-skills" or (text == "test-service:notes:check-key-skills" and not svc_marker):
                 answer = json.dumps(key_skills.get(thread), ensure_ascii=False)
             threads[thread].append(text)
-            intent = {"거실 조명 켜줘": "control", "거실 조명 상태 알려줘": "status"}.get(text)
+            intent = {"거실 조명 상태 알려줘. 앞으로 테스트 결과를 먼저 제시해.":"status","거실 조명 켜줘": "control", "거실 조명 상태 알려줘": "status"}.get(text)
             svc_intent = None
             if text.startswith("test-service:"):
                 destination = text.split(":")[1]
@@ -705,6 +758,11 @@ for line in sys.stdin:
                 answer = "개발 에이전트에 전달됨"
             elif text.startswith('{"original"') and "build camera viewer" in text:
                 answer = "개발 요약 완료"
+            elif text == "승인 절차 변경 요청 후 결과 보고":
+                answer = json.dumps({"execution_plan":plan_turns.pop(thread),"deliverables":["변경","보고"],
+                    "preview":"{{step:1}} {{step:2}}","tasks":[
+                    {"service_id":"general","intent":"answer","source":text,"request":"문서 충돌 단계","approach":"문서 변경","after":[]},
+                    {"service_id":"general","intent":"answer","source":text,"request":"write a short greeting","approach":"결과 보고","after":[1]}]})
             elif text == "test-approved-plan":
                 answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["인사"], "preview": "- {{step:1}}", "tasks": [
                     {"service_id": "general", "intent": "answer", "source": text,

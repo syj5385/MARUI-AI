@@ -18,7 +18,7 @@ STATE_FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
 
 class SkillBridge:
-    def __init__(self, db, memory, connectors, locks, owner_id, registration_id, turn, task, run_code):
+    def __init__(self, db, memory, connectors, locks, owner_id, registration_id, turn, task, run_code, document_write=None):
         self.db = db
         self.memory = memory
         self.connectors = connectors
@@ -28,6 +28,7 @@ class SkillBridge:
         self.turn = turn
         self.task = task
         self.run_code = run_code
+        self.document_write = document_write
 
     def bind(self, skill_id, permissions):
         return SkillOperations(self, skill_id, permissions)
@@ -106,13 +107,9 @@ class SkillOperations:
             return await self.mcp(name, arguments, service)
         if name.startswith("memory."):
             if name in {"memory.update", "memory.write"}:
-                async with db.tx():
-                    allowed = await db.one("""SELECT 1 FROM managed_services m JOIN clients c USING(owner_id)
-                        WHERE m.owner_id=? AND m.registration_id=? AND m.enabled=1 AND c.enabled=1 AND m.chat_memory=1""",
-                        self.scope[:2])
-                    if not allowed:
-                        raise SheetsMcpError("service_memory_write_denied")
-                    return await self.remember(name, arguments)
+                if not self.bridge.document_write:
+                    raise SheetsMcpError("service_memory_write_denied")
+                return await self.bridge.document_write(name, arguments)
             return await self.remember(name, arguments)
         raise SheetsMcpError("skill_operation_denied")
 
@@ -192,13 +189,6 @@ class SkillOperations:
         try:
             if name == "memory.read":
                 return await store.read_topic(owner, registration, arguments.get("topic"))
-            if name == "memory.update":
-                return await store.upsert_entry(owner, registration, key=str(arguments.get("key") or ""),
-                    value=str(arguments.get("value") or ""), topic=str(arguments.get("topic") or "memory.md"),
-                    source="model", reason=str(arguments.get("reason") or ""), explicit_user_request=False)
-            if name == "memory.write":
-                return await store.put_topic(owner, registration, str(arguments.get("topic") or ""),
-                    str(arguments.get("content") or ""), source="model", summary=str(arguments.get("summary") or ""))
         except MemoryError as exc:
             raise SheetsMcpError(exc.code) from exc
         raise SheetsMcpError("skill_operation_denied")

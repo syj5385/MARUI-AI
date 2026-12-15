@@ -25,8 +25,7 @@ async def issue(db, purpose, *, codex=True, antigravity=False, shell=False, gene
         (owner, digest(token), role, time.time(), purpose, int(codex), int(antigravity), int(shell),
          int(general_tools), int(marui_execution), db.key_cipher.encrypt(token.encode())),
     )
-    if default_instructions is not None:
-        db.general_context.write_instructions(owner, default_instructions)
+    db.general_context.initialize_key(owner, default_instructions, rollback=db.rollback_actions)
     return owner, token
 
 

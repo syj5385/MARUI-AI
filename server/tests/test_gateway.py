@@ -2382,7 +2382,7 @@ async def test_general_plan_memory(server, monkeypatch, case):
     url = "https://www.musinsa.com/products/7562179"
     message = url + " 이 장갑을 저장해. 앞으로 사고 싶은 물건은 같은 파일에 추가해."
     if case == "disk":
-        def fail(*args):
+        def fail(*args, **kwargs):
             raise OSError("disk full")
         monkeypatch.setattr(context, "remember", fail)
     elif case == "duplicate":
@@ -2399,6 +2399,14 @@ async def test_general_plan_memory(server, monkeypatch, case):
     ok = case in ("ok", "duplicate")
     assert turn["plan"]["step_statuses"] == (["completed"] if ok else ["failed"]) * 2
     assert turn["message"]["content"] == ("저장 완료" if ok else "저장 실패")
+    if ok:
+        assert turn["notices"] == ["general_instruction_remembered"]
+    else:
+        assert "general_instruction_remembered" not in turn["notices"]
+        assert any(code.startswith("general_memory_") for code in turn["notices"])
+    history = (await server.get(path + "/history", headers=KEY)).json()["data"]
+    restored = next(item for item in history if item["turn_id"] == turn["turn_id"])
+    assert restored["notices"] == turn["notices"]
     assert context.read_topics("second") == []
     if ok:
         assert (context.scope("first") / "topics/wishlist.md").read_text().count(url) == 1
@@ -3394,7 +3402,7 @@ async def test_service_document_commit_rechecks_revision_and_permission(server):
     assert created.status_code == 201
     service = "/v1/sessions/" + created.json()["session_id"]
     value = "항상 수수료를 확인해."
-    turn = {"owner_id": "first", "turn_id": "test", "input": json.dumps(value),
+    turn = {"owner_id": "first", "turn_id": "test", "model":"test", "backend":"codex", "input": json.dumps(value),
             "instructions_memory": GeneralInstructionMemory(None, value, [])}
     args = {"service_id": "notes", "document": "instructions"}
 
@@ -3820,3 +3828,128 @@ async def test_gateway_browser_transport(tmp_path, monkeypatch, direct):
                     assert (await client.get("/v1/sessions", headers={"X-Chat-Client": "web"})).status_code == 200
                 assert (await client.post(f"/v1/{kind}/logout", headers={"Origin": origin})).status_code == 200
                 assert name not in client.cookies
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("conflict", [False, True])
+async def test_preselected_correction_receipt_and_replay(server, monkeypatch, conflict):
+    from app import schedules
+
+    store = server.gateway.db.general_context
+    store.remember("first", "home", "침실 조명 이름은 별빛등이다.")
+    if conflict:
+        store.remember("first", "other", "침실 조명 이름은 은하등이다.")
+    path = await session(server)
+    async def select(*args, **kwargs):
+        return '{"action":"none","topics":["home.md"]}'
+    monkeypatch.setattr(schedules.instant, "auxiliary", select)
+    headers = KEY | {"Idempotency-Key": "select-correction-1"}
+    async def send():
+        return (await server.post(path + "/chat", headers=headers, json={"message": "침실 조명 이름은 은하등이다."})).json()
+    first = await send()
+    assert (await send())["turn_id"] == first["turn_id"]
+    if conflict:
+        assert "충돌" in first["message"]["content"]
+        assert first["notices"] == ["general_memory_write_failed"]
+    else:
+        assert first["notices"] == ["general_instruction_remembered"]
+    assert store.read_topics("first")[0]["entries"] == ["침실 조명 이름은 별빛등이다." if conflict else "침실 조명 이름은 은하등이다."]
+
+
+@pytest.mark.asyncio
+async def test_new_key_has_private_documents_before_first_session(server):
+    from app.general_context import DEFAULT_DOCUMENTS
+    from app.general_instructions import MEMORY_DISABLED
+    from app.service import general_base_messages
+
+    db = server.gateway.db
+    context = db.general_context
+    context.write_instructions("first", "발급자 전용 지침")
+    context.remember("first", "private", "발급자 전용 기억")
+    form = {"purpose": "신규 테스트", "access": "codex", "default_instructions": None}
+    response = await server.post("/v1/admin/keys", headers=KEY, json=form)
+    assert response.status_code == 201
+    key = response.json()
+    owner = key["owner_id"]
+    scope = context.scope(owner)
+    # Check disk before any settings endpoint or conversation can lazily create files.
+    paths = {*DEFAULT_DOCUMENTS, "memory.md", "topics/workflows.md", "topics/visualization-card.md"}
+    assert {str(p.relative_to(scope)) for p in scope.rglob("*.md")} == paths
+    assert (scope / "memory.md").read_text() == "# 장기기억 색인\n- visualization-card\n- workflows\n"
+    assert (scope / "USER.md").read_text() == "# 사용자 프로필\n"
+    assert all("발급자 전용" not in (scope / name).read_text() for name in paths)
+    assert all((scope / name).stat().st_mode & 0o077 == 0 for name in paths)
+    assert context.instructions("first") == "발급자 전용 지침"
+    assert context.instructions("second") is None
+    assert key["managed_services"] == []
+    assert not any(key[name] for name in ("general_tool_access", "shell_access", "marui_execution"))
+    for table in ("sessions", "managed_services", "service_connections"):
+        assert not await db.one(f"SELECT 1 FROM {table} WHERE owner_id=?", (owner,))
+    instructions = key["default_instructions"]
+    assert "연결된 서비스가 없어도" in instructions and len(instructions) <= 6000
+    assert not MEMORY_DISABLED.search(instructions)
+    headers = {"Authorization": "Bearer " + key["token"]}
+    documents = await server.get("/v1/settings/memory/documents", headers=headers)
+    assert set(documents.json()["paths"]) == paths | {"topics/"}
+    for instant in (False, True):
+        turn = dict(owner_id=owner, input=json.dumps("작업 순서와 시각화 카드"), instant=instant,
+                    session_id="synthetic", ordinal=1)
+        current, index, observed, lookup, _ = await server.gateway.general_context_for_turn(turn, use_tools=True)
+        assert current == instructions and not observed and lookup is None
+        data = turn["document_context"]
+        assert {entry["file"] for entry in data["catalog"] if entry["keywords"] and entry["entries"]} == {
+            "workflows.md", "visualization-card.md"}
+        messages = general_base_messages(current, index, use_tools=True, **data)
+        text = "".join(messages.values())
+        assert json.dumps(instructions, ensure_ascii=False) in text and "선행 결과가 없어 진행하지 못한" not in text
+        assert ("# Instant 대화 지침" in text) == instant
+        turn["selected_topics"] = ["workflows.md"]
+        result = await server.gateway.general_context_for_turn(turn, use_tools=True)
+        assert [f["name"] for f in result[3]["files"]] == ["workflows.md"]
+        assert "선행 결과가 없어 진행하지 못한" in result[3]["files"][0]["content"]
+    assert (await server.put("/v1/settings", headers=headers, json={"default_instructions": ""})).is_success
+    context.write_markdown(owner, "USER.md", "수정한 프로필")
+    (scope / "topics/workflows.md").unlink()
+    async with db.tx():
+        await rotate(db, owner)
+    context.documents(owner)
+    assert context.instructions(owner) == "" and context.markdown(owner, "USER.md") == "수정한 프로필"
+    assert not (scope / "topics/workflows.md").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instructions", ["직접 작성한 지침", ""])
+async def test_new_key_explicit_instructions_only_replace_agent(server, instructions):
+    response = await server.post("/v1/admin/keys", headers=KEY, json={
+        "purpose": "사용자 지정", "access": "both", "default_instructions": instructions})
+    assert response.status_code == 201
+    context = server.gateway.db.general_context
+    owner = response.json()["owner_id"]
+    assert context.instructions(owner) == instructions
+    assert (context.scope(owner) / "memory.md").is_file() and len(context.topics(owner)) == 2
+
+
+@pytest.mark.asyncio
+async def test_key_seed_rollback_and_existing_scope_protection(server, monkeypatch):
+    from app.keys import issue
+    db = server.gateway.db
+    context = db.general_context
+    monkeypatch.setattr("app.keys.uid", lambda _: "fresh")
+    monkeypatch.setattr(db, "runner_capacity", 2**30, raising=False)
+    rejected = await server.post("/v1/admin/keys", headers=KEY, json={
+        "purpose": "검증 실패", "access": "codex", "runner_ram_gib": 2})
+    assert rejected.status_code == 422 and not context.scope("fresh").exists()
+    with monkeypatch.context() as patch:
+        def fail_index(owner):
+            raise OSError("index unavailable")
+        patch.setattr(context, "index", fail_index)
+        with pytest.raises(OSError, match="index unavailable"):
+            async with db.tx():
+                await issue(db, "쓰기 실패")
+    assert not context.scope("fresh").exists()
+    context.write_instructions("fresh", "기존 파일")
+    with pytest.raises(FileExistsError):
+        async with db.tx():
+            await issue(db, "충돌")
+    assert context.instructions("fresh") == "기존 파일"
+    assert not await db.one("SELECT 1 FROM clients WHERE owner_id='fresh'")

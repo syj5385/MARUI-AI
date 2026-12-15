@@ -40,6 +40,7 @@ async def server(tmp_path, monkeypatch):
             )
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             client.db = db
+            client.gateway = app.state.gateway
             yield client
 
 
@@ -393,3 +394,45 @@ async def test_pwa_manifest_service_worker_icons_and_html_meta(server):
         assert "viewport-fit=cover" in html, rel
         assert 'name="apple-mobile-web-app-capable" content="yes"' in html, rel
         assert "/conversions/pwa.js" in html, rel
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("choice", ["none", "empty", "selected", "invalid", "expired", "foreign", "failed"])
+async def test_chat_cache_requires_model_selection_and_rechecks(server, monkeypatch, choice):
+    from app import instant
+    from app.backend import BackendError
+    import json
+
+    gateway = server.gateway
+    db = gateway.db
+    now = time.time()
+    async with db.tx():
+        await db.run("""INSERT INTO managed_services
+            (registration_id,owner_id,service_id,enabled,backend,model,created_at,updated_at)
+            VALUES ('reg_notes','first','notes',1,'codex','test',?,?)""", (now, now))
+        item = await record_service_cache(db, "first", service_id="notes", display_name="메모",
+                                          source_type="managed", query="예식장 위치", reply="합성 주소")
+    called = []
+    async def select(service, turn, text, **kwargs):
+        called.append(1)
+        offered, = json.loads(text)["cache"]
+        assert "reply" not in offered and "합성 주소" not in text
+        assert offered["cache_id"] == item["cache_id"]
+        if choice == "expired":
+            async with db.tx():
+                await invalidate_service_cache(db, "first", "notes")
+        if choice == "failed":
+            raise BackendError()
+        if choice == "invalid":
+            return '{"cache_ids":[{}]}'
+        ids = [] if choice == "none" else ["foreign"] if choice == "foreign" else [item["cache_id"]]
+        return json.dumps({"cache_ids": ids})
+    monkeypatch.setattr(instant, "auxiliary", select)
+    turn = dict(owner_id="first", input=json.dumps("식장이 어디였지?"))
+    if choice == "empty":
+        turn["cache_selection"] = []
+    assert bool(await gateway.service_cache_for_turn(turn)) == (choice == "selected")
+    assert len(called) == int(choice != "empty")
+    turn["input"] = json.dumps("지금 다시 확인해줘")
+    assert not await gateway.service_cache_for_turn(turn)
+    assert len(called) == int(choice != "empty")

@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from . import media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
+from . import service_documents, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
@@ -311,7 +311,7 @@ class ManagedServiceCreate(ServiceBindings):
     service_id: ServiceId = HOUSEHOLD_LEDGER_SERVICE_ID
     display_name: Name | None = None
     model: Model = "codex"
-    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=16000)] | None = None
+    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=32000)] | None = None
     mcp_connection_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
     ledger_ref: LedgerRefInput | str | None = None
     enabled: bool = True
@@ -321,7 +321,7 @@ class ManagedServiceUpdate(ServiceBindings):
     display_name: Name | None = None
     expected_revision: Annotated[int, Field(ge=0)] | None = None
     model: Model | None = None
-    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=16000)] | None = None
+    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=32000)] | None = None
     mcp_connection_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
     ledger_ref: LedgerRefInput | str | None = None
     enabled: bool | None = None
@@ -987,7 +987,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.tx():
             owner_id, token = await issue(db, body.purpose, codex=body.codex, antigravity=body.antigravity,
                                           shell=body.shell_access, general_tools=body.general_tool_access,
-                                          default_instructions=body.default_instructions or None,
+                                          default_instructions=body.default_instructions,
                                           marui_execution=body.marui_execution)
             await save_runner_settings(owner_id, body)
             created = await key_row(owner_id)
@@ -1542,6 +1542,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 current = await managed_service_row(owner_id, registration_id)
                 if body.expected_revision is not None and body.expected_revision != (current["revision"] or 0):
                     raise ApiError("service_config_changed", 409)
+                if "instructions" not in body.model_fields_set:
+                    instructions = current["instructions"]
                 runner = body.ubuntu_runner if "ubuntu_runner" in body.model_fields_set else current["ubuntu_runner"]
                 if runner != current["ubuntu_runner"] and await managed_service_busy(registration_id, current["session_id"]):
                     raise ApiError("service_channel_busy", 409)
@@ -1574,6 +1576,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                       body.chat_instructions if "chat_instructions" in body.model_fields_set else current["chat_instructions"],
                       *body.modes_for(current),
                       registration_id, owner_id))
+                await service_documents.record_history(db,owner_id,registration_id,(current["revision"] or 0)+1,
+                                                       current["instructions"],instructions)
                 if not enabled:
                     await db.run("""
                         UPDATE service_tasks SET status='cancelled', completed_at=?, reply=?
@@ -1675,6 +1679,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         chat_memory=excluded.chat_memory, chat_instructions=excluded.chat_instructions, revision=excluded.revision
                     """, (row["service_connection_id"], settings["instructions"], settings["chat_memory"],
                           settings["chat_instructions"], revision + 1))
+                    await service_documents.record_history(db,owner_id,row["service_connection_id"],revision+1,
+                                                           row["work_instructions"],settings["instructions"])
+                    await invalidate_service_cache(db,owner_id,row["service_id"])
                     row.update(work_instructions=settings["instructions"], chat_memory=settings["chat_memory"],
                                chat_instructions=settings["chat_instructions"], revision=revision + 1)
                 return connected_service_view(row, who, time.time())
@@ -2034,7 +2041,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     "service_id": forwarded["service_id"] or "marui", "connection_id": forwarded["connection_id"],
                 }
                 if route["reply"]:
-                    item["message"] = {"role": "assistant", "content": route["reply"]}
+                    item["message"] = chat_plan.assistant_message(route["reply"])
         svc_task = await db.one(
             """SELECT t.*, p.display_name FROM service_tasks t
                LEFT JOIN managed_service_profiles p ON p.registration_id=t.registration_id
@@ -2057,7 +2064,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 "result": parsed_result,
             }
             if svc_task["reply"]:
-                item["message"] = {"role": "assistant", "content": svc_task["reply"]}
+                item["message"] = chat_plan.assistant_message(svc_task["reply"])
         if item["message"] is not None:
             attachments = await artifact_references(db, result["session_id"], result["turn_id"])
             if attachments:
@@ -2139,8 +2146,18 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if item["status"] == "completed" and not (message.get("content") or "").strip() and not (message.get("images") or message.get("attachments")):
             item.update(status="failed", error="empty_response", message=None)
         notices = await db.all("SELECT code FROM turn_notices WHERE turn_id=? ORDER BY code", (result["turn_id"],))
+        if plan:
+            # The original turn can finish before its children. Project verified memory
+            # receipts on reload without replaying writes or appending events after completion.
+            notices += await db.all("""
+                SELECT COALESCE(n.code, t.error) AS code FROM service_batch_parts b
+                JOIN turns t ON t.turn_id=b.part_turn_id AND t.session_id=?
+                LEFT JOIN turn_notices n ON n.turn_id=t.turn_id AND n.code GLOB 'general_*'
+                WHERE b.batch_turn_id=? AND b.service_id IN ('general','summary')
+                  AND (n.code IS NOT NULL OR t.error='general_memory_write_failed')
+            """, (result["session_id"], result["turn_id"]))
         if notices:
-            item["notices"] = [notice["code"] for notice in notices]
+            item["notices"] = sorted({notice["code"] for notice in notices})
         if result.get("superseded_by_turn_id"):
             item["superseded_by_turn_id"] = result["superseded_by_turn_id"]
         card = await db.one("""SELECT q.* FROM automation_cards a JOIN schedules q USING(schedule_id)
@@ -2813,12 +2830,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if row is None:
             raise ApiError("marui_request_not_found", 404)
         if row["status"] == "running":
+            pending = await db.one("SELECT question,draft FROM document_questions WHERE step_id=? AND answered_by IS NULL",
+                                   (row["source_turn_id"],))
+            if pending:
+                body = body.model_copy(update={"reply":service_documents.question_text(pending["question"],json.loads(pending["draft"]))})
             await db.run("""
                 UPDATE marui_requests SET status=?, reply=?, completed_at=? WHERE request_id=?
             """, ("completed" if body.ok else "failed", body.reply, now, request_id))
             if row["source_turn_id"]:
                 await db.run("UPDATE turns SET output=? WHERE turn_id=?", (body.reply, row["source_turn_id"]))
-                if body.ok and (body.reply or "").strip():
+                if body.ok and not pending and (body.reply or "").strip():
                     target_meta = await db.one(
                         """
                         SELECT s.owner_id, COALESCE(c.service_id, 'marui') AS service_id

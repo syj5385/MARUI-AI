@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import time
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -150,6 +150,24 @@ CREATE TABLE IF NOT EXISTS web_sources (
     title TEXT NOT NULL, published TEXT, retrieved_at TEXT NOT NULL, excerpt TEXT NOT NULL,
     PRIMARY KEY(turn_id, url)
 );
+CREATE TABLE IF NOT EXISTS document_resets (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS document_questions (
+    root_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    step_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    draft TEXT NOT NULL, question TEXT NOT NULL, answered_by TEXT REFERENCES turns(turn_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS document_continuations (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    original_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS document_history (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    registration_id TEXT NOT NULL, revision INTEGER NOT NULL, changed REAL NOT NULL,
+    before_hash TEXT NOT NULL, after_hash TEXT NOT NULL, summary TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS document_versions ON document_history(owner_id,registration_id,id);
 CREATE TABLE IF NOT EXISTS chat_plans (
     turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE, phase TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1, tasks TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT ''
@@ -682,6 +700,10 @@ class Store:
                     WHERE display_name IN ('터미널','Terminal','terminal') AND registration_id IN
                         (SELECT registration_id FROM managed_services WHERE service_id='terminal')""")
                 await self.run("PRAGMA user_version=48")
+            for table, identifier in (("managed_services","registration_id"),("service_connections","connection_id")):
+                await self.run(f"""CREATE TRIGGER IF NOT EXISTS clear_{table}_document_history
+                    AFTER DELETE ON {table} BEGIN DELETE FROM document_history
+                    WHERE owner_id=OLD.owner_id AND registration_id=OLD.{identifier}; END""")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored))
             await self.db.commit()
@@ -711,13 +733,18 @@ class Store:
     async def tx(self):
         async with self.lock:
             await self.db.execute("BEGIN IMMEDIATE")
+            # Issuing a key also creates files. Undo these if later validation fails.
+            self.rollback_actions = ExitStack()
             try:
                 yield self
-            except BaseException:
-                await self.db.rollback()
-                raise
-            else:
                 await self.db.commit()
+            except BaseException:
+                if self.db.in_transaction:
+                    await self.db.rollback()
+                    self.rollback_actions.close()
+                raise
+            finally:
+                self.rollback_actions = None
 
     async def run(self, sql, params=()):
         async with self.db.execute(sql, params) as cursor:

@@ -523,6 +523,7 @@ body.updates-page {
   appearance: none; border: 0; background: transparent; box-shadow: none;
   color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
 }
+.clarification button:not(:disabled):hover { text-decoration: underline; }
 .clarification button:disabled { opacity: .45; cursor: default; }
 .clarification button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .message .content { overflow-x: auto; white-space: pre-wrap; }
@@ -594,9 +595,17 @@ body.keyboard-open #prompt { min-height: 2.8rem; max-height: 22dvh; }
 .setting-option[aria-checked=true] { color: var(--link); background: transparent; border-color: var(--ink); font-weight: 650; }
 .setting-option[aria-checked=true]::after { content: "✓"; flex: none; }
 #attach-picker { font-size: 1.38rem; }
+.draft-files { margin: 0; padding: 0 .65rem; list-style: none; max-height: calc(var(--viewport-height) * .28); overflow-y: auto; overscroll-behavior: contain; color: var(--ink); font-size: .88rem; }
+.draft-files li { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.draft-files li > svg { flex: none; width: 1.15em; height: 1.15em; color: var(--muted); }
+.draft-file-name { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.draft-files button { flex: none; background: transparent; color: var(--muted); min-width: 2.1rem; min-height: 2.1rem; height: 2.1rem; width: auto; }
+.draft-files .plain-icon svg { width: 1.05rem; height: 1.05rem; }
+.draft-files .draft-files-toggle { color: var(--accent); font-weight: 600; }
+.draft-files button:hover { color: var(--ink); text-decoration: underline; }
+.draft-files button:focus-visible { outline-offset: -2px; }
 .attachment-list { display: flex; flex-wrap: wrap; gap: .24rem; margin: .15rem .25rem; padding: 0; list-style: none; }
 .attachment-list li { display: inline-flex; align-items: center; gap: .25rem; max-width: 100%; background: var(--selected); border-radius: .42rem; padding: .14rem .35rem; font-size: .82rem; overflow-wrap: anywhere; }
-.attachment-list .button { padding: .1rem .35rem; min-height: 1.5rem; }
 .message .attachment-list { margin: .3rem 0; }
 .message-downloads { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; margin: .55rem 0 0; padding: 0; }
 .message-downloads li { min-width: 0; }

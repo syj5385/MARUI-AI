@@ -122,7 +122,9 @@ async def delivery(db, task):
     if not origin:
         return task["message"], {}
     step = json.loads(origin["tasks"])[origin["position"]]
-    source = dict(turn_id=origin["turn_id"], session_id=task["source_session_id"], owner_id=task["owner_id"])
+    continued = await db.one("SELECT original_id FROM document_continuations WHERE turn_id=?", (origin["turn_id"],))
+    source = dict(turn_id=continued["original_id"] if continued else origin["turn_id"],
+                  session_id=task["source_session_id"], owner_id=task["owner_id"])
     ctx, files = await verify(db, source, step)
     message = task["message"]
     if sensitive(message):

@@ -83,12 +83,12 @@ def resolve_topic(scope: Path, requested: str) -> str:
                  if SERVICE_TOPIC_PATTERN.fullmatch(p.name) and p.name.lower() == requested.lower()), requested)
 
 
-def validate_memory_content(content: str, *, source: str) -> str:
+def validate_memory_content(content: str, *, source: str, limit: int = MAX_FILE_CHARS) -> str:
     if not isinstance(content, str):
         raise MemoryError("invalid_memory_content", "Content must be a string", 422)
     cleaned = content.strip()
-    if len(cleaned) > MAX_FILE_CHARS:
-        raise MemoryError("memory_content_too_large", f"Content exceeds {MAX_FILE_CHARS} characters", 422)
+    if len(cleaned) > limit:
+        raise MemoryError("memory_content_too_large", f"Content exceeds {limit} characters", 422)
     for pattern in FORBIDDEN_PATTERNS:
         if pattern.search(cleaned):
             raise MemoryError("memory_forbidden_content", "Credentials or injected directives cannot be stored in memory", 422)

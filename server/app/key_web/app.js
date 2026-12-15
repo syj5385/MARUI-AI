@@ -9,7 +9,7 @@ const dialog = el("key-dialog");
 const endpoint = "/v1/admin";
 const backendNames = { codex: "Codex", antigravity: "Antigravity" };
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
-const INSTRUCTIONS_PLACEHOLDER = "해당 Gateway키로 실행되는 환경 전체에서 사용되는 가이드라인이 필요한 경우 작성해주세요.";
+const INSTRUCTIONS_PLACEHOLDER = "일반 대화와 Instant에 적용할 지침을 작성하세요.";
 
 const markdown = typeof window.markdownit === "function"
   ? window.markdownit({ html: false, linkify: false, breaks: true })
@@ -50,7 +50,10 @@ function renderMarkdownPreview(container, source, emptyText = INSTRUCTIONS_PLACE
 
 function syncInstructionPreview(textarea) {
   if (!textarea) return;
-  renderMarkdownPreview(el(textarea.id + "-preview"), textarea.value, INSTRUCTIONS_PLACEHOLDER);
+  const placeholder = textarea.id === "default-instructions"
+    ? "비워 두면 공통 AGENT.md를 적용합니다. 직접 작성하면 입력한 지침을 사용합니다."
+    : INSTRUCTIONS_PLACEHOLDER;
+  renderMarkdownPreview(el(textarea.id + "-preview"), textarea.value, placeholder);
 }
 
 function selectedAccess(container, name) {

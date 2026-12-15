@@ -753,6 +753,7 @@ function updateControls() {
   const serviceChannel = isServiceChannel();
   const active = activeTurnFor();
   const busy = isCurrentBusy();
+  el("attachments").hidden = serviceChannel || !attachments.length;
   el("composer").hidden = serviceChannel;
   el("composer").inert = serviceChannel;
   el("model-note").hidden = serviceChannel;
@@ -1673,6 +1674,10 @@ function expenseCard(entry, file) {
   observer.observe(root);
 }
 
+function paperclipIcon() {
+  return svgIcon(["m20.8 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5L13.7 1.7a4 4 0 0 1 5.7 5.7L8.8 18a2 2 0 0 1-2.8-2.8l9.9-9.9"]);
+}
+
 let attachmentListSequence = 0;
 
 function appendDownloads(article, files = []) {
@@ -1692,7 +1697,7 @@ function appendDownloads(article, files = []) {
     const entry = node("li");
     const link = node("a", "attachment-link");
     link.setAttribute("aria-label", label + " 다운로드");
-    link.append(svgIcon(["m20.8 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5L13.7 1.7a4 4 0 0 1 5.7 5.7L8.8 18a2 2 0 0 1-2.8-2.8l9.9-9.9"]), node("span", "", label));
+    link.append(paperclipIcon(), node("span", "", label));
     if (nativeFileDownloads) {
       link.href = "/conversions/file-action?" + new URLSearchParams({ file: file.url });
     } else {
@@ -2806,13 +2811,13 @@ function showWorkResult(text, turn) {
   const reports = turn.reports || service?.reports || [];
   const end = Date.parse(responseTime(turn) || turn.completed_at);
   const seconds = Math.round((end - Date.parse(turn.created_at || service?.created_at)) / 1000);
-  if (!plan && !service && !batch && !reports.length && turn.status === "completed" && !(seconds >= 10)) return;
+  if (!plan && !service && !batch && !reports.length && turn.status === "completed" && !(seconds >= 10) && !turn.notices?.includes("service_document_failed") && !turn.message?.clarification) return;
   const entries = plan?.deliveries || batch?.parts || (service ? [service] : []);
   const statuses = plan?.step_statuses || entries.map(item => item.status);
   const failures = statuses.filter(status => ["failed", "timed_out", "unknown", "cancelled"].includes(status));
   const cancelled = plan?.phase === "cancelled" || (service || turn).status === "cancelled";
-  const failed = failures.length || plan?.phase === "summary_failed" || retryable.has(turn.status);
-  const waiting = statuses.includes("awaiting_confirmation");
+  const failed = turn.notices?.includes("service_document_failed") || failures.length || plan?.phase === "summary_failed" || retryable.has(turn.status);
+  const waiting = turn.message?.clarification || turn.notices?.includes("service_document_waiting") || statuses.includes("awaiting_confirmation");
   const name = service?.display_name || service?.service_id || "";
   const title = reports.find(r => service ? r.task_id === service.task_id : !r.task_id)?.title;
   const subject = plan ? "계획" : batch ? "서비스" : [name, title].filter(Boolean).join(" · ") || "작업";
@@ -3522,8 +3527,28 @@ async function pollMaruiResult(path, result, response, sid = selected?.session_i
 
 function drawAttachments() {
   const list = el("attachments");
-  list.replaceChildren(...attachments.map((file) => {
-    const item = node("li", "", file.name);
+  const compact = attachments.length > 3;
+  list.replaceChildren();
+  attachments.forEach((file, index) => {
+    const item = node("li");
+    const name = node("bdi", "draft-file-name", file.name);
+    name.title = file.name;
+    item.append(paperclipIcon(), name);
+    item.hidden = compact && index > 0;
+    if (compact && index === 0) {
+      const toggle = node("button", "plain-button draft-files-toggle");
+      toggle.type = "button";
+      const extra = attachments.length - 1;
+      function showAll(expanded) {
+        toggle.textContent = expanded ? "접기" : "+" + extra;
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.setAttribute("aria-label", expanded ? "첨부 파일 접기" : "첨부 파일 " + extra + "개 더 보기");
+        for (const row of list.children) row.hidden = !expanded && row !== item;
+      }
+      showAll(false);
+      toggle.addEventListener("click", () => showAll(toggle.getAttribute("aria-expanded") !== "true"));
+      item.append(toggle);
+    }
     const remove = window.actionIcon(node("button"), "close", file.name + " 제거");
     remove.type = "button";
     remove.addEventListener("click", () => {
@@ -3532,9 +3557,8 @@ function drawAttachments() {
       drawAttachments();
     });
     item.append(remove);
-    return item;
-  }));
-  list.hidden = !attachments.length;
+    list.prepend(item);
+  });
   el("prompt").required = !attachments.length;
   updateControls();
 }
