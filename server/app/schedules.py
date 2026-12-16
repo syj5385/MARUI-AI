@@ -198,6 +198,7 @@ async def save(db, session, spec, key=None):
         status='active',pause_until=NULL,retry_at=NULL,attempts=0 WHERE session_id=? AND schedule_id=?""",
         (StoredSpec(**spec.model_dump(), relay=relay,**binding).model_dump_json(), spec.content, label, due, spec.limit, sid, key)):
         raise ValueError("예약을 찾지 못했습니다.")
+    await scheduled_tools.bind_schedule(db,session,key,spec.tool)
     await scheduled_tools.cancel_pending(db,key)
     return key
 
@@ -299,8 +300,11 @@ async def action(service, session, key, verb, until=None,request_id=None):
     elif verb == "run":
         await dispatch(service, session, row, time.time(), True,request_id=request_id)
     elif verb == "pause":
+        await db.run("UPDATE vault_schedules SET blocked=2 WHERE id=? AND blocked=1",(key,))
         await db.run("UPDATE schedules SET status='paused',pause_until=?,retry_at=NULL WHERE schedule_id=?", (until, key))
     elif verb == "resume":
+        if await db.one("SELECT 1 FROM vault_schedules WHERE id=? AND blocked",(key,)):
+            raise ValueError("먼저 비밀값 보관함에서 예약에 계정을 다시 연결하세요.")
         next_at = StoredSpec.model_validate_json(row["spec"]).next_time(time.time())
         if not next_at:
             raise ValueError("실행 시각을 미래로 수정하세요.")

@@ -1,0 +1,309 @@
+"""Key-owned credential metadata and capability grants. Callers hold the Store lock."""
+import base64
+import hmac
+import json
+from cryptography.fernet import Fernet
+import time
+from .store import uid, encoded, digest
+from .sheets_mcp_client import SheetsMcpError
+from . import execution_approval, skill_files, tool_history, tool_policy, secret_contract
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS vault_items(
+ owner_id TEXT REFERENCES clients ON DELETE CASCADE, id TEXT PRIMARY KEY,
+ label TEXT NOT NULL, category TEXT NOT NULL, fields TEXT NOT NULL, cipher BLOB NOT NULL,
+ revision TEXT NOT NULL, last_use REAL, UNIQUE(owner_id,label), UNIQUE(owner_id,id));
+CREATE TABLE IF NOT EXISTS vault_links(
+ owner_id TEXT NOT NULL, tool_id TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL,
+ item TEXT NOT NULL, stamp TEXT NOT NULL, mode TEXT NOT NULL, conditions TEXT NOT NULL,
+ revision TEXT NOT NULL, PRIMARY KEY(owner_id,tool_id,scope,target),
+ FOREIGN KEY(owner_id,item) REFERENCES vault_items(owner_id,id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS vault_cards(
+ id TEXT PRIMARY KEY, owner_id TEXT REFERENCES clients ON DELETE CASCADE,
+ sid TEXT REFERENCES sessions ON DELETE CASCADE, turn_id TEXT REFERENCES turns(turn_id) ON DELETE CASCADE,
+ tool_id TEXT NOT NULL, version TEXT NOT NULL, target TEXT NOT NULL,
+ revision TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS vault_jobs(
+ id TEXT PRIMARY KEY REFERENCES tool_jobs ON DELETE CASCADE, stamp TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS vault_schedules(
+ id TEXT PRIMARY KEY REFERENCES schedules ON DELETE CASCADE, owner_id TEXT REFERENCES clients ON DELETE CASCADE,
+ tool_id TEXT NOT NULL, target TEXT NOT NULL, item TEXT NOT NULL, blocked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS vault_runs(
+ id TEXT PRIMARY KEY REFERENCES scheduled_tool_runs ON DELETE CASCADE, stamp TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS vault_service_removed AFTER DELETE ON managed_services BEGIN
+ DELETE FROM vault_links WHERE owner_id=OLD.owner_id AND scope='service:'||OLD.registration_id;
+END;
+"""
+PATH="/v1/tool-library/vault"
+
+
+def require(ok, code="vault_invalid"):
+    if not ok:
+        raise SheetsMcpError(code)
+
+
+def text(value, size=128):
+    require(isinstance(value,str) and value.isprintable() and value.strip() and len(value)<=size)
+    return value
+
+
+async def enabled(db,owner):
+    require(await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND (role='operator' OR general_tool_access)",(owner,))
+            and (await tool_policy.settings(db,owner))["enabled"],"tool_not_allowed")
+
+
+async def stamp(db,owner,script):
+    spec=execution_approval.descriptor(script.tool_id,script.version,script.name,script.entry["operations"])
+    row=await db.one("SELECT MAX(sequence) seq FROM tool_activations WHERE owner_id=? AND tool_id=?",(owner,script.tool_id))
+    return tool_history.fingerprint([execution_approval.signature(spec),row["seq"]])
+
+
+def fields(script):
+    return script.entry.get("secret_fields",[])
+
+
+def device(script,args):
+    return text(args.get(script.entry["target_field"]))
+
+
+def scope(channel):
+    return channel if channel.startswith("service:") else "chat"
+
+
+def cipher(db,owner):
+    key=hmac.digest(db.vault_root_key,b"marui-vault-v1\x00"+owner.encode(),"sha256")
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def seal(db,owner,item,rev,values):
+    return cipher(db,owner).encrypt(encoded([owner,item,rev,values]).encode())
+
+
+def open_values(db,record):
+    try:
+        owner,item,rev,values=json.loads(cipher(db,record["owner_id"]).decrypt(record["cipher"]))
+        require((owner,item,rev)==(record["owner_id"],record["id"],record["revision"]))
+        return values
+    except Exception:
+        raise SheetsMcpError("vault_unavailable") from None
+
+
+async def catalog(db,owner):
+    await enabled(db,owner)
+    skills=(await skill_files.load(db,owner))["skills"]
+    services=await db.all("""SELECT m.registration_id,p.skill_ids,COALESCE(p.display_name,m.service_id) name
+        FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
+        WHERE m.owner_id=? AND m.enabled AND m.ubuntu_runner""",(owner,))
+    tools=[]
+    for s in tool_history.scripts(owner,skills):
+        if not fields(s): continue
+        scopes=[{"id":"chat","name":"일반 · Instant"}]
+        scopes.extend({"id":"service:"+r["registration_id"],"name":r["name"]} for r in services
+                      if s.skill["id"] in json.loads(r["skill_ids"]))
+        tools.append(dict(id=s.tool_id,name=s.name,version=s.version,fields=fields(s),
+                          target=s.entry["target_field"],stamp=await stamp(db,owner,s),scopes=scopes))
+    items=await db.all("SELECT id,label,category,fields,revision,last_use FROM vault_items WHERE owner_id=? ORDER BY label",(owner,))
+    for i in items:i["fields"]=json.loads(i["fields"])
+    links=await db.all("SELECT * FROM vault_links WHERE owner_id=? ORDER BY tool_id,scope,target",(owner,))
+    for link in links:
+        link["conditions"]=json.loads(link["conditions"])
+        link["review"]=not any(t["id"]==link["tool_id"] and t["stamp"]==link["stamp"] for t in tools)
+        link.pop("owner_id")
+    schedules=await db.all("""SELECT v.id,v.tool_id,v.target,v.item,v.blocked,s.status,s.next_run_at,
+      json_extract(s.spec,'$.title') title FROM vault_schedules v JOIN schedules s ON s.schedule_id=v.id
+      WHERE v.owner_id=? ORDER BY v.id""",(owner,))
+    revision=tool_history.fingerprint([tools,links,schedules,[(i["id"],i["revision"]) for i in items]])
+    return dict(tools=tools,items=items,links=links,schedules=schedules,revision=revision)
+
+
+def checked_values(defs,values):
+    require(isinstance(values,dict) and len(values)<=12 and len(encoded(values).encode())<=65536)
+    require(all(isinstance(v,str) and v and "\x00" not in v for v in values.values()))
+    require(set(values)<={f["id"] for f in defs} and all(f["id"] in values for f in defs if f.get("required",True)))
+    return values
+
+
+async def change(db,owner,body,*,card=None):
+    """Settings edits require a fresh impact snapshot. A card may only create or link."""
+    data=await catalog(db,owner)
+    require(body.get("revision")==data["revision"],"vault_changed")
+    action=body.get("action")
+    item=body.get("item")
+    meta=next((i for i in data["items"] if i["id"]==item),None)
+    links=[l for l in data["links"] if l["item"]==item]
+    if card:
+        require(action=="bind" and body.get("tool_id")==card["tool_id"] and body.get("target")==card["target"]
+                and body.get("scope")=="chat" and not any(l["tool_id"]==card["tool_id"] and
+                l["target"]==card["target"] and l["scope"]=="chat" for l in data["links"]),"vault_settings_required")
+    if action in ("delete","replace"):
+        require(meta and body.get("confirm") is True)
+        if action=="delete":
+            await invalidate(db,owner,links,permanent=True)
+            await db.run("DELETE FROM vault_items WHERE owner_id=? AND id=?",(owner,item))
+        else:
+            rec=await db.one("SELECT * FROM vault_items WHERE owner_id=? AND id=?",(owner,item))
+            prior=open_values(db,rec)
+            updates=body.get("values",{})
+            require(isinstance(updates,dict))
+            values=checked_values(meta["fields"],prior|updates)
+            changed={k for k in updates if prior.get(k)!=updates[k]}
+            password_only=all(f["kind"]=="password" for f in meta["fields"] if f["id"] in changed)
+            rev=uid("value")
+            label=text(body.get("label",meta["label"]),80)
+            require(not any(i["label"]==label and i["id"]!=item for i in data["items"]),"vault_duplicate")
+            await db.run("UPDATE vault_items SET cipher=?,revision=?,label=?,category=? WHERE owner_id=? AND id=?",
+                (seal(db,owner,item,rev,values),rev,label,text(body.get("category",meta["category"]),48),owner,item))
+            if not password_only:
+                await invalidate(db,owner,links,permanent=True)
+                await db.run("UPDATE vault_links SET stamp='' WHERE owner_id=? AND item=?",(owner,item))
+            elif changed:
+                await invalidate(db,owner,links,permanent=False)
+        return {"ok":True,"affected":len(links)}
+    if action in ("detach","policy"):
+        selected=body.get("links")
+        require(isinstance(selected,list) and selected)
+        matches=[l for l in data["links"] if l["revision"] in selected]
+        require(len(matches)==len(selected))
+        await invalidate(db,owner,matches,permanent=action=="detach")
+        for l in matches:
+            if action=="detach":
+                await db.run("DELETE FROM vault_links WHERE owner_id=? AND revision=?",(owner,l["revision"]))
+            else:
+                mode,conditions=policy(body)
+                require(not l["review"],"vault_review_required")
+                await db.run("UPDATE vault_links SET mode=?,conditions=?,revision=? WHERE owner_id=? AND revision=?",
+                             (mode,conditions,uid("link"),owner,l["revision"]))
+        return {"ok":True,"affected":len(matches)}
+    require(action in ("bind","create"))
+    tool=next((t for t in data["tools"] if t["id"]==body.get("tool_id")),None)
+    require(tool and tool["version"]==body.get("version"),"tool_version_changed")
+    if not item:
+        label=text(body.get("label"),80)
+        require(not any(i["label"]==label for i in data["items"]),"vault_duplicate")
+        item,rev=uid("account"),uid("value")
+        values=checked_values(tool["fields"],body.get("values"))
+        defs=tool["fields"]
+        await db.run("INSERT INTO vault_items VALUES(?,?,?,?,?,?,?,NULL)",
+            (owner,item,label,text(body.get("category") or "일반",48),encoded(defs),seal(db,owner,item,rev,values),rev))
+    else:
+        require(meta and action=="bind" and not body.get("values"))
+        rec=await db.one("SELECT * FROM vault_items WHERE owner_id=? AND id=?",(owner,item))
+        values=open_values(db,rec)
+        require(all(any(x["id"]==f["id"] and x["kind"]==f["kind"] for x in meta["fields"])
+                    and (not f.get("required",True) or f["id"] in values) for f in tool["fields"]),"vault_fields_missing")
+    if action=="create":return {"ok":True,"item":item}
+    target,area=text(body.get("target")),body.get("scope")
+    require(any(s["id"]==area for s in tool["scopes"]))
+    mode,conditions=policy(body)
+    old=[l for l in data["links"] if (l["tool_id"],l["scope"],l["target"])==(tool["id"],area,target)]
+    await invalidate(db,owner,old,permanent=False)
+    await db.run("INSERT OR REPLACE INTO vault_links VALUES(?,?,?,?,?,?,?,?,?)",
+        (owner,tool["id"],area,target,item,tool["stamp"],mode,conditions,uid("link")))
+    if area=="chat":
+        selected=body.get("schedules",[])
+        require(isinstance(selected,list))
+        for s in data["schedules"]:
+            if s["tool_id"]!=tool["id"] or s["target"]!=target:continue
+            if s["id"] in selected:
+                if s["blocked"]==1:
+                    from .schedules import StoredSpec
+                    saved=await db.one("SELECT spec FROM schedules WHERE schedule_id=?",(s["id"],))
+                    due=StoredSpec.model_validate_json(saved["spec"]).next_time(time.time())
+                    if due:
+                        await db.run("UPDATE schedules SET status='active',next_run_at=? WHERE schedule_id=? AND status='paused'",(due,s["id"]))
+                await db.run("UPDATE vault_schedules SET item=?,blocked=0 WHERE id=?",(item,s["id"]))
+            elif s["item"]!=item:
+                await block_schedule(db,s["id"])
+    return {"ok":True,"item":item}
+
+
+def policy(body):
+    mode=body.get("mode","ask")
+    rule=body.get("conditions",{})
+    require(mode in ("ask","auto","conditional") and isinstance(rule,dict) and len(encoded(rule))<=2048)
+    if mode=="conditional":
+        require(rule and set(rule)<= {"channel","field","equals"} and "field" in rule and "equals" in rule)
+        text(rule["field"],64)
+        require(isinstance(rule["equals"],(str,int,bool)) and rule.get("channel") in (None,"general","instant","service","schedule"))
+    else:rule={}
+    return mode,encoded(rule)
+
+
+async def block_schedule(db,key):
+    # Keep manually paused and completed schedules inactive on re-link.
+    paused=await db.run("""UPDATE schedules SET status='paused',pause_until=NULL,retry_at=NULL
+                         WHERE schedule_id=? AND status='active'""",(key,))
+    await db.run("UPDATE vault_schedules SET blocked=? WHERE id=? AND NOT blocked",(1 if paused else 2,key))
+
+
+async def invalidate(db,owner,links,*,permanent):
+    for l in links:
+        if l["scope"]!="chat":continue
+        args=(owner,l["tool_id"],l["target"])
+        sub="SELECT id FROM vault_schedules WHERE owner_id=? AND tool_id=? AND target=?"
+        from .scheduled_tools import cancel_pending
+        for row in await db.all(sub,args):
+            if permanent:await block_schedule(db,row["id"])
+            await cancel_pending(db,row["id"])
+
+async def resolve(db,owner,script,args,channel,*,schedule=False):
+    if not fields(script):
+        return None
+    await enabled(db,owner)
+    if schedule and channel.startswith("service:"):raise SheetsMcpError("vault_review_required")
+    secret_contract.validate(script.entry)
+    target=device(script,args)
+    require(not any(f["id"] in args for f in fields(script)),"vault_argument_forbidden")
+    row=await db.one("""SELECT l.*,v.label,v.revision AS value_revision
+        FROM vault_links l JOIN vault_items v ON v.id=l.item AND v.owner_id=l.owner_id
+        WHERE l.owner_id=? AND l.tool_id=? AND l.scope=? AND l.target=?""",
+        (owner,script.tool_id,scope(channel),target))
+    require(row,"credential_required")
+    require(row["stamp"]==await stamp(db,owner,script),"vault_review_required")
+    rule=json.loads(row["conditions"])
+    context="schedule" if schedule else "service" if scope(channel)!="chat" else channel
+    allowed=row["mode"]=="auto" or (row["mode"]=="conditional"
+        and rule.get("channel",context)==context and rule["field"] in args
+        and encoded(args[rule["field"]])==encoded(rule["equals"]))
+    return dict(item=row["item"],target=target,alias=row["label"],ask=not allowed,
+                proof=tool_history.fingerprint([owner,script.tool_id,channel,target,row["item"],
+                    row["stamp"],row["revision"],row["value_revision"],context]))
+
+
+async def approve(gateway,turn,signal,request,spec,args):
+    """Bind a chat approval to a single credential revision before entering the queue."""
+    auth=None
+    if spec["library"] and spec["operations"]:
+        db,owner=gateway.db,turn["owner_id"]
+        async with db.lock:
+            script=tool_history.target(owner,await skill_files.load(db,owner),spec["id"])
+            if script and fields(script):
+                require(script.version==spec["version"],"tool_version_changed")
+                auth=await resolve(db,owner,script,args,"instant" if turn.get("instant") else "general")
+        if auth:
+            request["details"]+="\n"+encoded({"대상":auth["target"],"계정 별칭":auth["alias"],
+                "허용 필드":[f["label"] for f in fields(script)]})
+            request["details"]+="\n도구와 패키지가 허용 필드 원문을 받아 외부·LAN으로 전송할 수 있습니다."
+            if auth["ask"]:
+                request["title"]+=" · 이 실행에 계정 사용 허용"
+                request["vault_confirmation"]=True
+    require(await gateway.approvals.request(turn,signal,request,scope="general_other",execution=spec),"tool_not_allowed")
+    return auth and auth["proof"]
+
+
+async def check_job(db,j,script,args):
+    saved=await db.one("SELECT stamp FROM vault_jobs WHERE id=?",(j["job_id"],))
+    if not saved and not fields(script):return
+    auth=await resolve(db,j["owner_id"],script,args,j["channel"],schedule=j["request_id"].startswith("scheduled:"))
+    require(saved and auth and auth["proof"]==saved["stamp"],"vault_changed")
+    return auth
+
+
+async def supply(db,j,script,args):
+    auth=await check_job(db,j,script,args)
+    if not auth:return {}
+    row=await db.one("SELECT * FROM vault_items WHERE owner_id=? AND id=?",(j["owner_id"],auth["item"]))
+    values=open_values(db,row)
+    await db.run("UPDATE vault_items SET last_use=? WHERE id=?",(time.time(),row["id"]))
+    return {f["id"]:values[f["id"]] for f in fields(script) if f["id"] in values}
+

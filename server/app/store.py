@@ -418,6 +418,11 @@ CREATE TABLE IF NOT EXISTS extension_drafts (
 CREATE TABLE IF NOT EXISTS extension_releases (
     digest TEXT PRIMARY KEY, manifest TEXT NOT NULL, created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sdk_execution_defaults (
+    digest TEXT PRIMARY KEY REFERENCES extension_releases ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    mode TEXT NOT NULL CHECK(mode IN ('auto','conditional','ask'))
+);
 CREATE TABLE IF NOT EXISTS extension_deployments (
     digest TEXT PRIMARY KEY, request_id TEXT NOT NULL, state TEXT NOT NULL, updated REAL NOT NULL
 );
@@ -498,6 +503,12 @@ CREATE INDEX IF NOT EXISTS tool_jobs_queue ON tool_jobs(status,created);
 CREATE INDEX IF NOT EXISTS tool_jobs_session ON tool_jobs(owner_id,session_id,created);
 CREATE TABLE IF NOT EXISTS tool_switch (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE, enabled INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS execution_preferences (
+    owner_id TEXT NOT NULL REFERENCES clients(owner_id) ON DELETE CASCADE,
+    tool_id TEXT NOT NULL, stamp TEXT NOT NULL, activation INTEGER NOT NULL,
+    mode TEXT NOT NULL CHECK(mode IN ('auto','ask','conditional','inherit')),
+    revision TEXT NOT NULL, PRIMARY KEY(owner_id,tool_id)
 );
 CREATE TABLE IF NOT EXISTS tool_rules (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE, revision INTEGER NOT NULL, rules TEXT NOT NULL
@@ -625,7 +636,8 @@ class Store:
         await self.db.execute("PRAGMA journal_mode=WAL")
         try:
             version = (await self.one("PRAGMA user_version"))["user_version"]
-            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
+            from .vault import SCHEMA as vault_tables
+            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + vault_tables + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
             version = (await self.one("PRAGMA user_version"))["user_version"]
             if version > SCHEMA_VERSION:
                 raise RuntimeError("Unsupported database version")
@@ -959,8 +971,23 @@ class Store:
                 await self.run(f"""CREATE TRIGGER IF NOT EXISTS clear_{table}_document_history
                     AFTER DELETE ON {table} BEGIN DELETE FROM document_history
                     WHERE owner_id=OLD.owner_id AND registration_id=OLD.{identifier}; END""")
+            # Older databases only acquire the referenced columns during migration above.
+            await self.run("""CREATE TRIGGER IF NOT EXISTS invalidate_execution_permissions
+                AFTER UPDATE OF enabled,role,runner_enabled,general_tool_access ON clients
+                WHEN NEW.enabled<OLD.enabled OR NEW.runner_enabled<OLD.runner_enabled
+                  OR NEW.general_tool_access<OLD.general_tool_access OR (OLD.role='operator' AND NEW.role!='operator')
+                BEGIN UPDATE execution_preferences SET stamp='',revision=hex(randomblob(16))
+                    WHERE owner_id=OLD.owner_id; END""")
+            await self.run("""CREATE TRIGGER IF NOT EXISTS invalidate_vault_permissions
+                AFTER UPDATE OF enabled,role,runner_enabled,general_tool_access ON clients
+                WHEN NEW.enabled<OLD.enabled OR NEW.runner_enabled<OLD.runner_enabled
+                  OR NEW.general_tool_access<OLD.general_tool_access OR (OLD.role='operator' AND NEW.role!='operator')
+                BEGIN UPDATE vault_links SET stamp='',revision=hex(randomblob(16))
+                    WHERE owner_id=OLD.owner_id; END""")
+            from .tool_policy import upgrade_chat_links
+            await upgrade_chat_links(self)
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
-            self.key_cipher = self.load_key_cipher(existing=bool(stored))
+            self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")))
             for row in await self.all("SELECT owner_id FROM clients"):
                 await self.apply_shared_instructions(row["owner_id"])
             await self.db.commit()
@@ -996,7 +1023,9 @@ class Store:
                 output.flush()
                 os.fsync(output.fileno())
         path.chmod(0o600)
-        return Fernet(path.read_bytes())
+        material=path.read_bytes()
+        self.vault_root_key=material
+        return Fernet(material)
 
     @asynccontextmanager
     async def tx(self):

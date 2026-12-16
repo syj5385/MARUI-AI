@@ -318,7 +318,7 @@ async def test_duplicate_due_and_early_validation_failure(server,monkeypatch):
     assert schedule["remaining"]==2 and schedule["status"]=="paused"
 
 
-@pytest.mark.parametrize("op",["gateway.runtime","gateway.state.get","gateway.http","gateway.ai.infer","gateway.state.put"])
+@pytest.mark.parametrize("op",["gateway.runtime","gateway.state.get","gateway.network","gateway.ai.infer","gateway.state.put"])
 async def test_sdk_schedule_policy(server,monkeypatch,op):
     from app.sheets_mcp_client import SheetsMcpError
     path,_,spec=await prepare(server,monkeypatch,approval="fixed",delivery="source")
@@ -356,3 +356,29 @@ async def test_sdk_schedule_policy(server,monkeypatch,op):
     with pytest.raises(SheetsMcpError):
         await bound("gateway.http",{})
     await finish(server,row)
+
+@pytest.mark.parametrize("mode",["auto","ask","conditional"])
+async def test_direct_credentials(server,mode):
+    from test_tool_extensions import install_secret,context
+    from test_vault import modify
+    flow=await context(server,"general")
+    db=flow.db
+    args=await install_secret(server)
+    path="/v1/sessions/"+flow.turn["session_id"]
+    spec={"kind":"tool","title":"Direct","at":(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat(),
+          "tool":{"tool_id":args["tool_id"],"version":args["version"],"arguments":{"device":"device"},
+                  "delivery":"source","approval":"fixed"}}
+    assert not (await server.post(path+"/schedules",headers=KEY,json=spec)).is_success
+    grant=dict(args,scope="chat",mode=mode,conditions={"field":"device","equals":"other"})
+    item=await modify(db,"first","bind",**grant,label="test",values={"username":"dummy","password":"dummy-pass"})
+    key=await create(server,path,spec)
+    second=await create(server,path,spec)
+    row=await due(server,key)
+    assert row and row["state"]==("queued" if mode=="auto" else "waiting"),row
+    assert await db.one("SELECT 1 FROM vault_runs WHERE id=?",(row["id"],))
+    await modify(db,"first","delete",item=item["item"],confirm=True)
+    if mode!="auto":
+        assert (await db.one("SELECT state FROM scheduled_tool_runs WHERE id=?",(row["id"],)))["state"]=="cancelled"
+    assert (await db.one("SELECT status FROM schedules WHERE schedule_id=?",(second,)))["status"]=="paused"
+    await modify(db,"first","bind",**grant,label="new",values={"username":"dummy2","password":"new-pass"},schedules=[second])
+    assert (await db.one("SELECT status FROM schedules WHERE schedule_id=?",(second,)))["status"]=="active"

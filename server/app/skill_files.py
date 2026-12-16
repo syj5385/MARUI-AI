@@ -64,6 +64,14 @@ async def save(db, owner, revision, skills, *, notify=True):
                 raise ValueError("invalid_skill_path")
             paths.add(name)
     from .tool_optimization import catalog_changed
+    from . import vault, tool_history
+    links=await db.all("SELECT * FROM vault_links WHERE owner_id=?",(owner,))
+    if links:
+        current={s.tool_id for s in tool_history.scripts(owner,skills) if vault.fields(s)}
+        removed=[link for link in links if link["tool_id"] not in current]
+        await vault.invalidate(db,owner,removed,permanent=True)
+        for link in removed:
+            await db.run("DELETE FROM vault_links WHERE owner_id=? AND revision=?",(owner,link["revision"]))
     if notify:
         await catalog_changed(db,owner,(await load(db,owner))["skills"],skills)
     await db.run("""INSERT INTO skill_catalogs(owner_id,revision,skills) VALUES(?,?,?)

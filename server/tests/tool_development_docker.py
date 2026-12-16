@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from aiohttp import web
 
-from app import skill_files, tool_history, tool_testing, tool_runtime
+from app import tool_capabilities, skill_files, tool_history, tool_testing, tool_runtime
 from app.runner_controller import Controller, command, IMAGE
 from app.tool_controller import Pool
 from app.tool_development import Development
@@ -49,7 +49,7 @@ async def scenario(root):
                  mocks={"gateway.runtime":{"memory_mib":256}},
                  source="def run(job,operation): return {'n': operation('gateway.runtime')['memory_mib']}",
                  tests=[{"input":{"n":2},"expected":{"n":256}}])
-        handle=await flow.handle(sdk)
+        general_sdk=handle=await flow.handle(sdk)
         value=await flow.handle({"action":"run","tool_id":handle["tool_id"],"version":handle["version"],"arguments":{"n":2}})
         assert value=={"n":256}
         print("service-free approved tool SDK roundtrip passed")
@@ -109,10 +109,23 @@ async def scenario(root):
             turn=dict(owner_id=scope,session_id=channel,turn_id=channel,backend="codex",
                       managed_service_id="rid" if channel=="service" else None)
             other=Development(gateway,turn,asyncio.Event())
-            await other.handle({"action":"search"})
+            discovery=await other.handle({"action":"search"})
+            if channel=="instant":
+                assert any(t["tool_id"]==general_sdk["tool_id"] and t["linked"] for t in discovery["tools"])
+                job=await rt.enqueue(scope,channel,general_sdk["tool_id"],general_sdk["version"],{"n":2},
+                    "shared-instant",turn=channel,background=False,
+                    operations=tool_capabilities.GeneralOperations(gateway,turn,["gateway.runtime"]))
+                assert await rt.wait(job["job_id"],scope,asyncio.Event())=={"n":256}
+            else:
+                assert all(t["tool_id"]!=general_sdk["tool_id"] for t in discovery["tools"])
             handle=await other.handle(args|{"name":"calculate_"+channel})
             response=await other.handle(dict(action="run",tool_id=handle["tool_id"],version=handle["version"],arguments={"n":9}))
             assert response=={"n":9},response
+            if channel=="instant":
+                job=await rt.enqueue(scope,"sid",handle["tool_id"],handle["version"],{"n":35},
+                                     "shared-general",turn="t",background=False)
+                assert await rt.wait(job["job_id"],scope,asyncio.Event())=={"n":35}
+                print("General SDK -> Instant and Instant script -> General passed")
         assert not await pool.containers()
         print("same-turn development -> invocation passed for General, Instant and managed service")
     finally:

@@ -11,7 +11,37 @@ from .tool_history import fingerprint
 
 DEFAULT = {"key": "always", "general": "inherit", "instant": "inherit",
            "services": {}, "links": [], "protected": False, "timeout": 300}
+CHAT_CHANNELS = ("general", "instant")
 NATIVE = {s["name"]: s for s in library.NATIVE}
+
+
+def chat_install_rule():
+    return {"links": list(CHAT_CHANNELS), "key": "on_demand"}
+
+
+async def upgrade_chat_links(db):
+    """Only the old AI installer wrote this sparse rule. Settings saves a full ToolRule."""
+    for row in await db.all("SELECT owner_id,rules FROM tool_rules"):
+        owner = row["owner_id"]
+        rules = json.loads(row["rules"])
+        candidates = {tid for tid, rule in rules.items()
+                      if any(rule == {"links": [ch], "key": "on_demand"} for ch in CHAT_CHANNELS)}
+        if not candidates:
+            continue
+        installed = {r["tool_id"] for r in await db.all(
+            "SELECT DISTINCT tool_id FROM tool_activations WHERE owner_id=? AND reason='ai_build'", (owner,))}
+        pending = candidates & installed
+        if pending:
+            from . import skill_files, tool_history
+            catalog = await skill_files.load(db, owner)
+            changed = False
+            for item in tool_history.scripts(owner, catalog["skills"]):
+                if item.tool_id in pending and set(item.entry.get("operations", [])) <= tool_capabilities.GENERAL:
+                    rules[item.tool_id] = chat_install_rule()
+                    changed = True
+            if changed:
+                await db.run("UPDATE tool_rules SET rules=?,revision=revision+1 WHERE owner_id=?",
+                             (encoded(rules), owner))
 
 
 async def settings(db, owner):
@@ -60,6 +90,7 @@ async def save(db, owner, report, edits, revision, memory_revision, enabled=None
             await db.run("INSERT OR REPLACE INTO tool_switch VALUES(?,?)",(owner,int(enabled)))
             if not enabled:
                 await db.run("UPDATE tool_jobs SET cancel=1 WHERE owner_id=? AND finished IS NULL",(owner,))
+                await db.run("UPDATE execution_preferences SET stamp='',revision=hex(randomblob(16)) WHERE owner_id=?",(owner,))
         await include_remote(db,owner,report)
         allowed = {t["id"]: t for t in report["tools"]}
         services = {s["registration_id"] for s in report["services"]}
@@ -79,6 +110,10 @@ async def save(db, owner, report, edits, revision, memory_revision, enabled=None
                         ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,settings=excluded.settings""",
                                  (owner, memory_revision + 1, encoded(prefs)))
             old=rule(current,tid)
+            if set(old["links"])-set(edit["links"]) or any(
+                    edit[k]=="disabled" and old[k]!="disabled" for k in ("key","general","instant")):
+                await db.run("UPDATE execution_preferences SET stamp='',revision=hex(randomblob(16)) WHERE owner_id=? AND tool_id=?",
+                             (owner,tid))
             for channel in current["automatic"].get(tid,[]):
                 if (edit["key"]!="on_demand" or channel in old["links"] and channel not in edit["links"]
                         or (edit["services"].get(channel[8:],"inherit") if channel.startswith("service:")
@@ -304,11 +339,13 @@ class Dispatch:
                         check=await self.db.one("SELECT status,error FROM tool_checks WHERE owner_id=? AND tool_id=? AND version=?",
                                                 (self.owner,tid,item.version))
                         cfg=await settings(self.db,self.owner)
-                    details.update(output_schema=script.entry.get("output_schema"),operations=script.entry.get("operations",[]),
+                    details.update(secret_fields=script.entry.get("secret_fields",[]),target_field=script.entry.get("target_field"),output_schema=script.entry.get("output_schema"),operations=script.entry.get("operations",[]),
                                    validation=check or {"status":"legacy"})
-                    from .scheduled_tools import SCHEDULED, READ_STATE
-                    details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=False,
-                        requires_runner=True, direct_schedule=set(details["operations"])<=SCHEDULED, memory_mib=256,
+                    from .scheduled_tools import permitted, READ_STATE
+                    if not self.channel.startswith("service:"):
+                        details["constraints"]["approval"]="isolated tool policy, separate SDK effects"
+                    details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=tool_capabilities.direct(details["operations"]),
+                        requires_runner=True, direct_schedule=permitted(details["operations"]) and not (details["secret_fields"] and self.channel.startswith("service:")), memory_mib=256,
                         schedule_source_only=bool(READ_STATE.intersection(details["operations"])))
                 elif tid.startswith("gateway."):
                     key=item.spec["name"]
@@ -365,7 +402,7 @@ def exposure(config, channel):
 
 
 def linked_scripts(owner, raw, config, channel):
-    """Only explicitly linked scripts with general-safe operations can enter a general conversation."""
+    """Only linked scripts with general-safe operations can enter a general conversation."""
     from . import tool_history
     from .service_tools import default_skills, tool_spec
     if not any(channel in r.get("links", []) for r in config["rules"].values()):
@@ -375,7 +412,7 @@ def linked_scripts(owner, raw, config, channel):
         if not set(script.entry.get("operations",[]))<=tool_capabilities.GENERAL or channel not in rule(config,script.tool_id)["links"]:
             continue
         alias = "library_" + script.tool_id[6:30]
-        spec = tool_spec(alias, script.skill["name"] + " · " + str(script.entry.get("description") or script.name)[:500],
+        spec = tool_spec(alias, script.skill["name"] + " · " + str(script.entry.get("description") or script.name)[:500] + " Execution follows the isolated tool policy. External actions require separate authorization.",
                          script.entry["input_schema"])
         entries[alias] = {"id":script.tool_id,"version":script.version,"spec":spec,"name":script.name,"operations":script.entry.get("operations",[])}
     return entries

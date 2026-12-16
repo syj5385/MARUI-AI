@@ -47,7 +47,9 @@ async def snapshot(flow, args):
                 raise SheetsMcpError("tool_in_use")
             if action == "restore":
                 details["target_version"] = args["target_version"]
-                if rule["links"] != [channel] or await db.one("""SELECT 1 FROM managed_services m
+                # The two personal chats share one version. Disclose every affected link before approval.
+                details["affected_channels"] = rule["links"]
+                if not set(rule["links"]) <= set(tool_policy.CHAT_CHANNELS) or await db.one("""SELECT 1 FROM managed_services m
                     JOIN managed_service_profiles p USING(registration_id), json_each(p.skill_ids) s
                     WHERE m.owner_id=? AND s.value=?""",(owner,item.skill["id"])):
                     raise SheetsMcpError("tool_in_use")
@@ -73,6 +75,8 @@ async def manage(flow, args):
     titles = {"configure":"채널 도구 설정 변경", "archive":"이 채널에서 도구 사용 중지",
               "import":"보관함 패키지 설치 · 자동 연결 없음", "export":"도구 소스 ZIP 첨부",
               "restore":"도구 버전 복원", "optimize":"현재 키의 설정으로 도구 최적화 실행"}
+    if action == "restore" and len(stamp[2]["affected_channels"]) == 2:
+        titles["restore"] += " · 일반 대화와 Instant"
     request = {"title":titles[action], "details":encoded(stamp[2]), "single_use":True}
     if not await flow.gateway.approvals.request(flow.turn,flow.signal,request,scope="general_other"):
         raise SheetsMcpError("tool_not_allowed")

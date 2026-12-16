@@ -20,7 +20,7 @@ async def test_all_only_contracts_and_owner(server):
     assert (await server.post(PATH,headers=KEY,json={})).status_code==202
     rows=await done(server)
     assert rows["gateway.tool_search"]["status"]=="declared"
-    assert rows["gateway.tool_secure_input"]["status"]=="blocked"
+    assert rows["gateway.tool_secure_input"]["status"]=="declared"
     assert rows["gateway.ubuntu_runner_shell"]["status"]=="blocked"
     assert (await server.get(PATH,headers=OTHER)).json()["items"]==[]
     assert not await server.gateway.db.one("SELECT 1 FROM tool_jobs")

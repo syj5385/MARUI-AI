@@ -21,6 +21,8 @@ def run(case):
         scope["__file__"]=file["path"]
         exec(compile(file["source"],file["path"],"exec"),scope)
     def mock(name,/,**kwargs):
+        if name=="gateway.secret" and kwargs.get("field") in case.get("fields",[]):
+            return {"value":"synthetic-fixture"}
         if name not in case["permissions"]:
             raise PermissionError()
         if name not in case["mocks"]:
@@ -75,7 +77,17 @@ def cases(entry):
         tests=[{"input":sample(entry["input_schema"])}]
     if not isinstance(tests,list) or not 1<=len(tests)<=10 or len(canonical(tests))>8192:
         raise SheetsMcpError("invalid_tool_tests")
-    for case in tests:
+    from .secret_contract import mismatch
+    for i,case in enumerate(tests):
+        if isinstance(case,dict):
+            for key in ("input","expected"):
+                if key=="expected" and key not in case and not entry.get("secret_fields"):
+                    continue
+                schema=entry.get("input_schema" if key=="input" else "output_schema",{})
+                if not isinstance(case.get(key),dict) or not tool_schema.matches(case[key],schema):
+                    exc=SheetsMcpError("test_example_required")
+                    exc.detail=mismatch(case.get(key),schema,f"tests[{i}].{key}")
+                    raise exc
         if (not isinstance(case,dict) or set(case)-{"input","expected"} or not isinstance(case.get("input"),dict)
                 or not tool_schema.matches(case["input"],entry["input_schema"])
                 or ("expected" in case and (not isinstance(case["expected"],dict)
@@ -133,7 +145,7 @@ def sources(script):
 async def verify(runtime, owner, script):
     entry=script.entry
     tests=cases(entry)
-    synthetic={"files":sources(script),"permissions":entry.get("operations",[]),"name":script.name,
+    synthetic={"fields":[f["id"] for f in entry.get("secret_fields",[])],"files":sources(script),"permissions":entry.get("operations",[]),"name":script.name,
                "mocks":entry.get("mocks",{}),"inputs":[test["input"] for test in tests]}
     payload={"bridge":False,"files":[{"path":"test.py","source":HARNESS}],"input":synthetic}
     result=await isolated(runtime,owner,payload,entry.get("wheels",[]))
@@ -227,7 +239,7 @@ def run(job,operation):
 """})
         payload["input"]["only"]=op
         # Inject synthetic responses into a private copy only. No real transport or token.
-        if adapter["transport"]=="registered_https":
+        if adapter["transport"]=="direct":
             original=payload["sdk"][op]
             local=original["source"]+"\n_implementation=adapt\n"
             local+="def adapt(arguments,exchange):\n    def fixture(request):\n"

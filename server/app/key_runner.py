@@ -182,10 +182,24 @@ class SkillRunner:
                     raise SheetsMcpError("runner_disconnected")
                 runtime = self.db.tool_runtime
                 sid = self.channel.removeprefix("service:")
+                proof=None
+                if operations is not None and self.channel.startswith("service:"):
+                    from . import vault,skill_files,tool_history
+                    async with self.db.lock:
+                        script=tool_history.target(self.owner,await skill_files.load(self.db,self.owner),self.binding[0])
+                        auth=await vault.resolve(self.db,self.owner,script,arguments["arguments"],
+                            "service:"+operations.bridge.registration_id) if script and vault.fields(script) else None
+                    if auth:
+                        if auth["ask"]:
+                            req={"title":"서비스 계정 사용 승인 · "+script.name,"single_use":True,"vault_confirmation":True,
+                                 "details":auth["target"]+" · "+auth["alias"]}
+                            vault.require(await runtime.gateway.approvals.request(operations.bridge.turn,self.cancel,
+                                req,scope="general_other"),"tool_not_allowed")
+                        proof=auth["proof"]
                 item = await runtime.enqueue(self.owner, sid, *self.binding,
                     arguments["arguments"] if operations is not None else arguments, uuid.uuid4().hex,
                     background=False, operations=operations, timeout=self.timeout_seconds,
-                    expected=self.stamp, turn=self.turn)
+                    expected=self.stamp, turn=self.turn, secret_proof=proof)
                 return await runtime.wait(item["job_id"],self.owner,self.cancel,detach=bool(self.turn and operations is None))
             finally:
                 if operations is not None:

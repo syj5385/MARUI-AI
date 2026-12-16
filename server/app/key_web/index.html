@@ -18,7 +18,7 @@
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/keys/app.js?v=sdk-runtime-11"></script>
+  <script defer src="/keys/app.js?v=direct-vault-1"></script>
 </head>
 <body>
   <header class="topbar key-topbar">
@@ -104,42 +104,8 @@
         <p>검토 후 코드 검증과 배포가 필요합니다. 검토만으로 실행 권한이 바뀌지 않습니다.</p>
         <div id="sdk-requests"></div>
         <details><summary>서버 공통 SDK 버전 · 패키지 검토</summary><div id="sdk-admin"></div></details>
-        <h3>인증 연결</h3><div id="sdk-connections"></div>
-        <p>신뢰하는 인증 확인 전용 HTTPS 주소만 등록하세요. 읽기 전용 GET의 성공 여부만 반환합니다. 주소에 계정이나 토큰을 넣지 마세요.</p>
-        <label for="sdk-name">연결 ID</label>
-        <input id="sdk-name" required pattern="[a-z][a-z0-9_\-]{0,47}" maxlength="48" placeholder="example_auth">
-        <label for="sdk-url">인증 확인 주소</label>
-        <input type="url" id="sdk-url" required maxlength="500" placeholder="https://example.org/account/check">
-        <label for="sdk-path">도구 API 경로 (선택)</label>
-        <input id="sdk-path" placeholder="/api/status" maxlength="301" autocomplete="off">
-        <p>비워 두면 인증 확인만 합니다. 경로를 입력하면 같은 HTTPS 호스트에서 아래 메서드와 공개 응답 필드만 허용합니다.</p>
-        <fieldset><legend>허용할 요청</legend><div class="model-chips">
-          <label class="model-chip"><input type="radio" name="method" value="GET" checked> GET</label>
-          <label class="model-chip"><input type="radio" name="method" value="POST"> POST</label>
-          <label class="model-chip"><input type="radio" name="method" value="PUT"> PUT</label>
-          <label class="model-chip"><input type="radio" name="method" value="PATCH"> PATCH</label>
-          <label class="model-chip"><input type="radio" name="method" value="DELETE"> DELETE</label>
-        </div></fieldset>
-        <fieldset><legend>응답 형식 · 미디어는 공개 응답 필드 없이 GET만 사용</legend><div class="model-chips">
-          <label class="model-chip"><input type="radio" name="media" value="" checked> JSON</label>
-          <label class="model-chip"><input type="radio" name="media" value="image/jpeg"> JPEG</label>
-          <label class="model-chip"><input type="radio" name="media" value="image/png"> PNG</label>
-          <label class="model-chip"><input type="radio" name="media" value="video/mp4"> MP4</label>
-          <label class="model-chip"><input type="radio" name="media" value="video/webm"> WebM</label>
-          <label class="model-chip"><input type="radio" name="media" value="audio/mpeg"> MP3</label>
-          <label class="model-chip"><input type="radio" name="media" value="audio/wav"> WAV</label>
-          <label class="model-chip"><input type="radio" name="media" value="multipart/x-mixed-replace"> MJPEG · 15초</label>
-        </div></fieldset>
-        <label for="sdk-fields">공개 응답 필드 (쉼표로 구분)</label>
-        <input id="sdk-fields" placeholder="status,temperature" maxlength="480">
-        <label><input type="checkbox" id="sdk-public"> API에 인증정보를 보내지 않음</label>
-        <fieldset><legend>인증 방식</legend><div class="model-chips">
-          <label class="model-chip"><input type="radio" name="scheme" value="basic" checked> 계정과 비밀번호</label>
-          <label class="model-chip"><input type="radio" name="scheme" value="digest"> Digest SHA-256</label>
-          <label class="model-chip"><input type="radio" name="scheme" value="bearer"> Bearer 토큰</label>
-        </div></fieldset>
       </div>
-      <div class="dialog-actions decision-actions"><button type="submit" class="button primary">연결 등록</button></div>
+      <div class="decision-actions"><button type="button" id="sdk-done">확인</button></div>
     </form>
   </dialog>
   <dialog id="key-dialog" aria-labelledby="dialog-title" class="decision-dialog">
@@ -203,7 +169,7 @@
           </button>
         </div>
         <div id="default-instructions-preview" class="markdown-preview is-empty"></div>
-        <textarea id="default-instructions" name="default_instructions" maxlength="6000" hidden></textarea>
+        <textarea id="default-instructions" name="default_instructions" maxlength="10000" hidden></textarea>
       </div>
       <div class="dialog-actions decision-actions"><button class="button primary" type="submit">키 발급</button></div>
     </form>
@@ -264,7 +230,7 @@
           </button>
         </div>
         <div id="edit-default-instructions-preview" class="markdown-preview is-empty" aria-describedby="edit-instructions-note"></div>
-        <textarea id="edit-default-instructions" maxlength="6000" hidden></textarea>
+        <textarea id="edit-default-instructions" maxlength="10000" hidden></textarea>
         <p id="edit-instructions-note" class="field-note">저장하면 이 키의 다음 요청부터 적용됩니다. 지침을 지우려면 빈칸으로 저장하세요.</p>
       </div>
       <div class="dialog-actions decision-actions"><button class="button primary" type="submit">저장</button></div>

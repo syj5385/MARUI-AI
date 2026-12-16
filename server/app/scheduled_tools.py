@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from cryptography.fernet import InvalidToken
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
+from . import vault, tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid, utc
 
@@ -18,14 +18,46 @@ Credentials = re.compile(r"(?i)(?:bearer\s+\S+|(?:sk-|ghp_|AKIA)[a-zA-Z0-9_-]{16
 
 
 READ_STATE = frozenset({"gateway.state.get","gateway.state.list","gateway.state.search","gateway.state.history"})
-SCHEDULED = READ_STATE | {"gateway.runtime","gateway.attachment"}
+SCHEDULED = READ_STATE | {"gateway.runtime","gateway.attachment","gateway.network"}
+
+def permitted(operations):
+    try:
+        tool_capabilities.network_mode(operations)
+    except SheetsMcpError:
+        return False
+    return all(op in SCHEDULED or tool_capabilities.ADAPTERS.get(op,{}).get("transport") in ("none","direct")
+               for op in operations)
+
+
+async def credential(db,owner,script,tool,channel):
+    if not vault.fields(script):
+        return None
+    if channel.startswith("service:"):
+        raise ValueError("서비스 전용 계정은 예약에 상속되지 않습니다. 일반 또는 Instant에서 연결하세요.")
+    if tool.file and tool.file.field==script.entry["target_field"]:
+        raise ValueError("대상 ID는 고정된 입력값으로 지정하세요.")
+    try:
+        return await vault.resolve(db,owner,script,tool.arguments,channel,schedule=True)
+    except SheetsMcpError as exc:
+        raise ValueError("비밀값 보관함에서 해당 도구 버전과 대상의 계정 연결을 확인하세요.") from exc
+
+
+async def bind_schedule(db,session,key,tool):
+    await db.run("DELETE FROM vault_schedules WHERE id=?",(key,))
+    if tool:
+        owner=session["owner_id"]
+        script,channel=await resolve(db,owner,session["session_id"],tool,register=True)
+        if auth:=await credential(db,owner,script,tool,channel):
+            await db.run("INSERT INTO vault_schedules VALUES(?,?,?,?,?,0)",
+                         (key,owner,script.tool_id,auth["target"],auth["item"]))
+
 
 
 class ScheduledOperations:
     """Only stateless SDK callbacks can be reconstructed after a worker restart."""
     def __init__(self, script):
         self.permissions = frozenset(script.entry.get("operations", []))
-        if not self.permissions <= SCHEDULED:
+        if not permitted(self.permissions):
             raise SheetsMcpError("skill_operation_denied")
         self.bridge = self
 
@@ -137,7 +169,7 @@ async def allowed(db,owner,sid):
         "SELECT tool_id,version,status FROM tool_checks WHERE owner_id=?",(owner,))}
     result=[]
     for script in tool_history.scripts(owner,catalog["skills"]):
-        if (not set(script.entry.get("operations",[])) <= SCHEDULED or tool_policy.mode(cfg,script.tool_id,channel)=="disabled"
+        if ((rid and vault.fields(script)) or not permitted(script.entry.get("operations",[])) or tool_policy.mode(cfg,script.tool_id,channel)=="disabled"
                 or (script.skill["id"] not in linked if rid else channel not in tool_policy.rule(cfg,script.tool_id)["links"])):
             continue
         result.append((script,checks.get((script.tool_id,script.version),"legacy"),channel))
@@ -152,7 +184,7 @@ async def choices(db,owner,sid):
 
 async def pinned(db,owner,current,version):
     """Use only the retained, owner-specific snapshot. Never follow a newer version mid-run."""
-    if not current or not set(current.entry.get("operations",[])) <= SCHEDULED:
+    if not current or not permitted(current.entry.get("operations",[])):
         raise ValueError("예약 대상이 비활성화되었거나 권한이 변경됐습니다.")
     check=await db.one("SELECT status FROM tool_checks WHERE owner_id=? AND tool_id=? AND version=?",
                        (owner,current.tool_id,version))
@@ -204,6 +236,7 @@ async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
             script=current
     if not tool_schema.matches(args,script.entry["input_schema"]):
         raise ValueError("도구 입력 규격을 확인하세요.")
+    if register:await credential(db,owner,script,tool,channel)
     return script,channel
 
 
@@ -257,14 +290,20 @@ async def reserve(db,session,row,spec,now,manual,request_id):
     script,channel=await resolve(db,owner,sid,tool,upgrade=True)
     if channel!=spec.execution_channel:
         raise ValueError("실행 채널이 바뀌어 다시 설정해야 합니다.")
+    auth=await credential(db,owner,script,tool,channel)
+    mapping=await db.one("SELECT * FROM vault_schedules WHERE id=? AND owner_id=?",(key,owner))
+    if bool(mapping)!=bool(auth) or (auth and (mapping["blocked"] or mapping["item"]!=auth["item"]
+            or mapping["tool_id"]!=script.tool_id or mapping["target"]!=auth["target"])):
+        raise ValueError("예약의 계정 연결을 다시 확인하세요.")
     changed=script.version!=tool.version
     if changed:
         tool.version=script.version
         await db.run("UPDATE schedules SET spec=? WHERE schedule_id=?",(spec.model_dump_json(),key))
     rid=uid("occ")
-    state="checking" if tool.file else "waiting" if tool.approval=="always" else "ready"
+    state="checking" if tool.file else "waiting" if tool.approval=="always" or (auth and auth["ask"]) else "ready"
     why="검증한 호환 버전으로 변경 · " if changed else ""
     detail=why+("파일 확인 중" if state=="checking" else "실행 승인 대기" if state=="waiting" else "실행 대기")
+    if auth and auth["ask"]:detail+=" · 계정 사용 승인 필요 · "+auth["alias"]+" · "+auth["target"]
     await db.run("""INSERT INTO automation_runs(session_id,kind,title,status,detail,created)
                     VALUES(?,'tool',?,?,?,?)""",(sid,spec.title,state,detail,now))
     history=(await db.one("SELECT last_insert_rowid() AS id"))["id"]
@@ -272,6 +311,7 @@ async def reserve(db,session,row,spec,now,manual,request_id):
         detail,version,channel,target,history_id,expires,upgraded) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (rid,key,marker,sid,spec.title,spec.model_dump_json(),now,state,detail,script.version,channel,spec.target,
          history,now+tool.hours*3600 if state=="waiting" else None,int(changed)))
+    if auth:await db.run("INSERT INTO vault_runs VALUES(?,?)",(rid,auth["proof"]))
     if state=="waiting":
         await request_approval(db,rid,sid,spec.title,detail,now,tool.hours)
 
@@ -345,9 +385,10 @@ async def file_step(service,row,tool):
             async with db.tx():
                 saved=await db.run("""UPDATE scheduled_tool_runs SET spec=?,state='ready' WHERE id=? AND state='checking'""",
                                    (encoded(spec),row["id"]))
-                if saved and need:
+                account=await db.one("SELECT 1 FROM vault_runs WHERE id=?",(row["id"],))
+                if saved and (need or account and "계정 사용 승인 필요" in row["detail"]):
                     await request_approval(db,row["id"],row["session_id"],row["title"],
-                        "입력 파일이 변경됐습니다. 이 버전만 승인하세요." if changed else "실행 승인 대기",time.time(),tool.hours)
+                        ("입력 파일이 변경됐습니다. 이 버전만 승인하세요." if changed else "실행 승인 대기") + (" · "+row["detail"] if account else ""),time.time(),tool.hours)
             return
         data=await tool_files.download(db,owner,channel,{"path":source.path,"token":source.token})
         if len(data)>96000:

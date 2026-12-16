@@ -39,7 +39,7 @@ const section=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
      area.scrollTop=area.scrollHeight;
      const footer=dialog.querySelector(".decision-actions").getBoundingClientRect();
      return area.scrollWidth<=area.clientWidth+1 && footer.bottom<=innerHeight+1 &&
-       dialog.querySelector('[value="bearer"]').getBoundingClientRect().bottom< footer.top+1;
+       !dialog.querySelector('[value="bearer"]') && area.getBoundingClientRect().bottom<=footer.top+1;
    }));
    assert.deepEqual(errors,[]);
    await page.evaluate(()=>el("sdk-dialog").close());

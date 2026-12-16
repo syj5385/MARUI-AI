@@ -17,6 +17,7 @@ class Decision(BaseModel):
     revision: int = Field(ge=1, le=2**53-1)
     action: Literal["develop", "reject", "deploy", "decline", "cancel", "extend", "retry", "retry_install"]
     release: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    execution_mode: Literal["auto","conditional","ask"] | None = None
     password: SecretStr | None = Field(default=None, max_length=PASSWORD_MAX)
 
 
@@ -195,6 +196,12 @@ async def decide(db, login, who, body):
         row=await check()
         if admin and not await db.one("SELECT 1 FROM web_admin WHERE id=1 AND salt=?",(salt,)):
             raise BackendError("extension_changed",409)
+        direct = body.action == "deploy" and json.loads(row["review"] or "{}").get("direct")
+        if body.execution_mode is not None and not direct:
+            raise BackendError("invalid_decision",422)
+        if direct:
+            await db.run("INSERT INTO sdk_execution_defaults VALUES(?,?,?)",
+                         (row["release"], row["owner_id"], body.execution_mode or "ask"))
         if body.action=="retry_install":
             from .extension_deploy import resume
             if await db.one("""SELECT 1 FROM tool_extension_installs WHERE request_id=?

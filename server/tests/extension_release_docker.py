@@ -12,7 +12,8 @@ from test_gateway import server
 from test_extension_deploy import prepare,approve_install
 
 @pytest.mark.asyncio
-async def test_adapter_docker(server,tmp_path,monkeypatch):
+@pytest.mark.parametrize("case",["install","direct"])
+async def test_adapter_docker(server,tmp_path,monkeypatch,case):
     root=tmp_path/"controller"
     root.mkdir()
     ctl=Controller(root,"tmp"+uuid.uuid4().hex[:8])
@@ -32,7 +33,7 @@ async def test_adapter_docker(server,tmp_path,monkeypatch):
         monkeypatch.setattr(db,"tool_runtime",runtime)
         await runtime.start()
         try:
-            rid,_=await prepare(server,monkeypatch,"install",docker=True)
+            rid,_=await prepare(server,monkeypatch,case,docker=True)
             await deploy.deploy(server.gateway,rid)
             row=await flow.get(db,rid)
             assert row["state"]=="resuming",row["state"]
@@ -42,15 +43,22 @@ async def test_adapter_docker(server,tmp_path,monkeypatch):
                 script=tool_history.target("first",await skill_files.load(db,"first"),receipt["tool_id"])
             payload=tool_runtime.job_payload({"bridge":True},script,{"n":21})
             assert "gateway.example" in payload["sdk"]
+            if case=="direct":
+                async def unexpected_bridge(*args):
+                    raise AssertionError("direct adapter used relay")
+                job=await runtime.enqueue("first",row["session_id"],script.tool_id,script.version,{"n":21},
+                    "test-live",turn=row["card_turn"],background=False,operations=unexpected_bridge)
+                assert await asyncio.wait_for(runtime.wait(job["job_id"],"first",asyncio.Event()),30)=={"sum":23}
+                await deploy.restore(db,rid,row["release"])
+                return
             value=await tool_testing.isolated(runtime,"first",payload,[])
             assert value=={"sum":23},value
-            # Exercise the offline HTTPS fixture with a real worker. Changing the second
+            # Exercise the offline direct fixture with a real worker. Changing the second
             # request must fail before an installation is offered, with no live bridge.
             import copy
             probe=copy.deepcopy(script)
-            probe.entry["operations"].append("gateway.http")
             probe.entry["input_schema"]={"type":"object"}
-            adapter=dict(transport="registered_https",source=(
+            adapter=dict(transport="direct",source=(
                 "def adapt(arguments,exchange): return exchange({'label':arguments['name']})"),
                 tests=[dict(arguments={"name":str(n),"connection":"fixture"},request={"label":str(n)},
                     response={"sum":n},expected={"sum":n}) for n in (3,4)])
@@ -60,7 +68,7 @@ async def test_adapter_docker(server,tmp_path,monkeypatch):
                 assert await check(runtime,"first",probe,"gateway.example",adapter) is None
                 adapter["tests"][1]["request"]={"label":"wrong"}
                 assert await check(runtime,"first",probe,"gateway.example",adapter)==(1,"execution")
-                assert adapter["transport"]=="registered_https"
+                assert adapter["transport"]=="direct"
             deploy.unpublish("gateway.example")
             await deploy.recover(server.gateway)
             assert "gateway.example" in deploy.caps.ADAPTERS
@@ -71,3 +79,6 @@ async def test_adapter_docker(server,tmp_path,monkeypatch):
             deploy.unpublish("gateway.example")
             await runtime.close()
             await controller.cleanup()
+            network=ctl.namespace+"-tool-egress"
+            if case=="direct" and network in (await command("docker","network","ls","--format","{{.Name}}")).splitlines():
+                await command("docker","network","rm",network)

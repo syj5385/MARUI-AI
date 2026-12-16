@@ -48,6 +48,17 @@ async def prepare(server,monkeypatch,case,*,docker=False):
     db=dev.db
     registry=Registry(case)
     async def generate(*a):
+        if case == "direct":
+            return json.dumps(dict(SAMPLE,transport="direct",source="""import socket
+def adapt(arguments,exchange):
+    if exchange is not None:
+        return exchange(arguments)
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as peer:
+        peer.settimeout(2)
+        peer.bind(("127.0.0.1",0))
+        peer.sendto(str(arguments["n"]+2).encode(),peer.getsockname())
+        return {"sum":int(peer.recv(16))}
+""",tests=[dict(arguments={"n":n},request={"n":n},response={"sum":n+2},expected={"sum":n+2}) for n in (2,3)]))
         return json.dumps(dict(SAMPLE,contract="Add two to the input integer.",source="def adapt(arguments,exchange): return {'sum':arguments['n']+2}",
             tests=[dict(arguments={"n":n},expected={"sum":n+2}) for n in (2,3)]))
     async def auxiliary(*a,**kwargs):
@@ -72,6 +83,9 @@ async def prepare(server,monkeypatch,case,*,docker=False):
     assert row["state"]=="review",row
     await web_login.set_password(db,"testing-only")
     body=dict(request_id=rid,revision=row["revision"],release=row["release"],password="testing-only",action="deploy")
+    if case == "direct":
+        assert json.loads(row["review"])["direct"]
+        body["execution_mode"]="conditional"
     reply=await server.post(caps.PATH,headers=dict(KEY,origin="https://test"),json=body)
     assert reply.is_success,reply.text
     async with db.tx():
@@ -102,6 +116,11 @@ async def approve_install(server,rid,case,timeout=25):
             await asyncio.sleep(.5)
     assert card["state"]==("denied" if case=="decline" else "installed"),card
     assert card["receipt"]["proposal_id"]
+    if case!="decline":
+        from app import tool_policy
+        receipt=await db.one("SELECT tool_id FROM tool_extension_installs WHERE request_id=?",(rid,))
+        cfg=await tool_policy.settings(db,row["owner_id"])
+        assert cfg["rules"][receipt["tool_id"]]=={"links":["general","instant"],"key":"on_demand"}
     await deploy.deploy(server.gateway,rid)
     assert len(await db.all("SELECT * FROM tool_extension_installs"))==1
     assert len(await db.all("SELECT * FROM automation_messages WHERE kind='extension_resume'"))==1
@@ -173,3 +192,25 @@ def test_reserved_sdk_result():
     candidate=dict(SAMPLE,tests=[dict(arguments={"n":n},expected={"error":"bad"}) for n in (2,3)])
     with pytest.raises(ValueError,match="reserved_result"):
         sdk.parse(json.dumps(candidate))
+
+
+@pytest.mark.asyncio
+async def test_direct_sdk_admin_mode_bound_to_owner_and_version(server,monkeypatch):
+    from app import execution_approval as policy
+    rid,_=await prepare(server,monkeypatch,"direct")
+    db=server.gateway.db
+    row=await flow.get(db,rid)
+    release=row["release"]
+    assert await policy.sdk_defaults(db,row["owner_id"])=={release:"conditional"}
+    assert await policy.sdk_defaults(db,"other")=={}
+    op=row["capability"]
+    monkeypatch.setitem(caps.ADAPTERS,op,dict(transport="direct",release=release))
+    spec=policy.descriptor("a","v1","demo",[op])
+    for mode in ("auto","conditional","ask"):
+        result=policy.describe(spec,"auto",None,1,{release:mode})
+        assert result["mode"]==mode and result["direct"]
+        assert policy.describe(spec,"auto",None,2,{release:mode})["mode"]=="ask"
+        assert policy.describe(spec,"auto",None,1,{"other":mode})["mode"]=="ask"
+    assert caps.network_mode([op])=="direct"
+    spec["operations"].append("gateway.network")
+    assert policy.describe(spec,"auto",None,1,{release:"auto"})["mode"]=="ask"

@@ -14,13 +14,23 @@ from .store import encoded, uid
 
 # Shared by the callable description and the per-turn reminder for existing threads.
 SDK_BOUNDARY = (
+    "Library tools installed or auto-registered from general or Instant link to BOTH chats on that key, "
+    "on demand by default. Check linked_channels and current search results before reuse. Use tool_search, "
+    "tool_describe and tool_call when deferred. Do not reinstall for the other chat. Respect disabled links, "
+    "runner access and execution approvals. Temporary, session and service scopes stay local. "
     "Keep device and service actions (e.g. camera status, movement, snapshot and live view) in tools. "
     "Check search and requests for tools, SDK contracts, connections and open tickets. Prefer supported "
     "Python packages already allowed in this runtime. Pass only approved package digests from requests.packages in wheels for build. Never fetch packages in a job. Judge reuse by purpose and inputs/outputs, not names. "
     "Group shared needs, reuse existing tickets and request only the smallest missing reusable capability. "
     "Never file one SDK request per action. Distinguish missing setup, permission or approval from missing SDK support. "
-    "Adapters support local computation or registered HTTPS only. If a new transport, authentication scheme "
-    "or package installation is required, report the missing prerequisite and stop."
+    "In general, Instant or managed service, search then submit a "
+    "library tool for direct LAN/Internet. Declare gateway.network in operations, "
+    "mock it as {live:false} in mocks, branch on operation('gateway.network')['live'] and simulate offline. "
+    "Use any protocol over TCP/UDP in the single network slot, no first admin network approval. "
+    "Explain the target and data before use. No destination filtering. Use declared vault fields only for credentials. "
+    "Do not mix direct access with state, file, service or inference operations. "
+    "Only request a new direct SDK for reusable logic. Administrator deployment and key access apply to new SDKs. "
+    "Stop for missing protected authentication or packages. Never retry uncertain effects."
 )
 
 
@@ -28,9 +38,10 @@ def guidance(specs):
     names={s["name"] for s in specs or ()}
     rules=["Use a suitable visible tool directly. Never infer a missing capability from shell contents. "
            "Separate missing permissions, disconnected channels, unsupported operations and pending approval. "
+           "In general/Instant, verified pure scripts inherit the key approval mode unless a version preference applies. Batch synthetic cases. Do not retry denied or expired approvals. "
            "For queued work use the existing job/card. Never replay uncertain effects."]
     if "tool_secure_input" in names:
-        rules.append("For credentials use only tool_secure_input with a registered connection. No secret in forms, shell, model inputs, files or logs. Never claim the user authenticated merely because a card exists.")
+        rules.append("Use tool_secure_input with exact installed tool_id, version and stable target. Registration stores permanently without probing. For changes, direct the user to vault settings. No secret in forms, shell, model inputs, files or logs. Never claim the user authenticated merely because a card exists.")
     if "tool_search" in names:
         rules.append("If needed search by purpose, then tool_describe. Call deferred tools with tool_call and exact ID/version. Refresh stale versions once.")
     if "general_memory_edit" in names:
@@ -42,28 +53,29 @@ def guidance(specs):
         rules.append("For missing reusable logic use tool_develop search before build or repair. Test with synthetic data. For an installation check proposals, search, then submit structured build fields. SKILL.md edits alone do not install tools. "
                      "Run the verified handle in this turn. Check returned scope before claiming registration. "
                      "For general or Instant management use history or usage before proposing an approved change. Never report an optimization as a successful diagnostic. "
-                     "For private state use gateway.state.* with explicit scope and revision. Use gateway.file.* for approved paths and gateway.card for typed interactive actions in general or Instant. For external APIs use gateway.http with a registered connection and approved tool version. For a failing linked script use diagnose then diagnosis. Distinguish blocked, untested and failed. For a feasible missing adapter use request_capability once and report the ticket and stage. Development is approved on the original chat card, deployment separately in its administrator dialog, including exact package sources, hashes, test evidence and scope. Any drift requires fresh review. Never request admin passwords. A queue or legacy review does not imply deployment. After deployment the server resumes once. Inspect requests and proposals first. For an interrupted automated request, including one without a receipt, only the owner can request a fresh proposal on the original card if available. Distinguish installation and live authorization. Require installation approval and verify its receipt. Never retry a live action. No credentials in arguments, code, state, files or chat.")
+                     "For private state use gateway.state.* with explicit scope and revision. Use gateway.file.* for approved paths and gateway.card for typed interactive actions in general or Instant. For authentication consult requests.credential_contract and declare secret_fields and target_field. Services require separate grants in vault settings. For a failing linked script use diagnose then diagnosis. Distinguish blocked, untested and failed. For a feasible missing adapter use request_capability once and report the ticket and stage. Development is approved on the original chat card, deployment separately in its administrator dialog, including exact package sources, hashes, test evidence and scope. Any drift requires fresh review. Never request admin passwords. A queue or legacy review does not imply deployment. After deployment the server resumes once. Inspect requests and proposals first. For an interrupted automated request, including one without a receipt, only the owner can request a fresh proposal on the original card if available. Distinguish installation and live authorization. Require installation approval and verify its receipt. Never retry a live action. No credentials in arguments, code, state, files or chat.")
     return " ".join(rules)
 
 
+from . import secret_contract
 NAME = "tool_develop"
-SPEC = tool_spec(NAME, """Develop a missing Python tool. First search existing and archived tools.
+SPEC = tool_spec(NAME, secret_contract.GUIDE+"\n"+"""Develop a missing Python tool. First search existing and archived tools.
+Group mock cases into tests for one build. General and Instant isolated runs use auto, conditional (isolated_tool rules), or ask. Temporary preferences end with this request. Saved preferences bind the current library version. Never request broader access to bypass a denial. Approval of a script does not authorize an SDK effect.
 General/Instant management uses the current linked tool_id and version. Use history, usage, configure with mode, archive to disable in this channel, restore with target_version, or export to attach a ZIP. Import with action import and name of a package in the owner's imports folder. No automatic linking. Optimize uses the current key policy. Changes and export require one-time approval.
 Use diagnose with tool_id and version to test one available tool without live effects. Use diagnosis to read its latest result. A declared tool or missing fixture is not a successful test.
 For an installation check proposals in this session first, search existing tools, then submit the same
 structured fields as build for one tool. Gateway creates scripts.json from these fields. Never send a
 filesystem path or SKILL.md as source. submit requires one-time approval and returns an installation receipt.
-Installation in a service links only that service. For general or Instant access use the original chat
-or link an eligible tool in settings. Never use shell access to bypass missing SDK capabilities.
+Installation in a service links only that service. Link eligible service tools to chats explicitly in settings. Never use shell access to bypass missing SDK capabilities.
 """ + SDK_BOUNDARY + """
-Use gateway.ai.infer only for a single bounded, separately approved foreground inference on non-sensitive text. Use requests to discover SDK operations. Use gateway.media with only a registered media connection for an attachment or bounded 15-second MJPEG preview in general or Instant. Never pass media bytes to the model. Prepare deterministic operation arguments. Pending HTTPS approval releases the slot. A changed operation when resuming stops the job. gateway.http runs only in the single network slot, queues when occupied and accepts registered HTTPS connection IDs only, never URLs or credentials. Obtain confirmation for external effects. If credential_required, use tool_secure_input in the linked general or Instant chat. Never automatically retry an unknown HTTP result. Only managed services can request service operations. Use requests for contracts.
+Use gateway.ai.infer only for a single bounded, separately approved foreground inference on non-sensitive text. Use requests to discover SDK operations. Send verified attachments to the user, never media bytes to the model. Direct jobs may publish JPEGs via gateway.preview. Never retry uncertain effects. Only managed services can request service operations. Use requests for contracts.
 Propose a Python tool with explicit SDK operations and synthetic mocks for every
 operation. Define run(job, operation) using job["arguments"]. It needs separate user approval before installation.
-Use requests to inspect available SDK contracts, secure connections and your request statuses. Shared SDKs require per-key release access under Tools > SDK library. Check runner storage for slot occupancy, queued work and referenced environments. Never infer permission from discovery.
+Use requests to inspect available SDK contracts, credential_contract and your request statuses. Shared SDKs require per-key release access under Tools > SDK library. Check runner storage for slot occupancy, queued work and referenced environments. Never infer permission from discovery.
 For approved SDK dependencies build adds their pinned wheel digests automatically. For a feasible shared adapter use request_capability with the original tool name, a reusable capability (gateway.*) and a short
 reason without personal data. The original chat card shows stage and asks for development consent.
 Instant receives only a link for a different original chat. Never ask for administrator passwords.
-Queued is not deployed. Failed or restored requests require the owner to explicitly approve a retry on that same card. Automatic installation tests the tool with every reviewed SDK example. Preserve optional fields, and reserve top-level error for failures. Independent checks reject mutable inputs and retries after denial or timeout. SDK work allows up to five repairs under a 60-minute default budget, 15 minutes per verification. Approved adapters execute only inside isolated tool jobs. Declare gateway.http for registered HTTPS transport. On successful deployment the server resumes once. If interrupted, check the receipt and SDK, then use the original card for retry. Only for legacy reviews without automated deployment use resume with request_id
+Queued is not deployed. Failed or restored requests require the owner to explicitly approve a retry on that same card. Automatic installation tests the tool with every reviewed SDK example. Preserve optional fields, and reserve top-level error for failures. Independent checks reject mutable inputs and retries after denial or timeout. SDK work allows up to five repairs under a 60-minute default budget, 15 minutes per verification. Approved adapters execute only inside isolated tool jobs. On successful deployment the server resumes once. If interrupted, check the receipt and SDK, then use the original card for retry. Only for legacy reviews without automated deployment use resume with request_id
 and the candidate build fields for a one-time installation proposal in the same session and channel.
 Use library scope. This requires explicit approval even when automatic registration is disabled.
 Check proposals and requests for the receipt and verified status. A replayed receipt is historical only. Search again to confirm the installed version is still linked. Never repeat a live action as part of resumption.
@@ -83,6 +95,7 @@ source and a new regression test for code defects. Never repeat external effects
         "input_schema":{"type":"object"},"output_schema":{"type":"object"},
         "tests":{"type":"array","items":{"type":"object"}},"reusable":{"type":"boolean"},
         "wheels":{"type":"array","maxItems":12,"uniqueItems":True,"items":{"type":"string","pattern":"^[a-f0-9]{64}$"}},
+        "secret_fields":{"type":"array","items":{"type":"object"}},"target_field":{"type":"string"},
         "operations":{"type":"array","items":{"type":"string"}},"mocks":{"type":"object"},
         "scope":{"type":"string","enum":["turn","session","library"]},
         "tool_id":{"type":"string"},"version":{"type":"string"},"arguments":{"type":"object"}}})
@@ -108,14 +121,16 @@ def make(owner,args):
         raise SheetsMcpError("invalid_candidate")
     entry={"path":"scripts/"+name+".py","description":desc,"input_schema":args["input_schema"],
            "output_schema":args["output_schema"],"tests":args["tests"]}
+    for key in ("secret_fields","target_field"):
+        if key in args:
+            entry[key]=args[key]
     if args.get("wheels"):
         entry["wheels"]=args["wheels"]
     if args.get("operations"):
         ops=args["operations"]
         if not isinstance(args.get("mocks"),dict) or set(ops)!=set(args["mocks"]) or "terminal.run" in ops:
             raise SheetsMcpError("invalid_tool_tests")
-        if "gateway.http" not in ops and any(tool_capabilities.ADAPTERS.get(op,{}).get("transport")=="registered_https" for op in ops):
-            raise SheetsMcpError("skill_operation_denied")
+        tool_capabilities.network_mode(ops)
         if tool_capabilities.missing(ops):
             raise SheetsMcpError("gateway_capability_pending")
         wheels=list(dict.fromkeys([*entry.get("wheels",[]),
@@ -266,7 +281,7 @@ class Development:
                             await tool_extensions.release_claim(self.db,rid)
                         await access(self.db,self.turn)
                         await receipt(self.db,self.turn,channel,rid,name,error=code)
-                    return False,encoded({"error":code,"proposal_id":rid,"status":"rejected",
+                    return False,encoded({"error":code,"detail":getattr(exc,"detail",None),"proposal_id":rid,"status":"rejected",
                         "next":"Check proposals and search. Never automatically repeat a declined installation."})
                 finally:
                     if linked_request:
@@ -276,6 +291,7 @@ class Development:
                                 (time.time(),rid))
             return True,encoded(await self.handle(args))
         except SheetsMcpError as exc:
+            if getattr(exc,"detail",None):return False,encoded({"error":exc.code,"detail":exc.detail})
             return tool_policy.denied(exc.code)
         except (KeyError,TypeError,ValueError,RecursionError,OverflowError):
             return tool_policy.denied("invalid_candidate")
@@ -315,8 +331,8 @@ class Development:
                 sid=self.turn["session_id"]
                 if action=="requests":
                     from . import secure_actions, sdk_library, sdk_packages
-                    return {"packages":await sdk_packages.available(db.tool_runtime),"extensions":[e for e in await sdk_library.catalog(db,owner) if e["kind"]=="extension"],"sdk":{k:v for k,v in tool_capabilities.SDK.items() if (k not in tool_capabilities.FILES if linked is not None else k in tool_capabilities.GENERAL)},"requests":await tool_capabilities.listing(db,owner,sid),
-                            "connections":await secure_actions.catalog(db,owner) if linked is None else []}
+                    return {"credential_contract":secret_contract.CONTRACT,"packages":await sdk_packages.available(db.tool_runtime),"extensions":[e for e in await sdk_library.catalog(db,owner) if e["kind"]=="extension"],"sdk":{k:v for k,v in tool_capabilities.SDK.items() if (k not in tool_capabilities.FILES if linked is not None else k in tool_capabilities.GENERAL)},"requests":await tool_capabilities.listing(db,owner,sid),
+                            "secure_input":"Use tool_secure_input with tool_id, version and target after installation"}
                 if set(args)!={"action","name","capability","reason"}:
                     raise SheetsMcpError("invalid_capability_request")
                 return await tool_capabilities.submit(db,owner,sid,channel,args,self.turn["turn_id"])
@@ -337,7 +353,8 @@ class Development:
             if action=="search":
                 tools=[{"name":s.name,"description":str(s.entry.get("description",""))[:180],
                         "tool_id":s.tool_id,"version":s.version,"operations":s.entry.get("operations",[]),
-                        "linked":linked is not None or channel in tool_policy.rule(config,s.tool_id)["links"]}
+                        "linked":linked is not None or channel in tool_policy.rule(config,s.tool_id)["links"],
+                        "linked_channels":[channel] if linked is not None else tool_policy.rule(config,s.tool_id)["links"]}
                        for s in tool_history.scripts(owner,catalog["skills"])
                         if (linked is None or s.skill["id"] in linked) and tool_policy.mode(config,s.tool_id,channel)!="disabled"]
                 for row in await db.all("SELECT skill FROM session_tools WHERE session_id=? AND channel=?",
@@ -354,7 +371,7 @@ class Development:
                         if row["tool_id"] not in live:
                             archived.append({"tool_id":row["tool_id"],"path":json.loads(row["entry"])["path"]})
                 self.searched=stamp
-                return {"tools":tools,"archived":archived,"sdk":sorted(tool_capabilities.SDK if linked is not None else tool_capabilities.GENERAL)}
+                return {"credential_contract":secret_contract.CONTRACT,"tools":tools,"archived":archived,"sdk":sorted(tool_capabilities.SDK if linked is not None else tool_capabilities.GENERAL)}
             if action=="run":
                 item,permanent=self.handles[args["tool_id"]]
                 if (item.version!=args["version"] or not isinstance(args["arguments"],dict)
@@ -393,6 +410,12 @@ class Development:
                 raise SheetsMcpError("skill_operation_denied")
             request={"title":("도구 설치 및 연결 · " if install else "SDK 도구 등록 및 연결 · ")+item.name,"single_use":True,
                      "details":encoded({"channel":channel,"entry":item.entry,"source":args["source"]})}
+            if linked is None:
+                request["title"] += " · 일반 대화와 Instant"
+            if tool_capabilities.direct(operations):
+                request["title"] += " · 외부·LAN 직접 통신 (목적지 제한·개별 전송 확인 없음)"
+            if item.entry.get("secret_fields"):
+                request["title"] += " · 연결 시 도구와 패키지가 승인된 계정 원문을 받습니다"
             if not await self.gateway.approvals.request(self.turn,self.signal,request,scope="general_other"):
                 raise SheetsMcpError("tool_not_allowed")
         if origin!="ai":
@@ -424,7 +447,7 @@ class Development:
                         await db.run("""UPDATE managed_service_profiles SET skill_ids=?,revision=revision+1
                             WHERE registration_id=?""",(encoded([*linked,item.skill["id"]]),channel[8:]))
                     else:
-                        current["rules"][item.tool_id]={"links":[channel],"key":"on_demand"}
+                        current["rules"][item.tool_id]=tool_policy.chat_install_rule()
                         await db.run("INSERT OR REPLACE INTO tool_rules VALUES(?,?,?)",
                                      (owner,current["revision"]+1,encoded(current["rules"])))
                 await tool_history.record(db,owner,existing["revision"],existing["skills"],"baseline")
@@ -436,16 +459,22 @@ class Development:
                 if linked is not None:
                     self.bindings[item.tool_id]=await tool_policy.service_stamp(db,owner,channel[8:])
         self.handles[item.tool_id]=(item,permanent)
-        return {**({"proposal_id":install,"status":"installed","channel":channel} if install else {}),"verified":True,"tool_id":item.tool_id,"version":item.version,
+        links = []
+        if permanent:
+            links = [channel] if linked is not None else tool_policy.rule(current,item.tool_id)["links"]
+        return {"linked_channels":links, **({"proposal_id":install,"status":"installed","channel":channel} if install else {}),"verified":True,"tool_id":item.tool_id,"version":item.version,
                 "scope":"library" if permanent else "session" if args.get("scope")=="session" else "turn","next":"run"}
 
     async def run(self,item,permanent,arguments,channel,*,resumed=False):
         gateway,turn=self.gateway,self.turn
+        proof=None
         if not channel.startswith("service:"):
             request={"title":"검증된 도구 실행 · "+item.name,"single_use":True,
                      "details":encoded({"tool_id":item.tool_id,"version":item.version,"arguments":arguments})}
-            if not await gateway.approvals.request(turn,self.signal,request,scope="general_other"):
-                raise SheetsMcpError("tool_not_allowed")
+            from .execution_approval import descriptor
+            spec=descriptor(item.tool_id,item.version,item.name,item.entry.get("operations",[]),permanent)
+            from . import vault
+            proof=await vault.approve(gateway,turn,self.signal,request,spec,arguments)
         async with self.db.lock:
             await access(self.db,turn)
         if self.signal.is_set():
@@ -462,7 +491,7 @@ class Development:
         if permanent:
             job=await runtime.enqueue(self.owner,turn["session_id"],item.tool_id,item.version,arguments,
                 uid("tool"),turn=turn["turn_id"],backend=turn["backend"],background=False,
-                operations=tool_capabilities.GeneralOperations(gateway,turn,item.entry["operations"]) if item.entry.get("operations") else None)
+                secret_proof=proof,operations=tool_capabilities.GeneralOperations(gateway,turn,item.entry["operations"]) if item.entry.get("operations") else None)
             try:
                 return await runtime.wait(job["job_id"],self.owner,self.signal,detach=not item.entry.get("operations"))
             except SheetsMcpError as exc:

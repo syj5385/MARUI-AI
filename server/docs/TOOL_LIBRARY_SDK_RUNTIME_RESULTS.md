@@ -2,6 +2,8 @@
 
 2026-12-16 KST · [단계별 계획](TOOL_LIBRARY_SDK_RUNTIME_PLAN.md) · [진행 기록](TOOL_LIBRARY_STAGE_PROGRESS.md) · [목차](TOOL_LIBRARY_INDEX.md)
 
+> 아래는 최초 검증 당시의 기록이다. 현재 네트워크 전용 자리에는 등록 HTTPS 중계와 [직접 통신](TOOL_RUNNER_NETWORK_DESIGN.md) 두 경로가 있다.
+
 이번 범위는 후속 계획 1~11단계다. 카메라 도구와 실제 기기 검증, Gateway 자체의 자동 이미지 교체는 포함하지 않는다. 기존 서비스나 기기별 코드를 복원하지 않는다.
 
 ## 단계별 검증

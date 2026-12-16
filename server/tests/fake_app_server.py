@@ -476,10 +476,10 @@ for line in sys.stdin:
             send(id=rid,result=result)
             memory_call(thread,turn,"general_memory_read",{"topic":"sample"},delete_topic=True)
             continue
-        if text=="test-secure-native":
+        if text.startswith("test-secure-native "):
             assert "tool_secure_input" in dynamic_tool_names[thread]
             send(id=rid,result=result)
-            memory_call(thread,turn,"tool_secure_input",{"connection":"sample"},write_reference=True)
+            memory_call(thread,turn,"tool_secure_input",json.loads(text.split(" ",1)[1]),write_reference=True)
             continue
         if text.startswith("library-probe"):
             send(id=rid, result=result)

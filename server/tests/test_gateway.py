@@ -1054,7 +1054,7 @@ async def test_bearer_instructions_update_existing_codex_session(server):
     assert (await server.patch(protected + "/instructions", headers=KEY,
                                json={"default_instructions": "운영 지침"})).json()["default_instructions"] == "운영 지침"
     assert (await server.patch(protected + "/instructions", headers=KEY,
-                               json={"default_instructions": "X" * 6001})).status_code == 422
+                               json={"default_instructions": "X" * 10001})).status_code == 422
 
 
 @pytest.mark.asyncio
@@ -3864,7 +3864,7 @@ async def test_preselected_correction_receipt_and_replay(server, monkeypatch, co
 
 @pytest.mark.asyncio
 async def test_new_key_has_private_documents_before_first_session(server):
-    from app.general_context import DEFAULT_DOCUMENTS
+    from app.general_context import DEFAULT_DOCUMENTS, document_fits
     from app.general_instructions import MEMORY_DISABLED
     from app.service import general_base_messages
 
@@ -3892,7 +3892,7 @@ async def test_new_key_has_private_documents_before_first_session(server):
     for table in ("sessions", "managed_services", "service_connections"):
         assert not await db.one(f"SELECT 1 FROM {table} WHERE owner_id=?", (owner,))
     instructions = key["default_instructions"]
-    assert "연결된 서비스가 없어도" in instructions and len(instructions) <= 6000
+    assert "연결된 서비스가 없어도" in instructions and document_fits("AGENT.md", instructions)
     assert SHARED_RULES and all(instructions.count(rule) == 1 for rule in SHARED_RULES)
     assert not MEMORY_DISABLED.search(instructions)
     headers = {"Authorization": "Bearer " + key["token"]}
@@ -4013,7 +4013,13 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
 
 @pytest.mark.asyncio
 async def test_full_personal_instruction_budget_and_shared_rules(server):
-    personal = "가" * 6000
+    from app import markdown_edit
+    from app.general_instructions import GeneralInstructionEdit
+    from app.service import general_base_messages
+
+    personal = "가" * 10000
+    assert (await server.post("/v1/admin/keys", headers=KEY, json={
+        "purpose": "한도 초과", "access": "codex", "default_instructions": personal + "나"})).status_code == 422
     key = await server.post("/v1/admin/keys", headers=KEY, json={
         "purpose": "최대 길이", "access": "codex", "default_instructions": personal})
     assert key.status_code == 201
@@ -4021,13 +4027,36 @@ async def test_full_personal_instruction_budget_and_shared_rules(server):
     path = "/v1/settings/memory/documents/AGENT.md"
     doc = (await server.get(path, headers=headers)).json()
     assert doc["content"] == merge_shared_rules(personal)
-    assert doc["max_length"] >= len(doc["content"])
+    assert doc["max_length"] == len(doc["content"]) == key.json()["instruction_limit"]
+    assert markdown_edit.SPEC["inputSchema"]["properties"]["content"]["maxLength"] == doc["max_length"]
+    edit = GeneralInstructionEdit(doc["content"], "지침 수정")
+    assert "10000" in edit.prompt() and "10000" in markdown_edit.SPEC["description"]
+    assert edit.result(json.dumps({"token": edit.token, "instructions": doc["content"]})) == doc["content"]
+    owner = key.json()["owner_id"]
+    context = server.gateway.db.general_context
+    context.validate_model_document("AGENT.md", doc["content"], doc["content"])
+    for instant in (False, True):
+        turn = dict(owner_id=owner, input=json.dumps("확인"), instant=instant, session_id="synthetic", ordinal=1)
+        current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
+        messages = general_base_messages(current, index, use_tools=True, **turn["document_context"])
+        assert json.dumps(doc["content"], ensure_ascii=False) in "".join(messages.values())
+    for invalid in (personal + "나", doc["content"] + "나"):
+        assert (await server.put(path, headers=headers, json={
+            "expected_revision": doc["revision"], "content": invalid})).status_code == 422
+    sibling = path.replace("AGENT.md", "INSTANT.md")
+    revision = (await server.get(sibling, headers=headers)).json()["revision"]
+    for size, status in [(6001, 422), (6000, 200)]:
+        assert (await server.put(sibling, headers=headers, json={
+            "expected_revision": revision, "content": "가" * size})).status_code == status
     assert (await server.put(path, headers=headers, json={
         "expected_revision": doc["revision"], "content": doc["content"]})).is_success
     assert (await server.put("/v1/settings", headers=headers, json={
         "default_instructions": doc["content"]})).is_success
     assert (await server.put("/v1/settings", headers=headers, json={
         "default_instructions": "가" + doc["content"]})).status_code == 422
+    async with server.gateway.db.tx():
+        await rotate(server.gateway.db, owner)
+    assert context.instructions(owner) == doc["content"]
 
 
 def test_shared_rules_respect_personal_sections():

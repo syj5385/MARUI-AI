@@ -56,48 +56,57 @@ async def attach(flow,manifest):
     return "/v1/sessions/"+flow.turn["session_id"]+"/turns/turn_demo/artifacts/0"
 
 
-@pytest.mark.parametrize("mode",["basic","bearer"])
-async def test_host_only_secret_delivery(server,monkeypatch,mode):
-    flow=await context(server,"instant")
-    operator="/v1/admin/keys/first/secure-targets"
-    target=dict(connection="sample",scheme=mode,url="https://auth.example.invalid/check")
-    assert (await server.put(operator,headers=OTHER,json=target)).status_code==403
-    assert (await server.put(operator,headers=KEY,json=target|{"url":"http://a/"})).status_code==422
-    assert (await server.put(operator,headers=KEY,json=target)).is_success
+async def install_secret(server):
+    from app import tool_development,skill_files,tool_history
+    from test_vault import candidate
+    db=server.gateway.db
+    s=tool_development.make("first",candidate())
+    async with db.tx():
+        await skill_files.save(db,"first",1,[s.skill],notify=False)
+        await tool_history.record(db,"first",1,[s.skill],"test")
+    cfg=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
+    assert (await save(server,cfg,{s.tool_id:{"links":["general","instant"]}})).is_success
+    return dict(tool_id=s.tool_id,version=s.version,target="device")
+
+
+@pytest.mark.parametrize("mode",["general","instant"])
+async def test_host_only_secret_delivery(server,mode):
+    from app.main import CHAT_COOKIE
+    flow=await context(server,mode)
+    args=await install_secret(server)
     out=flow.turn["artifact_output"]=ArtifactOutput()
-    ok,_=await secure_actions.prepare(flow.db,flow.turn,{"connection":"sample"})
-    assert ok
+    ok,result=await secure_actions.prepare(flow.db,flow.turn,args)
+    assert ok,result
     raw=out.files["secure-input.marui.json"]
     assert not interactive_view.parse(encoded(json.loads(raw)|{"html":"untrusted"}))
     path=await attach(flow,raw)
-    headers=KEY|{"X-Forwarded-Proto":"https"}
     assert (await server.post(path+"/secure/challenge",headers=KEY)).status_code==403
     assert (await server.get(path+"/controls",headers=OTHER)).status_code==404
-    assert (await server.get(path+"/controls",headers=KEY)).json()["secure"]["last"] is None
-    nonce=(await server.post(path+"/secure/challenge",headers=headers)).json()["nonce"]
+    headers={"Origin":"https://test","X-Chat-Client":"web","X-Forwarded-Proto":"https"}
+    login=await server.post("/v1/browser/login",headers=headers|KEY)
+    headers["Cookie"]=f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"
+    info=(await server.post(path+"/secure/challenge",headers=headers)).json()
     marker=uuid.uuid4().hex
-    body=dict(nonce=nonce,secret=marker,confirm=True)
-    if mode=="basic":
-        body.update(username="demo")
-    calls=[]
-    async def check(dest,values,runtime):
-        assert values.secret.get_secret_value()==marker and dest["url"]==target["url"]
-        calls.append(True)
-        return "accepted"
-    monkeypatch.setattr(secure_actions,"check",check)
+    body=dict(args,nonce=info["nonce"],revision=info["revision"],action="bind",mode="ask",label="device",
+              scope="chat",values={"username":"demo","password":marker},confirm=True)
     post=lambda body:server.post(path+"/secure/deliver",headers=headers,json=body)
-    for denied in (body|{"confirm":False},body|{"url":"https://other.invalid/"},body|{"nonce":"x"*32}):
-        res=await post(denied)
+    for change in (dict(confirm=False),dict(target="other"),dict(nonce="x"*32),dict(action="replace")):
+        res=await post(body|change)
         assert not res.is_success and marker not in res.text
-    assert calls==[]
     res=await asyncio.gather(post(body),post(body))
-    assert sorted(r.status_code for r in res)==[200,409] and calls==[True]
-    assert (await server.get(path+"/controls",headers=KEY)).json()["secure"]["last"]=="accepted"
-    assert not await flow.db.one("SELECT 1 FROM tool_jobs")
-    for table in ("secure_challenges","secure_outcomes","reply_artifacts","events","turns","idempotency"):
-        assert marker not in str(await flow.db.all("SELECT * FROM "+table))
-    assert (await server.put(operator,headers=KEY,json=target)).is_success
+    assert sorted(r.status_code for r in res)==[200,409],res
+    assert (await server.get(path+"/controls",headers=headers)).json()["secure"]["stored"]
     assert (await server.post(path+"/secure/challenge",headers=headers)).status_code==409
+    assert not await flow.db.one("SELECT 1 FROM tool_jobs")
+    for table in ("secure_challenges","vault_items","reply_artifacts","events","turns","idempotency"):
+        assert marker not in str(await flow.db.all("SELECT * FROM "+table))
+    url="/v1/tool-library/vault"
+    snap=await server.get(url,headers=headers)
+    assert marker not in snap.text
+    edit=dict(action="delete",item=snap.json()["items"][0]["id"],revision=snap.json()["revision"],confirm=True)
+    assert (await server.post(url,headers=headers|{"Origin":"https://bad.invalid"},json=edit)).status_code==403
+    assert (await server.post(url,headers=headers,json=edit)).is_success
+    assert not (await server.get(url,headers=headers)).json()["items"]
 
 
 async def test_review_is_not_runtime_authority(server):
@@ -193,29 +202,16 @@ async def test_review_resume_and_general_sdk(server,monkeypatch):
         await bound("state.get",{})
 
 
-@pytest.mark.parametrize("status,expected",[(200,"accepted"),(401,"denied"),(302,"unknown"),(503,"unknown")])
-async def test_auth_response_never_exposes_content_or_follows_redirect(server,monkeypatch,status,expected):
-    from types import SimpleNamespace
-    async def probe(method,path,spec):
-        assert (method,path)==("POST","/network/probe")
-        assert spec=={"url":"https://example.invalid/check","authorization":"Bearer demo"}
-        return {"error":"credential_rejected"} if status==401 else {"status":status}
-    result=await secure_actions.check(dict(scheme="bearer",url="https://example.invalid/check"),
-        secure_actions.Delivery(secret="demo",nonce="0"*32,confirm=True),SimpleNamespace(api=probe))
-    assert result==expected
-
-
 async def test_secure_card_via_model_without_runner(server):
     from test_gateway import session
     path=await session(server)
-    registration=await server.put("/v1/admin/keys/first/secure-targets",headers=KEY,
-        json={"connection":"sample","scheme":"basic","url":"https://example.invalid/check"})
-    assert registration.is_success
-    reply=await server.post(path+"/chat",headers=KEY,json={"message":"test-secure-native"})
+    assert (await server.put("/v1/admin/keys/first/secure-targets",headers=KEY,json={})).status_code in (404,405)
+    args=await install_secret(server)
+    reply=await server.post(path+"/chat",headers=KEY,json={"message":"test-secure-native "+encoded(args)})
     assert reply.status_code==200,reply.text
     item,=reply.json()["message"]["attachments"]
     assert item["preview"]=="interactive"
-    assert (await server.get(item["url"]+"/controls",headers=KEY)).json()["secure"]["scheme"]=="basic"
+    assert (await server.get(item["url"]+"/controls",headers=KEY)).json()["secure"]["target"]=="device"
 
 async def test_management_tools_visible_and_fixed(server):
     data=(await server.get("/v1/tool-library",headers=KEY)).json()
@@ -252,6 +248,8 @@ async def test_install_proposals(server,monkeypatch,channel):
     assert ok,result
     installed=json.loads(result)
     assert installed["status"]=="installed" and installed["verified"]
+    assert installed["channel"]==("service:rid" if channel=="service" else channel)
+    assert installed["linked_channels"]==(["service:rid"] if channel=="service" else ["general","instant"])
     history=(await flow.handle({"action":"proposals"}))["proposals"]
     assert [r["status"] for r in history]==["installed","rejected"]
     assert history[0]["id"]==installed["proposal_id"] and "source" not in str(history)

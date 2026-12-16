@@ -184,6 +184,10 @@ def script_tools(skills, bridge=None, runner=None):
                     or not all(isinstance(item, str) and OPERATION_NAME.fullmatch(item) for item in operations)
                     or (includes and not operations)):
                 raise SheetsMcpError("invalid_skill_manifest")
+            if {"gateway.http","gateway.media","gateway.secret"}.intersection(operations):
+                raise SheetsMcpError("skill_operation_denied")
+            from . import secret_contract
+            secret_contract.validate(entry)
             if "tests" in entry or "mocks" in entry:
                 from .tool_testing import cases
                 cases(entry)

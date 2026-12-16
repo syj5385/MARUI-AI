@@ -262,7 +262,7 @@ function showEdit(key) {
   el("edit-general-tool-access").checked = key.general_tool_access;
   el("edit-general-tool-access-option").hidden = key.role === "operator";
   el("edit-default-instructions").value = key.default_instructions || "";
-  el("edit-default-instructions").maxLength = Math.max(key.instruction_limit || 6000, el("edit-default-instructions").value.length);
+  el("edit-default-instructions").maxLength = Math.max(key.instruction_limit || 10000, el("edit-default-instructions").value.length);
   syncInstructionPreview(el("edit-default-instructions"));
   if (key.protected) {
     edit.querySelector('[data-expand-target="edit-default-instructions"]')?.focus();
@@ -464,19 +464,20 @@ void run(loginButton, "login-error", async () => {
 });
 
 async function showSdk(key) {
-  const box=el("sdk-dialog"), owner=encodeURIComponent(key.owner_id), path="/keys/"+owner+"/secure-targets";
-  const form=el("sdk-form"), requests=el("sdk-requests"),targets=el("sdk-connections");
+  const box=el("sdk-dialog"), owner=encodeURIComponent(key.owner_id);
+  const form=el("sdk-form"), requests=el("sdk-requests");
   const token=Symbol();
   box.generation=token;
   const active=()=>box.open && box.generation===token;
-  const report=e=>{if(active())message("sdk-status",e.status===422?"연결 ID와 HTTPS 주소를 확인하세요.":e.message,true);};
+  const report=e=>{if(active())message("sdk-status",e.message,true);};
   el("sdk-heading").textContent="도구 연결 관리 · "+key.purpose;
-  el("sdk-close").onclick=()=>box.close();
+  el("sdk-close").onclick=el("sdk-done").onclick=()=>box.close();
+  form.onsubmit=event=>event.preventDefault();
   message("sdk-status");
   form.reset();
   el("sdk-admin").replaceChildren();
   requests.replaceChildren();
-  targets.replaceChildren();
+
   box.showModal();
   function control(label,icon,fn){
     const button=node("button","plain-icon",label);
@@ -491,10 +492,10 @@ async function showSdk(key) {
     return button;
   }
   async function load(){
-    const [a,b]=await Promise.all([api(path),api("/tool-requests?owner_id="+owner)]);
+    const b=await api("/tool-requests?owner_id="+owner);
     if(!active())return;
     requests.replaceChildren();
-    targets.replaceChildren();
+
     const management=el("sdk-admin");
     management.replaceChildren();
     try{
@@ -527,32 +528,6 @@ async function showSdk(key) {
       }
       requests.append(row);
     }
-    for(const c of a.connections){
-      const row=node("p","",c.connection+" · "+c.scheme+" · "+c.url+(c.media?" · "+c.media:""));
-      if(c.api_url)row.append(node("span",""," · "+c.method+" "+c.api_url+(c.auth?" · 인증 필요":" · 인증 없음")));
-      row.append(control("연결 삭제","remove",async()=>{
-        if(confirm("이 연결을 삭제하면 기존 인증 카드는 사용할 수 없습니다. 삭제할까요?"))
-          await api(path+"/"+encodeURIComponent(c.connection),"DELETE");
-      }));
-      targets.append(row);
-    }
-    if(!a.connections.length)targets.textContent="등록된 인증 연결이 없습니다.";
-    if(!b.requests.length)requests.textContent="접수된 요청이 없습니다.";
-    form.onsubmit=async event=>{
-      event.preventDefault();
-      const target={connection:el("sdk-name").value,url:el("sdk-url").value,scheme:new FormData(form).get("scheme")};
-      if(el("sdk-path").value)Object.assign(target,{api_path:el("sdk-path").value.trim(),method:new FormData(form).get("method"),
-        fields:el("sdk-fields").value.split(",").map(k=>k.trim()).filter(Boolean),authenticated:!el("sdk-public").checked});
-      const media=new FormData(form).get("media");
-      if(media)target.media=media;
-      if(a.connections.some(c=>c.connection===target.connection) && !confirm("같은 ID를 변경하면 이전 카드가 만료됩니다. 변경할까요?"))return;
-      try{
-        form.inert=true;
-        await api(path,"PUT",target);
-        if(active()){form.reset();message("sdk-status","인증 연결을 등록했습니다.");await load();}
-      }catch(e){report(e);}
-      finally{form.inert=false;}
-    };
   }
   form.onsubmit=e=>e.preventDefault();
   try{await load();}catch(e){report(e);}

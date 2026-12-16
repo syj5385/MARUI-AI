@@ -6,6 +6,11 @@
 
 | 확인할 내용 | 문서 |
 |---|---|
+| 직접 통신·비밀값 운영 배포 | [사용 방법, 구현과 검증 결과](TOOL_DIRECT_SECRETS_RESULTS.md) |
+| 직접 통신·비밀값 보관함 구현 계획 | [코드 대조·개발 순서·기준 시험·배포와 복구](TOOL_DIRECT_SECRETS_IMPLEMENTATION_PLAN.md) |
+| HTTPS 중계 제거와 비밀값 전달 | [기기 인증·보관·승인·전환 설계](TOOL_DIRECT_SECRETS_DESIGN.md) |
+| 네트워크 전용 Runner와 직접 통신 | [비밀값 전달·중계 제거 확정안 및 기존 운영 기록](TOOL_RUNNER_NETWORK_DESIGN.md) |
+| 실행 승인과 요청 제한 | [자동·조건부·수동 승인과 반복 실행](TOOL_EXECUTION_APPROVAL.md) |
 | 실행 환경 1~11단계 구현과 시험 | [SDK 실행 환경 결과](TOOL_LIBRARY_SDK_RUNTIME_RESULTS.md) |
 | 최신 결정과 후속 13단계 구현·검증 기준 | [도구 실행 환경과 동적 SDK 확장](TOOL_LIBRARY_SDK_RUNTIME_PLAN.md) |
 | Gateway 확장 구현과 검증 결과, 적용 경계 | [구현 결과](TOOL_LIBRARY_GATEWAY_EXTENSION_RESULTS.md) |

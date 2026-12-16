@@ -20,7 +20,9 @@ def test_tool_and_sdk_guidance_follows_exposure():
     assert dev.SDK_BOUNDARY not in dev.guidance([{"name": "tool_search"}])
     for text in (reminder, dev.SPEC["description"]):
         assert "Never file one SDK request per action" in text
-        assert "registered HTTPS only" in text
+        assert "registered HTTPS only" not in text and "gateway.http" not in text
+        assert "gateway.network" in text and "secret_fields" in text
+        assert "linked_channels" in text and "both chats" in text.lower()
         assert "Missing device APIs require" not in text
     assert "Keep device and service actions in tools" in development.AGENT
     assert "Keep product-specific workflows" in extension_runtime.INSTRUCTIONS
@@ -121,10 +123,14 @@ async def test_develop_is_scoped_and_verified(server,monkeypatch,channel):
     assert (await db.one("SELECT origin FROM tool_checks"))["origin"]=="ai"
     assert check["tool_id"] not in (await server.get("/v1/tool-library",headers=OTHER)).text
     if channel=="service":
+        assert check["linked_channels"]==["service:rid"]
+        assert not await db.one("SELECT 1 FROM tool_rules WHERE owner_id='first'")
         assert len(json.loads((await db.one("SELECT skill_ids FROM managed_service_profiles"))["skill_ids"]))==1
     else:
         config=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
-        assert config["rules"][check["tool_id"]]["links"]==[channel]
+        assert config["rules"][check["tool_id"]]=={"links":["general","instant"],"key":"on_demand"}
+        assert check["linked_channels"]==["general","instant"]
+        assert test["linked_channels"]==[]
     await flow.handle({"action":"search"})
     async with db.tx():
         await db.run("UPDATE clients SET runner_enabled=0 WHERE owner_id='first'")
@@ -329,3 +335,53 @@ async def test_initial_validation_lease_across_runtimes(server,monkeypatch):
                            for _ in range(3)))
     assert calls==[1]
     assert not await db.one("SELECT * FROM tool_check_leases")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source,target",[("general","instant"),("instant","general")])
+async def test_shared_library_migration_discovery_and_manual_unlink(server,monkeypatch,source,target):
+    from app import tool_policy as policy
+    from test_tool_execution import save
+    flow=await context(server,source)
+    db=flow.db
+    async def verify(*args):
+        pass
+    monkeypatch.setattr(tool_testing,"verify",verify)
+    await flow.handle({"action":"search"})
+    info=await flow.handle(ARGS)
+    tid=info["tool_id"]
+    cfg=await policy.settings(db,"first")
+    catalog=(await flow.handle({"action":"search"}))["tools"]
+    assert next(t for t in catalog if t["tool_id"]==tid)["linked_channels"]==["general","instant"]
+    raw=await skill_files.stored_json(db,"first")
+    items=policy.linked_scripts("first",raw,cfg,target)
+    name,=items
+    dispatch=policy.Dispatch(db,"first",target,cfg,[items[name]["spec"]],items)
+    assert tid in dispatch.discover and items[name]["spec"] not in dispatch.direct
+    called=[]
+    async def invoke(alias,arguments):
+        called.append(alias)
+        return True,"{}"
+    ok,result=await dispatch.call("tool_search",{"scope":"on_demand"},invoke)
+    assert ok and [t["tool_id"] for t in json.loads(result)["tools"]]==[tid]
+    args=dict(tool_id=tid,version=info["version"],arguments={"n":2})
+    assert (await dispatch.call("tool_call",args,invoke))[0] and called==[name]
+    assert not await db.one("SELECT 1 FROM runner_channels WHERE owner_id='first' AND channel=?",(target,))
+    async with db.tx():
+        old={tid:{"links":[source],"key":"on_demand"},"skill.unrelated":{"links":[source],"key":"on_demand"}}
+        await db.run("UPDATE tool_rules SET rules=? WHERE owner_id='first'",(json.dumps(old),))
+        await policy.upgrade_chat_links(db)
+        await policy.upgrade_chat_links(db)
+    current=await policy.settings(db,"first")
+    assert current["revision"]==cfg["revision"]+1
+    assert current["rules"][tid]==cfg["rules"][tid]
+    assert current["rules"]["skill.unrelated"]==old["skill.unrelated"]
+    manual=await save(server,current,{tid:{"links":[source],"key":"on_demand",source:"always"}})
+    assert manual.is_success,manual.text
+    async with db.tx():
+        await policy.upgrade_chat_links(db)
+    updated=await policy.settings(db,"first")
+    assert updated["revision"]==manual.json()["revision"]
+    assert policy.mode(updated,tid,source)=="always"
+    assert not policy.linked_scripts("first",raw,updated,target)
+    assert not (await dispatch.call("tool_call",args,invoke))[0] and called==[name]

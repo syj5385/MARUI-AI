@@ -19,6 +19,15 @@ const effortNames = { none: "None", minimal: "Minimal", low: "Low", medium: "Med
 const errors = {
   invalid_tool_rule:"현재 연결에 적용할 수 없는 설정입니다.",
   unsupported_tool_schema:"지원하지 않는 입력 또는 출력 규격이 있습니다.",
+  vault_changed:"연결이나 예약이 변경됐습니다. 보관함을 다시 열고 확인하세요.",
+  vault_invalid:"연결 대상과 필수 항목을 확인하세요.",
+  vault_duplicate:"이미 사용 중인 계정 별칭입니다.",
+  vault_fields_missing:"계정의 필드가 이 도구와 맞지 않습니다.",
+  vault_review_required:"도구 또는 계정이 변경됐습니다. 보관함에서 다시 연결하세요.",
+  vault_settings_required:"기존 계정은 설정의 비밀값 보관함에서 변경하세요.",
+  secure_input_expired:"사용했거나 만료된 입력입니다. 보안 입력을 다시 여세요.",
+  retired_transport:"이전 중계 방식입니다. 직접 통신 도구로 전환하세요.",
+  private_output:"도구 출력에서 비밀값이 감지되어 전달을 중단했습니다.",
   skill_export_blocked:"보안상 제외할 파일, 인증정보 또는 패키지 크기를 확인하세요.",
   tool_repair_ready:"수정본 검증 완료 · 새 버전으로 실행해 주세요.",
   tool_rollback_ready:"정상 버전으로 복구했습니다. 새 버전으로 실행해 주세요.",
@@ -1452,7 +1461,7 @@ function syncCardThemes() {
 window.addEventListener("marui-theme-change", syncCardThemes);
 
 const interactiveErrors = {
-  secure_target_unavailable:"승인된 연결이 없거나 변경됐습니다. 새 카드를 요청하세요.",
+  secure_target_unavailable:"이전 연결이거나 사용할 수 없는 카드입니다. 직접 통신 도구를 확인하고 새 카드를 요청하세요.",
   secure_input_expired:"이미 사용했거나 만료된 입력입니다. 다시 열어 주세요.",
   invalid_secure_input:"입력 형식을 확인한 뒤 보안 입력을 다시 열어 주세요.",
   secure_transport_required:"HTTPS 연결이 필요합니다.",
@@ -1513,93 +1522,25 @@ function appendInteractiveControls(entry, file, frame) {
   const stop = () => live?.abort();
 
   function secureControl(dest) {
-    const box=node("section","secure-delivery");
-    const labels={busy:"네트워크 자리가 사용 중입니다. 잠시 후 다시 입력해 주세요.",accepted:"인증 확인이 완료됐습니다.",denied:"인증이 거절됐습니다.",unknown:"결과를 확인하지 못했습니다. 자동 재전송하지 않습니다."};
-    const subject=node("strong","","보안 입력 · "+dest.url);
-    const note=node("p","muted","표시된 주소에 한 번만 전송합니다. 대화와 도구에는 인증정보를 남기지 않습니다.");
-    const begin=cardButton("보안 입력 열기",async()=>{
-      if(location.protocol!=="https:"){output.textContent="HTTPS 연결이 필요합니다.";return;}
+    const box=node("section","secure-delivery vault-editor");
+    const message=node("p","",dest.name+" · "+dest.target);
+    const form=node("div"),begin=cardButton("보안 입력 열기",async()=>{
       begin.disabled=true;
-      output.textContent="";
-      try {
-        const proof=await api(file.url+"/secure/challenge","POST");
-        if(proof.url!==dest.url || proof.scheme!==dest.scheme) throw new Error("연결이 변경됐습니다.");
-        const fields=node("div","secure-fields");
-        function add(title){
-          const label=node("label","",title);
-          const input=node("input");
-          input.type="password";
-          input.autocomplete="off";
-          input.spellcheck=false;
-          input.maxLength=2048;
-          label.append(input);
-          fields.append(label);
-          return input;
-        }
-        const user=["basic","digest"].includes(dest.scheme)?add("계정"):null;
-        const secret=add(user?"비밀번호":"인증 토큰");
-        let retention="once",chosen=null;
-        if(proof.grant?.tools.length){
-          const grant=proof.grant;
-          const group=node("fieldset");
-          group.append(node("legend","","인증정보 사용 범위"),node("p","muted",grant.method+" "+grant.url));
-          function radio(name,label,checked,change){
-            const line=node("label"),input=node("input");
-            input.type="radio";input.name=name;input.checked=checked;input.onchange=change;
-            line.append(input,document.createTextNode(" "+label));group.append(line);
-          }
-          const rid="grant-"+crypto.randomUUID();
-          for(const [mode,title] of [["once","이번 인증 확인만"],["session","현재 세션에 암호화 저장"],["permanent","삭제할 때까지 암호화 저장"]]){
-            radio(rid,title,mode==="once",()=>{retention=mode;});
-          }
-          group.append(node("p","muted","저장할 경우에만 사용할 도구를 선택하세요. 기존 연결은 교체됩니다."));
-          for(const tool of grant.tools)radio(rid+"-id",tool.name+" · "+tool.version.slice(0,10),false,()=>{chosen=tool;});
-          fields.append(group);
-        }
-        function clear(){
-          clearTimeout(timer);
-          if(user)user.value="";
-          secret.value="";
-          fields.remove();
-          begin.hidden=false;
-          window.removeEventListener("pagehide",clear);
-          details.removeEventListener("toggle",close);
-        }
-        function close(){if(!details.open)clear();}
-        const timer=setTimeout(()=>{clear();output.textContent="입력 시간이 만료됐습니다.";},120000);
-        window.addEventListener("pagehide",clear);
-        details.addEventListener("toggle",close);
-        const send=cardButton("전송 승인",async()=>{
-          if(!fields.isConnected || !secret.value || (user && !user.value)) {
-            output.textContent="입력값을 확인하세요.";return;
-          }
-          const body={nonce:proof.nonce,confirm:true,secret:secret.value};
-          if(retention!=="once"){
-            if(!chosen){output.textContent="사용할 도구를 선택하세요.";return;}
-            Object.assign(body,{retention,tool_id:chosen.id,version:chosen.version});
-          }
-          if(user) body.username=user.value;
-          clear();
-          begin.disabled=true;
-          output.textContent="인증 확인 중…";
-          try {
-            const pending=api(file.url+"/secure/deliver","POST",body);
-            body.secret=body.username="";
-            const result=await pending;
-            output.textContent=result.outcome==="accepted" && retention!=="once"?"인증 확인 후 선택한 도구에 암호화 저장했습니다.":labels[result.outcome]||labels.unknown;
-          } catch(e) {
-            output.textContent=interactiveErrors[e.code]||labels.unknown;
-          } finally {begin.disabled=false;}
-        });
-        fields.append(cardButton("취소",()=>{clear();output.textContent="전송을 취소했습니다.";}),send);
-        box.append(fields);
-        begin.hidden=true;
-        (user||secret).focus();
-      } catch(e){ output.textContent=interactiveErrors[e.code]||describe(e); }
-      finally {begin.disabled=false;}
+      try{
+        const data=await api(file.url+"/secure/challenge","POST");
+        vaultBind(form,data,data.tool,async body=>{
+          await api(file.url+"/secure/deliver","POST",{...body,nonce:data.nonce});
+          form.replaceChildren(node("p","","계정을 저장하고 연결했습니다. 실제 인증은 도구를 실행할 때 확인합니다."));
+          begin.remove();
+        },{card:true,target:data.target});
+        begin.textContent="입력 다시 열기";
+      }catch(e){form.textContent=describe(e);}
+      finally{begin.disabled=false;}
     });
-    if(dest.last) output.textContent=labels[dest.last]||labels.unknown;
-    box.append(subject,note,begin);
+    box.append(message);
+    if(dest.stored)box.append(node("p","","계정 등록이 완료된 카드입니다."));
+    else box.append(begin);
+    box.append(form);
     return box;
   }
 
@@ -2386,6 +2327,21 @@ function extensionReview(data, decide, refresh) {
     const value=key==="digest" ? data.release : data.review[key];
     body.append(node("strong","",label),node("pre","",value || "없음"));
   }
+  let executionMode="ask";
+  if (data.review.direct) {
+    body.append(node("strong","","직접 통신 SDK의 도구 실행 기본값"),
+      node("p","muted","요청 키에서 이 SDK만 선언한 일반·Instant 라이브러리 도구에 적용합니다. 도구별 설정이 우선합니다. 자동은 매번 묻지 않고, 조건부는 AGENT.md에 따르며 규칙이 없으면 확인합니다. 수동은 매번 묻습니다."));
+    for (const [mode,text] of Object.entries(executionLabels)) {
+      const option=node("label"), radio=node("input");
+      radio.type="radio";
+      radio.name="sdk-execution";
+      radio.value=mode;
+      radio.checked=mode===executionMode;
+      radio.onchange=()=>{if(radio.checked) executionMode=mode;};
+      option.append(radio,document.createTextNode(text));
+      body.append(option);
+    }
+  }
   const label=node("label","","관리자 비밀번호 · 이 요청에만 적용");
   const input=node("input");
   input.required=true;
@@ -2411,7 +2367,8 @@ function extensionReview(data, decide, refresh) {
     approve.disabled=decline.disabled=true;
     feedback.textContent="인증 중…";
     try {
-      const pending=decide(event.submitter===approve ? "deploy" : "decline", {release:data.release,password:input.value});
+      const pending=decide(event.submitter===approve ? "deploy" : "decline", {release:data.release,password:input.value,
+        ...(data.review.direct && event.submitter===approve ? {execution_mode:executionMode} : {})});
       input.value="";
       await pending;
       dismiss();
@@ -3063,7 +3020,7 @@ async function watchToolMedia(path, host, grace=0) {
   if (!host || host.dataset.watching) return;
   host.dataset.watching="1";
   const until=Date.now()+grace, box=node("section","tool-approval"), img=node("img");
-  img.alt="승인한 연결의 실시간 미리보기";
+  img.alt="도구 실시간 미리보기";
   img.style.maxWidth="100%";
   let url="";
   try {
@@ -3093,6 +3050,7 @@ async function watchToolMedia(path, host, grace=0) {
   }
 }
 
+const executionLabels = {auto:"자동 승인",conditional:"조건부 승인",ask:"수동 승인"};
 function approvalCard(path, approval) {
   const card = node("section", "tool-approval");
   card.setAttribute("aria-label", "도구 실행 승인");
@@ -3104,6 +3062,15 @@ function approvalCard(path, approval) {
   const choices = [["deny", "거부"], ["allow", "이번만 허용"]];
   const canAllowTurn = !approval.single_use && !["general", "general_other", "general_terminal", "codex_general"].includes(approval.scope);
   const runner = approval.scope === "service_terminal" && approval.runner_service;
+  const execution = approval.execution;
+  if (execution) {
+    card.append(node("p","muted", (execution.review ? "변경되어 다시 확인합니다. " : "") +
+      "현재 " + executionLabels[execution.mode] + " · " + (execution.direct ?
+      "실행 중 도구 전체가 외부와 LAN에 직접 연결할 수 있습니다. 목적지 제한이나 개별 전송 확인이 없습니다." : execution.operations.length ?
+      "도구 실행만 허용합니다. 외부 작업 권한은 별도로 확인합니다." : "외부 연결 없는 격리 실행")));
+    choices.push(["tool_turn", "이번 요청에서 이 도구 계속 허용"]);
+  }
+  if (approval.repeat_read) choices.push(["read_turn","이번 요청에서 같은 조회 계속 허용"]);
   if (runner) choices.push(["allow_service", "이 서비스에서 자동 승인"]);
   if (canAllowTurn) choices.push(["allow_turn", "항상 허용"]);
   const hint = node("small", "muted", runner
@@ -3112,25 +3079,34 @@ function approvalCard(path, approval) {
     ? "항상 허용은 이번 서비스 요청에만 적용됩니다."
     : "항상 허용은 이번 답변에만 적용됩니다.");
   hint.id = "approval-scope-" + newRequestId();
+  if (approval.repeat_read) hint.textContent = "같은 도구 버전과 연결·인증으로 이 요청에서만 GET 조회를 반복합니다.";
+  const modes = node("div","tool-approval-actions");
+  if (execution) {
+    hint.textContent = (execution.library ? "일반·Instant에서 이 키의 현재 도구 버전에 저장합니다." : "이 임시 도구의 이번 요청에만 적용합니다.") +
+      " 아래 설정을 선택하면 지금 한 번 실행합니다. 이후 자동은 묻지 않고, 조건부는 AGENT.md 규칙에 따르며, 수동은 매번 묻습니다.";
+    for (const [mode,label] of Object.entries(executionLabels)) choices.push(["tool_"+mode,label]);
+  }
   for (const [decision, label] of choices) {
     const button = node("button", "approval-action", label);
-    if (decision === "allow_turn" || decision === "allow_service") button.setAttribute("aria-describedby", hint.id);
+    const saveMode = decision.startsWith("tool_") && decision !== "tool_turn";
+    if (saveMode || ["allow_turn","allow_service","read_turn"].includes(decision)) button.setAttribute("aria-describedby", hint.id);
     button.type = "button";
     button.addEventListener("click", async () => {
-      for (const control of actions.children) control.disabled = true;
+      for (const control of [...actions.children,...modes.children]) control.disabled = true;
       try {
         const host=card.parentElement;
         await api(path + "/approvals/" + encodeURIComponent(approval.id), "POST", { decision });
-        if(decision==="allow" && approval.title.startsWith("실시간 미리보기"))void watchToolMedia(path,host,4000);
+        if(decision==="allow" && approval.title.includes("도구 실행"))void watchToolMedia(path,host,4000);
       } catch (error) {
         feedback.textContent = describe(error);
-        if (error.status !== 409) for (const control of actions.children) control.disabled = false;
+        if (error.status !== 409) for (const control of [...actions.children,...modes.children]) control.disabled = false;
       }
     });
-    actions.append(button);
+    (saveMode ? modes : actions).append(button);
   }
   card.append(details, actions);
-  if (canAllowTurn || runner) card.append(hint);
+  if (canAllowTurn || runner || execution || approval.repeat_read) card.append(hint);
+  if (execution) card.append(modes);
   card.append(feedback);
   return card;
 }
@@ -5238,7 +5214,7 @@ function bindDropdown(select, signal) {
     item.focus({ preventScroll: true });
     item.scrollIntoView({ block: "nearest" });
   }
-  const dialog = select.closest("dialog");
+  const dialog = select.closest("dialog") || document;
   function openList() {
     if (trigger.disabled || !list.hidden) return;
     const options = Array.from(select.options).filter(option => !option.disabled && !option.hidden);
@@ -5262,7 +5238,7 @@ function bindDropdown(select, signal) {
     // Keep the list anchored below the field even near the bottom of the dialog.
     const layout = select.closest("#schedule-body, .decision-body")
       || select.closest(compactSettings.matches ? ".session-settings-layout" : ".settings-panel")
-      || dialog;
+      || (dialog===document ? document.documentElement : dialog);
     const bounds = layout.getBoundingClientRect();
     list.style.maxHeight = "min(19rem, " + Math.max(0, layout.clientHeight - trigger.offsetHeight - 12) + "px)";
     const overflow = list.getBoundingClientRect().bottom - bounds.bottom + 4;
@@ -5925,6 +5901,42 @@ async function saveLibraryRules(edits,status,generation,enabled,options={}) {
     }
   }
 }
+function executionSettings(group,tool,prefix,generation,status) {
+  const current=tool.execution;
+  const inherited=current.direct?"직접 통신 기본값 · "+executionLabels[current.inherited]:tool.operations.length?"권한 도구 기본값 · 수동 승인":"일반 설정 · "+executionLabels[current.default];
+  const options={inherit:inherited,...executionLabels};
+  if(current.review) options.review="변경됨 · 재승인 필요";
+  const field=settingChoice(group,prefix+"execution","도구 실행 승인",options,current.review?"review":current.selected);
+  const note=node("small","muted");
+  group.append(note);
+  const refresh=()=>{
+    const state=tool.execution;
+    note.textContent="현재 "+executionLabels[state.mode]+" · 일반·Instant · "+tool.version.slice(0,8)+
+      (state.direct?" · 외부·LAN 직접 통신 가능, 목적지 제한과 개별 전송 확인 없음":tool.operations.length?" · 외부 작업은 별도 승인":"")+
+      (state.mode==="conditional"?" · AGENT.md의 isolated_tool 규칙이 없으면 확인합니다.":"");
+  };
+  refresh();
+  field.select.onchange=async()=>{
+    if (generation!==libraryGeneration) return;
+    const {stamp,revision,activation,default:base}=tool.execution;
+    const mode=field.select.value;
+    if(mode==="review") return;
+    group.inert=true;
+    try {
+      const value=await api("/v1/tool-library/approval","PUT",{tool_id:tool.id,stamp,revision,activation,default:base,mode});
+      if(generation!==libraryGeneration) return;
+      tool.execution=value;
+      refresh();
+      status.textContent="이 버전의 실행 승인 설정을 저장했습니다.";
+      if(current.review) await loadToolLibrary();
+    } catch(e) {
+      status.textContent=describe(e)+" 새로고침 후 확인하세요.";
+      field.select.value=tool.execution.review?"review":tool.execution.selected;
+      field.sync();
+    } finally { group.inert=false; }
+  };
+}
+
 function libraryModes(container,generation,tool,services,index) {
   const script = tool.kind === "script";
   const prefix = tool.name==="general_memory_search" && !script ? "library-mode-" : "library-tool-"+index+"-";
@@ -5951,6 +5963,7 @@ function libraryModes(container,generation,tool,services,index) {
   const fields = [];
   const hint = node("p","muted");
   container.append(hint,group,controls,status);
+  if (script && tool.execution) executionSettings(group,tool,prefix,generation,status);
   const value = (item,scope)=>scope.startsWith("service:") ? item.services[scope.slice(8)]||"inherit" : item[scope];
   for (const [scope,label] of scopes) {
     const options = {...libraryModesText};
@@ -5981,6 +5994,7 @@ function libraryModes(container,generation,tool,services,index) {
       void save({...libraryRule(tool),timeout:Number(limit.value)});
     };
     if (tool.general_allowed) {
+      controls.append(node("small","muted","연결한 채널에서 이 도구를 사용할 수 있습니다. 로드 방식과 실행 승인은 별도 설정입니다."));
       for (const [scope,label] of [["general","일반 대화에 연결"],["instant","Instant에 연결"]]) {
         const input = optionCheck(controls,label,false);
         flags.push({input,scope});
@@ -6203,6 +6217,21 @@ function libraryBatch(report,generation) {
       retries.sync();
     }
   };
+  if(report.execution_default){
+    const base=settingChoice(area,"library-approval","일반 도구 승인",executionLabels,report.execution_default);
+    base.select.onchange=async()=>{
+      if (generation!==libraryGeneration) return;
+      area.inert=true;
+      try {
+        await api("/v1/settings/general/tool-approval?scope=tool","PUT",{mode:base.select.value});
+        if(generation===libraryGeneration) await loadToolLibrary();
+      } catch(e) {
+        status.textContent=describe(e);
+        base.select.value=report.execution_default;
+        base.sync();
+      } finally {area.inert=false;}
+    };
+  }
   const all = optionCheck(area,"검색 결과 선택",false);
   const choices = {...libraryModesText};
   delete choices.inherit;
@@ -6370,7 +6399,11 @@ function diagnosticPanel(report,generation) {
   const notes={native_contract_only:"실제 호출 없이 등록 규격만 확인했습니다.",external_not_called:"외부 연결은 직접 확인하세요.",
     synthetic_only:"외부 연결은 모의 응답으로 대체했습니다.",test_example_required:"문법 확인 완료. 테스트 예제와 필요한 모의 응답을 추가하세요.",
     interrupted:"검증이 중단되었습니다. 다시 시도하세요.",tool_not_linked:"실행 가능한 대화나 서비스에 연결하세요.",
-    secure_target_unavailable:"키 관리에서 인증 대상을 등록하세요.",runner_disconnected:"Runner 설정과 연결을 확인하세요.",
+    secure_target_unavailable:"기존 보안 입력 카드가 만료됐습니다.",
+    vault_duplicate:"이미 사용 중인 계정 별칭입니다.",vault_invalid:"계정 입력과 필드 형식을 확인하세요.",
+    vault_changed:"변경된 항목이 있습니다. 다시 열어 확인하세요.",vault_fields_missing:"이 계정에 필요한 입력 필드가 없습니다.",
+    vault_review_required:"도구 버전이나 계정이 변경되었습니다. 설정에서 다시 승인하세요.",
+    credential_required:"도구 관리에서 대상 계정을 연결하세요.",vault_settings_required:"기존 계정은 설정의 비밀값 보관함에서 변경하세요.",runner_disconnected:"Runner 설정과 연결을 확인하세요.",
     permission_required:"도구 승인 권한을 확인하세요.",isolation_unavailable:"격리 실행기 연결을 확인하세요.",
     gateway_capability_pending:"필요한 Gateway 기능의 배포를 확인하세요.",tool_disabled:"로드 설정을 확인하세요.",
     tool_test_failed:"예제·코드·모의 응답을 확인하세요.",diagnostic_error:"진단을 완료하지 못했습니다."};
@@ -6414,6 +6447,212 @@ function diagnosticPanel(report,generation) {
   render(report.diagnostics||{items:[],running:false});
 }
 
+const vaultPath="/v1/tool-library/vault";
+let vaultControlId=0;
+const vaultControls=new Map();
+const vaultObserver=new MutationObserver(()=>{
+  for(const [control,handle] of vaultControls){
+    if(!control.isConnected){handle.abort();vaultControls.delete(control);}
+  }
+  if(!vaultControls.size)vaultObserver.disconnect();
+});
+function vaultDropdowns(host){
+  for(const select of host.querySelectorAll(".vault-field select:not([hidden])")){
+    select.id="vault-choice-"+(++vaultControlId);
+    const handle=new AbortController();
+    vaultControls.set(select,handle);
+    bindDropdown(select,handle.signal);
+  }
+  if(vaultControls.size)vaultObserver.observe(document.body,{childList:true,subtree:true});
+}
+const grantNames={ask:"수동 승인",conditional:"조건부 승인",auto:"자동 승인"};
+function vaultField(host,label,value="",options=null) {
+  const wrap=node("label","vault-field");
+  const field=node(options?"select":"input");
+  field.autocomplete="off";
+  if(options)for(const [id,name] of options)field.add(new Option(name,id));
+  field.value=value;
+  wrap.append(node("span","",label),field);
+  host.append(wrap);
+  return field;
+}
+function vaultValues(host,fields,edit=false) {
+  const inputs=fields.map(f=>{
+    const multiline=["ssh_key","certificate","custom"].includes(f.kind);
+    const el=node(multiline?"textarea":"input");
+    el.autocomplete="new-password";
+    el.spellcheck=false;
+    if(multiline) el.rows=3;else el.type="password";
+    el.required=!edit && f.required!==false;
+    const wrap=node("label","vault-field");
+    wrap.append(node("span","",f.label+(el.required?" (필수)":"")+" · "+f.purpose),el);
+    host.append(wrap);
+    return [f.id,el];
+  });
+  return ()=>{
+    const result=Object.create(null);
+    for(const [id,input] of inputs){
+      if(input.value) result[id]=input.value;
+      input.value="";
+    }
+    return result;
+  };
+}
+function vaultMode(host,initial="ask",rule={}) {
+  const mode=vaultField(host,"비밀값 사용",initial,Object.entries(grantNames));
+  const row=node("div","vault-grid");
+  const field=vaultField(row,"입력 필드",rule.field||"action");
+  const value=vaultField(row,"허용할 값",rule.equals??"");
+  const channel=vaultField(row,"허용 범위",rule.channel||"",[["","전체"],["general","일반"],["instant","Instant"],["schedule","예약"],["service","서비스"]]);
+  host.append(row);
+  mode.onchange=()=>{row.hidden=mode.value!=="conditional";};
+  mode.onchange();
+  return ()=>({mode:mode.value,conditions:mode.value==="conditional"?
+    {field:field.value,equals:value.value,...(channel.value?{channel:channel.value}:{})}:{}});
+}
+function vaultWarning(host){
+  host.append(node("p","muted","입력한 값은 이 키의 보관함에 암호화해 영구 저장합니다. 수정과 삭제는 설정에서만 가능합니다. 승인된 도구와 패키지는 원문을 받아 외부·LAN으로 전송할 수 있습니다. 접속 대상 제한은 없습니다."));
+}
+function vaultBind(host,data,tool,save,options={}) {
+  const form=node("form","vault-editor");
+  form.autocomplete="off";
+  form.append(node("strong","",tool.name+" · "+tool.version.slice(0,10)));
+  vaultWarning(form);
+  for(const f of tool.fields)form.append(node("small","muted",f.label+" · "+f.purpose));
+  const area=options.card?null:vaultField(form,"사용 범위","chat",tool.scopes.map(s=>[s.id,s.name]));
+  const target=vaultField(form,"대상 ID · "+tool.target,options.target||"");
+  target.required=true;
+  target.readOnly=!!options.card;
+  const account=vaultField(form,"보관함 항목",options.item||"",[["","새 계정 등록"],...data.items.map(i=>[i.id,i.label])]);
+  const fresh=node("div","vault-grid");
+  const label=vaultField(fresh,"계정 별칭");
+  const category=vaultField(fresh,"카테고리","일반");
+  const take=vaultValues(fresh,tool.fields);
+  form.append(fresh);
+  account.onchange=()=>{
+    fresh.hidden=!!account.value;
+    fresh.querySelectorAll("input,textarea").forEach(el=>{el.disabled=!!account.value;if(el.disabled)el.value="";});
+    label.required=!account.value;
+  };
+  account.onchange();
+  const mode=vaultMode(form,options.mode,options.conditions);
+  const affected=node("div");
+  const choices=new Map();
+  function impact(){
+    choices.clear();affected.replaceChildren();
+    if(!area||area.value!=="chat") return;
+    for(const s of data.schedules.filter(s=>s.tool_id===tool.id && s.target===target.value)){
+      if(!choices.size)affected.append(node("strong","","함께 변경할 예약 · 제외하면 계정이 다른 예약은 보류됩니다."));
+      const check=node("input");check.type="checkbox";check.checked=true;
+      const row=node("label");
+      row.append(check,document.createTextNode(" "+s.title+" · "+(s.next_run_at?new Date(s.next_run_at*1000).toLocaleString():"일시중지")));
+      affected.append(row);
+      choices.set(s.id,check);
+    }
+  }
+  target.oninput=impact;
+  if(area){area.value=options.scope||"chat";area.onchange=impact;}
+  impact();
+  const status=node("p","muted");status.setAttribute("role","status");
+  const btn=node("button","","저장 및 연결");btn.type="submit";
+  form.append(affected,status,btn);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(btn.disabled)return;
+    btn.disabled=true;
+    const payload={action:"bind",tool_id:tool.id,version:tool.version,target:target.value,
+      scope:area?.value||"chat",revision:data.revision,confirm:true,...mode(),
+      schedules:[...choices].filter(([,c])=>c.checked).map(([id])=>id),
+      ...(account.value?{item:account.value}:{label:label.value,category:category.value,values:take()})};
+    if(choices.size && !confirm("예약 "+choices.size+"건 중 "+payload.schedules.length+"건 적용 · "+(choices.size-payload.schedules.length)+"건 제외\n"+(data.items.find(i=>i.id===options.item)?.label||"미연결")+" → "+(account.selectedOptions[0].value?account.selectedOptions[0].text:label.value)+"\n계정이 바뀌면 제외한 예약은 보류됩니다. 변경할까요?")){
+      btn.disabled=false;return;
+    }
+    try {await save(payload);}
+    catch(err){status.textContent=describe(err);}
+    finally{delete payload.values;btn.disabled=false;}
+  };
+  host.replaceChildren(form);
+  vaultDropdowns(host);
+}
+function vaultPanel(toolId=null){
+  const panel=node("details","tool-extensions vault-panel");
+  const heading=node("summary","",toolId?"계정 연결 및 사용 승인":"비밀값 보관함");
+  const body=node("div","vault-editor");
+  panel.append(heading,body);
+  let epoch=0;
+  const refresh=async()=>{
+    const key=++epoch;
+    body.replaceChildren();
+    if(!panel.open)return;
+    const status=node("p","muted","보관함 확인 중…");body.append(status);
+    try{
+      const data=await api(vaultPath);
+      if(key!==epoch||!panel.isConnected)return;
+      const copy=(l)=>data.tools.find(t=>t.id===l.tool_id);
+      const name=(l)=>[copy(l)?.name||"이전 도구",l.target,copy(l)?.scopes.find(x=>x.id===l.scope)?.name||"서비스"].join(" · ");
+      const rows=data.tools.filter(t=>!toolId||t.id===toolId);
+      status.textContent=rows.length?"저장된 비밀값은 다시 표시하지 않습니다.":"계정 입력을 선언한 도구가 없습니다.";
+      const actions=node("div","vault-editor"),editor=node("div");
+      body.append(actions,editor);
+      async function save(change){
+        try{
+          await api(vaultPath,"POST",{revision:data.revision,...change});
+          for(const p of document.querySelectorAll(".vault-panel[open]"))p.dispatchEvent(new Event("toggle"));
+        }catch(e){status.textContent=describe(e);throw e;}
+      }
+      for(const t of rows)actions.append(cardButton(t.name+" 계정 연결",()=>vaultBind(editor,data,t,save)));
+      const search=vaultField(body,"계정 검색 · 별칭 또는 카테고리");
+      const selected=new Set();
+      const batch=node("div","vault-editor"),list=node("div","vault-editor");body.append(batch,list);
+      const policy=vaultMode(batch);
+      vaultDropdowns(batch);
+      function submit(body){save(body).catch(()=>{});}
+      for(const [key,label] of [["policy","선택한 승인 방식 적용"],["detach","선택 연결 해제"]]){
+        batch.append(cardButton(label,()=>{
+          if(selected.size && confirm(selected.size+"개 연결 · "+label+"할까요?")) submit({action:key,links:[...selected],...policy()});
+        }));
+      }
+      function draw(){
+        list.replaceChildren();selected.clear();
+        for(const i of data.items){
+          const links=data.links.filter(l=>l.item===i.id && (!toolId||l.tool_id===toolId));
+          if(toolId&&!links.length||!(i.label+" "+i.category).toLowerCase().includes(search.value.toLowerCase()))continue;
+          const group=node("section","vault-editor");
+          group.append(node("strong","",i.category+" · "+i.label),node("small","muted",i.last_use?"마지막 사용 "+new Date(i.last_use*1000).toLocaleString():"사용 기록 없음"));
+          const plans=data.schedules.filter(s=>s.item===i.id && (!toolId||s.tool_id===toolId));
+          for(const l of links){
+            const wrap=node("label");
+            const check=node("input");check.type="checkbox";
+            check.onchange=()=>check.checked?selected.add(l.revision):selected.delete(l.revision);
+            wrap.append(check,document.createTextNode(" "+name(l)+" · "+(l.review?"재승인 필요":grantNames[l.mode])));
+            group.append(wrap);
+            if(copy(l))group.append(cardButton("계정 변경 · 승인 설정",()=>vaultBind(editor,data,copy(l),save,l)));
+          }
+          for(const s of plans)group.append(node("p","muted","예약 · "+s.title+(s.blocked?" · 계정 연결 필요":"")));
+          if(!toolId){
+            const impact=[...links.map(name),...plans.map(s=>"예약 · "+s.title)].join("\n")||"연결 없음";
+            group.append(cardButton("수정",()=>{
+              editor.replaceChildren(node("strong","","계정 수정 · 빈 값은 그대로 유지"));
+              const label=vaultField(editor,"별칭",i.label),category=vaultField(editor,"카테고리",i.category);
+              const read=vaultValues(editor,i.fields,true);
+              editor.append(cardButton("변경 저장",()=>{
+                if(confirm(impact+"\n변경을 적용할까요? 계정 자체를 변경하면 다시 승인해야 합니다."))submit({action:"replace",item:i.id,confirm:true,label:label.value,category:category.value,values:read()});
+              }));
+            }),cardButton("삭제",()=>{
+              if(confirm(i.label+" 삭제 · 연결 해제 및 관련 예약 보류\n"+impact+"\n삭제하시겠습니까?"))submit({action:"delete",item:i.id,confirm:true});
+            }));
+          }
+          list.append(group);
+        }
+        batch.hidden=!list.querySelector("input[type=checkbox]");
+      }
+      search.oninput=draw;draw();
+    }catch(err){status.textContent=describe(err);}
+  };
+  panel.addEventListener("toggle",refresh);
+  return panel;
+}
+
 function sdkLibraryPanel(generation) {
   const panel=node("details","tool-extensions sdk-library");
   const header=node("summary","","SDK 라이브러리 · 키별 사용 허가");
@@ -6455,7 +6694,7 @@ function sdkLibraryPanel(generation) {
           finally{action.disabled=false;}
         };
         row.append(label,node("p","",item.contract),node("p","muted",item.digest),
-          node("p","muted",item.transport==="registered_https"?"등록 HTTPS · 매회 확인":"외부 통신 없음"),
+          node("p","muted",item.transport==="direct"?"외부·LAN 직접 통신 · 목적지 제한 없음":"외부 통신 없음"),
           node("p","muted","참조 도구 · "+(item.references.join(", ")||"없음")));
         for(const hash of item.packages)row.append(node("p","muted",(byHash.get(hash)||"확인 필요")+" · "+hash));
         if(enabled)row.append(action,message);
@@ -6493,8 +6732,8 @@ async function loadToolLibrary() {
     optimizationPanel(report.optimization,generation);
     el("library-body").querySelectorAll(".tool-extensions").forEach(panel=>panel.remove());
     const extensionPanel=node("details","tool-extensions");
-    extensionPanel.append(node("summary","","설치 제안 · Gateway 기능 요청 및 인증 연결"));
-    el("library-optimization").after(extensionPanel,sdkLibraryPanel(generation));
+    extensionPanel.append(node("summary","","설치 제안 · Gateway 기능 요청"));
+    el("library-optimization").after(vaultPanel(),extensionPanel,sdkLibraryPanel(generation));
     extensionPanel.addEventListener("toggle",async()=>{
       if(!extensionPanel.open)return;
       const list=node("div");
@@ -6502,27 +6741,14 @@ async function loadToolLibrary() {
       try{
         const data=await api("/v1/tool-library/requests");
         const labels={pending:"검토 대기",reviewed:"검토 완료",verified:"검증 완료",rejected:"반려"};
-        for(const grant of data.grants||[]){
-          const linked=report.tools.find(t=>t.id===grant.tool_id && t.version===grant.version);
-          const row=node("p","",grant.connection+" · "+(linked?.name||"이전 버전")+" · "+(grant.temporary?"세션":"영구 저장"));
-          const remove=window.actionIcon(node("button"),"remove","저장된 인증정보 삭제");
-          remove.type="button";
-          remove.onclick=async()=>{
-            if(!confirm("이 도구에 저장한 인증정보를 삭제할까요?"))return;
-            try{await api("/v1/tool-library/grants?id="+encodeURIComponent(grant.id),"DELETE");row.remove();}
-            catch(e){state.textContent=describe(e);}
-          };
-          row.append(remove);list.append(row);
-        }
         for(const p of data.proposals || []) {
           const state=p.status==="installed"?"설치 완료":"설치 거부";
-          list.append(node("p","",p.name+" · "+state+" · "+p.channel+(p.error?" · "+(errors[p.error]||p.error):"")+" · "+p.id));
+          list.append(node("p","",p.name+" · "+state+" · 요청 채널 "+(p.channel==="general"?"일반 대화":p.channel==="instant"?"Instant":p.channel)+(p.error?" · "+(errors[p.error]||p.error):"")+" · "+p.id));
         }
         for(const r of data.requests) {
           list.append(node("p","",r.tool_name+" · "+r.capability+" · "+(r.stage_label || labels[r.status])+(r.available?" · 배포됨":"")+"\n"+r.reason));
         }
-        for(const c of data.connections)list.append(node("p","",c.connection+" · "+c.scheme+" · "+c.url));
-        if(!list.childElementCount)list.textContent="등록된 설치 제안, 기능 요청이나 인증 연결이 없습니다.";
+        if(!list.childElementCount)list.textContent="등록된 설치 제안이나 기능 요청이 없습니다.";
       }catch(error){list.textContent=describe(error);}
     });
     const collection=libraryBatch(report,generation);
@@ -6572,6 +6798,7 @@ async function loadToolLibrary() {
         for (const b of tool.bindings) item.append(node("p","",b.name+" · "+b.alias+" · 최근 연결 확인"));
       }
       if (tool.kind === "script") {
+        if(tool.operations?.includes("gateway.network"))item.append(vaultPanel(tool.id));
         const check=tool.check;
         const flag=node("p","muted");
         const stateLabel={pending:"실행 검증 대기",verified:"검증 완료",failed:"실행 검증 실패"};

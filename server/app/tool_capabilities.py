@@ -8,15 +8,15 @@ from .sheets_mcp_client import SheetsMcpError
 
 ADAPTERS = {}
 SDK = {
-    "gateway.media":"connection -> approved HTTPS GET attachment or live MJPEG (15 seconds). General/Instant only. No URLs or media bytes in arguments.",
-    "gateway.http":"connection, optional json object -> status and approved public scalar data. One foreground approval per request. Never retry unknown effects.",
+    "gateway.network":"Direct outbound LAN/Internet access in the single network slot. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. Read only declared fields locally using operation('gateway.secret',field=id)['value'].",
+    "gateway.preview":"Direct general/Instant jobs only. Publish one JPEG (content as base64, <=192 KiB) to the current turn, for up to 15 seconds. Do not return frames to the model.",
     "gateway.ai.infer": "text -> text, separate foreground approval, once per run, 4096 input bytes, 30 seconds, 500 output tokens. No secrets.",
     "gateway.runtime": "no arguments -> limits and declared SDK operations",
     "gateway.progress": "current, optional title/next/completed/total -> published",
     "gateway.confirm": "question -> approved, one decision in the current turn",
     "gateway.attachment": "name, content, optional encoding/purpose -> validated attachment for _attachments",
 }
-GENERAL = frozenset({"gateway.media","gateway.http","gateway.runtime","gateway.confirm","gateway.progress","gateway.attachment"})
+GENERAL = frozenset({"gateway.network","gateway.preview","gateway.runtime","gateway.confirm","gateway.progress","gateway.attachment"})
 
 STATE = {
     "gateway.state.get":"key, optional revision -> revision,value",
@@ -113,12 +113,32 @@ PATH = "/v1/tool-library/requests"
 NAME = re.compile(r"gateway\.[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){0,3}")
 PRIVATE = re.compile(r"(?i)://|(?:password|token|key|secret|비밀번호|암호)\s*[:=]|bearer\s|[\w-]{40,}|@")
 
+def direct(operations):
+    return any(op == "gateway.network" or ADAPTERS.get(op, {}).get("transport") == "direct"
+               for op in operations)
+
+
+def network_mode(operations):
+    if {"gateway.http","gateway.media"}.intersection(operations):
+        raise SheetsMcpError("retired_transport")
+    if direct(operations):
+        # The same process has sockets. Never mix in privileged bridges or replayable relays.
+        local = {"gateway.network", "gateway.runtime", "gateway.progress", "gateway.attachment", "gateway.preview"}
+        if any(op not in local and ADAPTERS.get(op, {}).get("transport") not in {"none", "direct"}
+               for op in operations):
+            raise SheetsMcpError("skill_operation_denied")
+        return "direct"
+    if "gateway.preview" in operations:raise SheetsMcpError("skill_operation_denied")
+    return False
+
+
 def missing(operations):
     return sorted({op for op in operations if op.startswith("gateway.") and op not in SDK})
 
 async def submit(db,owner,session,channel,args,source):
     from . import extension_flow
     op=args.get("capability","")
+    if op in ("gateway.http","gateway.media","gateway.secret"):raise SheetsMcpError("skill_operation_denied")
     purpose=args.get("reason","").strip()
     name=args.get("name","")
     if (not NAME.fullmatch(op) or len(op)>90 or not re.fullmatch(r"[a-z][a-z0-9_]{0,47}",name)
@@ -162,7 +182,7 @@ async def operation(bound,name,args):
     from . import task_progress,tool_runtime
     b=bound.bridge
     if name=="gateway.runtime" and not args:
-        return {"network":False,"registered_https":"dedicated_slot_only","memory_mib":256,"tmp_mib":32,
+        return {"network":direct(bound.permissions),"memory_mib":256,"tmp_mib":32,
                 "operations":sorted(bound.permissions.intersection(SDK))}
     if name=="gateway.attachment":
         tool_runtime.attachments({"_attachments":[args]})

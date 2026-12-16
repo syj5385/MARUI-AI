@@ -13,6 +13,7 @@ import aiohttp
 from . import tool_capabilities, tool_testing, artifacts, skill_files, tool_history, tool_policy, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, utc
+from . import vault, private_output
 from .tool_controller import CAP, FINISHED, canonical, checksum
 
 log = logging.getLogger(__name__)
@@ -48,9 +49,9 @@ def run(args):
 """})
     operations=script.entry.get("operations",[])
     sdk={name:tool_capabilities.ADAPTERS[name] for name in operations if name in tool_capabilities.ADAPTERS}
-    if any(a["transport"]=="registered_https" for a in sdk.values()) and "gateway.http" not in operations:
+    if any(a["transport"] not in ("direct","none") for a in sdk.values()):
         raise SheetsMcpError("skill_operation_denied")
-    return {"files":files,"bridge":bool(j["bridge"]),**({"sdk":sdk} if sdk else {}),
+    return {"files":files,"bridge":bool(j["bridge"]),**({"private_input":True} if vault.fields(script) else {}),**({"sdk":sdk} if sdk else {}),
             "input":{"entry":script.name,"arguments":args} if j["bridge"] else args}
 
 
@@ -81,7 +82,6 @@ class Runtime:
         self.loop = None
         self.sweeper = None
         self.test_locks = WeakValueDictionary()
-        self.parked = set()
         self.live_media = {}
         self.deferred = {}
         self.admissions = {}
@@ -140,7 +140,7 @@ class Runtime:
             return await response.json()
 
     async def enqueue(self, owner, session, tid, version, arguments, request_id, *, backend="codex",
-                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None):
+                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None, secret_proof=None):
         if not self.loop or self.loop.done():
             raise SheetsMcpError("isolation_unavailable")
         now = time.time()
@@ -181,13 +181,21 @@ class Runtime:
                 from .scheduled_tools import claim
                 await claim(db,occurrence,job)
             script = await self.check(job, arguments)
+            auth=await vault.resolve(db,owner,script,arguments,channel,schedule=bool(occurrence))
+            if auth:
+                if occurrence:
+                    run=await db.one("SELECT stamp FROM vault_runs WHERE id=?",(occurrence,))
+                    secret_proof=run and run["stamp"]
+                vault.require(auth["proof"]==secret_proof,"vault_changed")
             job["name"] = script.name
             job["payload"] = db.key_cipher.encrypt(canonical(arguments))
             if await db.one("SELECT 1 FROM tool_jobs WHERE owner_id=? AND finished IS NULL LIMIT 1 OFFSET 99",(owner,)):
                 raise SheetsMcpError("tool_queue_full")
             await db.run("INSERT INTO tool_jobs("+",".join(job)+") VALUES("+",".join("?" for _ in job)+")",
                          tuple(job.values()))
-            if set(script.entry.get("operations",[])) & {"gateway.http","gateway.media"}:
+            if auth:
+                await db.run("INSERT INTO vault_jobs VALUES(?,?)",(job["job_id"],auth["proof"]))
+            if tool_capabilities.network_mode(script.entry.get("operations",[])):
                 await db.run("INSERT INTO tool_network_jobs VALUES(?)",(job["job_id"],))
             if file_input:
                 if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND (role='operator' OR runner_file_access)",(owner,)):
@@ -239,6 +247,7 @@ class Runtime:
             raise SheetsMcpError("invalid_skill_arguments")
         ops=item.entry.get("operations",[])
         if not for_result:
+            tool_capabilities.network_mode(ops)
             from .sdk_library import check as check_sdk
             await check_sdk(db,owner,ops)
             for op in ops:
@@ -285,9 +294,6 @@ class Runtime:
                     await self.db.run("""DELETE FROM tool_records WHERE session_id IS NOT NULL AND NOT EXISTS
                         (SELECT 1 FROM sessions s WHERE s.session_id=tool_records.session_id AND
                          s.session_id||'.'||s.context_start=tool_records.scope)""")
-                    await self.db.run("""DELETE FROM tool_grants WHERE session_id IS NOT NULL AND NOT EXISTS
-                        (SELECT 1 FROM sessions s WHERE s.session_id=tool_grants.session_id AND s.status IN ('active','idle')
-                         AND s.context_start=tool_grants.context_start)""")
                     await self.db.run("DELETE FROM runner_downloads WHERE expires<=?",(now,))
                 pending = (await self.api("GET","/jobs")).get("pending",[])
                 for jid in pending:
@@ -313,17 +319,15 @@ class Runtime:
                         WHERE status='queued' AND (cancel OR expires<=?)""",(now,now))
                     rows=await self.db.all("SELECT rowid seq,job_id,status,priority,created,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE finished IS NULL")
                 waiting=sorted(rows,key=lambda j:(j["status"]=="queued",*ranking(j,now)))
-                occupied={k:sum(j["net"]==k and j["job_id"] in self.active and j["job_id"] not in self.parked for j in rows) for k in (0,1)}
+                occupied={k:sum(j["net"]==k and j["job_id"] in self.active for j in rows) for k in (0,1)}
                 for j in waiting:
                     jid=j["job_id"]
-                    if len(self.active)-len(self.parked)>=CAP:
+                    if len(self.active)>=CAP:
                         break
                     if self.deferred.get(jid,0)>time.monotonic():
                         continue
                     self.deferred.pop(jid,None)
                     if jid not in self.active:
-                        if j["net"] and len(self.parked)>=12:
-                            continue
                         if j["status"]=="queued" and occupied[j["net"]]>=(1 if j["net"] else CAP-1):
                             continue
                         occupied[j["net"]]+=1
@@ -336,6 +340,8 @@ class Runtime:
 
     def done(self, jid, task):
         self.active.pop(jid,None)
+        for key,value in list(self.live_media.items()):
+            if value[0]==jid:self.live_media.pop(key,None)
         if not task.cancelled() and task.exception():
             log.error("Tool monitoring error: %s",type(task.exception()).__name__)
         self.wake.set()
@@ -355,6 +361,7 @@ class Runtime:
         path="/jobs/"+jid
         j=None
         sent=False
+        check_output=private_output.guard(None)
         sequence=0
         try:
             while True:
@@ -363,6 +370,7 @@ class Runtime:
                     if j:
                         args=json.loads(self.db.key_cipher.decrypt(j["payload"]))
                         script=await self.check(j,args)
+                        if vault.fields(script):await vault.check_job(self.db,j,script,args)
                 if not j:
                     await self.api("POST",path+"/cancel")
                     return
@@ -388,8 +396,8 @@ class Runtime:
                           "payload_hash":checksum(canonical(payload)),"wheels":script.entry.get("wheels",[])}
                     async with self.db.tx():
                         await self.db.run("UPDATE tool_jobs SET status='preparing' WHERE job_id=?",(jid,))
-                    if set(script.entry.get("operations",[])) & {"gateway.http","gateway.media"}:
-                        spec["network"]=True
+                    if mode := tool_capabilities.network_mode(script.entry.get("operations",[])):
+                        spec["network"]=mode
                     state=await self.admit(path,spec,j)
                     if state["status"]=="busy":
                         async with self.db.tx():
@@ -402,6 +410,7 @@ class Runtime:
                     raise SheetsMcpError("execution_unknown")
                 if status in FINISHED:
                     data=state.get("data")
+                    check_output(data)
                     if status=="completed" and isinstance(data,dict):
                         attachments(data)
                     if status=="completed" and (not isinstance(data,dict) or not tool_schema.matches(data,script.entry.get("output_schema",{}))):
@@ -429,8 +438,15 @@ class Runtime:
                         if not fresh:
                             raise SheetsMcpError("cancelled")
                         script=await self.check(fresh,args)
-                    payload=job_payload(j,script,args)
-                    await self.api("POST",path+"/send",{"sequence":0,"value":payload})
+                        message={"sequence":0,"value":job_payload(j,script,args)}
+                        if vault.fields(script):
+                            vault.require(state.get("private_input")==1,"vault_runner_upgrade_required")
+                            message["private"]=await vault.supply(self.db,fresh,script,args)
+                            check_output=private_output.guard(message["private"])
+                    try:
+                        await self.api("POST",path+"/send",message)
+                    finally:
+                        message.pop("private",None)
                     sent=True
                 if state.get("operation"):
                     async with self.db.lock:
@@ -442,6 +458,7 @@ class Runtime:
                         raise SheetsMcpError("operation_interrupted")
                     sequence=state["sequence"]
                     op=state["operation"]
+                    check_output(op)
                     try:
                         async with asyncio.timeout(max(0,state["started"]+j["timeout"]-time.time())):
                             if op["operation"] not in active_script.entry.get("operations",[]):
@@ -457,20 +474,13 @@ class Runtime:
                                     value=await tool_io.publish(self,fresh,self.callbacks[jid],op["arguments"])
                                 else:
                                     value=await tool_io.operate(self,fresh,self.callbacks[jid],op["operation"],op["arguments"])
-                            elif op["operation"] in {"gateway.http","gateway.media"}:
-                                from . import tool_access
-                                self.parked.add(jid)
-                                self.wake.set()
-                                try:
-                                    value=await tool_access.request(self,dict(fresh,sequence=sequence,media_op=op["operation"]=="gateway.media"),op["arguments"])
-                                finally:
-                                    self.parked.discard(jid)
+                            elif op["operation"]=="gateway.preview":
+                                from .tool_access import publish
+                                value=publish(self,fresh,op["arguments"])
                             else:
                                 value=await self.callbacks[jid](op["operation"],op["arguments"])
                         reply={"ok":True,"value":value}
                     except SheetsMcpError as exc:
-                        if op["operation"] in ("gateway.http","gateway.media"):
-                            raise
                         reply={"ok":False,"error":exc.code}
                     await self.api("POST",path+"/send",{"sequence":sequence,"value":reply})
                 await asyncio.sleep(.12 if j["bridge"] else .3)

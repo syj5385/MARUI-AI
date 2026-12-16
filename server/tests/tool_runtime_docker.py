@@ -55,10 +55,10 @@ async def controller(root):
         path="/jobs/"+uuid.uuid4().hex
         payload=dict(bridge=True,files=[dict(path="net.py",source="""import socket
 def run(job,op):
-    try: socket.socket()
-    except PermissionError: return op('gateway.http',connection='test')
-    return {'unsafe':True}""")],input={})
-        spec=dict(scope=scope,payload_hash=checksum(canonical(payload)),wheels=[],timeout=20,network=True)
+    with socket.socket():
+        return op('gateway.progress',current='ready')""")],input={})
+        spec=dict(scope=scope,payload_hash=checksum(canonical(payload)),wheels=[],timeout=20,network="direct")
+        assert (await c.put(path,json=spec|{"network":True})).status==400
         assert (await c.put(path,json=spec)).status==200
         assert (await c.put("/jobs/"+uuid.uuid4().hex,json=spec)).status==429
         await launch((path,payload))
@@ -66,22 +66,12 @@ def run(job,op):
             while not (row:=(await (await c.get(path)).json())).get("operation"):
                 assert row["status"] not in FINISHED,row
                 await asyncio.sleep(.1)
-        assert len(await pool.containers())==4
-        other="/jobs/"+uuid.uuid4().hex
-        assert (await c.put(other,json=spec)).status==200
-        await wait(other,{"ready"})
         assert len(await pool.containers())==5
-        assert (await c.post(path+"/resume",json={"sequence":1})).status==429
-        await c.post(other+"/cancel")
-        await wait(other,{"cancelled"})
-        assert (await c.post(path+"/resume",json={"sequence":1})).status==200
-        assert len(await pool.containers())==5
-        bad=dict(sequence=1,target=dict(url="https://127.0.0.1/",method="GET",fields="[]"))
-        assert (await (await c.post(path+"/exchange",json=bad)).json())=={"error":"http_result_unknown"}
-        assert (await c.post(path+"/exchange",json=bad)).status==409
+        for endpoint in (path+"/resume",path+"/exchange","/network/probe"):
+            assert (await c.post(endpoint,json={})).status==404
         await c.post(path+"/cancel")
         await wait(path,{"cancelled"})
-        print("4 offline + 1 network, second relay queued, raw socket blocked, duplicate blocked",flush=True)
+        print("4 offline + 1 direct, second direct queued, relay removed",flush=True)
         j=accepted.pop()
         assert (await c.put(j[0],json=j[3])).status==200
         assert (await c.put(j[0],json=j[3]|{"timeout":3})).status==409

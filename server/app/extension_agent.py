@@ -182,9 +182,10 @@ async def develop(service,rid):
                     for v in manifest.get("dependencies",[])) or "추가 패키지 없음",
                 "changes":candidate["contract"]+"\n\n"+candidate["source"]+"\n\n"+json.dumps(candidate["tests"],ensure_ascii=False,indent=2),
                 "environment":"격리 Python · "+base["image"]+"\n호스트 권한 변경 없음\n"+("\n".join(v["name"]+" "+v["version"]+" "+v["digest"] for v in dependencies) or "추가 패키지 없음"),
-                "impact":("등록된 HTTPS 연결만 허용 · 호출마다 별도 동의" if candidate["transport"]=="registered_https"
+                "direct":candidate["transport"]=="direct",
+                "impact":("도구 전체가 외부·LAN에 직접 연결 · 목적지와 프로토콜 제한 없음 · 개별 전송 확인 없음 · 승인한 도구만 보관함 사용" if candidate["transport"]=="direct"
                           else "외부 통신 없음")+" · SDK "+row["capability"]+"\n서버 공통 등록 · 요청 키에만 실행 허가 · 연결 및 인증 별도",
-                "tests":"합성 예제 "+str(report["count"])+"건 통과 · 입력 보존·순서·반복 결과 검사"+(" · 거절·시간 초과·연결 실패 무재전송 검사" if candidate["transport"]=="registered_https" else "")+" · 실기기 미확인",
+                "tests":"합성 예제 "+str(report["count"])+"건 통과 · 입력 보존·순서·반복 결과 검사"+(" · 거절·시간 초과·연결 실패 무재전송 검사" if candidate["transport"]!="none" else "")+" · 실기기 미확인",
                 "rollback":"추가된 SDK 비활성화 · 기존 실행 이미지 유지"}
         async with db.tx():
             row=await active(db,row)

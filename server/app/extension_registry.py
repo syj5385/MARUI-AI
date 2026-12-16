@@ -47,7 +47,7 @@ class Registry:
             old,new=self.lookup(previous),self.lookup(release)
             if not old or not new or old[0]!="active" or new[0]!="inactive":
                 raise web.HTTPConflict()
-            if self.pool.active or self.pool.probing or await self.pool.containers():
+            if self.pool.active or await self.pool.containers():
                 raise web.HTTPTooManyRequests()
             manifest=json.loads(new[1])
             if (checksum(new[1])!=release or json.loads(old[1])["capability"]!=manifest["capability"]
@@ -111,7 +111,7 @@ class Registry:
             if activate:
                 if row[0]!=("inactive" if action=="enable" else "staged"):
                     raise web.HTTPConflict()
-                if self.pool.active or self.pool.probing or await self.pool.containers():
+                if self.pool.active or await self.pool.containers():
                     raise web.HTTPTooManyRequests()
                 manifest=json.loads(row[1])
                 self.dependencies(manifest)

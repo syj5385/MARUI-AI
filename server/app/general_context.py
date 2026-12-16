@@ -46,11 +46,28 @@ _default_agent = (KEY_DEFAULTS / "AGENT.md").read_text(encoding="utf-8")
 _shared_section = _default_agent.split(SHARED_HEADING + "\n", 1)[1].split("\n## ", 1)[0]
 SHARED_RULES = tuple(line for line in _shared_section.splitlines() if line.startswith("- "))
 SHARED_REVISIONS = {hashlib.sha256(rule.encode()).hexdigest(): rule for rule in SHARED_RULES}
-AGENT_LIMIT = 6000 + len(SHARED_HEADING) + 4 + len("\n".join(SHARED_RULES))
+PERSONAL_AGENT_LIMIT = 10_000
+OTHER_DOCUMENT_LIMIT = 6_000
+AGENT_LIMIT = PERSONAL_AGENT_LIMIT + len(SHARED_HEADING) + 4 + len("\n".join(SHARED_RULES))
 
+
+# Only exact retired server defaults are removed. Personal edits must survive.
+_RETIRED_DEFAULTS = frozenset({
+    "2109637bec662d86cced553e54549d553d3539411ad5371dab0252a3acb01374",
+    "fe818813d0379253d8e42b2d5d2b2d7e3e7e967a4d40cb4130e511fea0bab4f9",
+    "20ae469387d41f8290a96f18090fcdbf4e59d1611ffbd2722d522c81aea36bad",
+    "b436b77ae2ccbbecf090a6105a41913ac8053336b53f02a4c93f194032b8b7c9",
+    "3ffa541841d496dbf3a70e0675b6262981460ad739c1964086eb59d3e3abe52e",
+    "52e245fd6cc9dd1245711131cdeaf78cdce8a623920dbad2087e0521434a6c6b",
+    "21d4416754102f83ec975b1bdaa2a2f8ceb3e666dc5bbe39b98c87a1adc00eb4",
+    "aedf87021213c44a32b406f1124b2a086a53b94508d51bb2751b65e966bb0291",
+    "1ede5fc96711d4641558b3c1ffa72d69a4906104fc1b6a22d71d69b144398357",
+})
 
 def merge_shared_rules(text, rules=SHARED_RULES):
-    """Append only missing lines. Never reconstruct or normalize the user's Markdown."""
+    """Merge exact server defaults while preserving personal wording and section layout."""
+    text = "".join(line for line in text.splitlines(keepends=True)
+                   if hashlib.sha256(line.rstrip("\r\n").encode()).hexdigest() not in _RETIRED_DEFAULTS)
     lines = {line.strip() for line in text.splitlines()}
     missing = [rule for rule in rules if rule not in lines]
     if not missing:
@@ -70,16 +87,25 @@ def merge_shared_rules(text, rules=SHARED_RULES):
 
 
 def document_fits(name, text):
-    if len(text) <= 6000:
+    if name != "AGENT.md":
+        return len(text) <= OTHER_DOCUMENT_LIMIT
+    if len(text) <= PERSONAL_AGENT_LIMIT:
         return True
-    if name != "AGENT.md" or len(text) > AGENT_LIMIT:
+    if len(text) > AGENT_LIMIT:
         return False
     # Reserve headroom only for the actual common lines, never for arbitrary extra input.
     lines = set(text.splitlines())
     allowance = sum(len(rule) + 1 for rule in SHARED_RULES if rule in lines)
     if allowance and SHARED_HEADING in lines:
         allowance += len(SHARED_HEADING) + 3
-    return len(text) <= 6000 + allowance
+    return len(text) <= PERSONAL_AGENT_LIMIT + allowance
+
+
+def validate_document(name, text):
+    if not document_fits(name, text) or "\x00" in text:
+        limit = (f"{PERSONAL_AGENT_LIMIT} characters plus shared tool guidance" if name == "AGENT.md"
+                 else f"{OTHER_DOCUMENT_LIMIT} characters")
+        raise MemoryError("invalid_document_content", f"Invalid Markdown or exceeds {limit}", 422)
 
 
 STARTER_TOPICS = ("workflows.md", "visualization-card.md")
@@ -264,8 +290,7 @@ class GeneralContextStore:
     def save_document(self, owner_id, name, content, revision):
         if self.document_view(owner_id, name)["revision"] != revision:
             raise MemoryError("memory_version_conflict", "Document changed", 409)
-        if not document_fits(name, content) or "\x00" in content:
-            raise MemoryError("invalid_document_content", "Invalid Markdown or exceeds 6000 characters", 422)
+        validate_document(name, content)
         self.write_markdown(owner_id, name, content)
         return self.document_view(owner_id, name)
 
@@ -274,8 +299,7 @@ class GeneralContextStore:
         from .approvals import approval_policy_blocks
         from .general_fact_policy import POLICY_BLOCK, fact_policy
 
-        if not document_fits(name, updated) or "\x00" in updated:
-            raise MemoryError("invalid_document_content", "Invalid Markdown or exceeds 6000 characters", 422)
+        validate_document(name, updated)
         if name == "AGENT.md" and (
             approval_policy_blocks(updated) != approval_policy_blocks(current)
             or POLICY_BLOCK.findall(updated) != POLICY_BLOCK.findall(current or "")

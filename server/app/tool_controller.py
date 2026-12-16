@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from aiohttp import web
+from .private_output import guard
 
 CAP = 5
 MEMORY = 256 * 1024**2
@@ -70,7 +71,6 @@ DEVELOPMENT = Limits(1024 * MiB, 1024 * MiB)
 
 
 NETWORK = Limits(MEMORY, 65 * MiB)
-NETWORK_WORKER = Path(__file__).with_name("network_worker.py").read_text()
 NETWORK_GUARD = Path(__file__).with_name("network_guard.py").read_text()
 
 
@@ -93,8 +93,8 @@ def free_slot(prefix, live, reserved, new, *, memory, available, disk):
     return next((prefix + str(i) for i in range(CAP-1) if prefix + str(i) not in reserved), None)
 
 
-def limits(name, namespace, profile=TOOL):
-    return ["--name", name, "--label", LABEL+"="+namespace, "--network", "bridge" if profile==NETWORK else "none",
+def limits(name, namespace, profile=TOOL, *, direct=False):
+    return ["--name", name, "--label", LABEL+"="+namespace, "--network", namespace+"-tool-egress" if profile==NETWORK and direct else "none",
             "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", str(profile.memory), "--memory-swap", str(profile.memory), "--cpus", "1",
             "--pids-limit", "48", "--ulimit", "nofile=128:128", "--ulimit", "core=0",
@@ -107,7 +107,6 @@ class Pool:
         self.ctl, self.cmd, self.image = ctl, command, image
         self.lock = asyncio.Lock()
         self.active = {}
-        self.probing = False
         self.namespace = ctl.namespace
         self.prefix = "marui-job-" + self.namespace + "-"
         self.db = sqlite3.connect(ctl.root / "jobs.sqlite3", isolation_level=None)
@@ -207,8 +206,8 @@ class Pool:
         envs = [{"id":eid,"bytes":size,"ready":bool(ready),"last_used":last} for eid,size,ready,last in self.db.execute(
             """SELECT id,bytes,ready,last_used FROM environments LEFT JOIN environment_sources USING(id)
                WHERE scope=?""", (scope,))]
-        return web.json_response({"protocol":1,"development":1,"offline":CAP-1,"network":1,
-            "occupied":{"network":int(self.probing)+sum(s["profile"]==NETWORK and not s.get("parked") for s in self.active.values()),
+        return web.json_response({"protocol":1,"private_input":1,"development":1,"offline":CAP-1,"network":1,
+            "occupied":{"network":sum(s["profile"]==NETWORK for s in self.active.values()),
             "offline":sum(s["profile"]!=NETWORK for s in self.active.values())},"max_jobs":CAP,"memory":MEMORY,"temporary":32*1024**2,
             "free":shutil.disk_usage(self.ctl.root).free,"environments":envs,"budget":self.budget,
             "image":await self.docker("image","inspect",self.image,"--format","{{.Id}}")})
@@ -266,79 +265,6 @@ class Pool:
     async def submit(self, request):
         return await self.reserve(request, TOOL)
 
-    async def probe(self,request):
-        """Single-use secure card. Same capacity bound and relay as a running tool."""
-        spec=await request.json()
-        async with self.lock:
-            if self.probing:
-                raise web.HTTPTooManyRequests()
-            reserved={s["name"]:s["profile"] for s in self.active.values() if not s.get("parked")}
-            memory=int(await self.docker("info","--format","{{.MemTotal}}"))
-            name=free_slot(self.prefix,await self.containers(),reserved,NETWORK,memory=memory,
-                           available=memory,disk=shutil.disk_usage(self.ctl.root).free)
-            if not name:
-                raise web.HTTPTooManyRequests()
-            self.probing=True
-        try:
-            target={"url":spec["url"],"method":"GET","fields":"[]"}
-            result=await self.docker("run","--rm",*limits(name,self.namespace,NETWORK),"--user","65533:65533",
-                "--entrypoint","/usr/bin/python3",self.image,"-ISB","-c",NETWORK_WORKER,
-                stdin=canonical({"target":target,"authorization":spec["authorization"]}))
-            return web.json_response(json.loads(result))
-        except (OSError,TimeoutError,RuntimeError,ValueError):
-            return web.json_response({"error":"http_result_unknown"})
-        finally:
-            await self.remove(name)
-            self.probing=False
-
-    async def frame(self,request):
-        state=self.active.get(request.match_info["jid"],{})
-        return web.json_response({"frame":state.get("frame")})
-
-    async def stream(self,state,spec):
-        proc=await asyncio.create_subprocess_exec("docker","exec","-i","--user","65533:65533",
-            state["container_id"],"/usr/bin/python3","-ISB","-c",NETWORK_WORKER,
-            stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=MAX_FRAME)
-        try:
-            proc.stdin.write(canonical(spec))
-            await proc.stdin.drain()
-            proc.stdin.close()
-            async with asyncio.timeout(17):
-                while line:=await proc.stdout.readline():
-                    data=json.loads(line)
-                    if not data.get("frame"):
-                        return web.json_response(data)
-                    state["frame"]=data["frame"]
-            raise ValueError
-        finally:
-            state.pop("frame",None)
-            if proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            await proc.wait()
-
-    async def exchange(self,request):
-        jid=request.match_info["jid"]
-        state=self.active.get(jid)
-        spec=await request.json()
-        if (not state or state["profile"]!=NETWORK or state["cancel"].is_set() or not state.get("matched") or not state["matched"].is_set()
-                or state["spec"]["scope"] not in self.ctl.allowed
-                or state.get("operation",{}).get("operation") not in {"gateway.http","gateway.media"}
-                or spec.pop("sequence",None)!=state["sequence"] or state.get("relayed")==state["sequence"]):
-            raise web.HTTPConflict()
-        # Never retry an uncertain send. Bind to the container ID, never its reusable slot name.
-        state["relayed"]=state["sequence"]
-        try:
-            if spec.get("media")=="multipart/x-mixed-replace":
-                return await self.stream(state,spec)
-            raw=await self.docker("exec","-i","--user","65533:65533",state["container_id"],
-                "/usr/bin/python3","-ISB","-c",NETWORK_WORKER,stdin=canonical(spec))
-            return web.json_response(json.loads(raw))
-        except (OSError,TimeoutError,ValueError,RuntimeError):
-            return web.json_response({"error":"http_result_unknown"})
-
     async def develop(self, request):
         # Private controller route. Browser jobs cannot select their resource profile.
         return await self.reserve(request, DEVELOPMENT)
@@ -346,8 +272,12 @@ class Pool:
     async def reserve(self, request, profile):
         jid = request.match_info["jid"]
         spec = await request.json()
-        if profile==TOOL and isinstance(spec,dict) and spec.pop("network",False) is True:
-            profile=NETWORK
+        network = spec.pop("network", False) if profile == TOOL and isinstance(spec, dict) else False
+        direct = network == "direct"
+        if direct:
+            profile = NETWORK
+        elif network is not False:
+            raise web.HTTPBadRequest()
         if profile == DEVELOPMENT:
             if not isinstance(spec,dict) or not re.fullmatch(r"sha256:[a-f0-9]{64}",str(spec.get("image",""))):
                 raise web.HTTPBadRequest()
@@ -358,20 +288,16 @@ class Pool:
             raise web.HTTPForbidden()
         if profile == DEVELOPMENT and spec["timeout"] > 900:
             raise web.HTTPBadRequest()
-        stamp = checksum(canonical(spec if profile == TOOL else ["network" if profile==NETWORK else "development",spec]))
+        stamp = checksum(canonical(spec if profile == TOOL else ["direct" if direct else "development",spec]))
         async with self.lock:
             existing = self.db.execute("SELECT hash,status FROM jobs WHERE id=?",(jid,)).fetchone()
             if existing:
                 if stamp != existing[0]:
                     raise web.HTTPConflict()
                 return web.json_response({"status":existing[1]})
-            if profile==NETWORK and len(self.active)>=CAP+12:
-                raise web.HTTPTooManyRequests()
             live = await self.containers()
             # Fixed slot names also bound capacity if a delayed daemon request outlives its client.
-            reserved = {s["name"]:s["profile"] for s in self.active.values() if not s.get("parked")}
-            if self.probing:
-                reserved[self.prefix+str(CAP-1)]=NETWORK
+            reserved = {s["name"]:s["profile"] for s in self.active.values()}
             memory = int(await self.docker("info","--format","{{.MemTotal}}"))
             meminfo = Path("/proc/meminfo")
             free = memory
@@ -383,7 +309,7 @@ class Pool:
             if name is None or self.db.execute("SELECT count(*) FROM jobs WHERE data IS NOT NULL").fetchone()[0]>=128:
                 raise web.HTTPTooManyRequests()
             self.db.execute("INSERT INTO jobs VALUES(?,?,?,'preparing',NULL,?)",(jid,stamp,spec["scope"],time.time()))
-            state = {"name":name,"profile":profile,"spec":spec,"cancel":asyncio.Event(),"inbox":asyncio.Queue(1),"sequence":0}
+            state = {"name":name,"profile":profile,"direct":direct,"spec":spec,"cancel":asyncio.Event(),"inbox":asyncio.Queue(1),"sequence":0}
             self.active[jid] = state
             state["task"] = asyncio.create_task(self.supervise(jid,state))
         return web.json_response({"status":"preparing"})
@@ -391,7 +317,7 @@ class Pool:
     async def supervise(self, jid, state):
         status, data = "failed", {"error":"isolation_failed"}
         cancel = asyncio.create_task(state["cancel"].wait())
-        task = asyncio.create_task(self.run_steps(jid,state))
+        task = asyncio.create_task(self.execute(jid,state))
         try:
             done,_ = await asyncio.wait([task,cancel], return_when=asyncio.FIRST_COMPLETED)
             if task in done and not state["cancel"].is_set():
@@ -402,58 +328,18 @@ class Pool:
         except TimeoutError:
             status, data = "timeout", None
         except (ValueError, RuntimeError, OSError, EOFError, KeyError, TypeError) as exc:
-            if str(exc) in {"operation_changed","package_not_approved","environment_budget","output_limit","invalid_result"}:
+            if str(exc) in {"private_output","operation_changed","package_not_approved","environment_budget","output_limit","invalid_result"}:
                 data = {"error":str(exc)}
         finally:
             cancel.cancel()
             if not state.get("provisioning"):
                 task.cancel()
             await asyncio.gather(task,cancel,return_exceptions=True)
-            if not state.get("parked"):
-                await self.remove(state["name"])
+            await self.remove(state["name"])
             if state["spec"]["scope"] not in self.ctl.allowed:
                 status, data = "cancelled", None
             self.update(jid,status,data)
             self.active.pop(jid,None)
-
-    async def run_steps(self,jid,state):
-        # Release the slot before asking for consent. Keep only an in-memory transcript of
-        # bridge calls, never secrets or a running process. A changed prefix fails closed.
-        state.update(history=[],resume=asyncio.Event(),matched=asyncio.Event())
-        while True:
-            result=await self.execute(jid,state)
-            if result is not None or state["cancel"].is_set():
-                return result
-            await self.remove(state["name"])
-            state["parked"]=True
-            state["resume"].clear()
-            state["matched"].clear()
-            state["operation"]=state.pop("pause_at")
-            async with asyncio.timeout(max(0,state["deadline"]-time.monotonic())):
-                await state["resume"].wait()
-
-    async def resume(self,request):
-        state=self.active.get(request.match_info["jid"])
-        body=await request.json()
-        async with self.lock:
-            if (not state or not state.get("parked") or state["cancel"].is_set()
-                    or state["spec"]["scope"] not in self.ctl.allowed or state["sequence"]!=body.get("sequence")):
-                raise web.HTTPConflict()
-            if self.probing:
-                raise web.HTTPTooManyRequests()
-            reserved={s["name"]:s["profile"] for s in self.active.values() if not s.get("parked")}
-            memory=int(await self.docker("info","--format","{{.MemTotal}}"))
-            if not free_slot(self.prefix,await self.containers(),reserved,NETWORK,memory=memory,
-                             available=memory,disk=shutil.disk_usage(self.ctl.root).free):
-                raise web.HTTPTooManyRequests()
-            state["parked"]=False
-            state["resume"].set()
-        async with asyncio.timeout(30):
-            while not state["matched"].is_set():
-                if state["task"].done() or state["cancel"].is_set():
-                    raise web.HTTPConflict()
-                await asyncio.sleep(.05)
-        return web.json_response({"status":"matched"})
 
     async def execute(self, jid, state):
         name, spec = state["name"],state["spec"]
@@ -469,52 +355,55 @@ class Pool:
             return
         mount = ["-v",volume+":/env:ro"] if volume else []
         python = "/env/bin/python3" if volume else "/usr/bin/python3"
-        worker=["-ISB","-u","-c",NETWORK_GUARD+"\n"+WORKER] if state["profile"]==NETWORK else ["-I","-B","-u","-c",WORKER]
-        state["container_id"]=await self.docker("create",*limits(name,self.namespace,state["profile"]),"--user","65534:65534",*mount,
+        direct = state.get("direct", False)
+        if direct:
+            from .runner_controller import ensure_network
+            await ensure_network(self.namespace+"-tool-egress", self.namespace, False)
+        worker = ["-I","-B","-u","-c",WORKER]
+        if state["profile"] == NETWORK:
+            worker = ["-ISB","-u","-c",f"DIRECT={direct!r}\n"+NETWORK_GUARD+"\n"+WORKER]
+        state["container_id"]=await self.docker("create",*limits(name,self.namespace,state["profile"],direct=direct),"--user","65534:65534",*mount,
                           "--entrypoint",python,image,*worker)
         state["provisioning"] = False
         if state["cancel"].is_set():
             return
+        private=None
         if "payload" not in state:
             self.update(jid,"ready")
-            state["payload"]=await asyncio.wait_for(state["inbox"].get(),30)
+            msg=await asyncio.wait_for(state["inbox"].get(),30)
+            if isinstance(msg,tuple):
+                msg,private=msg
+            else:
+                private=None
+            state["payload"]=msg
         payload=state["payload"]
         if state["profile"] == DEVELOPMENT and payload.get("bridge") is not False:
             raise ValueError("invalid_development_payload")
         if checksum(canonical(payload)) != spec["payload_hash"] or spec["scope"] not in self.ctl.allowed:
             raise ValueError("input_changed")
+        if bool(payload.get("private_input")) != (private is not None) or (private is not None and not direct):
+            raise ValueError("invalid_private_input")
+        check_output=guard(private)
         proc = await asyncio.create_subprocess_exec("docker","start","-ai",name,stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=MAX_FRAME)
         try:
             state.setdefault("started",time.time())
             state.setdefault("deadline",time.monotonic()+spec["timeout"])
             self.update(jid,"running")
-            replay=iter(state["history"].copy())
-            pending=state.get("operation")
             async with asyncio.timeout(max(0,state["deadline"]-time.monotonic())):
                 total, result, reply = 0, None, payload
                 while True:
                     proc.stdin.write(canonical(reply)+b"\n")
+                    if private is not None:
+                        proc.stdin.write(canonical(private)+b"\n")
+                        private=None
                     await proc.stdin.drain()
                     line = await proc.stdout.readline()
                     total += len(line)
                     if total>MAX_STREAM or len(line)>MAX_FRAME:
                         raise ValueError("output_limit")
                     frame = json.loads(line)
-                    prior=next(replay,None)
-                    if prior:
-                        if canonical(frame)!=prior[0]:
-                            raise ValueError("operation_changed")
-                        reply=prior[1]
-                        continue
-                    if pending:
-                        if canonical(frame)!=canonical(pending):
-                            raise ValueError("operation_changed")
-                        state["matched"].set()
-                        pending=None
-                        reply=await state["inbox"].get()
-                        state["history"].append((canonical(frame),reply))
-                        continue
+                    check_output(frame)
                     if not isinstance(frame,dict):
                         raise ValueError("invalid_result")
                     if set(frame)=={"result"} and isinstance(frame["result"],dict):
@@ -529,15 +418,8 @@ class Pool:
                             or state["sequence"]>=128):
                         raise ValueError("invalid_result")
                     state["sequence"] += 1
-                    if state["profile"]==NETWORK and frame["operation"] in ("gateway.http","gateway.media"):
-                        if sum(len(r[0])+len(canonical(r[1])) for r in state["history"])>MAX_STREAM:
-                            raise ValueError("output_limit")
-                        state["pause_at"]=frame
-                        return None
                     state["operation"] = frame
                     reply = await state["inbox"].get()
-                    if state["profile"]==NETWORK:
-                        state["history"].append((canonical(frame),reply))
         finally:
             if proc.returncode is None:
                 try:
@@ -550,19 +432,26 @@ class Pool:
         jid,(status,data,_) = self.get(request)
         state = self.active.get(jid,{})
         return web.json_response({"status":status,"data":json.loads(data) if data else None,
-            "operation":state.get("operation"),"sequence":state.get("sequence"),"started":state.get("started")})
+            "private_input":int(bool(state.get("direct"))),"operation":state.get("operation"),"sequence":state.get("sequence"),"started":state.get("started")})
 
     async def send(self,request):
         jid,(status,_,_) = self.get(request)
         state = self.active.get(jid)
         body = await request.json()
-        if (not state or state.get("parked") or status not in ("ready","running") or state["inbox"].full()
+        if (not state or status not in ("ready","running") or state["inbox"].full()
                 or body.get("sequence")!=state["sequence"] or state.get("sent")==state["sequence"]
                 or (status=="running" and not state.get("operation"))):
             raise web.HTTPConflict()
+        value=body["value"]
+        if "private" in body:
+            if (not state.get("direct") or status!="ready" or state["sequence"]!=0 or
+                    not value.get("private_input") or not isinstance(body["private"],dict)
+                    or not all(isinstance(v,str) for v in body["private"].values())):
+                raise web.HTTPConflict()
+            value=(value,body["private"])
         state["sent"] = state["sequence"]
         state.pop("operation",None)
-        state["inbox"].put_nowait(body["value"])
+        state["inbox"].put_nowait(value)
         return web.json_response({"ok":True})
 
     async def cancel(self,request):
@@ -593,10 +482,6 @@ class Pool:
         app.router.add_get("/capabilities",self.capabilities)
         app.router.add_post("/environments/{eid}/delete",self.remove_environment)
         app.router.add_get("/jobs",self.outstanding)
-        app.router.add_get("/jobs/{jid}/frame",self.frame)
-        app.router.add_post("/jobs/{jid}/resume",self.resume)
-        app.router.add_post("/jobs/{jid}/exchange",self.exchange)
-        app.router.add_post("/network/probe",self.probe)
         app.router.add_put("/jobs/{jid}",self.submit)
         app.router.add_put("/development/{jid}",self.develop)
         app.router.add_get("/jobs/{jid}",self.status)

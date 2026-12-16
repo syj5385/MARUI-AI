@@ -1,5 +1,7 @@
 """Bind tool approvals to one authenticated conversation turn."""
 import asyncio
+from weakref import WeakValueDictionary
+from . import execution_approval as execution_policy
 import json
 import re
 from pathlib import PurePosixPath
@@ -89,6 +91,9 @@ class Approvals:
         self.db = db
         self.pending = {}
         self.allowed_turns = {}
+        self.specific = {}
+        self.modes = {}
+        self.locks = WeakValueDictionary()
 
     def decide(self, turn_id, approval_id, decision, *, operator, general_tools=False, service_terminal=False):
         pending = self.pending.get((turn_id, approval_id))
@@ -98,6 +103,8 @@ class Approvals:
         permitted = {"service_terminal": service_terminal, "terminal": True, "general_terminal": True, "general": general_tools, "general_other": general_tools, "operator": operator}
         if future.done() or not permitted.get(scope) or ((scope in GENERAL_SCOPES or approval.get("single_use")) and decision == "allow_turn"):
             return False
+        if decision in {*execution_policy.MODES, "tool_turn", "read_turn"}:
+            return False  # Only decide_specific may accept a server-bound grant.
         if decision == "allow_turn":
             allowed = self.allowed_turns.setdefault(turn_id, set())
             allowed.add(scope)
@@ -106,6 +113,37 @@ class Approvals:
                     request.set_result(decision)
         else:
             future.set_result(decision)
+        return True
+
+    async def decide_specific(self, owner, turn_id, approval_id, decision):
+        key = (turn_id, approval_id)
+        pending = self.pending.get(key)
+        if not pending or key not in self.specific or pending[0].done():
+            return False
+        spec, state, binding = self.specific[key]
+        if binding[1] != owner:
+            return False
+        if spec is None:
+            if decision != "read_turn":
+                return False
+            self.modes[binding] = "auto"
+        else:
+            if decision == "read_turn":
+                return False
+            current = await self.db.one("SELECT general_tool_approval_mode AS mode FROM clients WHERE owner_id=?", (owner,))
+            if await execution_policy.state(self.db,owner,spec,current["mode"]) != state:
+                return False
+            mode = execution_policy.MODES.get(decision)
+            if decision == "tool_turn":
+                self.modes[binding] = "auto"
+            elif not mode:
+                return False
+            elif spec["library"]:
+                if not await execution_policy.save(self.db,owner,spec["id"],state,mode):
+                    return False
+            else:
+                self.modes[binding] = mode
+        pending[0].set_result(decision)
         return True
 
     def runner_settings_request(self, turn_id, approval_id):
@@ -123,11 +161,26 @@ class Approvals:
 
     def clear(self, turn_id):
         self.allowed_turns.pop(turn_id, None)
+        for binding in list(self.modes):
+            if binding[0] == turn_id:
+                del self.modes[binding]
         for (other_turn, _), (future, _, _) in self.pending.items():
             if other_turn == turn_id and not future.done():
                 future.set_result("deny")
 
-    async def request(self, turn, signal, requested, *, scope="operator", tool=None):
+    async def request(self, turn, signal, requested, *, scope="operator", tool=None, execution=None, read_scope=None):
+        if execution is None and read_scope is None:
+            return await self._request(turn,signal,requested,scope,tool,None,None)
+        if scope != "general_other":
+            return False
+        # Parallel cases of the same test wait for the first decision before prompting.
+        stamp = execution_policy.signature(execution) if execution else read_scope
+        lock = self.locks.setdefault((turn["turn_id"],stamp), asyncio.Lock())
+        async with lock:
+            return await self._request(turn,signal,requested,scope,tool,execution,read_scope)
+
+    async def _request(self, turn, signal, requested, scope, tool, execution, read_scope):
+        binding = state = None
         if requested is None or signal.is_set():
             return False
         turn_id = turn["turn_id"]
@@ -153,6 +206,21 @@ class Approvals:
                     mode = client["general_tool_approval_mode"] if scope == "general" else "ask"
                 if not permitted:
                     return False
+                if execution:
+                    owner = turn["owner_id"]
+                    default = client["general_tool_approval_mode"]
+                    state = await execution_policy.state(self.db,owner,execution,default)
+                    binding = (turn_id,owner,"tool",state["stamp"],state["activation"],state["revision"],default)
+                    mode = self.modes.get(binding,state["mode"])
+                    tool = {"kind":"isolated_tool","rawInput":{"path":"/"+execution["name"]}}
+                    # A version-specific grant may not substitute for an explicit denial.
+                    requested = {**requested, "execution":{
+                        "mode":mode, "library":execution["library"], "review":state["review"],
+                        "operations":execution["operations"], **({"direct":True} if state.get("direct") else {})}}
+                elif read_scope:
+                    binding = (turn_id,turn["owner_id"],"read",read_scope)
+                    mode = self.modes.get(binding,"ask")
+                    requested = {**requested, "repeat_read":True}
                 if mode == "auto":
                     policy = "allow"
                 elif mode == "conditional":
@@ -160,9 +228,16 @@ class Approvals:
                     policy = instruction_decision(instructions, tool or {})
                 else:
                     policy = "ask"
+                if execution and (default == "conditional" or state["mode"] == "conditional"):
+                    # Explicit denials also override a narrower auto/turn preference.
+                    if instruction_decision(self.db.general_context.instructions(owner),tool) == "deny":
+                        policy = "deny"
+                if requested.get("vault_confirmation") and policy != "deny":
+                    policy = "ask"
                 if policy != "ask":
                     await self.db.event(turn, "approval.resolved", approval_id=approval_id, decision=policy,
-                                        reason="general_tool_policy", scope=scope)
+                                        reason="general_tool_policy", scope=scope,
+                                        **({"tool_id":execution["id"],"version":execution["version"]} if execution else {}))
                     if policy == "deny":
                         await self.db.notice(turn, "approval_policy_denied")
                     return policy == "allow" and not signal.is_set()
@@ -204,6 +279,8 @@ class Approvals:
                     return False
                 await extension_flow.change(self.db,row,"resuming","gateway",detail="도구 설치와 채널 연결 승인 대기 · 90초")
             self.pending[key] = (future, scope, approval)
+            if binding is not None:
+                self.specific[key] = (execution,state,binding)
         stopped = asyncio.create_task(signal.wait())
         reason = "approval_cancelled"
         try:
@@ -212,6 +289,7 @@ class Approvals:
             stopped.cancel()
             async with self.db.tx():
                 self.pending.pop(key, None)
+                self.specific.pop(key, None)
                 if future.done() and not future.cancelled() and not signal.is_set():
                     decision = future.result()
                     reason = "approval_user_denied" if decision == "deny" else None

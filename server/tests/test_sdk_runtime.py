@@ -116,62 +116,32 @@ async def test_approved_packages_and_cache(tmp_path):
 
 
 def test_network_targets_and_split():
-    from app.network_worker import allowed
     from app.tool_controller import NETWORK,TOOL,DEVELOPMENT,free_slot
-    assert all(map(allowed,["192.168.1.2","10.1.2.3","8.8.8.8","fd00::2"]))
-    assert not any(map(allowed,["::1","0.0.0.0","127.0.0.1","169.254.169.254","::ffff:127.0.0.1","224.0.0.1"]))
     limits=dict(memory=2**33,available=2**32,disk=2**32)
     held={"n4":NETWORK}
     assert free_slot("n",set(held),held,NETWORK,**limits) is None
     assert free_slot("n",set(held),held,DEVELOPMENT,**limits)=="n0"
 
 
-def test_digest_auth_ignores_unapproved_challenge(monkeypatch):
-    from app import network_worker as worker,secure_actions as secure
-    auth=secure.authorization({"scheme":"digest"},secure.Delivery(nonce="a"*32,secret="example-test-value",username="user123",confirm=True))
-    class Client:
-        status=401
-        def request(self,method,path):
-            assert (method,path)==("HEAD","/status")
-        def getresponse(self):return self
-        def getheader(self,k):return 'Digest realm="example",nonce="xyz",algorithm='+algorithm+',qop="auth"'
-        def close(self):pass
-    monkeypatch.setattr(worker,'connect',lambda url:(Client(),"/status"))
-    algorithm="SHA-256"
-    value=worker.challenge("https://example.invalid/status","/status","POST",auth)
-    assert "example-test-value" not in value and 'uri="/status"' in value and "qop=auth" in value
-    algorithm="MD5"
-    with pytest.raises(ValueError):worker.challenge("https://example.invalid/status","/status","POST",auth)
-
-
-def test_binary_and_live_boundaries(capsys):
-    from app import artifacts,tool_access as a,network_worker as worker
-    import io,base64
+def test_direct_preview_boundaries():
+    import base64
+    from types import SimpleNamespace
+    from app import tool_access
     from app.sheets_mcp_client import SheetsMcpError
-    class Stream(io.BytesIO):
-        def getheader(self,*args):return mime
-    mime="video/mp4"
-    content=b"\x00\x00\x00\x18ftypisom"
-    output=artifacts.ArtifactOutput()
-    result=a.attach(output,mime,worker.media(Stream(content),mime,[]))
-    assert output.files[result["name"]]==content and result["name"] in output.display
-    assert worker.media(Stream(content),mime,["isom"])["error"]=="private_response"
-    assert worker.media(Stream(b"a"*524289),mime,[])["error"]=="output_limit"
-    with pytest.raises(SheetsMcpError):a.attach(output,"image/jpeg",worker.media(Stream(content),mime,[]))
-    mime="multipart/x-mixed-replace"
-    frame=b"\xff\xd8\xffsample\xff\xd9"
-    assert worker.media(Stream(b"header"+frame),mime,[])=={"status":200,"frames":1}
-    assert base64.b64decode(json.loads(capsys.readouterr().out)["frame"])==frame
-    assert worker.media(Stream(b"broken"),mime,[])["error"]=="media_unavailable"
+    rt=SimpleNamespace(live_media={})
+    job=dict(turn_id="t",session_id="s",owner_id="o",channel="general",job_id="j")
+    data=base64.b64encode(b"\xff\xd8\xffsample\xff\xd9").decode()
+    assert tool_access.publish(rt,job,{"content":data})=={"published":True}
+    assert rt.live_media["o","s","t"][2]==data
+    for args in ({"content":"bad"},{"content":data,"url":"x"},{"content":data*30000}):
+        with pytest.raises(SheetsMcpError):tool_access.publish(rt,job,args)
+    with pytest.raises(SheetsMcpError):tool_access.publish(rt,job|{"channel":"service:1"},{"content":data})
 
 
 @pytest.mark.asyncio
 async def test_media_registration_and_scope(server):
     target="/v1/admin/keys/first/secure-targets"
-    body=dict(connection="sample",scheme="basic",url="https://example.invalid/check",api_path="/frame",media="image/jpeg")
-    assert (await server.put(target,headers=KEY,json=body)).is_success
-    assert (await server.put(target,headers=KEY,json=body|{"method":"POST"})).status_code==400
-    assert (await server.get(target,headers=KEY)).json()["connections"][0]["media"]=="image/jpeg"
+    assert (await server.put(target,headers=KEY,json={})).status_code in (404,405)
     assert (await server.get("/v1/sessions/other/turns/other/live-frame",headers=OTHER)).json()=={"active":False}
 
 
@@ -200,7 +170,7 @@ def test_independent_sdk_checks(monkeypatch):
     monkeypatch.setattr(os,"getuid",lambda:65534)
     ns={}
     exec(sdk.HARNESS,ns)
-    case={"transport":"registered_https","tests":[dict(arguments={"n":1,"b":2},request=None,response={"ok":True},expected={"ok":True})]}
+    case={"transport":"direct","tests":[dict(arguments={"n":1,"b":2},request=None,response={"ok":True},expected={"ok":True})]}
     for source,expected in [
         ("return exchange(None)","passed"),
         ("arguments.pop('n'); return exchange(None)","regression"),

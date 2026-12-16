@@ -1001,7 +1001,7 @@ class Gateway:
             return None
         if name != "AGENT.md":
             current = self.db.general_context.markdown(turn["owner_id"], name)
-            if current and len(current) > 6000:
+            if current and not document_fits(name, current):
                 raise BackendError("markdown_document_too_large", 422)
         return GeneralInstructionEdit(current, request, filename=name, transport=transport)
 
@@ -1012,12 +1012,14 @@ class Gateway:
             return tool_policy.denied("invalid_tool_arguments")
         request = {"title":"격리 도구 실행 · "+script["name"],"single_use":True,
                    "details":encoded({"tool":script["id"],"version":script["version"],"operations":script.get("operations",[]),"arguments":arguments})}
-        if not await self.approvals.request(turn,signal,request,scope="general_other"):
-            return tool_policy.denied()
+        from .execution_approval import descriptor
+        spec=descriptor(script["id"],script["version"],script["name"],script.get("operations",[]))
+        from . import vault
         try:
+            proof=await vault.approve(self,turn,signal,request,spec,arguments)
             job = await self.db.tool_runtime.enqueue(turn["owner_id"],turn["session_id"],script["id"],
                 script["version"],arguments,uid("tool"),backend=backend,turn=turn["turn_id"],
-                background=not script.get("operations"),
+                background=not script.get("operations"),secret_proof=proof,
                 operations=tool_capabilities.GeneralOperations(self,turn,script["operations"]) if script.get("operations") else None)
             if script.get("operations"):
                 return True,encoded(await self.db.tool_runtime.wait(job["job_id"],turn["owner_id"],signal))

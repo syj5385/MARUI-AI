@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from . import extension_agent, extension_deploy, extension_flow, tool_capabilities, secure_actions, tool_development
+from . import vault, extension_agent, extension_deploy, extension_flow, tool_capabilities, secure_actions, tool_development
 from . import service_documents, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
@@ -49,7 +49,7 @@ from .routing_skill import (
     INSTALL_POLICY, ServiceId,
 )
 from .service import Gateway, MAX_QUEUE, MAX_TURNS, RETENTION
-from . import tool_access, tool_diagnostics, tool_optimization, tool_testing, chat_plan, scheduled_tools, schedules, task_progress, tool_library, tool_history, tool_policy, tool_runtime, tool_files, skill_files as packages
+from . import execution_approval, tool_access, tool_diagnostics, tool_optimization, tool_testing, chat_plan, scheduled_tools, schedules, task_progress, tool_library, tool_history, tool_policy, tool_runtime, tool_files, skill_files as packages
 from .service_batch import batch_view
 from .service_cache import (
     get_cache_settings, invalidate_service_cache, list_cacheable_services, record_service_cache, save_cache_settings,
@@ -87,7 +87,7 @@ CHAT_GENERAL_CACHE_PATH = "/v1/settings/general/cache"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
 CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
-LIBRARY_PATHS = {"/v1/tool-library/sdk","/v1/tool-library/packages",tool_access.PATH,tool_diagnostics.PATH,tool_capabilities.PATH,tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
+LIBRARY_PATHS = {"/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,tool_capabilities.PATH,tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
                      CHAT_MEMORY_PATH, CHAT_SERVICES_PATH, CHAT_TOOL_APPROVAL_PATH,
                      "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
@@ -258,6 +258,15 @@ class GeneralSettingsEdit(Strict):
 
 class ToolApprovalSettingsEdit(Strict):
     mode: Literal["ask", "conditional", "auto"]
+
+
+class ExecutionEdit(Strict):
+    tool_id: str
+    stamp: str
+    activation: int
+    revision: str
+    default: Literal["ask", "conditional", "auto"]
+    mode: Literal["inherit", "ask", "conditional", "auto"]
 
 
 class BraveKeyEdit(Strict):
@@ -450,7 +459,7 @@ class AgentOptions(Strict):
 
 
 class ToolDecision(Strict):
-    decision: Literal["allow", "allow_turn", "allow_service", "deny"]
+    decision: Literal["allow", "allow_turn", "allow_service", "deny", "tool_turn", "tool_auto", "tool_conditional", "tool_ask", "read_turn"]
 
 
 class Fork(Strict):
@@ -758,9 +767,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_api_key", 401)
         return match
 
-    def charge_client(match, *, polling=False, files=False, frames=False):
+    def charge_client(match, *, polling=False, files=False, frames=False, approval=False):
         now = time.monotonic()
-        bucket="stream_frames" if frames else "runner_files" if files else "job_status" if polling else None
+        bucket="approval_decision" if approval else "stream_frames" if frames else "runner_files" if files else "job_status" if polling else None
         requests = rates[(match["owner_id"],bucket) if bucket else match["owner_id"]]
         while requests and requests[0] <= now - 60:
             requests.popleft()
@@ -771,7 +780,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def principal(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(Bearer)]):
         if "authorization" in request.headers:
-            return charge_client(await bearer_client(credentials))
+            return charge_client(await bearer_client(credentials), approval=request.scope["route"].name=="decide_tool")
         path = request.url.path
         token = request.cookies.get(chat_cookie, "")
         artifact_download = request.method == "GET" and request.scope["route"].name == "download_artifact"
@@ -791,7 +800,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_api_key", 401)
         if request.method == "GET" and path.startswith("/v1/services/tasks/"):
             return match
-        return charge_client(match, frames=request.scope["route"].name=="live_frame", polling=request.method == "GET" and request.scope["route"].name == "session_jobs",
+        return charge_client(match, approval=request.scope["route"].name=="decide_tool", frames=request.scope["route"].name=="live_frame", polling=request.method == "GET" and request.scope["route"].name == "session_jobs",
                              files=request.scope["route"].name in {"list_runner_files","change_runner_file","runner_download"})
 
     Owner = Depends(principal)
@@ -1435,9 +1444,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     continue
                 item = tool_runtime.receipt(j)
                 item["slot"]="network" if j["net"] else "offline"
-                if j["job_id"] in getattr(db.tool_runtime,"parked",()):
-                    item["waiting"]="외부 호출 승인 또는 전용 자리 대기"
-                elif j["status"]=="queued":
+                if j["status"]=="queued":
                     item["waiting"]="네트워크 전용 자리 대기" if j["net"] else "격리 실행 자리 대기"
                 if j["result"]:
                     item["result"] = json.loads(db.key_cipher.decrypt(j["result"]))
@@ -1488,12 +1495,33 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("tool_version_changed",409)
         return {"status":"pending"}
 
-    @app.delete(tool_access.PATH)
-    async def revoke_tool_grant(id:str,who=Owner):
-        async with db.tx():
-            if not await db.run("DELETE FROM tool_grants WHERE owner_id=? AND id=?",(who["owner_id"],id)):
-                raise ApiError("not_found",404)
-        return {"deleted":True}
+    def vault_transport(request):
+        if not secure or (request.url.scheme!="https" and request.headers.get("x-forwarded-proto")!="https"):
+            raise ApiError("secure_transport_required",403)
+
+    @app.get(vault.PATH)
+    async def vault_list(request:Request,who=Owner):
+        vault_transport(request)
+        try:
+            async with db.lock:
+                return JSONResponse(await vault.catalog(db,who["owner_id"]),headers={"Cache-Control":"no-store"})
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code,403) from None
+
+    @app.post(vault.PATH)
+    async def vault_edit(request:Request,body:dict,who=Owner):
+        vault_transport(request)
+        require_browser_origin(request)
+        if not who.get("login"):
+            raise ApiError("settings_login_required",403)
+        try:
+            async with db.tx():
+                result=await vault.change(db,who["owner_id"],body)
+            return JSONResponse(result,headers={"Cache-Control":"no-store"})
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code,409) from None
+        except (TypeError,KeyError,ValueError,AttributeError):
+            raise ApiError("vault_invalid",422) from None
 
     from . import sdk_library
 
@@ -1552,39 +1580,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get(tool_capabilities.PATH)
     async def extension_requests(who=Owner):
         async with db.lock:
-            return {"grants":await tool_access.grants(db,who["owner_id"]),
-                    "proposals":await tool_development.receipts(db,who["owner_id"]),
-                    "requests":await tool_capabilities.listing(db,who["owner_id"]),
-                    "connections":await secure_actions.catalog(db,who["owner_id"])}
-
-    @app.put("/v1/admin/keys/{owner_id}/secure-targets")
-    async def register_secure(owner_id:str,body:secure_actions.Target,_=ConsoleAdmin):
-        async with db.tx():
-            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled",(owner_id,)):
-                raise ApiError("key_not_found",404)
-            revision=uid("target")
-            await db.run("INSERT OR REPLACE INTO secure_targets VALUES(?,?,?,?,?)",
-                         (owner_id,body.connection,body.url,body.scheme,revision))
-            if body.media:
-                if not body.api_path or body.method!="GET" or body.fields:
-                    raise ApiError("media_requires_get",400)
-                await db.run("INSERT INTO tool_media VALUES(?,?,?)",(owner_id,body.connection,body.media))
-            if body.api_path:
-                await db.run("INSERT INTO tool_endpoints VALUES(?,?,?,?,?,?)",
-                             (owner_id,body.connection,body.method,tool_access.endpoint(body.url,body.api_path),
-                              encoded(body.fields),int(body.authenticated)))
-        return {"revision":revision}
-
-    @app.get("/v1/admin/keys/{owner_id}/secure-targets")
-    async def list_secure(owner_id:str,_=ConsoleAdmin):
-        async with db.lock:
-            return {"connections":await secure_actions.catalog(db,owner_id)}
-
-    @app.delete("/v1/admin/keys/{owner_id}/secure-targets/{connection}")
-    async def remove_secure(owner_id:str,connection:str,_=ConsoleAdmin):
-        async with db.tx():
-            await db.run("DELETE FROM secure_targets WHERE owner_id=? AND connection=?",(owner_id,connection))
-        return {"ok":True}
+            return {"proposals":await tool_development.receipts(db,who["owner_id"]),
+                    "requests":await tool_capabilities.listing(db,who["owner_id"])}
 
     @app.get("/v1/admin/tool-requests")
     async def review_queue(owner_id:str|None=None,_=ConsoleAdmin):
@@ -1636,9 +1633,18 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             settings = await tool_library.preferences(db, owner)
             await tool_policy.decorate(db, owner, report)
+            await execution_approval.decorate(db, owner, report)
             report["diagnostics"]=await tool_diagnostics.status(db,owner)
             report["optimization"]=await tool_optimization.status(db,owner)
         return {**report, "memory_search": settings}
+
+    @app.put("/v1/tool-library/approval")
+    async def save_execution(body: ExecutionEdit, who=Owner):
+        async with db.tx():
+            result = await execution_approval.save(db,who["owner_id"],body.tool_id,body.model_dump(),body.mode)
+            if result is None:
+                raise ApiError("tool_library_changed",409)
+            return result
 
     @app.put("/v1/tool-library/rules")
     async def put_rules(body: ToolRuleEdit, who=Owner):
@@ -4062,12 +4068,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             async with db.lock:
                 action=view.actions[0]
                 try:
-                    dest=await secure_actions.active(db,who["owner_id"],session_id,action.connection,action.revision)
+                    card,_,tool=await secure_actions.active(db,who["owner_id"],session_id,turn_id,action)
                 except SheetsMcpError as exc:
                     raise ApiError(exc.code,409) from None
-                previous_result=await db.one("""SELECT outcome FROM secure_outcomes WHERE owner_id=? AND turn_id=?
-                    AND position=? AND revision=?""",(who["owner_id"],turn_id,position,action.revision))
-                data["secure"]={"url":dest["url"],"scheme":dest["scheme"],"last":previous_result and previous_result["outcome"]}
+                data["secure"]={"name":tool["name"],"target":card["target"],"stored":bool(card["used"])}
         for action in data.get("actions",[]):
             if action.get("tool_id"):
                 prefix="card:"+digest(encoded([turn_id,position,action["id"]]))+":"
@@ -4105,9 +4109,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError(exc.code,409) from None
 
     @app.post(preview_base+"/secure/deliver")
-    async def secure_deliver(session_id:str,turn_id:str,position:int,request:Request,body:secure_actions.Delivery,who=Owner):
+    async def secure_deliver(session_id:str,turn_id:str,position:int,request:Request,body:dict,who=Owner):
         action=await secure_context(request,who,session_id,turn_id,position)
         try:
+            require_browser_origin(request)
+            if not who.get("login"):
+                raise ApiError("settings_login_required",403)
             result=await secure_actions.deliver(db,who["owner_id"],session_id,turn_id,position,action,body)
             return JSONResponse(result,headers={"Cache-Control":"no-store"})
         except SheetsMcpError as exc:
@@ -4428,7 +4435,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             row = await turn_row(session_id, turn_id)
             if row["status"] != "running" or row["cancel_requested"]:
                 raise ApiError("approval_closed", 409)
-            if body.decision == "allow_service":
+            if body.decision in {*execution_approval.MODES,"tool_turn","read_turn"}:
+                if not can_approve_general_tools(grants):
+                    raise ApiError("general_tool_access_required",403)
+                if not await service.approvals.decide_specific(who["owner_id"],turn_id,approval_id,body.decision):
+                    raise ApiError("approval_closed",409)
+            elif body.decision == "allow_service":
                 if not can_approve_service_terminal(grants):
                     raise ApiError("shell_approval_required", 403)
                 pending = service.approvals.runner_settings_request(turn_id, approval_id)

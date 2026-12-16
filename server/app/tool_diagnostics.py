@@ -54,9 +54,6 @@ async def inspect_tool(db, owner, tool):
                 return "blocked","permission_required"
             if name in {"tool_secure_input","tool_develop"} and not config["enabled"]:
                 return "disabled","tool_disabled"
-            if name=="tool_secure_input" and not await db.one(
-                    "SELECT 1 FROM secure_targets WHERE owner_id=?",(owner,)):
-                return "blocked","secure_target_unavailable"
             if name=="tool_develop" and not db.tool_runtime.loop:
                 return "blocked","isolation_unavailable"
             return "declared","native_contract_only"

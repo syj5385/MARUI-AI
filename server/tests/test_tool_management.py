@@ -109,7 +109,8 @@ async def test_bounded_inference(server,monkeypatch,channel):
 async def test_restore_after_approval(server,monkeypatch):
     from app import tool_history,skill_files
     flow,ref=await linked(server,monkeypatch)
-    async def approve(*args,**kwargs):
+    async def approve(turn, signal, request, **kwargs):
+        assert json.loads(request["details"])["affected_channels"]==["general","instant"]
         return True
     monkeypatch.setattr(flow.gateway.approvals,"request",approve)
     await flow.handle({"action":"search"})
