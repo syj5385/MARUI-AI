@@ -27,7 +27,7 @@ PERMISSION_FAILURE = re.compile(r"permission[_ ]denied|permission[^\n]{0,50}deni
 MARUI_TERMINAL_TITLE = re.compile(r"Run (?:mcp_marui(?:_[0-9a-f]{8})?_terminal|marui(?:_[0-9a-f]{8})?/terminal)")
 MARUI_MEMORY_TITLE = re.compile(
     r"Run (?:mcp_marui(?:_[0-9a-f]{8})?_|marui(?:_[0-9a-f]{8})?/)"
-    r"(?:report_progress|general_(?:memory_(?:search|read|write)|fact_lookup|markdown_edit)|workspace_(?:read_file|apply_patch))"
+    r"(?:library_[0-9a-f]{24}|tool_(?:search|describe|call|develop)|report_progress|general_(?:memory_(?:search|read|write)|fact_lookup|markdown_edit)|workspace_(?:read_file|apply_patch))"
 )
 
 
@@ -233,6 +233,7 @@ class Antigravity:
         self.loaded = {}
         self.tool_tokens = {}
         self.memory_tokens = {}
+        self.memory_specs = {}
         self.terminal_enabled = bool(os.getenv("ANTIGRAVITY_TERMINAL_SOCKET"))
         self.lock = asyncio.Lock()
 
@@ -258,6 +259,7 @@ class Antigravity:
             self.loaded.clear()
             self.tool_tokens.clear()
             self.memory_tokens.clear()
+            self.memory_specs.clear()
             try:
                 streams = await asyncio.wait_for(asyncio.open_unix_connection(self.socket, limit=IMAGE_RPC_LIMIT), RPC_TIMEOUT)
             except (OSError, TimeoutError) as exc:
@@ -277,17 +279,17 @@ class Antigravity:
             self.connection = connection
             return connection
 
-    async def open(self, *, old=None, fork=False, tools=False, memory_tools=False):
+    async def open(self, *, old=None, fork=False, tools=False, memory_tools=False, memory_specs=None):
         connection = await self.connect()
         tools = tools and self.terminal_enabled
         memory_tools = memory_tools and self.terminal_enabled
         if old and not fork and old in self.loaded:
-            if (old in self.tool_tokens) == tools and (old in self.memory_tokens) == memory_tools:
+            if (old in self.tool_tokens) == tools and (old in self.memory_tokens) == memory_tools and self.memory_specs.get(old) == memory_specs:
                 return old, self.loaded[old]
             await self.close(old)
         if fork:
             if old not in self.loaded:
-                await self.open(old=old, tools=tools, memory_tools=memory_tools)
+                await self.open(old=old, tools=tools, memory_tools=memory_tools, memory_specs=memory_specs)
             method = "session/fork"
         elif old:
             # Resume avoids replaying private history when reconnecting.
@@ -301,7 +303,7 @@ class Antigravity:
         if token:
             env.append({"name": "MARUI_TERMINAL_TOKEN", "value": token})
         if memory_token:
-            specs = [{key: value for key, value in tool.items() if key != "type"} for tool in [*GENERAL_MEMORY_TOOLS, markdown_edit.SPEC, task_progress.SPEC]]
+            specs = [{key: value for key, value in tool.items() if key != "type"} for tool in (memory_specs if memory_specs is not None else [*GENERAL_MEMORY_TOOLS, markdown_edit.SPEC, task_progress.SPEC])]
             env.extend([
                 {"name": "MARUI_MEMORY_TOKEN", "value": memory_token},
                 {"name": "MARUI_MEMORY_TOOLS", "value": json.dumps(specs)},
@@ -318,6 +320,7 @@ class Antigravity:
             self.tool_tokens[sid] = token
         if memory_token:
             self.memory_tokens[sid] = memory_token
+            self.memory_specs[sid] = memory_specs
         return sid, self.loaded[sid]
 
     async def configure(self, sid, *, model=None, reasoning=None):
@@ -343,6 +346,7 @@ class Antigravity:
             del self.loaded[sid]
             self.tool_tokens.pop(sid, None)
             self.memory_tokens.pop(sid, None)
+            self.memory_specs.pop(sid, None)
             connection.general_context.pop(sid, None)
             connection.context_usage.pop(sid, None)
 

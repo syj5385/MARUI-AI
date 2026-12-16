@@ -39,6 +39,10 @@ async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
         async def update(event):
             if event.get("sessionUpdate") == "agent_message_chunk":
                 chunks.append(event.get("content", {}).get("text", ""))
+                if turn.get("bounded_inference") and len("".join(chunks).encode())>2048:
+                    raise BackendError("inference_limit",422)
+            elif turn.get("bounded_inference") and event.get("sessionUpdate")=="usage_update" and (event.get("used") or 0)>8192:
+                raise BackendError("inference_limit",422)
 
         try:
             await ag.configure(sid, model=turn["model"], reasoning=turn["reasoning_effort"])
@@ -74,11 +78,18 @@ async def codex_auxiliary(backend, signal, turn, text, instructions):
             **({"effort": turn["reasoning_effort"]} if turn.get("reasoning_effort") else {}),
             "input": [{"type": "text", "text": text, "text_elements": []}]})
         answers = {}
+        received = 0
         while not signal.is_set():
             try:
                 method, event = await asyncio.wait_for(feed.get(conn), .5)
             except TimeoutError:
                 continue
+            if turn.get("bounded_inference"):
+                if method=="item/agentMessage/delta":
+                    received += len((event.get("delta") or "").encode())
+                usage=(event.get("tokenUsage") or {}).get("total") or {}
+                if received>2048 or (usage.get("outputTokens") or 0)>500 or (usage.get("totalTokens") or 0)>8192:
+                    raise BackendError("inference_limit",422)
             item = event.get("item", {})
             if method == "item/completed" and item.get("type") == "agentMessage":
                 answers[item["id"]] = item.get("text", "")
@@ -124,7 +135,9 @@ async def prepare(service, turn):
     event = None
     async with db.lock:
         last = await db.one("""SELECT completed_at,context_tokens FROM turns WHERE session_id=? AND ordinal<?
-            AND status='completed' AND superseded_by_turn_id IS NULL ORDER BY ordinal DESC LIMIT 1""",
+            AND status='completed' AND superseded_by_turn_id IS NULL
+            AND NOT EXISTS(SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id AND a.kind LIKE 'tool_%')
+            ORDER BY ordinal DESC LIMIT 1""",
             (sid, turn["ordinal"]))
     minutes = turn["context_minutes"]
     reset = turn.get("reset_context", False)
@@ -158,6 +171,7 @@ async def prepare(service, turn):
             WHERE session_id=? AND ordinal>=? AND ordinal<? AND status='completed'
             AND superseded_by_turn_id IS NULL AND marui_request_id IS NULL
             AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+            AND NOT EXISTS (SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id AND a.kind LIKE 'tool_%')
             ORDER BY ordinal""",
             (sid, start, turn["ordinal"]))
     history = [{"user": r["content"], "assistant": r["output"]} for r in rows]

@@ -316,3 +316,8 @@ button.plain-icon > svg { flex: none; pointer-events: none; }
   dialog .decision-actions { column-gap: .25rem; }
   dialog .decision-actions > button:not(.plain-icon) { padding-inline: .4rem; }
 }
+
+#sdk-dialog { overflow-wrap:anywhere; }
+#sdk-dialog p { white-space:pre-line; }
+#sdk-dialog h2 { min-width:0; }
+#sdk-dialog input[type=url] { width:100%; min-width:0; box-sizing:border-box; font:inherit; color:inherit; background:transparent; padding:.6rem; }

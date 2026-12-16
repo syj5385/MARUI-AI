@@ -1,0 +1,471 @@
+"""Durable owner-scoped scheduling. Only the controller can create a job container."""
+import asyncio
+import json
+import logging
+import os
+import time
+import uuid
+from contextlib import suppress
+from weakref import WeakValueDictionary
+
+import aiohttp
+
+from . import tool_capabilities, tool_testing, artifacts, skill_files, tool_history, tool_policy, tool_schema
+from .sheets_mcp_client import SheetsMcpError
+from .store import digest, encoded, utc
+from .tool_controller import CAP, FINISHED, canonical, checksum
+
+log = logging.getLogger(__name__)
+ACTIVE = ("queued", "preparing", "ready", "running", "cancelling")
+AGING = max(1, int(os.getenv("TOOL_PRIORITY_SECONDS","60")))
+
+
+def ranking(row, now):
+    return (max(0, row["priority"]-int(max(0,now-row["created"])/AGING)), row["created"], row["seq"])
+
+
+def receipt(j):
+    return {k:j[k] for k in ("job_id","name","version","status","timeout","cancel","error")} | {
+        k:utc(j[k]) for k in ("created","started","finished")}
+
+
+def authorization(j, args):
+    return tool_history.fingerprint([j[k] for k in ("owner_id","session_id","tool_id","version","channel","backend",
+                                                    "request_id","binding","expires","timeout")] + [args])
+
+
+def job_payload(j,script,args):
+    files=tool_testing.sources(script)
+    if not j["bridge"]:
+        # Distinguish a definite Python exception from a timeout, lost reply or Docker failure.
+        files.append({"path":"_marui_result.py","source":"""
+_original_run = run
+def run(args):
+    try:
+        return _original_run(args)
+    except (TypeError, ValueError, LookupError, ArithmeticError, AttributeError, NameError):
+        return {"error":"script_exception"}
+"""})
+    operations=script.entry.get("operations",[])
+    sdk={name:tool_capabilities.ADAPTERS[name] for name in operations if name in tool_capabilities.ADAPTERS}
+    if any(a["transport"]=="registered_https" for a in sdk.values()) and "gateway.http" not in operations:
+        raise SheetsMcpError("skill_operation_denied")
+    return {"files":files,"bridge":bool(j["bridge"]),**({"sdk":sdk} if sdk else {}),
+            "input":{"entry":script.name,"arguments":args} if j["bridge"] else args}
+
+
+FILE_PURPOSES=("temporary","cache","delivery","reusable","permanent","unknown")
+
+
+def attachments(result):
+    files = result.get("_attachments", [])
+    if not isinstance(files, list) or len(files)>artifacts.MAX_FILES:
+        raise SheetsMcpError("invalid_output_files")
+    outputs = []
+    for file in files:
+        if (not isinstance(file,dict) or set(file)-{"name","content","encoding","purpose"}
+                or file.get("purpose","unknown") not in FILE_PURPOSES):
+            raise SheetsMcpError("invalid_output_files")
+        data = artifacts.artifact_bytes(file.get("name"),file.get("content"),file.get("encoding","text"))
+        if data is None:
+            raise SheetsMcpError("invalid_output_files")
+        outputs.append((file["name"],data))
+    return outputs
+
+
+class Runtime:
+    def __init__(self, db, socket):
+        self.db, self.socket = db, socket
+        self.active, self.callbacks = {}, {}
+        self.wake = asyncio.Event()
+        self.loop = None
+        self.sweeper = None
+        self.test_locks = WeakValueDictionary()
+
+    async def start(self):
+        if not self.socket:
+            return
+        self.http = aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=self.socket),
+                                           timeout=aiohttp.ClientTimeout(total=45))
+        self.loop = asyncio.create_task(self.schedule())
+        self.sweeper = asyncio.create_task(self.sweep())
+
+    async def close(self):
+        if self.loop:
+            self.loop.cancel()
+            self.sweeper.cancel()
+            await asyncio.gather(self.loop,self.sweeper,return_exceptions=True)
+            tasks=list(self.active.values())
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
+            await self.http.close()
+
+    async def api(self, method, path, body=None):
+        async with self.http.request(method,"http://controller"+path,json=body) as response:
+            if response.status in (404,429):
+                return {"status":"missing" if response.status==404 else "busy"}
+            response.raise_for_status()
+            return await response.json()
+
+    async def enqueue(self, owner, session, tid, version, arguments, request_id, *, backend="codex",
+                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None):
+        if not self.loop or self.loop.done():
+            raise SheetsMcpError("isolation_unavailable")
+        now = time.time()
+        try:
+            if len(canonical(arguments))>128*1024:
+                raise ValueError
+        except (ValueError,TypeError,RecursionError):
+            raise SheetsMcpError("invalid_tool_arguments") from None
+        async with self.db.tx():
+            db = self.db
+            prior = await db.one("SELECT * FROM tool_jobs WHERE owner_id=? AND session_id=? AND request_id=?",
+                                 (owner,session,request_id))
+            if prior:
+                if (prior["version"]!=version or prior["tool_id"]!=tid or
+                        prior["approval"]!=authorization(prior,arguments)):
+                    raise SheetsMcpError("job_conflict")
+                return receipt(prior)
+            row = await db.one("SELECT instant,managed_service_id FROM sessions WHERE session_id=? AND owner_id=?",
+                               (session,owner))
+            if not row:
+                raise SheetsMcpError("tool_not_allowed")
+            rid = row["managed_service_id"]
+            channel = "service:"+rid if rid else "instant" if row["instant"] else "general"
+            binding = await tool_policy.service_stamp(db,owner,rid) if rid else None
+            if expected and expected != binding:
+                raise SheetsMcpError("tool_binding_changed")
+            cfg = await tool_policy.settings(db,owner)
+            limit = tool_policy.rule(cfg,tid)["timeout"]
+            job = dict(job_id=uuid.uuid4().hex, owner_id=owner, session_id=session, turn_id=turn,
+                       request_id=request_id, tool_id=tid, version=version, channel=channel,
+                       backend=backend, priority=priority, created=now, expires=now+900, binding=binding,
+                       status="queued", timeout=min(limit,timeout or limit), background=int(background),
+                       cancel=0, started=None, finished=None, error=None, bridge=int(operations is not None))
+            job["approval"] = authorization(job,arguments)
+            if request_id.startswith("scheduled:") and (not occurrence or request_id!="scheduled:"+occurrence):
+                raise SheetsMcpError("tool_not_allowed")
+            if occurrence:
+                from .scheduled_tools import claim
+                await claim(db,occurrence,job)
+            script = await self.check(job, arguments)
+            job["name"] = script.name
+            job["payload"] = db.key_cipher.encrypt(canonical(arguments))
+            if await db.one("SELECT 1 FROM tool_jobs WHERE owner_id=? AND finished IS NULL LIMIT 1 OFFSET 99",(owner,)):
+                raise SheetsMcpError("tool_queue_full")
+            await db.run("INSERT INTO tool_jobs("+",".join(job)+") VALUES("+",".join("?" for _ in job)+")",
+                         tuple(job.values()))
+            if file_input:
+                if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND (role='operator' OR runner_file_access)",(owner,)):
+                    raise SheetsMcpError("runner_file_access_required")
+                await db.run("INSERT INTO tool_file_inputs VALUES(?)",(job["job_id"],))
+            if not background or operations is not None:
+                self.callbacks[job["job_id"]] = operations
+        self.wake.set()
+        return receipt(job)
+
+    async def check(self, j, args=None, *, for_result=False):
+        """Caller holds the store lock. Never trust a model-provided scope or environment."""
+        db, owner, tid, channel = self.db, j["owner_id"], j["tool_id"], j["channel"]
+        row = await db.one("""SELECT c.role,c.general_tool_access,c.codex_access,c.antigravity_access,c.shell_access,c.runner_file_access,
+            s.instant,s.context_start,s.managed_service_id,s.service_connection_id,s.backend
+            FROM clients c JOIN sessions s USING(owner_id) WHERE c.enabled=1 AND c.runner_enabled=1
+            AND s.session_id=? AND c.owner_id=? AND s.status IN ('active','idle')""", (j["session_id"],owner))
+        if (not row or row["service_connection_id"] or row["backend"]!=j["backend"]
+                or not (row[j["backend"]+"_access"] or
+                        (j["backend"]=="antigravity" and os.getenv("ANTIGRAVITY_OWNER_ID")==owner))):
+            raise SheetsMcpError("tool_not_allowed")
+        if (row["role"]!="operator" and not row["runner_file_access"]
+                and await db.one("SELECT 1 FROM tool_file_inputs WHERE job_id=?",(j["job_id"],))):
+            raise SheetsMcpError("runner_file_access_required")
+        config = await tool_policy.settings(db, owner)
+        if (not config["enabled"] or tool_policy.mode(config,tid,channel)=="disabled"
+                or (not for_result and tool_policy.rule(config,tid)["timeout"]<j["timeout"])):
+            raise SheetsMcpError("tool_not_allowed")
+        if j["turn_id"] and not await db.one("""SELECT 1 FROM turns WHERE turn_id=? AND session_id=?
+                AND cancel_requested=0 AND superseded_by_turn_id IS NULL AND ordinal>=?""",
+                (j["turn_id"],j["session_id"],row["context_start"] or 0)):
+            raise SheetsMcpError("tool_not_allowed")
+        if not for_result and (j["cancel"] or (not j["started"] and time.time()>=j["expires"])):
+            raise SheetsMcpError("cancelled" if j["cancel"] else "approval_expired")
+        if args is not None and authorization(j,args)!=j["approval"]:
+            raise SheetsMcpError("approval_changed")
+        catalog = await skill_files.load(db,owner)
+        item = tool_history.target(owner,catalog,tid)
+        if j["request_id"].startswith("scheduled:"):
+            from .scheduled_tools import pinned
+            try:
+                item=await pinned(db,owner,item,j["version"])
+            except ValueError as exc:
+                raise SheetsMcpError("tool_version_changed") from exc
+        if not item or (item.version!=j["version"] and not (for_result and j["error"] in
+                {"tool_repair_ready","tool_rollback_ready"} and not j["result"])):
+            raise SheetsMcpError("tool_version_changed")
+        if args is not None and not tool_schema.matches(args,item.entry["input_schema"]):
+            raise SheetsMcpError("invalid_skill_arguments")
+        ops=item.entry.get("operations",[])
+        if bool(ops)!=bool(j["bridge"]):
+            raise SheetsMcpError("skill_operation_denied")
+        if channel.startswith("service:"):
+            rid=channel[8:]
+            svc = await db.one("""SELECT m.service_id,p.skill_ids FROM managed_services m
+                JOIN managed_service_profiles p USING(registration_id)
+                WHERE owner_id=? AND m.registration_id=? AND session_id=? AND m.enabled AND m.ubuntu_runner""",
+                (owner,rid,j["session_id"]))
+            if (not svc or rid!=row["managed_service_id"] or item.skill["id"] not in json.loads(svc["skill_ids"])
+                    or not j["binding"] or j["binding"]!=await tool_policy.service_stamp(db,owner,rid)):
+                raise SheetsMcpError("tool_binding_changed")
+            if set(ops).intersection(tool_capabilities.FILES):
+                raise SheetsMcpError("skill_operation_denied")
+            if "terminal.run" in ops and (item.skill["id"]!="terminal" or svc["service_id"]!="terminal"
+                                         or not (row["role"]=="operator" or row["shell_access"])):
+                raise SheetsMcpError("skill_operation_denied")
+        elif (not set(ops)<=tool_capabilities.GENERAL or (ops and not j["turn_id"] and not j["request_id"].startswith("scheduled:")) or row["managed_service_id"] or channel not in tool_policy.rule(config,tid)["links"]
+              or not (row["role"]=="operator" or row["general_tool_access"])
+              or not await db.one("SELECT 1 FROM runner_channels WHERE owner_id=? AND channel=? AND connected=1",
+                                   (owner,channel))):
+            raise SheetsMcpError("tool_not_allowed")
+        return item
+
+    async def cancel(self, owner, jid):
+        async with self.db.tx():
+            await self.db.run("UPDATE tool_jobs SET cancel=1 WHERE owner_id=? AND job_id=? AND finished IS NULL",
+                              (owner,jid))
+        self.wake.set()
+
+    async def sweep(self):
+        # Retry the acknowledgement after a lost reply, a Gateway restart or a deleted session.
+        while True:
+            try:
+                now = time.time()
+                async with self.db.tx():
+                    await self.db.run("""DELETE FROM tool_records WHERE session_id IS NOT NULL AND NOT EXISTS
+                        (SELECT 1 FROM sessions s WHERE s.session_id=tool_records.session_id AND
+                         s.session_id||'.'||s.context_start=tool_records.scope)""")
+                    await self.db.run("""DELETE FROM tool_grants WHERE session_id IS NOT NULL AND NOT EXISTS
+                        (SELECT 1 FROM sessions s WHERE s.session_id=tool_grants.session_id AND s.status IN ('active','idle')
+                         AND s.context_start=tool_grants.context_start)""")
+                    await self.db.run("DELETE FROM runner_downloads WHERE expires<=?",(now,))
+                pending = (await self.api("GET","/jobs")).get("pending",[])
+                for jid in pending:
+                    async with self.db.lock:
+                        job = await self.db.one("SELECT finished FROM tool_jobs WHERE job_id=?",(jid,))
+                    if not job or job["finished"]:
+                        await self.api("POST","/jobs/"+jid+"/ack")
+            except (aiohttp.ClientError,TimeoutError,OSError):
+                pass
+            except Exception:
+                log.exception("Tool result cleanup unavailable")
+            await asyncio.sleep(60)
+
+    async def schedule(self):
+        while True:
+            self.wake.clear()
+            rows = []
+            try:
+                async with self.db.tx():
+                    now=time.time()
+                    await self.db.run("""UPDATE tool_jobs SET status=CASE WHEN cancel THEN 'cancelled' ELSE 'failed' END,
+                        error=CASE WHEN cancel THEN 'cancelled' ELSE 'approval_expired' END,payload=NULL,finished=?
+                        WHERE status='queued' AND (cancel OR expires<=?)""",(now,now))
+                    rows=await self.db.all("SELECT rowid seq,job_id,status,priority,created FROM tool_jobs WHERE finished IS NULL")
+                waiting=sorted(rows,key=lambda j:(j["status"]=="queued",*ranking(j,now)))
+                for j in waiting:
+                    jid=j["job_id"]
+                    if len(self.active)>=CAP:
+                        break
+                    if jid not in self.active:
+                        self.active[jid]=asyncio.create_task(self.process(jid))
+                        self.active[jid].add_done_callback(lambda t,k=jid:self.done(k,t))
+            except Exception:
+                log.exception("Tool queue unavailable")
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self.wake.wait(),.5 if rows else 3)
+
+    def done(self, jid, task):
+        self.active.pop(jid,None)
+        if not task.cancelled() and task.exception():
+            log.error("Tool monitoring error: %s",type(task.exception()).__name__)
+        self.wake.set()
+
+    async def finish(self, j, status, result=None, error=None):
+        jid=j["job_id"]
+        async with self.db.tx():
+            blob=self.db.key_cipher.encrypt(canonical(result)) if result is not None else None
+            changed=await self.db.run("""UPDATE tool_jobs SET status=?,finished=?,result=?,error=?,payload=NULL
+                WHERE job_id=? AND finished IS NULL""",(status,time.time(),blob,error,jid))
+            if changed:
+                now=time.time()
+                await tool_policy.account(self.db,j["owner_id"],j["tool_id"],j["version"],j["channel"],
+                    status=="completed",max(0,now-(j["started"] or j["created"])),now,j.get("turn_id") or jid)
+
+    async def process(self, jid):
+        path="/jobs/"+jid
+        j=None
+        sent=False
+        sequence=0
+        try:
+            while True:
+                async with self.db.lock:
+                    j=await self.db.one("SELECT * FROM tool_jobs WHERE job_id=?", (jid,))
+                    if j:
+                        args=json.loads(self.db.key_cipher.decrypt(j["payload"]))
+                        script=await self.check(j,args)
+                if not j:
+                    await self.api("POST",path+"/cancel")
+                    return
+                if not j["background"] and not j["bridge"] and jid not in self.callbacks:
+                    # A foreground waiter is lost on restart. Surface a pure result in the original session.
+                    async with self.db.tx():
+                        await self.db.run("UPDATE tool_jobs SET background=1 WHERE job_id=?",(jid,))
+                    j["background"] = 1
+                if j["bridge"] and jid not in self.callbacks:
+                    if not j["request_id"].startswith("scheduled:") or j["status"]!="queued":
+                        raise SheetsMcpError("operation_interrupted")
+                    from .scheduled_tools import ScheduledOperations
+                    self.callbacks[jid] = ScheduledOperations(script)
+                if j["status"]=="queued":
+                    await tool_testing.first_use(self,j["owner_id"],script)
+                    async with self.db.lock:
+                        fresh=await self.db.one("SELECT * FROM tool_jobs WHERE job_id=?", (jid,))
+                        if not fresh:
+                            return
+                        script=await self.check(fresh,args)
+                    payload=job_payload(j,script,args)
+                    spec={"scope":digest(j["owner_id"]),"timeout":j["timeout"],
+                          "payload_hash":checksum(canonical(payload)),"wheels":script.entry.get("wheels",[])}
+                    async with self.db.tx():
+                        await self.db.run("UPDATE tool_jobs SET status='preparing' WHERE job_id=?",(jid,))
+                    state=await self.api("PUT",path,spec)
+                    if state["status"]=="busy":
+                        async with self.db.tx():
+                            await self.db.run("UPDATE tool_jobs SET status='queued' WHERE job_id=?",(jid,))
+                        await asyncio.sleep(.6)
+                        return
+                state=await self.api("GET",path)
+                status=state["status"]
+                if status=="missing":
+                    raise SheetsMcpError("execution_unknown")
+                if status in FINISHED:
+                    data=state.get("data")
+                    if status=="completed" and isinstance(data,dict):
+                        attachments(data)
+                    if status=="completed" and (not isinstance(data,dict) or not tool_schema.matches(data,script.entry.get("output_schema",{}))):
+                        status,data="failed",{"error":"invalid_skill_response"}
+                    error=None if status=="completed" else (data or {}).get("error",status)
+                    if not isinstance(error,str) or len(error)>100 or not error.replace("_","").isalnum():
+                        error=None if status=="completed" else "skill_execution_failed"
+                    if (error in {"script_exception","invalid_skill_response"} and not j["bridge"]
+                            and not j["request_id"].startswith("scheduled:")):
+                        from .tool_development import recover
+                        reason=await recover(self,j,args,error)
+                        if reason:
+                            error="tool_"+reason+"_ready"
+                    await self.finish(j,status,data if status=="completed" else None,error)
+                    with suppress(aiohttp.ClientError,TimeoutError):
+                        await self.api("POST",path+"/ack")
+                    return
+                if status != j["status"]:
+                    async with self.db.tx():
+                        await self.db.run("UPDATE tool_jobs SET status=?,started=COALESCE(started,?) WHERE job_id=?",
+                                          (status,state.get("started"),jid))
+                if status=="ready" and not sent:
+                    async with self.db.lock:
+                        fresh=await self.db.one("SELECT * FROM tool_jobs WHERE job_id=?", (jid,))
+                        if not fresh:
+                            raise SheetsMcpError("cancelled")
+                        script=await self.check(fresh,args)
+                    payload=job_payload(j,script,args)
+                    await self.api("POST",path+"/send",{"sequence":0,"value":payload})
+                    sent=True
+                if state.get("operation"):
+                    async with self.db.lock:
+                        fresh=await self.db.one("SELECT * FROM tool_jobs WHERE job_id=?", (jid,))
+                        if not fresh:
+                            raise SheetsMcpError("cancelled")
+                        active_script=await self.check(fresh,args)
+                    if state["sequence"]!=sequence+1 or not j["bridge"]:
+                        raise SheetsMcpError("operation_interrupted")
+                    sequence=state["sequence"]
+                    op=state["operation"]
+                    try:
+                        async with asyncio.timeout(max(0,state["started"]+j["timeout"]-time.time())):
+                            if op["operation"] not in active_script.entry.get("operations",[]):
+                                raise SheetsMcpError("skill_operation_denied")
+                            if not isinstance(op["arguments"],dict):
+                                raise SheetsMcpError("invalid_skill_arguments")
+                            if op["operation"] in tool_capabilities.STATE:
+                                from . import tool_data
+                                value=await tool_data.apply(self.db,fresh,op["operation"],op["arguments"])
+                            elif op["operation"] in tool_capabilities.FILES:
+                                from . import tool_io
+                                if op["operation"]==tool_io.CARD:
+                                    value=await tool_io.publish(self,fresh,self.callbacks[jid],op["arguments"])
+                                else:
+                                    value=await tool_io.operate(self,fresh,self.callbacks[jid],op["operation"],op["arguments"])
+                            elif op["operation"]=="gateway.http":
+                                from . import tool_access
+                                value=await tool_access.request(self,fresh,op["arguments"])
+                            else:
+                                value=await self.callbacks[jid](op["operation"],op["arguments"])
+                        reply={"ok":True,"value":value}
+                    except SheetsMcpError as exc:
+                        reply={"ok":False,"error":exc.code}
+                    await self.api("POST",path+"/send",{"sequence":sequence,"value":reply})
+                await asyncio.sleep(.12 if j["bridge"] else .3)
+        except (aiohttp.ClientError,TimeoutError,OSError):
+            # Reconnect by ID. A service SDK call with an uncertain outcome is never repeated.
+            if j and j["bridge"]:
+                self.callbacks.pop(jid,None)
+                await self.abort(j,"operation_interrupted")
+            else:
+                await asyncio.sleep(1)
+        except Exception as exc:
+            if j:
+                await self.abort(j,exc.code if isinstance(exc,SheetsMcpError) else "execution_unknown")
+
+    async def abort(self,j,error):
+        path="/jobs/"+j["job_id"]
+        try:
+            state=await self.api("POST",path+"/cancel")
+            while state["status"] not in FINISHED|{"missing"}:
+                await asyncio.sleep(.15)
+                state=await self.api("GET",path)
+        except (aiohttp.ClientError,TimeoutError,OSError):
+            await asyncio.sleep(1)
+            return
+        await self.finish(j,"cancelled" if error=="cancelled" else "failed",error=error)
+        if state["status"]!="missing":
+            await self.api("POST",path+"/ack")
+
+    async def wait(self, jid, owner, signal, *, detach=False):
+        began=time.monotonic()
+        detached=False
+        try:
+            while True:
+                if signal.is_set():
+                    raise SheetsMcpError("cancelled")
+                async with self.db.lock:
+                    j=await self.db.one("SELECT * FROM tool_jobs WHERE job_id=? AND owner_id=?",(jid,owner))
+                if not j:
+                    raise SheetsMcpError("cancelled")
+                if j["finished"]:
+                    if j["error"]:
+                        raise SheetsMcpError(j["error"])
+                    result=json.loads(self.db.key_cipher.decrypt(j["result"]))
+                    if j["request_id"].startswith("card:"):
+                        return result
+                    async with self.db.tx():
+                        await self.db.run("UPDATE tool_jobs SET result=NULL WHERE job_id=?",(jid,))
+                    return result
+                if detach and time.monotonic()-began>=12:
+                    async with self.db.tx():
+                        detached = bool(await self.db.run("UPDATE tool_jobs SET background=1 WHERE job_id=? AND finished IS NULL",(jid,)))
+                    if detached:
+                        return {"background":True,"job_id":jid,"status":j["status"]}
+                await asyncio.sleep(.1)
+        finally:
+            self.callbacks.pop(jid,None)
+            if not detached:
+                await self.cancel(owner,jid)

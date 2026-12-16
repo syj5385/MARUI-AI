@@ -23,7 +23,7 @@ final class GatewayClient {
     static final Pattern REPLY_IMAGE_PATH = Pattern.compile(
             "/v1/sessions/sess_[0-9a-f]{32}/turns/turn_([0-9a-f]{8})[0-9a-f]{24}/images/assistant/([0-3])");
     static final Pattern ARTIFACT_PATH = Pattern.compile(
-            "/v1/sessions/sess_[0-9a-f]{32}/turns/turn_[0-9a-f]{32}/artifacts/[0-9]+");
+            "/v1/sessions/sess_[0-9a-f]{32}/turns/turn_[0-9a-f]{32}/artifacts/[0-9]+|/v1/settings/general/runner/download/[0-9a-f]{32}");
     private static final int IMAGE_LIMIT = 8 * 1024 * 1024;
     private static final int ARTIFACT_LIMIT = 16 * 1024 * 1024;
 

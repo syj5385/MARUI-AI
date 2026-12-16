@@ -167,8 +167,9 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                         if "MARUI_TERMINAL_TOKEN" in env:
                             terminal_tokens[sid] = env["MARUI_TERMINAL_TOKEN"]
                         if "MARUI_MEMORY_TOKEN" in env:
-                            assert {tool["name"] for tool in json.loads(env["MARUI_MEMORY_TOOLS"])} == {
-                                "general_memory_search", "general_memory_read", "general_memory_write", "general_fact_lookup",
+                            names = {tool["name"] for tool in json.loads(env["MARUI_MEMORY_TOOLS"])}
+                            assert names - {"tool_secure_input"} == {
+                                "general_memory_search", "general_memory_read", "general_memory_write", "general_memory_edit", "general_memory_delete", "general_fact_lookup",
                                 "general_markdown_edit", "report_progress",
                             }
                             memory_tokens[sid] = env["MARUI_MEMORY_TOKEN"]

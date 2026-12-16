@@ -38,7 +38,8 @@ class WebLogin:
         self.attempts = deque()
         self.password_check = asyncio.Lock()
 
-    async def login(self, password, previous=None):
+    async def verify_password(self, password):
+        """Check an individual decision without creating a browser session."""
         async with self.db.lock:
             record = await self.db.one("SELECT salt, password_hash FROM web_admin WHERE id=1")
         if record is None:
@@ -61,7 +62,10 @@ class WebLogin:
             raise BackendError("web_password_incorrect", 401)
         if now in self.attempts:
             self.attempts.remove(now)
-        salt = record["salt"]
+        return record["salt"]
+
+    async def login(self, password, previous=None):
+        salt = await self.verify_password(password)
         now = time.monotonic()
         self.sessions = {key: item for key, item in self.sessions.items() if item[0] > now and item[1] == salt}
         self.logout(previous)

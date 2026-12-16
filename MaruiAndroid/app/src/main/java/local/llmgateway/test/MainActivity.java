@@ -112,7 +112,7 @@ public final class MainActivity extends Activity {
     private void configureWebView() {
         cookies.setAcceptThirdPartyCookies(webView, false);
         WebSettings settings = webView.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " MaruiAndroid/2.11 MaruiAndroidArtifactImages MaruiAndroidYouTube MaruiAndroidSkillImport MaruiAndroidFileDownloads MaruiAndroidNotifications MaruiAndroidThemeBars");
+        settings.setUserAgentString(settings.getUserAgentString() + " MaruiAndroid/2.12 MaruiAndroidRunnerFiles MaruiAndroidArtifactImages MaruiAndroidYouTube MaruiAndroidSkillImport MaruiAndroidFileDownloads MaruiAndroidNotifications MaruiAndroidThemeBars");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);

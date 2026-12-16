@@ -22,7 +22,7 @@ KOREAN_COMMAND = re.compile(
 )
 KOREAN_PERSIST = re.compile(r"(?:기억|저장)\s*해\s*(?:줘|주세요|주십시오|주실래요|줄래)")
 KOREAN_STANDING = re.compile(r"앞으로|향후|항상|매번|요청마다|다음\s*(?:대화)?\s*부터|이후\s*부터")
-KOREAN_LOCAL_ONLY = re.compile(r"(?:이번|이|현재)\s*(?:한\s*번|대화|세션|채널|답변|요청)\s*(?:에서)?\s*만")
+KOREAN_LOCAL_ONLY = re.compile(r"(?<!\w)이번(?:에)?만(?!\w)|(?:이번|이|현재)\s*(?:한\s*번|대화|세션|채널|답변|요청)\s*(?:에서)?\s*만")
 ENGLISH_TARGET = re.compile(
     r"\b(?:general(?:[- ](?:chat|conversation))?(?:[- ]session)?(?: default)?|gateway(?: key)? default) instructions\b",
     re.IGNORECASE,

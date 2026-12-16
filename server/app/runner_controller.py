@@ -27,7 +27,14 @@ async def command(*args, stdin=None):
     proc = await asyncio.create_subprocess_exec(*map(str, args), stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.PIPE,
                                                 stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL)
-    out, err = await proc.communicate(stdin)
+    try:
+        out, err = await proc.communicate(stdin)
+    except asyncio.CancelledError:
+        if proc.returncode is None:
+            with suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
+        raise
     if proc.returncode:
         raise RuntimeError(f"{args[0]} {args[1]} failed: {err.decode(errors='replace')[:300]}")
     return out.decode().strip()
@@ -165,12 +172,16 @@ class Controller:
     def __init__(self, root, namespace):
         self.root = root
         self.namespace = namespace
+        self.allowed = set()
+        self.pool = None
         self.listeners = {}
         self.disks = {}
         self.lock = asyncio.Lock()
 
     async def apply(self, desired):
         async with self.lock:
+            if self.pool:
+                await self.pool.reconcile(desired)
             owned = await command("docker", "ps", "-a", "--filter", f"label={LABEL}={self.namespace}",
                                   "--format", '{{.Names}} {{.State}}')
             states = dict(row.split() for row in owned.splitlines())
@@ -295,7 +306,10 @@ def main():
     socket = root / "control.sock"
     socket.unlink(missing_ok=True)
     ctl = Controller(root, args.namespace)
-    app = web.Application()
+    from .tool_controller import Pool
+    app = web.Application(client_max_size=2*1024**2)
+    ctl.pool = Pool(ctl, command, IMAGE)
+    ctl.pool.register(app)
     app.router.add_put("/desired", ctl.sync)
     web.run_app(app, path=str(socket), access_log=None)
 

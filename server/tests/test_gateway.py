@@ -2375,7 +2375,7 @@ async def test_key_revocation_erases_owned_gateway_records_only(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["ok", "invalid", "veto", "disk", "duplicate"])
+@pytest.mark.parametrize("case", ["ok", "invalid", "veto", "disk", "duplicate", "skipped"])
 async def test_general_plan_memory(server, monkeypatch, case):
     path = await session(server)
     context = server.gateway.db.general_context
@@ -2389,8 +2389,8 @@ async def test_general_plan_memory(server, monkeypatch, case):
         context.remember("first", "wishlist", "장갑 " + url)
     elif case == "veto":
         message += " 저장하지 마."
-    elif case == "invalid":
-        message += " invalid"
+    elif case in ("invalid", "skipped"):
+        message += " " + case
     response = await server.post(path + "/chat", headers=KEY, json={"message":message, "plan_mode":False})
     endpoint = path + "/turns/" + response.json()["turn_id"]
     async with asyncio.timeout(8):
@@ -3626,6 +3626,11 @@ def test_runner_can_repair_invalid_preview_under_original_filename():
 
 @pytest.mark.asyncio
 async def test_card_state_and_expense_workflow(server, monkeypatch):
+    from ledger_runner import ledger_controller
+    ledger_controller(monkeypatch)
+    # This fixture starts before the test, so start and close the test transport here.
+    runtime=server.gateway.db.tool_runtime
+    await runtime.start()
     import shlex
     from uuid import uuid4
     from app import key_runner, skill_files, interactive_view

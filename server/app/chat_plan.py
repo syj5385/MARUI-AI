@@ -63,7 +63,8 @@ def assistant_message(output):
 def guidance(turn):
     mode = ("Always return a plan, even for one general question. Only local memory search/read is allowed."
             if turn["plan_mode"] else
-            "For a simple general question answer normally. For any service or compound request return a plan before doing work.")
+            "Handle a single general request directly, including a personal memory update. Checking an entry "
+            "and saving its correction are one outcome. For any service or compound request return a plan before doing work.")
     example = {
         "execution_plan": turn["turn_id"],
         "deliverables": ["selection criteria", "comparison"],
@@ -84,7 +85,11 @@ def guidance(turn):
         '(none for changes, sensitive, uncertain or live results; short for 15 min, medium for 6 hours, '
         'long for stable read-only facts up to 7 days). Use general/answer for general chat and the listed '
         'service IDs and intents for other work. Store durable service facts and procedures via a general/answer step; '
-        'do not dispatch a service job just to update a document. If a service task itself needs a standing preference, '
+        'do not dispatch a service job just to update a document. When saving, correcting or explicitly deleting personal general memory '
+        'is a requested outcome, set requires_memory_write=true on its general/answer task. Keep the read and '
+        'write together and preserve the exact user evidence. Use memory tools for topic files, including workflows.md. '
+        'Use general_memory_edit to change one entry and reserve general_memory_delete for a whole file.  Omit for lookups, service documents and other tasks. '
+        'If a service task itself needs a standing preference, '
         'retain the relevant user assertion verbatim within its request. Follow AGENT.md. Preserve scope, constraints, names and dates. '
         'Carry forward only confirmed conditions relevant to each service. For a monthly spending request, '
         'include the exact start and end dates, timezone, currency, exclusions and required breakdown if known. '
@@ -152,9 +157,16 @@ def parse(turn, raw):
     if turn.get("plan_revision_note"):
         source += "\n" + turn["plan_revision_note"]
     source_messages = [source, *turn.get("plan_source_messages", [])]
+    required = {"service_id", "intent", "source", "approach", "request", "after"}
+    optional = {"cache_tier", "development_context", "document_refs", "requires_memory_write"}
     for index, task in enumerate(tasks):
-        if not isinstance(task, dict) or set(task) - {"cache_tier", "development_context", "document_refs"} != {"service_id", "intent", "source", "approach", "request", "after"}:
+        if not isinstance(task, dict) or set(task) - optional != required:
             raise ValueError("task fields")
+        if "requires_memory_write" in task and (
+            type(task["requires_memory_write"]) is not bool or
+            (task["service_id"], task["intent"]) != ("general", "answer")
+        ):
+            raise ValueError("requires_memory_write must be a boolean on a general/answer task")
         if "document_refs" in task:
             refs = task["document_refs"]
             if (not isinstance(refs,list) or len(refs)>4 or any(not isinstance(r,str) or len(r)>80 for r in refs)
@@ -287,6 +299,14 @@ async def advance(service, parent):
         evidence = [{"service_id": r["service_id"], "delivery_id": r["task_id"] or r["request_id"], "request": tasks[i]["request"], "status": r["status"], "result": r["output"] or r["error"]}
                     for i,r in rows.items()]
         for i, item in zip(rows, evidence):
+            if item["service_id"] == "general":
+                # Trust persistence events, never a generated claim in the step output.
+                item["general_memory"] = await db.one(
+                    """SELECT count(*) FILTER (WHERE event_type='settings.memory_updated') AS saved,
+                              count(*) FILTER (WHERE event_type='settings.memory_deleted') AS deleted,
+                              count(*) FILTER (WHERE event_type='settings.memory_unchanged') AS unchanged
+                       FROM events WHERE turn_id=? AND event_type IN
+                       ('settings.memory_updated','settings.memory_unchanged','settings.memory_deleted')""", (rows[i]["part_turn_id"],))
             attachments = await db.all("SELECT a.name,v.mime FROM reply_artifacts a LEFT JOIN reply_views v USING(turn_id,position) WHERE a.turn_id=? ORDER BY a.position",
                                        (rows[i]["part_turn_id"],))
             if attachments:

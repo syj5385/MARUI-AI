@@ -12,6 +12,7 @@ import secrets
 import time
 from collections import Counter, defaultdict, deque
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -23,8 +24,9 @@ from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from . import extension_agent, extension_deploy, extension_flow, tool_capabilities, secure_actions, tool_development
 from . import service_documents, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
@@ -46,7 +48,7 @@ from .routing_skill import (
     INSTALL_POLICY, ServiceId,
 )
 from .service import Gateway, MAX_QUEUE, MAX_TURNS, RETENTION
-from . import chat_plan, schedules, task_progress, skill_files as packages
+from . import tool_access, tool_diagnostics, tool_optimization, tool_testing, chat_plan, scheduled_tools, schedules, task_progress, tool_library, tool_history, tool_policy, tool_runtime, tool_files, skill_files as packages
 from .service_batch import batch_view
 from .service_cache import (
     get_cache_settings, invalidate_service_cache, list_cacheable_services, record_service_cache, save_cache_settings,
@@ -84,7 +86,8 @@ CHAT_GENERAL_CACHE_PATH = "/v1/settings/general/cache"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
 CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
-CHAT_COOKIE_PATHS = {BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
+LIBRARY_PATHS = {tool_access.PATH,tool_diagnostics.PATH,tool_capabilities.PATH,tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
+CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
                      CHAT_MEMORY_PATH, CHAT_SERVICES_PATH, CHAT_TOOL_APPROVAL_PATH,
                      "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
@@ -98,7 +101,67 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+ScriptID = Annotated[str, StringConstraints(pattern=r"^skill\.[0-9a-f]{64}$")]
+VersionDigest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class RunnerItem(Strict):
+    path: Annotated[str,Field(min_length=1,max_length=1200)]
+    token: Annotated[str,Field(pattern="^[a-f0-9]{64}$")]
+    trash: Annotated[str,Field(pattern="^[a-f0-9]{32}$")] | None = None
+
+
+class RunnerInput(Strict):
+    item: RunnerItem
+    field: Annotated[str,Field(min_length=1,max_length=120)]
+    encoding: Literal["text","base64"]="text"
+
+
+class ToolRun(Strict):
+    runner_input: RunnerInput | None = None
+    tool_id: ScriptID
+    version: VersionDigest
+    arguments: dict
+    request_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{12,80}$")]
+
+
+class ToolRestore(Strict):
+    tool_id: ScriptID
+    version: VersionDigest
+    state: VersionDigest
+
+
+LoadMode = Literal["inherit", "always", "on_demand", "disabled"]
+
+
+class ToolRule(Strict):
+    key: Literal["always", "on_demand", "disabled"] = "always"
+    general: LoadMode = "inherit"
+    instant: LoadMode = "inherit"
+    services: dict[str, LoadMode] = Field(default_factory=dict, max_length=128)
+    protected: bool = False
+    links: list[Literal["general", "instant"]] = Field(default_factory=list, max_length=2)
+    timeout: int = Field(default=300, ge=1, le=1800)
+
+
+class ToolRuleEdit(Strict):
+    revision: int = Field(ge=0)
+    memory_revision: int = Field(ge=0)
+    enabled: bool | None = None
+    retries: int | None = Field(default=None, ge=0, le=3)
+    auto_register: bool | None = None
+    edits: dict[str, ToolRule] = Field(max_length=512)
+
+
+class LibraryPreferences(Strict):
+    revision: int = Field(ge=0)
+    key: Literal["always", "on_demand", "disabled"]
+    general: Literal["inherit", "always", "on_demand", "disabled"]
+    instant: Literal["inherit", "always", "on_demand", "disabled"]
+
+
 class RunnerSettings(Strict):
+    runner_file_access: bool = False
     runner_enabled: bool = False
     runner_ram_gib: Annotated[int, Field(ge=1, le=16)] = 1
     runner_disk_gib: Annotated[int, Field(ge=1, le=2147483647)] = 8
@@ -160,6 +223,21 @@ class KeyInstructionsEdit(RunnerSettings):
     general_tool_access: bool | None = None
 
 
+class RunnerChange(Strict):
+    channel: Literal["general","instant"]
+    action: Literal["mkdir","upload","inspect","read","download","edit","protect","copy","move",
+                    "trash","restore","purge","zip","unzip","usage"]
+    item: RunnerItem | None = None
+    items: Annotated[list[RunnerItem],Field(max_length=100)] | None = None
+    target: Annotated[str,Field(max_length=1200)] | None = None
+    tree: Annotated[str,Field(pattern="^[a-f0-9]{64}$")] | None = None
+    content: str | None = None
+    protected: bool | None = None
+    unlink: bool = False
+    confirm: Literal["permanent"] | None = None
+    session: str | None = None
+
+
 class RunnerChannelEdit(Strict):
     connected: bool
 
@@ -188,7 +266,14 @@ class BraveKeyEdit(Strict):
 
 class SkillFile(Strict):
     path: Annotated[str, StringConstraints(min_length=1, max_length=180)]
-    content: Annotated[str, StringConstraints(max_length=16000)]
+    content: Annotated[str, StringConstraints(max_length=86000)]
+    encoding: Literal["base64"] | None = None
+    sha256: VersionDigest | None = None
+
+    @model_validator(mode="after")
+    def check_encoding(self):
+        skill_import.raw_file(self.model_dump(exclude_none=True), stored=True)
+        return self
 
     @field_validator("path")
     @classmethod
@@ -206,7 +291,14 @@ class KeySkill(Strict):
     id: Annotated[str, StringConstraints(pattern=r"^(?:skill_[0-9a-f]{32}|google-sheet-bank-account|terminal)$")] | None = None
     files: Annotated[list[SkillFile], Field(max_length=25)] | None = None
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)]
+    content: Annotated[str, StringConstraints(min_length=1, max_length=12000)]
+
+    @field_validator("content")
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError("empty_skill")
+        return value
 
     @field_validator("name")
     @classmethod
@@ -231,7 +323,9 @@ class KeySkillsEdit(Strict):
 
 class ImportFile(Strict):
     path: Annotated[str, StringConstraints(min_length=1, max_length=400)]
-    content: Annotated[str, StringConstraints(max_length=16000)]
+    content: Annotated[str, StringConstraints(max_length=86000)]
+    encoding: Literal["base64"] | None = None
+    sha256: VersionDigest | None = None
 
 
 class SkillImport(Strict):
@@ -452,6 +546,10 @@ class RequestBoundary:
             limit = BODY_LIMIT
             if path.startswith("/v1/sessions/") and path.endswith("/chat"):
                 limit = ATTACHMENT_BODY_LIMIT
+            elif path == CHAT_GENERAL_SETTINGS_PATH + "/runner/upload":
+                limit = 23*1024**2
+            elif path == CHAT_GENERAL_SETTINGS_PATH + "/runner/files":
+                limit = 2*1024**2
             elif path == CHAT_SKILLS_PATH:
                 limit = SKILLS_BODY_LIMIT
             body = bytearray()
@@ -482,7 +580,7 @@ class RequestBoundary:
                 reply_headers.append((b"x-request-id", request_id.encode()))
                 if (key_api or path in {"/keys", "/guides", "/conversions", "/marui", "/offline.html", "/manifest.webmanifest", "/manifest.json", "/sw.js"}
                         or path.startswith(("/keys/", "/guides/", "/conversions/", "/v1/browser/"))):
-                    media_sources = b"img-src 'self' blob:; media-src 'self' blob:; frame-src 'self' https://www.youtube-nocookie.com; " if path in {"/conversions", "/marui", "/conversions/updates", "/offline.html"} else b"img-src 'self'; "
+                    media_sources = b"img-src 'self' blob:; media-src 'self' blob:; frame-src 'self' blob: https://www.youtube-nocookie.com; " if path in {"/conversions", "/marui", "/conversions/updates", "/offline.html"} else b"img-src 'self'; "
                     reply_headers.extend([
                         (b"cache-control", b"no-store"),
                         (b"x-content-type-options", b"nosniff"),
@@ -490,7 +588,7 @@ class RequestBoundary:
                         (b"content-security-policy", b"default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; manifest-src 'self'; "
                          + media_sources + b"connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"),
                     ])
-                elif path == CHAT_SKILLS_PATH or (path.startswith("/v1/") and headers.get(b"x-chat-client") == b"web"):
+                elif path in LIBRARY_PATHS or path == CHAT_SKILLS_PATH or (path.startswith("/v1/") and headers.get(b"x-chat-client") == b"web"):
                     reply_headers.append((b"cache-control", b"no-store"))
             await send(message)
 
@@ -570,20 +668,47 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @asynccontextmanager
     async def lifespan(_):
         await db.open()
+        db.tool_runtime = tool_runtime.Runtime(db, os.getenv("KEY_RUNNER_CONTROL_SOCKET"))
+        db.tool_runtime.gateway = service
+        db.diagnostic_tasks={}
+        async with db.tx():
+            await db.run("UPDATE tool_extension_installs SET state='interrupted',error='operation_interrupted',updated=? WHERE state='pending'", (time.time(),))
+            await db.run("UPDATE tool_diagnostics SET status='unchecked',reason='interrupted' WHERE status='running'")
+        await db.tool_runtime.start()
         await service.start()
+        comparison = asyncio.create_task(tool_library.index_existing(db))
         timer = asyncio.create_task(schedules.worker(service))
+        db.optimize_wake=asyncio.Event()
+        optimizer=asyncio.create_task(tool_optimization.worker(service))
         from . import key_runner
         runner_socket = os.getenv("KEY_RUNNER_CONTROL_SOCKET")
         controller_sync = asyncio.create_task(key_runner.reconcile(db, runner_socket)) if runner_socket else None
+        developer = asyncio.create_task(extension_agent.worker(service)) if runner_socket else None
+        deployer = asyncio.create_task(extension_deploy.worker(service)) if runner_socket else None
         try:
             yield
         finally:
+            if deployer is not None:
+                deployer.cancel()
+                await asyncio.gather(deployer,return_exceptions=True)
+            if developer is not None:
+                developer.cancel()
+                await asyncio.gather(developer,return_exceptions=True)
             if controller_sync is not None:
                 controller_sync.cancel()
                 await asyncio.gather(controller_sync, return_exceptions=True)
+            optimizer.cancel()
+            await asyncio.gather(optimizer,return_exceptions=True)
             timer.cancel()
             await asyncio.gather(timer, return_exceptions=True)
+            comparison.cancel()
+            await asyncio.gather(comparison, return_exceptions=True)
             await service.stop()
+            pending=list(db.diagnostic_tasks.values())
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending,return_exceptions=True)
+            await db.tool_runtime.close()
             await db.close()
 
     app = FastAPI(
@@ -630,9 +755,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_api_key", 401)
         return match
 
-    def charge_client(match):
+    def charge_client(match, *, polling=False, files=False):
         now = time.monotonic()
-        requests = rates[match["owner_id"]]
+        bucket="runner_files" if files else "job_status" if polling else None
+        requests = rates[(match["owner_id"],bucket) if bucket else match["owner_id"]]
         while requests and requests[0] <= now - 60:
             requests.popleft()
         if len(requests) >= RATE_LIMIT:
@@ -662,7 +788,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_api_key", 401)
         if request.method == "GET" and path.startswith("/v1/services/tasks/"):
             return match
-        return charge_client(match)
+        return charge_client(match, polling=request.method == "GET" and request.scope["route"].name == "session_jobs",
+                             files=request.scope["route"].name in {"list_runner_files","change_runner_file","runner_download"})
 
     Owner = Depends(principal)
 
@@ -697,6 +824,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "owner_id": row["owner_id"], "purpose": row["purpose"], "role": row["role"],
             "enabled": bool(row["enabled"]), "created_at": utc(row["created_at"]), "backends": backends,
             "shell_access": can_approve_service_terminal(row),
+            "runner_file_access": row["role"]=="operator" or bool(row["runner_file_access"]),
             "runner_enabled": bool(row["runner_enabled"]),
             "runner_ram_gib": row["runner_ram_gib"],
             "runner_status": key_runner.status(db, row["owner_id"], row["runner_ram_gib"]) if row["runner_enabled"] else "disabled",
@@ -713,9 +841,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def save_runner_settings(owner_id, body):
         fields = body.model_fields_set
+        if "runner_file_access" in fields:
+            await db.run("UPDATE clients SET runner_file_access=? WHERE owner_id=?", (int(body.runner_file_access),owner_id))
+            if not body.runner_file_access:
+                await db.run("DELETE FROM runner_downloads WHERE owner_id=?", (owner_id,))
         capacity = getattr(db, "runner_capacity", None)
         if "runner_ram_gib" in fields and capacity is not None and body.runner_ram_gib * 2**30 > capacity:
             raise ApiError("runner_ram_exceeds_host", 422)
+        if "runner_enabled" in fields and not body.runner_enabled:
+            await db.run("DELETE FROM runner_downloads WHERE owner_id=?",(owner_id,))
         if {"runner_enabled", "runner_ram_gib", "runner_disk_gib", "runner_external_network"} & fields:
             await db.run("""
                 UPDATE clients SET runner_enabled=COALESCE(?,runner_enabled), runner_disk_gib=COALESCE(?,runner_disk_gib),
@@ -736,7 +870,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def key_row(owner_id):
         row = await db.one("""
-            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
+            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                    general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
             FROM clients WHERE owner_id=?
         """, (owner_id,))
@@ -834,6 +968,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get("/conversions/theme.js", include_in_schema=False)
     async def chat_theme_script():
         return FileResponse(CHAT_WEB / "theme.js", media_type="application/javascript")
+
+    @app.get("/conversions/runner.js", include_in_schema=False)
+    async def chat_runner_script():
+        return FileResponse(CHAT_WEB / "runner.js", media_type="application/javascript")
 
     @app.get("/conversions/skills.js", include_in_schema=False)
     async def chat_skills_script():
@@ -949,7 +1087,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def list_keys(_=ConsoleAdmin):
         async with db.lock:
             rows = await db.all("""
-                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
+                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                        general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
                 FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
             """)
@@ -1074,7 +1212,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return await packages.load(db, owner_id)
 
     def skill_files(entry, previous):
-        files = [file.model_dump() for file in entry.files] if entry.files is not None else previous
+        files = [file.model_dump(exclude_none=True) for file in entry.files] if entry.files is not None else previous
         paths = {file["path"].casefold() for file in files}
         if len(paths) != len(files) or any(
             path.rsplit("/", depth)[0] in paths
@@ -1091,8 +1229,35 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 for file in item["files"]:
                     if file["path"].startswith("scripts/") and file["path"].endswith(".py"):
                         compile(file["content"], file["path"], "exec")
-            except (SheetsMcpError, SyntaxError, ValueError):
+            except (SheetsMcpError, SyntaxError, ValueError, RecursionError, OverflowError) as exc:
+                if isinstance(exc, SheetsMcpError) and exc.code in {"unsupported_tool_schema","invalid_tool_dependencies"}:
+                    raise ApiError(exc.code, 422)
                 raise ApiError("invalid_service_skill_files", 422)
+
+    async def persist_skills(owner_id, current, skills, reason):
+        files = [file for skill in skills for file in skill["files"]]
+        if len(files) > 102 or sum(len(file["content"]) for file in files if not file.get("encoding")) > 122000 or sum(len(file["content"]) for file in files if file.get("encoding")) > 800000:
+            raise ApiError("skill_files_limit", 422)
+        for item in skills:
+            validate_skill_scripts(item)
+        if skills == current["skills"]:
+            return current
+        revision = current["revision"] + 1
+        await tool_history.record(db, owner_id, current["revision"], current["skills"], "baseline")
+        await tool_testing.pending(db,owner_id,current["skills"],skills)
+        await packages.save(db, owner_id, revision, skills)
+        await tool_history.record(db, owner_id, revision, skills, reason)
+        await db.run("DELETE FROM tool_library_index WHERE owner_id=?", (owner_id,))
+        return await key_skills(owner_id)
+
+    async def save_managed_skills(owner, catalog, skills, reason):
+        body = KeySkillsEdit.model_validate(dict(revision=catalog["revision"], skills=skills))
+        for entry, skill in zip(body.skills, skills):
+            skill["files"] = skill_files(entry, [])
+            skill["name"] = entry.name
+        return await persist_skills(owner, catalog, skills, reason)
+
+    db.save_managed_skills = save_managed_skills
 
     async def update_key_skills(owner_id, body):
         async with db.tx():
@@ -1113,16 +1278,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 })
             if len({skill["id"] for skill in skills}) != len(skills):
                 raise ApiError("invalid_skill_id", 422)
-            files = [file for skill in skills for file in skill["files"]]
-            if len(files) > 102 or sum(len(file["content"]) for file in files) > 122000:
-                raise ApiError("skill_files_limit", 422)
-            for item in skills:
-                validate_skill_scripts(item)
-            if skills == current["skills"]:
-                return current
-            revision = body.revision + 1
-            await packages.save(db, owner_id, revision, skills)
-            return await key_skills(owner_id)
+            return await persist_skills(owner_id, current, skills, "edit")
 
     async def brave_skill_id(owner, skills):
         if owner != os.getenv("BRAVE_KEY_OWNER_ID"):
@@ -1145,6 +1301,82 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                                (p.is_dir() or (p.is_file() and p.suffix.lower() == ".zip")))
             return {**result, "can_edit": True, "imports": available}
 
+    @app.get("/v1/skills/export")
+    async def export_skill(skill_id: str, revision: int, tool_id: str | None = None, who=Owner):
+        async with db.lock:
+            catalog = await key_skills(who["owner_id"])
+        if revision != catalog["revision"]:
+            raise ApiError("key_skills_changed", 409)
+        skill = next((s for s in catalog["skills"] if s["id"] == skill_id), None)
+        if not skill:
+            raise ApiError("skill_not_found", 404)
+        try:
+            name, data = await asyncio.to_thread(skill_import.export, who["owner_id"], skill, tool_id)
+        except (ValueError, KeyError, SyntaxError, skill_import.yaml.YAMLError, RecursionError) as exc:
+            raise ApiError("skill_export_blocked", 422) from exc
+        return Response(data, media_type="application/zip", headers={
+            "Content-Disposition": artifact_disposition(name+".zip"), "Cache-Control":"no-store"})
+
+    share_path="/v1/tool-library/shares"
+
+    async def share_target(owner,tid,version):
+        current=await packages.load(db,owner)
+        script=tool_history.target(owner,current,tid)
+        eligible=await db.one("""SELECT 1 FROM tool_checks JOIN clients USING(owner_id)
+            WHERE owner_id=? AND tool_id=? AND version=? AND status='verified' AND enabled""",(owner,tid,version))
+        if not eligible or not script or script.version!=version or script.entry.get("operations"):
+            raise ApiError("share_unavailable",409)
+        return script
+
+    @app.get(share_path)
+    async def shares(who=Owner):
+        admin=who["role"]=="operator"
+        async with db.lock:
+            rows=await db.all("""SELECT id,name,version,approved,owner_id=? AS mine FROM tool_shares
+                JOIN clients USING(owner_id) WHERE enabled AND (approved OR owner_id=? OR ?)
+                ORDER BY approved,tool_shares.rowid DESC LIMIT 200""",
+                (who["owner_id"],who["owner_id"],int(admin)))
+        return {"operator":admin,"items":[dict(row) for row in rows]}
+
+    @app.post(share_path)
+    async def propose_share(tool_id:ScriptID,version:VersionDigest,who=Owner):
+        owner=who["owner_id"]
+        async with db.tx():
+            script=await share_target(owner,tool_id,version)
+            try:
+                skill_import.export(owner,script.skill,tool_id)
+            except (ValueError,KeyError,RecursionError) as exc:
+                raise ApiError("skill_export_blocked",422) from exc
+            await db.run("INSERT OR IGNORE INTO tool_shares VALUES(?,?,?,?,?,0)",
+                         (secrets.token_hex(16),owner,tool_id,version,script.name))
+        return {"submitted":True}
+
+    @app.put(share_path)
+    async def manage_share(id:str,action:Literal["approve","remove","review","import"],who=Owner):
+        admin=who["role"]=="operator"
+        async with db.tx():
+            row=await db.one("SELECT * FROM tool_shares WHERE id=?",(id,))
+            if not row or not (admin or row["owner_id"]==who["owner_id"] and action=="remove"
+                               or row["approved"] and action=="import"):
+                raise ApiError("share_forbidden",403)
+            if action=="remove":
+                await db.run("DELETE FROM tool_shares WHERE id=?",(id,))
+                return {"removed":True}
+            owner=row["owner_id"]
+            script=await share_target(owner,row["tool_id"],row["version"])
+            if action=="approve":
+                await db.run("UPDATE tool_shares SET approved=1 WHERE id=?",(id,))
+                return {"approved":True}
+            if action=="review":
+                return {"version":script.version,"manifest":script.entry,"files":tool_testing.sources(script)}
+            if not row["approved"]:
+                raise ApiError("share_unavailable",409)
+            try:
+                name,data=skill_import.export(owner,script.skill,script.tool_id)
+            except (ValueError,KeyError,RecursionError) as exc:
+                raise ApiError("skill_export_blocked",422) from exc
+            return {"source":"zip","name":name+".zip","archive":base64.b64encode(data).decode()}
+
     @app.post(CHAT_SKILLS_PATH)
     async def preview_import(body: SkillImport, who=Owner):
         try:
@@ -1153,9 +1385,276 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             entry = item.model_dump(exclude_none=True)
             validate_skill_scripts({**entry, "id": "preview"})
             return entry
-        except (ValueError, OSError, EOFError, RuntimeError, skill_import.zipfile.BadZipFile, skill_import.zlib.error) as exc:
+        except (ValueError, SyntaxError, OSError, EOFError, RuntimeError, skill_import.zipfile.BadZipFile, skill_import.zlib.error) as exc:
             code = str(exc) if str(exc) in {"skill_main_required", "skill_import_limit"} else "invalid_skill_package"
             raise ApiError(code, 422) from exc
+
+    @app.post("/v1/sessions/{session_id}/tool-jobs", status_code=202)
+    async def run_tool(session_id: str, body: ToolRun, who=Owner):
+        owner = who["owner_id"]
+        async with db.lock:
+            row = await session_row(owner,session_id)
+        if row["managed_service_id"] or row["service_connection_id"]:
+            raise ApiError("tool_not_allowed",403)
+        try:
+            arguments=body.arguments
+            if source:=body.runner_input:
+                if source.item.trash or source.field in arguments:
+                    raise ApiError("invalid_runner_request",422)
+                channel="instant" if row["instant"] else "general"
+                async with service.session_lock("workspace:"+owner):
+                    raw=await tool_files.download(db,owner,channel,source.item.model_dump(exclude_none=True))
+                if len(raw)>96000:
+                    raise ApiError("runner_size_limit",422)
+                value=raw.decode("utf-8") if source.encoding=="text" else base64.b64encode(raw).decode()
+                arguments={**arguments,source.field:value}
+            return await db.tool_runtime.enqueue(owner,session_id,body.tool_id,body.version,arguments,
+                                                 body.request_id,backend=row["backend"],file_input=bool(source))
+        except (OSError,TimeoutError,ValueError) as exc:
+            raise ApiError("invalid_runner_request",422) from exc
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code,409) from exc
+
+    @app.get("/v1/sessions/{session_id}/tool-jobs")
+    async def session_jobs(session_id: str, who=Owner):
+        owner = who["owner_id"]
+        async with db.lock:
+            await session_row(owner,session_id)
+            rows = await db.all("""SELECT * FROM tool_jobs WHERE owner_id=? AND session_id=?
+                AND request_id NOT LIKE 'scheduled:%' AND (background OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
+                (owner,session_id))
+            data = []
+            for j in rows:
+                try:
+                    await db.tool_runtime.check(j,for_result=True)
+                except SheetsMcpError:
+                    continue
+                item = tool_runtime.receipt(j)
+                if j["result"]:
+                    item["result"] = json.loads(db.key_cipher.decrypt(j["result"]))
+                    files = tool_runtime.attachments(item["result"])
+                    attachments=item["result"].pop("_attachments",[])
+                    item["files"] = [{"kind":"file","name":name,"size":len(content),
+                        "purpose":attachments[i].get("purpose","unknown"),
+                        "url":f"/v1/sessions/{session_id}/turns/turn_{j['job_id']}/artifacts/{i}"}
+                        for i,(name,content) in enumerate(files)]
+                data.append(item)
+        return JSONResponse({"jobs":data},headers={"Cache-Control":"no-store"})
+
+    @app.post("/v1/sessions/{session_id}/tool-jobs/{job_id}/cancel")
+    async def cancel_job(session_id: str, job_id: str, who=Owner):
+        async with db.tx():
+            row = await db.one("SELECT * FROM tool_jobs WHERE owner_id=? AND session_id=? AND job_id=?",
+                               (who["owner_id"],session_id,job_id))
+            if not row:
+                raise ApiError("tool_job_not_found",404)
+            if not row["finished"]:
+                await db.run("UPDATE tool_jobs SET cancel=1 WHERE job_id=?",(job_id,))
+                row["cancel"] = 1
+        db.tool_runtime.wake.set()
+        return tool_runtime.receipt(row)
+
+    @app.get(tool_diagnostics.PATH)
+    async def diagnostics(who=Owner):
+        async with db.lock:
+            return await tool_diagnostics.status(db,who["owner_id"])
+
+    @app.post(tool_diagnostics.PATH,status_code=202)
+    async def start_diagnostics(body:tool_diagnostics.Request,who=Owner):
+        try:
+            return await tool_diagnostics.start(db,who["owner_id"],body)
+        except SheetsMcpError as error:
+            raise ApiError(error.code,409)
+        except tool_library.CatalogChanged:
+            raise ApiError("tool_library_changed",409)
+
+    @app.post("/v1/tool-library/retest")
+    async def retest(tool_id: ScriptID, version: VersionDigest, who=Owner):
+        async with db.tx():
+            changed = await db.run("""UPDATE tool_checks SET status='pending', error=NULL
+                WHERE owner_id=? AND tool_id=? AND version=? AND status='failed'""",
+                (who["owner_id"], tool_id, version))
+            if not changed:
+                raise ApiError("tool_version_changed",409)
+        return {"status":"pending"}
+
+    @app.delete(tool_access.PATH)
+    async def revoke_tool_grant(id:str,who=Owner):
+        async with db.tx():
+            if not await db.run("DELETE FROM tool_grants WHERE owner_id=? AND id=?",(who["owner_id"],id)):
+                raise ApiError("not_found",404)
+        return {"deleted":True}
+
+    @app.post(tool_capabilities.PATH)
+    async def decide_extension(request: Request, body: extension_flow.Decision, who=Owner):
+        if body.action in ("deploy","decline"):
+            require_browser_origin(request)
+            if not secure:
+                raise ApiError("secure_origin_required",403)
+        return await extension_flow.decide(db,web_login,who,body)
+
+    @app.get(tool_capabilities.PATH)
+    async def extension_requests(who=Owner):
+        async with db.lock:
+            return {"grants":await tool_access.grants(db,who["owner_id"]),
+                    "proposals":await tool_development.receipts(db,who["owner_id"]),
+                    "requests":await tool_capabilities.listing(db,who["owner_id"]),
+                    "connections":await secure_actions.catalog(db,who["owner_id"])}
+
+    @app.put("/v1/admin/keys/{owner_id}/secure-targets")
+    async def register_secure(owner_id:str,body:secure_actions.Target,_=ConsoleAdmin):
+        async with db.tx():
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled",(owner_id,)):
+                raise ApiError("key_not_found",404)
+            revision=uid("target")
+            await db.run("INSERT OR REPLACE INTO secure_targets VALUES(?,?,?,?,?)",
+                         (owner_id,body.connection,body.url,body.scheme,revision))
+            if body.api_path:
+                await db.run("INSERT INTO tool_endpoints VALUES(?,?,?,?,?,?)",
+                             (owner_id,body.connection,body.method,tool_access.endpoint(body.url,body.api_path),
+                              encoded(body.fields),int(body.authenticated)))
+        return {"revision":revision}
+
+    @app.get("/v1/admin/keys/{owner_id}/secure-targets")
+    async def list_secure(owner_id:str,_=ConsoleAdmin):
+        async with db.lock:
+            return {"connections":await secure_actions.catalog(db,owner_id)}
+
+    @app.delete("/v1/admin/keys/{owner_id}/secure-targets/{connection}")
+    async def remove_secure(owner_id:str,connection:str,_=ConsoleAdmin):
+        async with db.tx():
+            await db.run("DELETE FROM secure_targets WHERE owner_id=? AND connection=?",(owner_id,connection))
+        return {"ok":True}
+
+    @app.get("/v1/admin/tool-requests")
+    async def review_queue(owner_id:str|None=None,_=ConsoleAdmin):
+        async with db.lock:
+            return {"requests":await tool_capabilities.listing(db,owner_id)}
+
+    @app.post("/v1/admin/tool-requests/{rid}/{decision}")
+    async def review_sdk(rid:str,decision:Literal["reviewed","rejected"],_=ConsoleAdmin):
+        async with db.tx():
+            workflow=await extension_flow.get(db,rid)
+            if workflow and workflow["state"]!="requested":
+                raise ApiError("extension_changed",409)
+            if not await db.run("UPDATE tool_extension_requests SET status=? WHERE id=? AND status='pending'",(decision,rid)):
+                raise ApiError("request_unavailable",409)
+            if workflow:
+                await extension_flow.change(db,workflow,"legacy" if decision=="reviewed" else "rejected","console")
+        return {"status":decision}
+
+    @app.get(tool_optimization.PATH)
+    async def optimization_status(who=Owner):
+        async with db.lock:
+            return await tool_optimization.status(db,who["owner_id"])
+
+    @app.put(tool_optimization.PATH)
+    async def optimization_settings(body: tool_optimization.Policy,who=Owner):
+        async with db.tx():
+            await tool_optimization.configure(db,who["owner_id"],body,time.time())
+            return await tool_optimization.status(db,who["owner_id"])
+
+    @app.post(tool_optimization.PATH)
+    async def optimize(body: tool_optimization.Request,who=Owner):
+        try:
+            async with db.tx():
+                result=await tool_optimization.enqueue(db,who["owner_id"],"manual:"+body.request_id,time.time(),body.retry)
+        except ValueError:
+            raise ApiError("optimization_unavailable",409) from None
+        db.optimize_wake.set()
+        return result
+
+    @app.get("/v1/tool-library")
+    async def library_index(who=Owner):
+        owner = who["owner_id"]
+        try:
+            report = await tool_library.inventory(db, owner)
+        except tool_library.CatalogChanged:
+            raise ApiError("tool_library_changed", 409)
+        if report is None:
+            raise ApiError("unauthorized", 401)
+        async with db.lock:
+            settings = await tool_library.preferences(db, owner)
+            await tool_policy.decorate(db, owner, report)
+            report["diagnostics"]=await tool_diagnostics.status(db,owner)
+            report["optimization"]=await tool_optimization.status(db,owner)
+        return {**report, "memory_search": settings}
+
+    @app.put("/v1/tool-library/rules")
+    async def put_rules(body: ToolRuleEdit, who=Owner):
+        owner = who["owner_id"]
+        try:
+            report = await tool_library.inventory(db, owner)
+            if not report:
+                raise ApiError("unauthorized", 401)
+            return await tool_policy.save(db, owner, report, {k:v.model_dump() for k,v in body.edits.items()},
+                                          body.revision, body.memory_revision, body.enabled, body.retries, body.auto_register)
+        except tool_library.CatalogChanged:
+            raise ApiError("tool_library_changed", 409)
+        except ValueError:
+            raise ApiError("invalid_tool_rule", 422)
+
+    @app.put("/v1/tool-library/load")
+    async def library_load(body: LibraryPreferences, who=Owner):
+        result = await tool_library.change_preferences(
+            db, who["owner_id"], body.revision, body.model_dump(exclude={"revision"}))
+        if result is None:
+            raise ApiError("tool_library_changed", 409)
+        return result
+
+    async def history_target(owner, tool_id):
+        current = await key_skills(owner)
+        target = tool_history.target(owner, current, tool_id)
+        if target is None:
+            raise ApiError("tool_history_not_found", 404)
+        snapshot = await tool_library.source(db, owner)
+        state = tool_history.fingerprint([tool_id, snapshot, target.version])
+        services = []
+        for svc in snapshot[1]:
+            try:
+                linked = json.loads(svc["skill_ids"] or "[]")
+                if not isinstance(linked, list) or not all(isinstance(i, str) for i in linked):
+                    raise ValueError
+            except (TypeError, ValueError) as exc:
+                raise ApiError("tool_restore_incompatible", 409) from exc
+            if target.skill["id"] in linked:
+                services.append(svc)
+        return current, target, state, services
+
+    @app.get("/v1/tool-library/history")
+    async def library_history(tool_id: ScriptID, before: Annotated[int, Query(gt=0, le=2**63-1)] | None = None,
+                              who=Owner):
+        owner = who["owner_id"]
+        async with db.tx():
+            current, target, state, services = await history_target(owner, tool_id)
+            await tool_history.record(db, owner, current["revision"], current["skills"], "baseline")
+            data = await tool_history.history(db, owner, tool_id, target, before)
+            return {**data, "state": state, "revision": current["revision"],
+                    "services": [s["display_name"] or s["service_id"] for s in services]}
+
+    @app.post("/v1/tool-library/restore")
+    async def library_restore(body: ToolRestore, who=Owner):
+        owner = who["owner_id"]
+        async with db.tx():
+            current, _, state, services = await history_target(owner, body.tool_id)
+            if state != body.state:
+                raise ApiError("tool_library_changed", 409)
+            # Work on a separate copy. Keep SKILL.md, unrelated files and other skills intact.
+            candidate = deepcopy(current)
+            target = tool_history.target(owner, candidate, body.tool_id)
+            blocked = await tool_history.restore(db, owner, body.tool_id, target, body.version)
+            if blocked:
+                raise ApiError("tool_restore_" + blocked, 404 if blocked == "not_found" else 409)
+            try:
+                KeySkillsEdit.model_validate(candidate)
+                for svc in services:
+                    script_tools(selected_service_skills(encoded(candidate["skills"]), svc))
+            except (ValidationError, SheetsMcpError, ValueError) as exc:
+                raise ApiError("tool_restore_incompatible", 409) from exc
+            saved = await persist_skills(owner, current, candidate["skills"], "restore")
+            for svc in services:
+                await invalidate_service_cache(db, owner, svc["service_id"])
+            return {"revision": saved["revision"], "version": body.version}
 
     @app.get(CHAT_SKILLS_PATH)
     async def chat_skills(who=Owner):
@@ -1208,6 +1707,88 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "total_cached_count": sum(item["cached_count"] for item in services),
         }
 
+    @app.get(CHAT_GENERAL_SETTINGS_PATH + "/runner/files")
+    async def list_runner_files(channel: Literal["general", "instant"], path: str=Query("",max_length=1200),
+                                q: str=Query("",max_length=120), sort: Literal["name","size","modified"]="name",
+                                offset: int=Query(0,ge=0,le=20000), trash:bool=False, who=Owner):
+        try:
+            return await tool_files.browse(db,who["owner_id"],channel,path,q,sort,offset,trash)
+        except (SheetsMcpError,OSError,ValueError,TimeoutError) as exc:
+            raise ApiError(getattr(exc,"code","runner_path_unavailable"),409) from exc
+
+    def file_error(exc):
+        code=getattr(exc,"code","runner_path_unavailable")
+        return ApiError(code,403 if code in ("runner_file_access_required","runner_attachment_denied") else 409)
+
+    @app.post(CHAT_GENERAL_SETTINGS_PATH + "/runner/upload")
+    @app.post(CHAT_GENERAL_SETTINGS_PATH + "/runner/files")
+    async def change_runner_file(body:RunnerChange,request:Request,who=Owner):
+        owner=who["owner_id"]
+        if (body.action=="upload") != request.url.path.endswith("/upload"):
+            raise ApiError("invalid_runner_request",422)
+        args=body.model_dump(exclude_none=True,exclude={"channel"})
+        try:
+            if body.action=="download":
+                if (not body.item or body.item.trash or not await tool_files.permission(db,owner)
+                        or not await key_runner.channel_enabled(db,owner,body.channel)):
+                    raise ApiError("runner_file_access_required",403)
+                number=secrets.token_hex(16)
+                async with db.tx():
+                    await db.run("DELETE FROM runner_downloads WHERE expires<=?",(time.time(),))
+                    await db.run("INSERT INTO runner_downloads VALUES(?,?,?,?)",
+                        (number,owner,time.time()+120,json.dumps([body.channel,args["item"]])))
+                return {"url":CHAT_GENERAL_SETTINGS_PATH+"/runner/download/"+number}
+            lock=service.session_lock("workspace:"+owner)
+            if lock.locked() and body.action not in {"read","inspect","usage"}:
+                raise ApiError("runner_file_busy",409)
+            async with lock:
+                return await tool_files.action(db,owner,body.channel,args)
+        except (SheetsMcpError,OSError,ValueError,TimeoutError,KeyError,TypeError) as exc:
+            raise file_error(exc) from exc
+
+    @app.get(CHAT_GENERAL_SETTINGS_PATH + "/runner/download/{number}")
+    async def runner_download(number:str,who=Owner):
+        owner=who["owner_id"]
+        async with db.tx():
+            row=await db.one("SELECT request FROM runner_downloads WHERE id=? AND owner_id=? AND expires>?",
+                             (number,owner,time.time()))
+            if not row:
+                raise ApiError("runner_download_expired",404)
+            await db.run("DELETE FROM runner_downloads WHERE id=?",(number,))
+        channel,item=json.loads(row["request"])
+        try:
+            async with service.session_lock("workspace:"+owner):
+                data=await tool_files.download(db,owner,channel,item)
+        except (SheetsMcpError,OSError,ValueError,TimeoutError) as exc:
+            raise file_error(exc) from exc
+        filename=item["path"].split("/")[-1].replace(":","_")
+        if filename.startswith("."):
+            filename="_"+filename
+        return Response(data,media_type="application/octet-stream",headers={"Cache-Control":"no-store",
+            "Content-Disposition":artifact_disposition(filename),"X-Content-Type-Options":"nosniff"})
+
+    @app.get(CHAT_GENERAL_SETTINGS_PATH + "/runner/environments")
+    async def tool_environments(who=Owner):
+        try:
+            return await tool_files.environments(db,who["owner_id"])
+        except (ClientError,TimeoutError,ValueError,SheetsMcpError) as exc:
+            raise ApiError("isolation_unavailable",409) from exc
+
+    @app.delete(CHAT_GENERAL_SETTINGS_PATH + "/runner/environments/{eid}")
+    async def cleanup_environment(eid:VersionDigest,who=Owner):
+        data=await tool_environments(who)
+        if not data["manage"]:
+            raise ApiError("runner_file_access_required",403)
+        if not any(e["id"]==eid and e["ready"] and not e["tools"] for e in data["environments"]):
+            raise ApiError("environment_in_use",409)
+        try:
+            result=await db.tool_runtime.api("POST","/environments/"+eid+"/delete",{"scope":digest(who["owner_id"])})
+            if result.get("removed"):
+                return result
+        except (ClientError,TimeoutError,ValueError):
+            pass
+        raise ApiError("environment_in_use",409)
+
     @app.get(CHAT_GENERAL_SETTINGS_PATH + "/runner/channels")
     async def runner_channels(who=Owner):
         async with db.lock:
@@ -1226,6 +1807,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             key = await db.one("SELECT runner_enabled FROM clients WHERE owner_id=? AND enabled=1", (owner,))
             if not key or (body.connected and not key["runner_enabled"]):
                 raise ApiError("runner_disabled", 403)
+            if not body.connected:
+                await db.run("DELETE FROM runner_downloads WHERE owner_id=?", (owner,))
             await db.run("""INSERT INTO runner_channels(owner_id,channel,connected) VALUES(?,?,?)
                 ON CONFLICT(owner_id,channel) DO UPDATE SET connected=excluded.connected""",
                 (owner, channel, int(body.connected)))
@@ -2164,6 +2747,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             WHERE a.turn_id=? AND q.status IN ('active','paused')""", (result["turn_id"],))
         if card:
             item["schedule"] = schedules.view(card)
+        if run:=await db.one("SELECT * FROM tool_optimizations WHERE turn_id=?",(result["turn_id"],)):
+            item["optimization"]=tool_optimization.view(run)
+        if extension:=await extension_flow.card(db,result["turn_id"]):
+            item["extension"]=extension
+            if extension.get("resume_turn"):
+                approvals=service.approvals.pending_for(extension["resume_turn"],scopes=("general_other",))
+                if approvals:
+                    extension["installation"]=approvals[0]
+        if event:=await scheduled_tools.card(db,result["turn_id"]):
+            item["tool_schedule"]=event
         return item
 
     async def busy(session_id):
@@ -2451,6 +3044,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 async with db.tx():
                     sid = await new_session(owner, spec.model_copy(update={"reasoning_effort": effort}), model)
                     await db.run("UPDATE sessions SET instant=1 WHERE session_id=?", (sid,))
+                    await tool_optimization.flush(db,owner)
+                    await extension_flow.flush(db,owner)
                     return view_session(await session_row(owner, sid))
 
     @app.put("/v1/sessions/instant")
@@ -3231,6 +3826,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("session_busy", 409)
             await db.run("""DELETE FROM idempotency WHERE owner_id=? AND result_reference IN
                            (SELECT turn_id FROM turns WHERE session_id=?)""", (who["owner_id"], sid))
+            await db.run("DELETE FROM session_tools WHERE session_id=?", (sid,))
+            for pending in await db.all("""SELECT * FROM scheduled_tool_runs WHERE session_id=?
+                    AND state IN ('waiting','checking','ready','queued')""",(sid,)):
+                await scheduled_tools.transition(db,pending,"cancelled","Instant 기록을 삭제해 취소했습니다.")
+            await db.run("DELETE FROM tool_jobs WHERE session_id=?", (sid,))
             await db.run("DELETE FROM turns WHERE session_id=?", (sid,))
             await db.run("UPDATE automation_settings SET checked=0,sent=0 WHERE owner_id=?", (who["owner_id"],))
             await db.run("DELETE FROM terminal_projects WHERE session_id=?", (sid,))
@@ -3393,7 +3993,61 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get(preview_base + "/controls")
     async def preview_controls(session_id: str, turn_id: str, position: int, who=Owner):
         view, _ = await interactive_context(who["owner_id"], session_id, turn_id, position)
-        return view.controls()
+        data=view.controls()
+        if view.actions and view.actions[0].connection:
+            async with db.lock:
+                action=view.actions[0]
+                try:
+                    dest=await secure_actions.active(db,who["owner_id"],session_id,action.connection,action.revision)
+                except SheetsMcpError as exc:
+                    raise ApiError(exc.code,409) from None
+                previous_result=await db.one("""SELECT outcome FROM secure_outcomes WHERE owner_id=? AND turn_id=?
+                    AND position=? AND revision=?""",(who["owner_id"],turn_id,position,action.revision))
+                data["secure"]={"url":dest["url"],"scheme":dest["scheme"],"last":previous_result and previous_result["outcome"]}
+        for action in data.get("actions",[]):
+            if action.get("tool_id"):
+                prefix="card:"+digest(encoded([turn_id,position,action["id"]]))+":"
+                async with db.lock:
+                    job=await db.one("""SELECT * FROM tool_jobs WHERE owner_id=? AND session_id=? AND turn_id=?
+                        AND tool_id=? AND version=? AND request_id LIKE ? ORDER BY created DESC LIMIT 1""",
+                        (who["owner_id"],session_id,turn_id,action["tool_id"],action["version"],prefix+"%"))
+                    if job:
+                        try:
+                            await db.tool_runtime.check(job,for_result=True)
+                        except SheetsMcpError:
+                            continue
+                        action["last"]=tool_runtime.receipt(job)
+                        if job["result"] and not job["background"]:
+                            result=json.loads(db.key_cipher.decrypt(job["result"]))
+                            if "_attachments" not in result:
+                                action["last"]["result"]=result
+        return JSONResponse(data,headers={"Cache-Control":"no-store"})
+
+    async def secure_context(request,who,sid,tid,pos):
+        if not secure or (request.url.scheme!="https" and request.headers.get("x-forwarded-proto")!="https"):
+            raise ApiError("secure_transport_required",403)
+        view,_=await interactive_context(who["owner_id"],sid,tid,pos)
+        if not view.actions or not view.actions[0].connection:
+            raise ApiError("secure_target_unavailable",409)
+        return view.actions[0]
+
+    @app.post(preview_base+"/secure/challenge")
+    async def secure_challenge(session_id:str,turn_id:str,position:int,request:Request,who=Owner):
+        action=await secure_context(request,who,session_id,turn_id,position)
+        try:
+            result=await secure_actions.challenge(db,who["owner_id"],session_id,turn_id,position,action)
+            return JSONResponse(result,headers={"Cache-Control":"no-store"})
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code,409) from None
+
+    @app.post(preview_base+"/secure/deliver")
+    async def secure_deliver(session_id:str,turn_id:str,position:int,request:Request,body:secure_actions.Delivery,who=Owner):
+        action=await secure_context(request,who,session_id,turn_id,position)
+        try:
+            result=await secure_actions.deliver(db,who["owner_id"],session_id,turn_id,position,action,body)
+            return JSONResponse(result,headers={"Cache-Control":"no-store"})
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code,409) from None
 
     from . import cards
 
@@ -3441,7 +4095,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         owner = who["owner_id"]
         view, channel = await interactive_context(owner, session_id, turn_id, position)
         action = next((item for item in view.actions if item.id == action_id), None)
-        if not action or set(body.inputs) != {field.id for field in action.inputs}:
+        if not action or action.connection or set(body.inputs) != {field.id for field in action.inputs}:
             raise ApiError("invalid_preview_action", 422)
         if not await key_runner.channel_enabled(db, owner, channel):
             raise ApiError("runner_disconnected", 403)
@@ -3449,6 +4103,28 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("preview_busy", 409)
         active_preview_actions.add(owner)
         try:
+            if action.tool_id:
+                try:
+                    arguments={}
+                    for field in action.inputs:
+                        raw=body.inputs[field.id]
+                        value=raw if field.kind=="string" else json.loads(raw)
+                        if type(value) not in {"string":(str,), "number":(float,int), "boolean":(bool,), "integer":(int,)}[field.kind]:
+                            raise ValueError
+                        arguments[field.id]=value
+                    async with db.lock:
+                        session=await session_row(owner,session_id)
+                    marker="card:"+digest(encoded([turn_id,position,action_id]))+":"+body.request_id
+                    job=await db.tool_runtime.enqueue(owner,session_id,action.tool_id,action.version,arguments,
+                        marker,backend=session["backend"],turn=turn_id,background=False)
+                    result=await db.tool_runtime.wait(job["job_id"],owner,asyncio.Event(),detach=True)
+                    if "_attachments" in result:
+                        async with db.tx():
+                            await db.run("UPDATE tool_jobs SET background=1 WHERE job_id=?",(job["job_id"],))
+                        result={"background":True,"job_id":job["job_id"],"status":"completed"}
+                    return JSONResponse(result,headers={"Cache-Control":"no-store"})
+                except (ValueError,RecursionError):
+                    raise ApiError("invalid_preview_action",422) from None
             idem = (request.url.path, body.request_id, digest(encoded(body.inputs)))
             async with db.tx():
                 prior = await previous(owner, idem)
@@ -3532,6 +4208,21 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def download_artifact(session_id: str, turn_id: str, position: int, request: Request, preview: bool = False, original_image: bool = False, who=Owner):
         async with db.lock:
             await session_row(who["owner_id"], session_id)
+            if re.fullmatch("turn_[0-9a-f]{32}",turn_id):
+                job = await db.one("""SELECT * FROM tool_jobs WHERE owner_id=? AND job_id=? AND session_id=?
+                    AND request_id NOT LIKE 'scheduled:%' AND background AND status='completed' AND result IS NOT NULL""",
+                    (who["owner_id"],turn_id[5:],session_id))
+                if job:
+                    try:
+                        await db.tool_runtime.check(job,for_result=True)
+                        files = tool_runtime.attachments(json.loads(db.key_cipher.decrypt(job["result"])))
+                        if preview or not 0<=position<len(files):
+                            raise ApiError("artifact_not_found",404)
+                        name,data = files[position]
+                        return Response(data,media_type="application/octet-stream",headers={
+                            "Content-Disposition":artifact_disposition(name),"Cache-Control":"no-store"})
+                    except SheetsMcpError:
+                        raise ApiError("artifact_not_found",404)
             await turn_row(session_id, turn_id)
             artifact = await db.one(
                 "SELECT name, data, mime FROM reply_artifacts LEFT JOIN reply_views USING(turn_id,position) WHERE turn_id=? AND position=?", (turn_id, position),

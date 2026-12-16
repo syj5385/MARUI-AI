@@ -1,5 +1,7 @@
 """Owner-scoped SSH transport. The controller owns the client configuration."""
 import asyncio
+import copy
+import uuid
 import time
 import os
 import json
@@ -155,17 +157,39 @@ async def shell_with_files(db, owner, channel, arguments, cancel, export):
 
 
 class SkillRunner:
-    def __init__(self, db, owner, channel, cancel, *, timeout_seconds=None):
+    def __init__(self, db, owner, channel, cancel, *, timeout_seconds=None, stamp=None, turn=None):
+        self.stamp, self.turn, self.binding = stamp, turn, None
         self.db = db
         self.owner = owner
         self.channel = channel
         self.cancel = cancel
         self.timeout_seconds = timeout_seconds
 
+    def for_tool(self, skill_id, name, entry, sources):
+        from . import tool_history
+        scoped = copy.copy(self)
+        scoped.binding = (tool_history.script_id(self.owner, skill_id, name),
+                          tool_history.version(entry, {f["path"]:f["source"] for f in sources}))
+        return scoped
+
     async def run(self, source, arguments):
         return await self.workflow([{"path": "skill.py", "source": source}], arguments, None)
 
     async def workflow(self, files, arguments, operations):
+        if self.binding:
+            try:
+                if self.cancel.is_set() or not await channel_enabled(self.db,self.owner,self.channel):
+                    raise SheetsMcpError("runner_disconnected")
+                runtime = self.db.tool_runtime
+                sid = self.channel.removeprefix("service:")
+                item = await runtime.enqueue(self.owner, sid, *self.binding,
+                    arguments["arguments"] if operations is not None else arguments, uuid.uuid4().hex,
+                    background=False, operations=operations, timeout=self.timeout_seconds,
+                    expected=self.stamp, turn=self.turn)
+                return await runtime.wait(item["job_id"],self.owner,self.cancel,detach=bool(self.turn and operations is None))
+            finally:
+                if operations is not None:
+                    await operations.close()
         process = None
         pending = []
         try:

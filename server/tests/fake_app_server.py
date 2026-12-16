@@ -80,6 +80,13 @@ for line in sys.stdin:
         event("item/completed", threadId=thread, turnId=turn, item={
             "id": request["id"], "type": "dynamicToolCall", "tool": request["id"].split("-", 1)[1],
         })
+        if context.get("library") == "search" and result["success"]:
+            memory_call(thread, turn, "tool_describe", {"tool_id":output["tools"][0]["tool_id"]}, library="describe")
+            continue
+        if context.get("library") == "describe" and result["success"]:
+            memory_call(thread, turn, "tool_call", {"tool_id":output["tool_id"], "version":output["version"],
+                                                    "arguments":{"query":"fixture"}}, write_reference=True)
+            continue
         if context.get("self_edit") and result["success"]:
             memory_call(thread,turn,"service_document_propose",context["self_edit"],reply="제안했습니다.")
             continue
@@ -112,6 +119,15 @@ for line in sys.stdin:
             entry = output["entries"][0]
             topic = entry["reference_topics"][0] if context.get("follow_reference") else entry["topic"]
             memory_call(thread, turn, "general_memory_read", {"topic": topic}, lookup=True)
+            continue
+        if context.get("edit_topic"):
+            assert result["success"] and output["files"][0]["name"]=="workflows.md"
+            memory_call(thread,turn,"general_memory_edit",{"topic":"workflows.md","action":"delete",
+                        "entry":"Route camera requests to the retired service."},write_reference=True)
+            continue
+        if context.get("delete_topic"):
+            assert result["success"] and output["files"][0]["name"]=="sample.md"
+            memory_call(thread,turn,"general_memory_delete",{"topic":"sample"},write_reference=True)
             continue
         if arguments := context.get("write_after_read"):
             assert arguments["replaces"] in output["files"][0]["content"]
@@ -226,6 +242,9 @@ for line in sys.stdin:
                 }
             elif instruction.startswith("Gateway key skills"):
                 key_skills[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.startswith("Use a suitable visible tool directly."):
+                if "tool_develop" in dynamic_tool_names.get(thread, ()):
+                    assert "search before build" in instruction
             elif instruction.startswith("Gateway general session instructions editor"):
                 instruction_edits[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.lstrip().startswith("When asked to build a shared household expense upload card"):
@@ -233,6 +252,9 @@ for line in sys.stdin:
             elif instruction.startswith("Gateway downloadable files"):
                 artifact_markers[thread] = next(line.split(" ", 2)[1] for line in instruction.splitlines()
                                                 if line.startswith("<<<MARUI_FILE "))
+            elif instruction.strip() == "For this turn only, personal memory writes are disabled. Do not request or claim a save.":
+                # Automated turns can receive this guidance without a plan protocol prefix.
+                pass
             elif instruction.startswith("Gateway automatic general-instruction memory"):
                 memory_markers[thread] = next(line for line in instruction.splitlines()
                                               if line.startswith("<<<MARUI_MEMORY "))
@@ -444,6 +466,30 @@ for line in sys.stdin:
             event("item/completed", threadId=thread, turnId=turn, item={"id": "assistant", "type": "agentMessage", "text": proposal})
             event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed"})
             continue
+        if text=="test-edit-memory-native":
+            assert "general_memory_edit" in dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"general_memory_read",{"topic":"workflows.md"},edit_topic=True)
+            continue
+        if text=="test-delete-native":
+            assert "general_memory_delete" in dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"general_memory_read",{"topic":"sample"},delete_topic=True)
+            continue
+        if text=="test-secure-native":
+            assert "tool_secure_input" in dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"tool_secure_input",{"connection":"sample"},write_reference=True)
+            continue
+        if text.startswith("library-probe"):
+            send(id=rid, result=result)
+            if text == "library-probe call":
+                memory_call(thread, turn, "tool_search", {}, library="search")
+            else:
+                reply = json.dumps({"history": threads[thread], "names": sorted(dynamic_tool_names[thread])})
+                event("item/completed",threadId=thread,turnId=turn,item={"id":"assistant","type":"agentMessage","text":reply})
+                event("turn/completed",threadId=thread,turn={"id":turn,"status":"completed"})
+            continue
         if text.startswith("runner-probe"):
             send(id=rid, result=result)
             if "ubuntu_runner_shell" in dynamic_tool_names.get(thread, set()):
@@ -457,6 +503,10 @@ for line in sys.stdin:
             threads[thread].append(text)
             send(id=rid, result=result)
             event("turn/completed", threadId=thread, turn={"id": turn, "status": "completed"})
+            continue
+        if text == "wishlist-item-skipped":
+            send(id=rid, result=result)
+            memory_call(thread, turn, "general_memory_read", {"topic": "wishlist.md"}, reply="저장했습니다.")
             continue
         if text.startswith(("wishlist-item", "wishlist-rule")):
             send(id=rid, result=result)
@@ -739,9 +789,19 @@ for line in sys.stdin:
                 answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": titles,
                     "preview": "{{step:1}} + {{step:2}}",
                     "tasks": [{"service_id":"general", "intent":"answer", "source":text,
-                               "request":request, "approach":titles[i], "after":[1] if i else []}
-                              for i,request in enumerate(["wishlist-item-invalid" if "invalid" in text else "wishlist-item", "wishlist-rule"])]})
+                               "request":request, "requires_memory_write":True, "approach":titles[i], "after":[1] if i else []}
+                              for i,request in enumerate(["wishlist-item-invalid" if "invalid" in text else
+                                  "wishlist-item-skipped" if "skipped" in text else "wishlist-item", "wishlist-rule"])]})
             elif text.startswith('{"original"') and "wishlist-item" in text:
+                results = json.loads(text)["results"]
+                receipts = results[0]["general_memory"]
+                assert receipts.pop("deleted") == 0
+                if results[0]["status"] == "failed":
+                    assert receipts == {"saved": 0, "unchanged": 0}
+                    assert results[1]["status"] == "failed"
+                else:
+                    assert receipts in ({"saved": 1, "unchanged": 0}, {"saved": 0, "unchanged": 1})
+                    assert results[1]["general_memory"]["saved"] == 1
                 answer = "저장 실패" if "failed" in text else "저장 완료"
             elif text == "test-clarification":
                 answer = json.dumps({"gateway_clarification": "어디에서 진행할까요?", "options": ["터미널", "일반 대화"]})

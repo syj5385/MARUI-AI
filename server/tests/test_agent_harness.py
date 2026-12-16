@@ -186,3 +186,64 @@ def test_draft_merge_keeps_permission_blocks_and_veto(tmp_path):
         assert bool(GeneralInstructionMemory.for_turn(turn, updated)) == (owner == "first")
         store.write_instructions(owner, old)
         assert store.instructions(owner) == old
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instant", [False, True])
+@pytest.mark.parametrize("recent", [[], ["이번에만 간단히 해 줘.", "보이차를 좋아해.", "이건 저장하지 마."]])
+async def test_memory_reuses_same_turn_history_and_filters_vetoes(tmp_path, instant, recent):
+    store = GeneralContextStore(tmp_path)
+    gateway = Gateway.__new__(Gateway)
+    gateway.db = SimpleNamespace(general_context=store)
+    gateway.recent_user_inputs = AsyncMock(return_value=["다른 시점의 발언"])
+    turn = dict(owner_id="first", input=json.dumps("방금 이야기한 취향을 기억해 줘."),
+                instant=instant, plan_source_messages=recent)
+    current, _, relevant, _, prior = await gateway.general_context_for_turn(turn, use_tools=True)
+    gateway.recent_user_inputs.assert_not_awaited()
+    assert prior == (["보이차를 좋아해."] if recent else [])
+    memory = gateway.conversation_memory(turn, current, relevant, prior)
+    for phrase in ("다른 시점의 발언", "이번에만 간단히 해 줘.", "이건 저장하지 마."):
+        assert memory.validate(ProposedMemory(rule=phrase, evidence=phrase)) == "general_memory_unverified"
+    turn.pop("plan_source_messages")
+    assert (await gateway.general_context_for_turn(turn, use_tools=True))[-1] == ["다른 시점의 발언"]
+    gateway.recent_user_inputs.assert_awaited_once_with(turn)
+
+
+def test_selected_memory_prompt_keeps_complete_evidence_and_truncation_metadata():
+    from app.service import requested_memory_context
+
+    result = {"index": "# 장기기억 색인\n- home\n- other\n", "missing": ["absent.md"],
+              "files": [{"name": "home.md", "content": OLD, "truncated": True,
+                         "omitted_entries": 2, "reason": "budget", "read_separately": "home.md"}]}
+    rendered = json.loads(requested_memory_context(result).split("\n", 1)[1])
+    assert rendered == {"files": result["files"], "missing": result["missing"]}
+    assert "index" in result  # Direct tool and settings responses still carry the original index.
+
+
+@pytest.mark.parametrize("phrase", ["이번만", "이번에만", "이번 한 번만", "이번 답변만"])
+def test_one_turn_scope_blocks_memory_without_disabling_future_turns(phrase):
+    from app.general_instructions import GeneralInstructionMemory
+
+    turn = {"input": json.dumps(f"{phrase} 표로 보여 줘.")}
+    assert GeneralInstructionMemory.for_turn(turn, "") is None
+    assert GeneralInstructionMemory.for_turn(
+        {"input": json.dumps("표로 보여 줘."), "plan_target": "general", "original_plan_input": turn["input"]}, ""
+    ) is None
+    assert GeneralInstructionMemory.for_turn({"input": json.dumps(f"“{phrase}”은 예시야. 나는 목록을 선호해.")}, "")
+    assert GeneralInstructionMemory.for_turn({"input": json.dumps("앞으로는 목록을 선호해.")}, "")
+
+
+def test_memory_requirement_is_boolean_and_only_for_general_tasks():
+    from app import chat_plan
+
+    turn = {"turn_id": "plan", "input": json.dumps("책상은 두 개야. 기억해 줘.")}
+    task = {"service_id": "general", "intent": "answer", "source": "책상은 두 개야.",
+            "request": "책상 수량 저장", "after": [], "approach": "수량을 확인하고 저장합니다."}
+    plan = {"execution_plan": "plan", "deliverables": ["기억"], "preview": "{{step:1}}"}
+    for extra in ({}, {"requires_memory_write": True}, {"requires_memory_write": False}):
+        parsed, _ = chat_plan.parse(turn, json.dumps(dict(plan, tasks=[task | extra])))
+        assert parsed[0].get("requires_memory_write") is extra.get("requires_memory_write")
+    for extra in ({"requires_memory_write": 1}, {"requires_memory_write": "true"},
+                  {"service_id": "unrelated", "intent": "dispatch", "requires_memory_write": True}):
+        with pytest.raises(ValueError, match="requires_memory_write"):
+            chat_plan.parse(turn, json.dumps(dict(plan, tasks=[task | extra])))

@@ -36,6 +36,8 @@ def reference(session_id, turn_id, row):
         "kind": "file", "name": row["name"], "size": row["size"],
         "url": f"/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{row['position']}",
     }
+    if "purpose" in row.keys() and row["purpose"]:
+        result["purpose"]=row["purpose"]
     if "mime" in row.keys() and row["mime"]:
         result["preview"] = {"text/html": "ui", "application/vnd.marui.interactive+json": "interactive"}.get(row["mime"], row["mime"].split("/")[0])
         result["preview_width"] = row["width"]
@@ -62,9 +64,9 @@ def disposition(name):
 
 
 async def references(db, session_id, turn_id):
-    rows = await db.all("SELECT MIN(a.position) AS position, a.name, length(a.data) AS size, v.mime, v.width, "
+    rows = await db.all("SELECT MIN(a.position) AS position, a.name, length(a.data) AS size, v.mime, v.width, p.purpose, "
                         "CASE WHEN v.mime='application/vnd.marui.interactive+json' OR a.name GLOB '*.marui.json' THEN a.data END AS view_data "
-                        "FROM reply_artifacts a LEFT JOIN reply_views v USING(turn_id,position) WHERE a.turn_id=? GROUP BY a.name,a.data,v.mime,v.width ORDER BY MIN(a.position)",
+                        "FROM reply_artifacts a LEFT JOIN reply_views v USING(turn_id,position) LEFT JOIN tool_attachment_purposes p USING(turn_id,position) WHERE a.turn_id=? GROUP BY a.name,a.data,v.mime,v.width,p.purpose ORDER BY MIN(a.position)",
                         (turn_id,))
     return [reference(session_id, turn_id, row) for row in rows]
 

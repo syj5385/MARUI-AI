@@ -410,6 +410,52 @@ class GeneralContextStore:
         path, raw, revision = self.topic_for_edit(owner_id, topic)
         return {"name": path.name, "content": _editable_content(raw), "revision": revision}
 
+    def edit_topic_entry(self, owner_id, topic, entry, replacement, expected_revision, *, check_only=False):
+        """Apply exactly the approved line change, preserving other lines and the topic itself."""
+        name = normalize_topic(topic)
+        path = self.scope(owner_id) / "topics" / name
+        if (name == "memory.md" or name[:-3] in DOCUMENT_TOPICS or name.upper() in DEFAULT_DOCUMENTS
+                or path.parent.is_symlink() or path.is_symlink()):
+            raise MemoryError("invalid_memory_topic")
+        _, raw, revision = self.topic_for_edit(owner_id, name)
+        if revision != expected_revision:
+            raise MemoryError("memory_version_conflict", "Topic changed since read", 409)
+        lines = raw.splitlines(keepends=True)
+        position = _target(lines, entry)
+        if replacement is None:
+            del lines[position]
+        else:
+            if list(_entries(replacement)) != [(replacement, [])] or not replacement.isprintable() or "<!--" in replacement:
+                raise MemoryError("invalid_memory_content")
+            # Apply the existing validation for secrets, links, duplicate facts and size.
+            self.remember(owner_id, name, replacement, replaces=entry, expected_revision=revision, check_only=True)
+            line = lines[position]
+            lines[position] = _replace_line(line, entry, replacement)
+        if not check_only:
+            _atomic_write_text(path, "".join(lines))
+        return {"name": name, "action": "delete" if replacement is None else "replace",
+                "edited": not check_only, "file_deleted": False}
+
+    def delete_topic_file(self, owner_id, topic, expected_revision):
+        name = normalize_topic(topic)
+        path = self.scope(owner_id) / "topics" / name
+        if (name == "memory.md" or name[:-3] in DOCUMENT_TOPICS or name.upper() in DEFAULT_DOCUMENTS
+                or path.parent.is_symlink() or path.is_symlink()):
+            raise MemoryError("invalid_memory_topic")
+        _, previous, revision = self.topic_for_edit(owner_id, topic)
+        if revision != expected_revision:
+            raise MemoryError("memory_version_conflict")
+        files = self.topics(owner_id)
+        if any(name in topic_links(p.read_text(encoding="utf-8")) for p in files if p != path):
+            raise MemoryError("general_memory_topic_referenced")
+        path.unlink()
+        try:
+            self.index(owner_id)
+        except Exception:
+            _atomic_write_text(path, previous)
+            raise
+        return {"deleted": True, "name": name}
+
     def update_topic_file(self, owner_id, topic, content, expected_revision):
         path, previous, revision = self.topic_for_edit(owner_id, topic)
         if revision != expected_revision:

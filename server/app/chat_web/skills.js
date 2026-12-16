@@ -74,6 +74,7 @@
     addButton.disabled = false;
     el("skill-create").disabled = data.skills.length >= 21;
     removeButton.disabled = !editable();
+    el("chat-export-skill").hidden = !skill()?.id;
   }
 
   function renderTitle() {
@@ -201,7 +202,17 @@
     }
   });
 
+  el("chat-export-skill").onclick = async () => {
+    if (dirty) return status("변경 사항을 먼저 저장하세요.",true);
+    try { await downloadSkill(skill().id,data.revision); }
+    catch (error) { status(describe(error),true); }
+  };
+
   function openFile(trigger) {
+    if (currentFile()?.encoding==="base64") {
+      status("바이너리 원본 · SHA-256 "+currentFile().sha256);
+      return;
+    }
     const file = {content: path === mainFile ? skill().content : currentFile().content};
     documentView = {file, draft: true, plainText: !/\.(md|markdown)$/i.test(path)};
     showFullscreenEditor({
@@ -357,6 +368,17 @@
     importStep("pick");
     const inbox = el("skill-import-inbox");
     inbox.replaceChildren();
+    const url="/v1/tool-library/shares";
+    api(url).then(data=>{
+      const shares=data.items.filter(row=>row.approved);
+      if (shares.length) inbox.append(node("h3","","서버 공용 도구"));
+      for (const row of shares) {
+        const button=node("button","settings-nav-item",row.name+" · "+row.version.slice(0,12));
+        button.type="button";
+        button.onclick=()=>runPreview(()=>api(url+"?"+new URLSearchParams({id:row.id,action:"import"}),"PUT"));
+        inbox.append(button);
+      }
+    }).catch(()=>{});
     if (data.imports?.length) inbox.append(node("h3", "", "서버에서 가져오기"));
     for (const name of data.imports || []) {
       const button = node("button", "settings-nav-item", name);
@@ -392,7 +414,14 @@
       const manifest = entry.files.find(f => f.path === "scripts.json");
       const tools = manifest ? Object.keys(JSON.parse(manifest.content)) : [];
       list.replaceChildren(...["SKILL.md", ...entry.files.map(f => f.path)].map(f => node("li", "", f)));
-      if (tools.length) importMessage.textContent = "실행 도구 · " + tools.join(", ");
+      const declared = manifest ? Object.values(JSON.parse(manifest.content)) : [];
+      const other = entry.files.filter(f=>f.path.startsWith("scripts/") &&
+        !declared.some(d=>d.path===f.path || d.includes?.includes(f.path)));
+      const notices = [tools.length ? "설치 후 최초 실행 검증 · "+tools.join(", ") : "지침 전용"];
+      if (other.length) notices.push("실행 연결 없음 · "+other.map(f=>f.path).join(", "));
+      if (declared.some(d=>d.operations?.length)) notices.push("서비스 연결과 별도 권한이 필요합니다.");
+      if (declared.some(d=>d.wheels?.length)) notices.push("관리자 승인 Python 패키지가 필요합니다.");
+      importMessage.textContent=notices.join(" / ");
       el("skill-import-update").checked = false;
       syncImport();
     } catch (error) {
@@ -418,11 +447,10 @@
   async function folderBody(name, entries) {
     const files = [];
     let bytes = 0;
-    const decoder = new TextDecoder("utf-8", {fatal: true});
     for await (const [path, file] of entries) {
       bytes += file.size;
       if (files.length >= 26 || file.size > 64000 || bytes > 600000) throw Error("폴더의 파일 수 또는 크기가 너무 큽니다.");
-      files.push({path, content: decoder.decode(await file.arrayBuffer())});
+      files.push({path,encoding:"base64",content:(await zipBody(file)).archive});
     }
     return {source: "folder", name, files};
   }
@@ -567,7 +595,7 @@
   save.addEventListener("click", async () => {
     if (busy || !dirty || conflict || !data) return;
     const entries = data.skills.map((entry) => ({
-      ...entry, name: entry.name.trim(), content: entry.content.trim(),
+      ...entry, name: entry.name.trim(), content: entry.content,
     }));
     if (entries.some((entry) => !entry.name || !entry.content)) {
       status("모든 스킬에 이름과 SKILL.md 본문을 입력하세요.", true);

@@ -197,6 +197,12 @@ class Approvals:
                 return not signal.is_set()
             approval = {**requested, "id": approval_id, "scope": scope}
             await self.db.event(turn, "approval.requested", approval=approval)
+            if turn.get("automation_kind")=="extension_resume":
+                from . import extension_flow
+                row=await self.db.one(extension_flow.JOIN+"WHERE w.resume_turn=?",(turn_id,))
+                if not row or row["state"]!="resuming" or not await extension_flow.permitted(self.db,row):
+                    return False
+                await extension_flow.change(self.db,row,"resuming","gateway",detail="도구 설치와 채널 연결 승인 대기 · 90초")
             self.pending[key] = (future, scope, approval)
         stopped = asyncio.create_task(signal.wait())
         reason = "approval_cancelled"

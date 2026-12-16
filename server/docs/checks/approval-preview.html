@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>마루이 · Gateway 승인 미리보기</title>
+<style>
+:root{color-scheme:light dark;--canvas:#f6f6f4;--paper:#fff;--ink:#212725;--muted:#606b66;--line:#dce0dc;--accent:#006b52;--tint:#e9f4ed;--red:#ad3c2d}
+@media(prefers-color-scheme:dark){:root{--canvas:#181a19;--paper:#222624;--ink:#f1f3f2;--muted:#b2bdb8;--line:#414b46;--accent:#87dfbf;--tint:#283e35;--red:#ff9e90}}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.6 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{width:min(41rem,92%);margin:clamp(1rem,6vh,4rem) auto}header,footer,.actions,.meta{display:flex;align-items:center;gap:.5rem 1.1rem;flex-wrap:wrap;justify-content:space-between}
+header{padding-bottom:1rem;border-bottom:1px solid var(--line)}small,.muted,footer{font-size:.86rem;color:var(--muted)}
+h1,h2{font-size:1.24rem;line-height:1.4;margin:.65rem 0 .4rem;letter-spacing:-.035em}p{margin:.35rem 0 .8rem}article,dialog{color:inherit;background:var(--paper);border:1px solid var(--line);padding:clamp(1rem,4vw,1.6rem);border-radius:1.15rem;container-type:inline-size}
+#question{margin:1.6rem 0 1.5rem auto;padding:.72rem 1rem;width:fit-content;max-width:92%;background:var(--line);border-radius:1.1rem 1.1rem .2rem 1.1rem}
+.tag{display:inline-block;border-radius:.55rem;color:var(--accent);background:var(--tint);padding:.2rem .55rem;font-size:.82rem;font-weight:650}
+button{cursor:pointer;background:none;border:none;box-shadow:none;color:var(--accent);font:inherit;font-weight:650;padding:.48rem .1rem;min-height:44px;text-align:left}
+button:hover{text-decoration:underline}button:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:.18rem}.secondary{color:var(--muted);font-weight:500}.warn{color:var(--red)}.actions{justify-content:flex-end;border-top:1px solid var(--line);margin-top:.9rem;padding-top:.45rem}.actions:empty{display:none}
+dl{margin:1rem 0;display:grid;grid-template-columns:6rem 1fr;gap:.5rem .8rem;font-size:.94rem}dt{color:var(--muted)}dd{margin:0}
+@container(max-width:23rem){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:.58rem}.actions{gap:.1rem .8rem}}
+dialog{width:min(92%,30rem);max-height:92dvh;overflow:auto;color:var(--ink)}dialog::backdrop{background:#0b151375;backdrop-filter:blur(3px)}
+.demo{background:var(--tint);padding:.75rem .9rem;border-radius:.8rem;font-size:.91rem}.steps{display:flex;gap:.28rem;margin:1.3rem 0 .8rem}.steps i{flex:1;background:var(--line);height:4px;border-radius:2px}.steps i.on{background:var(--accent)}
+footer{margin-top:.8rem}select{max-width:100%;font:inherit;color:inherit;border:1px solid var(--line);padding:.4rem;border-radius:.5rem;background:var(--paper)}
+</style></head><body>
+<main><header><strong>마루이　·　일반 대화</strong><small>설계 미리보기 · 서버 연결 없음</small></header>
+<div id="question">Tapo C211을 제어하는 도구를 만들어 줘.</div>
+<article aria-live="polite"><div class="meta"><small>Gateway 확장 요청</small><span class="tag" id="badge"></span></div>
+<div class="steps" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<h1 id="title"></h1><p id="text"></p><div id="detail"></div><div class="actions" id="actions"></div></article>
+<footer><label>모의 배포 결과　<select id="scenario"><option value="ok">정상 반영</option><option value="rollback">실패 후 복구</option><option value="blocked">복구 실패</option></select></label><button class="secondary" id="reset">처음부터 보기</button></footer>
+<p class="muted">예시 데이터로만 동작합니다. 실제 개발, 배포, 도구 설치 및 기기 연결은 실행되지 않습니다.</p></main>
+<dialog id="review" aria-labelledby="heading"><div class="meta"><small>Gateway 관리자 확인</small><span class="tag">모의 인증</span></div>
+<h2 id="heading">이 변경을 배포할까요?</h2><p class="muted">이번 요청에 한 번만 적용됩니다.</p>
+<dl><dt>코드 변경</dt><dd>등록된 기기와 통신하는 SDK 추가</dd><dt>환경 변경</dt><dd>기기 통신용 패키지 1개 추가</dd><dt>권한 영향</dt><dd>등록한 연결만 사용합니다. 관리자 권한과 Docker 접근 권한은 유지됩니다.</dd><dt>검증</dt><dd>모의 시험 통과 · 실제 기기 미확인</dd><dt>실패 시</dt><dd>이전 이미지와 설정으로 복구</dd></dl>
+<p class="demo">실제 서비스에서는 이곳에서 관리자 인증을 진행합니다. 이 예시는 비밀번호를 받지 않습니다.</p>
+<div class="actions"><button class="secondary" id="close">닫기</button><button class="warn" id="reject">반려</button><button id="approve">모의 인증 후 배포 승인</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id), key='marui-extension-design-v1';
+const views={
+start:[1,'개발 승인 대기','기기 통신 기능이 필요합니다','기존 도구에 필요한 통신 기능이 없어 Gateway 확장을 요청했어요. 격리 환경에서 개발하고 모의 기기로 검증합니다.'],
+review:[2,'관리자 승인 대기','배포 전 변경 사항을 확인해 주세요','개발과 모의 시험을 마쳤습니다. 관리자 확인 창에서 코드와 실행 환경 변경을 함께 검토하세요.'],
+installed:[4,'모의 설치 완료','원래 도구 개발과 설치를 마쳤습니다','Gateway 변경과 도구 설치를 확인했습니다. 실제 기기 연결과 동작은 별도 허가가 필요합니다.'],
+ready:[3,'모의 배포 성공','도구 개발을 재개했습니다','새 SDK 확인과 도구 검증을 마쳤습니다. 설치를 승인하면 이 대화에서 사용할 수 있습니다.'],
+rollback:[3,'모의 복구 완료','배포 전 상태로 돌아갔습니다','새 버전의 상태 검사에 실패했습니다. 이전 이미지와 설정을 복구했고 도구 설치는 보류했습니다.'],
+blocked:[3,'관리자 조치 필요','복구를 확인하지 못했습니다','추가 배포와 도구 설치를 중단했습니다. 관리자가 서버 상태를 확인해야 합니다.'],
+denied:[2,'반려','운영 배포를 중단했습니다','개발 결과가 운영 서버에 반영되지 않았습니다.'],
+cancel:[1,'취소','개발 요청을 취소했습니다','개발이나 배포를 시작하지 않았습니다.']
+};
+let phase='start';try{const old=sessionStorage.getItem(key);if(Object.hasOwn(views,old))phase=old}catch{}
+const dialog=$('review');
+function button(label,handler,cls=''){const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=handler;$('actions').append(b)}
+function render(next){
+ phase=next;try{sessionStorage.setItem(key,phase)}catch{}
+ const [step,status,title,description]=views[next];
+ $('title').textContent=title;$('badge').textContent=status;$('text').textContent=description;
+ document.querySelectorAll('.steps i').forEach((n,i)=>n.classList.toggle('on',i<step));
+ $('actions').replaceChildren();$('detail').textContent='';
+ if(next==='start'){button('취소',()=>render('cancel'),'secondary');button('개발 착수 승인',()=>render('review'))}
+ if(next==='review'){button('관리자 검토 및 배포 승인',()=>dialog.showModal())}
+ if(next==='ready'){button('모의 설치 승인',()=>render('installed'))}
+ if(next==='rollback'){button('다시 검토',()=>render('review'))}
+}
+$('reset').onclick=()=>{render('start');$('scenario').value='ok'};
+$('close').onclick=()=>dialog.close();
+$('reject').onclick=()=>{dialog.close();render('denied')};
+$('approve').onclick=()=>{if(phase!=='review'||!dialog.open)return;dialog.close();const choice=$('scenario').value;render(choice==='ok'?'ready':choice)};
+render(phase);
+</script></body></html>

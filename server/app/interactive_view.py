@@ -24,13 +24,26 @@ class Schema(BaseModel):
 class Argument(Schema):
     id: Identifier
     label: Label
+    kind: Literal["string","integer","number","boolean"]="string"
 
 
 class Action(Schema):
     id: Identifier
     label: Label
     inputs: list[Argument] = Field(default_factory=list, max_length=12)
-    python: str = Field(min_length=1, max_length=32768)
+    python: str | None = Field(default=None,min_length=1,max_length=32768)
+    tool_id: str | None = Field(default=None,pattern=r"^skill\.[0-9a-f]{64}$")
+    version: str | None = Field(default=None,pattern=r"^[0-9a-f]{64}$")
+    connection: str | None = Field(default=None,pattern=r"^[a-z][a-z0-9_-]{0,47}$")
+    revision: str | None = Field(default=None,pattern=r"^[a-zA-Z0-9_-]{12,90}$")
+
+    @model_validator(mode="after")
+    def valid_target(self):
+        if (sum(bool(x) for x in (self.python,self.tool_id,self.connection))!=1
+                or bool(self.tool_id)!=bool(self.version) or bool(self.connection)!=bool(self.revision)
+                or self.connection and self.inputs or not self.tool_id and any(i.kind!="string" for i in self.inputs)):
+            raise ValueError("select one target")
+        return self
 
 
 class Stream(Schema):
@@ -51,10 +64,14 @@ class View(Schema):
             if self.actions or self.html or self.stream or self.inline:
                 raise ValueError("templates cannot contain custom code")
             return self
+        if any(a.connection for a in self.actions) and (self.html or self.inline or self.stream or len(self.actions)!=1):
+            raise ValueError("credentials require native controls")
         if self.inline and (not self.html.strip() or not self.actions):
             raise ValueError("inline requires html and actions")
         if self.inline:
             for action in self.actions:
+                if action.tool_id:
+                    continue
                 try:
                     tree = ast.parse(action.python)
                 except (SyntaxError, ValueError, RecursionError) as exc:
@@ -69,7 +86,7 @@ class View(Schema):
         return self
 
     def controls(self):
-        return self.model_dump(exclude={"html": True, "actions": {"__all__": {"python"}}})
+        return self.model_dump(exclude_none=True,exclude={"html": True, "actions": {"__all__": {"python"}}})
 
 
 # Recognize only the original, inert demonstration bundles. Never execute their HTML or Python.

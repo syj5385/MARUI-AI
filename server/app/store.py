@@ -335,6 +335,241 @@ CREATE TABLE IF NOT EXISTS service_response_cache (
 );
 CREATE INDEX IF NOT EXISTS service_response_cache_owner ON service_response_cache(owner_id, service_id, expires_at);
 """
+# Additive metadata only. Legacy v48 binaries can still read and update skill_catalogs.
+# The index is never a source of code, secrets or execution authority.
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS tool_remote (
+    registration_id TEXT PRIMARY KEY REFERENCES managed_services ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, stamp TEXT NOT NULL, items TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS secure_targets (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, connection TEXT NOT NULL,
+    url TEXT NOT NULL, scheme TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(owner_id,connection)
+);
+CREATE TABLE IF NOT EXISTS tool_records (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    tool_id TEXT NOT NULL, scope TEXT NOT NULL, item TEXT NOT NULL, revision INTEGER NOT NULL,
+    current INTEGER NOT NULL, body BLOB, updated REAL NOT NULL, session_id TEXT REFERENCES sessions ON DELETE CASCADE,
+    PRIMARY KEY(owner_id,tool_id,scope,item,revision)
+);
+CREATE TABLE IF NOT EXISTS tool_endpoints (
+    owner_id TEXT NOT NULL, connection TEXT NOT NULL, method TEXT NOT NULL, url TEXT NOT NULL,
+    fields TEXT NOT NULL, auth INTEGER NOT NULL, PRIMARY KEY(owner_id,connection),
+    FOREIGN KEY(owner_id,connection) REFERENCES secure_targets(owner_id,connection) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS tool_grants (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, connection TEXT NOT NULL, revision TEXT NOT NULL,
+    tool_id TEXT NOT NULL, version TEXT NOT NULL, session_id TEXT REFERENCES sessions ON DELETE CASCADE,
+    context_start INTEGER, cipher BLOB NOT NULL, created REAL NOT NULL,
+    UNIQUE(owner_id,connection,tool_id),
+    FOREIGN KEY(owner_id,connection) REFERENCES secure_targets(owner_id,connection) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS secure_challenges (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, revision TEXT NOT NULL, token TEXT NOT NULL, expires REAL NOT NULL, created REAL NOT NULL,
+    PRIMARY KEY(owner_id,turn_id,position)
+);
+CREATE TABLE IF NOT EXISTS secure_outcomes (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, revision TEXT NOT NULL, token TEXT NOT NULL, outcome TEXT NOT NULL,
+    PRIMARY KEY(owner_id,turn_id,position)
+);
+CREATE TABLE IF NOT EXISTS tool_diagnostics (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL,
+    version TEXT NOT NULL, run_id TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, checked REAL,
+    PRIMARY KEY(owner_id,tool_id)
+);
+CREATE TABLE IF NOT EXISTS tool_install_receipts (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE, channel TEXT NOT NULL,
+    name TEXT NOT NULL, status TEXT NOT NULL, error TEXT, tool_id TEXT, version TEXT, created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS receipt_owner ON tool_install_receipts(owner_id,created);
+CREATE TABLE IF NOT EXISTS tool_extension_requests (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    channel TEXT NOT NULL, tool_name TEXT NOT NULL, capability TEXT NOT NULL, reason TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS extension_owner ON tool_extension_requests(owner_id,created);
+CREATE TABLE IF NOT EXISTS extension_workflows (
+    request_id TEXT PRIMARY KEY REFERENCES tool_extension_requests(id) ON DELETE CASCADE,
+    source_turn TEXT REFERENCES turns(turn_id) ON DELETE SET NULL,
+    card_turn TEXT UNIQUE REFERENCES turns(turn_id) ON DELETE SET NULL,
+    notice_turn TEXT UNIQUE REFERENCES turns(turn_id) ON DELETE SET NULL,
+    state TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, updated REAL NOT NULL,
+    detail TEXT NOT NULL DEFAULT '', release TEXT, review TEXT, authority TEXT,
+    budget INTEGER NOT NULL DEFAULT 3600, elapsed REAL NOT NULL DEFAULT 0,
+    repairs INTEGER NOT NULL DEFAULT 0, resume_turn TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS extension_drafts (
+    request_id TEXT PRIMARY KEY REFERENCES extension_workflows ON DELETE CASCADE,
+    candidate TEXT, failure TEXT, started REAL
+);
+CREATE TABLE IF NOT EXISTS extension_releases (
+    digest TEXT PRIMARY KEY, manifest TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS extension_deployments (
+    digest TEXT PRIMARY KEY, request_id TEXT NOT NULL, state TEXT NOT NULL, updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS extension_events (
+    request_id TEXT NOT NULL REFERENCES extension_workflows(request_id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL, state TEXT NOT NULL, actor TEXT NOT NULL, release TEXT,
+    created REAL NOT NULL, PRIMARY KEY(request_id,revision)
+);
+CREATE TABLE IF NOT EXISTS tool_extension_installs (
+    request_id TEXT PRIMARY KEY REFERENCES tool_extension_requests(id) ON DELETE CASCADE,
+    candidate_hash TEXT NOT NULL, proposal_id TEXT NOT NULL UNIQUE, turn_id TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending','installed','rejected','interrupted')),
+    error TEXT, tool_id TEXT, version TEXT, updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_development_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    retries INTEGER NOT NULL, auto_register INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_check_leases (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, version TEXT NOT NULL,
+    token TEXT NOT NULL, expires REAL NOT NULL, PRIMARY KEY(owner_id,tool_id,version)
+);
+CREATE TABLE IF NOT EXISTS session_tools (
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE, channel TEXT NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE, skill TEXT NOT NULL, PRIMARY KEY(session_id,name)
+);
+CREATE TABLE IF NOT EXISTS tool_shares (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    tool_id TEXT NOT NULL, version TEXT NOT NULL, name TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(owner_id,tool_id,version)
+);
+CREATE TABLE IF NOT EXISTS runner_downloads (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    expires REAL NOT NULL, request TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_checks (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, version TEXT NOT NULL,
+    origin TEXT NOT NULL, status TEXT NOT NULL, error TEXT, updated REAL NOT NULL,
+    PRIMARY KEY(owner_id,tool_id,version)
+);
+CREATE TABLE IF NOT EXISTS tool_jobs (
+    job_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    turn_id TEXT REFERENCES turns(turn_id) ON DELETE CASCADE, request_id TEXT NOT NULL, tool_id TEXT NOT NULL,
+    version TEXT NOT NULL, name TEXT NOT NULL, channel TEXT NOT NULL, backend TEXT NOT NULL, priority INTEGER NOT NULL,
+    created REAL NOT NULL, expires REAL NOT NULL, started REAL, finished REAL, timeout INTEGER NOT NULL,
+    status TEXT NOT NULL, cancel INTEGER NOT NULL DEFAULT 0, binding TEXT, approval TEXT NOT NULL,
+    payload BLOB, result BLOB, error TEXT, background INTEGER NOT NULL, bridge INTEGER NOT NULL,
+    UNIQUE(owner_id,session_id,request_id)
+);
+CREATE TABLE IF NOT EXISTS scheduled_tool_runs (
+    id TEXT PRIMARY KEY, schedule_id TEXT REFERENCES schedules ON DELETE SET NULL, marker TEXT NOT NULL,
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE, title TEXT NOT NULL,
+    spec TEXT NOT NULL, created REAL NOT NULL, state TEXT NOT NULL, detail TEXT NOT NULL,
+    version TEXT NOT NULL, channel TEXT NOT NULL, target TEXT NOT NULL,
+    history_id INTEGER UNIQUE REFERENCES automation_runs ON DELETE SET NULL,
+    expires REAL, finished REAL, upgraded INTEGER NOT NULL DEFAULT 0,
+    approval_turn TEXT UNIQUE REFERENCES turns(turn_id) ON DELETE SET NULL,
+    job_id TEXT UNIQUE, delivery TEXT NOT NULL DEFAULT 'none',
+    delivery_turn TEXT UNIQUE REFERENCES turns(turn_id) ON DELETE SET NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, retry_at REAL NOT NULL DEFAULT 0,
+    UNIQUE(schedule_id,marker)
+);
+CREATE INDEX IF NOT EXISTS schedule_tool_wait ON scheduled_tool_runs(state,expires);
+CREATE INDEX IF NOT EXISTS schedule_tool_outbox ON scheduled_tool_runs(delivery);
+CREATE TABLE IF NOT EXISTS tool_file_inputs (
+    job_id TEXT PRIMARY KEY REFERENCES tool_jobs ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS tool_jobs_queue ON tool_jobs(status,created);
+CREATE INDEX IF NOT EXISTS tool_jobs_session ON tool_jobs(owner_id,session_id,created);
+CREATE TABLE IF NOT EXISTS tool_switch (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE, enabled INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_rules (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE, revision INTEGER NOT NULL, rules TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_attachment_purposes (
+    turn_id TEXT NOT NULL, position INTEGER NOT NULL, purpose TEXT NOT NULL, PRIMARY KEY(turn_id,position),
+    FOREIGN KEY(turn_id,position) REFERENCES reply_artifacts(turn_id,position) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS tool_daily (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, channel TEXT NOT NULL,
+    day INTEGER NOT NULL, calls INTEGER NOT NULL, successes INTEGER NOT NULL, elapsed REAL NOT NULL, last_used REAL NOT NULL,
+    PRIMARY KEY(owner_id,tool_id,channel,day)
+);
+CREATE INDEX IF NOT EXISTS tool_daily_age ON tool_daily(day);
+CREATE TABLE IF NOT EXISTS tool_request_days (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, channel TEXT NOT NULL,
+    day INTEGER NOT NULL, request_hash TEXT NOT NULL, PRIMARY KEY(owner_id,tool_id,channel,request_hash)
+);
+CREATE INDEX IF NOT EXISTS tool_request_age ON tool_request_days(day);
+CREATE TABLE IF NOT EXISTS tool_optimization_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    policy TEXT NOT NULL, next_run REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_auto_load (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, channel TEXT NOT NULL,
+    PRIMARY KEY(owner_id,tool_id,channel)
+);
+CREATE TABLE IF NOT EXISTS tool_optimizations (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    marker TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, state TEXT NOT NULL, report TEXT NOT NULL,
+    turn_id TEXT UNIQUE REFERENCES turns(turn_id) ON DELETE SET NULL, UNIQUE(owner_id,marker)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_optimizer_per_key ON tool_optimizations(owner_id) WHERE state IN ('queued','running');
+CREATE TABLE IF NOT EXISTS tool_optimization_requests (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, marker TEXT NOT NULL,
+    run_id TEXT NOT NULL REFERENCES tool_optimizations(id) ON DELETE CASCADE,
+    PRIMARY KEY(owner_id,marker)
+);
+CREATE TABLE IF NOT EXISTS tool_disk_alerts (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_notices (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, message TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_trash (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, trash TEXT NOT NULL, channel TEXT NOT NULL,
+    path TEXT NOT NULL, token TEXT NOT NULL, tree TEXT NOT NULL, removed REAL NOT NULL, PRIMARY KEY(owner_id,trash)
+);
+CREATE TABLE IF NOT EXISTS tool_counts (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, calls INTEGER NOT NULL,
+    successes INTEGER NOT NULL, elapsed REAL NOT NULL, last_used REAL NOT NULL, PRIMARY KEY(owner_id,tool_id)
+);
+CREATE TABLE IF NOT EXISTS tool_invocations (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, version TEXT NOT NULL,
+    channel TEXT NOT NULL, finished REAL NOT NULL, elapsed REAL NOT NULL, success INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tool_invocations_finished ON tool_invocations(finished);
+CREATE INDEX IF NOT EXISTS tool_invocations_owner ON tool_invocations(owner_id);
+CREATE TABLE IF NOT EXISTS tool_library_index (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    source_hash TEXT NOT NULL, report TEXT NOT NULL, indexed_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_library_versions (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    tool_id TEXT NOT NULL, version TEXT NOT NULL, first_seen REAL NOT NULL,
+    PRIMARY KEY(owner_id,tool_id,version)
+);
+CREATE TABLE IF NOT EXISTS tool_source_files (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    sha TEXT NOT NULL, content TEXT NOT NULL,
+    PRIMARY KEY(owner_id,sha)
+);
+CREATE TABLE IF NOT EXISTS tool_snapshots (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    tool_id TEXT NOT NULL, version TEXT NOT NULL, entry TEXT NOT NULL, hashes TEXT NOT NULL,
+    PRIMARY KEY(owner_id,tool_id,version)
+);
+CREATE TABLE IF NOT EXISTS tool_activations (
+    owner_id TEXT NOT NULL, tool_id TEXT NOT NULL, revision INTEGER NOT NULL,
+    version TEXT NOT NULL, changed_at REAL NOT NULL, reason TEXT NOT NULL,
+    sequence INTEGER NOT NULL, PRIMARY KEY(owner_id,tool_id,sequence),
+    FOREIGN KEY(owner_id,tool_id,version) REFERENCES tool_snapshots ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS tool_library_preferences (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    revision INTEGER NOT NULL, settings TEXT NOT NULL
+);
+"""
+
 SCHEMA_VERSION = 48
 
 
@@ -700,6 +935,9 @@ class Store:
                     WHERE display_name IN ('터미널','Terminal','terminal') AND registration_id IN
                         (SELECT registration_id FROM managed_services WHERE service_id='terminal')""")
                 await self.run("PRAGMA user_version=48")
+            # Additive and backward compatible with existing v48 installations.
+            if not any(c["name"]=="runner_file_access" for c in await self.all("PRAGMA table_info(clients)")):
+                await self.run("ALTER TABLE clients ADD COLUMN runner_file_access INTEGER NOT NULL DEFAULT 0")
             for table, identifier in (("managed_services","registration_id"),("service_connections","connection_id")):
                 await self.run(f"""CREATE TRIGGER IF NOT EXISTS clear_{table}_document_history
                     AFTER DELETE ON {table} BEGIN DELETE FROM document_history

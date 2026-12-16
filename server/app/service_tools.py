@@ -16,6 +16,7 @@ from .general_fact_policy import valid_fields
 from .managed_services import normalize_mcp_bindings
 from .sheets_mcp_client import SheetsMcpClient, SheetsMcpError
 from .store import encoded
+from . import tool_schema
 
 log = logging.getLogger(__name__)
 BANK_SKILL_ID = "google-sheet-bank-account"
@@ -24,7 +25,7 @@ TERMINAL_SKILL_ID = "terminal"
 TERMINAL_DIRECTORY = Path(__file__).with_name("builtin_skills") / "terminal"
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SCRIPT_PATH = re.compile(r"scripts/[A-Za-z0-9_-]+\.py")
-OPERATION_NAME = re.compile(r"(context|state\.(get|put|list)|memory\.(read|update|write)|terminal\.run|web\.(search|open)|mcp\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
+OPERATION_NAME = re.compile(r"(context|gateway\.[A-Za-z0-9_.-]+|state\.(get|put|list)|memory\.(read|update|write)|terminal\.run|web\.(search|open)|mcp\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
 BANK_PACKAGE_VERSION = 2
 
 
@@ -32,6 +33,7 @@ BANK_PACKAGE_VERSION = 2
 class ServiceTool:
     spec: dict
     handler: Callable[[dict], Awaitable[dict]]
+    remote: tuple[str,str,str] | None = None
 
     async def call(self, arguments):
         if not isinstance(arguments, dict):
@@ -138,21 +140,15 @@ def tool_spec(name, description, schema):
 
 
 def matches_input(value, schema):
-    if "enum" in schema and value not in schema["enum"]:
-        return False
-    kind = schema.get("type")
-    if kind == "object":
-        if not isinstance(value, dict) or any(key not in value for key in schema.get("required", [])):
-            return False
-        fields = schema.get("properties", {})
-        return all(
-            matches_input(item, fields[key]) if key in fields else schema.get("additionalProperties") is not False
-            for key, item in value.items()
-        )
-    if kind == "array":
-        return isinstance(value, list) and all(matches_input(item, schema.get("items", {})) for item in value)
-    types = {"string": (str,), "integer": (int,), "number": (int, float), "boolean": (bool,), "null": (type(None),)}
-    return kind is None or type(value) in types.get(kind, ())
+    tool_schema.validate(schema)
+    return tool_schema.matches(value, schema)
+
+
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result)!=len(pairs):
+        raise ValueError("duplicate_manifest_field")
+    return result
 
 
 def script_tools(skills, bridge=None, runner=None):
@@ -160,7 +156,7 @@ def script_tools(skills, bridge=None, runner=None):
     for position, skill in enumerate(skills, start=1):
         files = {file["path"]: file["content"] for file in skill.get("files") or []}
         try:
-            entries = json.loads(files.get("scripts.json", "{}"))
+            entries = json.loads(files.get("scripts.json", "{}"),object_pairs_hook=unique_fields)
         except ValueError as exc:
             raise SheetsMcpError("invalid_skill_manifest") from exc
         if not isinstance(entries, dict) or len(entries) > 24:
@@ -172,6 +168,13 @@ def script_tools(skills, bridge=None, runner=None):
             schema = entry.get("input_schema")
             if not isinstance(schema, dict) or schema.get("type") != "object":
                 raise SheetsMcpError("invalid_skill_manifest")
+            tool_schema.validate(schema)
+            if "output_schema" in entry:
+                tool_schema.validate(entry["output_schema"])
+            wheels = entry.get("wheels", [])
+            if (not isinstance(wheels,list) or len(wheels)>12 or not all(
+                    isinstance(w,str) and re.fullmatch("[0-9a-f]{64}",w) for w in wheels)):
+                raise SheetsMcpError("invalid_tool_dependencies")
             includes = entry.get("includes", [])
             operations = entry.get("operations", [])
             if (not isinstance(includes, list) or len(includes) > 9
@@ -181,6 +184,9 @@ def script_tools(skills, bridge=None, runner=None):
                     or not all(isinstance(item, str) and OPERATION_NAME.fullmatch(item) for item in operations)
                     or (includes and not operations)):
                 raise SheetsMcpError("invalid_skill_manifest")
+            if "tests" in entry or "mocks" in entry:
+                from .tool_testing import cases
+                cases(entry)
             alias = name if skill["id"] in {BANK_SKILL_ID, TERMINAL_SKILL_ID} and operations else f"skill_{position}_{name[:52]}"
             if alias in result:
                 raise SheetsMcpError("duplicate_skill_tool")
@@ -188,14 +194,23 @@ def script_tools(skills, bridge=None, runner=None):
             sources = [{"path": item, "source": files[item]} for item in [*includes, path]]
 
             async def invoke(arguments, sources=sources, input_schema=schema, operations=operations,
-                             skill_id=skill["id"], entry_name=name):
+                             skill_id=skill["id"], entry_name=name, declaration=entry):
                 if not matches_input(arguments, input_schema):
                     raise SheetsMcpError("invalid_skill_arguments")
-                if not operations:
-                    return await runner.run(sources[-1]["source"], arguments)
-                if bridge is None:
+                if operations and bridge is None:
                     raise SheetsMcpError("skill_bridge_unavailable")
-                return await runner.workflow(sources, {"entry": entry_name, "arguments": arguments}, bridge.bind(skill_id, operations))
+                bound = bridge.bind(skill_id, operations) if operations else None
+                if hasattr(runner, "for_tool"):
+                    scoped = runner.for_tool(skill_id, entry_name, declaration, sources)
+                    payload = {"entry": entry_name, "arguments": arguments} if operations else arguments
+                    result = await scoped.workflow(sources, payload, bound)
+                elif not operations:
+                    result = await runner.run(sources[-1]["source"], arguments)
+                else:
+                    result = await runner.workflow(sources, {"entry":entry_name,"arguments":arguments}, bound)
+                if not isinstance(result,dict) or ("error" not in result and not (result.get("background") and result.get("job_id")) and not tool_schema.matches(result, declaration.get("output_schema",{}))):
+                    raise SheetsMcpError("invalid_skill_response")
+                return result
 
             description = f"{skill['name']} · {entry.get('description') or name}"
             result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke)
@@ -263,5 +278,5 @@ async def skill_tools(connectors, owner_id, service, skills, *, bridge=None, run
                 return await client.call_tool(owner_id, ref, tool_name, arguments)
 
             description = str(remote.get("description") or tool_name)[:600]
-            result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke)
+            result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke, (name,tool_name,ref))
     return result

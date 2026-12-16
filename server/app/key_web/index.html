@@ -13,12 +13,12 @@
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
-  <link rel="stylesheet" href="/keys/style.css?v=palettes-1">
+  <link rel="stylesheet" href="/keys/style.css?v=tool-sdk-8">
   <script src="/conversions/theme.js?v=palettes-1"></script>
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/keys/app.js?v=key-defaults-1"></script>
+  <script defer src="/keys/app.js?v=extensions-1"></script>
 </head>
 <body>
   <header class="topbar key-topbar">
@@ -95,6 +95,41 @@
     </div>
   </main>
 
+  <dialog id="sdk-dialog" aria-labelledby="sdk-heading" class="decision-dialog">
+    <div class="dialog-head"><h2 id="sdk-heading">도구 연결 관리</h2><button type="button" id="sdk-close" data-action-icon="close">닫기</button></div>
+    <p id="sdk-status" class="feedback" role="status" hidden></p>
+    <form id="sdk-form" class="decision-form" autocomplete="off">
+      <div class="decision-body fields">
+        <h3>Gateway 기능 요청</h3>
+        <p>검토 후 코드 검증과 배포가 필요합니다. 검토만으로 실행 권한이 바뀌지 않습니다.</p>
+        <div id="sdk-requests"></div>
+        <h3>인증 연결</h3><div id="sdk-connections"></div>
+        <p>신뢰하는 인증 확인 전용 HTTPS 주소만 등록하세요. 읽기 전용 GET의 성공 여부만 반환합니다. 주소에 계정이나 토큰을 넣지 마세요.</p>
+        <label for="sdk-name">연결 ID</label>
+        <input id="sdk-name" required pattern="[a-z][a-z0-9_\-]{0,47}" maxlength="48" placeholder="example_auth">
+        <label for="sdk-url">인증 확인 주소</label>
+        <input type="url" id="sdk-url" required maxlength="500" placeholder="https://example.org/account/check">
+        <label for="sdk-path">도구 API 경로 (선택)</label>
+        <input id="sdk-path" placeholder="/api/status" maxlength="301" autocomplete="off">
+        <p>비워 두면 인증 확인만 합니다. 경로를 입력하면 같은 HTTPS 호스트에서 아래 메서드와 공개 응답 필드만 허용합니다.</p>
+        <fieldset><legend>허용할 요청</legend><div class="model-chips">
+          <label class="model-chip"><input type="radio" name="method" value="GET" checked> GET</label>
+          <label class="model-chip"><input type="radio" name="method" value="POST"> POST</label>
+          <label class="model-chip"><input type="radio" name="method" value="PUT"> PUT</label>
+          <label class="model-chip"><input type="radio" name="method" value="PATCH"> PATCH</label>
+          <label class="model-chip"><input type="radio" name="method" value="DELETE"> DELETE</label>
+        </div></fieldset>
+        <label for="sdk-fields">공개 응답 필드 (쉼표로 구분)</label>
+        <input id="sdk-fields" placeholder="status,temperature" maxlength="480">
+        <label><input type="checkbox" id="sdk-public"> API에 인증정보를 보내지 않음</label>
+        <fieldset><legend>인증 방식</legend><div class="model-chips">
+          <label class="model-chip"><input type="radio" name="scheme" value="basic" checked> 계정과 비밀번호</label>
+          <label class="model-chip"><input type="radio" name="scheme" value="bearer"> Bearer 토큰</label>
+        </div></fieldset>
+      </div>
+      <div class="dialog-actions decision-actions"><button type="submit" class="button primary">연결 등록</button></div>
+    </form>
+  </dialog>
   <dialog id="key-dialog" aria-labelledby="dialog-title" class="decision-dialog">
     <div class="dialog-head">
       <h2 id="dialog-title"></h2>
@@ -128,6 +163,7 @@
         <fieldset>
           <legend>키 전용 Ubuntu runner 설정</legend>
           <label class="option"><input id="issue-runner-enabled" type="checkbox">Ubuntu runner 사용 허용</label>
+          <label class="option"><input id="issue-file-access" type="checkbox">Runner 파일 관리 및 다운로드 허용</label>
           <fieldset>
             <legend>RAM 한도 (GiB)</legend>
             <div class="model-chips">
@@ -184,6 +220,7 @@
         <fieldset>
           <legend>키 전용 Ubuntu runner 설정</legend>
           <label class="option"><input id="edit-runner-enabled" type="checkbox">Ubuntu runner 사용 허용</label>
+          <label class="option"><input id="edit-file-access" type="checkbox">Runner 파일 관리 및 다운로드 허용</label>
           <fieldset>
             <legend>RAM 한도 (GiB)</legend>
             <div class="model-chips">

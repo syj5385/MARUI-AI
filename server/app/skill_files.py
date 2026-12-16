@@ -50,7 +50,7 @@ async def ledger_profile(db, owner):
     return json.loads(row["ledger_profile"]) if row and row["ledger_profile"] else {}
 
 
-async def save(db, owner, revision, skills):
+async def save(db, owner, revision, skills, *, notify=True):
     ids = set()
     for item in skills:
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", item["id"]) or item["id"] in ids:
@@ -63,6 +63,9 @@ async def save(db, owner, revision, skills):
                     or name in paths):
                 raise ValueError("invalid_skill_path")
             paths.add(name)
+    from .tool_optimization import catalog_changed
+    if notify:
+        await catalog_changed(db,owner,(await load(db,owner))["skills"],skills)
     await db.run("""INSERT INTO skill_catalogs(owner_id,revision,skills) VALUES(?,?,?)
         ON CONFLICT(owner_id) DO UPDATE SET skills=excluded.skills, revision=excluded.revision,
         ledger_profile=CASE WHEN ? THEN ledger_profile END""",
@@ -84,7 +87,7 @@ async def migrate_snapshots(db):
         owner = row["owner_id"]
         snapshot = child(snapshot_root(db, owner), row["folder"])
         skills = read_snapshot(snapshot)
-        await save(db, owner, row["revision"], skills)
+        await save(db, owner, row["revision"], skills,notify=False)
         profile = profiles.get(digest(owner))
         if profile and any(s["id"] == BANK_SKILL_ID for s in skills):
             await db.run("UPDATE skill_catalogs SET ledger_profile=? WHERE owner_id=?", (encoded(profile), owner))
@@ -117,6 +120,6 @@ async def migrate(db):
                 item["id"] = "skill_" + digest(encoded([owner, item["name"]]))[:32]
             item.setdefault("files", [])
         await save(db, owner, (row["revision"] or 0) + 1,
-                   [s for s in items if personal or s["id"] != BANK_SKILL_ID])
+                   [s for s in items if personal or s["id"] != BANK_SKILL_ID],notify=False)
     await db.run("DROP TABLE client_skills")
     await db.run("DROP TABLE client_service_skill_overrides")

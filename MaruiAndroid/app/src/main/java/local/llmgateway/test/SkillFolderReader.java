@@ -12,8 +12,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
+import android.util.Base64;
 
 final class SkillFolderReader {
     private final ContentResolver resolver;
@@ -59,8 +58,8 @@ final class SkillFolderReader {
                             if (total > 600000 || output.size() + n > 64000) throw new IOException();
                             output.write(buffer, 0, n);
                         }
-                        String content = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(output.toByteArray())).toString();
-                        files.put(new JSONObject().put("path", path).put("content", content));
+                        String content = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+                        files.put(new JSONObject().put("path", path).put("encoding", "base64").put("content", content));
                     }
                 }
             }

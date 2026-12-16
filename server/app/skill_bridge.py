@@ -1,12 +1,14 @@
 """Scope sandbox operations to the active service and its source conversation."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
 
 import aiohttp
 
+from . import tool_capabilities
 from . import web_research
 from .managed_services import normalize_mcp_bindings, parse_ledger_ref
 from .service_memory import MemoryError
@@ -42,11 +44,21 @@ class SkillOperations:
         self.scope = (bridge.owner_id, bridge.registration_id, skill_id, source)
         self.document = None
         self.lock = None
+        self.inferred = False
 
     async def close(self):
         if self.lock is not None:
             self.lock.release()
             self.lock = None
+
+    async def infer(self, arguments):
+        return await tool_capabilities.infer(self, arguments)
+
+    async def inference_scope(self):
+        service = await self.active_service()
+        if not service or self.scope[2] not in json.loads(service["skill_ids"]):
+            raise SheetsMcpError("skill_operation_denied")
+        return self.scope[0], "service:"+self.scope[1]
 
     async def active_service(self):
         db = self.bridge.db
@@ -67,7 +79,7 @@ class SkillOperations:
     async def __call__(self, name, arguments):
         if not isinstance(name, str) or name not in self.permissions or not isinstance(arguments, dict):
             raise SheetsMcpError("skill_operation_denied")
-        if not self.bridge.task and name not in {"terminal.run", web_research.SEARCH, web_research.OPEN}:
+        if not self.bridge.task and name not in tool_capabilities.SDK and name not in {"terminal.run", "gateway.ai.infer", web_research.SEARCH, web_research.OPEN}:
             raise SheetsMcpError("skill_bridge_unavailable")
         db = self.bridge.db
         service = await self.active_service()
@@ -75,6 +87,10 @@ class SkillOperations:
             raise SheetsMcpError("service_not_active")
         if self.scope[2] not in json.loads(service["skill_ids"] or "[]"):
             raise SheetsMcpError("skill_operation_denied")
+        if name == "gateway.ai.infer":
+            return await self.infer(arguments)
+        if name in tool_capabilities.SDK:
+            return await tool_capabilities.operation(self,name,arguments)
         if name in {web_research.SEARCH, web_research.OPEN}:
             try:
                 result = await web_research.research(name, arguments)

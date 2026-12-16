@@ -138,7 +138,7 @@ function action(label, css, handler) {
   const button = node("button", "button quiet " + css, label);
   button.type = "button";
   button.addEventListener("click", handler);
-  return window.actionIcon(button, { 복사: "copy", 수정: "edit", 폐기: "remove", "러너 재시작": "reload" }[label], "키 " + label);
+  return window.actionIcon(button, { "도구 연결 관리":"share", 복사: "copy", 수정: "edit", 폐기: "remove", "러너 재시작": "reload" }[label], "키 " + label);
 }
 
 async function copyKey(ownerId, status) {
@@ -206,6 +206,7 @@ function showKeys(keys) {
           });
         }));
       }
+      actions.append(action("도구 연결 관리", "", () => showSdk(key)));
       actions.append(action("수정", "", () => showEdit(key)));
       if (!key.protected) actions.append(action("폐기", "danger-text", () => showRevoke(key)));
       item.append(actions);
@@ -251,6 +252,8 @@ function showEdit(key) {
   el("edit-access-codex").checked = key.backends.includes("codex");
   el("edit-access-antigravity").checked = key.backends.includes("antigravity");
   el("edit-runner-enabled").checked = key.runner_enabled;
+  el("edit-file-access").checked = key.runner_file_access;
+  el("edit-file-access").disabled = key.role === "operator";
   el("edit-shell-access").checked = key.shell_access;
   el("edit-shell-access").disabled = key.role === "operator";
   edit.elements.runner_ram_gib.value = String(key.runner_ram_gib);
@@ -321,6 +324,7 @@ issue.addEventListener("submit", (event) => {
       purpose: values.get("purpose"),
       access,
       runner_enabled: el("issue-runner-enabled").checked,
+      runner_file_access: el("issue-file-access").checked,
       shell_access: el("issue-shell-access").checked,
       runner_ram_gib: Number(issue.elements.runner_ram_gib.value),
       runner_disk_gib: el("issue-runner-disk").valueAsNumber,
@@ -349,6 +353,7 @@ edit.addEventListener("submit", (event) => {
     const instructions = {
       default_instructions: el("edit-default-instructions").value.trim() || null,
       runner_enabled: el("edit-runner-enabled").checked,
+      runner_file_access: el("edit-file-access").checked,
       shell_access: el("edit-shell-access").checked,
       runner_ram_gib: Number(edit.elements.runner_ram_gib.value),
       runner_disk_gib: el("edit-runner-disk").valueAsNumber,
@@ -456,3 +461,71 @@ void run(loginButton, "login-error", async () => {
     if (error.status !== 401) throw error;
   }
 });
+
+async function showSdk(key) {
+  const box=el("sdk-dialog"), owner=encodeURIComponent(key.owner_id), path="/keys/"+owner+"/secure-targets";
+  const form=el("sdk-form"), requests=el("sdk-requests"),targets=el("sdk-connections");
+  const token=Symbol();
+  box.generation=token;
+  const active=()=>box.open && box.generation===token;
+  const report=e=>{if(active())message("sdk-status",e.status===422?"연결 ID와 HTTPS 주소를 확인하세요.":e.message,true);};
+  el("sdk-heading").textContent="도구 연결 관리 · "+key.purpose;
+  el("sdk-close").onclick=()=>box.close();
+  message("sdk-status");
+  form.reset();
+  requests.replaceChildren();
+  targets.replaceChildren();
+  box.showModal();
+  function control(label,icon,fn){
+    const button=node("button","plain-icon",label);
+    button.type="button";
+    window.actionIcon(button,icon,label);
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{await fn();if(active())await load();}
+      catch(e){report(e);}
+      finally{button.disabled=false;}
+    };
+    return button;
+  }
+  async function load(){
+    const [a,b]=await Promise.all([api(path),api("/tool-requests?owner_id="+owner)]);
+    if(!active())return;
+    requests.replaceChildren();
+    targets.replaceChildren();
+    for(const r of b.requests){
+      const state={pending:"검토 대기",reviewed:"검토 완료",verified:"검증 완료",rejected:"반려"}[r.status];
+      const row=node("p","",r.tool_name+" · "+r.capability+" · "+(r.stage_label||state)+"\n"+r.reason);
+      if(r.status==="pending" && !r.stage) for(const [v,label,icon] of [["reviewed","검토 완료","check"],["rejected","반려","close"]]){
+        row.append(control(label,icon,()=>api("/tool-requests/"+encodeURIComponent(r.id)+"/"+v,"POST")));
+      }
+      requests.append(row);
+    }
+    for(const c of a.connections){
+      const row=node("p","",c.connection+" · "+c.scheme+" · "+c.url);
+      if(c.api_url)row.append(node("span",""," · "+c.method+" "+c.api_url+(c.auth?" · 인증 필요":" · 인증 없음")));
+      row.append(control("연결 삭제","remove",async()=>{
+        if(confirm("이 연결을 삭제하면 기존 인증 카드는 사용할 수 없습니다. 삭제할까요?"))
+          await api(path+"/"+encodeURIComponent(c.connection),"DELETE");
+      }));
+      targets.append(row);
+    }
+    if(!a.connections.length)targets.textContent="등록된 인증 연결이 없습니다.";
+    if(!b.requests.length)requests.textContent="접수된 요청이 없습니다.";
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const target={connection:el("sdk-name").value,url:el("sdk-url").value,scheme:new FormData(form).get("scheme")};
+      if(el("sdk-path").value)Object.assign(target,{api_path:el("sdk-path").value.trim(),method:new FormData(form).get("method"),
+        fields:el("sdk-fields").value.split(",").map(k=>k.trim()).filter(Boolean),authenticated:!el("sdk-public").checked});
+      if(a.connections.some(c=>c.connection===target.connection) && !confirm("같은 ID를 변경하면 이전 카드가 만료됩니다. 변경할까요?"))return;
+      try{
+        form.inert=true;
+        await api(path,"PUT",target);
+        if(active()){form.reset();message("sdk-status","인증 연결을 등록했습니다.");await load();}
+      }catch(e){report(e);}
+      finally{form.inert=false;}
+    };
+  }
+  form.onsubmit=e=>e.preventDefault();
+  try{await load();}catch(e){report(e);}
+}

@@ -1,0 +1,194 @@
+import asyncio
+import json
+import time
+from pathlib import Path
+
+import pytest
+from aiohttp import web
+
+from app import key_runner, tool_controller, tool_files, tool_history, tool_policy, tool_runtime, tool_schema
+from app.service_tools import ServiceTool, tool_spec
+from app.sheets_mcp_client import SheetsMcpError
+from test_gateway import KEY, OTHER, server, session
+
+LIB = "/v1/tool-library"
+
+
+def demo():
+    return {"name":"Demo", "content":"test", "files":[
+        {"path":"scripts.json", "content":json.dumps({"echo":{"path":"scripts/demo.py",
+            "input_schema":{"type":"object","required":["n"],"properties":{"n":{"type":"integer","maximum":8}}},
+            "output_schema":{"type":"object","required":["total"]}}})},
+        {"path":"scripts/demo.py","content":"def run(args): return {'total':args['n']}"}]}
+
+
+async def save(client, config, edits, **kw):
+    return await client.put(LIB+"/rules",headers=KEY,json=dict(revision=config["revision"],
+        memory_revision=config["memory_revision"],edits=edits,**kw))
+
+
+async def setup(client):
+    path=await session(client)
+    assert (await client.put("/v1/skills",headers=KEY,json={"revision":0,"skills":[demo()]})).is_success
+    db=client.gateway.db
+    async with db.tx():
+        await db.run("UPDATE clients SET runner_enabled=1 WHERE owner_id='first'")
+        await db.run("INSERT OR REPLACE INTO runner_channels VALUES('first','general',1)")
+    data=(await client.get(LIB,headers=KEY)).json()
+    tool=next(t for t in data["tools"] if t["name"]=="echo")
+    return path,tool,data["configuration"]
+
+
+@pytest.mark.asyncio
+async def test_rules_and_alias_version_recheck(server):
+    path,tool,config=await setup(server)
+    tid=tool["id"]
+    edit={tid:{"links":["general"],"general":"on_demand","protected":True},
+          "gateway.general_memory_read":{"general":"disabled","instant":"on_demand"}}
+    assert (await save(server,config,{tid:{"timeout":1801}})).status_code==422
+    assert (await save(server,config,{"unknown":{}})).status_code==422
+    updated=(await save(server,config,edit)).json()
+    assert updated["rules"][tid]["protected"]
+    assert (await save(server,config,edit)).status_code==409
+    assert tid not in (await server.get(LIB,headers=OTHER)).json()["configuration"]["rules"]
+    reply=await server.post(path+"/chat",headers=KEY,json={"message":"library-probe initial"})
+    names=json.loads(reply.json()["message"]["content"])["names"]
+    assert "general_memory_read" not in names and "tool_call" in names
+    db=server.gateway.db
+    alias="example"
+    spec=tool_spec(alias,"echo",{"type":"object"})
+    dispatch=tool_policy.Dispatch(db,"first","general",updated,[spec],{alias:tool})
+    calls=[]
+    async def execute(name,args):
+        calls.append(name)
+        return True,"{}"
+    call={"tool_id":tid,"version":tool["version"],"arguments":{"n":5}}
+    assert not (await dispatch.call(alias,{},execute))[0]
+    assert not (await dispatch.call("tool_call",call|{"version":"old"},execute))[0]
+    assert (await dispatch.call("tool_call",call,execute))[0]
+    assert (await save(server,updated,{tid:{"general":"disabled"}})).is_success
+    assert not (await dispatch.call("tool_call",call,execute))[0] and calls==[alias]
+
+
+@pytest.mark.asyncio
+async def test_approval_dedup_restart_cancel_and_attachment(server):
+    path,tool,config=await setup(server)
+    db=server.gateway.db
+    runtime=db.tool_runtime
+    runtime.loop=asyncio.current_task()
+    route=path+"/tool-jobs"
+    body={"tool_id":tool["id"],"version":tool["version"],"request_id":"abcdefgh1234","arguments":{"n":3}}
+    async def submit(**kw):
+        return await server.post(route,headers=KEY,json=body|kw)
+    try:
+        assert (await submit()).status_code==409
+        updated=(await save(server,config,{tool["id"]:{"links":["general"]}})).json()
+        assert (await submit(arguments={"n":10})).status_code==409
+        first=(await submit()).json()
+        assert first["status"]=="queued" and first["timeout"]==300
+        assert (await submit()).json()==first
+        assert (await submit(arguments={"n":4})).status_code==409
+        assert (await server.get(route,headers=OTHER)).status_code==404
+        assert (await server.post(route+"/"+first["job_id"]+"/cancel",headers=OTHER)).status_code==404
+        job=await db.one("SELECT * FROM tool_jobs")
+        assert job["payload"] and b'"n":3' not in job["payload"]
+        resumed=tool_runtime.Runtime(db,None)
+        async with db.lock:
+            await resumed.check(job,{"n":3})
+            with pytest.raises(SheetsMcpError,match="approval_changed"):
+                await resumed.check(job,{"n":2})
+        await resumed.finish(job,"completed",{"total":3,"_attachments":[{"name":"demo.txt","content":"example","purpose":"reusable"}]})
+        view=(await server.get(route,headers=KEY)).json()["jobs"][0]
+        assert view["result"]=={"total":3}
+        assert view["files"][0]["purpose"]=="reusable"
+        file=view["files"][0]["url"]
+        assert (await server.get(file,headers=KEY)).text=="example"
+        assert (await server.get(file,headers=OTHER)).status_code==404
+        assert (await db.one("SELECT payload FROM tool_jobs"))["payload"] is None
+        second=(await submit(request_id="abcdefgh1235")).json()
+        cancelled=await server.post(route+"/"+second["job_id"]+"/cancel",headers=KEY)
+        assert cancelled.json()["cancel"]
+        assert (await save(server,updated,{},enabled=False)).is_success
+        assert (await server.get(file,headers=KEY)).status_code==404
+        assert (await submit(request_id="abcdefgh1236")).status_code==409
+    finally:
+        runtime.loop=None
+
+
+@pytest.mark.asyncio
+async def test_service_binding_and_mcp_identity(server):
+    db=server.gateway.db
+    async with db.tx():
+        await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,model,created_at,updated_at)
+            VALUES('rid','first','notes','test',0,0)""")
+        await db.run("INSERT INTO managed_service_profiles(registration_id) VALUES('rid')")
+        stamp=await tool_policy.service_stamp(db,"first","rid")
+        config=await tool_policy.settings(db,"first")
+    spec=tool_spec("mcp_1_read","read",{"type":"object"})
+    remote=ServiceTool(spec,None,("sheets","read","private_reference"))
+    mapping=await tool_policy.remember_remote(db,"first","rid",stamp,{"mcp_1_read":remote})
+    response=await server.get(LIB,headers=KEY)
+    assert "private_reference" not in response.text
+    assert mapping["mcp_1_read"]["id"] in response.text
+    dispatch=tool_policy.Dispatch(db,"first","service:rid",config,[spec],mapping,stamp)
+    assert await dispatch.valid(dispatch.bindings["mcp_1_read"])
+    async with db.tx():
+        await db.run("UPDATE managed_service_profiles SET revision=revision+1 WHERE registration_id='rid'")
+    assert not await dispatch.valid(dispatch.bindings["mcp_1_read"])
+    assert mapping["mcp_1_read"]["id"] not in (await server.get(LIB,headers=KEY)).text
+
+
+def test_limits_priority_and_schema():
+    assert tool_controller.CAP==5
+    cmd=tool_controller.limits("test","scope")
+    assert "--read-only" in cmd and "none" in cmd and "no-new-privileges" in cmd and "-v" not in cmd
+    with pytest.raises(web.HTTPBadRequest):
+        tool_controller.validate({"scope":"a"*64,"timeout":1801,"wheels":[],"payload_hash":"b"*64})
+    now=time.time()
+    rows=[dict(priority=n,created=now,seq=n) for n in reversed(range(4))]
+    assert [r["priority"] for r in sorted(rows,key=lambda r:tool_runtime.ranking(r,now))]==[0,1,2,3]
+    rows[0]["created"]-=4*tool_runtime.AGING
+    assert min(rows,key=lambda r:tool_runtime.ranking(r,now))["priority"]==3
+    with pytest.raises(SheetsMcpError):
+        tool_schema.validate({"type":"object","properties":{"k":{"pattern":"x"}}})
+    with pytest.raises(SheetsMcpError):
+        tool_runtime.attachments({"_attachments":[{"name":"../bad","content":"x"}]})
+    assert not tool_schema.matches(True,{"type":"integer"})
+    assert not tool_schema.matches([4,5],{"type":"array","items":{"maximum":4}})
+
+
+@pytest.mark.asyncio
+async def test_runner_listing_is_read_only_and_bounded(tmp_path,monkeypatch):
+    root=tmp_path/"workspace"
+    root.mkdir()
+    (root/"demo").write_text("hello")
+    (root/"other").symlink_to(tmp_path)
+    async def enabled(*_):
+        return True
+    async def local(owner,command,**kw):
+        import shlex,sys
+        args=shlex.split(command)
+        assert args[:3]==["python3","-IB","-c"]
+        return await asyncio.create_subprocess_exec(sys.executable,"-IB","-c",args[3].replace("/workspace",str(root)),
+            stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,**kw)
+    monkeypatch.setattr(key_runner,"ssh_process",local)
+    monkeypatch.setattr(key_runner,"channel_enabled",enabled)
+    data=await tool_files.browse(None,"test","general","","","size",0)
+    assert [r["name"] for r in data["files"]]==["demo"] and data["files"][0]["size"]==5
+    for path in ("..","other","/workspace"):
+        with pytest.raises(SheetsMcpError):
+            await tool_files.browse(None,"test","general",path,"","name",0)
+
+
+@pytest.mark.asyncio
+async def test_browser_status_polling_has_separate_limit(server, monkeypatch):
+    from app.main import CHAT_COOKIE
+    origin = {"Origin":"https://test", "X-Chat-Client":"web"}
+    login = await server.post("/v1/browser/login", headers=origin | KEY)
+    browser = origin | {"Cookie":f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"}
+    path = await session(server)
+    monkeypatch.setattr("app.main.RATE_LIMIT", 6)
+    for _ in range(6):
+        assert (await server.get(path+"/tool-jobs", headers=browser)).is_success
+    assert (await server.get(path+"/tool-jobs", headers=browser)).status_code == 429
+    assert (await server.get(LIB, headers=browser)).is_success

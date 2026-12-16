@@ -9,6 +9,7 @@ from py_vapid import Vapid
 from pywebpush import WebPushException, webpush_async
 from .store import encoded
 from .schedules import config, quiet
+from .scheduled_tools import can_notify
 
 
 async def identity(db):
@@ -60,7 +61,9 @@ async def native_notifications(db, owner, after):
         return {"cursor": rows[-1]["id"] if len(rows) == 50 else latest, "data": [
             {"id": r["turn_id"], "session": r["session_id"], "sound": cfg.sound,
              "body": notification_body(cfg, r["preview"], r["failed"])}
-            for r in rows if not quiet(cfg, now) or (cfg.exception and r["kind"] != "proactive")]}
+            for r in rows if (not quiet(cfg, now) or (cfg.exception and r["kind"] != "proactive"))
+            and (r["kind"] not in ("tool_result","tool_approval","tool_failure","tool_pause") or
+                 await can_notify(db,owner,r["turn_id"],r["session_id"]))]}
 
 
 async def send_pending(db):
@@ -75,7 +78,10 @@ async def send_pending(db):
         async with db.tx():
             await db.run("UPDATE automation_messages SET pushed=1 WHERE turn_id=?", (msg["turn_id"],))
             cfg = await config(db, owner)
-            failed = (msg["service_status"] or msg["status"]) in ("failed", "timed_out", "unknown", "cancelled")
+            if msg["kind"] in ("tool_result","tool_approval","tool_failure","tool_pause") and not await can_notify(
+                    db,owner,msg["turn_id"],msg["session_id"]):
+                continue
+            failed = msg["kind"] in ("tool_failure","tool_pause") or (msg["service_status"] or msg["status"]) in ("failed", "timed_out", "unknown", "cancelled")
             if ((failed and not cfg.failure) or (cfg.skip_open and msg["seen"])
                     or (quiet(cfg, now) and (not cfg.exception or msg["kind"] == "proactive"))):
                 continue
