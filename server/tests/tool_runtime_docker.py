@@ -48,10 +48,40 @@ async def controller(root):
         assert not await pool.containers()
         group=await asyncio.gather(*(submit(i) for i in range(6)))
         accepted=[j for j in group if j[2]==200]
-        assert len(accepted)==5 and sum(j[2]==429 for j in group)==1,group
+        assert len(accepted)==4 and sum(j[2]==429 for j in group)==2,group
         await asyncio.gather(*(wait(j[0],{"ready"}) for j in accepted))
-        print("ready",len(await pool.containers()),"sixth 429",flush=True)
+        print("ready",len(await pool.containers()),"fifth offline 429",flush=True)
+        assert len(await pool.containers())==4
+        path="/jobs/"+uuid.uuid4().hex
+        payload=dict(bridge=True,files=[dict(path="net.py",source="""import socket
+def run(job,op):
+    try: socket.socket()
+    except PermissionError: return op('gateway.http',connection='test')
+    return {'unsafe':True}""")],input={})
+        spec=dict(scope=scope,payload_hash=checksum(canonical(payload)),wheels=[],timeout=20,network=True)
+        assert (await c.put(path,json=spec)).status==200
+        assert (await c.put("/jobs/"+uuid.uuid4().hex,json=spec)).status==429
+        await launch((path,payload))
+        async with asyncio.timeout(12):
+            while not (row:=(await (await c.get(path)).json())).get("operation"):
+                assert row["status"] not in FINISHED,row
+                await asyncio.sleep(.1)
+        assert len(await pool.containers())==4
+        other="/jobs/"+uuid.uuid4().hex
+        assert (await c.put(other,json=spec)).status==200
+        await wait(other,{"ready"})
         assert len(await pool.containers())==5
+        assert (await c.post(path+"/resume",json={"sequence":1})).status==429
+        await c.post(other+"/cancel")
+        await wait(other,{"cancelled"})
+        assert (await c.post(path+"/resume",json={"sequence":1})).status==200
+        assert len(await pool.containers())==5
+        bad=dict(sequence=1,target=dict(url="https://127.0.0.1/",method="GET",fields="[]"))
+        assert (await (await c.post(path+"/exchange",json=bad)).json())=={"error":"http_result_unknown"}
+        assert (await c.post(path+"/exchange",json=bad)).status==409
+        await c.post(path+"/cancel")
+        await wait(path,{"cancelled"})
+        print("4 offline + 1 network, second relay queued, raw socket blocked, duplicate blocked",flush=True)
         j=accepted.pop()
         assert (await c.put(j[0],json=j[3])).status==200
         assert (await c.put(j[0],json=j[3]|{"timeout":3})).status==409
@@ -108,8 +138,8 @@ async def gateway(root):
                 states=[r["status"] for r in rows]
                 n=len(await pool.containers())
                 peak=max(peak,n)
-                assert n<=5
-                if not restarted and n==5 and "running" in states:
+                assert n<=4
+                if not restarted and n==4 and "running" in states:
                     await rt.close()
                     rt=tool_runtime.Runtime(db,path)
                     await rt.start()
@@ -117,7 +147,7 @@ async def gateway(root):
                 if all(r["finished"] for r in rows):break
                 await asyncio.sleep(.3)
             print("peak",peak,states,[r["error"] for r in rows],flush=True)
-            assert restarted and peak==5 and all(s=="completed" for s in states)
+            assert restarted and peak==4 and all(s=="completed" for s in states)
             assert all(json.loads(db.key_cipher.decrypt(r["result"]))=={"uid":65534,"n":i*2} for i,r in enumerate(rows))
             assert not await pool.containers()
             print("two keys, six queued, results verified; containers removed")

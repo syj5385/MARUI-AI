@@ -168,6 +168,20 @@ async def environments(db,owner):
         if eid in by_id:
             by_id[eid]["tools"].append(script.name)
             by_id[eid]["packages"]=wheels
+    async with db.lock:
+        from . import tool_optimization,sdk_library
+        protected=await tool_optimization.retained_environments(db,owner,data["image"])
+        for item in await sdk_library.catalog(db,owner):
+            if item.get("enabled") and item.get("state")=="deployed" and item.get("packages"):
+                eid=checksum(canonical([scope,data["image"],item["packages"],"pure-python-v1"]))
+                if eid in by_id:
+                    by_id[eid]["tools"].append(item["name"])
+                    by_id[eid]["packages"]=item["packages"]
+        for env in by_id.values():
+            if not env["tools"] and env["id"] in protected:
+                env["tools"].append("참조 버전 보호")
+        data["waiting"]=await db.all("""SELECT name,job_id IN (SELECT job_id FROM tool_network_jobs) AS network
+            FROM tool_jobs WHERE owner_id=? AND status='queued' AND cancel=0 ORDER BY created LIMIT 100""",(owner,))
     data["manage"]=await permission(db,owner)
     return data
 

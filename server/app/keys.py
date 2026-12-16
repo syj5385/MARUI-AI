@@ -26,6 +26,7 @@ async def issue(db, purpose, *, codex=True, antigravity=False, shell=False, gene
          int(general_tools), int(marui_execution), db.key_cipher.encrypt(token.encode())),
     )
     db.general_context.initialize_key(owner, default_instructions, rollback=db.rollback_actions)
+    await db.apply_shared_instructions(owner)
     return owner, token
 
 

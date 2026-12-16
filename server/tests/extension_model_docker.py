@@ -63,6 +63,19 @@ async def marui(service,turn,text,*,instructions):
 
 @pytest.mark.asyncio
 async def test_marui_synthetic_request(server,monkeypatch,tmp_path):
+    ask="Tapo C211 도구를 합성 데이터로 개발해줘. 상태 조회, 방향 제어, 사진 캡처, 실시간 영상의 모의 결과를 구분해. 실제 기기·영상·네트워크 연결 없이 모의 시험임을 표시해."
+    await exercise(server,monkeypatch,tmp_path,ask)
+
+
+@pytest.mark.asyncio
+async def test_sdk_numeric_roundtrip(server,monkeypatch,tmp_path):
+    ask=("합성 시계열을 무손실 교환할 때 쓸 범용 정수 델타 변환 SDK와 도구를 만들어줘. "
+         "정수 배열의 차분 인코딩, 역변환, 누적합, 인접 차이를 한 가지 공통 규격으로 처리해. "
+         "각 연산에 합성 예제 하나씩 포함하고 외부 연결과 패키지는 사용하지 마.")
+    await exercise(server,monkeypatch,tmp_path,ask)
+
+
+async def exercise(server,monkeypatch,tmp_path,ask):
     db=server.gateway.db
     root=tmp_path/"pool"
     root.mkdir()
@@ -84,7 +97,6 @@ async def test_marui_synthetic_request(server,monkeypatch,tmp_path):
         try:
             monkeypatch.setattr(instant,"auxiliary",marui)
             dev=await context(server,"general")
-            ask="Tapo C211 도구를 합성 데이터로 개발해줘. 상태 조회, 방향 제어, 사진 캡처, 실시간 영상의 모의 결과를 구분해. 실제 기기·영상·네트워크 연결 없이 모의 시험임을 표시해."
             proposal=json.loads(await marui(server.gateway,{},ask,instructions=(
                 "Marui, propose a missing vendor-neutral SDK for this synthetic tool. Return JSON only with name "
                 "(lowercase Python identifier), capability (gateway.lowercase_name), reason (5-350 printable chars). "
@@ -119,7 +131,8 @@ async def test_marui_synthetic_request(server,monkeypatch,tmp_path):
             assert len(manifest["candidate"]["tests"])>=4
             for test in [{"input":case["arguments"],"expected":case["expected"]} for case in manifest["candidate"]["tests"]]:
                 payload=tool_runtime.job_payload({"bridge":True},script,test["input"])
-                actual=await tool_testing.isolated(runtime,"first",payload,[])
+                print("checking",list(test["input"]),flush=True)
+                actual=await tool_testing.isolated(runtime,"first",payload,script.entry.get("wheels",[]))
                 assert actual==test["expected"],"Installed SDK output differs from tool expectations"
                 print("simulated",json.dumps(test["input"],ensure_ascii=False)[:150],"result fields",sorted(actual),flush=True)
             print("Marui SDK and tool tested",op,"test-only release",row["release"],flush=True)

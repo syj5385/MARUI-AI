@@ -41,17 +41,17 @@ async def run(root):
             assert (await client.put("/development/"+uuid.uuid4().hex,json=dict(spec,image=base["image"]))).status==429
             assert (await client.put("/jobs/"+uuid.uuid4().hex,json=dict(spec,image=base["image"]))).status==400
             for i in range(5):
-                result=await client.put("/jobs/"+uuid.uuid4().hex,json=spec)
+                result=await client.put("/jobs/"+uuid.uuid4().hex,json=dict(spec,network=i>=3))
                 assert result.status==(200 if i<4 else 429)
             async with asyncio.timeout(35):
                 while len(await pool.containers())<5:
                     await asyncio.sleep(.1)
             for jid,state in list(pool.active.items()):
                 memory=await command("docker","inspect",state["name"],"--format","{{.HostConfig.Memory}} {{.HostConfig.NetworkMode}}")
-                assert memory==str(state["profile"].memory)+" none"
+                assert memory==str(state["profile"].memory)+(" bridge" if state["name"].endswith("-4") else " none")
                 if "image" not in state["spec"]:
                     state["cancel"].set()
-            print("1 development + 4 normal. Second development and sixth job denied. Memory and network inspected.")
+            print("1 development + 3 normal + 1 network. Second development and sixth job denied. Memory and network inspected.")
         report=await sdk.verify(runtime,"fixture",candidate,base,60,noop,mixed)
         assert report=={"check":"passed","count":2},report
         for code,reason in [("import os\ndef adapt(arguments,exchange): return {}", "imports"),

@@ -11,6 +11,18 @@ def candidate_hash(args):
     return digest(json.dumps(fields, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
 
+async def check_release(db,turn,rid):
+    from . import extension_flow as flow,sdk_library
+    row=await flow.get(db,rid)
+    if not row or not row["release"]:
+        return  # Pre-automation review of an existing built-in.
+    if (not flow.retryable(row) or not await flow.permitted(db,row)
+            or row["owner_id"]!=turn["owner_id"] or row["session_id"]!=turn["session_id"]
+            or row["state"]!="resuming" or row["resume_turn"]!=turn["turn_id"]):
+        raise SheetsMcpError("tool_binding_changed")
+    await sdk_library.check(db,turn["owner_id"],[row["capability"]])
+
+
 async def claim_install(db, turn, channel, args, proposal_id):
     """Called inside the owner's write transaction, before asking for installation consent."""
     rid = args.get("request_id")
@@ -36,6 +48,7 @@ async def claim_install(db, turn, channel, args, proposal_id):
         return False, dict(previous, error=row["error"], next="Do not automatically repeat the installation.")
     if row["status"] != "reviewed":
         raise SheetsMcpError("gateway_capability_pending")
+    await check_release(db,turn,rid)
     await db.run("""INSERT INTO tool_extension_installs
         (request_id,candidate_hash,proposal_id,turn_id,state,updated)
         VALUES (?,?,?,?,'pending',?)""",

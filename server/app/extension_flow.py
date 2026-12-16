@@ -15,7 +15,7 @@ class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     request_id: str = Field(pattern=r"^ext_[0-9a-f]{32}$")
     revision: int = Field(ge=1, le=2**53-1)
-    action: Literal["develop", "reject", "deploy", "decline", "cancel", "extend", "retry"]
+    action: Literal["develop", "reject", "deploy", "decline", "cancel", "extend", "retry", "retry_install"]
     release: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     password: SecretStr | None = Field(default=None, max_length=PASSWORD_MAX)
 
@@ -76,6 +76,20 @@ async def attach(db, rid, source):
     return await get(db,rid)
 
 
+async def backfill(db):
+    # Historical requests have no original turn ID. Use their own durable card as
+    # the anchor, never an unrelated conversation turn or a previously deleted card.
+    rows = await db.all("""SELECT r.id FROM tool_extension_requests r
+        JOIN sessions s ON r.session_id=s.session_id AND r.owner_id=s.owner_id
+        LEFT JOIN extension_workflows w ON w.request_id=r.id
+        WHERE r.status='pending' AND w.request_id IS NULL AND s.status IN ('active','idle')
+        AND s.context_start<=1 AND NOT EXISTS
+        (SELECT 1 FROM tool_extension_installs i WHERE i.request_id=r.id)""")
+    for r in rows:
+        await attach(db,r["id"],None)
+        await db.run("UPDATE extension_workflows SET source_turn=card_turn WHERE request_id=?", (r["id"],))
+
+
 async def flush(db,owner):
     instant = await db.one("""SELECT session_id FROM sessions WHERE owner_id=? AND instant
                               AND status IN ('active','idle')""",(owner,))
@@ -123,7 +137,19 @@ async def view(db,row):
     if state in ("installed","denied","interrupted"):
         result["receipt"]=await db.one("""SELECT proposal_id,tool_id,version,state,error FROM tool_extension_installs
                                       WHERE request_id=?""",(row["request_id"],))
+    if row["release"]:
+        result["deployment"]=await db.one("SELECT state FROM extension_deployments WHERE digest=?", (row["release"],))
+        result["simulation"]=json.loads(row["review"] or "{}").get("tests")
+    if state in ("denied","interrupted") and await permitted(db,row) and retryable(row) and await db.one(
+            "SELECT 1 FROM sdk_access WHERE owner_id=? AND digest=?",(row["owner_id"],row["release"])):
+        result["actions"]=["retry_install"]
     return result
+
+
+def retryable(row):
+    adapter=tool_capabilities.ADAPTERS.get(row["capability"])
+    return bool(adapter and row["release"] and row["status"]=="reviewed"
+                and adapter["release"]==row["release"])
 
 
 async def card(db,tid):
@@ -169,6 +195,17 @@ async def decide(db, login, who, body):
         row=await check()
         if admin and not await db.one("SELECT 1 FROM web_admin WHERE id=1 AND salt=?",(salt,)):
             raise BackendError("extension_changed",409)
+        if body.action=="retry_install":
+            from .extension_deploy import resume
+            if await db.one("""SELECT 1 FROM tool_extension_installs WHERE request_id=?
+                    AND state IN ('pending','installed')""",(body.request_id,)):
+                raise BackendError("extension_changed",409)
+            # Retain historical approval receipts; only release the failed binding.
+            await db.run("DELETE FROM tool_extension_installs WHERE request_id=? AND state IN ('rejected','interrupted')",(body.request_id,))
+            await db.run("UPDATE extension_workflows SET resume_turn=NULL WHERE request_id=?",(body.request_id,))
+            row=await change(db,row,"deployed","owner",detail="사용자가 재시도를 요청했습니다.")
+            await resume(db,row)
+            return await view(db,await get(db,body.request_id))
         state={"develop":"queued","reject":"rejected","deploy":"approved","decline":"rejected",
                "extend":"queued","cancel":"cancelled","retry":"queued"}[body.action]
         if body.action=="retry":

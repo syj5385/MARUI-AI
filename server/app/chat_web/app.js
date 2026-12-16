@@ -316,7 +316,8 @@ async function refreshToolJobs(scroll=false) {
         host.append(card);
       }
       const [label,state,body,cancel]=card.children;
-      const current=job.cancel && !job.finished?"취소 요청 중":jobLabels[job.status]||job.status;
+      const current=job.cancel && !job.finished?"취소 요청 중":job.waiting||
+        ((job.slot==="network"?"네트워크 전용 · ":"")+(jobLabels[job.status]||job.status));
       if (!job.finished) wait=2500;
       label.textContent=job.name+" · "+new Date(job.created).toLocaleString("ko-KR");
       const text=current+(job.error && job.status==="failed"?" · "+(errors[job.error]||job.error):"");
@@ -1513,7 +1514,7 @@ function appendInteractiveControls(entry, file, frame) {
 
   function secureControl(dest) {
     const box=node("section","secure-delivery");
-    const labels={accepted:"인증 확인이 완료됐습니다.",denied:"인증이 거절됐습니다.",unknown:"결과를 확인하지 못했습니다. 자동 재전송하지 않습니다."};
+    const labels={busy:"네트워크 자리가 사용 중입니다. 잠시 후 다시 입력해 주세요.",accepted:"인증 확인이 완료됐습니다.",denied:"인증이 거절됐습니다.",unknown:"결과를 확인하지 못했습니다. 자동 재전송하지 않습니다."};
     const subject=node("strong","","보안 입력 · "+dest.url);
     const note=node("p","muted","표시된 주소에 한 번만 전송합니다. 대화와 도구에는 인증정보를 남기지 않습니다.");
     const begin=cardButton("보안 입력 열기",async()=>{
@@ -1535,7 +1536,7 @@ function appendInteractiveControls(entry, file, frame) {
           fields.append(label);
           return input;
         }
-        const user=dest.scheme==="basic"?add("계정"):null;
+        const user=["basic","digest"].includes(dest.scheme)?add("계정"):null;
         const secret=add(user?"비밀번호":"인증 토큰");
         let retention="once",chosen=null;
         if(proof.grant?.tools.length){
@@ -2347,6 +2348,9 @@ function extensionCard(host, data, tid) {
   } else {
     box.append(node("p", "", data.tool+" · "+data.capability), node("p", "", data.reason));
     if (data.detail) box.append(node("p", "", data.detail));
+    if (data.simulation) box.append(node("p","muted","모의 검증 · "+data.simulation));
+    if (data.deployment) box.append(node("p","muted","배포 · "+data.deployment.state+" / 설치 · "+(data.receipt?.state || "미완료")+" / 실기기 확인 · 별도"));
+    if (data.actions.includes("retry_install")) button("설치 다시 요청", () => decide("retry_install"));
     if (data.installation && data.resume_turn) {
       box.append(approvalCard(sessionPath(sid)+"/turns/"+encodeURIComponent(data.resume_turn),data.installation));
     }
@@ -2377,7 +2381,7 @@ function extensionReview(data, decide, refresh) {
   const form=node("form","decision-form"), body=node("div","decision-body fields");
   form.autocomplete="off";
   body.append(node("strong","",data.tool+" · "+data.capability),node("p","",data.reason));
-  for (const [key,label] of [["changes","코드 변경"],["environment","실행 환경"],["impact","영향과 권한"],
+  for (const [key,label] of [["changes","코드 변경"],["environment","실행 환경"],["packages","패키지와 검증 근거"],["impact","영향과 권한"],
                             ["tests","검증 결과"],["rollback","복구 대상"],["digest","검토한 변경본"]]) {
     const value=key==="digest" ? data.release : data.review[key];
     body.append(node("strong","",label),node("pre","",value || "없음"));
@@ -3055,6 +3059,40 @@ function approvalDetails(approval) {
   return body;
 }
 
+async function watchToolMedia(path, host, grace=0) {
+  if (!host || host.dataset.watching) return;
+  host.dataset.watching="1";
+  const until=Date.now()+grace, box=node("section","tool-approval"), img=node("img");
+  img.alt="승인한 연결의 실시간 미리보기";
+  img.style.maxWidth="100%";
+  let url="";
+  try {
+    while(host.isConnected) {
+      const data=await api(path+"/live-frame");
+      if(!data.active && Date.now()>=until)break;
+      if(data.active && !box.isConnected){
+        const stop=cardButton("미리보기 종료",async()=>{
+          await api(path.split("/turns/")[0]+"/tool-jobs/"+encodeURIComponent(data.job)+"/cancel","POST");
+        });
+        box.append(node("p","muted","실시간 미리보기 · 최대 15초"),img,stop);
+        host.append(box);
+      }
+      if(data.frame && host.isConnected){
+        const bytes=Uint8Array.from(atob(data.frame),c=>c.charCodeAt(0));
+        const next=URL.createObjectURL(new Blob([bytes],{type:"image/jpeg"}));
+        img.src=next;
+        if(url)URL.revokeObjectURL(url);
+        url=next;
+      }
+      await new Promise(resolve=>setTimeout(resolve,300));
+    }
+  }catch{}finally{
+    if(url)URL.revokeObjectURL(url);
+    box.remove();
+    delete host.dataset.watching;
+  }
+}
+
 function approvalCard(path, approval) {
   const card = node("section", "tool-approval");
   card.setAttribute("aria-label", "도구 실행 승인");
@@ -3081,7 +3119,9 @@ function approvalCard(path, approval) {
     button.addEventListener("click", async () => {
       for (const control of actions.children) control.disabled = true;
       try {
+        const host=card.parentElement;
         await api(path + "/approvals/" + encodeURIComponent(approval.id), "POST", { decision });
+        if(decision==="allow" && approval.title.startsWith("실시간 미리보기"))void watchToolMedia(path,host,4000);
       } catch (error) {
         feedback.textContent = describe(error);
         if (error.status !== 409) for (const control of actions.children) control.disabled = false;
@@ -3254,6 +3294,7 @@ function attachTurn(state, textEl, userEl = null) {
   textEl.after(approvals);
   state.progressEl = progress;
   state.approvalsEl = approvals;
+  if(state.path && state.startTime<Date.now()-1000)void watchToolMedia(state.path,approvals);
   state.approvalCards.clear();
   for (const [id, approval] of state.approvals) {
     const card = approvalCard(state.path, approval);
@@ -5652,7 +5693,7 @@ async function selectGeneralMemoryFile(filePath, button) {
     notice("general-memory-status");
     documentView = {file, isIndex};
     showFullscreenEditor({
-      title: filePath, text: file.content, mono: true, maxLength: topic ? 16000 : 6000, trigger: button,
+      title: filePath, text: file.content, mono: true, maxLength: topic ? 16000 : file.max_length || 6000, trigger: button,
       onSave: async (content) => {
         documentView.file = await api(path, "PUT", {content, expected_revision: documentView.file.revision});
       },
@@ -6373,6 +6414,68 @@ function diagnosticPanel(report,generation) {
   render(report.diagnostics||{items:[],running:false});
 }
 
+function sdkLibraryPanel(generation) {
+  const panel=node("details","tool-extensions sdk-library");
+  const header=node("summary","","SDK 라이브러리 · 키별 사용 허가");
+  panel.append(header);
+  panel.ontoggle=async()=>{
+    if(!panel.open)return;
+    const content=node("div");
+    panel.replaceChildren(header,content);
+    const current=()=>panel.isConnected && generation===libraryGeneration && content.isConnected;
+    try{
+      const {items}=await api("/v1/tool-library/sdk");
+      if(!current())return;
+      const packages=await api("/v1/tool-library/packages").catch(()=>null);
+      if(!current())return;
+      const byHash=new Map((packages?.items||[]).map(p=>[p.digest,p.name+" "+p.version]));
+      content.append(node("p","muted","SDK는 서버에서 공유합니다. 이 키의 사용 허가를 바꾸어도 도구 설치와 인증 연결은 별도로 관리됩니다."));
+      const versions=items.filter(it=>it.kind==="extension");
+      if(!versions.length)content.append(node("p","muted","등록된 확장 SDK가 없습니다."));
+      for(const item of versions){
+        const row=node("details","library-group");
+        const label=node("summary"), message=node("p","muted");
+        const enabled=item.state==="deployed";
+        const action=node("button","plain-icon");
+        action.type="button";
+        function update(){
+          label.textContent=item.name+" · "+item.digest.slice(0,12)+" · "+(!enabled?"보관":item.enabled?"허용":"사용 안 함");
+          window.actionIcon(action,item.enabled?"pause":"check",item.enabled?"이 키에서 사용 중지":"이 키에서 사용 허용");
+        }
+        update();
+        action.onclick=async()=>{
+          if(!current())return;
+          action.disabled=true;
+          try {
+            const data=await api("/v1/tool-library/sdk/"+item.digest+"/access?enabled="+(!item.enabled),"PUT");
+            item.enabled=data.enabled;
+            update();
+            message.textContent="현재 키에 적용했습니다.";
+          }catch(error){message.textContent=describe(error);}
+          finally{action.disabled=false;}
+        };
+        row.append(label,node("p","",item.contract),node("p","muted",item.digest),
+          node("p","muted",item.transport==="registered_https"?"등록 HTTPS · 매회 확인":"외부 통신 없음"),
+          node("p","muted","참조 도구 · "+(item.references.join(", ")||"없음")));
+        for(const hash of item.packages)row.append(node("p","muted",(byHash.get(hash)||"확인 필요")+" · "+hash));
+        if(enabled)row.append(action,message);
+        content.append(row);
+      }
+      const builtin=node("details","library-group");
+      builtin.append(node("summary","","내장 SDK"));
+      for(const item of items.filter(it=>it.kind==="builtin")){
+        builtin.append(node("strong","",item.name),node("p","muted",item.contract));
+      }
+      content.append(builtin);
+      const deps=node("details","library-group");
+      deps.append(node("summary","","승인된 패키지 · "+(packages?byHash.size+"개":"조회 불가")));
+      for(const [hash,title] of byHash)deps.append(node("p","",title+" · "+hash));
+      content.append(deps);
+    }catch(error){content.textContent=describe(error);}
+  };
+  return panel;
+}
+
 async function loadToolLibrary() {
   if (libraryPending) return;
   const generation = ++libraryGeneration;
@@ -6388,10 +6491,10 @@ async function loadToolLibrary() {
     librarySettings = report.configuration;
     runnerBrowser(generation);
     optimizationPanel(report.optimization,generation);
-    el("library-body").querySelector(".tool-extensions")?.remove();
+    el("library-body").querySelectorAll(".tool-extensions").forEach(panel=>panel.remove());
     const extensionPanel=node("details","tool-extensions");
     extensionPanel.append(node("summary","","설치 제안 · Gateway 기능 요청 및 인증 연결"));
-    el("library-optimization").after(extensionPanel);
+    el("library-optimization").after(extensionPanel,sdkLibraryPanel(generation));
     extensionPanel.addEventListener("toggle",async()=>{
       if(!extensionPanel.open)return;
       const list=node("div");

@@ -44,6 +44,23 @@ async def test_adapter_docker(server,tmp_path,monkeypatch):
             assert "gateway.example" in payload["sdk"]
             value=await tool_testing.isolated(runtime,"first",payload,[])
             assert value=={"sum":23},value
+            # Exercise the offline HTTPS fixture with a real worker. Changing the second
+            # request must fail before an installation is offered, with no live bridge.
+            import copy
+            probe=copy.deepcopy(script)
+            probe.entry["operations"].append("gateway.http")
+            probe.entry["input_schema"]={"type":"object"}
+            adapter=dict(transport="registered_https",source=(
+                "def adapt(arguments,exchange): return exchange({'label':arguments['name']})"),
+                tests=[dict(arguments={"name":str(n),"connection":"fixture"},request={"label":str(n)},
+                    response={"sum":n},expected={"sum":n}) for n in (3,4)])
+            with monkeypatch.context() as scoped:
+                scoped.setitem(deploy.caps.ADAPTERS,"gateway.example",adapter)
+                check=tool_testing.adapter_examples
+                assert await check(runtime,"first",probe,"gateway.example",adapter) is None
+                adapter["tests"][1]["request"]={"label":"wrong"}
+                assert await check(runtime,"first",probe,"gateway.example",adapter)==(1,"execution")
+                assert adapter["transport"]=="registered_https"
             deploy.unpublish("gateway.example")
             await deploy.recover(server.gateway)
             assert "gateway.example" in deploy.caps.ADAPTERS

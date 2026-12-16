@@ -77,39 +77,49 @@ async def develop(service,rid):
         await db.run("INSERT OR IGNORE INTO extension_drafts(request_id) VALUES(?)",(rid,))
         row=await checkpoint(db,row,"developing",running=True)
     try:
+        from .sdk_packages import available
         base=await sdk.baseline(runtime,row["owner_id"])
+        packages=await available(runtime)
         while True:
             async with db.tx():
                 row=await active(db,row)
                 draft=await db.one("SELECT * FROM extension_drafts WHERE request_id=?",(rid,))
                 error=draft["failure"]
                 if error and row["repairs"]>=5:
-                    await checkpoint(db,row,"failed",detail="자동 수정 5회를 소진했습니다.")
+                    await checkpoint(db,row,"failed",detail="자동 수정 5회를 소진했습니다. "+error[:180])
                     return
                 if error:
                     await db.run("UPDATE extension_workflows SET repairs=repairs+1 WHERE request_id=?",(rid,))
                 row=await checkpoint(db,row,"developing",running=True,
                                      detail="자동 수정 "+str(row["repairs"]+1)+" / 5" if error else "SDK 변경본 작성 중")
-            task={"capability":row["capability"],"reason":row["reason"],"tool":row["tool_name"],
+            task={"approved_packages":packages,"existing_sdk":dict(tool_capabilities.SDK),
+                  "capability":row["capability"],"reason":row["reason"],"tool":row["tool_name"],
                   "previous":json.loads(draft["candidate"]) if draft["candidate"] else None,"failure":error}
             text=await monitor(db,row,generate(service,session,task),row["budget"]-row["elapsed"])
             invalid=None
             try:
                 candidate=sdk.parse(text)
+                if candidate and not set(candidate.get("wheels",[]))<={v["digest"] for v in packages}:
+                    invalid="package_not_approved"
             except ValidationError as exc:
                 issue=exc.errors(include_input=False,include_context=False)[0]
                 allowed=set(sdk.Adapter.model_fields)|set(sdk.Example.model_fields)
                 field=".".join(str(v) if v in allowed or isinstance(v,int) else "extra" for v in issue["loc"])
                 invalid=field+" "+issue["type"]
             except (TypeError,ValueError,OverflowError,RecursionError) as exc:
-                invalid=str(exc) if str(exc) in ("size","unsafe_contract","private","examples","fixture","unexpected_fixture") else "invalid_json"
+                invalid=str(exc) if str(exc) in ("size","unsafe_contract","private","examples","fixture","unexpected_fixture","reserved_result") else "invalid_json"
             if invalid:
                 candidate={"invalid_digest":checksum(text.encode())}
                 log.info("SDK candidate validation: %s",invalid)
             async with db.tx():
                 row=await active(db,row)
                 if candidate is None:
-                    await checkpoint(db,row,"failed",detail="모델이 현재 규격이나 권한으로는 구현할 수 없다고 판단했습니다.")
+                    reason=json.loads(text)["stop"]
+                    reasons={"transport":"필요한 통신 방식 미지원","auth":"기기 인증 방식 미지원",
+                             "package":"승인된 패키지 필요","permission":"추가 권한 필요",
+                             "specification":"기능 규격 확인 필요"}
+                    why=reasons.get(reason,"현재 규격으로 구현 불가") if isinstance(reason,str) else "현재 규격으로 구현 불가"
+                    await checkpoint(db,row,"failed",detail=why+" · 개발 중단, 이번 후보는 검증하지 않았습니다.")
                     return
                 await db.run("UPDATE extension_drafts SET candidate=? WHERE request_id=?",(encoded(candidate),rid))
                 row=await checkpoint(db,row,"testing",detail="공유 실행기 대기 중")
@@ -140,6 +150,11 @@ async def develop(service,rid):
                     await asyncio.gather(test,return_exceptions=True)
             else:
                 report={"check":"invalid_manifest","kind":invalid}
+            async with db.tx():
+                row=await active(db,row)
+                row=await checkpoint(db,row,"testing",detail="독립 검증 결과 확인 중")
+                if row["elapsed"]>=row["budget"]:
+                    raise TimeoutError()
             if report.get("check")=="passed" and report.get("count")==len(candidate["tests"]):
                 break
             failure=encoded({key:str(report[key])[:72] for key in ("check","index","kind") if key in report})
@@ -154,12 +169,22 @@ async def develop(service,rid):
             raise Stale()
         manifest={"request":rid,"revision":row["revision"],"capability":row["capability"],"candidate":candidate,"base":base,
                   "report":report,"format":1}
+        dependencies=[v for v in packages if v["digest"] in candidate.get("wheels",[])]
+        if dependencies:
+            metadata=(await runtime.api("GET","/packages")).get("items",[])
+            catalog={item["digest"]:item for item in metadata}
+            manifest["dependencies"]=[catalog[sha] for sha in candidate["wheels"]]
+            if any(any(v[k]!=catalog[v["digest"]][k] for k in v) for v in dependencies):
+                raise Stale()
         release=checksum(canonical(manifest))
-        review={"changes":candidate["contract"]+"\n\n"+candidate["source"]+"\n\n"+json.dumps(candidate["tests"],ensure_ascii=False,indent=2),
-                "environment":"격리 Python · "+base["image"]+"\n추가 패키지 및 호스트 권한 변경 없음",
+        review={"packages":"\n\n".join(
+                    f'{v["name"]} {v["version"]} · {v["bytes"]} bytes\n{v["digest"]}\n출처 {v["source"]}\n사유 {v["reason"]}\n검증 {v["tests"]}'
+                    for v in manifest.get("dependencies",[])) or "추가 패키지 없음",
+                "changes":candidate["contract"]+"\n\n"+candidate["source"]+"\n\n"+json.dumps(candidate["tests"],ensure_ascii=False,indent=2),
+                "environment":"격리 Python · "+base["image"]+"\n호스트 권한 변경 없음\n"+("\n".join(v["name"]+" "+v["version"]+" "+v["digest"] for v in dependencies) or "추가 패키지 없음"),
                 "impact":("등록된 HTTPS 연결만 허용 · 호출마다 별도 동의" if candidate["transport"]=="registered_https"
-                          else "외부 통신 없음")+" · SDK "+row["capability"],
-                "tests":"합성 예제 "+str(report["count"])+"건 통과 · 실기기 미확인",
+                          else "외부 통신 없음")+" · SDK "+row["capability"]+"\n서버 공통 등록 · 요청 키에만 실행 허가 · 연결 및 인증 별도",
+                "tests":"합성 예제 "+str(report["count"])+"건 통과 · 입력 보존·순서·반복 결과 검사"+(" · 거절·시간 초과·연결 실패 무재전송 검사" if candidate["transport"]=="registered_https" else "")+" · 실기기 미확인",
                 "rollback":"추가된 SDK 비활성화 · 기존 실행 이미지 유지"}
         async with db.tx():
             row=await active(db,row)

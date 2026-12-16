@@ -1,5 +1,7 @@
 # Gateway 확장 자동화 구현 계획
 
+> 후속 결정은 [도구 실행 환경과 동적 SDK 확장 계획](TOOL_LIBRARY_SDK_RUNTIME_PLAN.md)에 정리했다. 네트워크 전용 1자리와 일반·개발 4자리 배분, SDK 동적 등록 우선 원칙이 아래의 초기 계획보다 우선한다.
+
 2026-12-16 · 구현 전 검토본. [확정 설계](TOOL_LIBRARY_GATEWAY_EXTENSION_DESIGN.md) · [진행 기록](TOOL_LIBRARY_STAGE_PROGRESS.md) · [목차](TOOL_LIBRARY_INDEX.md)
 
 ## 목표와 현재 위치

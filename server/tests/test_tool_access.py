@@ -51,22 +51,25 @@ async def test_version_bound_grant(server,monkeypatch,scope):
 async def test_network_contract_restricts_fields_and_redirects(monkeypatch):
     for bad in [{"fields":["api_key"]},{"api_path":"//example.invalid"},{"api_path":"/a/../b"},{"method":"TRACE"}]:
         with pytest.raises(ValidationError):secure_actions.Target(**(CONFIG|bad))
-    class FakeClient:
-        def __init__(self,**kw):self.content=self
-        async def __aenter__(self):return self
-        async def __aexit__(self,*a):pass
-        def request(self,method,url,**kw):
-            assert not kw["allow_redirects"] and method=="GET"
-            self.status=200
-            return self
-        async def iter_chunked(self,size):
-            yield json.dumps(response).encode()
-    monkeypatch.setattr(tool_access.aiohttp,"ClientSession",FakeClient)
+    from app import network_worker as worker
+    class Client:
+        status=200
+        def request(self,method,path,**kw):
+            assert method=="GET" and path=="/status"
+        def getresponse(self):return self
+        def read(self,limit):return json.dumps(response).encode()
+        def close(self):pass
+    monkeypatch.setattr(worker,"connect",lambda url:(Client(),"/status"))
+    async def relay(method,path,body):
+        assert path=="/jobs/demo/exchange" and body["sequence"]==1
+        return worker.exchange(body)
+    rt=SimpleNamespace(api=relay)
+    job={"job_id":"demo","sequence":1}
     target=dict(url="https://example.invalid/status",method="GET",fields='["value"]')
     response={"value":10,"unused":"private"}
-    assert await tool_access.send(target,'Bearer sample',None)=={"status":200,"data":{"value":10}}
+    assert await tool_access.send(rt,job,target,'Bearer sample',None)=={"status":200,"data":{"value":10}}
     response["value"]="sample"
-    with pytest.raises(SheetsMcpError):await tool_access.send(target,'Bearer sample',None)
+    with pytest.raises(SheetsMcpError):await tool_access.send(rt,job,target,'Bearer sample',None)
 
 
 

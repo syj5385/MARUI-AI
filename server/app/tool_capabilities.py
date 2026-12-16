@@ -8,6 +8,7 @@ from .sheets_mcp_client import SheetsMcpError
 
 ADAPTERS = {}
 SDK = {
+    "gateway.media":"connection -> approved HTTPS GET attachment or live MJPEG (15 seconds). General/Instant only. No URLs or media bytes in arguments.",
     "gateway.http":"connection, optional json object -> status and approved public scalar data. One foreground approval per request. Never retry unknown effects.",
     "gateway.ai.infer": "text -> text, separate foreground approval, once per run, 4096 input bytes, 30 seconds, 500 output tokens. No secrets.",
     "gateway.runtime": "no arguments -> limits and declared SDK operations",
@@ -15,7 +16,7 @@ SDK = {
     "gateway.confirm": "question -> approved, one decision in the current turn",
     "gateway.attachment": "name, content, optional encoding/purpose -> validated attachment for _attachments",
 }
-GENERAL = frozenset({"gateway.http","gateway.runtime","gateway.confirm","gateway.progress","gateway.attachment"})
+GENERAL = frozenset({"gateway.media","gateway.http","gateway.runtime","gateway.confirm","gateway.progress","gateway.attachment"})
 
 STATE = {
     "gateway.state.get":"key, optional revision -> revision,value",
@@ -161,7 +162,7 @@ async def operation(bound,name,args):
     from . import task_progress,tool_runtime
     b=bound.bridge
     if name=="gateway.runtime" and not args:
-        return {"network":False,"memory_mib":256,"tmp_mib":32,
+        return {"network":False,"registered_https":"dedicated_slot_only","memory_mib":256,"tmp_mib":32,
                 "operations":sorted(bound.permissions.intersection(SDK))}
     if name=="gateway.attachment":
         tool_runtime.attachments({"_attachments":[args]})

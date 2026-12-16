@@ -51,7 +51,7 @@ function renderMarkdownPreview(container, source, emptyText = INSTRUCTIONS_PLACE
 function syncInstructionPreview(textarea) {
   if (!textarea) return;
   const placeholder = textarea.id === "default-instructions"
-    ? "비워 두면 공통 AGENT.md를 적용합니다. 직접 작성하면 입력한 지침을 사용합니다."
+    ? "비워 두면 기본 AGENT.md를 적용합니다. 직접 작성해도 공통 도구 개발 지침이 함께 저장됩니다."
     : INSTRUCTIONS_PLACEHOLDER;
   renderMarkdownPreview(el(textarea.id + "-preview"), textarea.value, placeholder);
 }
@@ -262,6 +262,7 @@ function showEdit(key) {
   el("edit-general-tool-access").checked = key.general_tool_access;
   el("edit-general-tool-access-option").hidden = key.role === "operator";
   el("edit-default-instructions").value = key.default_instructions || "";
+  el("edit-default-instructions").maxLength = Math.max(key.instruction_limit || 6000, el("edit-default-instructions").value.length);
   syncInstructionPreview(el("edit-default-instructions"));
   if (key.protected) {
     edit.querySelector('[data-expand-target="edit-default-instructions"]')?.focus();
@@ -473,6 +474,7 @@ async function showSdk(key) {
   el("sdk-close").onclick=()=>box.close();
   message("sdk-status");
   form.reset();
+  el("sdk-admin").replaceChildren();
   requests.replaceChildren();
   targets.replaceChildren();
   box.showModal();
@@ -493,6 +495,30 @@ async function showSdk(key) {
     if(!active())return;
     requests.replaceChildren();
     targets.replaceChildren();
+    const management=el("sdk-admin");
+    management.replaceChildren();
+    try{
+      const [versions,pending]=await Promise.all([api("/sdk"),api("/packages")]);
+      if(!active())return;
+      management.append(node("p","muted","전체 키에 적용됩니다. 사용 중인 버전은 교체하거나 중지할 수 없습니다."));
+      for(const item of versions.items){
+        const enable=item.state==="inactive",label=enable?"이 버전 복원":"버전 중지";
+        const row=node("p","",item.name+" · "+(enable?"보관":"사용 중")+" · "+item.digest);
+        row.append(control(label,enable?"resume":"pause",async()=>{
+          if(confirm(item.name+" · "+item.digest.slice(0,12)+" · "+label+"을 진행할까요?"))
+            await api("/sdk/"+item.digest+"?enabled="+enable,"POST");
+        }));
+        management.append(row);
+      }
+      management.append(node("strong","","패키지 승인 대기 · "+pending.items.length+"개"));
+      for(const pkg of pending.items){
+        const row=node("p","",[pkg.name+" "+pkg.version,pkg.digest,pkg.source,pkg.reason,pkg.tests].join("\n"));
+        row.append(control("패키지 승인","check",async()=>{
+          if(confirm(pkg.name+" "+pkg.version+" 패키지를 서버 공통으로 승인할까요?"))await api("/packages","POST",pkg);
+        }));
+        management.append(row);
+      }
+    }catch(e){management.textContent="공통 SDK 또는 패키지를 조회할 수 없습니다.";}
     for(const r of b.requests){
       const state={pending:"검토 대기",reviewed:"검토 완료",verified:"검증 완료",rejected:"반려"}[r.status];
       const row=node("p","",r.tool_name+" · "+r.capability+" · "+(r.stage_label||state)+"\n"+r.reason);
@@ -502,7 +528,7 @@ async function showSdk(key) {
       requests.append(row);
     }
     for(const c of a.connections){
-      const row=node("p","",c.connection+" · "+c.scheme+" · "+c.url);
+      const row=node("p","",c.connection+" · "+c.scheme+" · "+c.url+(c.media?" · "+c.media:""));
       if(c.api_url)row.append(node("span",""," · "+c.method+" "+c.api_url+(c.auth?" · 인증 필요":" · 인증 없음")));
       row.append(control("연결 삭제","remove",async()=>{
         if(confirm("이 연결을 삭제하면 기존 인증 카드는 사용할 수 없습니다. 삭제할까요?"))
@@ -517,6 +543,8 @@ async function showSdk(key) {
       const target={connection:el("sdk-name").value,url:el("sdk-url").value,scheme:new FormData(form).get("scheme")};
       if(el("sdk-path").value)Object.assign(target,{api_path:el("sdk-path").value.trim(),method:new FormData(form).get("method"),
         fields:el("sdk-fields").value.split(",").map(k=>k.trim()).filter(Boolean),authenticated:!el("sdk-public").checked});
+      const media=new FormData(form).get("media");
+      if(media)target.media=media;
       if(a.connections.some(c=>c.connection===target.connection) && !confirm("같은 ID를 변경하면 이전 카드가 만료됩니다. 변경할까요?"))return;
       try{
         form.inert=true;

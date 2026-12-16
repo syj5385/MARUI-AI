@@ -17,7 +17,7 @@ def emit(frame):
     print(json.dumps(frame, allow_nan=False), file=wire, flush=True)
 
 
-def operation(name, **arguments):
+def operation(name, /, **arguments):
     emit({"operation": name, "arguments": arguments})
     reply = json.loads(sys.stdin.readline())
     if not reply["ok"]:
@@ -28,7 +28,7 @@ def operation(name, **arguments):
 def bind_sdk(extensions):
     # Adapter and tool share the same unprivileged, disposable sandbox. Only the host bridge
     # can authorize an external effect. Never put a credential in this payload.
-    def invoke(name, **arguments):
+    def invoke(name, /, **arguments):
         if name not in extensions:
             return operation(name, **arguments)
         adapter=extensions[name]

@@ -321,3 +321,6 @@ button.plain-icon > svg { flex: none; pointer-events: none; }
 #sdk-dialog p { white-space:pre-line; }
 #sdk-dialog h2 { min-width:0; }
 #sdk-dialog input[type=url] { width:100%; min-width:0; box-sizing:border-box; font:inherit; color:inherit; background:transparent; padding:.6rem; }
+
+#sdk-admin { overflow-wrap:anywhere; min-width:0; }
+#sdk-admin p { white-space:pre-wrap; }

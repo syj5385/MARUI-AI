@@ -81,6 +81,37 @@ class Runtime:
         self.loop = None
         self.sweeper = None
         self.test_locks = WeakValueDictionary()
+        self.parked = set()
+        self.live_media = {}
+        self.deferred = {}
+        self.admissions = {}
+        self.admit_lock = asyncio.Lock()
+
+    async def admit(self,path,spec,job=None,guard=None):
+        """Order all controller admissions, including first-use tests and SDK checks."""
+        row=job or {"priority":3,"created":time.time()}
+        ticket=dict(row,seq=time.monotonic_ns())
+        self.admissions[path]=ticket
+        try:
+            while True:
+                if guard:
+                    await guard()
+                async with self.admit_lock:
+                    now=time.time()
+                    head=min(self.admissions,key=lambda k:ranking(self.admissions[k],now))
+                    if head==path:
+                        state=await self.api("PUT",path,spec)
+                        if state["status"]!="busy" or job:
+                            return state
+                        # A busy development slot must not block ordinary work.
+                        ticket["blocked"]=time.monotonic()+.25
+                    elif self.admissions[head].get("blocked",0)>time.monotonic() and job:
+                        return await self.api("PUT",path,spec)
+                if job:
+                    return {"status":"busy"}
+                await asyncio.sleep(.15)
+        finally:
+            self.admissions.pop(path,None)
 
     async def start(self):
         if not self.socket:
@@ -156,6 +187,8 @@ class Runtime:
                 raise SheetsMcpError("tool_queue_full")
             await db.run("INSERT INTO tool_jobs("+",".join(job)+") VALUES("+",".join("?" for _ in job)+")",
                          tuple(job.values()))
+            if set(script.entry.get("operations",[])) & {"gateway.http","gateway.media"}:
+                await db.run("INSERT INTO tool_network_jobs VALUES(?)",(job["job_id"],))
             if file_input:
                 if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND (role='operator' OR runner_file_access)",(owner,)):
                     raise SheetsMcpError("runner_file_access_required")
@@ -205,6 +238,13 @@ class Runtime:
         if args is not None and not tool_schema.matches(args,item.entry["input_schema"]):
             raise SheetsMcpError("invalid_skill_arguments")
         ops=item.entry.get("operations",[])
+        if not for_result:
+            from .sdk_library import check as check_sdk
+            await check_sdk(db,owner,ops)
+            for op in ops:
+                required=tool_capabilities.ADAPTERS.get(op,{}).get("wheels",[])
+                if not set(required)<=set(item.entry.get("wheels",[])):
+                    raise SheetsMcpError("sdk_dependencies_changed")
         if bool(ops)!=bool(j["bridge"]):
             raise SheetsMcpError("skill_operation_denied")
         if channel.startswith("service:"):
@@ -232,6 +272,8 @@ class Runtime:
         async with self.db.tx():
             await self.db.run("UPDATE tool_jobs SET cancel=1 WHERE owner_id=? AND job_id=? AND finished IS NULL",
                               (owner,jid))
+        if any(jid==v[0] and owner==k[0] for k,v in self.live_media.items()):
+            await self.api("POST","/jobs/"+jid+"/cancel")
         self.wake.set()
 
     async def sweep(self):
@@ -269,13 +311,22 @@ class Runtime:
                     await self.db.run("""UPDATE tool_jobs SET status=CASE WHEN cancel THEN 'cancelled' ELSE 'failed' END,
                         error=CASE WHEN cancel THEN 'cancelled' ELSE 'approval_expired' END,payload=NULL,finished=?
                         WHERE status='queued' AND (cancel OR expires<=?)""",(now,now))
-                    rows=await self.db.all("SELECT rowid seq,job_id,status,priority,created FROM tool_jobs WHERE finished IS NULL")
+                    rows=await self.db.all("SELECT rowid seq,job_id,status,priority,created,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE finished IS NULL")
                 waiting=sorted(rows,key=lambda j:(j["status"]=="queued",*ranking(j,now)))
+                occupied={k:sum(j["net"]==k and j["job_id"] in self.active and j["job_id"] not in self.parked for j in rows) for k in (0,1)}
                 for j in waiting:
                     jid=j["job_id"]
-                    if len(self.active)>=CAP:
+                    if len(self.active)-len(self.parked)>=CAP:
                         break
+                    if self.deferred.get(jid,0)>time.monotonic():
+                        continue
+                    self.deferred.pop(jid,None)
                     if jid not in self.active:
+                        if j["net"] and len(self.parked)>=12:
+                            continue
+                        if j["status"]=="queued" and occupied[j["net"]]>=(1 if j["net"] else CAP-1):
+                            continue
+                        occupied[j["net"]]+=1
                         self.active[jid]=asyncio.create_task(self.process(jid))
                         self.active[jid].add_done_callback(lambda t,k=jid:self.done(k,t))
             except Exception:
@@ -337,11 +388,13 @@ class Runtime:
                           "payload_hash":checksum(canonical(payload)),"wheels":script.entry.get("wheels",[])}
                     async with self.db.tx():
                         await self.db.run("UPDATE tool_jobs SET status='preparing' WHERE job_id=?",(jid,))
-                    state=await self.api("PUT",path,spec)
+                    if set(script.entry.get("operations",[])) & {"gateway.http","gateway.media"}:
+                        spec["network"]=True
+                    state=await self.admit(path,spec,j)
                     if state["status"]=="busy":
                         async with self.db.tx():
                             await self.db.run("UPDATE tool_jobs SET status='queued' WHERE job_id=?",(jid,))
-                        await asyncio.sleep(.6)
+                        self.deferred[jid]=time.monotonic()+.6
                         return
                 state=await self.api("GET",path)
                 status=state["status"]
@@ -404,13 +457,20 @@ class Runtime:
                                     value=await tool_io.publish(self,fresh,self.callbacks[jid],op["arguments"])
                                 else:
                                     value=await tool_io.operate(self,fresh,self.callbacks[jid],op["operation"],op["arguments"])
-                            elif op["operation"]=="gateway.http":
+                            elif op["operation"] in {"gateway.http","gateway.media"}:
                                 from . import tool_access
-                                value=await tool_access.request(self,fresh,op["arguments"])
+                                self.parked.add(jid)
+                                self.wake.set()
+                                try:
+                                    value=await tool_access.request(self,dict(fresh,sequence=sequence,media_op=op["operation"]=="gateway.media"),op["arguments"])
+                                finally:
+                                    self.parked.discard(jid)
                             else:
                                 value=await self.callbacks[jid](op["operation"],op["arguments"])
                         reply={"ok":True,"value":value}
                     except SheetsMcpError as exc:
+                        if op["operation"] in ("gateway.http","gateway.media"):
+                            raise
                         reply={"ok":False,"error":exc.code}
                     await self.api("POST",path+"/send",{"sequence":sequence,"value":reply})
                 await asyncio.sleep(.12 if j["bridge"] else .3)

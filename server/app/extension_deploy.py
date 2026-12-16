@@ -24,7 +24,7 @@ def publish(release,manifest):
     contract=candidate["contract"]
     if candidate["transport"]=="registered_https":
         contract+=" Declare gateway.http too. One registered connection and separate approval per call."
-    caps.ADAPTERS[name]={"source":candidate["source"],"transport":candidate["transport"],"release":release}
+    caps.ADAPTERS[name]={"source":candidate["source"],"transport":candidate["transport"],"release":release,"wheels":candidate.get("wheels",[])}
     caps.SDK[name]=contract
     caps.GENERAL=caps.GENERAL.union({name})
 
@@ -116,7 +116,18 @@ async def recover(service):
         await restore(db,item["request_id"],item["digest"])
     async with db.lock:
         releases=await db.all("SELECT digest FROM extension_deployments WHERE state='deployed'")
-    if releases:
+        inactive=await db.all("SELECT digest FROM extension_deployments WHERE state='inactive'")
+    if releases or inactive:
+        # Undo a controller change interrupted before the corresponding Gateway commit.
+        catalog=(await db.tool_runtime.api("GET","/sdk"))["active"]
+        for item in inactive:
+            if item["digest"] in catalog:
+                reply=await db.tool_runtime.api("POST","/sdk/"+item["digest"]+"/disable")
+                if reply["status"]!="inactive":
+                    raise ValueError("sdk_recovery_failed")
+        for item in releases:
+            if item["digest"] not in catalog:
+                await db.tool_runtime.api("POST","/sdk/"+item["digest"]+"/enable")
         catalog=(await db.tool_runtime.api("GET","/sdk"))["active"]
         for entry in releases:
             key=entry["digest"]
@@ -151,6 +162,13 @@ async def deploy(service,rid):
     release=row["release"]
     path="/sdk/"+release
     base=await sdk.baseline(runtime,row["owner_id"])
+    if manifest.get("dependencies"):
+        items=(await runtime.api("GET","/packages")).get("items",[])
+        if any(item not in items for item in manifest["dependencies"]):
+            async with db.tx():
+                await check(db,row)
+                await flow.change(db,row,"failed","gateway",detail="패키지 변경 · 재검증과 재승인이 필요합니다.")
+            return
     async with db.tx():
         fresh=await check(db,row)
         if base!=fresh["base"]:
@@ -193,6 +211,7 @@ async def deploy(service,rid):
             await check(db,row)
             await db.run("UPDATE tool_extension_requests SET status='reviewed' WHERE id=?",(rid,))
             await journal(db,rid,release,"deployed")
+            await db.run("INSERT OR IGNORE INTO sdk_access VALUES(?,?)",(row["owner_id"],release))
             row=await flow.change(db,row,"deployed","executor")
             await resume(db,row)
             publish(release,actual)
@@ -236,6 +255,10 @@ async def resume_tool(service,turn):
                         or row["session_id"]!=turn["session_id"] or row["owner_id"]!=turn["owner_id"]
                         or not await flow.permitted(db,row) or turn["backend"]!="codex"):
                     raise ValueError("resume_unavailable")
+                from .tool_extensions import check_release
+                await check_release(db,turn,row["request_id"])
+                if await db.one("SELECT 1 FROM tool_extension_installs WHERE request_id=?",(row["request_id"],)):
+                    raise ValueError("installation_already_claimed")
             dev=tool_development.Development(service,turn,signal)
             if turn.get("managed_service_id"):
                 dev.bridge=SkillBridge(db,None,None,None,turn["owner_id"],turn["managed_service_id"],turn,None,None)
@@ -267,6 +290,7 @@ async def resume_tool(service,turn):
                     current=await flow.get(db,row["request_id"])
                     if not current or current["state"]!="resuming" or not await flow.permitted(db,current):
                         raise ValueError("authority_changed")
+                    await check_release(db,turn,row["request_id"])
                 text=""
                 try:
                     text=await instant.auxiliary(service,turn,encoded(prompt),instructions=(
@@ -278,7 +302,7 @@ async def resume_tool(service,turn):
                         "never a second positional argument. Return the SDK result unchanged. Do not import packages. "
                         "Only these schema keys are supported: type, properties, required, additionalProperties, items, "
                         "enum, const, minimum, maximum, description. Use a simple object output schema. "
-                        "Produce exactly one test (the first SDK example). The other examples clarify the API. "
+                        "Produce one constant mock test (first SDK example). Every SDK example is also independently run before installation. Use operation(the_sdk_name, **job['arguments']) exactly once, including optional and missing fields. Ensure input_schema and output_schema accept ALL examples. "
                         "If a previous error is supplied, fix it without changing the public operation. "
                         "Schemas must describe objects. Include a synthetic response in mocks for each named operation, "
                         "and tests as a list of {input: object, expected: object}. For the first example use its exact "
@@ -294,11 +318,15 @@ async def resume_tool(service,turn):
                                      scope="library",operations=required,reusable=True)
                     item=tool_development.make(turn["owner_id"],candidate)
                     await tool_testing.verify(db.tool_runtime,turn["owner_id"],item)
+                    failure=await tool_testing.adapter_examples(db.tool_runtime,turn["owner_id"],item,op,manifest["candidate"])
+                    if failure:
+                        prompt["failed_example"]={"index":failure[0],"reason":failure[1]}
+                        raise SheetsMcpError("tool_test_failed")
                     if caps.ADAPTERS[op]["transport"]=="none":
                         from .tool_runtime import job_payload
                         for test in candidate["tests"]:
                             payload=job_payload({"bridge":True},item,test["input"])
-                            observed=await tool_testing.isolated(db.tool_runtime,turn["owner_id"],payload,[])
+                            observed=await tool_testing.isolated(db.tool_runtime,turn["owner_id"],payload,item.entry.get("wheels",[]))
                             if canonical(observed)!=canonical(test["expected"]):
                                 raise ValueError("tool_sdk_mismatch")
                     break

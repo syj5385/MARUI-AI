@@ -90,6 +90,9 @@ window.runnerFiles=(()=>{
       if (ticket!==serial) return;
       storage.append(node("h3","","도구 실행 환경"),node("p","muted","Python · 동시 "+data.max_jobs+"개 · 작업당 "+fmt(data.memory)+
         " · 환경 "+fmt(data.environments.reduce((n,e)=>n+e.bytes,0))+" / "+fmt(data.budget)+" · 호스트 여유 "+fmt(data.free)));
+      if(data.occupied)storage.append(node("p","muted","일반·개발 "+data.occupied.offline+" / "+data.offline+
+        "개 사용 중 · 네트워크 "+data.occupied.network+" / "+data.network+"개 사용 중"));
+      for(const item of data.waiting||[])storage.append(node("p","muted",item.name+" · "+(item.network?"네트워크 전용":"격리 실행")+" 자리 대기"));
       for (const env of data.environments) {
         const box=node("div","runner-row");
         box.append(node("span","",env.id.slice(0,12)+" · "+fmt(env.bytes)+" · "+(env.tools.join(", ")||"연결 도구 없음")+

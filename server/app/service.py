@@ -19,7 +19,7 @@ from .artifacts import valid_name, MAX_FILES, ArtifactOutput, copy_artifacts, re
 from .attachments import REPLY_IMAGE_LIMIT, prompt_blocks, raster_image, reply_image, reply_reference
 from .backend import is_empty_resource_lookup
 from .backend import TERMINAL_SPEC, TERMINAL_TOOL, WORKSPACE, BackendError, TurnEvents, backend_message
-from .general_context import DOCUMENT_TOPICS, INSTANT, PROFILE, SCHEDULE, STYLE, _entries
+from .general_context import DOCUMENT_TOPICS, INSTANT, PROFILE, SCHEDULE, STYLE, _entries, document_fits
 from .general_fact_policy import permitted_values
 from .general_instructions import (
     GeneralInstructionEdit, GeneralInstructionMemory, ProposedMemory, general_session_message, instruction_edit_request,
@@ -1074,7 +1074,7 @@ class Gateway:
             if (not edit or edit.transport == "legacy" or signal.is_set() or turn.get("read_only_plan")
                     or not isinstance(arguments, dict) or arguments.get("token") != edit.token
                     or arguments.get("filename") != edit.filename or not isinstance(arguments.get("content"), str)
-                    or len(arguments["content"]) > 6000):
+                    or not document_fits(edit.filename, arguments["content"])):
                 return False, encoded({"error": "markdown_edit_not_authorized",
                     "next":"Only authorized instruction documents accept Markdown edits. For long-term memory topics use general_memory_read then general_memory_edit for a single entry. Do not retry denied changes."})
             try:

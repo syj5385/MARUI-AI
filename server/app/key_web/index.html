@@ -13,12 +13,12 @@
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
-  <link rel="stylesheet" href="/keys/style.css?v=tool-sdk-8">
+  <link rel="stylesheet" href="/keys/style.css?v=sdk-runtime-11">
   <script src="/conversions/theme.js?v=palettes-1"></script>
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/keys/app.js?v=extensions-1"></script>
+  <script defer src="/keys/app.js?v=sdk-runtime-11"></script>
 </head>
 <body>
   <header class="topbar key-topbar">
@@ -103,6 +103,7 @@
         <h3>Gateway 기능 요청</h3>
         <p>검토 후 코드 검증과 배포가 필요합니다. 검토만으로 실행 권한이 바뀌지 않습니다.</p>
         <div id="sdk-requests"></div>
+        <details><summary>서버 공통 SDK 버전 · 패키지 검토</summary><div id="sdk-admin"></div></details>
         <h3>인증 연결</h3><div id="sdk-connections"></div>
         <p>신뢰하는 인증 확인 전용 HTTPS 주소만 등록하세요. 읽기 전용 GET의 성공 여부만 반환합니다. 주소에 계정이나 토큰을 넣지 마세요.</p>
         <label for="sdk-name">연결 ID</label>
@@ -119,11 +120,22 @@
           <label class="model-chip"><input type="radio" name="method" value="PATCH"> PATCH</label>
           <label class="model-chip"><input type="radio" name="method" value="DELETE"> DELETE</label>
         </div></fieldset>
+        <fieldset><legend>응답 형식 · 미디어는 공개 응답 필드 없이 GET만 사용</legend><div class="model-chips">
+          <label class="model-chip"><input type="radio" name="media" value="" checked> JSON</label>
+          <label class="model-chip"><input type="radio" name="media" value="image/jpeg"> JPEG</label>
+          <label class="model-chip"><input type="radio" name="media" value="image/png"> PNG</label>
+          <label class="model-chip"><input type="radio" name="media" value="video/mp4"> MP4</label>
+          <label class="model-chip"><input type="radio" name="media" value="video/webm"> WebM</label>
+          <label class="model-chip"><input type="radio" name="media" value="audio/mpeg"> MP3</label>
+          <label class="model-chip"><input type="radio" name="media" value="audio/wav"> WAV</label>
+          <label class="model-chip"><input type="radio" name="media" value="multipart/x-mixed-replace"> MJPEG · 15초</label>
+        </div></fieldset>
         <label for="sdk-fields">공개 응답 필드 (쉼표로 구분)</label>
         <input id="sdk-fields" placeholder="status,temperature" maxlength="480">
         <label><input type="checkbox" id="sdk-public"> API에 인증정보를 보내지 않음</label>
         <fieldset><legend>인증 방식</legend><div class="model-chips">
           <label class="model-chip"><input type="radio" name="scheme" value="basic" checked> 계정과 비밀번호</label>
+          <label class="model-chip"><input type="radio" name="scheme" value="digest"> Digest SHA-256</label>
           <label class="model-chip"><input type="radio" name="scheme" value="bearer"> Bearer 토큰</label>
         </div></fieldset>
       </div>

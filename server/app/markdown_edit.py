@@ -1,13 +1,13 @@
 """Edit one explicitly targeted Markdown document in the current general chat key."""
 import re
 
-from .general_context import DEFAULT_DOCUMENTS
+from .general_context import AGENT_LIMIT, DEFAULT_DOCUMENTS
 from .service_tools import tool_spec
 
 NAME = "general_markdown_edit"
 SPEC = tool_spec(NAME, "Stage a complete Markdown replacement only for the authorized AGENT.md or sibling instruction document. For topic memories such as workflows.md use general_memory_read and general_memory_edit.",
                  {"type": "object", "properties": {"filename": {"type": "string"}, "token": {"type": "string"},
-                                                   "content": {"type": "string", "maxLength": 6000}},
+                                                   "content": {"type": "string", "maxLength": AGENT_LIMIT}},
                   "required": ["filename", "token", "content"], "additionalProperties": False})
 BASENAME = re.compile(r"[\w-][\w.-]{0,79}\.md", re.I)
 MENTION = re.compile(

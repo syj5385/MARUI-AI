@@ -258,6 +258,8 @@ async def prepare(db,row):
                 tool_library.source_hash(source)!=index["source_hash"]):
             raise ValueError("changed")
         report=await plan(db,owner,catalog,policy,time.time())
+        if policy.environments:
+            report["pruned_versions"]=await prune_versions(db,owner,catalog,time.time())
         for change in report["changes"]:
             key=(owner,change["tool_id"],change["channel"])
             if change["action"]=="promote":
@@ -278,6 +280,12 @@ async def retained_environments(db,owner,image):
     catalog=await skill_files.load(db,owner)
     for item in tool_history.scripts(owner,catalog["skills"]):
         retain(item.entry)
+    for row in await db.all("SELECT skill FROM session_tools t JOIN sessions s USING(session_id) WHERE s.owner_id=?",(owner,)):
+        for script in tool_history.scripts(owner,[json.loads(row["skill"])]):
+            retain(script.entry)
+    for row in await db.all("""SELECT manifest FROM extension_releases r JOIN sdk_access a ON a.digest=r.digest
+            JOIN extension_deployments d ON d.digest=r.digest WHERE a.owner_id=? AND d.state='deployed'""",(owner,)):
+        retain(json.loads(row["manifest"])["candidate"])
     refs=await references(db,owner)
     config=await tool_policy.settings(db,owner)
     for row in await db.all("SELECT tool_id,entry FROM tool_snapshots WHERE owner_id=?",(owner,)):
@@ -405,3 +413,31 @@ async def worker(service):
         except TimeoutError:
             pass
         db.optimize_wake.clear()
+
+
+async def prune_versions(db,owner,catalog,now):
+    """Inside the optimizer transaction. Skip unknown sources, references and protected tools."""
+    if catalog["issues"]:
+        return 0
+    config=await tool_policy.settings(db,owner)
+    refs=await references(db,owner)
+    removed=0
+    for tool in catalog["tools"]:
+        tid=tool["id"]
+        if tool["kind"]!="script" or tid in refs or tool_policy.rule(config,tid)["protected"]:
+            continue
+        history=await db.all("""SELECT a.version, max(a.changed_at) AS used, c.status
+            FROM tool_activations a LEFT JOIN tool_checks c USING(owner_id,tool_id,version)
+            WHERE a.owner_id=? AND a.tool_id=? AND a.version<>?
+            GROUP BY a.version ORDER BY max(a.sequence) DESC""",(owner,tid,tool["version"]))
+        keep={r["version"] for r in history[:5]}
+        keep.update([r["version"] for r in history if r["status"]=="verified"][:5])
+        for r in history:
+            if r["version"] not in keep and r["used"]<now-30*DAY:
+                removed+=await db.run("DELETE FROM tool_snapshots WHERE owner_id=? AND tool_id=? AND version=?",
+                                      (owner,tid,r["version"]))
+    if removed:
+        await db.run("""DELETE FROM tool_source_files AS f WHERE owner_id=? AND NOT EXISTS (
+            SELECT 1 FROM tool_snapshots s,json_each(s.hashes) h
+            WHERE s.owner_id=f.owner_id AND h.value=f.sha)""",(owner,))
+    return removed

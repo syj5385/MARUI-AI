@@ -13,7 +13,7 @@ from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid
 
 NAME="tool_secure_input"
-SPEC=tool_spec(NAME, """List approved authentication targets (omit connection) or attach a native secure input
+SPEC=tool_spec(NAME, """List approved HTTPS authentication targets (Basic, Bearer or Digest SHA-256 via the dedicated network slot) (omit connection) or attach a native secure input
 card for one exact connection ID. The user enters credentials and confirms in the trusted host after this reply.
 Credentials are single-use by default. Only the user can elect to bind storage to a linked tool version. Never ask for values in chat, HTML, scripts or arguments. A prepared card is not successful authentication.
 If no approved connection exists, report that an operator must register the protected HTTPS check endpoint.""",
@@ -23,11 +23,12 @@ class Target(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
     connection:str=Field(pattern=r"^[a-z][a-z0-9_-]{0,47}$")
     url:str=Field(max_length=500)
-    scheme:Literal["basic","bearer"]
+    scheme:Literal["basic","bearer","digest"]
     api_path:str|None=None
     method:Literal["GET","POST","PUT","PATCH","DELETE"]="GET"
     fields:list[str]=Field(default_factory=list,max_length=16)
     authenticated:bool=True
+    media:Literal["image/jpeg","image/png","video/mp4","video/webm","audio/mpeg","audio/wav","multipart/x-mixed-replace"]|None=None
 
     @field_validator("api_path")
     @classmethod
@@ -65,7 +66,7 @@ class Delivery(BaseModel):
     version:str|None=None
 
 async def catalog(db,owner):
-    return await db.all("SELECT a.connection,a.scheme,a.url,a.revision,p.method,p.url AS api_url,p.auth FROM secure_targets a LEFT JOIN tool_endpoints p USING(owner_id,connection) WHERE a.owner_id=? ORDER BY a.connection",(owner,))
+    return await db.all("SELECT a.connection,a.scheme,a.url,a.revision,p.method,p.url AS api_url,p.auth,(SELECT mime FROM tool_media m WHERE m.owner_id=a.owner_id AND m.connection=a.connection) AS media FROM secure_targets a LEFT JOIN tool_endpoints p USING(owner_id,connection) WHERE a.owner_id=? ORDER BY a.connection",(owner,))
 
 async def active(db,owner,sid,connection,revision=None):
     from . import tool_policy
@@ -107,10 +108,12 @@ def authorization(dest,delivery):
     value=delivery.secret.get_secret_value()
     if not value or len(value)>2048 or not value.isprintable():
         raise SheetsMcpError("invalid_secure_input")
-    if dest["scheme"]=="basic":
+    if dest["scheme"] in ("basic","digest"):
         user=delivery.username.get_secret_value() if delivery.username else ""
         if not user or not user.isprintable() or len(user)>256 or ":" in user:
             raise SheetsMcpError("invalid_secure_input")
+        if dest["scheme"]=="digest":
+            return {"username":user,"password":value}
         auth=aiohttp.BasicAuth(user,value,encoding="utf-8").encode()
     else:
         if delivery.username is not None or not re.fullmatch(r"[a-zA-Z0-9._~+/=-]+",value):
@@ -119,16 +122,17 @@ def authorization(dest,delivery):
     return auth
 
 
-async def check(dest,delivery):
+async def check(dest,delivery,runtime):
     auth=authorization(dest,delivery)
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12),trust_env=False,
-                                         cookie_jar=aiohttp.DummyCookieJar(),auto_decompress=False) as client:
-            async with client.get(dest["url"],headers={"Authorization":auth},allow_redirects=False) as response:
-                if response.status in (401,403):
-                    return "denied"
-                return "accepted" if 200<=response.status<300 else "unknown"
-    except (aiohttp.ClientError,TimeoutError,OSError,ValueError):
+        result=await runtime.api("POST","/network/probe",{"url":dest["url"],"authorization":auth})
+        if result.get("error")=="credential_rejected":
+            return "denied"
+        status=result.get("status")
+        if status=="busy":
+            return "busy"
+        return "accepted" if type(status)==int and 200<=status<300 else "unknown"
+    except (aiohttp.ClientError,TimeoutError,OSError,ValueError,AttributeError):
         return "unknown"
 
 async def challenge(db,owner,sid,turn,pos,action):
@@ -152,7 +156,7 @@ async def deliver(db,owner,sid,turn,pos,action,body):
             raise SheetsMcpError("secure_input_expired")
         await db.run("""INSERT OR REPLACE INTO secure_outcomes VALUES(?,?,?,?,?,?)""",
                      (owner,turn,pos,action.revision,digest(body.nonce),"unknown"))
-    result=await check(row,body)
+    result=await check(row,body,db.tool_runtime)
     async with db.tx():
         await active(db,owner,sid,action.connection,action.revision)
         if result=="accepted" and body.retention!="once":

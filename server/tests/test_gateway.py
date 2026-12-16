@@ -16,6 +16,7 @@ from openai import AsyncOpenAI
 from app import backend as backend_module
 from app.backend import BackendError, Codex
 from app.keys import remember_original, rotate
+from app.general_context import SHARED_RULES, SHARED_HEADING, merge_shared_rules
 from app.main import CHAT_COOKIE, create_app
 from app.store import Store, digest
 from app.web_login import COOKIE, set_password
@@ -710,7 +711,7 @@ async def test_legacy_general_context_is_migrated_and_topic_corrections_preserve
     await db.open()
     try:
         context = db.general_context
-        assert context.instructions("legacy") == "간결하게 답합니다."
+        assert context.instructions("legacy") == merge_shared_rules("간결하게 답합니다.")
         assert "general" in context.index("legacy")
         assert context.read_topics("legacy") == [
             {"name": "general.md", "entries": ["침실 조명 이름은 별빛등입니다."]},
@@ -1028,7 +1029,7 @@ async def test_bearer_instructions_update_existing_codex_session(server):
     console = "/v1/admin/keys"
     payload = {"purpose": "지침 테스트", "access": "codex"}
     issued = (await server.post(console, headers=KEY, json=payload | {"default_instructions": " 처음 "})).json()
-    assert issued["default_instructions"] == "처음"
+    assert issued["default_instructions"] == merge_shared_rules("처음")
     bearer = {"Authorization": "Bearer " + issued["token"]}
     route = console + "/" + issued["owner_id"]
     created = await server.post("/v1/sessions", headers=bearer, json={"instructions": "대화 지침"})
@@ -1038,7 +1039,7 @@ async def test_bearer_instructions_update_existing_codex_session(server):
         response = await server.post(session_path + "/chat", headers=bearer, json={"message": "check-key-instructions"})
         return response.json()["message"]["content"]
 
-    assert (await answer()).splitlines()[-1] == "처음"
+    assert (await answer()).endswith(merge_shared_rules("처음"))
     assert (await server.patch(route + "/instructions", headers=bearer,
                                json={"default_instructions": "금지"})).status_code == 403
     saved = await server.patch(route, headers=KEY, json=payload | {"default_instructions": "새 지침"})
@@ -2156,7 +2157,7 @@ async def test_service_channel_lifecycle_is_independent_of_conversation(server, 
     assert (await server.post(connection + "/claim", headers=owner)).status_code == 403
     assert (await server.post(connection + "/claim", headers=app)).json()["request"] is None
     general = await server.post(source + "/chat", headers=owner, json={"message": "check-key-instructions"})
-    assert general.json()["message"]["content"] == "일반 대화 전용 지침입니다."
+    assert general.json()["message"]["content"] == merge_shared_rules("일반 대화 전용 지침입니다.")
 
     dispatch = await server.post(source + "/chat", headers=owner, json={
         "message": "거실 조명 상태 알려줘", "marui_auto_route": True,
@@ -3892,6 +3893,7 @@ async def test_new_key_has_private_documents_before_first_session(server):
         assert not await db.one(f"SELECT 1 FROM {table} WHERE owner_id=?", (owner,))
     instructions = key["default_instructions"]
     assert "연결된 서비스가 없어도" in instructions and len(instructions) <= 6000
+    assert SHARED_RULES and all(instructions.count(rule) == 1 for rule in SHARED_RULES)
     assert not MEMORY_DISABLED.search(instructions)
     headers = {"Authorization": "Bearer " + key["token"]}
     documents = await server.get("/v1/settings/memory/documents", headers=headers)
@@ -3924,13 +3926,15 @@ async def test_new_key_has_private_documents_before_first_session(server):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("instructions", ["직접 작성한 지침", ""])
-async def test_new_key_explicit_instructions_only_replace_agent(server, instructions):
+async def test_new_key_personal_instructions_include_shared_rules(server, instructions):
     response = await server.post("/v1/admin/keys", headers=KEY, json={
         "purpose": "사용자 지정", "access": "both", "default_instructions": instructions})
     assert response.status_code == 201
     context = server.gateway.db.general_context
     owner = response.json()["owner_id"]
-    assert context.instructions(owner) == instructions
+    assert context.instructions(owner) == merge_shared_rules(instructions)
+    assert response.json()["default_instructions"] == context.instructions(owner)
+    assert all(context.instructions(owner).count(rule) == 1 for rule in SHARED_RULES)
     assert (context.scope(owner) / "memory.md").is_file() and len(context.topics(owner)) == 2
 
 
@@ -3958,3 +3962,77 @@ async def test_key_seed_rollback_and_existing_scope_protection(server, monkeypat
             await issue(db, "충돌")
     assert context.instructions("fresh") == "기존 파일"
     assert not await db.one("SELECT 1 FROM clients WHERE owner_id='fresh'")
+
+
+@pytest.mark.asyncio
+async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
+    db = Store(tmp_path)
+    originals = {"a": "나만의 문장  \n\n" + SHARED_RULES[0], "b": "", "c": None,
+                 "d": "개인 지침\n\n" + SHARED_HEADING + "\n\n" + SHARED_RULES[-1]}
+    await db.open()
+    try:
+        async with db.tx():
+            for owner, original in originals.items():
+                await db.run("INSERT INTO clients(owner_id,token_hash,role,enabled,created_at) VALUES (?,?,?,?,0)",
+                             (owner, digest(owner), "user", int(owner != "d")))
+                if original is not None:
+                    db.general_context.write_instructions(owner, original)
+        db.general_context.write_markdown("a", "USER.md", "나의 프로필")
+    finally:
+        await db.close()
+    await db.open()
+    try:
+        for owner, original in originals.items():
+            content = db.general_context.document_view(owner, "AGENT.md")["content"]
+            assert content.startswith(original or "")
+            assert content.count(SHARED_HEADING) == 1
+            assert all(content.count(line) == 1 for line in SHARED_RULES)
+        assert db.general_context.markdown("a", "USER.md") == "나의 프로필"
+        db.general_context.write_instructions("b", "적용 후 편집")
+        db.general_context.write_instructions("c", "")
+    finally:
+        await db.close()
+    await db.open()
+    try:
+        assert db.general_context.instructions("b") == "적용 후 편집"
+        assert db.general_context.instructions("c") == ""
+        assert db.general_context.instructions("a") == merge_shared_rules(originals["a"])
+        # Subsequent releases add only new rules and respect an earlier manual removal.
+        from app.general_context import SHARED_REVISIONS
+        first_revision = next(iter(SHARED_REVISIONS))
+        async with db.tx():
+            await db.run("DELETE FROM key_instruction_updates WHERE owner_id='b' AND revision=?", (first_revision,))
+            await db.apply_shared_instructions("b")
+        assert db.general_context.instructions("b") == "적용 후 편집\n\n" + SHARED_HEADING + "\n\n" + SHARED_RULES[0]
+        async with db.tx():
+            await db.run("DELETE FROM clients WHERE owner_id='d'")
+        assert not await db.one("SELECT 1 FROM key_instruction_updates WHERE owner_id='d'")
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_full_personal_instruction_budget_and_shared_rules(server):
+    personal = "가" * 6000
+    key = await server.post("/v1/admin/keys", headers=KEY, json={
+        "purpose": "최대 길이", "access": "codex", "default_instructions": personal})
+    assert key.status_code == 201
+    headers = {"Authorization": "Bearer " + key.json()["token"]}
+    path = "/v1/settings/memory/documents/AGENT.md"
+    doc = (await server.get(path, headers=headers)).json()
+    assert doc["content"] == merge_shared_rules(personal)
+    assert doc["max_length"] >= len(doc["content"])
+    assert (await server.put(path, headers=headers, json={
+        "expected_revision": doc["revision"], "content": doc["content"]})).is_success
+    assert (await server.put("/v1/settings", headers=headers, json={
+        "default_instructions": doc["content"]})).is_success
+    assert (await server.put("/v1/settings", headers=headers, json={
+        "default_instructions": "가" + doc["content"]})).status_code == 422
+
+
+def test_shared_rules_respect_personal_sections():
+    original = "개인 설정\n\n" + SHARED_HEADING + "\n\n" + SHARED_RULES[1] + "\n\n## 응답 형식\n\n- 간단히"
+    updated = merge_shared_rules(original)
+    assert updated.endswith("## 응답 형식\n\n- 간단히")
+    assert all(updated.count(rule) == 1 for rule in SHARED_RULES)
+    assert merge_shared_rules(updated) == updated

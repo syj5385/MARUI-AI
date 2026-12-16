@@ -80,7 +80,7 @@ async def test_host_only_secret_delivery(server,monkeypatch,mode):
     if mode=="basic":
         body.update(username="demo")
     calls=[]
-    async def check(dest,values):
+    async def check(dest,values,runtime):
         assert values.secret.get_secret_value()==marker and dest["url"]==target["url"]
         calls.append(True)
         return "accepted"
@@ -195,21 +195,13 @@ async def test_review_resume_and_general_sdk(server,monkeypatch):
 
 @pytest.mark.parametrize("status,expected",[(200,"accepted"),(401,"denied"),(302,"unknown"),(503,"unknown")])
 async def test_auth_response_never_exposes_content_or_follows_redirect(server,monkeypatch,status,expected):
-    class Session:
-        def __init__(self,**kw):
-            assert not kw["trust_env"]
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self,*a):
-            pass
-        def get(self,url,headers,allow_redirects):
-            assert not allow_redirects and url=="https://example.invalid/check"
-            assert headers=={"Authorization":"Bearer demo"}
-            self.status=status
-            return self
-    monkeypatch.setattr(secure_actions.aiohttp,"ClientSession",Session)
+    from types import SimpleNamespace
+    async def probe(method,path,spec):
+        assert (method,path)==("POST","/network/probe")
+        assert spec=={"url":"https://example.invalid/check","authorization":"Bearer demo"}
+        return {"error":"credential_rejected"} if status==401 else {"status":status}
     result=await secure_actions.check(dict(scheme="bearer",url="https://example.invalid/check"),
-        secure_actions.Delivery(secret="demo",nonce="0"*32,confirm=True))
+        secure_actions.Delivery(secret="demo",nonce="0"*32,confirm=True),SimpleNamespace(api=probe))
     assert result==expected
 
 

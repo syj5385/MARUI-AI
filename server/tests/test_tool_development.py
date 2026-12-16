@@ -11,6 +11,21 @@ from app import skill_files, tool_development as dev, tool_history, tool_testing
 from app.sheets_mcp_client import SheetsMcpError
 from test_gateway import KEY, OTHER, server, session
 
+def test_tool_and_sdk_guidance_follows_exposure():
+    from app import development, extension_runtime
+
+    reminder = dev.guidance([dev.SPEC])
+    assert dev.SDK_BOUNDARY in reminder
+    assert dev.SDK_BOUNDARY in dev.SPEC["description"]
+    assert dev.SDK_BOUNDARY not in dev.guidance([{"name": "tool_search"}])
+    for text in (reminder, dev.SPEC["description"]):
+        assert "Never file one SDK request per action" in text
+        assert "registered HTTPS only" in text
+        assert "Missing device APIs require" not in text
+    assert "Keep device and service actions in tools" in development.AGENT
+    assert "Keep product-specific workflows" in extension_runtime.INSTRUCTIONS
+
+
 SKILLS="/v1/skills"
 CODE="def run(args): return {'sum': args['n']+2}"
 ARGS={"action":"build","name":"add_two","source":CODE,"description":"Add two to an integer.",

@@ -1,4 +1,5 @@
 """Fixed operator endpoints and version-scoped encrypted grants. No arbitrary URLs or headers."""
+import asyncio
 import json
 import re
 import time
@@ -29,9 +30,10 @@ async def options(db,owner,sid,connection):
         return None
     cfg=await tool_policy.settings(db,owner)
     channel="instant" if row["instant"] else "general"
+    op="gateway.media" if await db.one("SELECT 1 FROM tool_media WHERE owner_id=? AND connection=?",(owner,connection)) else HTTP
     tools=[{"id":s.tool_id,"version":s.version,"name":s.name}
            for s in tool_history.scripts(owner,(await skill_files.load(db,owner))["skills"])
-           if HTTP in s.entry.get("operations",[]) and channel in tool_policy.rule(cfg,s.tool_id)["links"]
+           if op in s.entry.get("operations",[]) and channel in tool_policy.rule(cfg,s.tool_id)["links"]
            and tool_policy.mode(cfg,s.tool_id,channel)!="disabled"]
     return {"url":row["url"],"method":row["method"],"fields":json.loads(row["fields"]),"tools":tools}
 
@@ -58,7 +60,7 @@ async def grants(db,owner):
 
 async def authorized(db,j,connection):
     owner=j["owner_id"]
-    target=await db.one("""SELECT p.*,a.revision FROM tool_endpoints p
+    target=await db.one("""SELECT p.*,a.revision,(SELECT mime FROM tool_media m WHERE m.owner_id=p.owner_id AND m.connection=p.connection) AS media FROM tool_endpoints p
         JOIN secure_targets a USING(owner_id,connection) WHERE p.owner_id=? AND p.connection=?""",
         (owner,connection))
     if not target:
@@ -80,42 +82,19 @@ async def authorized(db,j,connection):
         raise SheetsMcpError("credential_required") from None
 
 
-async def send(target,authorization,payload):
-    headers={"Accept":"application/json","Accept-Encoding":"identity"}
-    if authorization:
-        headers["Authorization"]=authorization
+async def send(runtime,j,target,authorization,payload):
+    # This private channel is the sole transport. Never retry or fall back to a host request.
+    spec={"sequence":j["sequence"],"target":{k:target[k] for k in ("method","url","fields")},
+          "authorization":authorization,"payload":payload}
+    if target.get("media"):
+        spec["media"]=target["media"]
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15),trust_env=False,
-                cookie_jar=aiohttp.DummyCookieJar(),auto_decompress=False) as client:
-            async with client.request(target["method"],target["url"],headers=headers,json=payload,
-                                      allow_redirects=False) as response:
-                if response.status in {401,403} and authorization:
-                    raise SheetsMcpError("credential_rejected")
-                result={"status":response.status}
-                fields=json.loads(target["fields"])
-                if not fields or not 200<=response.status<300 or response.status==204:
-                    return result
-                data=bytearray()
-                async for chunk in response.content.iter_chunked(8192):
-                    data.extend(chunk)
-                    if len(data)>65536:
-                        raise SheetsMcpError("output_limit")
-                obj=json.loads(data)
-                if not isinstance(obj,dict):
-                    raise ValueError
-                # Only explicitly approved scalar fields may cross the bridge.
-                values={k:obj[k] for k in fields if k in obj and type(obj[k]) in (str,int,float,bool,type(None))}
-                if authorization:
-                    private=[authorization,authorization.split(" ",1)[1]]
-                    if authorization.startswith("Basic "):
-                        login=aiohttp.BasicAuth.decode(authorization,encoding="utf-8")
-                        private.extend([login.login,login.password])
-                    if any(v and v in str(value) for v in private for value in values.values()):
-                        raise SheetsMcpError("private_response")
-                json.dumps(values,allow_nan=False)
-                return result|{"data":values}
-    except (aiohttp.ClientError,OSError,TimeoutError,ValueError,RecursionError):
+        result=await runtime.api("POST","/jobs/"+j["job_id"]+"/exchange",spec)
+    except (aiohttp.ClientError,OSError,TimeoutError,ValueError):
         raise SheetsMcpError("http_result_unknown") from None
+    if type(result.get("status"))!=int:
+        raise SheetsMcpError(result.get("error","http_result_unknown"))
+    return result
 
 
 async def request(runtime,j,args):
@@ -124,6 +103,9 @@ async def request(runtime,j,args):
     db=runtime.db
     async with db.lock:
         target,ref,_=await authorized(db,j,args["connection"])
+    media=target.get("media")
+    if bool(media)!=bool(j.get("media_op")) or (media and (j["channel"] not in ("general","instant") or "json" in args)):
+        raise SheetsMcpError("skill_operation_denied")
     payload=args.get("json")
     if payload is not None and (type(payload)!=dict or target["method"]=="GET" or len(encoded(payload).encode())>8192):
         raise SheetsMcpError("invalid_skill_arguments")
@@ -138,11 +120,24 @@ async def request(runtime,j,args):
     if not turn:
         raise SheetsMcpError("operation_interrupted")
     turn.update(owner_id=j["owner_id"])
-    details=encoded({"method":target["method"],"url":target["url"],"fields":json.loads(target["fields"]),
+    details=encoded({"media":media,"method":target["method"],"url":target["url"],"fields":json.loads(target["fields"]),
                      "credential":bool(ref),"data":payload})
-    if not await gateway.approvals.request(turn,signal,{"title":"외부 API 호출 · "+j["name"],
+    if not await gateway.approvals.request(turn,signal,{"title":("실시간 미리보기 15초 · " if media=="multipart/x-mixed-replace" else "외부 API 호출 · ")+j["name"],
             "details":details,"single_use":True},scope="general_other"):
         raise SheetsMcpError("tool_not_allowed")
+    if "sequence" in j:
+        while True:
+            async with db.lock:
+                waiting=await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND finished IS NULL",(j["job_id"],))
+                if not waiting or signal.is_set() or waiting["cancel"]:
+                    raise SheetsMcpError("operation_interrupted")
+                await runtime.check(waiting)
+            result=await runtime.api("POST","/jobs/"+j["job_id"]+"/resume",{"sequence":j["sequence"]})
+            if result.get("status")=="matched":
+                break
+            if result.get("status")!="busy":
+                raise SheetsMcpError("operation_interrupted")
+            await asyncio.sleep(.35)
     async with db.lock:
         fresh=await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND finished IS NULL",(j["job_id"],))
         if not fresh or signal.is_set():
@@ -151,11 +146,71 @@ async def request(runtime,j,args):
         current,current_ref,secret=await authorized(db,j,args["connection"])
         if current!=target or current_ref!=ref:
             raise SheetsMcpError("tool_binding_changed")
+    if "sequence" in j:
+        runtime.parked.discard(j["job_id"])
     try:
-        return await send(current,secret,payload)
+        if not media:
+            return await send(runtime,j,current,secret,payload)
+        key=(j["owner_id"],j["session_id"],j["turn_id"])
+        if media=="multipart/x-mixed-replace":
+            runtime.live_media[key]=(j["job_id"],current,ref)
+            try:
+                result=await send(runtime,j,current,secret,payload)
+                if not result.get("frames"):
+                    raise SheetsMcpError("media_unavailable")
+                return result
+            finally:
+                runtime.live_media.pop(key,None)
+        result=await send(runtime,j,current,secret,payload)
+        async with db.lock:
+            fresh=await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND finished IS NULL",(j["job_id"],))
+            if not fresh:
+                raise SheetsMcpError("operation_interrupted")
+            await runtime.check(fresh)
+            target_now,ref_now,_=await authorized(db,j,args["connection"])
+            if target_now!=target or ref_now!=ref or signal.is_set():
+                raise SheetsMcpError("tool_binding_changed")
+        output=getattr(runtime.callbacks.get(j["job_id"]),"turn",{}).get("artifact_output")
+        return attach(output,media,result)
     except SheetsMcpError as exc:
         if ref and exc.code=="credential_rejected":
             async with db.tx():
                 await db.run("DELETE FROM tool_grants WHERE id=? AND owner_id=?",(ref,j["owner_id"]))
         raise
 
+
+
+def attach(output,media,result):
+    from . import artifacts, reply_views
+    suffix={"image/jpeg":"jpg","image/png":"png","video/mp4":"mp4","video/webm":"webm","audio/mpeg":"mp3","audio/wav":"wav"}[media]
+    name=uid("media")+"."+suffix
+    data=artifacts.artifact_bytes(name,result.get("content"),"base64")
+    if not data or reply_views.media_type(name,data)!=media:
+        raise SheetsMcpError("media_unavailable")
+    if not output or not output.add(name,result["content"],"base64"):
+        raise SheetsMcpError("output_limit")
+    output.display[name]="medium"
+    return {"attached":True,"name":name,"bytes":len(data)}
+
+
+async def frame(runtime,owner,sid,tid):
+    key=(owner,sid,tid)
+    if key not in getattr(runtime,"live_media",{}):
+        return {"active":False}
+    jid,target,ref=runtime.live_media[key]
+    db=runtime.db
+    try:
+        async with db.lock:
+            job=await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND finished IS NULL AND cancel=0",(jid,))
+            if not job:
+                return {"active":False}
+            await runtime.check(job)
+            dest,grant,_=await authorized(db,job,target["connection"])
+            if dest!=target or ref!=grant:
+                raise SheetsMcpError("tool_binding_changed")
+        reply=await runtime.api("GET","/jobs/"+jid+"/frame")
+        if key in runtime.live_media and runtime.live_media[key][0]==jid:
+            return {"active":True,"frame":reply.get("frame"),"job":jid}
+    except SheetsMcpError:
+        await runtime.cancel(owner,jid)
+    return {"active":False}

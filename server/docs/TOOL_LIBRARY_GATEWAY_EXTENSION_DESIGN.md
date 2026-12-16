@@ -1,5 +1,7 @@
 # 도구 개발 중 필요한 Gateway 확장
 
+> 후속 결정은 [도구 실행 환경과 동적 SDK 확장 계획](TOOL_LIBRARY_SDK_RUNTIME_PLAN.md)에 정리했다. 네트워크 전용 1자리와 일반·개발 4자리 배분, SDK 동적 등록 우선 원칙이 아래의 초기 계획보다 우선한다.
+
 > 2026-12-16 구현 현황은 [운영 적용 결과](TOOL_LIBRARY_GATEWAY_EXTENSION_RESULTS.md)에서 확인한다. 아래의 설계안과 변경 전 시험 결과는 당시 판단 근거로 보존한다.
 
 [도구 설계·검증 문서 목차](TOOL_LIBRARY_INDEX.md)

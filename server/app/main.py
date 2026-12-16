@@ -33,6 +33,7 @@ from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
 from .attachments import ATTACHMENT_BODY_LIMIT, Attachment, image_reference, reply_reference
 from .backend import BackendError, CODEX_VERSION, Codex
+from .general_context import AGENT_LIMIT
 from .general_instructions import InstructionText
 from .keys import can_approve_general_tools, can_approve_service_terminal, copy_token, issue, revoke
 from .managed_services import (
@@ -86,7 +87,7 @@ CHAT_GENERAL_CACHE_PATH = "/v1/settings/general/cache"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
 CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
-LIBRARY_PATHS = {tool_access.PATH,tool_diagnostics.PATH,tool_capabilities.PATH,tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
+LIBRARY_PATHS = {"/v1/tool-library/sdk","/v1/tool-library/packages",tool_access.PATH,tool_diagnostics.PATH,tool_capabilities.PATH,tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
                      CHAT_MEMORY_PATH, CHAT_SERVICES_PATH, CHAT_TOOL_APPROVAL_PATH,
                      "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
@@ -674,6 +675,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.tx():
             await db.run("UPDATE tool_extension_installs SET state='interrupted',error='operation_interrupted',updated=? WHERE state='pending'", (time.time(),))
             await db.run("UPDATE tool_diagnostics SET status='unchecked',reason='interrupted' WHERE status='running'")
+        async with db.tx():
+            await extension_flow.backfill(db)
         await db.tool_runtime.start()
         await service.start()
         comparison = asyncio.create_task(tool_library.index_existing(db))
@@ -755,13 +758,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_api_key", 401)
         return match
 
-    def charge_client(match, *, polling=False, files=False):
+    def charge_client(match, *, polling=False, files=False, frames=False):
         now = time.monotonic()
-        bucket="runner_files" if files else "job_status" if polling else None
+        bucket="stream_frames" if frames else "runner_files" if files else "job_status" if polling else None
         requests = rates[(match["owner_id"],bucket) if bucket else match["owner_id"]]
         while requests and requests[0] <= now - 60:
             requests.popleft()
-        if len(requests) >= RATE_LIMIT:
+        if len(requests) >= (max(RATE_LIMIT,240) if frames else RATE_LIMIT):
             raise ApiError("rate_limit", 429)
         requests.append(now)
         return match
@@ -773,7 +776,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         token = request.cookies.get(chat_cookie, "")
         artifact_download = request.method == "GET" and request.scope["route"].name == "download_artifact"
         if not (len(token) == 43 and (request.headers.get("x-chat-client") == "web" or artifact_download)
-                and (path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/")))):
+                and (request.scope["route"].name=="sdk_access" or path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/")))):
             raise ApiError("invalid_api_key", 401)
         if request.method not in {"GET", "HEAD"}:
             require_browser_origin(request)
@@ -788,7 +791,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_api_key", 401)
         if request.method == "GET" and path.startswith("/v1/services/tasks/"):
             return match
-        return charge_client(match, polling=request.method == "GET" and request.scope["route"].name == "session_jobs",
+        return charge_client(match, frames=request.scope["route"].name=="live_frame", polling=request.method == "GET" and request.scope["route"].name == "session_jobs",
                              files=request.scope["route"].name in {"list_runner_files","change_runner_file","runner_download"})
 
     Owner = Depends(principal)
@@ -835,6 +838,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "ledger_execution": bool(row["ledger_execution"]),
             "can_copy": bool(row["enabled"] and row["can_copy"]),
             "default_instructions": db.general_context.instructions(row["owner_id"]) or None,
+            "instruction_limit": AGENT_LIMIT,
             "protected": row["role"] == "operator" or row["owner_id"] == antigravity.owner,
             "managed_services": list(managed_services),
         }
@@ -1420,7 +1424,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         owner = who["owner_id"]
         async with db.lock:
             await session_row(owner,session_id)
-            rows = await db.all("""SELECT * FROM tool_jobs WHERE owner_id=? AND session_id=?
+            rows = await db.all("""SELECT *,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE owner_id=? AND session_id=?
                 AND request_id NOT LIKE 'scheduled:%' AND (background OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
                 (owner,session_id))
             data = []
@@ -1430,6 +1434,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 except SheetsMcpError:
                     continue
                 item = tool_runtime.receipt(j)
+                item["slot"]="network" if j["net"] else "offline"
+                if j["job_id"] in getattr(db.tool_runtime,"parked",()):
+                    item["waiting"]="외부 호출 승인 또는 전용 자리 대기"
+                elif j["status"]=="queued":
+                    item["waiting"]="네트워크 전용 자리 대기" if j["net"] else "격리 실행 자리 대기"
                 if j["result"]:
                     item["result"] = json.loads(db.key_cipher.decrypt(j["result"]))
                     files = tool_runtime.attachments(item["result"])
@@ -1451,7 +1460,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not row["finished"]:
                 await db.run("UPDATE tool_jobs SET cancel=1 WHERE job_id=?",(job_id,))
                 row["cancel"] = 1
-        db.tool_runtime.wake.set()
+        if not row["finished"]:
+            await db.tool_runtime.cancel(who["owner_id"],job_id)
         return tool_runtime.receipt(row)
 
     @app.get(tool_diagnostics.PATH)
@@ -1485,13 +1495,59 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("not_found",404)
         return {"deleted":True}
 
+    from . import sdk_library
+
+    from . import sdk_packages
+
+    @app.get("/v1/tool-library/packages")
+    async def sdk_packages_list(_=Owner):
+        return {"items":await sdk_packages.available(db.tool_runtime)}
+
+    @app.get("/v1/admin/packages")
+    async def package_review(_=ConsoleAdmin):
+        return await db.tool_runtime.api("GET","/packages?pending=1")
+
+    @app.post("/v1/admin/packages")
+    async def package_approve(item:dict,_=ConsoleAdmin):
+        result=await db.tool_runtime.api("POST","/packages",item)
+        if not result.get("digest"):
+            raise BackendError("package_changed",409)
+        return result
+
+    @app.get(sdk_library.PATH)
+    async def sdk_catalog(who=Owner):
+        async with db.lock:
+            return {"items":await sdk_library.catalog(db,who["owner_id"])}
+
+    @app.put(sdk_library.PATH+"/{release}/access")
+    async def sdk_access(release:VersionDigest,enabled:bool,who=Owner):
+        async with db.tx():
+            await sdk_library.access(db,who["owner_id"],release,enabled)
+        return {"enabled":enabled}
+
+    @app.get("/v1/admin/sdk")
+    async def sdk_versions(_=ConsoleAdmin):
+        async with db.lock:
+            rows=await db.all("""SELECT digest,state,manifest FROM extension_deployments JOIN extension_releases USING(digest)
+                        WHERE state IN ('deployed','inactive') ORDER BY updated DESC""")
+        return {"items":[dict(name=json.loads(r["manifest"])["capability"],digest=r["digest"],state=r["state"]) for r in rows]}
+
+    @app.post("/v1/admin/sdk/{release}")
+    async def sdk_release(release:VersionDigest,enabled:bool,_=ConsoleAdmin):
+        async with db.tx():
+            await sdk_library.toggle(db,release,enabled)
+        return {"enabled":enabled}
+
     @app.post(tool_capabilities.PATH)
     async def decide_extension(request: Request, body: extension_flow.Decision, who=Owner):
         if body.action in ("deploy","decline"):
             require_browser_origin(request)
             if not secure:
                 raise ApiError("secure_origin_required",403)
-        return await extension_flow.decide(db,web_login,who,body)
+        result=await extension_flow.decide(db,web_login,who,body)
+        if body.action=="retry_install":
+            service.wake.set()
+        return result
 
     @app.get(tool_capabilities.PATH)
     async def extension_requests(who=Owner):
@@ -1509,6 +1565,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             revision=uid("target")
             await db.run("INSERT OR REPLACE INTO secure_targets VALUES(?,?,?,?,?)",
                          (owner_id,body.connection,body.url,body.scheme,revision))
+            if body.media:
+                if not body.api_path or body.method!="GET" or body.fields:
+                    raise ApiError("media_requires_get",400)
+                await db.run("INSERT INTO tool_media VALUES(?,?,?)",(owner_id,body.connection,body.media))
             if body.api_path:
                 await db.run("INSERT INTO tool_endpoints VALUES(?,?,?,?,?,?)",
                              (owner_id,body.connection,body.method,tool_access.endpoint(body.url,body.api_path),
@@ -3963,6 +4023,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         })
 
     preview_base = "/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{position}"
+    @app.get("/v1/sessions/{session_id}/turns/{turn_id}/live-frame")
+    async def live_frame(session_id:str,turn_id:str,who=Owner):
+        return await tool_access.frame(db.tool_runtime,who["owner_id"],session_id,turn_id)
+
     active_preview_actions = set()
     active_preview_streams = set()
     conversion_slot = asyncio.Semaphore(1)

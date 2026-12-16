@@ -12,7 +12,7 @@ from uuid import uuid4
 import aiosqlite
 from cryptography.fernet import Fernet
 
-from .general_context import GeneralContextStore
+from .general_context import GeneralContextStore, SHARED_REVISIONS
 from .routing_skill import INSTALL_POLICY
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS clients (
     enabled INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
 );
 """ + CATALOG_SCHEMA + """
+CREATE TABLE IF NOT EXISTS key_instruction_updates (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    revision TEXT NOT NULL,
+    PRIMARY KEY (owner_id, revision)
+);
 CREATE TABLE IF NOT EXISTS skill_state (
     owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
     registration_id TEXT NOT NULL REFERENCES managed_services ON DELETE CASCADE,
@@ -352,6 +357,10 @@ CREATE TABLE IF NOT EXISTS tool_records (
     current INTEGER NOT NULL, body BLOB, updated REAL NOT NULL, session_id TEXT REFERENCES sessions ON DELETE CASCADE,
     PRIMARY KEY(owner_id,tool_id,scope,item,revision)
 );
+CREATE TABLE IF NOT EXISTS tool_media (
+    owner_id TEXT NOT NULL, connection TEXT NOT NULL, mime TEXT NOT NULL, PRIMARY KEY(owner_id,connection),
+    FOREIGN KEY(owner_id,connection) REFERENCES secure_targets(owner_id,connection) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS tool_endpoints (
     owner_id TEXT NOT NULL, connection TEXT NOT NULL, method TEXT NOT NULL, url TEXT NOT NULL,
     fields TEXT NOT NULL, auth INTEGER NOT NULL, PRIMARY KEY(owner_id,connection),
@@ -412,6 +421,11 @@ CREATE TABLE IF NOT EXISTS extension_releases (
 CREATE TABLE IF NOT EXISTS extension_deployments (
     digest TEXT PRIMARY KEY, request_id TEXT NOT NULL, state TEXT NOT NULL, updated REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sdk_access (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    digest TEXT NOT NULL REFERENCES extension_releases ON DELETE CASCADE,
+    PRIMARY KEY(owner_id,digest)
+);
 CREATE TABLE IF NOT EXISTS extension_events (
     request_id TEXT NOT NULL REFERENCES extension_workflows(request_id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, state TEXT NOT NULL, actor TEXT NOT NULL, release TEXT,
@@ -458,6 +472,9 @@ CREATE TABLE IF NOT EXISTS tool_jobs (
     status TEXT NOT NULL, cancel INTEGER NOT NULL DEFAULT 0, binding TEXT, approval TEXT NOT NULL,
     payload BLOB, result BLOB, error TEXT, background INTEGER NOT NULL, bridge INTEGER NOT NULL,
     UNIQUE(owner_id,session_id,request_id)
+);
+CREATE TABLE IF NOT EXISTS tool_network_jobs (
+    job_id TEXT PRIMARY KEY REFERENCES tool_jobs ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS scheduled_tool_runs (
     id TEXT PRIMARY KEY, schedule_id TEXT REFERENCES schedules ON DELETE SET NULL, marker TEXT NOT NULL,
@@ -944,12 +961,26 @@ class Store:
                     WHERE owner_id=OLD.owner_id AND registration_id=OLD.{identifier}; END""")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored))
+            for row in await self.all("SELECT owner_id FROM clients"):
+                await self.apply_shared_instructions(row["owner_id"])
             await self.db.commit()
         except BaseException:
             await self.db.rollback()
             await self.db.close()
             raise
         (self.path / "gateway.sqlite3").chmod(0o600)
+
+    async def apply_shared_instructions(self, owner_id):
+        # Record the revision even when already present, so later personal edits survive restart.
+        applied = await self.all("SELECT revision FROM key_instruction_updates WHERE owner_id=?", (owner_id,))
+        pending = dict(SHARED_REVISIONS)
+        for item in applied:
+            pending.pop(item["revision"], None)
+        if not pending:
+            return
+        self.general_context.add_instruction_rules(owner_id, pending.values())
+        await self.db.executemany("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
+                                  [(owner_id, revision) for revision in pending])
 
     def load_key_cipher(self, *, existing):
         override = os.getenv("GATEWAY_KEY_COPY_DIR")

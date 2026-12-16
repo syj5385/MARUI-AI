@@ -38,6 +38,50 @@ DOCUMENT_TOPICS = {
 }
 DEFAULT_DOCUMENTS = ("AGENT.md", PROFILE, STYLE, SCHEDULE, INSTANT)
 KEY_DEFAULTS = Path(__file__).with_name("general_defaults")
+
+
+# Only this curated section is distributed to existing keys. Other defaults remain seed-only.
+SHARED_HEADING = "## 도구 개발과 SDK 확장"
+_default_agent = (KEY_DEFAULTS / "AGENT.md").read_text(encoding="utf-8")
+_shared_section = _default_agent.split(SHARED_HEADING + "\n", 1)[1].split("\n## ", 1)[0]
+SHARED_RULES = tuple(line for line in _shared_section.splitlines() if line.startswith("- "))
+SHARED_REVISIONS = {hashlib.sha256(rule.encode()).hexdigest(): rule for rule in SHARED_RULES}
+AGENT_LIMIT = 6000 + len(SHARED_HEADING) + 4 + len("\n".join(SHARED_RULES))
+
+
+def merge_shared_rules(text, rules=SHARED_RULES):
+    """Append only missing lines. Never reconstruct or normalize the user's Markdown."""
+    lines = {line.strip() for line in text.splitlines()}
+    missing = [rule for rule in rules if rule not in lines]
+    if not missing:
+        return text
+    if SHARED_HEADING in lines:
+        # Keep later personal sections (including fenced policy blocks) in their own section.
+        header = re.search(r"(?m)^[ \t]*" + re.escape(SHARED_HEADING) + r"[ \t]*\r?$", text)
+        if header:
+            tail = text[header.end():]
+            following = re.search(r"(?m)^#{1,2} ", tail)
+            if following:
+                offset = header.end() + following.start()
+                return text[:offset] + "\n".join(missing) + "\n\n" + text[offset:]
+    heading = "" if SHARED_HEADING in lines else SHARED_HEADING + "\n\n"
+    separator = "" if not text or text.endswith("\n\n") else "\n" if text.endswith("\n") else "\n\n"
+    return text + separator + heading + "\n".join(missing)
+
+
+def document_fits(name, text):
+    if len(text) <= 6000:
+        return True
+    if name != "AGENT.md" or len(text) > AGENT_LIMIT:
+        return False
+    # Reserve headroom only for the actual common lines, never for arbitrary extra input.
+    lines = set(text.splitlines())
+    allowance = sum(len(rule) + 1 for rule in SHARED_RULES if rule in lines)
+    if allowance and SHARED_HEADING in lines:
+        allowance += len(SHARED_HEADING) + 3
+    return len(text) <= 6000 + allowance
+
+
 STARTER_TOPICS = ("workflows.md", "visualization-card.md")
 EMPTY_INDEX = "# 장기기억 색인\n"
 KEYWORDS = re.compile(r" <!-- keywords: (\[.*\]) -->$")
@@ -143,7 +187,7 @@ class GeneralContextStore:
         return self.root / _safe_segment(owner_id, "owner")
 
     def initialize_key(self, owner_id, instructions, *, rollback):
-        """Seed only a newly issued owner. Never backfill an existing or cleared scope."""
+        """Seed a new owner. Shared instruction updates are applied separately."""
         scope = self.scope(owner_id)
         scope.mkdir(parents=True, mode=0o700, exist_ok=False)
         rollback.callback(self.purge, owner_id)
@@ -157,6 +201,13 @@ class GeneralContextStore:
             validate_memory_content(text, source="admin")
             _atomic_write_text(scope / "topics" / name, text)
         self.index(owner_id)
+
+    def add_instruction_rules(self, owner_id, rules):
+        path = self.markdown_path(owner_id, "AGENT.md")
+        current = path.read_bytes().decode("utf-8") if path.exists() else ""
+        merged = merge_shared_rules(current, rules)
+        if merged != current:
+            _atomic_write_text(path, merged + "\n")
 
     def instructions(self, owner_id):
         path = self.markdown_path(owner_id, "AGENT.md")
@@ -205,12 +256,15 @@ class GeneralContextStore:
         if name not in self.documents(owner_id):
             raise MemoryError("document_not_found", "Document not found", 404)
         content = self.markdown(owner_id, name) or ""
-        return {"name": name, "content": content, "revision": hashlib.sha256(content.encode()).hexdigest()}
+        view = {"name": name, "content": content, "revision": hashlib.sha256(content.encode()).hexdigest()}
+        if name == "AGENT.md":
+            view["max_length"] = AGENT_LIMIT
+        return view
 
     def save_document(self, owner_id, name, content, revision):
         if self.document_view(owner_id, name)["revision"] != revision:
             raise MemoryError("memory_version_conflict", "Document changed", 409)
-        if len(content) > 6000 or "\x00" in content:
+        if not document_fits(name, content) or "\x00" in content:
             raise MemoryError("invalid_document_content", "Invalid Markdown or exceeds 6000 characters", 422)
         self.write_markdown(owner_id, name, content)
         return self.document_view(owner_id, name)
@@ -220,7 +274,7 @@ class GeneralContextStore:
         from .approvals import approval_policy_blocks
         from .general_fact_policy import POLICY_BLOCK, fact_policy
 
-        if len(updated) > 6000 or "\x00" in updated:
+        if not document_fits(name, updated) or "\x00" in updated:
             raise MemoryError("invalid_document_content", "Invalid Markdown or exceeds 6000 characters", 422)
         if name == "AGENT.md" and (
             approval_policy_blocks(updated) != approval_policy_blocks(current)

@@ -1,5 +1,7 @@
 # Gateway 확장 자동화 구현과 검증
 
+> 후속 실행 환경의 현재 동작과 배포 확인은 [SDK 실행 환경 1~11단계 보고서](TOOL_LIBRARY_SDK_RUNTIME_RESULTS.md)를 참조한다.
+
 2026-12-16 KST · [설계](TOOL_LIBRARY_GATEWAY_EXTENSION_DESIGN.md) · [개발 계획](TOOL_LIBRARY_GATEWAY_EXTENSION_PLAN.md) · [진행 기록](TOOL_LIBRARY_STAGE_PROGRESS.md)
 
 ## 현재 동작

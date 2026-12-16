@@ -39,7 +39,7 @@ class Registry:
 
 def tool_candidate():
     return {**{k:ARGS[k] for k in ("tests","description","input_schema","output_schema")},
-        "source":"def run(job,operation): return operation('gateway.example',n=job['arguments']['n']+1)",
+        "source":"def run(job,operation): return operation('gateway.example',**job['arguments'])",
         "mocks":{"gateway.example":{"sum":4}}}
 
 
@@ -48,7 +48,8 @@ async def prepare(server,monkeypatch,case,*,docker=False):
     db=dev.db
     registry=Registry(case)
     async def generate(*a):
-        return json.dumps(SAMPLE)
+        return json.dumps(dict(SAMPLE,contract="Add two to the input integer.",source="def adapt(arguments,exchange): return {'sum':arguments['n']+2}",
+            tests=[dict(arguments={"n":n},expected={"sum":n+2}) for n in (2,3)]))
     async def auxiliary(*a,**kwargs):
         return json.dumps(tool_candidate())
     async def check(*args):
@@ -64,7 +65,7 @@ async def prepare(server,monkeypatch,case,*,docker=False):
         monkeypatch.setattr(db.tool_runtime,"api",registry.api)
         monkeypatch.setattr(tool_testing,"verify",verify)
         async def isolated(*a):
-            return {"sum":4}
+            return {"sum":a[2]["input"]["arguments"]["n"]+2}
         monkeypatch.setattr(tool_testing,"isolated",isolated)
     await extension_agent.develop(server.gateway,rid)
     row=await flow.get(db,rid)
@@ -88,7 +89,7 @@ async def approve_install(server,rid,case,timeout=25):
             if "installation" in card:
                 break
             assert card["state"]=="resuming",card
-            await asyncio.sleep(.08 if timeout==25 else 2)
+            await asyncio.sleep(.5 if timeout==25 else 2)
         endpoint=path+card["resume_turn"]+"/approvals/"+card["installation"]["id"]
         body={"decision":"deny" if case=="decline" else "allow"}
         assert (await server.post(endpoint,headers=OTHER,json=body)).status_code in (403,404)
@@ -98,7 +99,7 @@ async def approve_install(server,rid,case,timeout=25):
             card=(await server.get(path+row["card_turn"],headers=KEY)).json()["extension"]
             if card["state"]!="resuming":
                 break
-            await asyncio.sleep(.08)
+            await asyncio.sleep(.5)
     assert card["state"]==("denied" if case=="decline" else "installed"),card
     assert card["receipt"]["proposal_id"]
     await deploy.deploy(server.gateway,rid)
@@ -148,3 +149,27 @@ async def test_release(server,monkeypatch,case):
             assert "gateway.example" in caps.GENERAL
     finally:
         deploy.unpublish("gateway.example")
+
+
+@pytest.mark.asyncio
+async def test_all_reviewed_examples_before_install(monkeypatch):
+    from app import tool_development
+    monkeypatch.setitem(caps.SDK,"gateway.example",SAMPLE["contract"])
+    monkeypatch.setitem(caps.ADAPTERS,"gateway.example",SAMPLE)
+    monkeypatch.setattr(caps,"GENERAL",caps.GENERAL.union({"gateway.example"}))
+    item=tool_development.make("first",dict(tool_candidate(),action="resume",name="example",
+        scope="library",operations=["gateway.example"],reusable=True))
+    seen=[]
+    async def constant(runtime,owner,payload,wheels):
+        seen.append(payload["input"]["arguments"]["n"])
+        return {"sum":4}
+    monkeypatch.setattr(tool_testing,"isolated",constant)
+    adapter=dict(SAMPLE,tests=[dict(arguments={"n":n},expected={"sum":n+2}) for n in (2,3)])
+    assert await tool_testing.adapter_examples(None,"first",item,"gateway.example",adapter)==(1,"output")
+    assert seen==[2,3]
+
+
+def test_reserved_sdk_result():
+    candidate=dict(SAMPLE,tests=[dict(arguments={"n":n},expected={"error":"bad"}) for n in (2,3)])
+    with pytest.raises(ValueError,match="reserved_result"):
+        sdk.parse(json.dumps(candidate))
