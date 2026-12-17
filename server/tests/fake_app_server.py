@@ -24,6 +24,7 @@ key_skills = {}
 marui_markers = {}
 service_markers = {}
 plan_turns = {}
+repairing = set()
 cache_payload = {}
 service_routing_prompts = {}
 service_tool_turns = {}
@@ -282,6 +283,8 @@ for line in sys.stdin:
                 requested_memories[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Gateway execution protocol"):
                 plan_turns[thread] = instruction.split("Current turn: ",1)[1].split()[0]
+                if "Previous plan validation failed" in instruction:
+                    repairing.add(plan_turns[thread])
             elif instruction.startswith(("Execute this approved", "Write the final answer", "Gateway terminal service workspace")):
                 pass
             elif instruction.startswith("For durable user assertions"):
@@ -519,6 +522,23 @@ for line in sys.stdin:
                 reply = json.dumps({"history": threads[thread], "names": sorted(dynamic_tool_names[thread])})
                 event("item/completed",threadId=thread,turnId=turn,item={"id":"assistant","type":"agentMessage","text":reply})
                 event("turn/completed",threadId=thread,turn={"id":turn,"status":"completed"})
+            continue
+        if text.startswith('{"original":"plan-shell-probe"'):
+            send(id=rid, result=result)
+            assert "marui_terminal" in dynamic_tool_names[thread]
+            memory_call(thread, turn, "marui_terminal", {"command": "pwd"}, reply="checked")
+            continue
+        if text == "plan-shell-probe":
+            send(id=rid, result=result)
+            assert "ubuntu_runner_shell" in dynamic_tool_names[thread]
+            assert "tool_develop" not in dynamic_tool_names[thread]
+            if plan_turns[thread] not in repairing:
+                memory_call(thread, turn, "ubuntu_runner_shell", {"script": "pwd"}, reply="invalid plan")
+                continue
+            reply = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["인사"],
+                "preview": "- {{step:1}}", "tasks": [{"service_id": "general", "intent": "answer",
+                "source": text, "approach": "인사를 작성합니다.", "request": "write a short greeting", "after": []}]})
+            memory_call(thread, turn, "ubuntu_runner_shell", {"script": "touch demo && cat demo && rm demo"}, reply=reply)
             continue
         if text.startswith("runner-probe"):
             send(id=rid, result=result)

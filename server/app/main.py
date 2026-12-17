@@ -83,12 +83,13 @@ CHAT_SETTINGS_PATH = "/v1/settings"
 CHAT_GENERAL_SETTINGS_PATH = "/v1/settings/general"
 CHAT_TOOL_APPROVAL_PATH = "/v1/settings/general/tool-approval"
 CHAT_GENERAL_CACHE_PATH = "/v1/settings/general/cache"
+CHAT_PERMISSIONS_PATH = "/v1/settings/workspace-permissions"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
 CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {"/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,tool_capabilities.PATH,tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
-                     CHAT_MEMORY_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
+                     CHAT_MEMORY_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
                      "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
 TTS_VOICES = {TTS_DEFAULT_VOICE, "ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural"}
@@ -1984,33 +1985,28 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             return await general_settings_view(who["owner_id"])
 
     @app.get(CHAT_TOOL_APPROVAL_PATH)
-    async def get_tool_approval_settings(scope: Literal["shell", "tool"] | None = None,
-                                         backend: Literal["codex", "antigravity"] = "antigravity", who=Owner):
+    async def get_tool_approval_settings(scope: Literal["tool"] | None = None,
+                                         backend: Literal["antigravity"] = "antigravity", who=Owner):
         async with db.lock:
             client = await db.one("""
-                SELECT role, shell_access, general_tool_access, general_tool_approval_mode, general_shell_approval_mode
+                SELECT role, general_tool_access, general_tool_approval_mode
                 FROM clients WHERE owner_id=? AND enabled=1
             """, (who["owner_id"],))
             if client is None:
                 raise ApiError("invalid_api_key", 401)
-            if scope == "shell" or (scope is None and backend == "codex"):
-                return {"enabled": True, "mode": client["general_shell_approval_mode"]}
             return {"enabled": can_approve_general_tools(client), "mode": client["general_tool_approval_mode"]}
 
     @app.put(CHAT_TOOL_APPROVAL_PATH)
-    async def put_tool_approval_settings(body: ToolApprovalSettingsEdit, scope: Literal["shell", "tool"] | None = None,
-                                         backend: Literal["codex", "antigravity"] = "antigravity", who=Owner):
+    async def put_tool_approval_settings(body: ToolApprovalSettingsEdit, scope: Literal["tool"] | None = None,
+                                         backend: Literal["antigravity"] = "antigravity", who=Owner):
         async with db.tx():
-            client = await db.one("SELECT role, shell_access, general_tool_access FROM clients WHERE owner_id=? AND enabled=1",
+            client = await db.one("SELECT role, general_tool_access FROM clients WHERE owner_id=? AND enabled=1",
                                   (who["owner_id"],))
             if client is None:
                 raise ApiError("invalid_api_key", 401)
-            if scope == "shell" or (scope is None and backend == "codex"):
-                await db.run("UPDATE clients SET general_shell_approval_mode=? WHERE owner_id=?", (body.mode, who["owner_id"]))
-            else:
-                if not can_approve_general_tools(client):
-                    raise ApiError("general_tool_access_required", 403)
-                await db.run("UPDATE clients SET general_tool_approval_mode=? WHERE owner_id=?", (body.mode, who["owner_id"]))
+            if not can_approve_general_tools(client):
+                raise ApiError("general_tool_access_required", 403)
+            await db.run("UPDATE clients SET general_tool_approval_mode=? WHERE owner_id=?", (body.mode, who["owner_id"]))
             return {"enabled": True, "mode": body.mode}
 
     @app.delete(CHAT_GENERAL_CACHE_PATH)
@@ -2025,12 +2021,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     def permissions_view(rules):
         return {"content": rules, "revision": digest(rules)}
 
-    @app.get("/v1/settings/workspace-permissions")
+    @app.get(CHAT_PERMISSIONS_PATH)
     async def workspace_permissions(who=Owner):
         async with db.lock:
             return permissions_view(await db.workspace_permissions(who["owner_id"]))
 
-    @app.put("/v1/settings/workspace-permissions")
+    @app.put(CHAT_PERMISSIONS_PATH)
     async def change_workspace_permissions(body: GeneralMemoryPutBody, who=Owner):
         from .approvals import approval_policy_blocks
         from .general_fact_policy import POLICY_BLOCK, fact_policy
@@ -2905,7 +2901,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         continue
                     internal = await db.one("SELECT session_id,turn_id FROM turns WHERE service_task_id=? AND status='running'",
                                             (part["task_id"],)) if part["task_id"] else {"session_id":result["session_id"],"turn_id":part["part_turn_id"]}
-                    scopes = ("service_terminal", "general") if part["task_id"] else ("general", "general_other", "general_terminal", "terminal")
+                    scopes = ("service_terminal", "general") if part["task_id"] else ("general", "general_other")
                     if internal and (pending := service.approvals.pending_for(internal["turn_id"], scopes=scopes)):
                         state["approvals"].append({"approval_turn":internal,"approvals":pending})
                     else:

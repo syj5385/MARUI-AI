@@ -12,14 +12,14 @@ from .store import uid
 POLICY_BLOCK = re.compile(r"^```marui-approval[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.MULTILINE | re.DOTALL)
 POLICY_RULE = re.compile(r"(allow|deny|ask) ([a-z][a-z_]*)(?: (.+))?")
 PATH_KEYS = {"path", "paths", "filepath", "filepaths", "absolutepath", "filename", "targetfile"}
-GENERAL_SCOPES = {"general", "general_other", "general_terminal"}
+GENERAL_SCOPES = {"general", "general_other"}
 
 
 def approval_policy_blocks(instructions):
     return tuple(POLICY_BLOCK.findall(instructions or ""))
 
 
-def instruction_decision(instructions, tool):
+def instruction_decision(instructions, tool, *, service=False):
     blocks = approval_policy_blocks(instructions)
     if len(blocks) != 1:
         return "ask"
@@ -32,6 +32,9 @@ def instruction_decision(instructions, tool):
         if rule is None:
             return "ask"
         decision, kind, target = rule.groups()
+        # Shell rules apply only to managed service profiles.
+        if kind == "execute" and not service:
+            continue
         path = command = None
         if target is not None:
             if target.startswith("/"):
@@ -81,7 +84,7 @@ def runner_decision(row, job):
         checks.append((row["runner_shell_mode"], {"kind": "execute", "rawInput": {"command": command}}))
     if installing or not (bash and source.strip() in {"pwd", "pwd -P", "pwd -L", "ls", "ls -l", "ls -la", "date", "whoami", "uname", "uname -a", "true", "false", ":"}):
         checks.append((row["runner_file_mode"], {"kind": "edit", "rawInput": {}}))
-    outcomes = [instruction_decision(row["instructions"], tool) if mode == "conditional"
+    outcomes = [instruction_decision(row["instructions"], tool, service=True) if mode == "conditional"
                 else "allow" if mode == "auto" else "ask" for mode, tool in checks]
     return next((action for action in ("deny", "ask") if action in outcomes), "allow")
 
@@ -100,7 +103,7 @@ class Approvals:
         if pending is None:
             return False
         future, scope, approval = pending
-        permitted = {"service_terminal": service_terminal, "terminal": True, "general_terminal": True, "general": general_tools, "general_other": general_tools, "operator": operator}
+        permitted = {"service_terminal": service_terminal, "general": general_tools, "general_other": general_tools, "operator": operator}
         if future.done() or not permitted.get(scope) or ((scope in GENERAL_SCOPES or approval.get("single_use")) and decision == "allow_turn"):
             return False
         if decision in {*execution_policy.MODES, "tool_turn", "read_turn"}:
@@ -190,22 +193,15 @@ class Approvals:
         decision = "deny"
         async with self.db.tx():
             client = await self.db.one("""
-                SELECT role, shell_access, general_tool_access, general_tool_approval_mode, general_shell_approval_mode
+                SELECT role, shell_access, general_tool_access, general_tool_approval_mode
                 FROM clients WHERE owner_id=? AND enabled=1
             """, (turn["owner_id"],))
             if signal.is_set() or client is None:
                 return False
-            if scope == "general_terminal" and client["general_shell_approval_mode"] is None:
-                scope = "terminal"
             if scope in GENERAL_SCOPES:
-                if scope == "general_terminal":
-                    permitted = True
-                    mode = client["general_shell_approval_mode"]
-                else:
-                    permitted = can_approve_general_tools(client)
-                    mode = client["general_tool_approval_mode"] if scope == "general" else "ask"
-                if not permitted:
+                if not can_approve_general_tools(client):
                     return False
+                mode = client["general_tool_approval_mode"] if scope == "general" else "ask"
                 if execution:
                     owner = turn["owner_id"]
                     default = client["general_tool_approval_mode"]
@@ -263,7 +259,7 @@ class Approvals:
                             return policy == "allow"
                         requested = {**requested, "single_use": True, "runner_service": {
                             "registration_id": row["registration_id"], "name": row["name"], "revision": row["revision"]}}
-            elif scope not in ("terminal", "service_terminal") and client["role"] != "operator":
+            elif scope != "operator" or client["role"] != "operator":
                 return False
             # Recheck the setting after entering the transaction so simultaneous requests agree.
             if not requested.get("single_use") and scope in self.allowed_turns.get(turn_id, ()):

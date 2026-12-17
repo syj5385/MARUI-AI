@@ -1511,6 +1511,13 @@ async def test_persistent_browser_chat_login(tmp_path):
             assert "Max-Age=2592000" in accepted.headers["set-cookie"]
             assert all(flag in accepted.headers["set-cookie"] for flag in ("HttpOnly", "Secure", "SameSite=strict"))
             saved_cookie = client.cookies[CHAT_COOKIE]
+            path = "/v1/settings/workspace-permissions"
+            assert (await client.get(path)).status_code == 401
+            revision = (await client.get(path, headers=page)).json()["revision"]
+            payload = {"content": "test rule", "expected_revision": revision}
+            assert (await client.put(path, headers=page, json=payload)).status_code == 403
+            assert (await client.put(path, headers=page | origin, json=payload)).is_success
+            assert (await client.get(path, headers=page)).json()["content"] == "test rule"
             assert (await client.get(capabilities)).status_code == 401
             assert (await client.get("/v1/admin/keys", headers=page)).status_code == 401
             assert (await client.get("/metrics", headers=page)).status_code == 401

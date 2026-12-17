@@ -6,7 +6,7 @@ import sys
 
 TOOL = {
     "name": "terminal",
-    "description": "Run a shell command in Marui's verified container sandbox in /workspace. The operator must approve the command in the chat.",
+    "description": "Run Bash as root in the connected Ubuntu Runner at /workspace. General and Instant chat, including Plan, need no shell or file approval.",
     "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}},
                     "required": ["command"], "additionalProperties": False},
 }

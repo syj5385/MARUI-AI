@@ -350,9 +350,12 @@ class Dispatch:
                         schedule_source_only=bool(READ_STATE.intersection(details["operations"])))
                 elif tid.startswith("gateway."):
                     key=item.spec["name"]
-                    details["constraints"].update(
-                        requires_runner=key in {"ubuntu_runner_shell","tool_develop"},
-                        approval="single_use" if key in {"general_memory_edit","general_memory_delete","tool_secure_input"} else "per operation")
+                    shell = key in {"ubuntu_runner_shell", "marui_terminal"}
+                    details["constraints"]["requires_runner"] = shell or key == "tool_develop"
+                    if shell and self.channel in CHAT_CHANNELS:
+                        details["constraints"]["approval"] = "none"
+                    elif key in {"general_memory_edit", "general_memory_delete", "tool_secure_input"}:
+                        details["constraints"]["approval"] = "single_use"
                 return True, encoded(details)
             if item.mode!="on_demand":
                 return denied("use_direct_tool")

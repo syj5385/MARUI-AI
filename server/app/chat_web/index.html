@@ -19,7 +19,7 @@
   <script defer src="/keys/actions.js?v=image-actions-1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=service-workspace-1"></script>
+  <script defer src="/conversions/app.js?v=chat-shell-1"></script>
   <script defer src="/conversions/runner.js?v=chat-upload-1"></script>
   <script defer src="/conversions/schedules.js?v=extension-1"></script>
   <script defer src="/conversions/skills.js?v=tool-sdk-8"></script>
@@ -136,7 +136,7 @@
                   <button id="attach-file" class="plain-icon attach-icon-btn" type="button" aria-label="텍스트·ZIP 파일" title="텍스트·ZIP 파일 (각 10MB 이하)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></button>
                 </div>
               </div>
-              <button id="plan-toggle" class="plain-button" type="button" aria-label="Plan 모드" aria-pressed="false" title="계획을 검토한 뒤 실행">Plan</button>
+              <button id="plan-toggle" class="plain-button" type="button" aria-label="Plan 모드. Ubuntu Runner 셸은 계획 승인 전에도 실행됩니다." aria-pressed="false" title="계획 검토 · Ubuntu Runner 셸은 승인 전에도 실행 가능">Plan</button>
             </div>
             <div class="send-actions">
               <button id="settings-picker" class="button quiet settings-trigger" type="button" aria-label="모델과 추론 수준 선택" aria-haspopup="dialog" aria-controls="model-dialog">
@@ -474,6 +474,7 @@
             <label for="general-runner">일반 대화 Ubuntu runner 연결</label>
             <input id="general-runner" class="toggle-switch" type="checkbox" role="switch" disabled>
           </div>
+          <p class="muted">일반·Instant에서 연결한 Ubuntu Runner는 Plan 승인 전에도 셸 명령과 파일 변경을 확인 없이 실행합니다.</p>
           <p id="general-runner-status" class="feedback" role="status" hidden></p>
           <p id="general-settings-status" class="feedback" role="status" hidden></p>
         </div>

@@ -31,8 +31,9 @@ def test_conditional_approval_requires_an_explicit_matching_rule():
     assert instruction_decision(policy.replace("deny edit", "allow read *"), tool) == "ask"
     command_policy = '```marui-approval\nallow execute "pwd"\n```'
     command = {"kind": "execute", "rawInput": {"command": "pwd"}}
-    assert instruction_decision(command_policy, command) == "allow"
-    assert instruction_decision(command_policy, command | {"rawInput": {"command": "pwd; echo extra"}}) == "ask"
+    assert instruction_decision(command_policy, command) == "ask"
+    assert instruction_decision(command_policy, command, service=True) == "allow"
+    assert instruction_decision(command_policy, command | {"rawInput": {"command": "pwd; echo extra"}}, service=True) == "ask"
 
 
 def test_product_guide_grant_only_applies_to_the_curated_file():
@@ -494,10 +495,10 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                 assert (await client.patch(grant_path, headers=ADMIN, json=key_update | {"general_tool_access": False})).status_code == 200
                 assert (await client.get(approval_settings, headers=OTHER)).json() == {"enabled": False, "mode": "ask"}
 
-                shell_settings = approval_settings + "?scope=shell"
-                assert (await client.put(shell_settings, headers=OTHER, json={"mode": "auto"})).status_code == 200
-                assert (await client.patch(grant_path, headers=ADMIN, json=key_update | {"shell_access": False})).status_code == 200
-                assert (await client.get(shell_settings, headers=OTHER)).json() == {"enabled": True, "mode": "auto"}
+                for suffix in ("?scope=shell", "?backend=codex"):
+                    assert (await client.get(approval_settings + suffix, headers=OTHER)).status_code == 422
+                    assert (await client.put(approval_settings + suffix, headers=OTHER, json={"mode":"auto"})).status_code == 422
+                assert (await client.get(approval_settings, headers=OTHER)).json()["mode"] == "ask"
 
                 async def execute(db, owner, channel, args, signal):
                     assert (owner, channel, args) == ("other", "general", {"script":"pwd"})

@@ -169,7 +169,7 @@ class ACPConnection:
                 and isinstance(tool, dict) and read_product_guide(tool)):
             option = options["allow_once"]
         elif sid in self.terminal_bridges and options.get("allow_once") and isinstance(tool, dict) and marui_terminal_bridge(tool):
-            # The authenticated broker separately approves execution of the actual shell command.
+            # Only the authenticated Marui bridge reaches the connected Ubuntu guest.
             option = options["allow_once"]
         elif (sid in self.memory_bridges and options.get("allow_once") and isinstance(tool, dict)
               and tool.get("kind") == "other" and isinstance(tool.get("title"), str)

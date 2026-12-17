@@ -3187,7 +3187,7 @@ function approvalCard(path, approval) {
   const feedback = node("p", "muted");
   feedback.setAttribute("role", "status");
   const choices = [["deny", "거부"], ["allow", "이번만 허용"]];
-  const canAllowTurn = !approval.single_use && !["general", "general_other", "general_terminal", "codex_general"].includes(approval.scope);
+  const canAllowTurn = !approval.single_use && !["general", "general_other"].includes(approval.scope);
   const runner = approval.scope === "service_terminal" && approval.runner_service;
   const execution = approval.execution;
   if (execution) {
@@ -5774,7 +5774,7 @@ el("workspace-permissions").addEventListener("click", async (event) => {
       title: "도구 승인과 외부 기억 권한", text: file.content, mono: true, trigger,
       onSave: content => api(path, "PUT", {content, expected_revision: file.revision}),
     });
-    el("fullscreen-editor-text").placeholder = "조건부 승인은 marui-approval, 외부 조회 결과 저장은 marui-memory 코드 블록으로 작성하세요. 비워 두면 조건부 실행은 매번 묻고 외부 도구 결과는 기억하지 않습니다.";
+    el("fullscreen-editor-text").placeholder = "일반 도구의 조건부 승인은 marui-approval, 외부 조회 결과 저장은 marui-memory 코드 블록으로 작성하세요. 비워 두면 조건부 실행은 매번 묻고 외부 도구 결과는 기억하지 않습니다.";
   } catch (error) {
     notice("general-memory-status", describe(error), true);
   }

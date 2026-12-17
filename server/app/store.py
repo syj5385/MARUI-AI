@@ -618,7 +618,7 @@ CREATE TABLE IF NOT EXISTS tool_library_preferences (
 );
 """
 
-SCHEMA_VERSION = 48
+SCHEMA_VERSION = 49
 
 
 def uid(prefix):
@@ -811,16 +811,6 @@ class Store:
                 if "general_tool_approval_mode" not in columns:
                     await self.db.execute("ALTER TABLE clients ADD COLUMN general_tool_approval_mode TEXT NOT NULL DEFAULT 'ask'")
                 await self.db.execute("PRAGMA user_version=27")
-            if version < 28:
-                columns = {column["name"] for column in await self.all("PRAGMA table_info(clients)")}
-                if not {"codex_tool_approval_mode", "general_shell_approval_mode"} & columns:
-                    await self.db.execute("ALTER TABLE clients ADD COLUMN codex_tool_approval_mode TEXT")
-                await self.db.execute("PRAGMA user_version=28")
-            if version < 29:
-                columns = {column["name"] for column in await self.all("PRAGMA table_info(clients)")}
-                if "general_shell_approval_mode" not in columns:
-                    await self.db.execute("ALTER TABLE clients RENAME COLUMN codex_tool_approval_mode TO general_shell_approval_mode")
-                await self.db.execute("PRAGMA user_version=29")
             if version < 30:
                 columns = {column["name"] for column in await self.all("PRAGMA table_info(sessions)")}
                 if "general_memory_tools" not in columns:
@@ -982,7 +972,12 @@ class Store:
                     WHERE display_name IN ('터미널','Terminal','terminal') AND registration_id IN
                         (SELECT registration_id FROM managed_services WHERE service_id='terminal')""")
                 await self.run("PRAGMA user_version=48")
-            # Additive and backward compatible with existing v48 installations.
+            if version < 49:
+                columns = {row["name"] for row in await self.all("PRAGMA table_info(clients)")}
+                for column in ("general_shell_approval_mode", "codex_tool_approval_mode"):
+                    if column in columns:
+                        await self.run(f"ALTER TABLE clients DROP COLUMN {column}")
+                await self.run("PRAGMA user_version=49")
             if not any(c["name"]=="tool_runner_root" for c in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN tool_runner_root INTEGER NOT NULL DEFAULT 0 CHECK(tool_runner_root IN (0,1))")
             if not any(c["name"]=="runner_file_access" for c in await self.all("PRAGMA table_info(clients)")):

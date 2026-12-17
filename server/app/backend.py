@@ -19,7 +19,7 @@ TERMINAL_TOOL = "marui_terminal"
 TERMINAL_SPEC = {
     "type": "function",
     "name": TERMINAL_TOOL,
-    "description": "Run a shell command inside Marui's isolated container in /workspace. The operator reviews execution. Use this to inspect the container or workspace.",
+    "description": "Run Bash as root in the connected Ubuntu Runner at /workspace. General and Instant chat, including Plan, need no shell or file approval.",
     "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}},
                     "required": ["command"], "additionalProperties": False},
 }

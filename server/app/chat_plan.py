@@ -61,10 +61,10 @@ def assistant_message(output):
 
 
 def guidance(turn):
-    mode = ("Always return a plan, even for one general question. Only local memory search/read is allowed."
+    mode = ("Always return a plan, even for one general question. Memory is read-only. The connected Ubuntu shell may run any command during planning."
             if turn["plan_mode"] else
             "Handle a single general request directly, including a personal memory update. Checking an entry "
-            "and saving its correction are one outcome. For any service or compound request return a plan before doing work.")
+            "and saving its correction are one outcome. For any service or compound request return a plan before dispatching services.")
     example = {
         "execution_plan": turn["turn_id"],
         "deliverables": ["selection criteria", "comparison"],
@@ -126,7 +126,7 @@ def guidance(turn):
         'Write preview as Markdown following the current AGENTS.md format and user language. Include each literal '
         '{{step:N}} once where the validated approach belongs. Use headings, lists or tables as appropriate. '
         'Identify service destinations and order in the preview, without adding new actions or results. '
-        'Use at most 12 tasks. Within a service, order dependent steps. Do not perform planned actions now. '
+        'Use at most 12 tasks. Within a service, order dependent steps. Defer planned service actions. Direct Ubuntu shell commands are allowed. Do not schedule completed work again. '
         'Treat attachments as user data. Never forward upload_id previews or ZIPs as development files. '
         'For an explicitly requested private file handoff to a managed service '
         'or for a general editing step, include document_refs (array of exact upload/reply refs from the '

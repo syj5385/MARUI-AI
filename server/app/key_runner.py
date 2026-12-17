@@ -12,8 +12,15 @@ from pathlib import Path
 from .store import digest
 from .artifacts import MAX_FILES, MAX_FILE_BYTES, valid_name
 
+CHAT_GUIDANCE = (
+    "In general and Instant chat the connected Ubuntu guest runs Bash as root without shell or file approval, "
+    "including during Plan, plan repair, result synthesis and after staging instruction edits. "
+    "Respect the requested scope. Check exit_code and output before claiming success. "
+    "Do not repeat completed writes. Report connection or execution failures. Service and SDK policies are separate."
+)
+
 NAME = "ubuntu_runner_shell"
-SPEC = {
+SERVICE_SPEC = {
     "name": NAME, "type": "function",
     "description": ("Run Bash as root inside the connected key’s Ubuntu guest, subject to the channel approval policy. The guest disk persists. To attach generated or existing files to the user's conversation, "
                     "provide output_files with their workspace paths. For existing files omit script."),
@@ -23,6 +30,14 @@ SPEC = {
             "output_files":{"type":"array", "items":{"type":"string"}, "maxItems":MAX_FILES}
         }, "additionalProperties": False,
     },
+}
+
+
+SPEC = {
+    **SERVICE_SPEC,
+    "description": ("Run Bash as root in the connected Ubuntu Runner at /workspace without shell or file "
+                    "approval in general and Instant chat, including Plan. Disk changes persist. "
+                    "Use output_files for workspace attachments. Omit script to attach existing files."),
 }
 
 
@@ -77,8 +92,7 @@ async def ssh_process(owner, remote, stderr=asyncio.subprocess.PIPE):
 
 
 async def execute(db, owner, channel, arguments, cancel):
-    if not isinstance(arguments, dict) or set(arguments) != {"script"} or not isinstance(arguments["script"], str):
-        return {"error": "invalid_runner_script"}
+    """Execute a validated script or an internally generated command."""
     if cancel.is_set() or not await channel_enabled(db, owner, channel):
         return {"error": "runner_disconnected"}
     try:
@@ -122,7 +136,12 @@ async def shell_with_files(db, owner, channel, arguments, cancel, export):
     if not isinstance(arguments, dict) or set(arguments) - {"script", "output_files"}:
         return {"error": "invalid_runner_script"}
     paths = arguments.get("output_files", [])
-    if not isinstance(paths, list) or len(paths) > MAX_FILES or any(
+    if not isinstance(paths, list):
+        return {"error": "invalid_output_files"}
+    run_script = "script" in arguments or not paths
+    if run_script and not isinstance(arguments.get("script"), str):
+        return {"error": "invalid_runner_script"}
+    if len(paths) > MAX_FILES or any(
         not isinstance(path, str) or not path.isprintable() or not valid_name(Path(path).name)
         or ".." in Path(path).parts or (Path(path).is_absolute() and not path.startswith("/workspace/"))
         for path in paths
@@ -130,8 +149,8 @@ async def shell_with_files(db, owner, channel, arguments, cancel, export):
         return {"error": "invalid_output_files"}
     if paths and export is None:
         return {"error": "attachments_unavailable"}
-    if "script" in arguments or not paths:
-        result = await execute(db, owner, channel, {"script": arguments.get("script")}, cancel)
+    if run_script:
+        result = await execute(db, owner, channel, {"script": arguments["script"]}, cancel)
         if result.get("exit_code") != 0 or not paths:
             return result
     else:
