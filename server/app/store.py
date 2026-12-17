@@ -409,58 +409,16 @@ CREATE TABLE IF NOT EXISTS tool_install_receipts (
     name TEXT NOT NULL, status TEXT NOT NULL, error TEXT, tool_id TEXT, version TEXT, created REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS receipt_owner ON tool_install_receipts(owner_id,created);
-CREATE TABLE IF NOT EXISTS tool_extension_requests (
+CREATE TABLE IF NOT EXISTS sdk_request_archive (
     id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
-    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
-    channel TEXT NOT NULL, tool_name TEXT NOT NULL, capability TEXT NOT NULL, reason TEXT NOT NULL,
-    status TEXT NOT NULL, created REAL NOT NULL
+    tool_name TEXT, capability TEXT, created REAL, status TEXT
 );
-CREATE INDEX IF NOT EXISTS extension_owner ON tool_extension_requests(owner_id,created);
-CREATE TABLE IF NOT EXISTS extension_workflows (
-    request_id TEXT PRIMARY KEY REFERENCES tool_extension_requests(id) ON DELETE CASCADE,
-    source_turn TEXT REFERENCES turns(turn_id) ON DELETE SET NULL,
-    card_turn TEXT UNIQUE REFERENCES turns(turn_id) ON DELETE SET NULL,
-    notice_turn TEXT UNIQUE REFERENCES turns(turn_id) ON DELETE SET NULL,
-    state TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, updated REAL NOT NULL,
-    detail TEXT NOT NULL DEFAULT '', release TEXT, review TEXT, authority TEXT,
-    budget INTEGER NOT NULL DEFAULT 3600, elapsed REAL NOT NULL DEFAULT 0,
-    repairs INTEGER NOT NULL DEFAULT 0, resume_turn TEXT UNIQUE
+CREATE TABLE IF NOT EXISTS first_use_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE, operations TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS extension_drafts (
-    request_id TEXT PRIMARY KEY REFERENCES extension_workflows ON DELETE CASCADE,
-    candidate TEXT, failure TEXT, started REAL
-);
-CREATE TABLE IF NOT EXISTS extension_releases (
-    digest TEXT PRIMARY KEY, manifest TEXT NOT NULL, created REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sdk_execution_defaults (
-    digest TEXT PRIMARY KEY REFERENCES extension_releases ON DELETE CASCADE,
-    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
-    mode TEXT NOT NULL CHECK(mode IN ('auto','conditional','ask'))
-);
-CREATE TABLE IF NOT EXISTS extension_deployments (
-    digest TEXT PRIMARY KEY, request_id TEXT NOT NULL, state TEXT NOT NULL, updated REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sdk_access (
-    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
-    digest TEXT NOT NULL REFERENCES extension_releases ON DELETE CASCADE,
-    PRIMARY KEY(owner_id,digest)
-);
-CREATE TABLE IF NOT EXISTS extension_events (
-    request_id TEXT NOT NULL REFERENCES extension_workflows(request_id) ON DELETE CASCADE,
-    revision INTEGER NOT NULL, state TEXT NOT NULL, actor TEXT NOT NULL, release TEXT,
-    created REAL NOT NULL, PRIMARY KEY(request_id,revision)
-);
-CREATE TABLE IF NOT EXISTS extension_failures (
-    request_id TEXT NOT NULL, revision INTEGER NOT NULL, code TEXT NOT NULL, detail TEXT NOT NULL,
-    PRIMARY KEY(request_id,revision),
-    FOREIGN KEY(request_id,revision) REFERENCES extension_events(request_id,revision) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS tool_extension_installs (
-    request_id TEXT PRIMARY KEY REFERENCES tool_extension_requests(id) ON DELETE CASCADE,
-    candidate_hash TEXT NOT NULL, proposal_id TEXT NOT NULL UNIQUE, turn_id TEXT NOT NULL,
-    state TEXT NOT NULL CHECK(state IN ('pending','installed','rejected','interrupted')),
-    error TEXT, tool_id TEXT, version TEXT, updated REAL NOT NULL
+CREATE TABLE IF NOT EXISTS temporary_scripts (
+    session_id TEXT REFERENCES sessions ON DELETE CASCADE, tool_id TEXT, version TEXT,
+    skill TEXT NOT NULL, PRIMARY KEY(session_id,tool_id,version)
 );
 CREATE TABLE IF NOT EXISTS tool_development_settings (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
@@ -618,7 +576,7 @@ CREATE TABLE IF NOT EXISTS tool_library_preferences (
 );
 """
 
-SCHEMA_VERSION = 49
+SCHEMA_VERSION = 50
 
 
 def uid(prefix):
@@ -643,6 +601,7 @@ class Store:
     def __init__(self, path=DATA):
         self.path = path
         self.lock = asyncio.Lock()
+        self.tool_database_locks = {}
         self.general_context = GeneralContextStore(Path(path))
 
     async def open(self):
@@ -978,6 +937,21 @@ class Store:
                     if column in columns:
                         await self.run(f"ALTER TABLE clients DROP COLUMN {column}")
                 await self.run("PRAGMA user_version=49")
+            if version < 50:
+                from .vault import migrate_v49_links
+                await migrate_v49_links(self)
+                if await self.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tool_extension_requests'"):
+                    await self.run("""INSERT OR IGNORE INTO sdk_request_archive
+                        SELECT id,owner_id,tool_name,capability,created,
+                            CASE WHEN status IN ('pending','reviewed') THEN 'retired' ELSE status END
+                        FROM tool_extension_requests""")
+                    await self.run("""UPDATE turns SET status='cancelled' WHERE status IN ('queued','running')
+                        AND turn_id IN (SELECT resume_turn FROM extension_workflows)""")
+                    for legacy in ("tool_extension_installs","extension_failures","extension_events","extension_drafts",
+                                   "sdk_access","sdk_execution_defaults","extension_deployments","extension_releases",
+                                   "extension_workflows","tool_extension_requests"):
+                        await self.run("DROP TABLE IF EXISTS "+legacy)
+                await self.run("PRAGMA user_version=50")
             if not any(c["name"]=="tool_runner_root" for c in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN tool_runner_root INTEGER NOT NULL DEFAULT 0 CHECK(tool_runner_root IN (0,1))")
             if not any(c["name"]=="runner_file_access" for c in await self.all("PRAGMA table_info(clients)")):

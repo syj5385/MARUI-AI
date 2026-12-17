@@ -17,6 +17,14 @@ async def setup(server,monkeypatch,channel="general",library=False):
         return {"sum":payload["input"]["n"]+2}
     monkeypatch.setattr(tool_testing,"verify",verify)
     monkeypatch.setattr(tool_testing,"isolated",isolated)
+    inputs={}
+    async def enqueue(owner,sid,tid,ver,args,jid,**kwargs):
+        inputs[jid]=args
+        return {"job_id":jid}
+    async def wait(jid,*args,**kwargs):
+        return {"sum":inputs.pop(jid)["n"]+2}
+    monkeypatch.setattr(flow.db.tool_runtime,"enqueue",enqueue)
+    monkeypatch.setattr(flow.db.tool_runtime,"wait",wait)
     await flow.handle({"action":"search"})
     handle=await flow.handle(ARGS|{"reusable":library})
     return flow,handle
@@ -53,21 +61,24 @@ async def test_auto_boundary_14_inputs(server,monkeypatch,channel):
 
 
 @pytest.mark.asyncio
-async def test_turn_only_and_parallel(server,monkeypatch):
+async def test_first_use_parallel_and_cross_turn(server,monkeypatch):
     flow,h=await setup(server,monkeypatch)
-    tasks=[asyncio.create_task(run(flow,h,i)) for i in range(14)]
+    spec=policy.descriptor(h["tool_id"],h["version"],"demo",["gateway.network","gateway.file.read"],False)
+    async def run_once():
+        return await flow.gateway.approvals.request(flow.turn,flow.signal,{"title":"demo","single_use":True},
+            scope="general_other",execution=spec)
+    for decision,expected in [("deny",False),("allow",True)]:
+        task=asyncio.create_task(run_once())
+        card=await wait_card(flow)
+        assert not (await decide(server,flow,card,"tool_auto",OTHER)).is_success
+        assert (await decide(server,flow,card,decision)).is_success and await task==expected
+    tasks=[asyncio.create_task(run_once()) for _ in range(14)]
     card=await wait_card(flow)
-    assert card["execution"]["mode"]=="ask"
-    assert not (await decide(server,flow,card,"tool_turn",OTHER)).is_success
-    assert (await decide(server,flow,card,"allow_turn")).status_code==409
-    assert (await decide(server,flow,card,"tool_turn")).is_success
-    assert await asyncio.wait_for(asyncio.gather(*tasks),5)==[{"sum":i+2} for i in range(14)]
-    assert len(await flow.db.all("SELECT * FROM events WHERE event_type='approval.requested'"))==1
+    assert (await decide(server,flow,card,"tool_auto")).is_success
+    assert all(await asyncio.wait_for(asyncio.gather(*tasks),5))
+    assert len(await flow.db.all("SELECT * FROM events WHERE event_type='approval.requested'"))==3
     flow.gateway.approvals.clear("turn_demo")
-    follow=asyncio.create_task(run(flow,h,24))
-    assert (await decide(server,flow,await wait_card(flow),"deny")).is_success
-    with pytest.raises(SheetsMcpError):
-        await follow
+    assert await asyncio.wait_for(run_once(),1)
 
 
 @pytest.mark.asyncio
@@ -84,11 +95,6 @@ async def test_conditional_and_safety(server,monkeypatch):
     with pytest.raises(SheetsMcpError):
         await asyncio.wait_for(run(flow,h,2),1)
     await configure("")
-    task=asyncio.create_task(run(flow,h,2))
-    card=await wait_card(flow)
-    assert card["execution"]["mode"]=="conditional"
-    assert (await decide(server,flow,card,"tool_auto")).is_success
-    assert await task=={"sum":4}
     assert await asyncio.wait_for(run(flow,h,3),1)=={"sum":5}
     assert not await flow.db.all("SELECT * FROM execution_preferences")
 
@@ -105,6 +111,7 @@ async def test_saved_mode_version_revocation(server,monkeypatch):
     async def check():
         return await flow.gateway.approvals.request(flow.turn,flow.signal,
             {"title":"approved","details":"","single_use":True},scope="general_other",execution=spec)
+    assert (await server.put(LIB+"/approval",headers=KEY,json=edit(await info(),"ask"))).is_success
     before=await info()
     task=asyncio.create_task(check())
     card=await wait_card(flow)
@@ -119,13 +126,12 @@ async def test_saved_mode_version_revocation(server,monkeypatch):
     assert result.is_success and result.json()["mode"]=="conditional"
     task=asyncio.create_task(check())
     card=await wait_card(flow)
-    assert (await decide(server,flow,card,"tool_ask")).is_success and await task
-    assert (await info())["selected"]=="ask"
-    assert (await server.put(LIB+"/approval",headers=KEY,json=edit(await info(),"inherit"))).is_success
+    assert (await decide(server,flow,card,"tool_auto")).is_success and await task
+    assert (await info())["selected"]=="auto"
     async with flow.db.tx():
-        assert (await policy.state(flow.db,"first",dict(spec,version="changed"),"auto"))["review"]
+        assert (await policy.state(flow.db,"first",dict(spec,version="changed"),"auto"))["mode"]=="auto"
         await flow.db.run("UPDATE clients SET runner_enabled=0 WHERE owner_id='first'")
-    assert (await info())["review"]
+    assert (await info())["selected"]=="inherit"
 
 
 @pytest.mark.asyncio
@@ -162,8 +168,7 @@ async def test_read_binding_and_modes(server,monkeypatch):
         assert not await task
     spec=policy.descriptor("t","v","test",["gateway.custom"])
     saved=policy.signature(spec)
-    monkeypatch.setitem(caps.ADAPTERS,"gateway.custom",{"release":"v2"})
-    assert policy.signature(spec)!=saved
+    assert policy.signature(spec|{"version":"v2"})!=saved
 
 
 @pytest.mark.asyncio

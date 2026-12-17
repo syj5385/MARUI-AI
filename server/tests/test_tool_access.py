@@ -1,5 +1,5 @@
 import pytest
-from app import tool_capabilities as caps, tool_development as dev, extension_runtime as sdk
+from app import tool_capabilities as caps, tool_development as dev
 from app.sheets_mcp_client import SheetsMcpError
 from test_tool_development import ARGS
 from test_gateway import KEY,server
@@ -18,6 +18,5 @@ def test_retired_transport(name):
 async def test_no_relay_registration(server):
     for path in ("/v1/admin/keys/first/secure-targets","/v1/tool-library/grants"):
         assert (await server.get(path,headers=KEY)).status_code in (404,405)
-    from test_extension_agent import SAMPLE
-    import json
-    with pytest.raises(ValueError):sdk.parse(json.dumps(dict(SAMPLE,transport="registered_https")))
+    for path in ("/v1/tool-library/requests","/v1/admin/tool-requests","/v1/admin/sdk"):
+        assert (await server.get(path,headers=KEY)).status_code in (404,405)

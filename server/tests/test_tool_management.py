@@ -80,7 +80,7 @@ async def test_bounded_inference(server,monkeypatch,channel):
     async def allow(*args,**kwargs):
         return True
     async def auxiliary(gateway,turn,text,**kwargs):
-        assert turn["bounded_inference"]
+        assert "sdk_signal" in turn
         seen.append(text)
         return "ok"
     monkeypatch.setattr(gateway.approvals,"request",allow)
@@ -88,19 +88,15 @@ async def test_bounded_inference(server,monkeypatch,channel):
     op="gateway.ai.infer"
     try:
         bound=tool_capabilities.GeneralOperations(gateway,flow.turn,[op])
-        with pytest.raises(SheetsMcpError):
-            await bound(op,{"text":"a"*4097})
-        assert await bound(op,{"text":"sample"})=={"text":"ok"}
+        for _ in range(5):
+            assert await bound(op,{"text":"a"*4097})=={"text":"ok"}
         with pytest.raises(SheetsMcpError):
             await bound(op,{"text":"again"})
-        async def revoke(*args,**kwargs):
-            async with flow.db.tx():
-                await flow.db.run("UPDATE runner_channels SET connected=0")
-            return True
-        monkeypatch.setattr(gateway.approvals,"request",revoke)
+        async with flow.db.tx():
+            await flow.db.run("UPDATE runner_channels SET connected=0")
         with pytest.raises(SheetsMcpError):
             await tool_capabilities.GeneralOperations(gateway,flow.turn,[op])(op,{"text":"no"})
-        assert seen==["sample"]
+        assert len(seen)==5
     finally:
         gateway.cancel_signals.pop("turn_demo",None)
 

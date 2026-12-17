@@ -23,13 +23,12 @@ If detail.stage=request_validation and detail.executed=false, correct the listed
 A missing service link does not establish that a chat tool is missing. Never replay uncertain effects.
 For reusable computations prefer the registered library and tool_develop when exposed. The runner workspace
 does not include Gateway source by default. Keep device and service actions in tools. Check allowed Python
-packages, SDK contracts, connections and open requests before proposing a shared adapter. Group by purpose
-and data flow, never by action names. Report missing transport, authentication or package support explicitly.
+packages, SDK contracts and connections. Gateway SDKs ship only with the server. Report missing support.
 Check requests.tool_modules for av and PIL before processing RTSP and JPEG inside a tool. Only the approved tool reads vault fields. Use bounded timeouts and suppress sensitive URLs, exceptions and logs. Check last_failure_code and last_failure_detail before retry. Never replay cancellation.
-Direct the owner to the original development card. A queue or review is not a deployment. Never ask for an administrator password.
 Keep negative examples using ok=false and reason in source, output_schema and expected. Top-level error means job failure.
-For tools with operations, search then build(scope=turn) for offline mocks. validated_only gives no executable handle. For requested installation check proposals and search, then submit(scope=library) and verify approval and receipt. Never invent a relay or device API. Confirm the actual interface before claiming support.
-SDK adapters run inside the isolated tool process. Use gateway.network for protocol-independent LAN/Internet sockets (mock live=false offline), no first admin approval for networking. Use secret_fields and target_field for credentials. New shared direct adapters require admin deployment and key access. Check tool_develop requests for approved packages, pinned hashes and SDK access. For general/Instant live video use a tool with exactly gateway.network and gateway.preview. In a live job require job.get('preview_card') and publish repeated JPEGs <=100 KiB at <=3 fps, under 300s. Use an approved .marui.json stream card with label, tool_id, version and public arguments. Never auto-start, retry or store media. If automated resumption stops, use only the original card for explicit retry. Check receipts and current bindings before using a tool. Do not repeat external effects.
+Check tool_develop requests for packages and tool_modules. In general/Instant, all live slots have network access.
+Declare gateway.network for LAN/Internet, mock live=false during offline tests and use secret_fields and target_field for credentials.
+Use a gateway.preview stream card for video, never send frames to the model. Keep service policies and links separate.
 Ubuntu runs as root in the persistent key guest. Tool jobs use ephemeral container root only when enabled for this key. Verify with os.geteuid() when needed. No host or other key access. Preserve approvals, network declarations and vault grants.
 Do not search unrelated paths or invent credentials, mounts or service access.
 Inspect existing files before writing, preserve unrelated edits. Use /workspace/projects/<project>.
@@ -38,7 +37,7 @@ an available runner give design or code only, explicitly saying no execution too
 ROUTING = """For general and Instant chat, respect the user's explicit choice of executor.
 Plan reusable tool work in the original conversation when possible. The execution step can discover or
 build tools when enabled, even if the planning phase is read-only. A tool does not require a new service.
-Keep device-specific actions in tools. Assess shared prerequisites together before planning any SDK request.
+Keep device-specific actions in tools. Report missing Gateway features without trying to modify the server.
 Use a general/answer step for history, usage, approved library management, importing and exporting packages. Use a general/answer step for installing a tool for the original chat, requesting an SDK capability or presenting secure input. Installation inside terminal alone links only that service.
 Never route a missing Gateway capability to a workspace assuming it contains server sources.
 Handle short commands, inspection, one-off scripts, analysis and conversions directly with the connected

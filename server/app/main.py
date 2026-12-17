@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from . import chat_uploads, vault, extension_agent, extension_deploy, extension_flow, tool_capabilities, secure_actions, tool_development
+from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development
 from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
@@ -87,7 +87,7 @@ CHAT_PERMISSIONS_PATH = "/v1/settings/workspace-permissions"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
 CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
-LIBRARY_PATHS = {"/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,tool_capabilities.PATH,tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
+LIBRARY_PATHS = {"/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
                      CHAT_MEMORY_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
                      "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
@@ -481,7 +481,7 @@ class AgentOptions(Strict):
 
 
 class ToolDecision(Strict):
-    decision: Literal["allow", "allow_turn", "allow_service", "deny", "tool_turn", "tool_auto", "tool_conditional", "tool_ask", "read_turn"]
+    decision: Literal["allow", "allow_turn", "allow_service", "deny", "tool_turn", "tool_auto", "read_turn"]
 
 
 class Fork(Strict):
@@ -713,10 +713,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         db.tool_runtime.gateway = service
         db.diagnostic_tasks={}
         async with db.tx():
-            await db.run("UPDATE tool_extension_installs SET state='interrupted',error='operation_interrupted',updated=? WHERE state='pending'", (time.time(),))
             await db.run("UPDATE tool_diagnostics SET status='unchecked',reason='interrupted' WHERE status='running'")
-        async with db.tx():
-            await extension_flow.backfill(db)
         await db.tool_runtime.start()
         await service.start()
         comparison = asyncio.create_task(tool_library.index_existing(db))
@@ -726,17 +723,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         from . import key_runner
         runner_socket = os.getenv("KEY_RUNNER_CONTROL_SOCKET")
         controller_sync = asyncio.create_task(key_runner.reconcile(db, runner_socket)) if runner_socket else None
-        developer = asyncio.create_task(extension_agent.worker(service)) if runner_socket else None
-        deployer = asyncio.create_task(extension_deploy.worker(service)) if runner_socket else None
         try:
             yield
         finally:
-            if deployer is not None:
-                deployer.cancel()
-                await asyncio.gather(deployer,return_exceptions=True)
-            if developer is not None:
-                developer.cancel()
-                await asyncio.gather(developer,return_exceptions=True)
             if controller_sync is not None:
                 controller_sync.cancel()
                 await asyncio.gather(controller_sync, return_exceptions=True)
@@ -810,7 +799,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         requests = rates[(match["owner_id"],bucket) if bucket else match["owner_id"]]
         while requests and requests[0] <= now - 60:
             requests.popleft()
-        if len(requests) >= (max(RATE_LIMIT,240) if frames else RATE_LIMIT):
+        if len(requests) >= (max(RATE_LIMIT,4200) if frames else RATE_LIMIT):
             raise ApiError("rate_limit", 429)
         requests.append(now)
         return match
@@ -829,7 +818,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         token = request.cookies.get(chat_cookie, "")
         artifact_download = request.method == "GET" and route == "download_artifact"
         if not (len(token) == 43 and (request.headers.get("x-chat-client") == "web" or artifact_download)
-                and (route=="sdk_access" or path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/")))):
+                and (path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/")))):
             raise ApiError("invalid_api_key", 401)
         if request.method not in {"GET", "HEAD"}:
             require_browser_origin(request)
@@ -1479,8 +1468,22 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             code = str(exc) if str(exc) in {"skill_main_required", "skill_import_limit"} else "invalid_skill_package"
             raise ApiError(code, 422) from exc
 
+    async def manual_context(owner,sid,tid,version,args,session,request):
+        channel="instant" if session["instant"] else "general"
+        item=tool_history.target(owner,await packages.load(db,owner),tid)
+        temporary=item is None
+        if temporary:
+            item=await tool_runtime.temporary_target(db,owner,sid,tid,version)
+        if not item or item.version!=version:
+            raise ApiError("tool_version_changed",409)
+        cfg=await tool_policy.settings(db,owner)
+        if not temporary and channel not in tool_policy.rule(cfg,tid)["links"]:
+            raise ApiError("tool_not_allowed",409)
+        proof=await execution_approval.interactive(db,owner,sid,item,args,channel,request,ApiError,temporary=temporary)
+        return ({} if item.entry.get("operations") else None),proof
+
     @app.post("/v1/sessions/{session_id}/tool-jobs", status_code=202)
-    async def run_tool(session_id: str, body: ToolRun, who=Owner):
+    async def run_tool(session_id: str, body: ToolRun, request:Request, who=Owner):
         owner = who["owner_id"]
         async with db.lock:
             row = await session_row(owner,session_id)
@@ -1498,12 +1501,33 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     raise ApiError("runner_size_limit",422)
                 value=raw.decode("utf-8") if source.encoding=="text" else base64.b64encode(raw).decode()
                 arguments={**arguments,source.field:value}
+            async with db.tx():
+                cb,proof=await manual_context(owner,session_id,body.tool_id,body.version,arguments,row,request)
             return await db.tool_runtime.enqueue(owner,session_id,body.tool_id,body.version,arguments,
-                                                 body.request_id,backend=row["backend"],file_input=bool(source))
+                                                 body.request_id,backend=row["backend"],file_input=bool(source),operations=cb,secret_proof=proof)
         except (OSError,TimeoutError,ValueError) as exc:
             raise ApiError("invalid_runner_request",422) from exc
         except SheetsMcpError as exc:
             raise ApiError(exc.code,409) from exc
+
+    @app.post("/v1/sessions/{session_id}/tool-jobs/{job_id}/answer")
+    async def answer_tool(session_id:str, job_id:str, body:dict, who=Owner):
+        async with db.lock:
+            job=await db.one("""SELECT * FROM tool_jobs WHERE job_id=? AND owner_id=? AND session_id=?
+                AND finished IS NULL AND cancel=0""",(job_id,who["owner_id"],session_id))
+            request=db.tool_runtime.questions.get(job_id)
+            if not job or not request:
+                raise ApiError("tool_job_not_found",404)
+            prompt,answer=request
+            if (prompt["id"]!=body.get("id") or body.get("choice") not in prompt["choices"]
+                or answer.done() or prompt["expires"]<=time.time()):
+                raise ApiError("approval_expired",409)
+            inputs=body.get("inputs",{})
+            if (not isinstance(inputs,dict) or set(inputs)!={f["id"] for f in prompt["fields"]}
+                    or not all(isinstance(v,str) for v in inputs.values())):
+                raise ApiError("invalid_tool_arguments",422)
+            answer.set_result((body["choice"],inputs))
+        return {"accepted":True}
 
     @app.get("/v1/sessions/{session_id}/tool-jobs")
     async def session_jobs(session_id: str, who=Owner):
@@ -1511,18 +1535,24 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             await session_row(owner,session_id)
             rows = await db.all("""SELECT *,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE owner_id=? AND session_id=?
-                AND request_id NOT LIKE 'scheduled:%' AND request_id NOT LIKE 'live:%' AND (background OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
+                AND ((request_id NOT LIKE 'scheduled:%' AND request_id NOT LIKE 'live:%' AND background) OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
                 (owner,session_id))
             data = []
             for j in rows:
+                if j["request_id"].startswith(("scheduled:","live:")) and not (
+                    j["job_id"] in db.tool_runtime.questions or j["job_id"] in db.tool_runtime.progress):
+                    continue
                 try:
                     await db.tool_runtime.check(j,for_result=True)
                 except SheetsMcpError:
                     continue
                 item = tool_runtime.receipt(j)
+                if j["job_id"] in db.tool_runtime.questions:
+                    item["question"]=db.tool_runtime.questions[j["job_id"]][0]
+                item["progress"]=db.tool_runtime.progress.get(j["job_id"])
                 item["slot"]="network" if j["net"] else "offline"
                 if j["status"]=="queued":
-                    item["waiting"]="네트워크 전용 자리 대기" if j["net"] else "격리 실행 자리 대기"
+                    item["waiting"]="실행 자리 대기"
                 if j["result"]:
                     item["result"] = json.loads(db.key_cipher.decrypt(j["result"]))
                     files = tool_runtime.attachments(item["result"])
@@ -1600,7 +1630,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         except (TypeError,KeyError,ValueError,AttributeError):
             raise ApiError("vault_invalid",422) from None
 
-    from . import sdk_library
 
     from . import sdk_packages
 
@@ -1619,63 +1648,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise BackendError("package_changed",409)
         return result
 
-    @app.get(sdk_library.PATH)
+    @app.get("/v1/tool-library/sdk")
     async def sdk_catalog(who=Owner):
+        return {"items":[dict(name=k,kind="builtin",contract=v) for k,v in sorted(tool_capabilities.SDK.items())]}
+
+    @app.get("/v1/tool-library/proposals")
+    async def tool_proposals(who=Owner):
         async with db.lock:
-            return {"items":await sdk_library.catalog(db,who["owner_id"])}
+            return {"proposals":await tool_development.receipts(db,who["owner_id"])}
 
-    @app.put(sdk_library.PATH+"/{release}/access")
-    async def sdk_access(release:VersionDigest,enabled:bool,who=Owner):
-        async with db.tx():
-            await sdk_library.access(db,who["owner_id"],release,enabled)
-        return {"enabled":enabled}
-
-    @app.get("/v1/admin/sdk")
-    async def sdk_versions(_=ConsoleAdmin):
-        async with db.lock:
-            rows=await db.all("""SELECT digest,state,manifest FROM extension_deployments JOIN extension_releases USING(digest)
-                        WHERE state IN ('deployed','inactive') ORDER BY updated DESC""")
-        return {"items":[dict(name=json.loads(r["manifest"])["capability"],digest=r["digest"],state=r["state"]) for r in rows]}
-
-    @app.post("/v1/admin/sdk/{release}")
-    async def sdk_release(release:VersionDigest,enabled:bool,_=ConsoleAdmin):
-        async with db.tx():
-            await sdk_library.toggle(db,release,enabled)
-        return {"enabled":enabled}
-
-    @app.post(tool_capabilities.PATH)
-    async def decide_extension(request: Request, body: extension_flow.Decision, who=Owner):
-        if body.action in ("deploy","decline"):
-            require_browser_origin(request)
-            if not secure:
-                raise ApiError("secure_origin_required",403)
-        result=await extension_flow.decide(db,web_login,who,body)
-        if body.action=="retry_install":
-            service.wake.set()
-        return result
-
-    @app.get(tool_capabilities.PATH)
-    async def extension_requests(who=Owner):
-        async with db.lock:
-            return {"proposals":await tool_development.receipts(db,who["owner_id"]),
-                    "requests":await tool_capabilities.listing(db,who["owner_id"])}
-
-    @app.get("/v1/admin/tool-requests")
-    async def review_queue(owner_id:str|None=None,_=ConsoleAdmin):
-        async with db.lock:
-            return {"requests":await tool_capabilities.listing(db,owner_id)}
-
-    @app.post("/v1/admin/tool-requests/{rid}/{decision}")
-    async def review_sdk(rid:str,decision:Literal["reviewed","rejected"],_=ConsoleAdmin):
-        async with db.tx():
-            workflow=await extension_flow.get(db,rid)
-            if workflow and workflow["state"]!="requested":
-                raise ApiError("extension_changed",409)
-            if not await db.run("UPDATE tool_extension_requests SET status=? WHERE id=? AND status='pending'",(decision,rid)):
-                raise ApiError("request_unavailable",409)
-            if workflow:
-                await extension_flow.change(db,workflow,"legacy" if decision=="reviewed" else "rejected","console")
-        return {"status":decision}
 
     @app.get(tool_optimization.PATH)
     async def optimization_status(who=Owner):
@@ -1714,6 +1695,17 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             report["diagnostics"]=await tool_diagnostics.status(db,owner)
             report["optimization"]=await tool_optimization.status(db,owner)
         return {**report, "memory_search": settings}
+
+    @app.put("/v1/tool-library/first-use")
+    async def first_use_settings(body:list[str],who=Owner):
+        if not can_approve_general_tools(who):
+            raise ApiError("general_tool_access_required",403)
+        if not set(body)<=tool_capabilities.GENERAL|{"gateway.file.*"}:
+            raise ApiError("invalid_tool_arguments",422)
+        async with db.tx():
+            await db.run("INSERT OR REPLACE INTO first_use_settings VALUES(?,?)",
+                         (who["owner_id"],encoded(sorted(set(body)))))
+        return {"first_use":sorted(set(body))}
 
     @app.put("/v1/tool-library/approval")
     async def save_execution(body: ExecutionEdit, who=Owner):
@@ -2952,12 +2944,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             item["schedule"] = schedules.view(card)
         if run:=await db.one("SELECT * FROM tool_optimizations WHERE turn_id=?",(result["turn_id"],)):
             item["optimization"]=tool_optimization.view(run)
-        if extension:=await extension_flow.card(db,result["turn_id"]):
-            item["extension"]=extension
-            if extension.get("resume_turn"):
-                approvals=service.approvals.pending_for(extension["resume_turn"],scopes=("general_other",))
-                if approvals:
-                    extension["installation"]=approvals[0]
         if event:=await scheduled_tools.card(db,result["turn_id"]):
             item["tool_schedule"]=event
         return item
@@ -3248,7 +3234,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     sid = await new_session(owner, spec.model_copy(update={"reasoning_effort": effort}), model)
                     await db.run("UPDATE sessions SET instant=1 WHERE session_id=?", (sid,))
                     await tool_optimization.flush(db,owner)
-                    await extension_flow.flush(db,owner)
                     return view_session(await session_row(owner, sid))
 
     @app.put("/v1/sessions/instant")
@@ -3918,6 +3903,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 now = time.time()
                 await db.run("UPDATE sessions SET status=?, updated_at=?, last_used_at=? WHERE session_id=?",
                              (status, now, now, session_id))
+                if operation=="close" and not session["managed_service_id"] and not session["service_connection_id"]:
+                    await db.run("DELETE FROM vault_links WHERE owner_id=? AND tool_id IN (SELECT tool_id FROM temporary_scripts WHERE session_id=?)",(owner,session_id))
+                    await db.run("DELETE FROM temporary_scripts WHERE session_id=?",(session_id,))
+                    await db.run("DELETE FROM session_tools WHERE session_id=?",(session_id,))
+                    await db.run("DELETE FROM reply_artifacts WHERE turn_id IN (SELECT turn_id FROM turns WHERE session_id=?)",(session_id,))
+                    await db.run("UPDATE tool_jobs SET result=NULL WHERE session_id=?",(session_id,))
                 return view_session(await session_row(owner, session_id))
 
     @app.post("/v1/sessions/{session_id}/resume")
@@ -4046,6 +4037,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     AND state IN ('waiting','checking','ready','queued')""",(sid,)):
                 await scheduled_tools.transition(db,pending,"cancelled","Instant 기록을 삭제해 취소했습니다.")
             await db.run("DELETE FROM tool_jobs WHERE session_id=?", (sid,))
+            await db.run("DELETE FROM vault_links WHERE owner_id=? AND tool_id IN (SELECT tool_id FROM temporary_scripts WHERE session_id=?)",(who["owner_id"],sid))
+            await db.run("DELETE FROM temporary_scripts WHERE session_id=?",(sid,))
             await db.run("DELETE FROM turns WHERE session_id=?", (sid,))
             await db.run("UPDATE automation_settings SET checked=0,sent=0 WHERE owner_id=?", (who["owner_id"],))
             await db.run("DELETE FROM terminal_projects WHERE session_id=?", (sid,))
@@ -4215,6 +4208,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def preview_controls(session_id: str, turn_id: str, position: int, who=Owner):
         view, _ = await interactive_context(who["owner_id"], session_id, turn_id, position)
         data=view.controls()
+        async with db.lock:
+            source=await db.one("""SELECT r.session_id FROM scheduled_tool_runs r JOIN sessions s USING(session_id)
+                WHERE r.delivery_turn=? AND s.owner_id=? AND s.status IN ('active','idle')""",(turn_id,who["owner_id"]))
+        data["source_session"]=source["session_id"] if source else session_id
         if view.actions and view.actions[0].connection:
             async with db.lock:
                 action=view.actions[0]
@@ -4325,6 +4322,23 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("preview_busy", 409)
         active_preview_actions.add(owner)
         try:
+            if action.service_id:
+                async with db.tx():
+                    session=await session_row(owner,session_id)
+                    target=await db.one("SELECT 1 FROM managed_services WHERE owner_id=? AND enabled AND service_id=?",
+                                        (owner,action.service_id))
+                    relay=not target and any(s["service_id"]==action.service_id for s in await schedules.connected_services(db,owner))
+                    if not target and not relay:
+                        raise ApiError("service_unavailable",409)
+                    identity=(request.url.path,body.request_id,digest(encoded(body.inputs)))
+                    task_id=await previous(owner,identity)
+                    if not task_id:
+                        text=action.message+("\n"+encoded(body.inputs) if body.inputs else "")
+                        task_id=await schedules.insert_turn(service,session,"service",text,manual=True,
+                                                            target=action.service_id,relay=relay)
+                        await remember(owner,identity,task_id)
+                    return {"session_id":session_id,"turn_id":task_id,"service":action.service_id,
+                            "status":"requested"}
             if action.tool_id:
                 try:
                     arguments={}
@@ -4336,9 +4350,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         arguments[field.id]=value
                     async with db.lock:
                         session=await session_row(owner,session_id)
+                    async with db.tx():
+                        cb,proof=await manual_context(owner,session_id,action.tool_id,action.version,arguments,session,request)
                     marker="card:"+digest(encoded([turn_id,position,action_id]))+":"+body.request_id
                     job=await db.tool_runtime.enqueue(owner,session_id,action.tool_id,action.version,arguments,
-                        marker,backend=session["backend"],turn=turn_id,background=False)
+                        marker,backend=session["backend"],turn=turn_id,background=False,operations=cb,secret_proof=proof)
                     result=await db.tool_runtime.wait(job["job_id"],owner,asyncio.Event(),detach=True)
                     if "_attachments" in result:
                         async with db.tx():
@@ -4390,9 +4406,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 if turn["ordinal"] < (session["context_start"] or 0):
                     raise ApiError("player_context_expired",409)
                 item=tool_history.target(owner,await packages.load(db,owner),stream.tool_id)
+                temporary=item is None
+                if not item:
+                    item=await tool_runtime.temporary_target(db,owner,session_id,stream.tool_id,stream.version)
                 if not item or item.version!=stream.version:
                     raise SheetsMcpError("tool_version_changed")
-                info=await tool_access.review(db,owner,channel,item,stream.arguments)
+                info=await tool_access.review(db,owner,channel,item,stream.arguments,temporary=temporary)
                 nonce=secrets.token_urlsafe(24)
                 key=(owner,who["login"],session_id,turn_id,position)
                 reviews=db.tool_runtime.stream_reviews
@@ -4414,16 +4433,27 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             reviews=db.tool_runtime.stream_reviews
             review=reviews.get(key)
             if (not review or review[0]<=time.monotonic() or review[4]!=view.stream
-                    or body!={"nonce":review[1],"approve":True} or body.get("approve") is not True):
+                    or set(body)-{"nonce","approve","remember"} or body.get("nonce")!=review[1] or body.get("approve") is not True):
                 raise ApiError("approval_expired",409)
             _,nonce,stamp,proof,stream=reviews.pop(key)
             session=await session_row(owner,session_id)
         if not await key_runner.channel_enabled(db,owner,channel):
             raise ApiError("runner_disconnected",403)
         try:
-            return await db.tool_runtime.enqueue(owner,session_id,stream.tool_id,stream.version,
+            receipt=await db.tool_runtime.enqueue(owner,session_id,stream.tool_id,stream.version,
                 stream.arguments,"live:"+digest(nonce),backend=session["backend"],turn=turn_id,
-                background=False,timeout=300,operations={},secret_proof=proof,stream_stamp=stamp)
+                background=False,operations={},secret_proof=proof,stream_stamp=stamp)
+            if body.get("remember") is True:
+                async with db.tx():
+                    target=tool_history.target(owner,await packages.load(db,owner),stream.tool_id)
+                    temporary=target is None
+                    if temporary:
+                        target=await tool_runtime.temporary_target(db,owner,session_id,stream.tool_id,stream.version)
+                    if target and target.version==stream.version:
+                        spec=execution_approval.descriptor(target.tool_id,target.version,target.name,target.entry["operations"],not temporary)
+                        current=await execution_approval.state(db,owner,spec,"ask")
+                        await execution_approval.remember(db,owner,spec,current)
+            return receipt
         except SheetsMcpError as exc:
             raise ApiError(exc.code,409) from None
 

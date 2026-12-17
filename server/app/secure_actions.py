@@ -5,8 +5,8 @@ from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid
 
 NAME="tool_secure_input"
-SPEC=tool_spec(NAME,"""For an installed direct tool, open a native credential card in general or Instant.
-Use tool_id, version and stable target only. Omit arguments to discover compatible installed tools.
+SPEC=tool_spec(NAME,"""For a linked or temporary chat tool with declared credential fields, open a native credential card in general or Instant.
+Use tool_id, version and stable target only. Omit arguments to discover compatible tools.
 The user selects an account or registers it permanently. Never ask for values in chat, HTML or code.
 Existing values can only be edited/deleted by the user in Settings. Registration never tests authentication.
 A pending card is not a completed connection. Stop until the user confirms.""",
@@ -24,7 +24,7 @@ async def available(db,owner,sid):
     cfg=await tool_policy.settings(db,owner)
     vault.require(tool_policy.mode(cfg,"gateway."+NAME,channel)!="disabled","tool_not_allowed")
     data=await vault.catalog(db,owner)
-    data["tools"]=[t for t in data["tools"] if channel in tool_policy.rule(cfg,t["id"])["links"]
+    data["tools"]=[t for t in data["tools"] if (channel in tool_policy.rule(cfg,t["id"])["links"] or t.get("session")==sid)
                    and tool_policy.mode(cfg,t["id"],channel)!="disabled"]
     return data
 

@@ -29,6 +29,7 @@ KEY_DEFAULTS = Path(__file__).resolve().parents[1] / "docs" / "guideline" / "wor
 SHARED_HEADING = "## 필요한 도구가 없을 때"
 _default_agent = (KEY_DEFAULTS / AGENTS).read_text(encoding="utf-8")
 _shared_section = _default_agent.split(SHARED_HEADING + "\n", 1)[1].split("\n## ", 1)[0]
+RETIRED_SDK_RULES = ('07aac78b4f307ed45a1993eea11715160bfde9aaa76475466a1b2fe7678239b5', '3413f71f45761c8c09d4318b8db31c5b6f704382010af0376263d788f853b983', '36f249efb323e24fd98c9ad51ec2eb27a33115f064e3c884fa1a7e99c2611bee', '4988487e264ca16a9b7d555d788b3fe5ec78b07d8faa8de8ea3ad63887ed6127', '6cfae24962fe382bd968e48b100dfa33c55fdff105c74b4d7cc29473dc6d0bb1', '95cdec51f5b50bcd6e6ad4bc8a420383034b480b6473e3384f4b66f209783767', 'd14c365af83bee050c441c4c646c84ec2e19079c61a7887d85af350e5282060d')
 SHARED_RULES = tuple(line for line in _shared_section.splitlines() if line.startswith("- "))
 SHARED_REVISIONS = {hashlib.sha256(("workspace-v1:" + rule).encode()).hexdigest(): rule for rule in SHARED_RULES}
 READ_WINDOW = 16_000
@@ -196,7 +197,10 @@ class GeneralContextStore:
 
     def add_instruction_rules(self, owner_id, rules):
         current = self.instructions(owner_id) or ""
-        merged = merge_shared_rules(current, rules)
+        # Retire only byte-identical server rules. User edits and all session instructions survive.
+        current_clean="".join(line for line in current.splitlines(keepends=True)
+            if hashlib.sha256(line.rstrip("\r\n").encode()).hexdigest() not in RETIRED_SDK_RULES)
+        merged = merge_shared_rules(current_clean, rules)
         if merged != current:
             self.write_instructions(owner_id, merged)
 

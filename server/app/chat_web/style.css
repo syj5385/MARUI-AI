@@ -1113,3 +1113,11 @@ iframe.runner-preview { height:60dvh; }
 .tool-player button { justify-self:start; color:var(--accent); }
 .tool-player [hidden] { display:none; }
 .player-review p { margin-block:.35rem; }
+
+.sdk-question {display:flex;flex-wrap:wrap;gap:.65rem;max-width:100%;overflow-wrap:anywhere}
+.sdk-question p {flex-basis:100%;margin:.35rem 0}
+.sdk-question label {flex:1 1 13rem;min-width:0}
+.sdk-question input {box-sizing:border-box;width:100%;max-width:100%;font:inherit;color:inherit}
+.sdk-question button {max-width:100%;min-height:2.5rem;font:inherit;color:inherit;background:none;border:0;box-shadow:none;overflow-wrap:anywhere}
+.sdk-question button:hover {text-decoration:underline}
+.sdk-question button:focus-visible {outline:2px solid currentColor;outline-offset:2px}

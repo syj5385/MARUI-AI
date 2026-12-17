@@ -38,3 +38,37 @@ Codex와 Antigravity의 직접 셸 호출을 [chat_shell](../app/service.py)과 
 - 운영 DB와 키별 AGENTS.md를 백업하고 Gateway와 Antigravity를 배포했습니다. DB v49의 무결성 검사와 외래 키 검사를 통과했습니다. 활성 키 4개 모두 원문에 새 지침만 한 번 추가됐고 세션 지침, 채널 연결, 서비스 3개의 지침과 승인 모드, 일반 도구 및 외부 기억 설정은 배포 전과 일치했습니다.
 - 운영 HTTPS에서 웹 로그인 후 권한 설정 조회와 일반 도구 설정 조회가 200으로 응답했습니다. 폐기된 셸 설정 요청은 422를 반환했습니다. Ubuntu Runner 한 곳에서 SSH로 pwd와 id -u를 실행해 /workspace와 root를 확인했습니다. 실제 사용자 대화에서 모델을 호출하거나 운영 파일을 수정하는 시험은 하지 않았습니다. 모바일은 브라우저 화면 크기와 터치로 검증했고 Android 실기기는 검증하지 않았습니다.
 - 운영 확인 과정에서 로컬 키 파일을 잘못 읽어 최초 요청이 전송되기 전에 유효한 키가 로컬 오류 출력에 표시됐습니다. 이후 토큰 행만 사용하고 검사 세션은 로그아웃했습니다. 키 교체는 진행하지 않았습니다.
+
+<a id="sdk50"></a>
+## 4. Gateway SDK와 일반·Instant 도구 실행 · 2026-12-17 (KST)
+
+[4절의 기존 정책과 항목별 적용 결과](UPDATE_LIST.md#sdk50-summary) · [구현 전 검토안](GATEWAY_SDK_POLICY_REVIEW.md)
+
+### 적용 범위와 승인 결정
+
+- 일반·Instant의 도구 개발, 합성 검증과 실제 실행을 구분합니다. 임시 도구도 검증 후 ID와 버전으로 실행합니다. SDK 사용을 위해 영구 설치할 필요가 없습니다. 사용자가 지정한 도구 비활성화, 명시적 거부, 채널 연결과 계정 정책은 유지합니다. SDK가 있는 도구의 기존 소스 자동 복구와 `repair` 대상은 확대하지 않았습니다.
+- 대화창 → 설정 → 도구 관리 → **도구 최초 실행 승인**에서 키별 확인 대상을 선택합니다. 기본값은 `gateway.file.*`와 `gateway.network`입니다. 두 대상에 걸려도 한 도구로 한 번 확인합니다. **자동 승인**은 키와 등록 도구 ID에 저장해 버전 변경과 일반·Instant 전환 후에도 유지합니다. 임시 도구는 이름과 버전이 동일할 때만 재사용합니다. **거절**은 현재 작업을 중단하고 **이번만 허용**은 해당 요청에만 적용합니다. 예약에서는 해당 등록에만 적용합니다.
+- `GET /v1/tool-library`의 `first_use`, `sdk_choices`를 표시하고 `PUT /v1/tool-library/first-use`로 저장합니다. 기존 개별 선택은 유지합니다. 설정 → 도구 관리 → 해당 도구 → **도구 실행 승인**에서 최초 확인 설정을 따르도록 되돌릴 수 있습니다. 개별 선택은 `PUT /v1/tool-library/approval`에서 관리합니다. 키의 도구 사용 권한, 보관함 계정별 승인, 예약의 회차별 확인은 각각 별도로 적용합니다.
+- 모든 일반·Instant 실제 도구는 네트워크 전용 슬롯 배정 없이 유휴 슬롯을 사용합니다. 5개는 오프라인과 네트워크가 함께 쓰는 총수입니다. 직접 통신은 도구 코드가 자체 소켓과 라이브러리로 LAN·인터넷에 접속하는 동작입니다. SDK 선언을 생략해도 통신이 가능하므로 선언 기반 최초 확인은 전송 통제가 아닙니다. 외부 반출 정책은 16절에서 다룹니다. 모의 시험은 오프라인입니다.
+- 서비스의 도구 승인과 실행 정책 전환은 17절로 남겼습니다. 공통 기반인 SDK 개발·배포 경로 폐지와 공용 실행 인프라는 서비스에도 영향을 줍니다.
+
+### 중복 검토와 변경 경로
+
+| 관련 절과 코드 | 종전 동작과 변경 이유 |
+|---|---|
+| 4-0·4-1·4-3·12절 · [execution_approval.py](../app/execution_approval.py), [tool_access.py](../app/tool_access.py), [tool_io.py](../app/tool_io.py) | 도구 진입, 버전, SDK별 부작용과 파일 호출에서 같은 의사를 반복 확인하던 흐름을 도구 단위로 합쳤습니다. 대기 중 버전 변경, 세션 종료, 요청 취소와 다른 키 접근 검사는 실행 직전에 다시 합니다. |
+| 3·4·10절 · [runner_file_worker.py](../app/runner_file_worker.py), [tool_files.py](../app/tool_files.py) | SDK와 파일 관리 화면의 중복 크기 검사를 구분했습니다. SDK에서는 전용 크기 제한과 개별 파일 승인 절차를 없앴습니다. 관리 화면의 정책과 사용 중인 프로젝트·예약 참조·경로·최신 버전 검사는 유지합니다. |
+| 4-2 · [tool_data.py](../app/tool_data.py), [tool_sqlite.py](../app/tool_sqlite.py) | 상태 저장은 기본 세션, 도구, 키 범위의 값과 이력을 관리합니다. SQL이 필요한 경우 `gateway.sqlite.list/create/execute/batch/delete`를 씁니다. Gateway가 키별 작업공간의 `tool_databases`에서 이름을 해석합니다. 파일 경로·다른 DB 연결·확장 로딩을 받지 않습니다. SELECT 결과는 한 번에 1,000행까지 반환하고 추가 조회가 가능하며, 일괄 변경은 오류 시 취소합니다. 삭제할 때 이름을 다시 지정합니다. |
+| 4-3~4-9·4-12·4-14 · [tool_runtime.py](../app/tool_runtime.py), [tool_controller.py](../app/tool_controller.py), [job_operations.py](../app/job_operations.py), [scheduled_tools.py](../app/scheduled_tools.py) | 전용 네트워크 슬롯 제약을 제거하고 대화·백그라운드·예약에서 작업 ID로 SDK 호출을 처리합니다. 추론 추가 시간은 추론을 선언한 작업에만 줍니다. 진행·질문은 현재 작업과 연결합니다. 계정 정보는 전용 보안 입력과 보관함을 씁니다. [vault.py](../app/vault.py)의 대상·버전·등록 필드 재검사는 계정의 수신처를 확인하므로 유지합니다. |
+| 4-10·10절 · [artifacts.py](../app/artifacts.py), [key_runner.py](../app/key_runner.py) | 도구가 직접 읽은 바이트를 첨부 객체로 만드는 `gateway.attachment`, 결과 필드 `_attachments`, Ubuntu 파일을 지정하는 `gateway.file.attach`, 셸 결과의 `output_files`는 입력 위치와 전달 단계가 다릅니다. 수집과 5개 초과 ZIP 처리를 공통화했습니다. 카드 정의는 다운로드 파일 수에서 제외합니다. |
+| 4-11 · [interactive_view.py](../app/interactive_view.py), [reply_views.py](../app/reply_views.py) | 영상과 일반 동작을 한 카드에 담고 실행 대상·버전과 원본 세션을 확인합니다. 인증정보 전용 연결 카드는 일반 HTML과 분리합니다. 카드 게시와 버튼이 실행하는 도구의 최초 확인을 구분합니다. |
+| 4-13 · [store.py](../app/store.py), [tool_development.py](../app/tool_development.py), [main.py](../app/main.py) | 대화의 SDK 확장 요청·개발·배포, 관리자 승인 UI·API와 구 테이블을 제거했습니다. v50에서 기존 요청을 `sdk_request_archive`에 종료 이력으로 보존합니다. `requests`는 SDK 계약·인증정보 규격과 모듈 조회용입니다. `first_use_settings`와 `temporary_scripts`를 추가했습니다. |
+
+### 지침과 검증
+
+- [공통 지침](guideline/workspace/AGENTS.md), [신규 키 기본값](../app/general_defaults/AGENT.md), [개발 지침](guideline/README.md), [실행 안내](../app/development.py), [SDK 입력 규격](../app/tool_capabilities.py), [RTSP 예제](../examples/rtsp-live/SKILL.md), 도구 설명과 웹 도움말을 수정했습니다. BOOTSTRAP·IDENTITY·SOUL·USER는 초기 설정·역할·선호에 변경이 없어 유지했습니다. 기존 키의 개인 문구와 세션 지침은 보존하고 폐기한 시스템 문구만 식별해 교체했습니다.
+- 서버 pytest 449건과 Docker 통합 시험 2건이 통과했습니다. 5개 슬롯 동시 네트워크 연결, 임시 도구의 SDK 조합, 기존 크기 상한을 넘는 읽기·편집·복사, 동일 키 SQLite 공유·다른 키 격리, 일괄 변경 취소, 응답 선택지, 첨부 경계와 만료를 점검했습니다. 임시 키를 사용한 브라우저 로그인·설정 저장·재조회와 승인 UI를 360×740, 740×360, 1200×800에서 확인했습니다.
+- 운영 데이터의 격리 복사본에서 v49→v50, 신규 기본·사용자 지정·빈 지침 키, 토큰 교체와 재시작을 시험했습니다. 운영 DB와 작업공간 백업은 Gateway 볼륨의 `backups/before-sdk50-20261217T082357Z`에 있습니다. 복구 시 서비스를 정지하고 현 상태를 별도 보존한 뒤 이전 DB와 작업공간을 한 쌍으로 복원하고 기존 WAL을 섞지 않습니다. 직전 Gateway `4f0f61b251b3`와 controller `354a6cdd34af`를 함께 사용합니다.
+- 운영 Gateway `4814d68fc81d`와 runner-controller `8f25524459ed`를 배포했습니다. v50 무결성·외래 키 검사 통과, 키 4개의 공통 지침 각 1회, 세션 지침 43건과 실행 승인 5건 이전 전후 일치, 보관함 연결 6건 중 기존 재확인 대상 1건 유지, 종료 요청 1건을 확인했습니다. HTTPS 상태·대화·키·도움말 200, SDK 미인증 401·인증 200, SDK 28개 중 SQLite 5개, 공용 슬롯 5개와 최초 확인 기본값을 확인했습니다.
+- 기존 대기 요청은 서비스 도구 `tapo_c211_snapshot`의 `gateway.video.snapshot` 한 건입니다. RTSP 한 프레임을 JPEG로 변환하려던 요청으로 자동 개발하거나 배포하지 않았습니다. 실행 이미지에서 av·PIL 및 Bash 사용을 확인했습니다. 도구 실행 중 Python subprocess로 컨테이너 내부 셸을 호출할 수 있습니다. 작업 종료 시 사라지는 컨테이너에 SSH 서버를 추가하지 않았습니다. `gateway.runtime`은 Gateway가 부여한 작업 목록과 자원 정보를 제공합니다.
+- 실제 카메라·외부 계정과 Android 실기기는 시험하지 않았습니다. 최대 60 FPS는 상한이며 연결·처리 시간·실행 제한에 따라 달라집니다. SDK별 크기 제한을 없앤 경로에도 메모리·디스크·전송 계층·모델 한도가 적용됩니다. 현재 요청의 첨부가 필요한 작업은 첨부가 실제로 있어야 합니다. 사용자 응답이 없으면 90초 후 종료됩니다.

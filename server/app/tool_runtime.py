@@ -47,11 +47,7 @@ def run(args):
     except (TypeError, ValueError, LookupError, ArithmeticError, AttributeError, NameError):
         return {"error":"script_exception"}
 """})
-    operations=script.entry.get("operations",[])
-    sdk={name:tool_capabilities.ADAPTERS[name] for name in operations if name in tool_capabilities.ADAPTERS}
-    if any(a["transport"] not in ("direct","none") for a in sdk.values()):
-        raise SheetsMcpError("skill_operation_denied")
-    return {"files":files,"bridge":bool(j["bridge"]),**({"private_input":True} if vault.fields(script) else {}),**({"sdk":sdk} if sdk else {}),
+    return {"files":files,"bridge":bool(j["bridge"]),**({"private_input":True} if vault.fields(script) else {}),
             "input":{"entry":script.name,"arguments":args, **({"preview_card":True} if
                 j.get("request_id","").startswith("live:") else {})} if j["bridge"] else args}
 
@@ -61,7 +57,7 @@ FILE_PURPOSES=("temporary","cache","delivery","reusable","permanent","unknown")
 
 def attachments(result):
     files = result.get("_attachments", [])
-    if not isinstance(files, list) or len(files)>artifacts.MAX_FILES:
+    if not isinstance(files, list):
         raise SheetsMcpError("invalid_output_files")
     outputs = []
     for file in files:
@@ -72,7 +68,13 @@ def attachments(result):
         if data is None:
             raise SheetsMcpError("invalid_output_files")
         outputs.append((file["name"],data))
-    return outputs
+    return artifacts.collect(outputs)
+
+
+async def temporary_target(db,owner,sid,tid,version):
+    row=await db.one("""SELECT skill FROM temporary_scripts JOIN sessions USING(session_id)
+        WHERE owner_id=? AND session_id=? AND tool_id=? AND version=?""",(owner,sid,tid,version))
+    return tool_history.target(owner,{"skills":[json.loads(row["skill"])]},tid) if row else None
 
 
 class Runtime:
@@ -83,7 +85,9 @@ class Runtime:
         self.loop = None
         self.sweeper = None
         self.test_locks = WeakValueDictionary()
+        self.first_use = {}
         self.live_media = {}
+        self.questions, self.progress, self.inferences = {}, {}, {}
         self.viewers = {}
         self.stream_reviews = {}
         self.deferred = {}
@@ -172,6 +176,12 @@ class Runtime:
                 raise SheetsMcpError("tool_binding_changed")
             cfg = await tool_policy.settings(db,owner)
             limit = tool_policy.rule(cfg,tid)["timeout"]
+            if channel in tool_policy.CHAT_CHANNELS:
+                candidate=tool_history.target(owner,await skill_files.load(db,owner),tid)
+                if not candidate:
+                    candidate=await temporary_target(db,owner,session,tid,version)
+                if candidate and "gateway.ai.infer" in candidate.entry.get("operations",[]):
+                    limit+=1500
             job = dict(job_id=uuid.uuid4().hex, owner_id=owner, session_id=session, turn_id=turn,
                        request_id=request_id, tool_id=tid, version=version, channel=channel,
                        backend=backend, priority=priority, created=now, expires=now+900, binding=binding,
@@ -186,7 +196,7 @@ class Runtime:
             script = await self.check(job, arguments)
             if request_id.startswith("live:"):
                 from .tool_access import review
-                if not stream_stamp or (await review(db,owner,channel,script,arguments))["stamp"]!=stream_stamp:
+                if not stream_stamp or (await review(db,owner,channel,script,arguments,temporary=bool(await temporary_target(db,owner,session,tid,version))))["stamp"]!=stream_stamp:
                     raise SheetsMcpError("approval_changed")
                 if await db.one("""SELECT 1 FROM tool_jobs WHERE owner_id=? AND finished IS NULL
                         AND request_id LIKE 'live:%' AND cancel=0""",(owner,)):
@@ -205,7 +215,7 @@ class Runtime:
                          tuple(job.values()))
             if auth:
                 await db.run("INSERT INTO vault_jobs VALUES(?,?)",(job["job_id"],auth["proof"]))
-            if tool_capabilities.network_mode(script.entry.get("operations",[])):
+            if channel in tool_policy.CHAT_CHANNELS or tool_capabilities.direct(script.entry.get("operations",[])):
                 await db.run("INSERT INTO tool_network_jobs VALUES(?)",(job["job_id"],))
             if file_input:
                 if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND (role='operator' OR runner_file_access)",(owner,)):
@@ -233,8 +243,7 @@ class Runtime:
                 and await db.one("SELECT 1 FROM tool_file_inputs WHERE job_id=?",(j["job_id"],))):
             raise SheetsMcpError("runner_file_access_required")
         config = await tool_policy.settings(db, owner)
-        if (not config["enabled"] or tool_policy.mode(config,tid,channel)=="disabled"
-                or (not for_result and tool_policy.rule(config,tid)["timeout"]<j["timeout"])):
+        if not config["enabled"] or tool_policy.mode(config,tid,channel)=="disabled":
             raise SheetsMcpError("tool_not_allowed")
         if j["turn_id"] and not await db.one("""SELECT 1 FROM turns WHERE turn_id=? AND session_id=?
                 AND cancel_requested=0 AND superseded_by_turn_id IS NULL AND ordinal>=?""",
@@ -249,6 +258,10 @@ class Runtime:
             raise SheetsMcpError("approval_changed")
         catalog = await skill_files.load(db,owner)
         item = tool_history.target(owner,catalog,tid)
+        temporary=False
+        if not item and channel in tool_policy.CHAT_CHANNELS:
+            item=await temporary_target(db,owner,j["session_id"],tid,j["version"])
+            temporary=bool(item)
         if j["request_id"].startswith("scheduled:"):
             from .scheduled_tools import pinned
             try:
@@ -262,13 +275,12 @@ class Runtime:
             raise SheetsMcpError("invalid_skill_arguments")
         ops=item.entry.get("operations",[])
         if not for_result:
-            tool_capabilities.network_mode(ops)
-            from .sdk_library import check as check_sdk
-            await check_sdk(db,owner,ops)
-            for op in ops:
-                required=tool_capabilities.ADAPTERS.get(op,{}).get("wheels",[])
-                if not set(required)<=set(item.entry.get("wheels",[])):
-                    raise SheetsMcpError("sdk_dependencies_changed")
+            allowance=1500 if channel in tool_policy.CHAT_CHANNELS and "gateway.ai.infer" in ops else 0
+            if tool_policy.rule(config,tid)["timeout"]+allowance<j["timeout"]:
+                raise SheetsMcpError("tool_not_allowed")
+            tool_capabilities.network_mode(ops, service=channel.startswith("service:"))
+            if tool_capabilities.missing(ops):
+                raise SheetsMcpError("gateway_capability_pending")
         if bool(ops)!=bool(j["bridge"]):
             raise SheetsMcpError("skill_operation_denied")
         if channel.startswith("service:"):
@@ -280,12 +292,12 @@ class Runtime:
             if (not svc or rid!=row["managed_service_id"] or item.skill["id"] not in json.loads(svc["skill_ids"])
                     or not j["binding"] or j["binding"]!=await tool_policy.service_stamp(db,owner,rid)):
                 raise SheetsMcpError("tool_binding_changed")
-            if set(ops).intersection(tool_capabilities.FILES):
+            if set(ops).intersection(set(tool_capabilities.FILES)|set(tool_capabilities.SQLITE)):
                 raise SheetsMcpError("skill_operation_denied")
             if "terminal.run" in ops and (item.skill["id"]!="terminal" or svc["service_id"]!="terminal"
                                          or not (row["role"]=="operator" or row["shell_access"])):
                 raise SheetsMcpError("skill_operation_denied")
-        elif (not set(ops)<=tool_capabilities.GENERAL or (ops and not j["turn_id"] and not j["request_id"].startswith("scheduled:")) or row["managed_service_id"] or channel not in tool_policy.rule(config,tid)["links"]
+        elif (not set(ops)<=tool_capabilities.GENERAL or row["managed_service_id"] or (not temporary and channel not in tool_policy.rule(config,tid)["links"])
               or not (row["role"]=="operator" or row["general_tool_access"])
               or not await db.one("SELECT 1 FROM runner_channels WHERE owner_id=? AND channel=? AND connected=1",
                                    (owner,channel))):
@@ -344,7 +356,6 @@ class Runtime:
                         async with self.db.tx():
                             await self.db.run("UPDATE tool_jobs SET cancel=1 WHERE job_id=? AND finished IS NULL",(jid,))
                 waiting=sorted(rows,key=lambda j:(j["status"]=="queued",*ranking(j,now)))
-                occupied={k:sum(j["net"]==k and j["job_id"] in self.active for j in rows) for k in (0,1)}
                 for j in waiting:
                     jid=j["job_id"]
                     if len(self.active)>=CAP:
@@ -353,9 +364,6 @@ class Runtime:
                         continue
                     self.deferred.pop(jid,None)
                     if jid not in self.active:
-                        if j["status"]=="queued" and occupied[j["net"]]>=(1 if j["net"] else CAP-1):
-                            continue
-                        occupied[j["net"]]+=1
                         self.active[jid]=asyncio.create_task(self.process(jid))
                         self.active[jid].add_done_callback(lambda t,k=jid:self.done(k,t))
             except Exception:
@@ -365,6 +373,10 @@ class Runtime:
 
     def done(self, jid, task):
         self.active.pop(jid,None)
+        if jid not in self.deferred:
+            self.callbacks.pop(jid,None)
+            self.progress.pop(jid,None)
+            self.inferences.pop(jid,None)
         if jid in self.viewers and jid not in self.deferred:
             self.viewers.pop(jid,None)
             self.callbacks.pop(jid,None)
@@ -414,6 +426,11 @@ class Runtime:
                     async with self.db.tx():
                         await self.db.run("UPDATE tool_jobs SET background=1 WHERE job_id=?",(jid,))
                     j["background"] = 1
+                if j["bridge"] and j["channel"] in tool_policy.CHAT_CHANNELS and not getattr(self.callbacks.get(jid),"turn",None):
+                    from .job_operations import JobContext
+                    if jid not in self.callbacks and j["status"]!="queued":
+                        raise SheetsMcpError("operation_interrupted")
+                    self.callbacks[jid]=JobContext(j)
                 if j["bridge"] and jid not in self.callbacks:
                     if not j["request_id"].startswith("scheduled:") or j["status"]!="queued":
                         raise SheetsMcpError("operation_interrupted")
@@ -431,8 +448,10 @@ class Runtime:
                           "payload_hash":checksum(canonical(payload)),"wheels":script.entry.get("wheels",[])}
                     async with self.db.tx():
                         await self.db.run("UPDATE tool_jobs SET status='preparing' WHERE job_id=?",(jid,))
-                    if mode := tool_capabilities.network_mode(script.entry.get("operations",[])):
-                        spec["network"]=mode
+                    if j["channel"] in tool_policy.CHAT_CHANNELS or tool_capabilities.direct(script.entry.get("operations",[])):
+                        spec["network"]="direct"
+                        if "gateway.ai.infer" in script.entry.get("operations",[]):
+                            spec["inference"]=True
                     state=await self.admit(path,spec,j)
                     if state["status"]=="busy":
                         async with self.db.tx():
@@ -447,7 +466,13 @@ class Runtime:
                     data=state.get("data")
                     check_output(data)
                     if status=="completed" and isinstance(data,dict):
-                        attachments(data)
+                        files=attachments(data)
+                        out=getattr(self.callbacks.get(jid),"turn",{}).get("artifact_output")
+                        if out and isinstance(self.callbacks.get(jid),tool_capabilities.GeneralOperations):
+                            for file_name,raw in files:
+                                if file_name in out.files:
+                                    raise SheetsMcpError("invalid_output_files")
+                                out.files[file_name]=raw
                     if status=="completed" and (not isinstance(data,dict) or not tool_schema.matches(data,script.entry.get("output_schema",{}))):
                         status,data="failed",{"error":"invalid_skill_response"}
                     error=None if status=="completed" else (data or {}).get("error",status)
@@ -459,6 +484,13 @@ class Runtime:
                         reason=await recover(self,j,args,error)
                         if reason:
                             error="tool_"+reason+"_ready"
+                    if status=="completed" and j["bridge"]:
+                        cb=self.callbacks.get(jid)
+                        if isinstance(cb,tool_capabilities.GeneralOperations) and cb.turn.get("artifact_output"):
+                            data.pop("_attachments",None)
+                        elif getattr(cb,"files",None):
+                            import base64
+                            data.setdefault("_attachments",[]).extend({"name":n,"encoding":"base64","content":base64.b64encode(b).decode()} for n,b in cb.files.items())
                     await self.finish(j,status,data if status=="completed" else None,error)
                     with suppress(aiohttp.ClientError,TimeoutError):
                         await self.api("POST",path+"/ack")
@@ -500,7 +532,14 @@ class Runtime:
                                 raise SheetsMcpError("skill_operation_denied")
                             if not isinstance(op["arguments"],dict):
                                 raise SheetsMcpError("invalid_skill_arguments")
-                            if op["operation"] in tool_capabilities.STATE:
+                            if (j["channel"] in tool_policy.CHAT_CHANNELS and op["operation"] in
+                                {"gateway.confirm","gateway.progress","gateway.runtime","gateway.attachment","gateway.ai.infer"}):
+                                from .job_operations import dispatch
+                                value=await dispatch(self,dict(fresh,operations=active_script.entry["operations"]),op["operation"],op["arguments"])
+                            elif op["operation"] in tool_capabilities.SQLITE:
+                                from . import tool_sqlite
+                                value=await tool_sqlite.apply(self.db,fresh,op["operation"],op["arguments"])
+                            elif op["operation"] in tool_capabilities.STATE:
                                 from . import tool_data
                                 value=await tool_data.apply(self.db,fresh,op["operation"],op["arguments"])
                             elif op["operation"] in tool_capabilities.FILES:
@@ -518,7 +557,7 @@ class Runtime:
                     except SheetsMcpError as exc:
                         reply={"ok":False,"error":exc.code}
                     await self.api("POST",path+"/send",{"sequence":sequence,"value":reply})
-                await asyncio.sleep(.12 if j["bridge"] else .3)
+                await asyncio.sleep(.02 if state.get("operation") else .12 if j["bridge"] else .3)
         except (aiohttp.ClientError,TimeoutError,OSError):
             # Reconnect by ID. A service SDK call with an uncertain outcome is never repeated.
             if j and j["bridge"]:

@@ -341,12 +341,12 @@ class Dispatch:
                                    validation=check or {"status":"legacy"})
                     from .scheduled_tools import permitted, READ_STATE
                     if not self.channel.startswith("service:"):
-                        details["constraints"]["approval"]="isolated tool policy, separate SDK effects"
-                    if set(details["operations"])=={"gateway.network","gateway.preview"} and self.channel in CHAT_CHANNELS:
-                        details["constraints"]["stream_card"]={"max_seconds":min(300,rule(cfg,tid)["timeout"]),
+                        details["constraints"]["approval"]="first-use consent by declared SDKs, shared across general and Instant; account grants separately verified"
+                    if "gateway.preview" in details["operations"] and self.channel in CHAT_CHANNELS:
+                        details["constraints"]["stream_card"]={"max_seconds":rule(cfg,tid)["timeout"],
                             "format":"preview:true .marui.json with stream {label, tool_id, version, arguments}. Public inputs only. User confirms playback on the card."}
-                    details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=tool_capabilities.direct(details["operations"]),
-                        requires_runner=True, direct_schedule=permitted(details["operations"]) and not (details["secret_fields"] and self.channel.startswith("service:")), memory_mib=256,
+                    details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=self.channel in CHAT_CHANNELS or tool_capabilities.direct(details["operations"]),
+                        requires_runner=True, direct_schedule=permitted(details["operations"],service=self.channel.startswith("service:")) and not (details["secret_fields"] and self.channel.startswith("service:")), memory_mib=256,
                         schedule_source_only=bool(READ_STATE.intersection(details["operations"])))
                 elif tid.startswith("gateway."):
                     key=item.spec["name"]

@@ -19,6 +19,7 @@ LIMIT = 16 * 1024**2
 DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 TRASH = ".marui-trash"
 PROTECT = "user.marui.protect"
+SDK=False
 root = os.open("/workspace", DIR)
 
 
@@ -94,9 +95,9 @@ def protected(fd,name,token):
 
 def read(fd,name,token,maximum=LIMIT):
     st=checked(fd,name,token)
-    check(stat.S_ISREG(st.st_mode) and st.st_size<=maximum,"runner_size_limit")
+    check(stat.S_ISREG(st.st_mode) and (SDK or st.st_size<=maximum),"runner_size_limit")
     with opened(fd,name,token) as handle, os.fdopen(handle,"rb",closefd=False) as stream:
-        data=stream.read(maximum+1)
+        data=stream.read() if SDK else stream.read(maximum+1)
         check(len(data)==st.st_size and stamp(os.fstat(handle))==token,"runner_changed")
         return data
 
@@ -124,7 +125,7 @@ def free():
 
 
 def reserve(size):
-    check(size<=LIMIT,"runner_size_limit")
+    check(size<=LIMIT or SDK,"runner_size_limit")
     check(free()>=size+1024**2,"runner_no_space")
 
 
@@ -172,7 +173,7 @@ def inspect(fd,name,token,visit=None,*,automatic=False):
             files+=1
             size+=st.st_size
             if visit:
-                check(size<=LIMIT,"runner_size_limit")
+                check(size<=LIMIT or SDK,"runner_size_limit")
                 visit(parent,key,relative,st)
         checked(parent,key,stamp(st))
 
@@ -342,9 +343,9 @@ def operate(args):
                 os.setxattr(handle,PROTECT,b"1" if args["protected"] else b"0")
             return {}
         if action=="edit":
-            check(stat.S_ISREG(st.st_mode) and st.st_size<=1024**2,"runner_size_limit")
+            check(stat.S_ISREG(st.st_mode) and (SDK or st.st_size<=1024**2),"runner_size_limit")
             data=args["content"].encode()
-            check(len(data)<=1024**2,"runner_size_limit")
+            check(SDK or len(data)<=1024**2,"runner_size_limit")
             reserve(len(data))
             with staging(fd,None) as work:
                 write(work,"data",data,st.st_mode&0o777)
@@ -406,7 +407,10 @@ def operate(args):
                                     if stat.S_ISDIR(info.st_mode):
                                         os.mkdir(names[-1],0o700,dir_fd=sub)
                                     else:
-                                        write(sub,names[-1],read(parent,name,stamp(info)),info.st_mode&0o777)
+                                        with opened(parent,name,stamp(info)) as src:
+                                            dst=os.open(names[-1],os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,info.st_mode&0o777,dir_fd=sub)
+                                            with os.fdopen(src,'rb',closefd=False) as source_file, os.fdopen(dst,'wb') as dest_file:
+                                                shutil.copyfileobj(source_file,dest_file,1024*1024)
                             inspect(fd,key,token,copy)
                 else:
                     raise Failure("invalid_runner_action")
@@ -420,6 +424,7 @@ def operate(args):
 if __name__=="__main__":
     try:
         request=json.load(sys.stdin)
+        SDK=request.pop("_sdk",False) is True
         fcntl.flock(root,fcntl.LOCK_EX)
         before=free()
         response=operate(request)

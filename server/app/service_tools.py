@@ -180,7 +180,7 @@ def script_tools(skills, bridge=None, runner=None):
             if (not isinstance(includes, list) or len(includes) > 9
                     or not all(isinstance(item, str) and SCRIPT_PATH.fullmatch(item) and item in files for item in includes)
                     or path in includes or len(set(includes)) != len(includes)
-                    or not isinstance(operations, list) or len(operations) > 24
+                    or not isinstance(operations, list) or len(operations) > 128
                     or not all(isinstance(item, str) and OPERATION_NAME.fullmatch(item) for item in operations)
                     or (includes and not operations)):
                 raise SheetsMcpError("invalid_skill_manifest")

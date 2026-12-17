@@ -10,7 +10,7 @@ from .sheets_mcp_client import SheetsMcpError
 from pathlib import Path
 
 from .store import digest
-from .artifacts import MAX_FILES, MAX_FILE_BYTES, valid_name
+from .artifacts import valid_name
 
 CHAT_GUIDANCE = (
     "In general and Instant chat the connected Ubuntu guest runs Bash as root without shell or file approval, "
@@ -27,7 +27,7 @@ SERVICE_SPEC = {
     "inputSchema": {
         "type":"object", "properties":{
             "script":{"type":"string"},
-            "output_files":{"type":"array", "items":{"type":"string"}, "maxItems":MAX_FILES}
+            "output_files":{"type":"array", "items":{"type":"string"}}
         }, "additionalProperties": False,
     },
 }
@@ -118,17 +118,15 @@ async def execute(db, owner, channel, arguments, cancel):
         await asyncio.gather(output, stopped, return_exceptions=True)
 
 
-# Run inside the guest. Pin and check the opened file, then bound the bytes returned over SSH.
+# Run inside the guest. Pin the opened file and stream Base64 blocks over SSH.
 _READ_ATTACHMENT = """import base64, os, stat, sys
 path = sys.argv[1]
 fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
 with os.fdopen(fd, 'rb') as f:
     if not stat.S_ISREG(os.fstat(fd).st_mode) or not os.path.realpath('/proc/self/fd/' + str(fd)).startswith('/workspace/'):
         sys.exit(2)
-    data = f.read(int(sys.argv[2]) + 1)
-    if len(data) > int(sys.argv[2]):
-        sys.exit(3)
-    sys.stdout.buffer.write(base64.b64encode(data))
+    while chunk := f.read(3*65536):
+        sys.stdout.buffer.write(base64.b64encode(chunk))
 """
 
 
@@ -141,7 +139,7 @@ async def shell_with_files(db, owner, channel, arguments, cancel, export):
     run_script = "script" in arguments or not paths
     if run_script and not isinstance(arguments.get("script"), str):
         return {"error": "invalid_runner_script"}
-    if len(paths) > MAX_FILES or any(
+    if any(
         not isinstance(path, str) or not path.isprintable() or not valid_name(Path(path).name)
         or ".." in Path(path).parts or (Path(path).is_absolute() and not path.startswith("/workspace/"))
         for path in paths
@@ -159,7 +157,7 @@ async def shell_with_files(db, owner, channel, arguments, cancel, export):
     attached, errors = [], {}
     for path in paths:
         name = Path(path).name
-        read_script = shlex.join(["python3", "-I", "-c", _READ_ATTACHMENT, path, str(MAX_FILE_BYTES)])
+        read_script = shlex.join(["python3", "-I", "-c", _READ_ATTACHMENT, path])
         read = await execute(db, owner, channel, {"script": read_script}, cancel)
         if read.get("exit_code") != 0:
             errors[path] = read.get("error") or ("file_too_large" if read.get("exit_code") == 3 else "file_unreadable")

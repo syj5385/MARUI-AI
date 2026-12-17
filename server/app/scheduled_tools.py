@@ -20,13 +20,13 @@ Credentials = re.compile(r"(?i)(?:bearer\s+\S+|(?:sk-|ghp_|AKIA)[a-zA-Z0-9_-]{16
 READ_STATE = frozenset({"gateway.state.get","gateway.state.list","gateway.state.search","gateway.state.history"})
 SCHEDULED = READ_STATE | {"gateway.runtime","gateway.attachment","gateway.network"}
 
-def permitted(operations):
-    try:
-        tool_capabilities.network_mode(operations)
-    except SheetsMcpError:
-        return False
-    return all(op in SCHEDULED or tool_capabilities.ADAPTERS.get(op,{}).get("transport") in ("none","direct")
-               for op in operations)
+def permitted(operations, *, service=False):
+    if service:
+        try:
+            tool_capabilities.network_mode(operations,service=True)
+        except SheetsMcpError:
+            return False
+    return set(operations) <= (SCHEDULED if service else tool_capabilities.GENERAL)
 
 
 async def credential(db,owner,script,tool,channel):
@@ -169,7 +169,7 @@ async def allowed(db,owner,sid):
         "SELECT tool_id,version,status FROM tool_checks WHERE owner_id=?",(owner,))}
     result=[]
     for script in tool_history.scripts(owner,catalog["skills"]):
-        if ((rid and vault.fields(script)) or not permitted(script.entry.get("operations",[])) or tool_policy.mode(cfg,script.tool_id,channel)=="disabled"
+        if ((rid and vault.fields(script)) or not permitted(script.entry.get("operations",[]),service=bool(rid)) or tool_policy.mode(cfg,script.tool_id,channel)=="disabled"
                 or (script.skill["id"] not in linked if rid else channel not in tool_policy.rule(cfg,script.tool_id)["links"])):
             continue
         result.append((script,checks.get((script.tool_id,script.version),"legacy"),channel))
@@ -510,6 +510,11 @@ async def deliver(db,row,now,target=None):
         tid=await note(db,sid,kind,text,now)
     for pos,(name,data) in enumerate(files):
         await db.run("INSERT INTO reply_artifacts(turn_id,position,name,data) VALUES(?,?,?,?)",(tid,pos,name,data))
+        if name.endswith(".marui.json"):
+            from . import interactive_view
+            if interactive_view.parse(data):
+                await db.run("INSERT INTO reply_views(turn_id,position,mime,width) VALUES(?,?,?,?)",
+                             (tid,pos,interactive_view.MIME,"medium"))
         await db.run("INSERT INTO tool_attachment_purposes VALUES(?,?,?)",
                      (tid,pos,attachments[pos].get("purpose","unknown")))
     await db.run("UPDATE scheduled_tool_runs SET delivery='sent',delivery_turn=?,target=? WHERE id=?",(tid,sid,row["id"]))

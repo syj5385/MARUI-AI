@@ -138,14 +138,14 @@ class Approvals:
                 return False
             mode = execution_policy.MODES.get(decision)
             if decision == "tool_turn":
-                self.modes[binding] = "auto"
+                return False
             elif not mode:
                 return False
             elif spec["library"]:
                 if not await execution_policy.save(self.db,owner,spec["id"],state,mode):
                     return False
             else:
-                self.modes[binding] = mode
+                await execution_policy.remember(self.db,owner,spec,state,mode)
         pending[0].set_result(decision)
         return True
 
@@ -178,7 +178,7 @@ class Approvals:
             return False
         # Parallel cases of the same test wait for the first decision before prompting.
         stamp = execution_policy.signature(execution) if execution else read_scope
-        lock = self.locks.setdefault((turn["turn_id"],stamp), asyncio.Lock())
+        lock = self.locks.setdefault((turn["owner_id"],execution_policy.approval_id(execution)) if execution else (turn["turn_id"],stamp), asyncio.Lock())
         async with lock:
             return await self._request(turn,signal,requested,scope,tool,execution,read_scope)
 
@@ -268,12 +268,6 @@ class Approvals:
                 return not signal.is_set()
             approval = {**requested, "id": approval_id, "scope": scope}
             await self.db.event(turn, "approval.requested", approval=approval)
-            if turn.get("automation_kind")=="extension_resume":
-                from . import extension_flow
-                row=await self.db.one(extension_flow.JOIN+"WHERE w.resume_turn=?",(turn_id,))
-                if not row or row["state"]!="resuming" or not await extension_flow.permitted(self.db,row):
-                    return False
-                await extension_flow.change(self.db,row,"resuming","gateway",detail="도구 설치와 채널 연결 승인 대기 · 90초")
             self.pending[key] = (future, scope, approval)
             if binding is not None:
                 self.specific[key] = (execution,state,binding)

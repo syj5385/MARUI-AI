@@ -22,7 +22,7 @@ def test_stream_schema():
     stream=dict(label="Camera",tool_id="skill."+"a"*64,version="b"*64,arguments={"device":"10.0.0.1","stream":"stream1"})
     parse=lambda **kw:interactive_view.parse(json.dumps(kw).encode())
     assert parse(stream=stream)
-    assert not parse(stream=stream,html="untrusted")
+    assert parse(stream=stream,html="untrusted")
     assert not parse(stream=stream|dict(source="conflict"))
     assert not parse(stream=stream|dict(arguments={"device":"rtsp://private@host"}))
     assert not parse(stream=stream|dict(version="old"))

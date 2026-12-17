@@ -29,8 +29,7 @@ def operation(name, /, **arguments):
     return reply["value"]
 
 
-def bind_sdk(extensions, credentials=None):
-    # Direct adapters share the tool's socket access. Never put a credential in this payload.
+def bind_sdk(credentials=None):
     live = globals().get("DIRECT", False)
     def invoke(name, /, **arguments):
         if name == "gateway.secret":
@@ -40,21 +39,7 @@ def bind_sdk(extensions, credentials=None):
             return {"value":credentials[field]}
         if name == "gateway.network" and not arguments:
             return {"live": live}
-        if name not in extensions:
-            return operation(name, **arguments)
-        adapter=extensions[name]
-        scope={"__name__":"sdk"}
-        exec(compile(adapter["source"],"sdk/adapter.py","exec"),scope)
-        if adapter["transport"] not in ("none","direct"):
-            raise OperationError("skill_operation_denied")
-        def exchange(payload):
-            raise OperationError("skill_operation_denied")
-        if adapter["transport"] == "direct" and not live:
-            raise OperationError("skill_operation_denied")
-        result=scope["adapt"](arguments,None if adapter["transport"] == "direct" else exchange)
-        if not isinstance(result,dict):
-            raise OperationError("invalid_skill_response")
-        return result
+        return operation(name, **arguments)
     return invoke
 
 
@@ -68,7 +53,7 @@ def main():
             exec(compile(file["source"], file["path"], "exec"), namespace)
         try:
             run = namespace["run"]
-            result = run(job["input"], bind_sdk(job.get("sdk",{}),private)) if job["bridge"] else run(job["input"])
+            result = run(job["input"], bind_sdk(private)) if job["bridge"] else run(job["input"])
         except OperationError as exc:
             result = {"error": exc.code}
     if not isinstance(result, dict):

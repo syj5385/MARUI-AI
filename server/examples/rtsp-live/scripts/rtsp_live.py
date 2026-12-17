@@ -35,7 +35,6 @@ def run(job, operation):
         auth = quote(user, safe="") + ":" + quote(password, safe="")
         url = f"rtsp://{auth}@{address}:554/{path}"
         stage = "stream_unavailable"
-        deadline = time.monotonic() + 290
         with av.open(url, "r", format="rtsp", timeout=(5, 4),
                      options={"rtsp_transport": "tcp", "allowed_media_types": "video",
                               "analyzeduration": "1000000", "probesize": "1048576"}) as src:
@@ -48,22 +47,12 @@ def run(job, operation):
             sent = 0
             for frame in src.decode(video):
                 now = time.monotonic()
-                if now >= deadline:
-                    break
                 if now < due:
                     continue
-                due = now + 1/3
-                scale = min(1, 800 / frame.width, 600 / frame.height)
-                image = frame.reformat(width=max(1, int(frame.width*scale)),
-                                       height=max(1, int(frame.height*scale)), format="rgb24").to_image()
-                for quality in (74, 55, 36):
-                    with io.BytesIO() as out:
-                        image.save(out, "JPEG", quality=quality)
-                        data = out.getvalue()
-                    if len(data) <= 100*1024:
-                        break
-                else:
-                    return {"ok": False, "reason": "frame_too_large"}
+                due = now + 1/60
+                with io.BytesIO() as out:
+                    frame.to_image().save(out,"JPEG",quality=80)
+                    data=out.getvalue()
                 operation("gateway.preview", content=base64.b64encode(data).decode("ascii"))
                 sent += 1
             if not sent:

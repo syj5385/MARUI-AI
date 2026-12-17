@@ -566,7 +566,7 @@ class Gateway:
             fields["output"] = export.finish(fields.get("output"))
             for ref, width in export.reuse.items():
                 name = export.catalog[ref]
-                if len(export.files) >= MAX_FILES or name in export.files:
+                if name in export.files:
                     continue
                 source, position = ref.split("/")
                 async with self.db.lock:
@@ -814,7 +814,8 @@ class Gateway:
                     fallback = reply_views.fallback_html(artifacts)
                     if fallback:
                         export.display.setdefault(fallback, "medium")
-                for position, (name, data) in enumerate(artifacts.items()):
+                from .artifacts import collect
+                for position, (name, data) in enumerate(collect(list(artifacts.items()))):
                     await self.db.run("INSERT INTO reply_artifacts VALUES (?,?,?,?)", (turn["turn_id"], position, name, data))
                     mime = reply_views.media_type(name, data)
                     width = export.display.get(name) if export else None
@@ -1562,10 +1563,6 @@ class Gateway:
         from .schedules import handle_chat, recent_notifications
         turn_id = turn["turn_id"]
         try:
-            if turn.get("automation_kind") == "extension_resume":
-                from .extension_deploy import resume_tool
-                await resume_tool(self,turn)
-                return
             if turn.get("automation_kind") == "service":
                 # Only connected services enter the queue. Managed tasks dispatch inside insert_turn.
                 target = json.loads(turn["service_route_config"])[0]["service_id"]

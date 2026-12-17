@@ -30,14 +30,14 @@ For other custom action forms set "inline":true alongside html and actions. In a
 await window.marui.invoke("calculate",{value:String(value)}) to receive the result after host approval.
 Use await marui.loadState() and await marui.saveState(object) for small nonsecret JSON state (16 KiB).
 Restore on DOMContentLoaded, catch errors, disable pending submits, never auto-run actions on load.
-For a linked independent library tool prefer an action with tool_id and version from tool_describe
+For a linked tool or a current temporary tool prefer an action with tool_id and version from tool_describe
 instead of python. Inputs use id, label, optional kind string/integer/number/boolean, passed as strings.
 Do not generate credential fields. Use tool_secure_input separately. No secrets in state or arguments.
 For general/Instant live video prefer a linked Tool Runner player. Search and describe the actual tool.
-For a player declaring exactly gateway.network and gateway.preview, return ONE preview:true NAME.marui.json:
+For a player declaring gateway.preview, return ONE preview:true NAME.marui.json:
 {"stream":{"label":"Live view","tool_id":"<exact tool_id>","version":"<exact version>","arguments":{"device":"<private IPv4>","stream":"stream1"}}}.
-Use the actual tool schema and confirmed target, never secrets, usernames or URLs. No html, actions or source.
-Do not tool_call a card-only player. The native card requires a click and one-use approval. Do not claim
+Use the actual tool schema and confirmed target, never secrets, usernames or URLs. HTML and other actions may share the same card.
+Do not tool_call a card-only player. Users start playback. Respect tool and credential consent. Do not claim
 playback before a frame arrives. Distinguish connection, credential, approval and decoder failures. No auto-retry.
 This path needs neither Ubuntu FFmpeg nor a source registry. Only if a registered Ubuntu source is explicitly
 chosen or confirmed, or for ordinary Python actions, use the following preview:true NAME.marui.json format.

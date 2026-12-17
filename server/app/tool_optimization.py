@@ -283,9 +283,6 @@ async def retained_environments(db,owner,image):
     for row in await db.all("SELECT skill FROM session_tools t JOIN sessions s USING(session_id) WHERE s.owner_id=?",(owner,)):
         for script in tool_history.scripts(owner,[json.loads(row["skill"])]):
             retain(script.entry)
-    for row in await db.all("""SELECT manifest FROM extension_releases r JOIN sdk_access a ON a.digest=r.digest
-            JOIN extension_deployments d ON d.digest=r.digest WHERE a.owner_id=? AND d.state='deployed'""",(owner,)):
-        retain(json.loads(row["manifest"])["candidate"])
     refs=await references(db,owner)
     config=await tool_policy.settings(db,owner)
     for row in await db.all("SELECT tool_id,entry FROM tool_snapshots WHERE owner_id=?",(owner,)):

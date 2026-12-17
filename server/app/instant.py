@@ -29,7 +29,7 @@ async def release(conn, sid):
 
 async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
     """Run isolated classification or summarization without access to general tools."""
-    signal = service.cancel_signals[turn["turn_id"]] if "turn_id" in turn else asyncio.Event()
+    signal = service.cancel_signals[turn["turn_id"]] if "turn_id" in turn else turn.get("sdk_signal") or asyncio.Event()
     if turn["backend"] == "antigravity":
         ag = service.antigravity
         sid, _ = await ag.open()
@@ -47,7 +47,7 @@ async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
         try:
             await ag.configure(sid, model=turn["model"], reasoning=turn["reasoning_effort"])
             prompt = instructions + text
-            reason = await ag.prompt(sid, [{"type": "text", "text": prompt}], update, signal, 90)
+            reason = await ag.prompt(sid, [{"type": "text", "text": prompt}], update, signal, 300 if "sdk_signal" in turn else 90)
             if reason not in ("end_turn", "stop_sequence"):
                 raise BackendError("instant_context_failed", 502)
             answer = "".join(chunks).strip()

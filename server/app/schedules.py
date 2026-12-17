@@ -993,11 +993,11 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
             raise error("schedule_command_failed", 422) from None
 
     @app.post(path)
-    async def create(session_id: str, body: Spec, who=owner_dependency):
-        return await edit(session_id, None, body, who)
+    async def create(session_id: str, body: Spec, request:Request, who=owner_dependency):
+        return await edit(session_id, None, body, request,who)
 
     @app.put(path + "/{key}")
-    async def edit(session_id: str, key: str, body: Spec, who=owner_dependency):
+    async def edit(session_id: str, key: str, body: Spec, request:Request, who=owner_dependency):
         owner=who["owner_id"]
         source=body.tool and body.tool.file
         from .sheets_mcp_client import SheetsMcpError
@@ -1011,6 +1011,10 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
                         raise ValueError("파일이 변경됐습니다. 다시 선택하세요.")
                 async with db.tx():
                     session = await session_row(owner,session_id)
+                    if body.tool and not session.get("managed_service_id"):
+                        from . import execution_approval
+                        script,channel=await scheduled_tools.resolve(db,owner,session_id,body.tool,register=True)
+                        await execution_approval.interactive(db,owner,session_id,script,body.tool.arguments,channel,request,error,schedule=True)
                     key = await save(db,session,body,key)
                     return view(await db.one("SELECT * FROM schedules WHERE schedule_id=?", (key,)))
         except (SheetsMcpError,OSError,TimeoutError):

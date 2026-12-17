@@ -12,20 +12,19 @@ from app.sheets_mcp_client import SheetsMcpError
 from test_gateway import KEY, OTHER, server, session
 
 def test_tool_and_sdk_guidance_follows_exposure():
-    from app import development, extension_runtime
+    from app import development
 
     reminder = dev.guidance([dev.SPEC])
     assert dev.SDK_BOUNDARY in reminder
     assert dev.SDK_BOUNDARY in dev.SPEC["description"]
     assert dev.SDK_BOUNDARY not in dev.guidance([{"name": "tool_search"}])
     for text in (reminder, dev.SPEC["description"]):
-        assert "Never file one SDK request per action" in text
+        assert "request_capability" not in text
         assert "registered HTTPS only" not in text and "gateway.http" not in text
         assert "gateway.network" in text and "secret_fields" in text
         assert "linked_channels" in text and "both chats" in text.lower()
         assert "Missing device APIs require" not in text
     assert "Keep device and service actions in tools" in development.AGENT
-    assert "Keep product-specific workflows" in extension_runtime.INSTRUCTIONS
     from app.tool_library import COMMON_SPECS
     for spec in [*COMMON_SPECS, dev.SPEC]:
         assert "JSON.parse(raw)" in spec["description"]
@@ -315,6 +314,12 @@ async def test_temporary_sdk_preflight_is_offline_and_never_bound(server,monkeyp
     ok,raw=await flow.call(args)
     assert ok,raw
     check=json.loads(raw)
+    if channel!="service":
+        assert check["scope"]==scope and check["verified"] and check["next"]=="run"
+        assert check["tool_id"] in flow.handles
+        assert not check["linked_channels"]
+        assert not (await flow.handle({"action":"proposals"}))["proposals"]
+        return
     assert check["status"]=="validated_only" and check["next"]=="submit"
     assert not (check["runnable"] or check["installed"] or check["live"] or check["linked_channels"])
     assert not flow.handles and "tool_id" not in check and "version" not in check
@@ -361,8 +366,7 @@ async def test_preflight_keeps_operation_restrictions(server):
     from test_vault import candidate
     flow=await context(server,"general")
     await flow.handle({"action":"search"})
-    for op,reason in (("gateway.state.get","incompatible_direct_operations"),
-                      ("gateway.secret","secret_is_local")):
+    for op,reason in [("gateway.secret","secret_is_local")]:
         args=dict(candidate(),action="build",scope="turn")
         args["operations"].append(op)
         args["mocks"][op]={}

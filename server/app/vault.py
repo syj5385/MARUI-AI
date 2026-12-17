@@ -95,12 +95,15 @@ async def catalog(db,owner):
         FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
         WHERE m.owner_id=? AND m.enabled AND m.ubuntu_runner""",(owner,))
     tools=[]
-    for s in tool_history.scripts(owner,skills):
+    temporary=await db.all("""SELECT skill,session_id FROM temporary_scripts JOIN sessions USING(session_id)
+                    WHERE owner_id=? AND status IN ('active','idle')""",(owner,))
+    sessions={json.loads(r["skill"])["id"]:r["session_id"] for r in temporary}
+    for s in tool_history.scripts(owner,skills+[json.loads(r["skill"]) for r in temporary]):
         if not fields(s): continue
         scopes=[{"id":"chat","name":"일반 · Instant"}]
         scopes.extend({"id":"service:"+r["registration_id"],"name":r["name"]} for r in services
                       if s.skill["id"] in json.loads(r["skill_ids"]))
-        tools.append(dict(id=s.tool_id,name=s.name,version=s.version,fields=fields(s),
+        tools.append(dict(id=s.tool_id,name=s.name,version=s.version,fields=fields(s),**({"session":sessions[s.skill["id"]]} if s.skill["id"] in sessions else {}),
                           target=s.entry["target_field"],stamp=await stamp(db,owner,s),scopes=scopes))
     items=await db.all("SELECT id,label,category,fields,revision,last_use FROM vault_items WHERE owner_id=? ORDER BY label",(owner,))
     for i in items:i["fields"]=json.loads(i["fields"])
@@ -273,10 +276,13 @@ async def resolve(db,owner,script,args,channel,*,schedule=False):
 async def approve(gateway,turn,signal,request,spec,args):
     """Bind a chat approval to a single credential revision before entering the queue."""
     auth=None
-    if spec["library"] and spec["operations"]:
+    if spec["operations"]:
         db,owner=gateway.db,turn["owner_id"]
         async with db.lock:
             script=tool_history.target(owner,await skill_files.load(db,owner),spec["id"])
+            if not script and not spec["library"]:
+                from .tool_runtime import temporary_target
+                script=await temporary_target(db,owner,turn["session_id"],spec["id"],spec["version"])
             if script and fields(script):
                 require(script.version==spec["version"],"tool_version_changed")
                 auth=await resolve(db,owner,script,args,"instant" if turn.get("instant") else "general")
@@ -307,3 +313,21 @@ async def supply(db,j,script,args):
     await db.run("UPDATE vault_items SET last_use=? WHERE id=?",(time.time(),row["id"]))
     return {f["id"]:values[f["id"]] for f in fields(script) if f["id"] in values}
 
+
+
+async def migrate_v49_links(db):
+    """Preserve validated credentials only if both source and activation are unchanged."""
+    contracts = {'gateway.network': "Direct outbound LAN/Internet access in the single network slot. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.", 'gateway.preview': "General/Instant direct jobs can repeatedly publish JPEGs (content as base64, <=192 KiB each). Ordinary previews last 15s. For approved stream cards declare only gateway.network and gateway.preview, check job.get('preview_card'), limit to 3 fps, <=100 KiB each, <=300s or tool timeout. Never return frames to the model.", 'gateway.runtime': 'no arguments -> limits and declared SDK operations', 'gateway.progress': 'current, optional title/next/completed/total -> published', 'gateway.attachment': 'name, content, optional encoding/purpose -> validated attachment for _attachments'}
+    for key in await db.all("SELECT DISTINCT owner_id FROM vault_links"):
+        owner=key["owner_id"]
+        for item in tool_history.scripts(owner,(await skill_files.load(db,owner))["skills"]):
+            if not fields(item):
+                continue
+            ops=sorted(item.entry["operations"])
+            if not set(ops)<=contracts.keys():
+                continue
+            version=tool_history.fingerprint([item.tool_id,item.version,[(op,None,contracts[op]) for op in ops]])
+            seq=await db.one("SELECT MAX(sequence) seq FROM tool_activations WHERE owner_id=? AND tool_id=?",(owner,item.tool_id))
+            before=tool_history.fingerprint([version,seq["seq"]])
+            await db.run("UPDATE vault_links SET stamp=? WHERE owner_id=? AND tool_id=? AND stamp=?",
+                         (await stamp(db,owner,item),owner,item.tool_id,before))

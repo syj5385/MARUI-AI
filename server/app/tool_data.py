@@ -22,9 +22,12 @@ async def apply(db,j,op,args):
     if op not in OPS or not isinstance(args,dict):
         raise SheetsMcpError("invalid_skill_arguments")
     mode=args.get("scope","session")
-    if mode not in ("session","tool"):
+    chat=j.get("channel") in ("general","instant")
+    if mode not in ("session","tool") and not (chat and mode=="key"):
         raise SheetsMcpError("invalid_skill_arguments")
     owner,tid=j["owner_id"],j["tool_id"]
+    if mode=="key":
+        tid="skill.shared-key"
     if not tid.startswith("skill."):
         raise SheetsMcpError("tool_not_allowed")
     async with db.tx():
@@ -73,7 +76,7 @@ async def apply(db,j,op,args):
                 raw=json.dumps(args["value"],ensure_ascii=False,allow_nan=False).encode()
             except (ValueError,TypeError,RecursionError) as exc:
                 raise SheetsMcpError("invalid_skill_arguments") from exc
-            if len(raw)>32768:
+            if not chat and len(raw)>32768:
                 raise SheetsMcpError("tool_state_limit")
             body=db.key_cipher.encrypt(raw)
         elif not row or not row["body"]:
@@ -82,6 +85,8 @@ async def apply(db,j,op,args):
         await db.run("DELETE FROM tool_records WHERE "+where+" AND revision<=?",(*values,rev-5))
         await db.run("INSERT INTO tool_records VALUES(?,?,?,?,?,?,?,?,?)",
                      (*values,rev+1,1,body,time.time(),j["session_id"] if mode=="session" else None))
+        if chat:
+            return {"revision":rev+1,"deleted":body is None}
         budget=await db.one("""SELECT COALESCE(SUM(length(body)),0) total,COUNT(*) n FROM tool_records
             WHERE owner_id=? AND tool_id=?""",(owner,tid))
         if budget["total"]>MAX_BYTES or budget["n"]>6000:

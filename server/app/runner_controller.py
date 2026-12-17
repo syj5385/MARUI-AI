@@ -308,7 +308,7 @@ def main():
     socket.unlink(missing_ok=True)
     ctl = Controller(root, args.namespace)
     from .tool_controller import Pool
-    app = web.Application(client_max_size=2*1024**2)
+    app = web.Application(client_max_size=0)
     ctl.pool = Pool(ctl, command, IMAGE)
     ctl.pool.register(app)
     app.router.add_put("/desired", ctl.sync)

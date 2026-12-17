@@ -34,12 +34,15 @@ class Action(Schema):
     python: str | None = Field(default=None,min_length=1,max_length=32768)
     tool_id: str | None = Field(default=None,pattern=r"^skill\.[0-9a-f]{64}$")
     version: str | None = Field(default=None,pattern=r"^[0-9a-f]{64}$")
+    service_id: str | None = Field(default=None,min_length=1,max_length=100)
+    message: str | None = Field(default=None,min_length=1,max_length=12000)
     connection: str | None = Field(default=None,pattern=r"^[a-z][a-z0-9_-]{0,47}$")
     revision: str | None = Field(default=None,pattern=r"^[a-zA-Z0-9_-]{12,90}$")
 
     @model_validator(mode="after")
     def valid_target(self):
-        if (sum(bool(x) for x in (self.python,self.tool_id,self.connection))!=1
+        if (sum(bool(x) for x in (self.python,self.tool_id,self.connection,self.service_id))!=1
+                or bool(self.service_id)!=bool(self.message)
                 or bool(self.tool_id)!=bool(self.version) or bool(self.connection)!=bool(self.revision)
                 or self.connection and self.inputs or not self.tool_id and any(i.kind!="string" for i in self.inputs)):
             raise ValueError("select one target")
@@ -74,8 +77,6 @@ class View(Schema):
 
     @model_validator(mode="after")
     def check(self):
-        if isinstance(self.stream, ToolStream) and (self.actions or self.inline or self.html):
-            raise ValueError("tool streams use native controls only")
         if self.template:
             if self.actions or self.html or self.stream or self.inline:
                 raise ValueError("templates cannot contain custom code")
@@ -86,7 +87,7 @@ class View(Schema):
             raise ValueError("inline requires html and actions")
         if self.inline:
             for action in self.actions:
-                if action.tool_id:
+                if action.tool_id or action.service_id:
                     continue
                 try:
                     tree = ast.parse(action.python)

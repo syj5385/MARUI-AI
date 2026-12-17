@@ -335,7 +335,38 @@ async function refreshToolJobs(scroll=false) {
       }
       const [label,state,body,cancel]=card.children;
       const current=job.cancel && !job.finished?"취소 요청 중":job.waiting||
-        ((job.slot==="network"?"네트워크 전용 · ":"")+(jobLabels[job.status]||job.status));
+        (job.progress?.current || jobLabels[job.status] || job.status);
+      let prompt=card.querySelector(".sdk-question");
+      if(prompt && prompt.dataset.id!==job.question?.id) {prompt.remove();prompt=null;}
+      if(job.question && !prompt) {
+        const q=job.question;
+        prompt=node("div","sdk-question");
+        prompt.dataset.id=q.id;
+        prompt.append(node("p","",q.question));
+        const fields=new Map();
+        for(const field of q.fields||[]){
+          const label=node("label","",field.label);
+          const input=node("input");
+          input.autocomplete="off";
+          label.append(input);
+          prompt.append(label);
+          fields.set(field.id,input);
+        }
+        for(const choice of q.choices) {
+          const button=node("button","plain-icon",choice);
+          button.type="button";
+          button.onclick=async()=>{
+            prompt.inert=true;
+            try {
+              await api(sessionPath(sid)+"/tool-jobs/"+job.job_id+"/answer","POST",{id:q.id,choice,inputs:Object.fromEntries(Array.from(fields,([k,v])=>[k,v.value]))});
+              prompt.remove();
+            }catch(e){state.textContent=describe(e);prompt.inert=false;}
+            if(selected?.session_id===sid)void refreshToolJobs();
+          };
+          prompt.append(button);
+        }
+        card.append(prompt);
+      }
       if (!job.finished) wait=2500;
       label.textContent=job.name+" · "+new Date(job.created).toLocaleString("ko-KR");
       const text=current+(job.error && job.status==="failed"?" · "+(errors[job.error]||job.error):"");
@@ -462,7 +493,36 @@ async function request(path, options = {}) {
 }
 
 async function api(path, method = "GET", body, headers) {
-  return (await request(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers })).json();
+  const payload=body===undefined?undefined:JSON.stringify(body);
+  try {
+    return await (await request(path,{method,body:payload,headers})).json();
+  } catch(error) {
+    if(error.code!=="tool_first_use") throw error;
+    const info=JSON.parse(error.detail);
+    const choice=await new Promise(resolve=>{
+      const dialog=node("dialog","decision-dialog");
+      dialog.setAttribute("aria-label","도구 최초 실행 확인");
+      dialog.append(node("h2","",info.name+" 도구를 계속 사용할까요?"),
+        node("p","",info.operations.join(", ")||"SDK 선언 없음"),
+        node("p","muted","외부·LAN 통신이 가능합니다. "+(info.schedule?"이번만 허용은 이 예약 등록에만 적용합니다. ":"")+
+          (info.account?"연결 계정 · "+info.account:"")));
+      let selected="deny";
+      const buttons=node("div","tool-approval-actions");
+      for(const [value,label] of [["auto","자동 승인"],["deny","거절"],["once","이번만 허용"]]){
+        buttons.append(cardButton(label,()=>{selected=value;dialog.close();}));
+      }
+      dialog.append(buttons);
+      const timer=setTimeout(()=>dialog.close(),90000);
+      dialog.onclose=()=>{clearTimeout(timer);dialog.remove();resolve(selected);};
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+    if(choice==="deny")throw Object.assign(new Error("실행 취소"),{code:"approval_user_denied"});
+    const replay=new Headers(headers);
+    replay.set("X-Tool-Consent",info.nonce);
+    replay.set("X-Tool-Decision",choice);
+    return await (await request(path,{method,body:payload,headers:replay})).json();
+  }
 }
 
 const statusCheckInterval = 3000;
@@ -1594,7 +1654,7 @@ function appendInteractiveControls(entry, file, frame) {
     const image = node("img","reply-preview");
     image.alt = stream.label;
     image.hidden = true;
-    const status = node("p","muted","소리 없이 최대 5분 동안 재생합니다.");
+    const status = node("p","muted","소리 없이 재생합니다. 영상 닫기를 누르면 멈춥니다.");
     status.setAttribute("role","status");
     const review = node("div","player-review");
     const play = cardButton("실시간 보기", prepare);
@@ -1639,21 +1699,21 @@ function appendInteractiveControls(entry, file, frame) {
         if(controller.signal.aborted) return;
         play.hidden = true;
         status.textContent = "외부·LAN에 직접 연결합니다. 실행할 도구와 대상을 확인하세요.";
-        const ok = await new Promise(resolve => {
+        const ok = !info.confirm || await new Promise(resolve => {
           const timer = setTimeout(() => end("expired"),90000);
           function end(value) { clearTimeout(timer); resolve(value); }
           controller.signal.addEventListener("abort",()=>end(false),{once:true});
           review.append(node("strong","",info.name+" · "+info.version.slice(0,8)),
             node("p","",Object.entries(info.arguments).map(([k,v])=>k+" = "+v).join(" · ")),
             node("p","muted",(info.account?"계정 "+info.account+"의 인증 정보를 도구에 전달합니다. ":"")+"최대 "+info.seconds+"초"),
-            cardButton("취소",()=>end(false)),cardButton("이번만 허용하고 재생",()=>end(true)));
+            cardButton("자동 승인",()=>end("auto")),cardButton("거절",()=>end(false)),cardButton("이번만 허용",()=>end(true)));
         });
         review.replaceChildren();
         if(ok==="expired") throw {code:"approval_expired"};
         if(!ok || controller.signal.aborted) {status.textContent="재생을 취소했습니다.";return;}
         close.hidden = false;
         status.textContent = "카메라 연결 중…";
-        const receipt=await api(file.url+"/player/start","POST",{nonce:info.nonce,approve:true});
+        const receipt=await api(file.url+"/player/start","POST",{nonce:info.nonce,approve:true,remember:ok==="auto"});
         job=receipt.job_id;
         let previous, last=Date.now();
         while(!controller.signal.aborted) {
@@ -1681,7 +1741,7 @@ function appendInteractiveControls(entry, file, frame) {
             break;
           }
           if(Date.now()-last>30000) throw {code:"timeout"};
-          await new Promise(resolve=>setTimeout(resolve,320));
+          await new Promise(resolve=>setTimeout(resolve,1000/60));
         }
       } catch(e) {
         if(!controller.signal.aborted) report(e);
@@ -1744,6 +1804,7 @@ function appendInteractiveControls(entry, file, frame) {
     loaded = true;
     try {
       const view = await api(file.url + "/controls");
+      if(view.source_session && view.source_session!==selected?.session_id) panel.append(cardButton("원래 대화로 이동",()=>openSession(view.source_session)));
       if(view.secure) panel.append(secureControl(view.secure));
       else if (!view.inline) panel.append(...view.actions.map(actionControl));
       if (view.stream?.tool_id) player(view.stream);
@@ -1773,7 +1834,7 @@ function approveCard(target, action, inputs) {
       resolve(approved && target.isConnected);
     };
     const timer = setTimeout(() => end(false), 60000);
-    box.append(node("strong", "", (action.tool_id?"등록 도구 실행 · ":"러너에서 Python 실행 · ") + action.label));
+    box.append(node("strong", "", (action.service_id?"서비스 요청 · ":action.tool_id?"도구 실행 · ":"러너에서 Python 실행 · ") + action.label));
     for (const field of action.inputs) box.append(node("p", "", field.label + " · " + inputs[field.id]));
     box.append(cardButton("취소", () => end(false)), cardButton("실행 확인", () => end(true)));
     target.append(box);
@@ -1800,7 +1861,7 @@ async function runCardMessage(card, method, payload) {
   if (!action || !inputs || Object.keys(inputs).length !== action.inputs.length ||
       action.inputs.some(f => typeof inputs[f.id] !== "string" || inputs[f.id].length > 4096))
     throw new Error("invalid_preview_action");
-  if (!target.isConnected || !await approveCard(target, action, inputs)) throw new Error("cancelled");
+  if (!target.isConnected || (!action.tool_id && !await approveCard(target, action, inputs))) throw new Error("cancelled");
   const key = "marui.pending." + file.url + "/" + action.id;
   const bytes = new TextEncoder().encode(JSON.stringify(action.inputs.map(f => inputs[f.id])));
   // Without Web Crypto, let the Gateway compare input hashes on retry.
@@ -2350,166 +2411,6 @@ function showClarification(text, turn) {
   text.after(form);
 }
 
-const extensionEndpoint = "/v1/tool-library/requests";
-function extensionCard(host, data, tid) {
-  const box = node("section", "extension-card");
-  const status = node("p", "muted");
-  status.setAttribute("role", "status");
-  box.dataset.revision = String(data.revision);
-  box.append(node("strong", "", data.label));
-  const buttons = node("div", "extension-actions");
-  const sid = selected?.session_id;
-  const token = viewToken;
-  function current() {
-    return box.isConnected && token === viewToken && selected?.session_id === sid;
-  }
-  function replace(next) {
-    if (!current() || next.revision < data.revision) return;
-    box.remove();
-    extensionCard(host, next, tid);
-  }
-  async function refresh() {
-    const turn = await api(sessionPath(sid) + "/turns/" + encodeURIComponent(tid));
-    if (!turn.extension) throw Error("원래 요청을 찾을 수 없습니다.");
-    replace(turn.extension);
-  }
-  function button(label, fn) {
-    const b = node("button", "", label);
-    b.type = "button";
-    b.onclick = async () => {
-      if (!current() || box.dataset.busy) return;
-      box.dataset.busy = "1";
-      const group = [...buttons.children];
-      group.forEach(item => item.disabled = true);
-      status.textContent = "";
-      try { await fn(); }
-      catch(error) {
-        status.textContent = describe(error);
-        if (error.code === "extension_changed") await refresh().catch(() => {});
-      } finally {
-        delete box.dataset.busy;
-        group.forEach(item => item.disabled = false);
-      }
-    };
-    buttons.append(b);
-  }
-  async function decide(action, extra = {}) {
-    if (!current()) throw Error("요청이 변경되었습니다. 원래 카드를 다시 확인하세요.");
-    replace(await api(extensionEndpoint, "POST", {
-      request_id:data.request_id, revision:data.revision, action, ...extra
-    }));
-  }
-  if (data.link) {
-    button("원래 대화에서 확인", async () => {
-      const target = await api(sessionPath(data.session_id) + "/turns/" + encodeURIComponent(data.turn_id));
-      if (!current() || !target.extension || target.extension.link) throw Error("원래 요청을 찾을 수 없습니다.");
-      await openSession(data.session_id);
-      if (selected?.session_id !== data.session_id) return;
-      const card = el("messages").querySelector('[data-turn-id="'+CSS.escape(data.turn_id)+'"] .extension-card');
-      if (card) {
-        followLatest=false;
-        card.tabIndex=-1;
-        card.focus({preventScroll:true});
-        card.scrollIntoView({block:"center"});
-      }
-    });
-  } else {
-    box.append(node("p", "", data.tool+" · "+data.capability), node("p", "", data.reason));
-    if (data.detail) box.append(node("p", "", data.detail));
-    if (data.simulation) box.append(node("p","muted","모의 검증 · "+data.simulation));
-    if (data.deployment) box.append(node("p","muted","배포 · "+data.deployment.state+" / 설치 · "+(data.receipt?.state || "미완료")+" / 실기기 확인 · 별도"));
-    if (data.actions.includes("retry_install")) button("설치 다시 요청", () => decide("retry_install"));
-    if (data.installation && data.resume_turn) {
-      box.append(approvalCard(sessionPath(sid)+"/turns/"+encodeURIComponent(data.resume_turn),data.installation));
-    }
-    if (data.receipt) {
-      const r=data.receipt;
-      box.append(node("p","muted",[r.proposal_id, r.tool_id, r.version, r.error].filter(Boolean).join(" · ")));
-    }
-    if (data.actions.includes("develop")) {
-      box.append(node("p","muted","격리 환경에서 개발과 시험을 시작합니다. 운영 배포와 도구 설치에는 각각 별도 승인이 필요합니다."));
-      button("거절", () => decide("reject"));
-      button("개발 승인", () => decide("develop"));
-    }
-    if (data.actions.includes("cancel")) button("개발 취소", () => decide("cancel"));
-    if (data.actions.includes("retry")) button("개발 다시 승인", () => decide("retry"));
-    if (data.actions.includes("extend")) button("1시간 연장", () => decide("extend"));
-    if (data.actions.includes("deploy")) button("관리자 검토 및 배포 승인", () => extensionReview(data, decide, refresh));
-    button("새로고침",refresh);
-  }
-  box.append(status,buttons);
-  host.append(box);
-}
-
-function extensionReview(data, decide, refresh) {
-  const dialog=node("dialog","decision-dialog extension-review");
-  dialog.setAttribute("aria-labelledby","extension-title");
-  const heading=node("h2","","Gateway 배포 검토");
-  heading.id="extension-title";
-  const form=node("form","decision-form"), body=node("div","decision-body fields");
-  form.autocomplete="off";
-  body.append(node("strong","",data.tool+" · "+data.capability),node("p","",data.reason));
-  for (const [key,label] of [["changes","코드 변경"],["environment","실행 환경"],["packages","패키지와 검증 근거"],["impact","영향과 권한"],
-                            ["tests","검증 결과"],["rollback","복구 대상"],["digest","검토한 변경본"]]) {
-    const value=key==="digest" ? data.release : data.review[key];
-    body.append(node("strong","",label),node("pre","",value || "없음"));
-  }
-  let executionMode="ask";
-  if (data.review.direct) {
-    body.append(node("strong","","직접 통신 SDK의 도구 실행 기본값"),
-      node("p","muted","요청 키에서 이 SDK만 선언한 일반·Instant 라이브러리 도구에 적용합니다. 도구별 설정이 우선합니다. 자동은 매번 묻지 않고, 조건부는 별도 승인 규칙에 따르며 규칙이 없으면 확인합니다. 수동은 매번 묻습니다."));
-    for (const [mode,text] of Object.entries(executionLabels)) {
-      const option=node("label"), radio=node("input");
-      radio.type="radio";
-      radio.name="sdk-execution";
-      radio.value=mode;
-      radio.checked=mode===executionMode;
-      radio.onchange=()=>{if(radio.checked) executionMode=mode;};
-      option.append(radio,document.createTextNode(text));
-      body.append(option);
-    }
-  }
-  const label=node("label","","관리자 비밀번호 · 이 요청에만 적용");
-  const input=node("input");
-  input.required=true;
-  input.type="password";
-  input.autocomplete="off";
-  input.maxLength=256;
-  label.append(input);
-  body.append(label);
-  const actions=node("div","decision-actions"), feedback=node("p","muted");
-  feedback.setAttribute("role","status");
-  const close=node("button","","닫기"), decline=node("button","danger-text","반려"), approve=node("button","","배포 승인");
-  close.type="button";
-  close.onclick=()=>dialog.close();
-  actions.append(feedback,close,decline,approve);
-  form.append(body,actions);
-  dialog.append(heading,form);
-  const dismiss=()=>{input.value="";dialog.close();};
-  dialog.onclose=()=>{input.value="";window.removeEventListener("pagehide",dismiss);dialog.remove();};
-  window.addEventListener("pagehide",dismiss);
-  form.onsubmit=async event=>{
-    event.preventDefault();
-    if (approve.disabled || ![approve,decline].includes(event.submitter)) return;
-    approve.disabled=decline.disabled=true;
-    feedback.textContent="인증 중…";
-    try {
-      const pending=decide(event.submitter===approve ? "deploy" : "decline", {release:data.release,password:input.value,
-        ...(data.review.direct && event.submitter===approve ? {execution_mode:executionMode} : {})});
-      input.value="";
-      await pending;
-      dismiss();
-    } catch(error) {
-      if (error.code==="extension_changed") { dismiss(); await refresh().catch(()=>{}); return; }
-      feedback.textContent=error.code==="web_password_incorrect" ? "관리자 비밀번호를 확인하세요." : describe(error);
-      approve.disabled=decline.disabled=false;
-      input.focus();
-    }
-  };
-  document.body.append(dialog);
-  dialog.showModal();
-  body.scrollTop=0;
-}
 
 function showTurnOutcome(text, turn, input, userArticle = null) {
   if (turn.status === "completed") showClarification(text, turn);
@@ -2517,7 +2418,6 @@ function showTurnOutcome(text, turn, input, userArticle = null) {
   showWorkResult(text, turn);
   if (turn.schedule) window.scheduleUI?.card(text.parentElement, turn.schedule);
   if (turn.tool_schedule) window.scheduleUI?.occurrence(text.parentElement, turn.tool_schedule);
-  if (turn.extension) extensionCard(text.parentElement,turn.extension,turn.turn_id);
   if (turn.optimization) optimizationCard(text.parentElement,turn.optimization);
   const canRetry = retryable.has(turn.status);
   const details = (turn.notices || []).map((code) => toolNotices[code]).filter(Boolean);
@@ -2726,7 +2626,6 @@ function followHistoryGestures() {
 }
 
 function clearTranscript() {
-  document.querySelector("dialog.extension-review[open]")?.close();
   followLatest = true;
   if (el("image-viewer").open) el("image-viewer").close();
   for (const [button, item] of previews) {
@@ -3191,11 +3090,11 @@ function approvalCard(path, approval) {
   const runner = approval.scope === "service_terminal" && approval.runner_service;
   const execution = approval.execution;
   if (execution) {
-    card.append(node("p","muted", (execution.review ? "변경되어 다시 확인합니다. " : "") +
-      "현재 " + executionLabels[execution.mode] + " · " + (execution.direct ?
-      "실행 중 도구 전체가 외부와 LAN에 직접 연결할 수 있습니다. 목적지 제한이나 개별 전송 확인이 없습니다." : execution.operations.length ?
-      "도구 실행만 허용합니다. 외부 작업 권한은 별도로 확인합니다." : "외부 연결 없는 격리 실행")));
-    choices.push(["tool_turn", "이번 요청에서 이 도구 계속 허용"]);
+    card.append(node("p","muted","이 도구를 계속 사용할까요? 사용 SDK · "+(execution.operations.join(", ")||"없음")+
+      " · 실행 중 외부·LAN 통신 가능"));
+    choices.length=0;
+    if (!approval.vault_confirmation || execution.mode!=="auto") choices.push(["tool_auto","자동 승인"]);
+    choices.push(["deny","거절"],["allow","이번만 허용"]);
   }
   if (approval.repeat_read) choices.push(["read_turn","이번 요청에서 같은 조회 계속 허용"]);
   if (runner) choices.push(["allow_service", "이 서비스에서 자동 승인"]);
@@ -3209,9 +3108,7 @@ function approvalCard(path, approval) {
   if (approval.repeat_read) hint.textContent = "같은 도구 버전과 연결·인증으로 이 요청에서만 GET 조회를 반복합니다.";
   const modes = node("div","tool-approval-actions");
   if (execution) {
-    hint.textContent = (execution.library ? "일반·Instant에서 이 키의 현재 도구 버전에 저장합니다." : "이 임시 도구의 이번 요청에만 적용합니다.") +
-      " 아래 설정을 선택하면 지금 한 번 실행합니다. 이후 자동은 묻지 않고, 조건부는 별도 승인 규칙에 따르며, 수동은 매번 묻습니다.";
-    for (const [mode,label] of Object.entries(executionLabels)) choices.push(["tool_"+mode,label]);
+    hint.textContent = "자동 승인은 이 키의 같은 도구에 일반·Instant 공통으로 적용합니다. 계정 사용은 보관함 설정을 따릅니다.";
   }
   for (const [decision, label] of choices) {
     const button = node("button", "approval-action", label);
@@ -6069,7 +5966,7 @@ async function saveLibraryRules(edits,status,generation,enabled,options={}) {
 }
 function executionSettings(group,tool,prefix,generation,status) {
   const current=tool.execution;
-  const inherited=current.direct?"직접 통신 기본값 · "+executionLabels[current.inherited]:tool.operations.length?"권한 도구 기본값 · 수동 승인":"일반 설정 · "+executionLabels[current.default];
+  const inherited="최초 확인 설정 · "+executionLabels[current.inherited];
   const options={inherit:inherited,...executionLabels};
   if(current.review) options.review="변경됨 · 재승인 필요";
   const field=settingChoice(group,prefix+"execution","도구 실행 승인",options,current.review?"review":current.selected);
@@ -6093,7 +5990,7 @@ function executionSettings(group,tool,prefix,generation,status) {
       if(generation!==libraryGeneration) return;
       tool.execution=value;
       refresh();
-      status.textContent="이 버전의 실행 승인 설정을 저장했습니다.";
+      status.textContent="이 도구의 실행 승인 설정을 저장했습니다.";
       if(current.review) await loadToolLibrary();
     } catch(e) {
       status.textContent=describe(e)+" 새로고침 후 확인하세요.";
@@ -6383,20 +6280,20 @@ function libraryBatch(report,generation) {
       retries.sync();
     }
   };
-  if(report.execution_default){
-    const base=settingChoice(area,"library-approval","일반 도구 승인",executionLabels,report.execution_default);
-    base.select.onchange=async()=>{
-      if (generation!==libraryGeneration) return;
-      area.inert=true;
-      try {
-        await api("/v1/settings/general/tool-approval?scope=tool","PUT",{mode:base.select.value});
-        if(generation===libraryGeneration) await loadToolLibrary();
-      } catch(e) {
-        status.textContent=describe(e);
-        base.select.value=report.execution_default;
-        base.sync();
-      } finally {area.inert=false;}
+  if(report.sdk_choices){
+    const first=node("details","library-group");
+    first.append(node("summary","","도구 최초 실행 승인"),node("p","muted","선택한 SDK를 선언한 도구만 첫 실행에서 확인합니다. 모든 실행 슬롯에서 외부·LAN 통신이 가능합니다. 이미 자동 승인한 도구의 기록은 유지됩니다."));
+    const inputs=report.sdk_choices.map(op=>[op,optionCheck(first,op,report.first_use.includes(op))]);
+    for(const [,input] of inputs) input.onchange=async()=>{
+      first.inert=true;
+      try{
+        const value=await api("/v1/tool-library/first-use","PUT",inputs.filter(([,field])=>field.checked).map(([op])=>op));
+        report.first_use=value.first_use;
+        await loadToolLibrary();
+      }catch(e){status.textContent=describe(e);input.checked=!input.checked;}
+      finally{first.inert=false;}
     };
+    area.append(first);
   }
   const all = optionCheck(area,"검색 결과 선택",false);
   const choices = {...libraryModesText};
@@ -6822,7 +6719,7 @@ function vaultPanel(toolId=null){
 
 function sdkLibraryPanel(generation) {
   const panel=node("details","tool-extensions sdk-library");
-  const header=node("summary","","SDK 라이브러리 · 키별 사용 허가");
+  const header=node("summary","","공통 SDK 목록");
   panel.append(header);
   panel.ontoggle=async()=>{
     if(!panel.open)return;
@@ -6835,38 +6732,6 @@ function sdkLibraryPanel(generation) {
       const packages=await api("/v1/tool-library/packages").catch(()=>null);
       if(!current())return;
       const byHash=new Map((packages?.items||[]).map(p=>[p.digest,p.name+" "+p.version]));
-      content.append(node("p","muted","SDK는 서버에서 공유합니다. 이 키의 사용 허가를 바꾸어도 도구 설치와 인증 연결은 별도로 관리됩니다."));
-      const versions=items.filter(it=>it.kind==="extension");
-      if(!versions.length)content.append(node("p","muted","등록된 확장 SDK가 없습니다."));
-      for(const item of versions){
-        const row=node("details","library-group");
-        const label=node("summary"), message=node("p","muted");
-        const enabled=item.state==="deployed";
-        const action=node("button","plain-icon");
-        action.type="button";
-        function update(){
-          label.textContent=item.name+" · "+item.digest.slice(0,12)+" · "+(!enabled?"보관":item.enabled?"허용":"사용 안 함");
-          window.actionIcon(action,item.enabled?"pause":"check",item.enabled?"이 키에서 사용 중지":"이 키에서 사용 허용");
-        }
-        update();
-        action.onclick=async()=>{
-          if(!current())return;
-          action.disabled=true;
-          try {
-            const data=await api("/v1/tool-library/sdk/"+item.digest+"/access?enabled="+(!item.enabled),"PUT");
-            item.enabled=data.enabled;
-            update();
-            message.textContent="현재 키에 적용했습니다.";
-          }catch(error){message.textContent=describe(error);}
-          finally{action.disabled=false;}
-        };
-        row.append(label,node("p","",item.contract),node("p","muted",item.digest),
-          node("p","muted",item.transport==="direct"?"외부·LAN 직접 통신 · 목적지 제한 없음":"외부 통신 없음"),
-          node("p","muted","참조 도구 · "+(item.references.join(", ")||"없음")));
-        for(const hash of item.packages)row.append(node("p","muted",(byHash.get(hash)||"확인 필요")+" · "+hash));
-        if(enabled)row.append(action,message);
-        content.append(row);
-      }
       const builtin=node("details","library-group");
       builtin.append(node("summary","","내장 SDK"));
       for(const item of items.filter(it=>it.kind==="builtin")){
@@ -6899,23 +6764,19 @@ async function loadToolLibrary() {
     optimizationPanel(report.optimization,generation);
     el("library-body").querySelectorAll(".tool-extensions").forEach(panel=>panel.remove());
     const extensionPanel=node("details","tool-extensions");
-    extensionPanel.append(node("summary","","설치 제안 · Gateway 기능 요청"));
+    extensionPanel.append(node("summary","","도구 설치 기록"));
     el("library-optimization").after(vaultPanel(),extensionPanel,sdkLibraryPanel(generation));
     extensionPanel.addEventListener("toggle",async()=>{
       if(!extensionPanel.open)return;
       const list=node("div");
       extensionPanel.replaceChildren(extensionPanel.firstChild,list);
       try{
-        const data=await api("/v1/tool-library/requests");
-        const labels={pending:"검토 대기",reviewed:"검토 완료",verified:"검증 완료",rejected:"반려"};
+        const data=await api("/v1/tool-library/proposals");
         for(const p of data.proposals || []) {
           const state=p.status==="installed"?"설치 완료":"설치 거부";
           list.append(node("p","",p.name+" · "+state+" · 요청 채널 "+(p.channel==="general"?"일반 대화":p.channel==="instant"?"Instant":p.channel)+(p.error?" · "+(errors[p.error]||p.error):"")+" · "+p.id));
         }
-        for(const r of data.requests) {
-          list.append(node("p","",r.tool_name+" · "+r.capability+" · "+(r.stage_label || labels[r.status])+(r.available?" · 배포됨":"")+"\n"+r.reason));
-        }
-        if(!list.childElementCount)list.textContent="등록된 설치 제안이나 기능 요청이 없습니다.";
+        if(!list.childElementCount)list.textContent="설치 기록이 없습니다.";
       }catch(error){list.textContent=describe(error);}
     });
     const collection=libraryBatch(report,generation);

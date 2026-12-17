@@ -1,13 +1,13 @@
-"""Bounded, turn-scoped downloadable files from generated content."""
+"""Turn-scoped downloadable files from generated content."""
 import base64
 import binascii
+import io
+import zipfile
 import json
 from secrets import token_urlsafe
 from urllib.parse import quote
 
-MAX_FILES = 4
-MAX_FILE_BYTES = 512 * 1024
-MAX_BASE64_CHARS = 4 * ((MAX_FILE_BYTES + 2) // 3)
+MAX_FILES = 5
 
 
 def valid_name(name):
@@ -20,15 +20,36 @@ def artifact_bytes(name, content, encoding):
     if not valid_name(name) or not isinstance(content, str):
         return None
     try:
-        if encoding == "text" and len(content) <= MAX_FILE_BYTES:
+        if encoding == "text":
             data = content.encode("utf-8")
-        elif encoding == "base64" and len(content) <= MAX_BASE64_CHARS:
+        elif encoding == "base64":
             data = base64.b64decode("".join(content.split()), validate=True)
         else:
             return None
     except (UnicodeError, ValueError, binascii.Error):
         return None
-    return data if len(data) <= MAX_FILE_BYTES else None
+    return data
+
+
+def collect(files):
+    """Cards are controls, never hide them inside the download archive."""
+    regular=[(n,b) for n,b in files if not n.endswith(".marui.json")]
+    if len(regular)<=MAX_FILES:
+        return files
+    stream=io.BytesIO()
+    with zipfile.ZipFile(stream,"w",zipfile.ZIP_DEFLATED,allowZip64=True) as bundle:
+        used=set()
+        for name,data in regular:
+            if not valid_name(name):
+                raise ValueError("invalid_output_files")
+            unique=name
+            i=1
+            while unique.casefold() in used:
+                i+=1
+                unique=f"{i}-{name}"
+            used.add(unique.casefold())
+            bundle.writestr(unique,data)
+    return [(n,b) for n,b in files if n.endswith(".marui.json")]+[("attachments.zip",stream.getvalue())]
 
 
 def reference(session_id, turn_id, row):
@@ -129,7 +150,7 @@ class ArtifactOutput:
     def prompt(self):
         return (
             "Gateway downloadable files for this turn only. When the user wants a file, attach its exact generated "
-            "contents after the visible reply, using one block per file, at most 4 files (512 KiB per file). "
+            "contents after the visible reply, using one block per file, up to five files individually, more files are combined into a ZIP. "
             "Use a single filename without directories. For text, use encoding text and raw file contents. "
             "For binary, use encoding base64 and valid base64 of the actual file; do not guess bytes. "
             "Do not use Markdown fences around the blocks. Use this exact format (the final delimiter needs its own line):\n"
@@ -145,7 +166,7 @@ class ArtifactOutput:
         return self.tail.visible(delta)
 
     def add(self, name, content, encoding):
-        if not valid_name(name) or name in self.files or len(self.files) >= MAX_FILES:
+        if not valid_name(name) or name in self.files:
             return False
         data = artifact_bytes(name, content, encoding)
         if data is None:
@@ -160,7 +181,7 @@ class ArtifactOutput:
         data = artifact_bytes(name, content, "base64")
         if data is None:
             return False
-        if name not in self.preview_errors and (name in self.files or len(self.files) >= MAX_FILES):
+        if name not in self.preview_errors and (name in self.files):
             return False
         self.files[name] = data
         if parse(data):
@@ -175,7 +196,7 @@ class ArtifactOutput:
         visible, marker, remainder = (output or "").partition(self.start)
         if not marker:
             return output
-        for block in remainder.split(self.start, MAX_FILES * 2)[:MAX_FILES * 2]:
+        for block in remainder.split(self.start):
             header, newline, rest = block.partition("\n")
             contents, end, _ = rest.partition("\n" + self.end)
             if rest.startswith(self.end):

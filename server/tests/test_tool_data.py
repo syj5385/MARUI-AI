@@ -43,28 +43,25 @@ async def test_file_and_card_contract(server,monkeypatch):
     j=dict(owner_id="first",tool_id=tid,session_id=path.split("/")[-1],channel="general")
     turn={"artifact_output":ArtifactOutput(),"input":'{"attachments":[{"name":"note.txt","kind":"text","text":"hello"}]}'}
     assert tool_io.OPS|{tool_io.CARD}==tool_capabilities.FILES.keys()
-    calls=[]
-    async def approve(*a):
-        calls.append(a[-1])
-        return turn
-    monkeypatch.setattr(tool_io,"approve",approve)
-    result=await tool_io.operate(rt,j,None,"gateway.file.input",{"name":"note.txt"})
+    turn.update(owner_id=j["owner_id"],session_id=j["session_id"])
+    cb=SimpleNamespace(turn=turn)
+    result=await tool_io.operate(rt,j,cb,"gateway.file.input",{"name":"note.txt"})
     assert result["text"]=="hello"
     with pytest.raises(SheetsMcpError):
-        await tool_io.operate(rt,j,None,"gateway.file.input",{"name":"other"})
+        await tool_io.operate(rt,j,cb,"gateway.file.input",{"name":"other"})
     async def run(db,owner,ch,args):
         assert args["action"]=="read"
         return {"content":"aGVsbG8="}
     monkeypatch.setattr(tool_files,"action",run)
     item={"path":"note.txt","token":"a"*64}
-    assert (await tool_io.operate(rt,j,None,"gateway.file.attach",item))["attached"]
+    assert (await tool_io.operate(rt,j,cb,"gateway.file.attach",item))["attached"]
     out=turn["artifact_output"]
     assert out.files["note.txt"]==b"hello"
     with pytest.raises(SheetsMcpError):
-        await tool_io.operate(rt,j,None,"gateway.file.delete",{"path":"x"})
+        await tool_io.operate(rt,j,cb,"gateway.file.delete",{"path":"x"})
     action={"id":"run","label":"Run","tool_id":tid,"version":tool["version"],"inputs":[{"id":"n","label":"N","kind":"integer"}]}
-    assert (await tool_io.publish(rt,j,None,dict(name="example",actions=[action])))["attached"]
+    assert (await tool_io.publish(rt,j,cb,dict(name="example",actions=[action])))["attached"]
     assert interactive_view.parse(out.files["example.marui.json"])
     with pytest.raises(SheetsMcpError):
-        await tool_io.publish(rt,j,None,dict(name="other",actions=[action|{"version":"0"*64}]))
+        await tool_io.publish(rt,j,cb,dict(name="other",actions=[action|{"version":"0"*64}]))
 

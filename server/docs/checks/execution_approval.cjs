@@ -26,7 +26,7 @@ function part(start,end){
      part("function settingChoice(", "function optionCheck("),
      part("function executionSettings(", "function libraryModes("),
      'const el=id=>document.getElementById(id),compactSettings=matchMedia("(max-width:750px)"),libraryListeners=new AbortController(),libraryGeneration=1,describe=e=>e.message,newRequestId=()=>String(Math.random());',
-     'const posts=[],tool={id:"skill.demo",version:"ab".repeat(32),operations:[],execution:{stamp:"123",revision:"",default:"ask",mode:"ask",selected:"inherit",activation:1}};',
+     'const posts=[],tool={id:"skill.demo",version:"ab".repeat(32),operations:[],execution:{stamp:"123",revision:"",default:"ask",inherited:"auto",mode:"ask",selected:"inherit",activation:1}};',
      'async function api(url,method,body){posts.push({url,method,body});return {...tool.execution,mode:body.mode,selected:body.mode,revision:"new"}}',
      'function show(extra){el("demo").replaceChildren(approvalCard("/turns/test",{id:"one",scope:"general_other",single_use:true,title:"검증된 도구 실행 · camera_mock_boundary_check",details:"a".repeat(320),...extra}))}',
      'show({execution:{library:false,mode:"ask",operations:[]}});'
@@ -34,7 +34,7 @@ function part(start,end){
    const tap=async locator=>mobile?locator.tap():locator.click();
    const button=name=>page.getByRole("button",{name,exact:true});
    assert.deepEqual(errors,[]);
-   assert.equal(await page.locator("#demo button").count(),6);
+   assert.equal(await page.locator("#demo button").count(),3);
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    await tap(button("자동 승인"));
    assert.equal(await page.evaluate(()=>posts[0].body.decision),"tool_auto");
@@ -51,7 +51,7 @@ function part(start,end){
    await tap(page.locator("#test-execution-trigger"));
    await page.getByRole("option",{name:"조건부 승인",exact:true}).focus();
    await page.keyboard.press("Enter");
-   await page.getByText("이 버전의 실행 승인 설정을 저장했습니다.").waitFor();
+   await page.getByText("이 도구의 실행 승인 설정을 저장했습니다.").waitFor();
    assert.equal(await page.evaluate(()=>posts[2].body.mode),"conditional");
    assert(await page.evaluate(()=>el("group").scrollWidth<=el("group").clientWidth+1));
    assert.deepEqual(errors,[]);

@@ -115,15 +115,8 @@ async def test_review_is_not_runtime_authority(server):
     flow=await context(server,"service")
     args=dict(action="request_capability",capability="gateway.demo",name="demo",reason="Read a bounded mock")
     assert not (await flow.call(args|{"reason":"token=sample"}))[0]
-    ticket=await flow.handle(args)
-    assert ticket==await flow.handle(args)
-    assert not (await server.get(tool_capabilities.PATH,headers=OTHER)).json()["requests"]
-    path="/v1/admin/tool-requests/"+ticket["id"]+"/reviewed"
-    assert (await server.post(path,headers=OTHER)).status_code==403
-    assert (await server.post(path,headers=KEY)).is_success
-    assert not (await flow.handle({"action":"requests"}))["requests"][0]["available"]
-    _,data=await flow.call(ARGS|{"name":"demo","action":"resume","request_id":ticket["id"],"operations":["gateway.demo"]})
-    assert json.loads(data)["error"]=="gateway_capability_pending"
+    assert not (await flow.call(args))[0]
+    assert (await server.get("/v1/admin/tool-requests",headers=KEY)).status_code in (404,405)
 
 
 async def test_extended_describe_and_live_policy(server):
@@ -173,35 +166,10 @@ async def test_registered_card_pins_version_and_uses_job(server,monkeypatch):
         rt.loop=None
 
 
-async def test_review_resume_and_general_sdk(server,monkeypatch):
-    flow=await context(server,"instant")
-    args=dict(action="request_capability",capability="gateway.runtime",name=ARGS["name"],reason="Read sandbox limits")
-    with monkeypatch.context() as m:
-        m.delitem(tool_capabilities.SDK,"gateway.runtime")
-        ticket=await flow.handle(args)
-        assert ticket["status"]=="pending"
-        assert (await server.post("/v1/admin/tool-requests/"+ticket["id"]+"/reviewed",headers=KEY)).is_success
-    candidate=dict(ARGS,action="resume",request_id=ticket["id"],operations=["gateway.runtime"],
-                   mocks={"gateway.runtime":{"memory_mib":256}},
-                   source="def run(job,operation): return {'sum':operation('gateway.runtime')['memory_mib']}",
-                   tests=[{"input":{"n":1},"expected":{"sum":256}}])
-    async def approve(*a,**kw):
-        return True
-    validated=[]
-    async def verify(*a):
-        validated.append(a[-1].name)
-    monkeypatch.setattr(flow.gateway.approvals,"request",approve)
-    monkeypatch.setattr(tool_testing,"verify",verify)
-    await flow.handle({"action":"search"})
-    handle=await flow.handle(candidate)
-    assert handle["verified"] and validated==[ARGS["name"]]
-    assert (await flow.handle({"action":"requests"}))["requests"][0]["status"]=="verified"
-    assert not await flow.db.one("SELECT * FROM tool_jobs")
-    bound=tool_capabilities.GeneralOperations(flow.gateway,flow.turn,["gateway.runtime","state.get"])
-    assert not (await bound("gateway.runtime",{}))["network"]
-    from app.sheets_mcp_client import SheetsMcpError
-    with pytest.raises(SheetsMcpError):
-        await bound("state.get",{})
+async def test_no_chat_sdk_authoring(server):
+    flow=await context(server,"general")
+    assert not (await flow.call({"action":"resume","request_id":"old"}))[0]
+    assert "gateway.sqlite.execute" in (await flow.handle({"action":"requests"}))["sdk"]
 
 
 async def test_secure_card_via_model_without_runner(server):
@@ -243,8 +211,9 @@ async def test_install_proposals(server,monkeypatch,channel):
     assert (await flow.handle({"action":"proposals"}))["proposals"]==[]
     await flow.handle({"action":"search"})
     args=ARGS|{"action":"submit"}
-    ok,rejected=await flow.call(args)
-    assert not ok and json.loads(rejected)["status"]=="rejected"
+    if channel=="service":
+        ok,rejected=await flow.call(args)
+        assert not ok and json.loads(rejected)["status"]=="rejected"
     decision=True
     ok,result=await flow.call(args)
     assert ok,result
@@ -253,10 +222,10 @@ async def test_install_proposals(server,monkeypatch,channel):
     assert installed["channel"]==("service:rid" if channel=="service" else channel)
     assert installed["linked_channels"]==(["service:rid"] if channel=="service" else ["general","instant"])
     history=(await flow.handle({"action":"proposals"}))["proposals"]
-    assert [r["status"] for r in history]==["installed","rejected"]
+    assert [r["status"] for r in history]==(["installed","rejected"] if channel=="service" else ["installed"])
     assert history[0]["id"]==installed["proposal_id"] and "source" not in str(history)
-    assert not (await server.get("/v1/tool-library/requests",headers=OTHER)).json()["proposals"]
-    assert (await server.get("/v1/tool-library/requests",headers=KEY)).json()["proposals"]==history
+    assert not (await server.get("/v1/tool-library/proposals",headers=OTHER)).json()["proposals"]
+    assert (await server.get("/v1/tool-library/proposals",headers=KEY)).json()["proposals"]==history
     await flow.handle({"action":"search"})
     ok,duplicate=await flow.call(args)
     assert not ok and json.loads(duplicate)["error"]=="duplicate_skill_tool"

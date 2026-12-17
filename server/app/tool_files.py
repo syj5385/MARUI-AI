@@ -26,26 +26,30 @@ async def permission(db,owner):
 async def exchange(db,owner,channel,args):
     if channel not in ("general","instant") or not await key_runner.channel_enabled(db,owner,channel):
         raise SheetsMcpError("runner_disconnected")
-    if args["action"]!="list" and not await permission(db,owner):
+    if not args.get("_sdk") and args["action"]!="list" and not await permission(db,owner):
         raise SheetsMcpError("runner_file_access_required")
     proc=await key_runner.ssh_process(owner,shlex.join(["python3","-IB","-c",WORKER]),stderr=asyncio.subprocess.DEVNULL)
     try:
-        async with asyncio.timeout(45):
+        async with asyncio.timeout(None if args.get("_sdk") else 45):
             proc.stdin.write(json.dumps(args,ensure_ascii=False).encode())
             await proc.stdin.drain()
             proc.stdin.close()
-            try:
-                await proc.stdout.readexactly(23*1024**2 if args["action"]=="read" else 1024**2)
-                raise SheetsMcpError("runner_size_limit")
-            except asyncio.IncompleteReadError as exc:
-                if await proc.wait() or not await key_runner.channel_enabled(db,owner,channel):
-                    raise SheetsMcpError("runner_path_unavailable")
-                result=json.loads(exc.partial)
+            if args.get("_sdk") and args["action"]=="read":
+                raw=await proc.stdout.read()
+            else:
+                try:
+                    await proc.stdout.readexactly(23*1024**2 if args["action"]=="read" else 1024**2)
+                    raise SheetsMcpError("runner_size_limit")
+                except asyncio.IncompleteReadError as exc:
+                    raw=exc.partial
+            if await proc.wait() or not await key_runner.channel_enabled(db,owner,channel):
+                raise SheetsMcpError("runner_path_unavailable")
+            result=json.loads(raw)
             if not isinstance(result,dict):
                 raise SheetsMcpError("runner_path_unavailable")
             if result.get("error"):
                 raise SheetsMcpError(str(result["error"])[:50])
-            if args["action"]!="list" and not await permission(db,owner):
+            if not args.get("_sdk") and args["action"]!="list" and not await permission(db,owner):
                 raise SheetsMcpError("runner_file_access_required")
             return result
     finally:
@@ -92,7 +96,7 @@ async def browse(db,owner,channel,path,q,sort,offset,trash=False):
 
 
 async def action(db,owner,channel,args):
-    if not await permission(db,owner):
+    if not args.get("_sdk") and not await permission(db,owner):
         raise SheetsMcpError("runner_file_access_required")
     op=args["action"]
     item=args.get("item") or {}
@@ -169,14 +173,8 @@ async def environments(db,owner):
             by_id[eid]["tools"].append(script.name)
             by_id[eid]["packages"]=wheels
     async with db.lock:
-        from . import tool_optimization,sdk_library
+        from . import tool_optimization
         protected=await tool_optimization.retained_environments(db,owner,data["image"])
-        for item in await sdk_library.catalog(db,owner):
-            if item.get("enabled") and item.get("state")=="deployed" and item.get("packages"):
-                eid=checksum(canonical([scope,data["image"],item["packages"],"pure-python-v1"]))
-                if eid in by_id:
-                    by_id[eid]["tools"].append(item["name"])
-                    by_id[eid]["packages"]=item["packages"]
         for env in by_id.values():
             if not env["tools"] and env["id"] in protected:
                 env["tools"].append("참조 버전 보호")

@@ -50,9 +50,9 @@ def checksum(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def validate(spec):
+def validate(spec, *, inference=False):
     if (not isinstance(spec, dict) or set(spec) != {"scope","timeout","payload_hash","wheels"}
-            or type(spec["timeout"]) is not int or not 1 <= spec["timeout"] <= 1800
+            or type(spec["timeout"]) is not int or not 1 <= spec["timeout"] <= (3300 if inference else 1800)
             or not isinstance(spec["wheels"], list) or len(spec["wheels"]) > 12
             or not all(isinstance(s,str) and SHA.fullmatch(s)
                        for s in [spec["scope"],spec["payload_hash"],*spec["wheels"]])):
@@ -67,7 +67,6 @@ class Limits:
     disk: int
 
 TOOL = Limits(MEMORY, 64 * MiB)
-DEVELOPMENT = Limits(1024 * MiB, 1024 * MiB)
 
 
 NETWORK = Limits(MEMORY, 65 * MiB)
@@ -76,21 +75,18 @@ NETWORK_GUARD = Path(__file__).with_name("network_guard.py").read_text()
 
 def free_slot(prefix, live, reserved, new, *, memory, available, disk):
     """Reserve mode from the controller only. Refuse ambiguous or untracked Docker state."""
-    if new not in (TOOL, DEVELOPMENT, NETWORK) or not live.issubset(reserved):
+    if new not in (TOOL,NETWORK) or not live.issubset(reserved):
         return None
-    if len(reserved) >= CAP or (new == DEVELOPMENT and DEVELOPMENT in reserved.values()):
+    if len(reserved)>=CAP:
         return None
     profiles = [*reserved.values(), new]
-    if any(p not in (TOOL, DEVELOPMENT, NETWORK) for p in profiles):
+    if any(p not in (TOOL,NETWORK) for p in profiles):
         return None
     if memory < sum(p.memory for p in profiles) + 256 * MiB:
         return None
     if available < new.memory + 128 * MiB or disk < sum(p.disk for p in profiles):
         return None
-    if new==NETWORK:
-        name=prefix+str(CAP-1)
-        return None if name in reserved else name
-    return next((prefix + str(i) for i in range(CAP-1) if prefix + str(i) not in reserved), None)
+    return next((prefix+str(i) for i in range(CAP) if prefix+str(i) not in reserved), None)
 
 
 def limits(name, namespace, profile=TOOL, *, direct=False, guest_root=False):
@@ -117,6 +113,7 @@ class Pool:
         self.ctl, self.cmd, self.image = ctl, command, image
         self.lock = asyncio.Lock()
         self.active = {}
+        self.network_lock=asyncio.Lock()
         self.root_scopes = set()
         self.namespace = ctl.namespace
         self.prefix = "marui-job-" + self.namespace + "-"
@@ -219,7 +216,7 @@ class Pool:
         envs = [{"id":eid,"bytes":size,"ready":bool(ready),"last_used":last} for eid,size,ready,last in self.db.execute(
             """SELECT id,bytes,ready,last_used FROM environments LEFT JOIN environment_sources USING(id)
                WHERE scope=?""", (scope,))]
-        return web.json_response({"protocol":1,"private_input":1,"development":1,"offline":CAP-1,"network":1,
+        return web.json_response({"protocol":1,"private_input":1,"offline":CAP,"network":CAP,"shared_slots":True,
             "occupied":{"network":sum(s["profile"]==NETWORK for s in self.active.values()),
             "offline":sum(s["profile"]!=NETWORK for s in self.active.values())},"max_jobs":CAP,"memory":MEMORY,"temporary":32*1024**2,
             "free":shutil.disk_usage(self.ctl.root).free,"environments":envs,"budget":self.budget,
@@ -278,10 +275,6 @@ class Pool:
     async def submit(self, request):
         return await self.reserve(request, TOOL)
 
-    async def develop(self, request):
-        # Private controller route. Browser jobs cannot select their resource profile.
-        return await self.reserve(request, DEVELOPMENT)
-
     async def reserve(self, request, profile):
         jid = request.match_info["jid"]
         spec = await request.json()
@@ -291,17 +284,11 @@ class Pool:
             profile = NETWORK
         elif network is not False:
             raise web.HTTPBadRequest()
-        if profile == DEVELOPMENT:
-            if not isinstance(spec,dict) or not re.fullmatch(r"sha256:[a-f0-9]{64}",str(spec.get("image",""))):
-                raise web.HTTPBadRequest()
-            validate({k:v for k,v in spec.items() if k!="image"})
-        else:
-            validate(spec)
+        inference=spec.pop("inference",False) if isinstance(spec,dict) else False
+        validate(spec,inference=direct and inference is True)
         if not ID.fullmatch(jid) or spec["scope"] not in self.ctl.allowed:
             raise web.HTTPForbidden()
-        if profile == DEVELOPMENT and spec["timeout"] > 900:
-            raise web.HTTPBadRequest()
-        stamp = checksum(canonical(spec if profile == TOOL else ["direct" if direct else "development",spec]))
+        stamp=checksum(canonical(["direct",spec] if direct else spec))
         async with self.lock:
             existing = self.db.execute("SELECT hash,status FROM jobs WHERE id=?",(jid,)).fetchone()
             if existing:
@@ -361,8 +348,6 @@ class Pool:
         # Finish bounded Docker creation before releasing the name on cancellation.
         state["provisioning"] = True
         image = await self.docker("image","inspect",self.image,"--format","{{.Id}}")
-        if state["profile"] == DEVELOPMENT and image != spec["image"]:
-            raise ValueError("image_changed")
         if state.setdefault("image",image)!=image:
             raise ValueError("image_changed")
         volume = await self.environment(state,name,image)
@@ -373,7 +358,8 @@ class Pool:
         direct = state.get("direct", False)
         if direct:
             from .runner_controller import ensure_network
-            await ensure_network(self.namespace+"-tool-egress", self.namespace, False)
+            async with self.network_lock:
+                await ensure_network(self.namespace+"-tool-egress", self.namespace, False)
         worker = ["-I","-B","-u","-c",WORKER]
         if state["profile"] == NETWORK:
             worker = ["-ISB","-u","-c",f"DIRECT={direct!r}\n"+NETWORK_GUARD+"\n"+WORKER]
@@ -394,8 +380,6 @@ class Pool:
                 private=None
             state["payload"]=msg
         payload=state["payload"]
-        if state["profile"] == DEVELOPMENT and payload.get("bridge") is not False:
-            raise ValueError("invalid_development_payload")
         if checksum(canonical(payload)) != spec["payload_hash"] or spec["scope"] not in self.ctl.allowed:
             raise ValueError("input_changed")
         if bool(payload.get("private_input")) != (private is not None) or (private is not None and not direct):
@@ -411,29 +395,37 @@ class Pool:
                 total, result, reply = 0, None, payload
                 # Only the Gateway can mark a direct job as an approved foreground player.
                 streaming = direct and isinstance(payload.get("input"),dict) and payload["input"].get("preview_card") is True
-                preview_bytes = previews = 0
+                last_preview=0
                 while True:
                     proc.stdin.write(canonical(reply)+b"\n")
                     if private is not None:
                         proc.stdin.write(canonical(private)+b"\n")
                         private=None
                     await proc.stdin.drain()
-                    line = await proc.stdout.readline()
-                    if len(line)>MAX_FRAME:
+                    parts=[]
+                    while True:
+                        try:
+                            parts.append(await proc.stdout.readuntil(b"\n"))
+                            break
+                        except asyncio.LimitOverrunError as over:
+                            if not direct:
+                                raise ValueError("output_limit")
+                            parts.append(await proc.stdout.readexactly(over.consumed))
+                    line=b"".join(parts)
+                    total+=len(line)
+                    if not direct and total>MAX_STREAM:
                         raise ValueError("output_limit")
-                    frame = json.loads(line)
-                    if streaming and isinstance(frame,dict) and frame.get("operation")=="gateway.preview":
-                        previews += 1
-                        preview_bytes += len(line)
-                        if previews>1200 or preview_bytes>128*MiB:
-                            raise ValueError("output_limit")
-                    else:
-                        total += len(line)
-                        if total>MAX_STREAM:
-                            raise ValueError("output_limit")
+                    frame=json.loads(line)
                     check_output(frame)
                     if not isinstance(frame,dict):
                         raise ValueError("invalid_result")
+                    if streaming and frame.get("operation")=="gateway.preview":
+                        from .network_worker import jpeg
+                        await asyncio.sleep(max(0,last_preview+1/60-time.monotonic()))
+                        last_preview=time.monotonic()
+                        state["preview"]=jpeg(frame["arguments"])
+                        reply={"ok":True,"value":{"published":True}}
+                        continue
                     if set(frame)=={"result"} and isinstance(frame["result"],dict):
                         result = frame["result"]
                         canonical(result)
@@ -443,7 +435,7 @@ class Pool:
                         return result
                     if (not payload["bridge"] or set(frame)!={"operation","arguments"}
                             or not isinstance(frame["operation"],str) or not isinstance(frame["arguments"],dict)
-                            or state["sequence"]-previews>=128):
+                            or (not direct and state["sequence"]>=128)):
                         raise ValueError("invalid_result")
                     state["sequence"] += 1
                     state["operation"] = frame
@@ -455,6 +447,10 @@ class Pool:
                 except ProcessLookupError:
                     pass
                 await proc.wait()
+
+    async def frame(self,request):
+        jid,_=self.get(request)
+        return web.json_response({"frame":self.active.get(jid,{}).get("preview")})
 
     async def status(self,request):
         jid,(status,data,_) = self.get(request)
@@ -501,17 +497,15 @@ class Pool:
         return web.json_response({"status":status})
 
     def register(self, app):
-        from .extension_registry import Registry
-        Registry(self).register(app)
         from . import sdk_packages
         sdk_packages.register(self,app)
         app.on_startup.append(self.open)
         app.on_shutdown.append(self.close)
+        app.router.add_get("/jobs/{jid}/frame",self.frame)
         app.router.add_get("/capabilities",self.capabilities)
         app.router.add_post("/environments/{eid}/delete",self.remove_environment)
         app.router.add_get("/jobs",self.outstanding)
         app.router.add_put("/jobs/{jid}",self.submit)
-        app.router.add_put("/development/{jid}",self.develop)
         app.router.add_get("/jobs/{jid}",self.status)
         for action in ("send","cancel","ack"):
             app.router.add_post("/jobs/{jid}/"+action,getattr(self,action))

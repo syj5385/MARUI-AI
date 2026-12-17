@@ -511,25 +511,14 @@ async function showSdk(key) {
     return button;
   }
   async function load(){
-    const b=await api("/tool-requests?owner_id="+owner);
     if(!active())return;
     requests.replaceChildren();
 
     const management=el("sdk-admin");
     management.replaceChildren();
     try{
-      const [versions,pending]=await Promise.all([api("/sdk"),api("/packages")]);
+      const pending=await api("/packages");
       if(!active())return;
-      management.append(node("p","muted","전체 키에 적용됩니다. 사용 중인 버전은 교체하거나 중지할 수 없습니다."));
-      for(const item of versions.items){
-        const enable=item.state==="inactive",label=enable?"이 버전 복원":"버전 중지";
-        const row=node("p","",item.name+" · "+(enable?"보관":"사용 중")+" · "+item.digest);
-        row.append(control(label,enable?"resume":"pause",async()=>{
-          if(confirm(item.name+" · "+item.digest.slice(0,12)+" · "+label+"을 진행할까요?"))
-            await api("/sdk/"+item.digest+"?enabled="+enable,"POST");
-        }));
-        management.append(row);
-      }
       management.append(node("strong","","패키지 승인 대기 · "+pending.items.length+"개"));
       for(const pkg of pending.items){
         const row=node("p","",[pkg.name+" "+pkg.version,pkg.digest,pkg.source,pkg.reason,pkg.tests].join("\n"));
@@ -538,15 +527,7 @@ async function showSdk(key) {
         }));
         management.append(row);
       }
-    }catch(e){management.textContent="공통 SDK 또는 패키지를 조회할 수 없습니다.";}
-    for(const r of b.requests){
-      const state={pending:"검토 대기",reviewed:"검토 완료",verified:"검증 완료",rejected:"반려"}[r.status];
-      const row=node("p","",r.tool_name+" · "+r.capability+" · "+(r.stage_label||state)+"\n"+r.reason);
-      if(r.status==="pending" && !r.stage) for(const [v,label,icon] of [["reviewed","검토 완료","check"],["rejected","반려","close"]]){
-        row.append(control(label,icon,()=>api("/tool-requests/"+encodeURIComponent(r.id)+"/"+v,"POST")));
-      }
-      requests.append(row);
-    }
+    }catch(e){management.textContent="패키지를 조회할 수 없습니다.";}
   }
   form.onsubmit=e=>e.preventDefault();
   try{await load();}catch(e){report(e);}

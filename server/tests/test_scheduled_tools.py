@@ -41,6 +41,10 @@ async def prepare(server,monkeypatch,**options):
 
 async def create(server,path,spec):
     r=await server.post(path+"/schedules",headers=KEY,json=spec)
+    if r.status_code==409 and r.json()["error"]["code"]=="tool_first_use":
+        question=json.loads(r.json()["error"]["message"])
+        assert question["schedule"]
+        r=await server.post(path+"/schedules",headers=KEY|{"X-Tool-Consent":question["nonce"],"X-Tool-Decision":"auto"},json=spec)
     assert r.status_code==200,r.text
     return r.json()["schedule_id"]
 
@@ -337,9 +341,6 @@ async def test_sdk_schedule_policy(server,monkeypatch,op):
     assert response.is_success,response.text
     sid=path.split("/")[-1]
     choices=await direct.choices(db,"first",sid)
-    if op not in direct.SCHEDULED:
-        assert not choices
-        return
     assert choices[0]["operations"]==[op]
     spec["tool"]["version"]=choices[0]["version"]
     if op=="gateway.state.get":
