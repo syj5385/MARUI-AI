@@ -51,15 +51,31 @@ class Stream(Schema):
     label: Label
 
 
+class ToolStream(Schema):
+    label: Label
+    tool_id: Annotated[str, Field(pattern=r"^skill\.[0-9a-f]{64}$")]
+    version: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    arguments: dict[Identifier, str | int | bool] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def public_inputs(self):
+        if any(isinstance(v, str) and (not v.isprintable() or len(v)>128 or "://" in v or "@" in v)
+               for v in [self.label, *self.arguments.values()]):
+            raise ValueError("only non-secret stream inputs")
+        return self
+
+
 class View(Schema):
     template: Literal["shared_expense"] | None = None
     inline: bool = False
     html: str = Field(default="", max_length=131072)
     actions: list[Action] = Field(default_factory=list, max_length=16)
-    stream: Stream | None = None
+    stream: Stream | ToolStream | None = None
 
     @model_validator(mode="after")
     def check(self):
+        if isinstance(self.stream, ToolStream) and (self.actions or self.inline or self.html):
+            raise ValueError("tool streams use native controls only")
         if self.template:
             if self.actions or self.html or self.stream or self.inline:
                 raise ValueError("templates cannot contain custom code")

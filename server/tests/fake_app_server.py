@@ -11,7 +11,6 @@ threads = {}
 service_destinations = {}
 thread_instructions = {}
 key_instructions = {}
-connected_service_settings = {}
 service_memory = {}
 service_memory_injections = {}
 key_injection_counts = {}
@@ -55,19 +54,25 @@ def memory_call(thread, turn, tool, arguments, **context):
 
 def memory_example(text):
     if text.startswith("우리집에는 다양한 스마트기기가 있어."):
-        return "집 안 스마트기기 요청을 마루이 서비스 채널로 전달하고 응답을 알려줍니다.", text, "document-agent", []
+        return "집 안 스마트기기 요청을 마루이 서비스 채널로 전달하고 응답을 알려줍니다.", text, "preference", []
     return {
-        "예약은 보통 아침 8시가 좋아.": ("기본 예약 시간은 아침 8시다.", text, "document-schedule", []),
-        "나는 답변을 표로 보는 게 편해.": ("적절할 때 표로 답변합니다.", text, "preferences", ["답변", "표"]),
-        "보통 긴 문장은 읽기 어려워.": ("짧은 문장으로 답합니다.", "사용자 메시지에 없는 예시", "preferences", ["답변"]),
+        "예약은 보통 아침 8시가 좋아.": ("기본 예약 시간은 아침 8시다.", text, "schedule-preference", []),
+        "나는 답변을 표로 보는 게 편해.": ("적절할 때 표로 답변합니다.", text, "preference", ["답변", "표"]),
+        "보통 긴 문장은 읽기 어려워.": ("짧은 문장으로 답합니다.", "사용자 메시지에 없는 예시", "preference", ["답변"]),
         "test-service:notes:보고서는 월요일에 작성해.": (
-            "보고서는 월요일에 작성합니다.", "보고서는 월요일에 작성해.", "workflows", ["보고서"],
+            "보고서는 월요일에 작성합니다.", "보고서는 월요일에 작성해.", "MEMORY", ["보고서"],
         ),
-        '침실 조명 이름은 "별빛등"이야.': ("침실 조명 이름은 별빛등입니다.", text, "smart-home", ["침실", "조명", "별빛등"]),
+        '침실 조명 이름은 "별빛등"이야.': ("침실 조명 이름은 별빛등입니다.", text, "MEMORY", ["침실", "조명", "별빛등"]),
         "그럼 이 내용을 장기기억에 업데이트 해야하지 않겠어?": (
-            "스마트홈 조회 결과는 표로 보고합니다.", "스마트홈 조회 결과는 표로 보여줘.", "workflows", ["스마트홈", "표"],
+            "스마트홈 조회 결과는 표로 보고합니다.", "스마트홈 조회 결과는 표로 보여줘.", "MEMORY", ["스마트홈", "표"],
         ),
     }.get(text)
+
+
+def journal_name():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return "memory/" + str(datetime.now(ZoneInfo("Asia/Seoul")).date()) + ".md"
 
 
 for line in sys.stdin:
@@ -111,7 +116,7 @@ for line in sys.stdin:
         if context.get("fact_field") and result["success"] and "result_id" in output:
             fact_result_ids[thread] = output["result_id"]
             memory_call(thread, turn, "general_memory_write", {
-                "topic": context.get("topic", "smart-home"),
+                "topic": context.get("topic", "MEMORY"),
                 "observation": {"result_id": output["result_id"], "fields": [context["fact_field"]]},
             }, write_reference=True)
             continue
@@ -121,13 +126,13 @@ for line in sys.stdin:
             memory_call(thread, turn, "general_memory_read", {"topic": topic}, lookup=True)
             continue
         if context.get("edit_topic"):
-            assert result["success"] and output["files"][0]["name"]=="workflows.md"
-            memory_call(thread,turn,"general_memory_edit",{"topic":"workflows.md","action":"delete",
+            assert result["success"] and output["files"][0]["name"]=="MEMORY.md"
+            memory_call(thread,turn,"general_memory_edit",{"topic":"MEMORY.md","action":"delete",
                         "entry":"Route camera requests to the retired service."},write_reference=True)
             continue
         if context.get("delete_topic"):
-            assert result["success"] and output["files"][0]["name"]=="sample.md"
-            memory_call(thread,turn,"general_memory_delete",{"topic":"sample"},write_reference=True)
+            assert result["success"] and output["files"][0]["name"]==journal_name()
+            memory_call(thread,turn,"general_memory_delete",{"topic":journal_name()},write_reference=True)
             continue
         if arguments := context.get("write_after_read"):
             assert arguments["replaces"] in output["files"][0]["content"]
@@ -243,6 +248,8 @@ for line in sys.stdin:
             elif instruction.startswith("Gateway key skills"):
                 key_skills[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Use a suitable visible tool directly."):
+                if "tool_search" in dynamic_tool_names.get(thread, ()):
+                    assert "JSON.parse(raw)" in instruction and "detail.executed=false" in instruction
                 if "tool_develop" in dynamic_tool_names.get(thread, ()):
                     assert "search before build" in instruction
             elif instruction.startswith("Gateway general session instructions editor"):
@@ -264,17 +271,15 @@ for line in sys.stdin:
                 pass
             elif instruction.startswith("Gateway service execution context"):
                 key_instructions.pop(thread, None)
-            elif instruction.startswith("Gateway connected service settings"):
-                connected_service_settings[thread] = json.loads(instruction.split("\n", 1)[1])
+                if "v1.0" in instruction:
+                    service_memory[thread] = json.loads(instruction.split("\n", 1)[1])
+                    service_memory_injections[thread] = service_memory_injections.get(thread, 0) + 1
             elif instruction.startswith("Temporary unexpired read-only cache"):
                 cache_payload[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Gateway relevant general memories"):
                 recent_memories[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Gateway requested general memory"):
                 requested_memories[thread] = json.loads(instruction.split("\n", 1)[1])
-            elif instruction.startswith("Gateway service long-term memory"):
-                service_memory[thread] = json.loads(instruction.split("\n", 1)[1])
-                service_memory_injections[thread] = service_memory_injections.get(thread, 0) + 1
             elif instruction.startswith("Gateway execution protocol"):
                 plan_turns[thread] = instruction.split("Current turn: ",1)[1].split()[0]
             elif instruction.startswith(("Execute this approved", "Write the final answer", "Gateway terminal service workspace")):
@@ -292,7 +297,11 @@ for line in sys.stdin:
         text = params["input"][0]["text"]
         marui_marker = marui_markers.pop(thread, None)
         svc_marker = service_markers.pop(thread, None)
-        if thread_instructions[thread].startswith(("Classify the user's scheduling intent", "Set reset_context")):
+        if thread_instructions[thread].startswith("Handle only first meeting"):
+            request = json.loads(text)["request"]
+            assert request == "첫 설정은 건너뛰자"
+            answer = json.dumps({"action":"skip","evidence":request,"reply":"설정을 건너뛰었어요."})
+        elif thread_instructions[thread].startswith(("Classify the user's scheduling intent", "Set reset_context")):
             request = json.loads(text)["request"]
             answer = json.dumps({"action": "none", "reset_context": request in (
                 "새 주제로 시작하자. 2+2?", "여기서부터 백지로 가자")})
@@ -331,6 +340,15 @@ for line in sys.stdin:
             event("item/completed", threadId=thread, turnId=turn, item={"id":"reply","type":"agentMessage","text":answer})
             event("turn/completed", threadId=thread, turn={"id":turn, "status":"completed"})
             continue
+        if text.startswith("chat-upload:"):
+            preview = params["input"][1]["text"]
+            assert "connector='attachments'" in preview and len(preview) < 16000
+            meta = json.loads(preview.split("\n", 1)[1])
+            args = {"upload_id": meta["upload_id"], **json.loads(text.split(":", 1)[1])}
+            send(id=rid, result={"turn": {"id": turn}})
+            memory_call(thread, turn, "general_fact_lookup", {"service": "gateway", "connector": "attachments",
+                        "tool": "read", "arguments": args}, write_reference=True)
+            continue
         if text == "check-attachments":
             assert params["input"][1]["text"].endswith("\n\nfile body")
             assert params["input"][3] == {"type": "image", "url": "data:image/jpeg;base64,/9j//9k="}
@@ -359,6 +377,18 @@ for line in sys.stdin:
             send(id=rid,result=result)
             memory_call(thread,turn,"general_fact_lookup",call,service_proposal=call|{"tool":"propose","arguments":target|fields},
                         write_reference=True)
+            continue
+        if text.startswith("test-service:notes:handoff-") and "service_document_read" in dynamic_tool_names.get(thread,set()):
+            file = text.split("handoff-", 1)[1]
+            if file == "journal":
+                file = service_memory[thread]["journal"]
+            memory = file in ("MEMORY.md", "USER.md") or file.startswith("memory/")
+            target = dict(document="memory" if memory else "instructions",topic=file)
+            proposal = dict(target, evidence=text, value="검증한 서비스 원칙")
+            if memory:
+                proposal["key"] = "인수 사항"
+            send(id=rid,result=result)
+            memory_call(thread,turn,"service_document_read",target,self_edit=proposal)
             continue
         if text in ("test-service:notes:own-edit","own-connected-edit") and "service_document_read" in dynamic_tool_names.get(thread,set()):
             assert {"service_document_propose","service_document_history"} <= dynamic_tool_names[thread]
@@ -437,10 +467,10 @@ for line in sys.stdin:
             token = edit["token"]
             if text == "일반 세션 지침에 한국어로 답하라고 추가해줘.":
                 new_instructions = (edit["current"] + "\n한국어로 답합니다.").strip()
-            elif text == "INSTANT.md에서 두 문장을 한 문장으로 바꿔줘.":
-                assert edit["filename"] == "INSTANT.md"
+            elif text == "USER.md에서 두 문장을 한 문장으로 바꿔줘.":
+                assert edit["filename"] == "USER.md"
                 new_instructions = edit["current"].replace("두 문장", "한 문장")
-            elif text.startswith("AGENT.md 옆에 notes.md"):
+            elif text.startswith("AGENTS.md 옆에 notes.md"):
                 new_instructions = (edit["current"] + "\n- 메모").lstrip()
             elif text.startswith("우리집에는 다양한 스마트기기가 있어."):
                 new_instructions = (edit["current"] + "\n집 안 스마트기기 요청을 마루이 서비스 채널로 전달하고 응답을 알려줍니다.").strip()
@@ -469,12 +499,12 @@ for line in sys.stdin:
         if text=="test-edit-memory-native":
             assert "general_memory_edit" in dynamic_tool_names[thread]
             send(id=rid,result=result)
-            memory_call(thread,turn,"general_memory_read",{"topic":"workflows.md"},edit_topic=True)
+            memory_call(thread,turn,"general_memory_read",{"topic":"MEMORY.md"},edit_topic=True)
             continue
         if text=="test-delete-native":
             assert "general_memory_delete" in dynamic_tool_names[thread]
             send(id=rid,result=result)
-            memory_call(thread,turn,"general_memory_read",{"topic":"sample"},delete_topic=True)
+            memory_call(thread,turn,"general_memory_read",{"topic":journal_name()},delete_topic=True)
             continue
         if text.startswith("test-secure-native "):
             assert "tool_secure_input" in dynamic_tool_names[thread]
@@ -506,14 +536,14 @@ for line in sys.stdin:
             continue
         if text == "wishlist-item-skipped":
             send(id=rid, result=result)
-            memory_call(thread, turn, "general_memory_read", {"topic": "wishlist.md"}, reply="저장했습니다.")
+            memory_call(thread, turn, "general_memory_read", {"topic": "MEMORY.md"}, reply="저장했습니다.")
             continue
         if text.startswith(("wishlist-item", "wishlist-rule")):
             send(id=rid, result=result)
             item = text.startswith("wishlist-item")
             memory_call(thread, turn, "general_memory_write", {
-                "topic": "wishlist" if item else "workflows",
-                "rule": "장갑 https://www.musinsa.com/products/7562179" if item else "사고 싶은 물건은 [wishlist.md](wishlist.md)에 추가한다.",
+                "topic": "MEMORY",
+                "rule": "장갑 https://www.musinsa.com/products/7562179" if item else "사고 싶은 물건은 [MEMORY.md](MEMORY.md)에 추가한다.",
                 "evidence": "wishlist-item" if text == "wishlist-item-invalid" else (
                     "이 장갑을 저장해" if item else "앞으로 사고 싶은 물건은 같은 파일에 추가해"),
             }, reply="저장했습니다.")
@@ -541,23 +571,22 @@ for line in sys.stdin:
                 assert "별빛등" in lookup["files"][0]["content"]
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_write", {
-                    "topic": "home", "rule": text, "evidence": text, "replaces": "침실 조명 이름은 별빛등이다.",
+                    "topic": "MEMORY", "rule": text, "evidence": text, "replaces": "침실 조명 이름은 별빛등이다.",
                 }, reply="조명 이름을 확인했습니다.")
                 continue
             if text.startswith("Instant에서는 두 문장이 편해"):
                 docs = document_snapshots[thread]
-                assert set(docs) in ({"USER.md", "RESPONSE_STYLE.md"}, {"USER.md", "RESPONSE_STYLE.md", "INSTANT.md"})
-                if "INSTANT.md" in docs:
-                    assert "기존 문구" in docs["INSTANT.md"]
+                assert set(docs) == {"USER.md", "SOUL.md", "IDENTITY.md"}
+                assert "기존 문구" in docs["USER.md"]
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_write", {
-                    "topic": "document-instant", "rule": "두 문장으로 답한다.", "evidence": text,
+                    "topic": "instant-preference", "rule": "두 문장으로 답한다.", "evidence": text,
                 }, write_reference=True)
                 continue
             if text == "Instant는 세 문장이 좋아.":
                 send(id=rid, result=result)
-                memory_call(thread, turn, "general_memory_read", {"topic": "INSTANT.md"}, write_after_read={
-                    "topic": "document-instant", "rule": "세 문장으로 답한다.", "evidence": text,
+                memory_call(thread, turn, "general_memory_read", {"topic": "USER.md"}, write_after_read={
+                    "topic": "instant-preference", "rule": "세 문장으로 답한다.", "evidence": text,
                     "replaces": "한 문장으로 답한다.",
                 })
                 continue
@@ -581,7 +610,7 @@ for line in sys.stdin:
                 fact_result_ids[thread] = page["result_id"]
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_write", {
-                    "topic": "organizations", "observation": {"result_id": page["result_id"], "fields": [
+                    "topic": "MEMORY", "observation": {"result_id": page["result_id"], "fields": [
                         "잘못된 주소" if "불일치" in summary["original"] else "시험 기관 주소는 서울시 중구입니다."]},
                 }, write_reference=True)
                 continue
@@ -595,15 +624,15 @@ for line in sys.stdin:
             if text in {"다른 턴의 조회 결과를 써줘.", "다른 턴의 조회 결과를 기억해줘."}:
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_write", {
-                    "topic": "smart-home",
+                    "topic": "MEMORY",
                     "observation": {"result_id": fact_result_ids[thread], "fields": ["devices.0.name"]},
                 }, write_reference=True)
                 continue
             if text.startswith("앞으로 취침 모드 요청에는"):
-                topic = re.search(r"`([a-z-]+\.md)`", text).group(1)
+                topic = re.search(r"`([a-zA-Z-]+\.md)`", text).group(1)
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_write", {
-                    "topic": "workflows", "rule": f"취침 모드 요청은 [{topic}]({topic})를 참고합니다.",
+                    "topic": "MEMORY", "rule": f"취침 모드 요청은 [{topic}]({topic})를 참고합니다.",
                     "keywords": ["취침 모드"], "evidence": text,
                 }, write_reference=True)
                 continue
@@ -614,8 +643,8 @@ for line in sys.stdin:
                 continue
             if text == "침실 조명 이름은 달빛등이야. 장기기억에 수정해줘.":
                 send(id=rid, result=result)
-                memory_call(thread, turn, "general_memory_read", {"topic": "smart-home.md"}, write_after_read={
-                    "topic": "smart-home", "rule": "침실 조명 이름은 달빛등입니다.",
+                memory_call(thread, turn, "general_memory_read", {"topic": "MEMORY.md"}, write_after_read={
+                    "topic": "MEMORY", "rule": "침실 조명 이름은 달빛등입니다.",
                     "evidence": "침실 조명 이름은 달빛등이야.", "keywords": ["침실", "조명"],
                     "replaces": "침실 조명 이름은 별빛등입니다.",
                 })
@@ -625,7 +654,7 @@ for line in sys.stdin:
                 memory_call(thread, turn, "general_memory_search", {"query": "침실 조명"},
                             read_match=text == "그거 이름이 뭐였지?")
                 continue
-            if text == "장기기억을 읽을 수 있어?" or (filename := re.search(r"[a-z-]+\.md", text)) and (
+            if text == "장기기억을 읽을 수 있어?" or (filename := re.search(r"[a-zA-Z-]+\.md", text)) and (
                 "읽어줘" in text or "보여줘" in text
             ):
                 send(id=rid, result=result)
@@ -713,7 +742,7 @@ for line in sys.stdin:
             if text == "check-key-instructions":
                 answer = "\n".join(filter(None, (thread_instructions.get(thread), key_instructions.get(thread)))) or "NO_INSTRUCTIONS"
             if text == "check-connected-service-settings":
-                answer = json.dumps(connected_service_settings.get(thread), ensure_ascii=False)
+                answer = json.dumps(service_memory.get(thread), ensure_ascii=False)
             if text in ("test-service:household-ledger:check-managed-memory", "test-service:notes:check-managed-memory") and not svc_marker:
                 answer = json.dumps({
                     "instructions": thread_instructions.get(thread),

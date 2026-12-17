@@ -316,15 +316,13 @@ class Dispatch:
                     result.append(summary)
             return True, encoded({"tools":result})
         if name in library.COMMON_NAMES:
-            tid = args.get("tool_id")
-            if not isinstance(tid,str):
-                return denied("invalid_tool_arguments")
+            if detail := library.common_error(name, args):
+                return False, encoded({"error": "invalid_tool_arguments", "detail": detail})
+            tid = args["tool_id"]
             item = next((b for b in self.bindings.values() if b.tid==tid),None)
             if not item or not await self.valid(item):
                 return denied()
             if name == "tool_describe":
-                if set(args) != {"tool_id"}:
-                    return denied("invalid_tool_arguments")
                 details={"tool_id":tid,"version":item.version,"name":item.spec["name"],"mode":item.mode,
                          "description":item.spec["description"],"input_schema":item.spec["inputSchema"],
                          "output_schema":item.spec.get("outputSchema"),"channel":self.channel,
@@ -344,6 +342,9 @@ class Dispatch:
                     from .scheduled_tools import permitted, READ_STATE
                     if not self.channel.startswith("service:"):
                         details["constraints"]["approval"]="isolated tool policy, separate SDK effects"
+                    if set(details["operations"])=={"gateway.network","gateway.preview"} and self.channel in CHAT_CHANNELS:
+                        details["constraints"]["stream_card"]={"max_seconds":min(300,rule(cfg,tid)["timeout"]),
+                            "format":"preview:true .marui.json with stream {label, tool_id, version, arguments}. Public inputs only. User confirms playback on the card."}
                     details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=tool_capabilities.direct(details["operations"]),
                         requires_runner=True, direct_schedule=permitted(details["operations"]) and not (details["secret_fields"] and self.channel.startswith("service:")), memory_mib=256,
                         schedule_source_only=bool(READ_STATE.intersection(details["operations"])))
@@ -355,8 +356,6 @@ class Dispatch:
                 return True, encoded(details)
             if item.mode!="on_demand":
                 return denied("use_direct_tool")
-            if set(args) != {"tool_id","version","arguments"} or not isinstance(args["arguments"],dict):
-                return denied("invalid_tool_arguments")
             if args["version"] != item.version:
                 return denied("tool_version_changed")
             name, args = item.spec["name"], args["arguments"]

@@ -26,14 +26,13 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from . import vault, extension_agent, extension_deploy, extension_flow, tool_capabilities, secure_actions, tool_development
-from . import service_documents, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
+from . import chat_uploads, vault, extension_agent, extension_deploy, extension_flow, tool_capabilities, secure_actions, tool_development
+from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
 from .attachments import ATTACHMENT_BODY_LIMIT, Attachment, image_reference, reply_reference
 from .backend import BackendError, CODEX_VERSION, Codex
-from .general_context import AGENT_LIMIT
 from .general_instructions import InstructionText
 from .keys import can_approve_general_tools, can_approve_service_terminal, copy_token, issue, revoke
 from .managed_services import (
@@ -89,7 +88,7 @@ CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {"/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,tool_capabilities.PATH,tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
-                     CHAT_MEMORY_PATH, CHAT_SERVICES_PATH, CHAT_TOOL_APPROVAL_PATH,
+                     CHAT_MEMORY_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
                      "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
 TTS_VOICES = {TTS_DEFAULT_VOICE, "ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural"}
@@ -163,6 +162,7 @@ class LibraryPreferences(Strict):
 
 class RunnerSettings(Strict):
     runner_file_access: bool = False
+    tool_runner_root: bool = False
     runner_enabled: bool = False
     runner_ram_gib: Annotated[int, Field(ge=1, le=16)] = 1
     runner_disk_gib: Annotated[int, Field(ge=1, le=2147483647)] = 8
@@ -176,13 +176,22 @@ class RunnerSettings(Strict):
         return value
 
 
+Revision = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class InstructionUpload(Strict):
+    upload: Annotated[str, StringConstraints(pattern=r"^[a-f0-9-]{36}$")]
+    sha256: Revision
+    expected_revision: Revision
+
+
 class KeySpec(RunnerSettings):
     purpose: Name
     access: Literal["codex", "antigravity", "both"]
     shell_access: bool = False
     general_tool_access: bool = False
     marui_execution: bool = False
-    default_instructions: KeyInstructions | None = None
+    default_instructions: KeyInstructions | InstructionUpload | None = None
 
     @field_validator("purpose", mode="before")
     @classmethod
@@ -219,7 +228,7 @@ class WebPassword(Strict):
 
 class KeyInstructionsEdit(RunnerSettings):
     shell_access: bool | None = None
-    default_instructions: KeyInstructions | None
+    default_instructions: KeyInstructions | InstructionUpload | None
     marui_execution: bool | None = None
     general_tool_access: bool | None = None
 
@@ -362,6 +371,11 @@ class Create(Strict):
     ttl_seconds: TTL = DEFAULT_TTL
 
 
+class ServiceSessionSpec(Create):
+    # Internal service documents use the workspace upload and runtime budgets.
+    instructions: str | None = None
+
+
 class ServiceStart(Create):
     restart_session_id: Annotated[str, StringConstraints(pattern=r"^sess_[a-f0-9]{32}$")] | None = None
     legacy_session_id: Annotated[str, StringConstraints(pattern=r"^sess_[a-f0-9]{32}$")] | None = None
@@ -412,6 +426,7 @@ class ServiceRunnerChoice(RunnerModes):
 
 
 class ManagedServiceCreate(ServiceBindings):
+    workspace: dict[str, str] = Field(default_factory=dict)
     service_id: ServiceId = HOUSEHOLD_LEDGER_SERVICE_ID
     display_name: Name | None = None
     model: Model = "codex"
@@ -438,8 +453,14 @@ class MemoryPutBody(Strict):
 
 
 class GeneralMemoryPutBody(Strict):
-    content: Annotated[str, StringConstraints(max_length=16000)]
-    expected_revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+    content: str
+    expected_revision: Revision
+
+
+class DocumentPart(InstructionUpload):
+    offset: Annotated[int, Field(ge=0)]
+    chunk: Annotated[str, StringConstraints(min_length=1, max_length=96000)]
+    final: bool
 
 
 class Edit(Strict):
@@ -528,7 +549,8 @@ def error_reply(exc, request_id=None):
 
 
 class RequestBoundary:
-    def __init__(self, app, *, scheme):
+    def __init__(self, app, *, scheme, check_upload):
+        self.check_upload = check_upload
         self.app = app
         self.scheme = scheme
 
@@ -554,7 +576,7 @@ class RequestBoundary:
             return
         if scope["method"] in {"POST", "PATCH", "PUT"}:
             limit = BODY_LIMIT
-            if path.startswith("/v1/sessions/") and path.endswith("/chat"):
+            if re.fullmatch(r"/v1/sessions/[^/]+/chat", path):
                 limit = ATTACHMENT_BODY_LIMIT
             elif path == CHAT_GENERAL_SETTINGS_PATH + "/runner/upload":
                 limit = 23*1024**2
@@ -567,7 +589,15 @@ class RequestBoundary:
                 part = await receive()
                 if part["type"] == "http.disconnect":
                     return
-                body.extend(part.get("body", b""))
+                chunk = part.get("body", b"")
+                # Authenticate before buffering more than the old chat limit.
+                if limit == ATTACHMENT_BODY_LIMIT and len(body) <= 2*1024**2 < len(body) + len(chunk):
+                    try:
+                        await self.check_upload(Request(scope))
+                    except ApiError as exc:
+                        await error_reply(exc, request_id)(scope, receive, send)
+                        return
+                body.extend(chunk)
                 if len(body) > limit:
                     await error_reply(ApiError("body_too_large", 413), request_id)(scope, receive, send)
                     return
@@ -727,7 +757,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         title="Codex LLM Gateway", version=VERSION, lifespan=lifespan,
         docs_url=None, redoc_url=None, openapi_url=None,
     )
-    app.add_middleware(RequestBoundary, scheme=scheme)
+    async def check_upload(request):
+        if "authorization" in request.headers:
+            await bearer_client(await Bearer(request))
+        else:
+            await browser_client(request, "chat")
+
+    app.add_middleware(RequestBoundary, scheme=scheme, check_upload=check_upload)
     app.state.gateway = service
 
     @app.exception_handler(BackendError)
@@ -781,11 +817,18 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def principal(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(Bearer)]):
         if "authorization" in request.headers:
             return charge_client(await bearer_client(credentials), approval=request.scope["route"].name=="decide_tool")
+        match = await browser_client(request, request.scope["route"].name)
+        if request.method == "GET" and request.url.path.startswith("/v1/services/tasks/"):
+            return match
+        return charge_client(match, approval=request.scope["route"].name=="decide_tool", frames=request.scope["route"].name=="live_frame", polling=request.method == "GET" and request.scope["route"].name == "session_jobs",
+                             files=request.scope["route"].name in {"list_runner_files","change_runner_file","runner_download"})
+
+    async def browser_client(request, route):
         path = request.url.path
         token = request.cookies.get(chat_cookie, "")
-        artifact_download = request.method == "GET" and request.scope["route"].name == "download_artifact"
+        artifact_download = request.method == "GET" and route == "download_artifact"
         if not (len(token) == 43 and (request.headers.get("x-chat-client") == "web" or artifact_download)
-                and (request.scope["route"].name=="sdk_access" or path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/")))):
+                and (route=="sdk_access" or path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/")))):
             raise ApiError("invalid_api_key", 401)
         if request.method not in {"GET", "HEAD"}:
             require_browser_origin(request)
@@ -798,10 +841,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             """, (digest(token), time.time()))
         if not match:
             raise ApiError("invalid_api_key", 401)
-        if request.method == "GET" and path.startswith("/v1/services/tasks/"):
-            return match
-        return charge_client(match, approval=request.scope["route"].name=="decide_tool", frames=request.scope["route"].name=="live_frame", polling=request.method == "GET" and request.scope["route"].name == "session_jobs",
-                             files=request.scope["route"].name in {"list_runner_files","change_runner_file","runner_download"})
+        return match
 
     Owner = Depends(principal)
 
@@ -837,6 +877,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "enabled": bool(row["enabled"]), "created_at": utc(row["created_at"]), "backends": backends,
             "shell_access": can_approve_service_terminal(row),
             "runner_file_access": row["role"]=="operator" or bool(row["runner_file_access"]),
+            "tool_runner_root": bool(row["tool_runner_root"]),
             "runner_enabled": bool(row["runner_enabled"]),
             "runner_ram_gib": row["runner_ram_gib"],
             "runner_status": key_runner.status(db, row["owner_id"], row["runner_ram_gib"]) if row["runner_enabled"] else "disabled",
@@ -847,13 +888,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "ledger_execution": bool(row["ledger_execution"]),
             "can_copy": bool(row["enabled"] and row["can_copy"]),
             "default_instructions": db.general_context.instructions(row["owner_id"]) or None,
-            "instruction_limit": AGENT_LIMIT,
+            "instruction_revision": digest(db.general_context.instructions(row["owner_id"]) or ""),
             "protected": row["role"] == "operator" or row["owner_id"] == antigravity.owner,
             "managed_services": list(managed_services),
         }
 
     async def save_runner_settings(owner_id, body):
         fields = body.model_fields_set
+        if "tool_runner_root" in fields:
+            await db.run("UPDATE clients SET tool_runner_root=? WHERE owner_id=?", (int(body.tool_runner_root), owner_id))
         if "runner_file_access" in fields:
             await db.run("UPDATE clients SET runner_file_access=? WHERE owner_id=?", (int(body.runner_file_access),owner_id))
             if not body.runner_file_access:
@@ -883,7 +926,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def key_row(owner_id):
         row = await db.one("""
-            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
+            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                    general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
             FROM clients WHERE owner_id=?
         """, (owner_id,))
@@ -1100,7 +1143,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def list_keys(_=ConsoleAdmin):
         async with db.lock:
             rows = await db.all("""
-                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
+                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                        general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
                 FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
             """)
@@ -1133,12 +1176,45 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             return
         await set_marui_execution(owner_id, enabled)
 
+    def admin_upload_path(ref):
+        return db.path / "instruction-uploads" / digest(ref.upload + ref.sha256 + ref.expected_revision)
+
+    @app.put("/v1/admin/instruction-uploads")
+    async def upload_key_instructions(body: DocumentPart, _=ConsoleAdmin):
+        async with db.lock:
+            path = admin_upload_path(body)
+            path.parent.mkdir(mode=0o700, exist_ok=True)
+            if not body.offset:
+                for old in path.parent.iterdir():
+                    if old.is_file() and old.stat().st_mtime < time.time() - 3600:
+                        old.unlink()
+            try:
+                return db.general_context.write_part(path, body)
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    def resolve_instructions(value, owner=None):
+        if not isinstance(value, InstructionUpload):
+            return value
+        path = admin_upload_path(value)
+        if not path.is_file() or path.is_symlink():
+            raise ApiError("upload_not_found", 409)
+        if value.expected_revision != digest((db.general_context.instructions(owner) or "") if owner else ""):
+            raise ApiError("memory_version_conflict", 409)
+        try:
+            text = db.general_context.finish_upload(path, value.sha256)
+        except ServiceMemoryError as exc:
+            raise ApiError(exc.code, exc.status, exc.message) from exc
+        if "\x00" in text:
+            raise ApiError("invalid_document_content", 422)
+        return text
+
     @app.post("/v1/admin/keys", status_code=201)
     async def create_key(request: Request, body: KeySpec, _=ConsoleAdmin):
         async with db.tx():
             owner_id, token = await issue(db, body.purpose, codex=body.codex, antigravity=body.antigravity,
                                           shell=body.shell_access, general_tools=body.general_tool_access,
-                                          default_instructions=body.default_instructions,
+                                          default_instructions=resolve_instructions(body.default_instructions),
                                           marui_execution=body.marui_execution)
             await save_runner_settings(owner_id, body)
             created = await key_row(owner_id)
@@ -1194,7 +1270,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 owner_id, row, body.marui_execution if "marui_execution" in body.model_fields_set else None,
             )
             if "default_instructions" in body.model_fields_set:
-                db.general_context.write_instructions(owner_id, body.default_instructions or "")
+                db.general_context.write_instructions(owner_id, resolve_instructions(body.default_instructions, owner_id) or "")
             return await key_row(owner_id)
 
     @app.patch("/v1/admin/keys/{owner_id}/instructions")
@@ -1213,7 +1289,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     WHERE owner_id=?
                 """, (int(body.general_tool_access), int(body.general_tool_access), owner_id))
             await update_legacy_marui_execution(owner_id, row, body.marui_execution)
-            db.general_context.write_instructions(owner_id, body.default_instructions or "")
+            db.general_context.write_instructions(owner_id, resolve_instructions(body.default_instructions, owner_id) or "")
             return await key_row(owner_id)
 
     async def key_skills(owner_id):
@@ -1434,7 +1510,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             await session_row(owner,session_id)
             rows = await db.all("""SELECT *,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE owner_id=? AND session_id=?
-                AND request_id NOT LIKE 'scheduled:%' AND (background OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
+                AND request_id NOT LIKE 'scheduled:%' AND request_id NOT LIKE 'live:%' AND (background OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
                 (owner,session_id))
             data = []
             for j in rows:
@@ -1946,11 +2022,35 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             view = await general_settings_view(who["owner_id"])
             return {**view, "cleared": cleared}
 
+    def permissions_view(rules):
+        return {"content": rules, "revision": digest(rules)}
+
+    @app.get("/v1/settings/workspace-permissions")
+    async def workspace_permissions(who=Owner):
+        async with db.lock:
+            return permissions_view(await db.workspace_permissions(who["owner_id"]))
+
+    @app.put("/v1/settings/workspace-permissions")
+    async def change_workspace_permissions(body: GeneralMemoryPutBody, who=Owner):
+        from .approvals import approval_policy_blocks
+        from .general_fact_policy import POLICY_BLOCK, fact_policy
+        owner = who["owner_id"]
+        rules = body.content
+        if (len(approval_policy_blocks(rules)) > 1 or "\x00" in rules
+                or ("marui-memory" in rules and (len(POLICY_BLOCK.findall(rules)) != 1 or not fact_policy(rules)))):
+            raise ApiError("invalid_workspace_permissions", 422)
+        async with db.tx():
+            if digest(await db.workspace_permissions(owner)) != body.expected_revision:
+                raise ApiError("memory_version_conflict", 409)
+            await db.run("""INSERT INTO workspace_permissions(owner_id,rules) VALUES (?,?)
+                ON CONFLICT(owner_id) DO UPDATE SET rules=excluded.rules""", (owner, rules))
+            return permissions_view(rules)
+
     @app.get(CHAT_MEMORY_PATH)
     async def chat_memory(names_only: bool = False, who=Owner):
         async with db.lock:
             if names_only:
-                return {"topics": [{"name": path.name} for path in db.general_context.topics(who["owner_id"])]}
+                return {"topics": [{"name": db.general_context.relative(path)} for path in db.general_context.topics(who["owner_id"])]}
             return {"topics": db.general_context.read_topics(who["owner_id"])}
 
     @app.get(CHAT_MEMORY_PATH + "/documents")
@@ -1958,10 +2058,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             context = db.general_context
             owner = who["owner_id"]
-            return {"paths": [*context.documents(owner), "memory.md", "topics/",
-                              *("topics/" + path.name for path in context.topics(owner))]}
+            names = context.documents(owner)
+            return {"paths": [*(n for n in names if "/" not in n), "memory/", *(n for n in names if "/" in n)]}
 
-    @app.get(CHAT_MEMORY_PATH + "/documents/{name}")
+    @app.get(CHAT_MEMORY_PATH + "/documents/{name:path}")
     async def general_document(name: str, who=Owner):
         async with db.lock:
             try:
@@ -1969,34 +2069,21 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             except ServiceMemoryError as exc:
                 raise ApiError(exc.code, exc.status, exc.message) from exc
 
-    @app.put(CHAT_MEMORY_PATH + "/documents/{name}")
-    async def save_general_document(name: str, body: GeneralMemoryPutBody, who=Owner):
-        async with db.tx():
-            try:
-                return db.general_context.save_document(who["owner_id"], name, body.content, body.expected_revision)
-            except ServiceMemoryError as exc:
-                raise ApiError(exc.code, exc.status, exc.message) from exc
-
-    @app.get(CHAT_MEMORY_PATH + "/index/content")
-    async def chat_memory_index(who=Owner):
-        async with db.lock:
-            return {"name": "memory.md", "content": db.general_context.index(who["owner_id"])}
-
-    @app.get(CHAT_MEMORY_PATH + "/{topic}")
-    async def chat_memory_file(topic: str, who=Owner):
-        async with db.lock:
-            try:
-                return db.general_context.read_topic_file(who["owner_id"], topic)
-            except ServiceMemoryError as exc:
-                raise ApiError(exc.code, exc.status, exc.message) from exc
-
-    @app.put(CHAT_MEMORY_PATH + "/{topic}")
-    async def save_chat_memory_file(topic: str, body: GeneralMemoryPutBody, who=Owner):
+    @app.put(CHAT_MEMORY_PATH + "/uploads/{name:path}")
+    async def upload_general_document(name: str, body: DocumentPart, who=Owner):
         async with db.tx():
             if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
                 raise ApiError("invalid_api_key", 401)
             try:
-                return db.general_context.update_topic_file(who["owner_id"], topic, body.content, body.expected_revision)
+                return db.general_context.upload(who["owner_id"], name, body)
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    @app.put(CHAT_MEMORY_PATH + "/documents/{name:path}")
+    async def save_general_document(name: str, body: GeneralMemoryPutBody, who=Owner):
+        async with db.tx():
+            try:
+                return db.general_context.save_document(who["owner_id"], name, body.content, body.expected_revision)
             except ServiceMemoryError as exc:
                 raise ApiError(exc.code, exc.status, exc.message) from exc
 
@@ -2096,6 +2183,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.post("/v1/admin/keys/{owner_id}/services", status_code=201)
     async def create_managed_service(owner_id: str, body: ManagedServiceCreate, _=ConsoleAdmin):
         definition = get_service_definition(body.service_id)
+        for filename, content in body.workspace.items():
+            try:
+                service_workspace.validate_document(filename, content)
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code, exc.status, exc.message) from exc
         if definition is None and not body.display_name:
             raise ApiError("service_display_name_required", 422)
         display_name = body.display_name or definition.display_name
@@ -2121,13 +2213,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 profile = (await packages.ledger_profile(db, owner_id)
                            if body.service_id == HOUSEHOLD_LEDGER_SERVICE_ID else {})
             model = await resolve_managed_model(body.model)
-            instructions = body.instructions
+            instructions = body.workspace.get("AGENTS.md", body.instructions)
             if instructions is None and definition:
                 instructions = profile.get("default_instructions", definition.default_instructions)
             ledger_serialized = serialize_ledger_ref(
                 body.ledger_ref.model_dump() if isinstance(body.ledger_ref, LedgerRefInput) else body.ledger_ref
             )
-            spec = Create(
+            spec = ServiceSessionSpec(
                 backend="codex", name=f"{display_name} 서비스",
                 model=model, instructions=instructions, ttl_seconds=604800,
             )
@@ -2163,6 +2255,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 await db.run("UPDATE managed_services SET session_id=?, updated_at=? WHERE registration_id=?",
                              (sid, now, reg_id))
                 row = await managed_service_row(owner_id, reg_id)
+                service_workspace.ensure(db, owner_id, reg_id, display_name, instructions,
+                                         creating=True, drafts=body.workspace)
                 return service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
 
     @app.patch("/v1/admin/keys/{owner_id}/services/{registration_id}")
@@ -2265,6 +2359,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             getattr(body, field) != "ask" for field in ("runner_file_mode", "runner_shell_mode")
         ):
             raise ApiError("shell_access_required", 403)
+
+    @app.get(CHAT_SERVICES_PATH + "/workspace-template")
+    async def service_document_templates(service_id: str = "", who=Owner):
+        definition = get_service_definition(service_id)
+        instructions = definition.default_instructions if definition else None
+        if service_id == HOUSEHOLD_LEDGER_SERVICE_ID:
+            async with db.lock:
+                profile = await packages.ledger_profile(db, who["owner_id"])
+            instructions = profile.get("default_instructions", instructions)
+        return {"documents": service_workspace.defaults("{{name}}", instructions)}
 
     @app.post(CHAT_SERVICES_PATH, status_code=201)
     async def chat_create_managed_service(body: ManagedServiceCreate, who=Owner):
@@ -2369,6 +2473,43 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 return row["service_connection_id"]
         return await owned_managed_service(who, session_id)
 
+    async def service_workspace_request(who, session_id, name=None, body=None):
+        owner = who["owner_id"]
+        reg = await service_memory_scope(who, session_id)
+        try:
+            async with db.tx():
+                row = await service_workspace.registration(db, owner, reg)
+                if row["session_id"] != session_id:
+                    raise ApiError("service_config_changed", 409)
+                if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (owner,)):
+                    raise ApiError("invalid_api_key", 401)
+                root = service_workspace.workspace(db, owner, row)
+                if name is None:
+                    return {"paths": service_workspace.names(root), "service_revision": row["revision"]}
+                if body is None:
+                    return service_workspace.read(root, name)
+                return await service_workspace.save(service, owner, row, name, body)
+        except ServiceMemoryError as exc:
+            raise ApiError(exc.code, exc.status, exc.message) from exc
+
+    workspace_path = "/v1/sessions/{session_id}/service-workspace"
+
+    @app.get(workspace_path + "/documents")
+    async def service_workspace_list(session_id: str, who=Owner):
+        return await service_workspace_request(who, session_id)
+
+    @app.get(workspace_path + "/documents/{name:path}")
+    async def service_workspace_read(session_id: str, name: str, who=Owner):
+        return await service_workspace_request(who, session_id, name)
+
+    @app.put(workspace_path + "/documents/{name:path}")
+    async def service_workspace_put(session_id: str, name: str, body: GeneralMemoryPutBody, who=Owner):
+        return await service_workspace_request(who, session_id, name, body)
+
+    @app.put(workspace_path + "/uploads/{name:path}")
+    async def service_workspace_upload(session_id: str, name: str, body: DocumentPart, who=Owner):
+        return await service_workspace_request(who, session_id, name, body)
+
     @app.get("/v1/sessions/{session_id}/service-memory")
     async def chat_list_service_memory(session_id: str, who=Owner):
         registration_id = await service_memory_scope(who, session_id)
@@ -2436,7 +2577,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 sid = current["session_id"]
                 if not sid or current["session_status"] == "closed":
                     label = current.get("display_name") or (definition.display_name if definition else current["service_id"])
-                    spec = Create(
+                    spec = ServiceSessionSpec(
                         backend="codex",
                         name=f"{label} 서비스",
                         model=current["model"], instructions=current["instructions"], ttl_seconds=604800,
@@ -2464,7 +2605,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             definition = get_service_definition(current["service_id"])
             model = await resolve_managed_model(current["model"])
             label = current.get("display_name") or (definition.display_name if definition else current["service_id"])
-            spec = Create(
+            spec = ServiceSessionSpec(
                 backend="codex",
                 name=f"{label} 서비스",
                 model=model, instructions=current["instructions"], ttl_seconds=604800,
@@ -3095,7 +3236,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with service.session_lock("instant:" + owner):
             async with db.lock:
                 row = await db.one("SELECT * FROM sessions WHERE owner_id=? AND instant=1", (owner,))
-                db.general_context.ensure_instant(owner)
+                db.general_context.ensure_documents(owner)
                 if row:
                     return view_session(row)
             if who["codex_access"]:
@@ -3252,6 +3393,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             await detach_legacy_marui(owner, body.legacy_session_id)
                         await db.run("UPDATE service_connections SET session_id=? WHERE connection_id=?",
                                      (new_id, connection_id))
+                        workspace_row = await service_workspace.registration(db, owner, connection_id)
+                        service_workspace.ensure(db, owner, connection_id, workspace_row["name"],
+                                                 workspace_row["instructions"], creating=not binding)
                         result = {**view_session(await session_row(owner, new_id)), "service_id": service_id}
             if old:
                 await dispose_replaced_session(old, who, delete=False)
@@ -3574,8 +3718,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("too_many_attachment_images", 422)
         title_fallback = None
         message = body.message
+        payloads = []
         if body.attachments:
-            message = {"message": message, "attachments": [item.model_dump() for item in body.attachments]}
+            try:
+                files, payloads = await asyncio.to_thread(chat_uploads.prepare, body.attachments)
+            except chat_uploads.UploadError as exc:
+                raise ApiError(str(exc), 422) from exc
+            message = {"message": message, "attachments": files}
         async with service.session_lock(session_id):
             async with db.tx():
                 session = await session_row(owner, session_id)
@@ -3710,6 +3859,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         request, session_id, message, relay["request_id"] if relay else None,
                         policy_snapshot, service_route_snapshot,
                     )
+                    for upload_id, kind, data in payloads:
+                        await db.run("INSERT INTO chat_uploads VALUES(?,?,?,?)", (tid, upload_id, kind, data))
+                    payloads.clear()
                     if not relay and session["marui_seen_at"] is None:
                         await db.run("UPDATE turns SET plan_mode=? WHERE turn_id=?", (int(body.plan_mode),tid))
                     await remember(owner, idem, tid)
@@ -3832,6 +3984,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     await db.run("""INSERT INTO reply_images (turn_id, position, mime, data)
                                     SELECT ?, position, mime, data FROM reply_images WHERE turn_id=?""",
                                  (turn_id, row["turn_id"]))
+                    await chat_uploads.copy_uploads(db, row["turn_id"], turn_id)
                     await copy_artifacts(db, row["turn_id"], turn_id)
                     if batch:
                         for part in batch["parts"]:
@@ -4030,7 +4183,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     preview_base = "/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{position}"
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/live-frame")
-    async def live_frame(session_id:str,turn_id:str,who=Owner):
+    async def live_frame(session_id:str,turn_id:str,job_id:str|None=None,who=Owner):
+        if job_id:
+            return await tool_access.player_frame(db.tool_runtime,who["owner_id"],session_id,turn_id,job_id)
         return await tool_access.frame(db.tool_runtime,who["owner_id"],session_id,turn_id)
 
     active_preview_actions = set()
@@ -4220,6 +4375,62 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         finally:
             active_preview_actions.discard(owner)
 
+    @app.post(preview_base + "/player/review")
+    async def review_player(session_id:str, turn_id:str, position:int, request:Request, who=Owner):
+        vault_transport(request)
+        if not who.get("login"):
+            raise ApiError("settings_login_required",403)
+        owner=who["owner_id"]
+        view,channel=await interactive_context(owner,session_id,turn_id,position)
+        stream=view.stream
+        if not isinstance(stream,interactive_view.ToolStream):
+            raise ApiError("invalid_preview_action",422)
+        if not await key_runner.channel_enabled(db,owner,channel):
+            raise ApiError("runner_disconnected",403)
+        try:
+            async with db.lock:
+                session=await session_row(owner,session_id)
+                turn=await turn_row(session_id,turn_id)
+                if turn["ordinal"] < (session["context_start"] or 0):
+                    raise ApiError("player_context_expired",409)
+                item=tool_history.target(owner,await packages.load(db,owner),stream.tool_id)
+                if not item or item.version!=stream.version:
+                    raise SheetsMcpError("tool_version_changed")
+                info=await tool_access.review(db,owner,channel,item,stream.arguments)
+                nonce=secrets.token_urlsafe(24)
+                key=(owner,who["login"],session_id,turn_id,position)
+                reviews=db.tool_runtime.stream_reviews
+                for k in list(reviews):
+                    if reviews[k][0]<=time.monotonic():
+                        reviews.pop(k)
+                reviews[key]=(time.monotonic()+90,nonce,info.pop("stamp"),info.pop("proof"),stream)
+                return JSONResponse({**info,"nonce":nonce},headers={"Cache-Control":"no-store"})
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code,409) from None
+
+    @app.post(preview_base + "/player/start",status_code=202)
+    async def start_player(session_id:str,turn_id:str,position:int,request:Request,body:dict,who=Owner):
+        vault_transport(request)
+        owner=who["owner_id"]
+        view,channel=await interactive_context(owner,session_id,turn_id,position)
+        key=(owner,who.get("login"),session_id,turn_id,position)
+        async with db.lock:
+            reviews=db.tool_runtime.stream_reviews
+            review=reviews.get(key)
+            if (not review or review[0]<=time.monotonic() or review[4]!=view.stream
+                    or body!={"nonce":review[1],"approve":True} or body.get("approve") is not True):
+                raise ApiError("approval_expired",409)
+            _,nonce,stamp,proof,stream=reviews.pop(key)
+            session=await session_row(owner,session_id)
+        if not await key_runner.channel_enabled(db,owner,channel):
+            raise ApiError("runner_disconnected",403)
+        try:
+            return await db.tool_runtime.enqueue(owner,session_id,stream.tool_id,stream.version,
+                stream.arguments,"live:"+digest(nonce),backend=session["backend"],turn=turn_id,
+                background=False,timeout=300,operations={},secret_proof=proof,stream_stamp=stamp)
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code,409) from None
+
     @app.post(preview_base + "/live")
     async def preview_live(session_id: str, turn_id: str, position: int, who=Owner):
         owner = who["owner_id"]
@@ -4238,7 +4449,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     "AND l.owner_id=c.owner_id AND l.key_hash=c.token_hash AND l.expires_at>?))",
                     (owner, turn_id, who.get("token_hash"), who.get("token_hash"), who.get("login"), who.get("login"), time.time()))
 
-        if not view.stream or not await permitted():
+        if not isinstance(view.stream,interactive_view.Stream) or not await permitted():
             raise ApiError("preview_stream_unavailable", 403)
         if owner in active_preview_streams:
             raise ApiError("preview_busy", 409)
@@ -4387,6 +4598,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     service_route_config=queued_row["service_route_config"],
                     urgent=True,
                 )
+                await chat_uploads.copy_uploads(db, turn_id, new_tid)
+                if running_row:
+                    await chat_uploads.copy_uploads(db, running_row["turn_id"], new_tid)
                 if queued_row["plan_mode"] is not None or (running_row and running_row["plan_mode"]):
                     await db.run("UPDATE turns SET plan_mode=? WHERE turn_id=?",
                                  (int(bool(queued_row["plan_mode"] or (running_row and running_row["plan_mode"]))),new_tid))

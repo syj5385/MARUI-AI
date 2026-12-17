@@ -55,6 +55,8 @@ while True:
 """)
             source="""def run(job,op):
     if not op('gateway.network')['live']:
+        if job["arguments"]["device"].startswith("negative"):
+            return {"ok":False,"reason":"not_available"}
         return {'ok':True}
     import http.client
     value=op('gateway.secret', field='password')['value']
@@ -68,6 +70,23 @@ while True:
 """
             assert not (await flow.handle({"action":"proposals"}))["proposals"]
             submission=candidate()|dict(name="c211_fixture",source=source,action="submit",reusable=True)
+            # Reproduce the camera candidate's exact SDK set and temporary scope.
+            for op in ("gateway.runtime","gateway.attachment","gateway.preview"):
+                submission["operations"].append(op)
+                submission["mocks"][op]={}
+            submission["output_schema"]["properties"]["reason"]={"type":"string"}
+            submission["tests"]=[{"input":{"device":"fixture"+str(i) if i<4 else "negative"+str(i)},
+                                  "expected":{"ok":True} if i<4 else {"ok":False,"reason":"not_available"}}
+                                 for i in range(9)]
+            preflight=dict(submission,action="build",scope="turn")
+            preflight.pop("reusable")
+            ok,raw=await asyncio.wait_for(flow.call(preflight),30)
+            assert ok,raw
+            preview=json.loads(raw)
+            assert preview["status"]=="validated_only" and preview["tests_passed"]==9
+            assert not preview["runnable"] and not flow.handles and not await pool.containers()
+            assert not (await flow.handle({"action":"proposals"}))["proposals"]
+            assert not (await vault.catalog(db,"first"))["tools"]
             build=asyncio.create_task(flow.call(submission))
             card=await wait_card(flow)
             assert (await decide(server,flow,card,"allow")).is_success

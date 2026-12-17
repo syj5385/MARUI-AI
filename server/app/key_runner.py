@@ -15,7 +15,7 @@ from .artifacts import MAX_FILES, MAX_FILE_BYTES, valid_name
 NAME = "ubuntu_runner_shell"
 SPEC = {
     "name": NAME, "type": "function",
-    "description": ("Run Bash in /workspace. To attach generated or existing files to the user's conversation, "
+    "description": ("Run Bash as root inside the connected key’s Ubuntu guest, subject to the channel approval policy. The guest disk persists. To attach generated or existing files to the user's conversation, "
                     "provide output_files with their workspace paths. For existing files omit script."),
     "inputSchema": {
         "type":"object", "properties":{
@@ -268,9 +268,9 @@ async def reconcile(db, socket):
                                      timeout=aiohttp.ClientTimeout(total=90)) as http:
         while True:
             async with db.lock:
-                rows = await db.all("SELECT owner_id,runner_ram_gib,runner_disk_gib,runner_external_network,runner_restart_generation FROM clients WHERE enabled=1 AND runner_enabled=1 ORDER BY owner_id")
+                rows = await db.all("SELECT owner_id,runner_ram_gib,runner_disk_gib,runner_external_network,tool_runner_root,runner_restart_generation FROM clients WHERE enabled=1 AND runner_enabled=1 ORDER BY owner_id")
             desired = {digest(row["owner_id"]): {"disk_gib": row["runner_disk_gib"], "ram_gib": row["runner_ram_gib"],
-                       "external": bool(row["runner_external_network"]), "restart": row["runner_restart_generation"]} for row in rows}
+                       "external": bool(row["runner_external_network"]), "tool_root": bool(row["tool_runner_root"]), "restart": row["runner_restart_generation"]} for row in rows}
             if desired != last or elapsed >= 10:
                 try:
                     async with http.put("http://controller/desired", json=desired) as response:

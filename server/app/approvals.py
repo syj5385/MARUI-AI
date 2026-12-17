@@ -224,13 +224,13 @@ class Approvals:
                 if mode == "auto":
                     policy = "allow"
                 elif mode == "conditional":
-                    instructions = self.db.general_context.instructions(turn["owner_id"])
+                    instructions = await self.db.workspace_permissions(turn["owner_id"])
                     policy = instruction_decision(instructions, tool or {})
                 else:
                     policy = "ask"
                 if execution and (default == "conditional" or state["mode"] == "conditional"):
                     # Explicit denials also override a narrower auto/turn preference.
-                    if instruction_decision(self.db.general_context.instructions(owner),tool) == "deny":
+                    if instruction_decision(await self.db.workspace_permissions(owner),tool) == "deny":
                         policy = "deny"
                 if requested.get("vault_confirmation") and policy != "deny":
                     policy = "ask"

@@ -32,10 +32,10 @@ async def prepare(store, names, *, tools=True, instant=False):
 @pytest.mark.parametrize("tools", [True, False])
 async def test_preselected_correction_is_scoped_to_turn_and_owner(tmp_path, tools):
     store = GeneralContextStore(tmp_path)
-    store.remember("first", "home", OLD, ["조명"])
-    store.remember("second", "home", OLD)
-    proposal = ProposedMemory(topic="home", rule=NEW, evidence=NEW, replaces=OLD)
-    gateway, turn, memory, lookup = await prepare(store, ["home.md"], tools=tools)
+    store.remember("first", "MEMORY", OLD, ["조명"])
+    store.remember("second", "MEMORY", OLD)
+    proposal = ProposedMemory(topic="MEMORY", rule=NEW, evidence=NEW, replaces=OLD)
+    gateway, turn, memory, lookup = await prepare(store, ["MEMORY.md"], tools=tools)
     assert OLD in lookup["files"][0]["content"]
     assert memory.validate(proposal) is None
     assert memory.validate(proposal.model_copy(update={"topic": "other"})) == "general_memory_target_unverified"
@@ -52,19 +52,17 @@ async def test_preselected_correction_is_scoped_to_turn_and_owner(tmp_path, tool
 @pytest.mark.parametrize("document", [False, True])
 def test_check_target_before_duplicate_and_reject_ambiguous(tmp_path, document):
     s = GeneralContextStore(tmp_path)
-    path = s.scope("first") / ("USER.md" if document else "topics/home.md")
+    path = s.scope("first") / ("USER.md" if document else "MEMORY.md")
     path.parent.mkdir(parents=True)
-    if not document:
-        s.remember("first", "other", NEW)
     for lines, code in [([], "general_memory_target_unverified"), ([OLD, OLD], "general_memory_target_unverified"),
                         ([OLD], "general_memory_conflict")]:
-        body = "# Title\n" + "".join("- " + x + "\n" for x in lines + ([NEW] if document else []))
+        body = "# Title\n" + "".join("- " + x + "\n" for x in lines + [NEW])
         path.write_text(body)
         with pytest.raises(MemoryError) as exc:
             if document:
                 s.remember_document("first", "USER.md", NEW, OLD)
             else:
-                s.remember("first", "home", NEW, replaces=OLD)
+                s.remember("first", "MEMORY", NEW, replaces=OLD)
         assert exc.value.code == code
         assert path.read_text() == body
 
@@ -77,21 +75,21 @@ async def test_queued_correction_does_not_overwrite_concurrent_edits(tmp_path, s
     try:
         await db.run("INSERT INTO clients(owner_id,token_hash,role,created_at) VALUES ('first','hash','user',0)")
         store = db.general_context
-        store.remember("first", "home", OLD)
-        gateway, turn, memory, _ = await prepare(store, ["home.md"] if source == "selected" else [])
+        store.remember("first", "MEMORY", OLD)
+        gateway, turn, memory, _ = await prepare(store, ["MEMORY.md"] if source == "selected" else [])
         gateway.db = db
         db.event = db.notice = AsyncMock()
         signal = asyncio.Event()
         if source != "selected":
-            args = {"query": "침실 조명"} if source.endswith("search") else {"topic": "home.md"}
+            args = {"query": "침실 조명"} if source.endswith("search") else {"topic": "MEMORY.md"}
             assert (await gateway.call_general_memory(turn, signal, source, args))[0]
-        args = dict(topic="home", rule=NEW, evidence=NEW, replaces=OLD)
+        args = dict(topic="MEMORY", rule=NEW, evidence=NEW, replaces=OLD)
         for _ in range(2):
             ok, body = await gateway.call_general_memory(turn, signal, "general_memory_write", args)
             assert ok and json.loads(body)["status"] == "queued"
         proposal, = turn["general_memory_proposals"]
-        store.remember("first", "home", "공동 편집")
-        assert (await gateway.call_general_memory(turn, signal, "general_memory_read", {"topic": "home"}))[0]
+        store.remember("first", "MEMORY", "공동 편집")
+        assert (await gateway.call_general_memory(turn, signal, "general_memory_read", {"topic": "MEMORY"}))[0]
         assert await gateway.remember_general_instruction(turn, proposal) is None
         assert turn["memory_conflict"]
         assert store.read_topics("first")[0]["entries"] == [OLD, "공동 편집"]
@@ -102,13 +100,13 @@ async def test_queued_correction_does_not_overwrite_concurrent_edits(tmp_path, s
 @pytest.mark.asyncio
 async def test_two_changes_in_one_turn_preserve_list_and_hints(tmp_path):
     s = GeneralContextStore(tmp_path)
-    s.remember("first", "home", OLD, ["침실"])
-    s.remember("first", "home", "옛 문장")
-    g, t, m, _ = await prepare(s, ["home.md"])
+    s.remember("first", "MEMORY", OLD, ["침실"])
+    s.remember("first", "MEMORY", "옛 문장")
+    g, t, m, _ = await prepare(s, ["MEMORY.md"])
     g.db.one = AsyncMock(return_value=True)
     g.db.event = g.db.notice = AsyncMock()
     for old, new in [(OLD, NEW), ("옛 문장", "새 문장")]:
-        assert await g.remember_general_instruction(t, ProposedMemory(topic="home", rule=new, evidence=NEW, replaces=old))
+        assert await g.remember_general_instruction(t, ProposedMemory(topic="MEMORY", rule=new, evidence=NEW, replaces=old))
     assert s.read_topics("first")[0]["entries"] == [NEW, "새 문장"]
     assert s.topic_catalog("first")[0]["keywords"] == ["침실"]
 
@@ -116,31 +114,21 @@ async def test_two_changes_in_one_turn_preserve_list_and_hints(tmp_path):
 @pytest.mark.asyncio
 async def test_budget_complete_entries_and_separate_read(tmp_path):
     store = GeneralContextStore(tmp_path)
-    folder = store.scope("first") / "topics"
+    folder = store.scope("first") / "memory"
     folder.mkdir(parents=True)
-    for name in "abc":
-        body = "# title\n" + "".join(f"- {name}{i} " + "가" * 490 + "\n" for i in range(31))
-        (folder / f"{name}.md").write_text(body)
-    names = ["c.md", "a.md", "b.md"]
-    _, _, m, result = await prepare(store, names + ["a.md", "absent.md"])
-    files = result["files"]
-    assert [f["name"] for f in files] == names
-    assert sum(len(f["content"]) for f in files) <= 16000
-    for f in files:
-        lines = f["content"].splitlines()[1:]
-        assert len(lines) >= 10 and len(lines) + f["omitted_entries"] == 31
-        assert all(line.endswith("가" * 490) for line in lines)
-        assert f["reason"] == "budget" and f["truncated"]
-        assert not store.lookup("first", [f["read_separately"]])["files"][0]["truncated"]
-        assert (f["name"][0], lines[-1][2:]) in m.relevant
-        assert (f["name"][0], f["name"][0] + "30 " + "가" * 490) not in m.relevant
-    for name in "abc":
-        (folder / f"{name}.md").write_text("# x\n- " + name * 15983)
+    names = [f"memory/2026-08-0{i}.md" for i in range(1,4)]
+    for name in names:
+        (store.scope("first") / name).write_text("# title\n" + "".join(f"- {i} " + "가" * 490 + "\n" for i in range(31)))
+    _, _, m, result = await prepare(store, names + [names[0]])
+    assert sum(len(f["content"]) for f in result["files"]) <= 16000
+    for f in result["files"]:
+        assert f["truncated"] and f["content"].endswith("\n")
+        assert (f["name"][:-3], f["content"].splitlines()[-1][2:]) in m.relevant
+        assert not store.lookup("first", [f["name"]])["files"][0]["truncated"]
+    (store.scope("first") / names[0]).write_text("- " + "긴" * 20000)
     _, _, m, result = await prepare(store, names)
-    assert [f["truncated"] for f in result["files"]] == [False, True, True]
-    assert m.relevant == {("c", "c" * 15983)}
-    assert result["missing"] == []
-    assert store.lookup("first", ["absent.md"])["missing"] == ["absent.md"]
+    assert not any(key == names[0][:-3] for key, note in m.relevant)
+    assert store.lookup("first", ["memory/2026-08-04.md"])["missing"] == ["memory/2026-08-04.md"]
 
 
 @pytest.mark.asyncio
@@ -148,21 +136,17 @@ async def test_budget_complete_entries_and_separate_read(tmp_path):
 async def test_only_visible_documents_authorize_corrections(tmp_path, instant):
     from app.service import general_base_messages
     s = GeneralContextStore(tmp_path)
-    s.write_markdown("first", "INSTANT.md", "- instant-private")
-    s.write_markdown("first", "SCHEDULE.md", "- schedule-private")
+    s.write_markdown("first", "USER.md", "- instant-private")
+    s.write_markdown("first", "SOUL.md", "- personality")
+    s.write_markdown("first", "BOOTSTRAP.md", "- setup-private")
     g, turn, m, _ = await prepare(s, [], instant=instant)
     messages = general_base_messages(None, "", use_tools=True, **turn["document_context"])
     text = "".join(messages.values())
-    assert text.count("instant-private") == int(instant)
-    assert "schedule-private" not in text
-    assert (("document-instant", "instant-private") in m.relevant) == instant
-    assert ("document-schedule", "schedule-private") not in m.relevant
-    assert m.documents["SCHEDULE.md"] == "- schedule-private"
+    assert "instant-private" in text and "personality" in text and "setup-private" not in text
+    assert ("instant-preference", "instant-private") in m.relevant
+    assert not any(note == "personality" for topic, note in m.relevant)
     _, legacy, _, _ = await prepare(s, [], tools=False, instant=instant)
-    assert "SCHEDULE.md" in legacy["document_context"]["documents"]
-    legacy["selected_documents"] = []
-    await g.general_context_for_turn(legacy)
-    assert "SCHEDULE.md" not in legacy["document_context"]["documents"]
+    assert legacy["document_context"]["documents"] == turn["document_context"]["documents"]
 
 
 def test_draft_merge_keeps_permission_blocks_and_veto(tmp_path):
@@ -177,7 +161,7 @@ def test_draft_merge_keeps_permission_blocks_and_veto(tmp_path):
     store = GeneralContextStore(tmp_path)
     for owner, old in [("first", ""), ("second", policy)]:
         updated = (old + "\n\n" + draft).strip()
-        store.validate_model_document("AGENT.md", old, updated)
+        store.validate_model_document("AGENTS.md", old, updated)
         store.write_instructions(owner, updated)
         assert store.instructions(owner) == updated
         assert fact_policy(old) == fact_policy(updated)
@@ -213,8 +197,8 @@ def test_selected_memory_prompt_keeps_complete_evidence_and_truncation_metadata(
     from app.service import requested_memory_context
 
     result = {"index": "# 장기기억 색인\n- home\n- other\n", "missing": ["absent.md"],
-              "files": [{"name": "home.md", "content": OLD, "truncated": True,
-                         "omitted_entries": 2, "reason": "budget", "read_separately": "home.md"}]}
+              "files": [{"name": "MEMORY.md", "content": OLD, "truncated": True,
+                         "omitted_entries": 2, "reason": "budget", "read_separately": "MEMORY.md"}]}
     rendered = json.loads(requested_memory_context(result).split("\n", 1)[1])
     assert rendered == {"files": result["files"], "missing": result["missing"]}
     assert "index" in result  # Direct tool and settings responses still carry the original index.

@@ -74,13 +74,16 @@ async def test_turn_only_and_parallel(server,monkeypatch):
 async def test_conditional_and_safety(server,monkeypatch):
     flow,h=await setup(server,monkeypatch)
     assert (await server.put(BASE,headers=KEY,json={"mode":"conditional"})).is_success
-    instructions=flow.db.general_context
-    instructions.write_instructions("first","\x60\x60\x60marui-approval\nallow isolated_tool /add_two\n\x60\x60\x60")
+    async def configure(rules):
+        path="/v1/settings/workspace-permissions"
+        revision=(await server.get(path,headers=KEY)).json()["revision"]
+        assert (await server.put(path,headers=KEY,json={"content":rules,"expected_revision":revision})).is_success
+    await configure("\x60\x60\x60marui-approval\nallow isolated_tool /add_two\n\x60\x60\x60")
     assert await asyncio.wait_for(run(flow,h,1),1)=={"sum":3}
-    instructions.write_instructions("first","\x60\x60\x60marui-approval\ndeny isolated_tool /add_two\n\x60\x60\x60")
+    await configure("\x60\x60\x60marui-approval\ndeny isolated_tool /add_two\n\x60\x60\x60")
     with pytest.raises(SheetsMcpError):
         await asyncio.wait_for(run(flow,h,2),1)
-    instructions.write_instructions("first","")
+    await configure("")
     task=asyncio.create_task(run(flow,h,2))
     card=await wait_card(flow)
     assert card["execution"]["mode"]=="conditional"

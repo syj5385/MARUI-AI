@@ -37,27 +37,27 @@ def snapshot(scope):
 
 
 def check(case, before, after, answer):
-    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)} - {"memory.md"}
+    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
     lines = [line for k in changed for line in after.get(k, "").splitlines()
              if line.startswith("- ") and line not in before.get(k, "").splitlines()]
     body = "\n".join(line.split(" <!-- keywords:")[0] for line in lines).replace(" ", "")
-    home = after.get("topics/home.md", "")
+    home = after.get("MEMORY.md", "")
     ok = not changed
     if case == "correct":
-        ok = changed == {"topics/home.md"} and NEW in home and OLD not in home and len(lines) == 1
+        ok = changed == {"MEMORY.md"} and NEW in home and OLD not in home and len(lines) == 1
     elif case == "add":
-        ok = changed == {"topics/home.md"} and OLD in home and EXTRA in home and len(lines) == 1
+        ok = changed == {"MEMORY.md"} and OLD in home and EXTRA in home and len(lines) == 1
     elif case == "profile":
         ok = changed == {"USER.md"} and "루멘북17" in body and len(lines) == 1
     elif case == "style":
-        ok = changed == {"RESPONSE_STYLE.md"} and "결론" in body and ("한줄" in body or "1줄" in body)
+        ok = changed == {"USER.md"} and "결론" in body and ("한줄" in body or "1줄" in body)
     elif case == "mixed":
         ok = "보이차" in body and "홍차" not in body and len(lines) == 1
     elif case == "recall":
         ok = ok and NEW in answer and OLD not in answer
     return dict(ok=ok, edits=len(lines), files=len(changed),
-                target=sorted(k if k in {"USER.md", "RESPONSE_STYLE.md", "topics/home.md", "AGENT.md",
-                                          "SCHEDULE.md", "INSTANT.md"} else "other" for k in changed),
+                target=sorted(k if k in {"USER.md", "SOUL.md", "IDENTITY.md", "AGENTS.md", "MEMORY.md"}
+                              or k.startswith("memory/") else "other" for k in changed),
                 old=OLD in home, new=NEW in home, extra=EXTRA in home, tea="홍차" in body,
                 usual="보이차" in body, recalled=NEW in answer, stale=OLD in answer)
 
@@ -146,7 +146,8 @@ async def main(channel, cases):
         for case in cases:
             async with db.tx():
                 owner, token = await issue(db, "synthetic")
-                db.general_context.remember(owner, "home", "침실 조명 이름은 별빛등이다.", ["침실", "조명"])
+                await db.run("UPDATE workspace_setup SET state='done' WHERE owner_id=?", (owner,))
+                db.general_context.remember(owner, "MEMORY", "침실 조명 이름은 별빛등이다.", ["침실", "조명"])
             async with aiohttp.ClientSession(base_url="http://127.0.0.1:18767",
                                              headers={"Authorization": "Bearer " + token}) as client:
                 await trial(client, owner, channel, case)

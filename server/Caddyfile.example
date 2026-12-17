@@ -6,10 +6,14 @@
 https://localhost {
   tls internal
   @runner_upload path /v1/settings/general/runner/upload
-  @large_request path_regexp ^(/v1/skills|/v1/sessions/[^/]+/chat|/v1/settings/general/runner/files)$
+  @chat_upload path_regexp ^/v1/sessions/[^/]+/chat$
+  @large_request path_regexp ^(/v1/skills|/v1/settings/general/runner/files)$
   @other_request not path_regexp ^(/v1/skills|/v1/sessions/[^/]+/chat|/v1/settings/general/runner/(files|upload))$
   request_body @runner_upload {
     max_size 23MiB
+  }
+  request_body @chat_upload {
+    max_size 56MiB
   }
   request_body @large_request {
     max_size 2MiB

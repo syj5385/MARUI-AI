@@ -12,7 +12,7 @@ from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from . import instant, marui, scheduled_tools
-from .general_context import INSTANT, PROFILE, SCHEDULE, STYLE
+from .general_context import PERSONA, IDENTITY, SOUL, PROFILE
 from .store import encoded, uid, utc
 from .service_cache import CACHE_SELECTION, cache_candidates
 
@@ -394,7 +394,7 @@ async def proactive(service, sid):
         await db.run("UPDATE automation_settings SET checked=? WHERE owner_id=?", (now, owner))
         context = db.general_context
         data = {"now": datetime.fromtimestamp(now, KST).isoformat(), "guidance": cfg.guidance,
-                "AGENT.md": context.instructions(owner), "INSTANT.md": context.markdown(owner, "INSTANT.md")}
+                "AGENTS.md": context.instructions(owner), **{n: context.markdown(owner, n) for n in (IDENTITY, SOUL)}}
         if cfg.recent:
             history = await db.all("""SELECT substr(input,1,1000) AS request,substr(output,1,1500) AS response
                 FROM turns WHERE session_id=? AND ordinal>=? AND status='completed'
@@ -405,7 +405,7 @@ async def proactive(service, sid):
                 (sid, session["context_start"]))
             data["history"] = history[::-1]
         if cfg.memory:
-            data["documents"] = {name: context.markdown(owner, name) or "" for name in (PROFILE, STYLE)}
+            data["documents"] = {name: context.markdown(owner, name) or "" for name in (PROFILE,)}
             data["memory"] = context.topic_catalog(owner, include_previews=True)
     try:
         async with asyncio.timeout(90):
@@ -507,8 +507,7 @@ async def worker(service):
 INSTRUCTIONS = """Classify the user's scheduling intent for this conversation. Return one JSON object only.
 Use the meaning of request in any language, including shorthand and omitted verbs. Do not call tools,
 answer the request, or promise delivery. Only the current request authorizes an action.
-Use SCHEDULE.md in documents for scheduling preferences, AGENT.md for general preferences, USER.md for
-personal facts, and INSTANT.md only in Instant. The current request takes precedence over preferences.
+Use USER.md for scheduling preferences and personal facts. Follow AGENTS.md, IDENTITY.md and SOUL.md. The current request takes precedence over preferences.
 Use history (oldest first, timestamped in Korea) and memory to resolve references and omitted details.
 For example, after discussing a specific appointment, "한 시간 전에 알려줘" refers to one hour before
 that event. Interpret relative dates in earlier messages at their original timestamp.
@@ -566,7 +565,6 @@ APP_ROUTE = encoded([{"service_id": "marui", "intents": {"relay": MARUI_SCHEDULE
 class Decision(BaseModel):
     reset_context: bool = Field(False, strict=True)
     topics: list[str] = Field(default_factory=list, max_length=5)
-    documents: list[str] | None = None
     cache_ids: list[str] = Field(default_factory=list, max_length=3)
     action: Literal["read_memory", "none", "marui_schedule", "clarify", "list", "create", "edit", "delete", "pause", "resume"]
     id: str | None = None
@@ -590,13 +588,7 @@ async def scheduling_context(db, session, now):
     owner = session["owner_id"]
     context = db.general_context
     context.ensure_documents(owner)
-    documents = {"AGENT.md": context.instructions(owner) or "",
-                 PROFILE: context.markdown(owner, PROFILE) or "",
-                 SCHEDULE: context.markdown(owner, SCHEDULE) or ""}
-    if session["instant"]:
-        context.ensure_instant(owner)
-        documents[INSTANT] = context.markdown(owner, INSTANT) or ""
-
+    documents = {name: context.markdown(owner, name) or "" for name in ("AGENTS.md", *PERSONA)}
     rows = await db.all("""SELECT t.created_at, t.completed_at,
         substr(COALESCE(json_extract(t.input,'$.message'), json_extract(t.input,'$')),1,1000) AS user,
         substr(t.output,1,1500) AS assistant
@@ -654,6 +646,10 @@ async def command(service, session, text, turn=None):
     try:
         async with db.lock:
             data.update(await scheduling_context(db, session, now))
+            if turn and turn.get("setup_pending"):
+                data["paused_request"] = turn["setup_pending"]
+                instructions += ("A paused request is history only. Use its original time only if the user now "
+                                 "explicitly confirms resumption. Do not resume after a reset or if overdue.\n")
             direct=await scheduled_tools.choices(db,owner,sid)
             if direct:
                 data["direct_tools"]=[{k:t[k] for k in ("tool_id","version","name","category","schema","operations")}
@@ -664,8 +660,6 @@ async def command(service, session, text, turn=None):
                     AND NOT ephemeral AND managed_service_id IS NULL AND service_connection_id IS NULL
                     AND status IN ('active','idle') ORDER BY updated_at DESC LIMIT 40""",(owner,))
             if turn and not data["service_channel"]:
-                instructions += ("For ordinary chat include documents: [] or the names INSTANT.md and/or "
-                                 "SCHEDULE.md only when their contents are needed for a document request.\n")
                 if data.get("topic_catalog"):
                     instructions += ("For ordinary chat, include topics: up to five exact filenames from topic_catalog "
                                      "whose contents could help, by meaning. Use [] for unrelated topics.\n")
@@ -706,8 +700,6 @@ async def command(service, session, text, turn=None):
         if not turn.get("reset_context"):
             allowed = {item["cache_id"] for item in data.get("cache", [])}
             turn["cache_selection"] = [key for key in decision.cache_ids if key in allowed]
-            if decision.documents is not None:
-                turn["selected_documents"] = decision.documents
             if "topics" in decision.model_fields_set:
                 turn["selected_topics"] = list(dict.fromkeys(decision.topics))
     verb = decision.action

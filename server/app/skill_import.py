@@ -207,7 +207,8 @@ def export(owner, skill, tid=None):
 
 
 def inbox(db, owner):
-    root = db.general_context.scope(owner) / "imports"
+    from .service_memory import _safe_segment
+    root = (db.path / "general_context" / _safe_segment(owner, "owner")) / "imports"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     return root
 

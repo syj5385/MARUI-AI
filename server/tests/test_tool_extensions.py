@@ -11,6 +11,8 @@ from test_gateway import KEY, OTHER, server
 from test_tool_development import ARGS, context
 from test_tool_execution import setup, save
 
+from app.general_context import journal_name
+
 pytestmark=pytest.mark.asyncio
 
 @pytest.mark.parametrize("channel",["instant","general"])
@@ -19,32 +21,32 @@ async def test_delete_topic_requires_fresh_read_and_confirmation(server,monkeypa
     db,turn=flow.db,flow.turn
     turn["instructions_memory"]=None
     ctx=db.general_context
-    ctx.remember("first","sample","Example sentence")
-    ctx.remember("second","sample","Other entry")
+    ctx.remember("first",journal_name(),"Example sentence")
+    ctx.remember("second",journal_name(),"Other entry")
     result=False
     async def approve(t,signal,request,scope):
-        assert scope=="general_other" and request["single_use"] and "sample.md" in request["details"]
+        assert scope=="general_other" and request["single_use"] and journal_name() in request["details"]
         return result
     monkeypatch.setattr(flow.gateway.approvals,"request",approve)
-    async def call(name="delete",topic="sample"):
+    async def call(name="delete",topic=journal_name()):
         ok,data=await flow.gateway.call_general_memory(turn,flow.signal,"general_memory_"+name,{"topic":topic})
         return json.loads(data)
     assert (await call())["error"]=="memory_topic_read_required"
-    for name in ("memory.md","AGENT.md","../other"):
+    for name in ("memory.md","AGENTS.md","../other"):
         assert "error" in await call(topic=name)
     await call("read")
     assert (await call())["error"]=="memory_delete_denied"
     result=True
     await call("read")
-    ctx.remember("first","sample","New sentence")
+    ctx.remember("first",journal_name(),"New sentence")
     assert (await call())["error"]=="memory_version_conflict"
     await call("read")
     turn["read_only_plan"]=True
     assert (await call())["error"]=="read_only_phase"
     turn["read_only_plan"]=False
     assert (await call())["deleted"]
-    assert "sample" not in ctx.index("first") and "sample" in ctx.index("second")
-    assert "sample.md" in (await call("read"))["missing"]
+    assert not (ctx.scope("first") / journal_name()).exists() and (ctx.scope("second") / journal_name()).exists()
+    assert journal_name() in (await call("read"))["missing"]
 
 
 async def attach(flow,manifest):
@@ -263,8 +265,8 @@ async def test_instant_memory_deletion_via_model_and_http_approval(server):
     sid=(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
     path="/v1/sessions/"+sid
     ctx=server.gateway.db.general_context
-    ctx.remember("first","sample","Example sentence")
-    target=ctx.scope("first")/"topics/sample.md"
+    ctx.remember("first",journal_name(),"Example sentence")
+    target=ctx.scope("first")/journal_name()
     for decision in ("deny","allow"):
         async with asyncio.timeout(10):
             task=asyncio.create_task(server.post(path+"/chat",headers=KEY,json={"message":"test-delete-native"}))

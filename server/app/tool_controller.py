@@ -93,12 +93,22 @@ def free_slot(prefix, live, reserved, new, *, memory, available, disk):
     return next((prefix + str(i) for i in range(CAP-1) if prefix + str(i) not in reserved), None)
 
 
-def limits(name, namespace, profile=TOOL, *, direct=False):
+def limits(name, namespace, profile=TOOL, *, direct=False, guest_root=False):
+    # Only the per-key policy synchronized over the private socket selects this mode.
+    # Keep the Docker daemon, host mounts, raw sockets and shared package cache out of reach.
+    access = ["--cap-drop", "ALL"]
+    if guest_root:
+        for cap in ("CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID",
+                    "SETFCAP", "KILL", "SYS_CHROOT", "NET_BIND_SERVICE"):
+            access.extend(["--cap-add", cap])
+    else:
+        access.append("--read-only")
+    temp = "/tmp:rw,nosuid,nodev," + ("exec" if guest_root else "noexec") + ",size=32m,mode=1777"
     return ["--name", name, "--label", LABEL+"="+namespace, "--network", namespace+"-tool-egress" if profile==NETWORK and direct else "none",
-            "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            *access, "--security-opt", "no-new-privileges",
             "--memory", str(profile.memory), "--memory-swap", str(profile.memory), "--cpus", "1",
             "--pids-limit", "48", "--ulimit", "nofile=128:128", "--ulimit", "core=0",
-            "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777",
+            "--tmpfs", temp,
             "--shm-size", "4m", "--log-driver", "none", "-w", "/tmp", "-i"]
 
 
@@ -107,6 +117,7 @@ class Pool:
         self.ctl, self.cmd, self.image = ctl, command, image
         self.lock = asyncio.Lock()
         self.active = {}
+        self.root_scopes = set()
         self.namespace = ctl.namespace
         self.prefix = "marui-job-" + self.namespace + "-"
         self.db = sqlite3.connect(ctl.root / "jobs.sqlite3", isolation_level=None)
@@ -160,8 +171,10 @@ class Pool:
 
     async def reconcile(self, desired):
         self.ctl.allowed = set(desired)
+        self.root_scopes = {scope for scope, policy in desired.items() if policy.get("tool_root") is True}
         for state in list(self.active.values()):
-            if state["spec"]["scope"] not in desired:
+            scope = state["spec"]["scope"]
+            if scope not in desired or (state.get("guest_root") and scope not in self.root_scopes):
                 state["cancel"].set()
         # Disabled keys must not leave private result payloads in the controller.
         for (scope,) in self.db.execute("SELECT DISTINCT scope FROM jobs WHERE data IS NOT NULL").fetchall():
@@ -310,6 +323,8 @@ class Pool:
                 raise web.HTTPTooManyRequests()
             self.db.execute("INSERT INTO jobs VALUES(?,?,?,'preparing',NULL,?)",(jid,stamp,spec["scope"],time.time()))
             state = {"name":name,"profile":profile,"direct":direct,"spec":spec,"cancel":asyncio.Event(),"inbox":asyncio.Queue(1),"sequence":0}
+            # Freeze this job's privilege at admission. Never promote a previously accepted job.
+            state["guest_root"] = spec["scope"] in self.root_scopes
             self.active[jid] = state
             state["task"] = asyncio.create_task(self.supervise(jid,state))
         return web.json_response({"status":"preparing"})
@@ -362,7 +377,9 @@ class Pool:
         worker = ["-I","-B","-u","-c",WORKER]
         if state["profile"] == NETWORK:
             worker = ["-ISB","-u","-c",f"DIRECT={direct!r}\n"+NETWORK_GUARD+"\n"+WORKER]
-        state["container_id"]=await self.docker("create",*limits(name,self.namespace,state["profile"],direct=direct),"--user","65534:65534",*mount,
+        guest_root = state["guest_root"]
+        user = "0:0" if guest_root else "65534:65534"
+        state["container_id"]=await self.docker("create",*limits(name,self.namespace,state["profile"],direct=direct,guest_root=guest_root),"--user",user,*mount,
                           "--entrypoint",python,image,*worker)
         state["provisioning"] = False
         if state["cancel"].is_set():
@@ -392,6 +409,9 @@ class Pool:
             self.update(jid,"running")
             async with asyncio.timeout(max(0,state["deadline"]-time.monotonic())):
                 total, result, reply = 0, None, payload
+                # Only the Gateway can mark a direct job as an approved foreground player.
+                streaming = direct and isinstance(payload.get("input"),dict) and payload["input"].get("preview_card") is True
+                preview_bytes = previews = 0
                 while True:
                     proc.stdin.write(canonical(reply)+b"\n")
                     if private is not None:
@@ -399,10 +419,18 @@ class Pool:
                         private=None
                     await proc.stdin.drain()
                     line = await proc.stdout.readline()
-                    total += len(line)
-                    if total>MAX_STREAM or len(line)>MAX_FRAME:
+                    if len(line)>MAX_FRAME:
                         raise ValueError("output_limit")
                     frame = json.loads(line)
+                    if streaming and isinstance(frame,dict) and frame.get("operation")=="gateway.preview":
+                        previews += 1
+                        preview_bytes += len(line)
+                        if previews>1200 or preview_bytes>128*MiB:
+                            raise ValueError("output_limit")
+                    else:
+                        total += len(line)
+                        if total>MAX_STREAM:
+                            raise ValueError("output_limit")
                     check_output(frame)
                     if not isinstance(frame,dict):
                         raise ValueError("invalid_result")
@@ -415,7 +443,7 @@ class Pool:
                         return result
                     if (not payload["bridge"] or set(frame)!={"operation","arguments"}
                             or not isinstance(frame["operation"],str) or not isinstance(frame["arguments"],dict)
-                            or state["sequence"]>=128):
+                            or state["sequence"]-previews>=128):
                         raise ValueError("invalid_result")
                     state["sequence"] += 1
                     state["operation"] = frame

@@ -293,12 +293,12 @@ window.runnerFiles=(()=>{
     const prepared=[];
     for (const item of items) {
       const media=/\.(png|jpe?g|gif|webp|heic|heif|avif|mp4|mov|m4v|webm)$/i.test(item.name);
-      if (item.size>(media?16777216:96000)) throw Error("대화 첨부 용량 한도를 초과했습니다.");
+      if (item.size>(media?16777216:chatFileLimit)) throw Error("대화 첨부 용량 한도를 초과했습니다.");
       prepared.push(await prepareAttachment(new File([await bytes(item,sid)],item.name),media?"media":"text"));
     }
     const check=files=>{
       const pending=files.concat(prepared);
-      if (pending.length>4 || pending.reduce((n,f)=>n+(f.frames?.length||0),0)>4 || new Blob([JSON.stringify(pending)]).size>=2097152)
+      if (pending.length>4 || pending.reduce((n,f)=>n+(f.frames?.length||0),0)>4)
         throw Error("기존 초안을 포함한 첨부 한도를 초과했습니다.");
       return pending;
     };

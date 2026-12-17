@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from .store import digest, encoded
+from .service_memory import _safe_segment
 from .service_tools import BANK_SKILL_ID, bank_skill, default_skills
 
 
@@ -19,7 +20,7 @@ def child(root, name):
 
 
 def snapshot_root(db, owner):
-    return db.general_context.scope(owner) / "skills"
+    return (db.path / "general_context" / _safe_segment(owner, "owner")) / "skills"
 
 
 def read_snapshot(path):

@@ -34,7 +34,8 @@ const errors = {
   gateway_capability_pending:"Gateway 기능 추가가 필요해 실행을 보류했습니다.",
   script_exception:"도구 실행 중 코드 오류가 발생했습니다.",
   tool_test_failed:"예제 실행에 실패했습니다. 코드와 tests의 예상 결과를 확인하세요.",
-  test_example_required:"scripts.json에 유효한 tests 예제 입력을 추가하세요.",
+  test_example_required:"tests 예제의 input과 expected가 각각 입력과 출력 규격에 맞는지 확인하세요.",
+  reserved_output_error:"최상위 error는 실행 실패를 뜻합니다. 예상된 거절은 코드와 출력 규격, 예제에 ok=false와 reason으로 표시하세요.",
   invalid_tool_tests:"예제와 모의 응답 설정을 확인하세요.",
   invalid_tool_dependencies:"패키지 파일의 SHA-256 해시 목록을 확인하세요.",
   tool_not_allowed:"도구 연결과 실행 권한을 확인하세요.",
@@ -83,6 +84,14 @@ const errors = {
   unsupported_reasoning_effort: "이 모델이 지원하는 추론 수준을 선택하세요.",
   antigravity_option_unavailable: "이 모델이 지원하는 설정을 다시 선택하세요.",
   model_image_input_unsupported: "사진이나 동영상을 보내려면 이미지 입력을 지원하는 모델을 선택하세요.",
+  body_too_large: "전송 용량을 초과했습니다. 첨부 파일을 나누어 보내세요.",
+  chat_file_too_large: "텍스트와 ZIP은 파일당 10MB까지 첨부할 수 있습니다.",
+  chat_file_invalid: "첨부 파일을 읽지 못했습니다. 다시 선택하세요.",
+  chat_text_invalid: "내용이 있는 UTF-8 텍스트 파일을 선택하세요.",
+  chat_zip_invalid: "ZIP 파일을 읽지 못했습니다. 손상 여부를 확인하세요.",
+  chat_zip_limit: "ZIP은 항목 1,024개, 압축 해제 후 합계 64MB까지 지원합니다.",
+  chat_zip_unsafe: "ZIP 내부에 허용되지 않는 경로나 링크가 있습니다.",
+  chat_zip_unsupported: "암호가 없는 일반 ZIP(저장 또는 Deflate)을 선택하세요.",
   too_many_attachment_images: "한 메시지에 사진과 동영상 프레임을 합쳐 4장까지 보낼 수 있습니다.",
   rate_limit: "요청이 많습니다. 잠시 후 다시 시도하세요.",
   cancelled: "응답을 중지했습니다.",
@@ -90,6 +99,9 @@ const errors = {
   operator_required: "운영 Gateway 키로 접속해야 권한을 승인할 수 있습니다.",
   shell_approval_required: "셸 명령 승인 권한이 있는 Gateway 키로 접속하세요.",
   general_tool_access_required: "키 관리에서 게이트웨이 내 파일 수정 승인 권한을 부여해야 합니다.",
+  workspace_setup_failed: "첫 설정을 저장하지 못했습니다. 미정인 항목을 다시 알려 주세요.",
+  workspace_instructions_too_large: "필수 지침이 모델 적용 범위를 초과했습니다. 설정에서 지침을 줄여 주세요. 원문은 그대로 보관됩니다.",
+  invalid_workspace_permissions: "허용 규칙의 형식과 코드 블록 개수를 확인하세요.",
   invalid_execution_plan: "모델이 실행 가능한 계획을 작성하지 못했습니다. 다시 시도해 주세요.",
   plan_decision_stale: "계획 상태가 바뀌었습니다. 최신 계획을 확인해 주세요.",
   empty_response: "모델이 답변을 반환하지 않았습니다.",
@@ -103,11 +115,8 @@ const toolNotices = {
   approval_user_denied: "도구 실행 요청을 거부했습니다.",
   approval_timed_out: "승인 시간이 지나 도구 실행 요청이 만료됐습니다.",
   approval_unavailable: "이 도구의 권한 요청을 처리할 수 없습니다.",
-  general_instant_updated: "INSTANT.md의 Instant 지침을 갱신했습니다.",
-  general_schedule_updated: "SCHEDULE.md의 예약 지침을 갱신했습니다.",
-  general_agent_updated: "AGENT.md의 공통 지침을 갱신했습니다.",
+  general_agent_updated: "AGENTS.md의 공통 지침을 갱신했습니다.",
   general_profile_updated: "USER.md의 사용자 정보를 갱신했습니다.",
-  general_style_updated: "RESPONSE_STYLE.md의 답변 선호를 갱신했습니다.",
   general_instruction_remembered: "이 내용을 장기기억에 저장했습니다.",
   general_memory_invalid_format: "장기기억 저장 요청의 형식을 확인하지 못했습니다.",
   general_memory_unverified: "장기기억에 저장할 내용의 근거를 확인하지 못했습니다.",
@@ -1580,6 +1589,122 @@ function appendInteractiveControls(entry, file, frame) {
     return form;
   }
 
+  function player(stream) {
+    const box = node("section","tool-player");
+    const image = node("img","reply-preview");
+    image.alt = stream.label;
+    image.hidden = true;
+    const status = node("p","muted","소리 없이 최대 5분 동안 재생합니다.");
+    status.setAttribute("role","status");
+    const review = node("div","player-review");
+    const play = cardButton("실시간 보기", prepare);
+    const close = cardButton("영상 닫기", () => stop());
+    close.hidden = true;
+    const turnPath = file.url.split("/artifacts/")[0];
+    const jobsPath = turnPath.split("/turns/")[0] + "/tool-jobs/";
+    const messages = {
+      credential_required:"이 도구에 연결한 카메라 계정이 없습니다. 설정 → 도구 관리 → 비밀값 보관함에서 도구와 대상 IP를 연결하세요.",
+      vault_review_required:"도구나 계정이 변경됐습니다. 비밀값 보관함에서 다시 연결하세요.",
+      authentication_failed:"카메라가 인증을 거절했습니다. 카메라 전용 계정을 확인하세요.",
+      approval_policy_denied:"실행 승인 규칙에서 이 도구를 차단했습니다.",
+      tool_version_changed:"도구 버전이 변경됐습니다. 최신 도구로 새 카드를 요청하세요.",
+      invalid_target:"카메라의 사설 IPv4 주소를 확인하세요.",
+      player_context_expired:"이전 대화 맥락의 카드입니다. 현재 대화에서 새 영상 카드를 요청하세요.",
+      no_frame:"카메라에서 영상이 도착하지 않았습니다.",
+      decode_failed:"영상 신호를 해독하지 못했습니다. 스트림을 확인하세요.",
+      stream_unavailable:"카메라에 연결하지 못했습니다. 주소, 스트림과 RTSP 설정을 확인하세요.",
+      timeout:"영상 연결 시간이 지났습니다.",
+      media_unavailable:"영상 전송이 중단됐습니다.",
+      approval_expired:"재생 확인 시간이 지났습니다. 다시 시도하세요.",
+      approval_changed:"권한이나 계정이 바뀌었습니다. 다시 확인하세요.",
+    };
+    function report(e) {
+      status.textContent = messages[e.code] || interactiveErrors[e.code] || describe(e);
+      play.textContent = "다시 시도";
+    }
+    async function prepare() {
+      if(live || play.disabled) return;
+      play.disabled = true;
+      review.replaceChildren();
+      const controller = live = new AbortController();
+      const detached = new MutationObserver(() => { if (!box.isConnected) controller.abort(); });
+      detached.observe(document.body,{childList:true,subtree:true});
+      const hidden = () => { if(document.hidden) controller.abort(); };
+      document.addEventListener("visibilitychange",hidden);
+      window.addEventListener("pagehide",stop);
+      let job, objectUrl, finished = false;
+      try {
+        status.textContent = "도구와 계정 연결 확인 중…";
+        const info = await api(file.url+"/player/review","POST");
+        if(controller.signal.aborted) return;
+        play.hidden = true;
+        status.textContent = "외부·LAN에 직접 연결합니다. 실행할 도구와 대상을 확인하세요.";
+        const ok = await new Promise(resolve => {
+          const timer = setTimeout(() => end("expired"),90000);
+          function end(value) { clearTimeout(timer); resolve(value); }
+          controller.signal.addEventListener("abort",()=>end(false),{once:true});
+          review.append(node("strong","",info.name+" · "+info.version.slice(0,8)),
+            node("p","",Object.entries(info.arguments).map(([k,v])=>k+" = "+v).join(" · ")),
+            node("p","muted",(info.account?"계정 "+info.account+"의 인증 정보를 도구에 전달합니다. ":"")+"최대 "+info.seconds+"초"),
+            cardButton("취소",()=>end(false)),cardButton("이번만 허용하고 재생",()=>end(true)));
+        });
+        review.replaceChildren();
+        if(ok==="expired") throw {code:"approval_expired"};
+        if(!ok || controller.signal.aborted) {status.textContent="재생을 취소했습니다.";return;}
+        close.hidden = false;
+        status.textContent = "카메라 연결 중…";
+        const receipt=await api(file.url+"/player/start","POST",{nonce:info.nonce,approve:true});
+        job=receipt.job_id;
+        let previous, last=Date.now();
+        while(!controller.signal.aborted) {
+          const response=await request(turnPath+"/live-frame?job_id="+encodeURIComponent(job),{signal:controller.signal});
+          const data=await response.json();
+          if(controller.signal.aborted) break;
+          if(data.status==="playing" && data.frame) {
+            if(previous!==data.frame) {
+              previous=data.frame;
+              const bytes=Uint8Array.from(atob(data.frame),c=>c.charCodeAt(0));
+              const next=URL.createObjectURL(new Blob([bytes],{type:"image/jpeg"}));
+              image.src=next;
+              if(objectUrl) URL.revokeObjectURL(objectUrl);
+              objectUrl=next;
+              image.hidden=false;
+            }
+            last=Date.now();
+            status.textContent="실시간 재생 중 · 무음";
+          } else if(data.status==="queued") status.textContent="도구 실행 대기 중…";
+          else if(["running","preparing","ready"].includes(data.status)) status.textContent="카메라 연결 중…";
+          else {
+            finished=true;
+            if(data.error && data.status!=="cancelled") throw {code:data.error};
+            status.textContent=data.status==="completed"?"재생이 끝났습니다.":"재생이 중단됐습니다.";
+            break;
+          }
+          if(Date.now()-last>30000) throw {code:"timeout"};
+          await new Promise(resolve=>setTimeout(resolve,320));
+        }
+      } catch(e) {
+        if(!controller.signal.aborted) report(e);
+      } finally {
+        if(job && !finished) void request(jobsPath+encodeURIComponent(job)+"/cancel",{method:"POST",keepalive:true}).catch(()=>{});
+        if(controller.signal.aborted) status.textContent="재생을 종료했습니다.";
+        detached.disconnect();
+        window.removeEventListener("pagehide",stop);
+        document.removeEventListener("visibilitychange",hidden);
+        image.hidden=true;
+        image.removeAttribute("src");
+        if(objectUrl) URL.revokeObjectURL(objectUrl);
+        review.replaceChildren();
+        live=null;
+        close.hidden=true;
+        play.hidden=play.disabled=false;
+        if(job && play.textContent!=="다시 시도") play.textContent="다시 재생";
+      }
+    }
+    box.append(node("strong","",stream.label),image,status,review,play,close);
+    panel.append(box);
+  }
+
   function streamControl(stream) {
     const image = node("img", "reply-preview");
     image.alt = stream.label;
@@ -1611,7 +1736,8 @@ function appendInteractiveControls(entry, file, frame) {
     panel.append(button, image);
   }
 
-  if(file.name==="secure-input.marui.json") details.open=true;
+  if(file.name==="secure-input.marui.json" || file.tool_stream) details.open=true;
+  if(file.tool_stream) details.querySelector("summary").textContent="실시간 영상";
   details.addEventListener("toggle", async () => {
     if (!details.open) return stop();
     if (loaded) return;
@@ -1620,7 +1746,8 @@ function appendInteractiveControls(entry, file, frame) {
       const view = await api(file.url + "/controls");
       if(view.secure) panel.append(secureControl(view.secure));
       else if (!view.inline) panel.append(...view.actions.map(actionControl));
-      if (view.stream) streamControl(view.stream);
+      if (view.stream?.tool_id) player(view.stream);
+      else if (view.stream) streamControl(view.stream);
     } catch (error) {
       loaded = false;
       output.textContent = describe(error);
@@ -2330,7 +2457,7 @@ function extensionReview(data, decide, refresh) {
   let executionMode="ask";
   if (data.review.direct) {
     body.append(node("strong","","직접 통신 SDK의 도구 실행 기본값"),
-      node("p","muted","요청 키에서 이 SDK만 선언한 일반·Instant 라이브러리 도구에 적용합니다. 도구별 설정이 우선합니다. 자동은 매번 묻지 않고, 조건부는 AGENT.md에 따르며 규칙이 없으면 확인합니다. 수동은 매번 묻습니다."));
+      node("p","muted","요청 키에서 이 SDK만 선언한 일반·Instant 라이브러리 도구에 적용합니다. 도구별 설정이 우선합니다. 자동은 매번 묻지 않고, 조건부는 별도 승인 규칙에 따르며 규칙이 없으면 확인합니다. 수동은 매번 묻습니다."));
     for (const [mode,text] of Object.entries(executionLabels)) {
       const option=node("label"), radio=node("input");
       radio.type="radio";
@@ -3083,7 +3210,7 @@ function approvalCard(path, approval) {
   const modes = node("div","tool-approval-actions");
   if (execution) {
     hint.textContent = (execution.library ? "일반·Instant에서 이 키의 현재 도구 버전에 저장합니다." : "이 임시 도구의 이번 요청에만 적용합니다.") +
-      " 아래 설정을 선택하면 지금 한 번 실행합니다. 이후 자동은 묻지 않고, 조건부는 AGENT.md 규칙에 따르며, 수동은 매번 묻습니다.";
+      " 아래 설정을 선택하면 지금 한 번 실행합니다. 이후 자동은 묻지 않고, 조건부는 별도 승인 규칙에 따르며, 수동은 매번 묻습니다.";
     for (const [mode,label] of Object.entries(executionLabels)) choices.push(["tool_"+mode,label]);
   }
   for (const [decision, label] of choices) {
@@ -3546,7 +3673,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     await sendToMarui(message);
     return;
   }
-  if (files.some((file) => file.kind !== "text") && !allowsImages()) {
+  if (files.some((file) => file.kind === "image" || file.kind === "video") && !allowsImages()) {
     throw new Error(errors.model_image_input_unsupported);
   }
   const model = selectedModel();
@@ -4006,21 +4133,36 @@ function jpegFrame(media, width, height) {
   throw new Error("사진 또는 동영상 프레임을 처리할 수 없습니다.");
 }
 
+const chatFileLimit = 10 * 1024 * 1024;
+
+function chatFileData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",", 2)[1]);
+    reader.onerror = reader.onabort = () => reject(new Error(errors.chat_file_invalid));
+    reader.readAsDataURL(file);
+  });
+}
+
 async function prepareAttachment(file, type) {
   const name = Array.from(file.name.replace(/[\x00-\x1f\x7f]/g, "_")).slice(0, 180).join("") || "첨부";
   if (type === "text") {
-    if (!/\.(txt|md|csv|tsv|json|log|ya?ml|xml)$/i.test(name) || file.size > 96000) {
-      throw new Error("TXT·Markdown·CSV·JSON 등 96KB 이하의 텍스트 파일을 선택하세요.");
+    if (file.size > chatFileLimit) throw new Error(errors.chat_file_too_large);
+    if (/\.zip$/i.test(name)) {
+      if (!file.size) throw new Error(errors.chat_zip_invalid);
+      return { kind: "zip", name, data: await chatFileData(file) };
+    }
+    if (!/\.(txt|md|csv|tsv|json|log|ya?ml|xml)$/i.test(name)) {
+      throw new Error("텍스트 또는 ZIP 파일을 선택하세요. 파일당 최대 10MB입니다.");
     }
     let text;
     try {
       text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
     } catch {
-      throw new Error("UTF-8 텍스트 파일을 선택하세요.");
+      throw new Error(errors.chat_text_invalid);
     }
-    if (!text.trim() || text.includes("\0") || Array.from(text).length > 32000) {
-      throw new Error("내용이 있는 32,000자 이하의 텍스트 파일을 선택하세요.");
-    }
+    if (!text.trim() || text.includes("\0")) throw new Error(errors.chat_text_invalid);
+    if (text.length > 32000) return { kind: "text", name, data: await chatFileData(file) };
     return { kind: "text", name, text };
   }
 
@@ -4479,7 +4621,7 @@ let serviceEditorRecord = null;
 let serviceEditorCatalog = { skills: [], mcp_bindings: [] };
 let serviceEditorSkills = [];
 let serviceEditorMcps = [];
-let serviceMemoryRevision = null;
+let serviceDrafts = {};
 
 const settingsTitles = {
   common: "일반 설정",
@@ -4600,7 +4742,10 @@ async function showChatSettingsPanel(panel) {
     else button.removeAttribute("aria-current");
   }
   syncSettingsHeader();
-  if (panel === "library") return loadToolLibrary();
+  if (panel === "library") {
+    el("library-search").value = "";
+    return loadToolLibrary();
+  }
   if (panel === "schedule") return window.scheduleUI.enter();
   if (panel === "common") {
     await loadCommonSettings();
@@ -4617,7 +4762,7 @@ async function showChatSettingsPanel(panel) {
   if (panel === "general") {
     notice("general-settings-status");
     void loadRunnerChannels();
-    void loadGeneralMemoryTree();
+    void loadWorkspaceTree(false);
     return;
   }
   const list = el("managed-service-list");
@@ -4783,8 +4928,6 @@ function applyServiceRecordToEditor(entry) {
   el("service-editor-runner").checked = Boolean(entry?.ubuntu_runner);
   el("service-editor-skills-box").hidden = connected;
   el("service-editor-connectors-box").hidden = connected;
-  el("service-editor-instructions").value = entry?.instructions || "";
-  renderMarkdownPreview(el("service-editor-instructions-preview"), el("service-editor-instructions").value, "작성된 업무 지침이 없습니다.");
   serviceEditorSkills = [...(entry?.skill_ids || [])];
   serviceEditorMcps = (entry?.mcp_bindings || []).map((item) => (
     typeof item === "string"
@@ -4801,7 +4944,8 @@ function applyServiceRecordToEditor(entry) {
   el("service-editor-restart").hidden = create || connected;
   el("service-editor-toggle").hidden = create || connected;
   el("service-editor-toggle").textContent = entry?.enabled ? "일시중지" : "다시 활성화";
-  el("service-memory-section").hidden = create;
+  el("service-memory-section").hidden = false;
+  void loadWorkspaceTree(true);
   el("service-editor-delete").hidden = create || connected;
   el("save-service-editor").textContent = create ? "생성" : "저장";
 }
@@ -4874,8 +5018,7 @@ async function openMcpPicker() {
   }
 }
 
-let serviceMemoryFiles = [];
-let selectedServiceMemoryTopic = null;
+let serviceEditorGeneration = 0;
 
 async function openServiceEditor(sessionId = null) {
   const dialog = el("service-editor");
@@ -4886,61 +5029,25 @@ async function openServiceEditor(sessionId = null) {
   save.disabled = true;
   el("service-editor-form").hidden = true;
   el("service-memory-section").hidden = true;
-  el("service-memory-viewer").hidden = true;
-  serviceMemoryFiles = [];
-  selectedServiceMemoryTopic = null;
+  const generation = ++serviceEditorGeneration;
+  serviceDrafts = {};
+  serviceEditorRecord = null;
   notice("service-editor-status");
   notice("service-memory-status");
   try {
     const catalog = await refreshServiceCatalog();
+    if (generation !== serviceEditorGeneration || !dialog.open) return;
     const entries = [...catalog.data, ...(catalog.connected_services || [])];
     const entry = sessionId === null ? null : entries.find((item) => item.session_id === sessionId);
     if (sessionId !== null && !entry) throw new Error("편집할 서비스 세션을 찾을 수 없습니다.");
     applyServiceRecordToEditor(entry);
     el("developer-preset").hidden = Boolean(entry) || entries.some(item => item.service_id === "terminal");
     save.disabled = false;
-    if (entry) void loadServiceEditorMemory();
+
   } catch (error) {
     notice("service-editor-status", describe(error), true);
   } finally {
     el("service-editor-form").hidden = false;
-  }
-}
-
-function selectServiceMemoryTopic(topic) {
-  selectedServiceMemoryTopic = topic;
-  const item = serviceMemoryFiles.find((entry) => entry.topic === topic) || null;
-  renderMemoryTree(
-    el("service-memory-tree"),
-    serviceMemoryFiles.map((entry) => entry.topic),
-    selectedServiceMemoryTopic,
-    (chosen) => selectServiceMemoryTopic(chosen),
-  );
-  if (!item) {
-    el("service-memory-viewer").hidden = true;
-    return;
-  }
-  el("service-memory-file-name").textContent = item.topic;
-  renderMarkdownPreview(el("service-memory-preview"), item.content, "저장된 내용이 없습니다.");
-  el("service-memory-viewer").hidden = false;
-}
-
-async function loadServiceEditorMemory(preferredTopic = selectedServiceMemoryTopic) {
-  if (!serviceEditorRecord) return;
-  const targetSessionId = serviceEditorRecord.session_id;
-  notice("service-memory-status", "장기기억을 불러오는 중…");
-  try {
-    const result = await api(sessionsAPI + "/" + encodeURIComponent(targetSessionId) + "/service-memory");
-    if (serviceEditorRecord?.session_id !== targetSessionId) return;
-    serviceMemoryRevision = result.revision;
-    serviceMemoryFiles = result.files || [];
-    notice("service-memory-status", serviceMemoryFiles.length ? "" : "저장된 장기기억 파일이 없습니다.");
-    const nextTopic = serviceMemoryFiles.find((entry) => entry.topic.toLowerCase() === preferredTopic?.toLowerCase())?.topic;
-    selectServiceMemoryTopic(nextTopic);
-  } catch (error) {
-    if (serviceEditorRecord?.session_id === targetSessionId) {
-      notice("service-memory-status", describe(error), true);
-    }
   }
 }
 
@@ -5093,6 +5200,8 @@ window.addEventListener("popstate", () => {
 });
 
 el("service-editor").addEventListener("close", () => {
+  serviceEditorGeneration++;
+  documentSelection.service++;
   if (!closingFromPopstate) popModalHistoryFor(["service-editor"]);
 });
 
@@ -5638,60 +5747,116 @@ window.addEventListener("marui-pwa-resume", () => {
   }
 });
 renderPwaInstallSection();
-let generalMemorySelection = 0;
+const documentSelection = {general: 0, service: 0};
 let documentView = null;
 
 function setDocumentEditing(editing) {
-  const {file, isIndex} = documentView;
+  const {file} = documentView;
   el("fullscreen-editor-text").hidden = !editing;
   el("fullscreen-editor-text").value = file.content;
   el("general-memory-preview").hidden = editing;
   const preview = el("general-memory-preview");
   if (documentView.plainText) preview.replaceChildren(node("pre", "", file.content));
   else renderMarkdownPreview(preview, file.content, "작성된 내용이 없습니다.");
-  el("edit-general-memory").hidden = editing || isIndex;
+  el("edit-general-memory").hidden = editing;
   el("fullscreen-editor-cancel").textContent = editing ? "취소" : "닫기";
   el("fullscreen-editor-done").hidden = !editing;
   if (editing) el("fullscreen-editor-text").focus();
 }
 el("edit-general-memory").addEventListener("click", () => setDocumentEditing(true));
 
-async function selectGeneralMemoryFile(filePath, button) {
-  const sequence = ++generalMemorySelection;
-  const isIndex = filePath === "memory.md";
-  const topic = filePath.startsWith("topics/");
-  const path = "/v1/settings/memory/" + (isIndex ? "index/content" : topic
-    ? encodeURIComponent(filePath.slice(7)) : "documents/" + encodeURIComponent(filePath));
-  notice("general-memory-status", "파일을 불러오는 중…");
+el("workspace-permissions").addEventListener("click", async (event) => {
+  const path = "/v1/settings/workspace-permissions";
+  const trigger = event.currentTarget;
   try {
     const file = await api(path);
-    if (sequence !== generalMemorySelection || !el("chat-settings").open || currentSettingsPanel !== "general") return;
-    notice("general-memory-status");
-    documentView = {file, isIndex};
     showFullscreenEditor({
-      title: filePath, text: file.content, mono: true, maxLength: topic ? 16000 : file.max_length || 6000, trigger: button,
-      onSave: async (content) => {
-        documentView.file = await api(path, "PUT", {content, expected_revision: documentView.file.revision});
-      },
+      title: "도구 승인과 외부 기억 권한", text: file.content, mono: true, trigger,
+      onSave: content => api(path, "PUT", {content, expected_revision: file.revision}),
     });
-    setDocumentEditing(false);
+    el("fullscreen-editor-text").placeholder = "조건부 승인은 marui-approval, 외부 조회 결과 저장은 marui-memory 코드 블록으로 작성하세요. 비워 두면 조건부 실행은 매번 묻고 외부 도구 결과는 기억하지 않습니다.";
   } catch (error) {
-    if (sequence === generalMemorySelection) notice("general-memory-status", describe(error), true);
+    notice("general-memory-status", describe(error), true);
   }
+});
+
+async function saveWorkspaceDocument(path, content, expected_revision) {
+  const encoder = new TextEncoder();
+  const body = {content, expected_revision};
+  if (encoder.encode(JSON.stringify(body)).length < 120000) return api(path, "PUT", body);
+  const bytes = encoder.encode(content);
+  const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    n => n.toString(16).padStart(2, "0")).join("");
+  const upload = crypto.randomUUID();
+  for (let offset = 0; offset < bytes.length; offset += 48000) {
+    const part = bytes.subarray(offset, offset + 48000);
+    const chunk = btoa(String.fromCharCode(...part));
+    const result = await api(path.replace("/documents/", "/uploads/"), "PUT",
+      {upload, expected_revision, sha256, offset, chunk, final: offset + part.length === bytes.length});
+    if (result.revision) return result;
+  }
+  throw new Error("문서 저장 결과를 확인할 수 없습니다.");
 }
 
-async function loadGeneralMemoryTree() {
-  const sequence = ++generalMemorySelection;
-  el("general-memory-topics").replaceChildren();
-  notice("general-memory-status", "문서 목록을 불러오는 중…");
+async function loadWorkspaceTree(service) {
+  const kind = service ? "service" : "general";
+  const status = kind + "-memory-status";
+  const tree = el(service ? "service-memory-tree" : "general-memory-topics");
+  const entry = service ? serviceEditorRecord : null;
+  const draft = service && !entry;
+  const base = service
+    ? sessionsAPI + "/" + encodeURIComponent(entry?.session_id || "") + "/service-workspace"
+    : "/v1/settings/memory";
+  const active = seq => seq === documentSelection[kind] && (service
+    ? el("service-editor").open && entry === serviceEditorRecord
+    : el("chat-settings").open && currentSettingsPanel === "general");
+  const template = async () => (await api(managedServicesAPI + "/workspace-template?" +
+    new URLSearchParams({service_id: el("service-editor-id").value.trim()}))).documents;
+
+  async function select(filePath, button) {
+    const seq = ++documentSelection[kind];
+    const path = base + "/documents/" + filePath.split("/").map(encodeURIComponent).join("/");
+    notice(status, "파일을 불러오는 중…");
+    try {
+      const file = draft ? {name: filePath, content: serviceDrafts[filePath] ??
+        (await template())[filePath].replace("{{name}}", () => el("service-editor-name").value.trim() || "새 서비스")}
+        : await api(path);
+      if (!active(seq)) return;
+      notice(status);
+      documentView = {file, draft};
+      showFullscreenEditor({
+        title: filePath, text: file.content, mono: true, trigger: button,
+        onSave: async content => {
+          if (!active(seq)) throw new Error("문서를 다시 열어 주세요.");
+          if (draft) {
+            serviceDrafts[filePath] = content;
+            documentView.file.content = content;
+            return;
+          }
+          const saved = await saveWorkspaceDocument(path, content, documentView.file.revision);
+          if (!active(seq)) return;
+          documentView.file = saved;
+          if (entry && filePath === "AGENTS.md" && saved.service_revision === entry.revision + Number(saved.changed)) {
+            entry.revision = saved.service_revision;
+            entry.instructions = saved.content;
+          }
+        },
+      });
+      setDocumentEditing(false);
+    } catch (error) {
+      if (active(seq)) notice(status, describe(error), true);
+    }
+  }
+  const seq = ++documentSelection[kind];
+  tree.replaceChildren();
+  notice(status, "문서 목록을 불러오는 중…");
   try {
-    const {paths} = await api("/v1/settings/memory/documents");
-    if (sequence !== generalMemorySelection || !el("chat-settings").open || currentSettingsPanel !== "general") return;
-    renderMemoryTree(el("general-memory-topics"), paths, null,
-      (filePath, button) => void selectGeneralMemoryFile(filePath, button));
-    notice("general-memory-status");
+    const paths = draft ? [...Object.keys(await template()), "memory/"] : (await api(base + "/documents")).paths;
+    if (!active(seq)) return;
+    renderMemoryTree(tree, paths, null, (filePath, button) => void select(filePath, button));
+    notice(status, draft ? "편집한 초안은 서비스 생성 시 저장됩니다." : "");
   } catch (error) {
-    if (sequence === generalMemorySelection) notice("general-memory-status", describe(error), true);
+    if (active(seq)) notice(status, describe(error), true);
   }
 }
 
@@ -5825,6 +5990,7 @@ function confirmToolRestore(tool, data, row, generation) {
         el("library-state").textContent = tool.name + " 복원 완료 · " + el("library-state").textContent;
         const entry = Array.from(el("library-tree").querySelectorAll(".library-entry")).find(e => e.dataset.id === tool.id);
         if (entry) {
+          entry.closest(".library-group").open = true;
           entry.open = true;
           entry.querySelector(".library-history").open = true;
           entry.querySelector("summary").focus();
@@ -5913,7 +6079,7 @@ function executionSettings(group,tool,prefix,generation,status) {
     const state=tool.execution;
     note.textContent="현재 "+executionLabels[state.mode]+" · 일반·Instant · "+tool.version.slice(0,8)+
       (state.direct?" · 외부·LAN 직접 통신 가능, 목적지 제한과 개별 전송 확인 없음":tool.operations.length?" · 외부 작업은 별도 승인":"")+
-      (state.mode==="conditional"?" · AGENT.md의 isolated_tool 규칙이 없으면 확인합니다.":"");
+      (state.mode==="conditional"?" · 권한 설정의 isolated_tool 규칙이 없으면 확인합니다.":"");
   };
   refresh();
   field.select.onchange=async()=>{
@@ -6370,7 +6536,7 @@ function filterToolLibrary() {
     }
     group.hidden = !matches;
     group.querySelector("summary small").textContent = String(matches);
-    if (query && matches) group.open = true;
+    group.open = query !== "" && matches > 0;
     total += matches;
   }
   el("library-empty").hidden = total !== 0;
@@ -6406,6 +6572,7 @@ function diagnosticPanel(report,generation) {
     credential_required:"도구 관리에서 대상 계정을 연결하세요.",vault_settings_required:"기존 계정은 설정의 비밀값 보관함에서 변경하세요.",runner_disconnected:"Runner 설정과 연결을 확인하세요.",
     permission_required:"도구 승인 권한을 확인하세요.",isolation_unavailable:"격리 실행기 연결을 확인하세요.",
     gateway_capability_pending:"필요한 Gateway 기능의 배포를 확인하세요.",tool_disabled:"로드 설정을 확인하세요.",
+    reserved_output_error:"예상된 거절은 최상위 error 대신 ok=false와 reason으로 시험하세요.",
     tool_test_failed:"예제·코드·모의 응답을 확인하세요.",diagnostic_error:"진단을 완료하지 못했습니다."};
   function current(){return !signal.aborted && generation===libraryGeneration;}
   function busy(value){all.disabled=value;for(const row of rows.values())row.button.disabled=value;}
@@ -6764,7 +6931,6 @@ async function loadToolLibrary() {
       const id = tool.kind === "native" ? "native" : tool.kind==="mcp" ? "mcp."+tool.source : "skill." + tool.skill_id;
       if (!groups.has(id)) {
         const group = node("details", "library-group");
-        group.open = true;
         const header = node("summary", "", tool.kind === "native" ? "Gateway 내장 도구" : (tool.kind==="mcp"?"MCP · ":"스킬 · ") + tool.source);
         header.append(node("small", "muted"));
         group.append(header);
@@ -6862,7 +7028,7 @@ el("developer-preset").addEventListener("click", () => {
     renderServiceSkillBindings();
   }
   el("service-editor-runner").checked = true;
-  notice("service-editor-status", "코드 실행에는 키 관리의 Runner 사용 허용과 서비스 실행 승인 권한이 필요합니다. 업무 지침을 비워 두면 기본 개발 지침을 사용합니다.");
+  notice("service-editor-status", "코드 실행에는 키 관리의 Runner 사용 허용과 서비스 실행 승인 권한이 필요합니다. AGENTS.md에 기본 개발 지침을 사용합니다.");
 });
 el("create-service").addEventListener("click", () => void openServiceEditor());
 el("edit-service").addEventListener("click", () => {
@@ -6968,87 +7134,16 @@ el("service-editor-delete").addEventListener("click", async () => {
     button.disabled = false;
   }
 });
-el("service-editor-instructions").addEventListener("input", () => {
-  renderMarkdownPreview(el("service-editor-instructions-preview"), el("service-editor-instructions").value, "작성된 업무 지침이 없습니다.");
-});
-el("edit-service-memory").addEventListener("click", () => {
-  if (!serviceEditorRecord || !selectedServiceMemoryTopic) return;
-  const item = serviceMemoryFiles.find((entry) => entry.topic === selectedServiceMemoryTopic);
-  if (!item) return;
-  const sessionId = serviceEditorRecord.session_id;
-  showFullscreenEditor({
-    title: item.topic,
-    text: item.content,
-    mono: true,
-    maxLength: 16000,
-    trigger: el("edit-service-memory"),
-    onSave: async (content) => {
-      await api(
-        sessionsAPI + "/" + encodeURIComponent(sessionId) + "/service-memory/" + encodeURIComponent(item.topic),
-        "PUT",
-        { content, expected_revision: serviceMemoryRevision },
-      );
-      await loadServiceEditorMemory(item.topic);
-      notice("service-memory-status", item.topic + " 기억을 저장했습니다.");
-    },
-  });
-});
-el("add-service-memory").addEventListener("click", () => {
-  if (!serviceEditorRecord) return;
-  const defaultName = serviceMemoryFiles.some((entry) => entry.topic === "memory.md") ? "" : "memory.md";
-  const topic = (window.prompt("새 장기기억 파일 이름 (예: memory.md)", defaultName) || "").trim();
-  if (!topic) return;
-  const sessionId = serviceEditorRecord.session_id;
-  const filename = topic.toLowerCase().endsWith(".md") ? topic : topic + ".md";
-  const existing = serviceMemoryFiles.find((entry) => entry.topic.toLowerCase() === filename.toLowerCase());
-  showFullscreenEditor({
-    title: topic,
-    text: existing ? existing.content : "",
-    mono: true,
-    maxLength: 16000,
-    trigger: el("add-service-memory"),
-    onSave: async (content) => {
-      const saved = await api(
-        sessionsAPI + "/" + encodeURIComponent(sessionId) + "/service-memory/" + encodeURIComponent(topic),
-        "PUT",
-        { content, expected_revision: serviceMemoryRevision },
-      );
-      await loadServiceEditorMemory(saved.topic);
-      notice("service-memory-status", saved.topic + " 기억을 저장했습니다.");
-    },
-  });
-});
-el("delete-service-memory").addEventListener("click", async () => {
-  if (!serviceEditorRecord || !selectedServiceMemoryTopic) return;
-  const topic = selectedServiceMemoryTopic;
-  if (!window.confirm(topic + " 장기기억 파일을 삭제할까요?")) return;
-  const button = el("delete-service-memory");
-  button.disabled = true;
-  notice("service-memory-status");
-  try {
-    await api(
-      sessionsAPI + "/" + encodeURIComponent(serviceEditorRecord.session_id) + "/service-memory/" + encodeURIComponent(topic),
-      "DELETE",
-    );
-    await loadServiceEditorMemory(null);
-    notice("service-memory-status", topic + " 기억을 삭제했습니다.");
-  } catch (error) {
-    notice("service-memory-status", describe(error), true);
-  } finally {
-    button.disabled = false;
-  }
-});
 el("service-editor-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = el("save-service-editor");
   if (button.disabled) return;
   button.disabled = true;
   const entry = serviceEditorRecord;
-  const instructions = el("service-editor-instructions").value.trim() || null;
   if (entry?.channel_type === "service_channel") {
     try {
       const saved = await api(sessionsAPI + "/" + encodeURIComponent(entry.session_id) + "/service-settings", "PATCH",
-        { instructions, expected_revision: entry.revision, chat_memory: el("service-chat-memory").checked,
+        { expected_revision: entry.revision, chat_memory: el("service-chat-memory").checked,
           chat_instructions: el("service-chat-instructions").checked });
       applyServiceRecordToEditor(saved);
       notice("service-editor-status", "서비스 설정을 저장했습니다.");
@@ -7067,7 +7162,6 @@ el("service-editor-form").addEventListener("submit", async (event) => {
     .filter((item) => item.spreadsheet_id);
   const changes = {
     model: el("service-editor-model").value || "codex",
-    instructions,
     ubuntu_runner: el("service-editor-runner").checked,
     chat_memory: el("service-chat-memory").checked,
     chat_instructions: el("service-chat-instructions").checked,
@@ -7083,7 +7177,7 @@ el("service-editor-form").addEventListener("submit", async (event) => {
       ? await api(sessionsAPI + "/" + encodeURIComponent(entry.session_id) + "/service-settings", "PATCH",
         { ...changes, expected_revision: entry.revision })
       : await api(managedServicesAPI, "POST", {
-        ...changes, service_id: el("service-editor-id").value.trim(), display_name: el("service-editor-name").value.trim(),
+        ...changes, workspace: serviceDrafts, service_id: el("service-editor-id").value.trim(), display_name: el("service-editor-name").value.trim(),
       });
     el("service-editor").close();
     if (el("chat-settings").open) el("chat-settings").close();
@@ -7138,6 +7232,7 @@ function showFullscreenEditor({ title, text, readOnly = false, spellcheck = fals
   editor.value = text;
   editor.readOnly = readOnly;
   editor.spellcheck = spellcheck;
+  editor.placeholder = "";
   if (maxLength > 0) editor.maxLength = maxLength;
   else editor.removeAttribute("maxlength");
   editor.classList.toggle("mono", Boolean(mono));
@@ -7191,7 +7286,7 @@ el("fullscreen-editor-done").addEventListener("click", async () => {
       await fullscreenSave(editor.value);
       if (documentView) {
         setDocumentEditing(false);
-        notice("fullscreen-editor-status", documentView.draft ? "초안에 적용했습니다. 스킬 저장을 눌러 반영하세요." : "저장했습니다.");
+        notice("fullscreen-editor-status", documentView.draft ? "초안에 적용했습니다. 상위 화면에서 저장하거나 생성하세요." : "저장했습니다.");
       } else el("fullscreen-editor").close();
     } catch (error) {
       const message = error.code === "memory_version_conflict"

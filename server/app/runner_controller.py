@@ -286,6 +286,7 @@ class Controller:
             or type(policy.get("ram_gib", 1)) is not int or policy.get("ram_gib", 1) not in (1, 2, 4, 8, 16)
             or type(policy.get("disk_gib")) is not int or not 1 <= policy["disk_gib"] <= 2147483647
             or type(policy.get("restart", 0)) is not int or policy.get("restart", 0) < 0
+            or type(policy.get("tool_root", False)) is not bool
             or type(policy.get("external")) is not bool for scope, policy in desired.items()
         ):
             raise web.HTTPBadRequest()

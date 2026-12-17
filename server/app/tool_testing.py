@@ -99,6 +99,21 @@ def cases(entry):
     return tests
 
 
+def verification_cases(entry):
+    """Keep previously saved manifests visible while rejecting impossible test results before execution."""
+    tests=cases(entry)
+    # The controller treats any top-level error as a failed job, even if expected.
+    reserved=[f"tests[{i}].expected.error" for i,test in enumerate(tests)
+              if isinstance(test,dict) and isinstance(test.get("expected"),dict) and "error" in test["expected"]]
+    if "error" in entry.get("output_schema",{}).get("required",[]):
+        reserved.append("output_schema.required")
+    if reserved:
+        exc=SheetsMcpError("reserved_output_error")
+        exc.detail={"paths":reserved,"hint":"Top-level error signals job failure. For expected negative cases use ok=false and a safe reason code in source, output_schema and expected. Keep the negative tests."}
+        raise exc
+    return tests
+
+
 async def isolated(runtime, owner, payload, wheels, timeout=15):
     """No caller-supplied environment, credentials, network, or real operations."""
     if not runtime.loop or runtime.loop.done():
@@ -144,7 +159,7 @@ def sources(script):
 
 async def verify(runtime, owner, script):
     entry=script.entry
-    tests=cases(entry)
+    tests=verification_cases(entry)
     synthetic={"fields":[f["id"] for f in entry.get("secret_fields",[])],"files":sources(script),"permissions":entry.get("operations",[]),"name":script.name,
                "mocks":entry.get("mocks",{}),"inputs":[test["input"] for test in tests]}
     payload={"bridge":False,"files":[{"path":"test.py","source":HARNESS}],"input":synthetic}
@@ -152,10 +167,18 @@ async def verify(runtime, owner, script):
     values=result.get("values")
     if not isinstance(values,list) or len(values)!=len(tests):
         raise SheetsMcpError("tool_test_failed")
-    for test,value in zip(tests,values):
-        if (not isinstance(value,dict) or "error" in value or not tool_schema.matches(value,entry.get("output_schema",{}))
-                or ("expected" in test and canonical(test["expected"])!=canonical(value))):
-            raise SheetsMcpError("tool_test_failed")
+    for i,(test,value) in enumerate(zip(tests,values)):
+        if isinstance(value,dict) and "error" in value:
+            reason="reserved_output_error"
+        elif not isinstance(value,dict) or not tool_schema.matches(value,entry.get("output_schema",{})):
+            reason="output_schema_mismatch"
+        elif "expected" in test and canonical(test["expected"])!=canonical(value):
+            reason="expected_mismatch"
+        else:
+            continue
+        exc=SheetsMcpError("tool_test_failed")
+        exc.detail={"path":f"tests[{i}]","reason":reason}
+        raise exc
 
 
 async def mark(db,owner,item,origin,status,error=None):
@@ -197,7 +220,7 @@ async def first_use(runtime,owner,item):
             await verify(runtime,owner,item)
             status="verified"
         except SheetsMcpError as exc:
-            if exc.code in {"invalid_tool_tests","tool_test_failed","test_example_required"}:
+            if exc.code in {"invalid_tool_tests","tool_test_failed","test_example_required","reserved_output_error"}:
                 status,error="failed",exc.code
             raise
         finally:

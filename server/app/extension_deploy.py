@@ -301,7 +301,7 @@ async def resume_tool(service,turn):
                         "Only these schema keys are supported: type, properties, required, additionalProperties, items, "
                         "enum, const, minimum, maximum, description. Use a simple object output schema. "
                         "Produce one constant mock test (first SDK example). Every SDK example is also independently run before installation. Use operation(the_sdk_name, **job['arguments']) exactly once, including optional and missing fields. Ensure input_schema and output_schema accept ALL examples. "
-                        "If a previous error is supplied, fix it without changing the public operation. "
+                        "If a previous error is supplied, fix it without changing the public operation. Never use reserved top-level error in expected results. "
                         "Schemas must describe objects. Include a synthetic response in mocks for each named operation, "
                         "and tests as a list of {input: object, expected: object}. For the first example use its exact "
                         "arguments as input, its exact expected result as the mock response and expected value. "
@@ -335,7 +335,7 @@ async def resume_tool(service,turn):
                     key=(code,digest(text))
                     if (key==previous or attempt==5 or code not in {
                             "invalid_tool_candidate","unsupported_tool_schema","invalid_skill_manifest",
-                            "invalid_tool_tests","invalid_candidate","test_example_required","tool_test_failed"}):
+                            "invalid_tool_tests","invalid_candidate","test_example_required","reserved_output_error","tool_test_failed"}):
                         raise
                     previous=key
                     prompt["previous_error"]=code

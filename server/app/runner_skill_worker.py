@@ -3,6 +3,10 @@ import contextlib
 import json
 import sys
 
+# Direct jobs use -S and wheel jobs use an isolated venv. Keep both on the same
+# image-provided decoder, independent of user packages and without running .pth files.
+sys.path.insert(0, "/opt/marui-media")
+
 
 class OperationError(Exception):
     def __init__(self, code):

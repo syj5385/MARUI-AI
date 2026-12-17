@@ -26,6 +26,12 @@ def test_tool_and_sdk_guidance_follows_exposure():
         assert "Missing device APIs require" not in text
     assert "Keep device and service actions in tools" in development.AGENT
     assert "Keep product-specific workflows" in extension_runtime.INSTRUCTIONS
+    from app.tool_library import COMMON_SPECS
+    for spec in [*COMMON_SPECS, dev.SPEC]:
+        assert "JSON.parse(raw)" in spec["description"]
+    assert "request_validation" in development.AGENT
+    assert "JSON.parse(raw)" in dev.guidance(COMMON_SPECS)
+    assert "JSON.parse(raw)" not in dev.guidance([])
 
 
 SKILLS="/v1/skills"
@@ -287,6 +293,86 @@ async def test_session_scope_and_public_approval(server,monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("channel,scope",[("general","turn"),("instant","session"),("service","library")])
+async def test_temporary_sdk_preflight_is_offline_and_never_bound(server,monkeypatch,channel,scope):
+    from test_vault import candidate
+    flow=await context(server,channel)
+    if channel=="service":
+        flow.bridge=object()
+        await flow.db.run("INSERT INTO tool_development_settings VALUES('first',3,0)")
+    async def no_approval(*args,**kwargs):
+        pytest.fail("offline checks must not request a live grant")
+    async def verify(runtime,owner,payload,wheels):
+        assert owner=="first" and payload["bridge"] is False
+        assert payload["input"]["mocks"]["gateway.network"]=={"live":False}
+        assert "password" in payload["input"]["fields"]
+        return {"values":[{"ok":True}]}
+    monkeypatch.setattr(flow.gateway.approvals,"request",no_approval)
+    monkeypatch.setattr(tool_testing,"isolated",verify)
+    args=dict(candidate(),action="build",scope=scope,reusable=True)
+    assert not (await flow.call(args))[0]
+    await flow.handle({"action":"search"})
+    ok,raw=await flow.call(args)
+    assert ok,raw
+    check=json.loads(raw)
+    assert check["status"]=="validated_only" and check["next"]=="submit"
+    assert not (check["runnable"] or check["installed"] or check["live"] or check["linked_channels"])
+    assert not flow.handles and "tool_id" not in check and "version" not in check
+    assert not (await flow.handle({"action":"proposals"}))["proposals"]
+    assert (await skill_files.load(flow.db,"first"))["revision"]==0
+    for table in ("session_tools","tool_checks","tool_install_receipts"):
+        assert not await flow.db.one("SELECT 1 FROM "+table)
+    args["tests"][0]["expected"]["ok"]=False
+    ok,raw=await flow.call(args)
+    assert not ok and json.loads(raw)["error"]=="tool_test_failed" and not flow.handles
+    assert json.loads(raw)["detail"]=={"path":"tests[0]","reason":"expected_mismatch"}
+
+
+@pytest.mark.asyncio
+async def test_preflight_reports_all_reserved_examples_before_approval(server,monkeypatch):
+    from test_vault import candidate
+    flow=await context(server,"general")
+    await flow.handle({"action":"search"})
+    async def unexpected(*args,**kwargs):
+        pytest.fail("invalid examples must not prompt or run")
+    monkeypatch.setattr(flow.gateway.approvals,"request",unexpected)
+    monkeypatch.setattr(tool_testing,"isolated",unexpected)
+    args=dict(candidate(),action="build",scope="turn")
+    args["tests"]=[{"input":{"device":str(i)},"expected":{"ok":True} if i<4 else
+                    {"ok":False,"error":"never-echo-this"}} for i in range(9)]
+    # A pre-existing invalid fixture must stay discoverable so the owner can repair it.
+    legacy=dev.make("first",dict(candidate(),action="build"))
+    legacy.entry["tests"]=args["tests"]
+    legacy.skill["files"][0]["content"]=json.dumps({legacy.name:legacy.entry})
+    assert list(tool_history.scripts("first",[legacy.skill]))
+    with pytest.raises(SheetsMcpError,match="reserved_output_error"):
+        await tool_testing.verify(None,"first",legacy)
+    for action,scope in [("build","turn"),("submit","library")]:
+        ok,raw=await flow.call(dict(args,action=action,scope=scope))
+        assert not ok and "never-echo-this" not in raw
+        result=json.loads(raw)
+        assert result["error"]=="reserved_output_error"
+        assert result["detail"]["paths"]==[f"tests[{i}].expected.error" for i in range(4,9)]
+        assert ("proposal_id" in result)==(action=="submit")
+
+
+@pytest.mark.asyncio
+async def test_preflight_keeps_operation_restrictions(server):
+    from test_vault import candidate
+    flow=await context(server,"general")
+    await flow.handle({"action":"search"})
+    for op,reason in (("gateway.state.get","incompatible_direct_operations"),
+                      ("gateway.secret","secret_is_local")):
+        args=dict(candidate(),action="build",scope="turn")
+        args["operations"].append(op)
+        args["mocks"][op]={}
+        ok,raw=await flow.call(args)
+        assert not ok and json.loads(raw)["error"]=="skill_operation_denied"
+        assert json.loads(raw)["detail"]["reason"]==reason
+    assert not flow.handles
+
+
+@pytest.mark.asyncio
 async def test_service_developer_requires_mocks_approval_and_binding(server,monkeypatch):
     flow=await context(server,"service")
     calls=[]
@@ -385,3 +471,22 @@ async def test_shared_library_migration_discovery_and_manual_unlink(server,monke
     assert policy.mode(updated,tid,source)=="always"
     assert not policy.linked_scripts("first",raw,updated,target)
     assert not (await dispatch.call("tool_call",args,invoke))[0] and called==[name]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("channel", ["general", "instant", "service"])
+async def test_reference_validation_before_diagnostic_or_management(server, channel):
+    flow = await context(server, channel)
+    for action in ("diagnose", "diagnosis", "history", "usage", "archive", "configure", "export", "repair", "run", "restore"):
+        ok, raw = await flow.call({"action": action})
+        result = json.loads(raw)
+        assert not ok and result["error"] == "invalid_candidate"
+        detail = result["detail"]
+        assert detail["stage"] == "request_validation" and detail["executed"] is False
+        assert detail["missing"][:2] == ["tool_id", "version"]
+        assert ("arguments" in detail["missing"]) == (action == "run")
+        assert ("target_version" in detail["missing"]) == (action == "restore")
+    ok, raw = await flow.call({"action": "diagnose", "tool_id": None, "version": " "})
+    assert not ok and json.loads(raw)["detail"]["invalid"] == ["tool_id", "version"]
+    assert flow.builds == 0 and not await flow.db.all("SELECT * FROM tool_diagnostics")
+    assert (await flow.call({"action": "search"}))[0]

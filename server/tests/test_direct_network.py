@@ -20,6 +20,7 @@ def test_protocol_selection_and_isolation(monkeypatch):
         assert "--read-only" in limits and "--cap-drop" in limits and "--publish" not in limits
     for text in (dev.SPEC["description"],dev.guidance([dev.SPEC]),development.AGENT," ".join(SHARED_RULES)):
         assert "gateway.network" in text
+        assert "validated_only" in text and "submit" in text
     assert "gateway.network" in caps.GENERAL
 
 
@@ -42,3 +43,17 @@ def adapt(arguments,exchange):
     del sample["tests"][0]["response"]
     with pytest.raises(ValueError):
         sdk.parse(json.dumps(sample))
+
+
+@pytest.mark.asyncio
+async def test_tool_module_discovery_is_separate_from_wheels():
+    from app import sdk_packages
+    class Controller:
+        http=True
+        async def api(self,method,path):
+            assert (method,path)==("GET","/packages?tool=1")
+            return {"items":[],"tool_modules":["av","PIL"]}
+    assert await sdk_packages.tool_inventory(None)=={"tool_modules":[],"packages":[]}
+    assert await sdk_packages.tool_inventory(Controller())=={"tool_modules":["av","PIL"],"packages":[]}
+    for text in (dev.SPEC["description"],dev.guidance([dev.SPEC]),development.AGENT," ".join(SHARED_RULES)):
+        assert "tool_modules" in text and "last_failure_code" in text

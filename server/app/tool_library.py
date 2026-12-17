@@ -24,14 +24,21 @@ DEFAULTS = {"key": "always", "general": "inherit", "instant": "inherit"}
 
 
 SEARCH_VERSION = fingerprint(SEARCH_SPEC)
+JSON_RESULTS = (
+    "In JavaScript decode each Gateway JSON result before reading fields or storing it. "
+    "`const d = typeof raw === 'string' ? JSON.parse(raw) : raw`. "
+    "Stop on parse failure. Check errors and verify nonempty tool_id and version strings before reusing a reference."
+)
 COMMON_SPECS = [
-    tool_spec("tool_search", "Find callable tools by name or purpose. Scope available includes direct and on-demand. Use on_demand for deferred tools. For archived candidates use tool_develop search.",
+    tool_spec("tool_search", "Find callable tools by name or purpose. Scope available includes direct and on-demand. Use on_demand for deferred tools. For archived candidates use tool_develop search. Read the tools array. " + JSON_RESULTS,
               {"type": "object", "properties": {"scope":{"type":"string","enum":["available","on_demand","direct"]},"query": {"type": "string", "maxLength": 200}},
                "additionalProperties": False}),
-    tool_spec("tool_describe", "Get version, input/output contracts, required operations, validation and execution limits. Use the direct name for always-loaded tools.",
+    tool_spec("tool_describe", "Get version, input/output contracts, required operations, validation and execution limits. Use the direct name for always-loaded tools. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}},
                "required": ["tool_id"], "additionalProperties": False}),
-    tool_spec("tool_call", "Call a discovered tool under its existing permissions with its exact ID and version.",
+    tool_spec("tool_call", "Call an on-demand tool under its existing permissions. "
+              "Pass {tool_id: d.tool_id, version: d.version, arguments: inputs} from decoded tool_describe. "
+              "Only inputs follow input_schema. Never replay uncertain effects. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}, "version": {"type": "string"},
                "arguments": {"type": "object"}}, "required": ["tool_id", "version", "arguments"],
                "additionalProperties": False}),
@@ -63,6 +70,34 @@ async def change_preferences(db, owner, revision, settings):
         return await preferences(db, owner)
 
 
+def reference_error(args, *, fields, exact=False, handle=False):
+    """Validate the outer request only. Never reflect caller data or infer a target."""
+    missing = [key for key in fields if key not in args]
+    invalid = []
+    for key in fields:
+        if key not in args:
+            continue
+        value = args[key]
+        if key == "arguments":
+            if not isinstance(value, dict):
+                invalid.append(key)
+        elif not isinstance(value, str) or not value.strip():
+            invalid.append(key)
+    extra = exact and bool(set(args) - set(fields))
+    if not (missing or invalid or extra):
+        return None
+    source = "the executable handle returned this turn" if handle else "the current channel's search or description"
+    return {"stage": "request_validation", "executed": False, "missing": missing, "invalid": invalid,
+            "unexpected_fields": extra, "required": list(fields),
+            "hint": f"Use only the exact reference from {source}. Decode JSON strings with JSON.parse before reading fields. "
+                    "Keep arguments as a nested object when required. Do not infer IDs or replay uncertain effects."}
+
+
+def common_error(name, args):
+    fields = ("tool_id",) if name == "tool_describe" else ("tool_id", "version", "arguments")
+    return reference_error(args, fields=fields, exact=True)
+
+
 def common_request(name, args):
     """Resolve only allowlisted native reads. Never interpret an ID as a function name."""
     if not isinstance(args, dict):
@@ -74,11 +109,14 @@ def common_request(name, args):
             return False, {"error": "invalid_tool_arguments"}
         match = query.strip().casefold() in (SEARCH_ID + " " + summary["description"] + " 장기기억 검색").casefold()
         return True, {"tools": [summary] if match else []}
+    if name in ("tool_describe", "tool_call"):
+        if detail := common_error(name, args):
+            return False, {"error": "invalid_tool_arguments", "detail": detail}
     if args.get("tool_id") != SEARCH_ID:
         return False, {"error": "tool_not_allowed"}
-    if name == "tool_describe" and set(args) == {"tool_id"}:
+    if name == "tool_describe":
         return True, {**summary, "input_schema": SEARCH_SPEC["inputSchema"]}
-    if name == "tool_call" and set(args) == {"tool_id", "version", "arguments"} and isinstance(args["arguments"], dict):
+    if name == "tool_call":
         if args["version"] != SEARCH_VERSION:
             return False, {"error": "tool_version_changed"}
         return None, args["arguments"]

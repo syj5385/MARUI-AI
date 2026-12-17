@@ -1,0 +1,11 @@
+default legacy shared rules once in saved + general/Instant snapshots: 20
+custom legacy shared rules once in saved + general/Instant snapshots: 20
+empty legacy shared rules once in saved + general/Instant snapshots: 20
+All 3 legacy cases unchanged after rotation + DB reopen
+Listed but absent from both snapshots: AGENTS.md, SOUL.md, IDENTITY.md, BOOTSTRAP.md
+Root MEMORY.md: invalid_markdown_filename
+memory.md rebuilt as index. MEMORY.md lookup returns index: True
+Daily path: invalid_memory_topic legacy topic count limit: 20
+Short first name evidence: string_too_short
+AGENTS.md 7761 characters, 17848 bytes. Legacy document_fits: False
+Case-insensitive temp volume: True

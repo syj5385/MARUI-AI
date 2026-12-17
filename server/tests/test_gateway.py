@@ -337,10 +337,9 @@ async def test_chat_updates_only_the_current_keys_general_instructions(server):
         "이 내용을 기억해줘"
     )
     remembered = await server.post(chat, headers=KEY, json={"message": standing_request})
-    assert remembered.json()["notices"] == ["general_agent_updated"]
-    assert (await server.get("/v1/settings", headers=KEY)).json()["default_instructions"] == (
-        expected + "\n- 집 안 스마트기기 요청을 마루이 서비스 채널로 전달하고 응답을 알려줍니다."
-    )
+    assert remembered.json()["notices"] == ["general_profile_updated"]
+    assert (await server.get("/v1/settings", headers=KEY)).json()["default_instructions"] == expected
+    assert "스마트기기 요청" in server.gateway.db.general_context.markdown("first", "USER.md")
     cleared = await server.post(chat, headers=KEY, json={"message": "Clear the general session instructions."})
     assert "지침을 저장했습니다" in cleared.json()["message"]["content"]
     assert (await server.get("/v1/settings", headers=KEY)).json()["default_instructions"] == ""
@@ -353,12 +352,12 @@ async def test_model_can_remember_a_preference_without_an_explicit_request(serve
     preference = "나는 답변을 표로 보는 게 편해."
     remembered = (await server.post(chat, headers=KEY, json={"message": preference})).json()
     assert remembered["message"]["content"] == "응답 " + preference
-    assert remembered["notices"] == ["general_instruction_remembered"]
+    assert remembered["notices"] == ["general_profile_updated"]
     stream = (await server.get(f"{path}/turns/{remembered['turn_id']}/events", headers=KEY)).text
     assert "settings.memory_updating" in stream and "settings.memory_updated" in stream
     assert "MARUI_MEMORY" not in stream
     memories_path = "/v1/settings/memory"
-    preferences = {"name": "preferences.md", "entries": ["적절할 때 표로 답변합니다."]}
+    assert "적절할 때 표로 답변합니다." in server.gateway.db.general_context.markdown("first", "USER.md")
     for message in (preference, "보통 긴 문장은 읽기 어려워.", "서울 날씨는 어때?"):
         result = (await server.post(chat, headers=KEY, json={"message": message})).json()
         if message == "보통 긴 문장은 읽기 어려워.":
@@ -367,8 +366,8 @@ async def test_model_can_remember_a_preference_without_an_explicit_request(serve
             assert "settings.memory_preparing" in invalid and "settings.memory_updating" not in invalid
         else:
             assert "notices" not in result
-        assert (await server.get("/v1/settings", headers=KEY)).json()["default_instructions"] is None
-        assert (await server.get(memories_path, headers=KEY)).json()["topics"] == [preferences]
+        assert "적절할 때" not in (await server.get("/v1/settings", headers=KEY)).json()["default_instructions"]
+        assert (await server.get(memories_path, headers=KEY)).json()["topics"] == []
     await server.put("/v1/settings", headers=KEY, json={"default_instructions": "보고서 요청은 notes로 전달해."})
     managed = await server.post("/v1/managed-services", headers=KEY, json={
         "service_id": "notes", "display_name": "보고서", "model": "test",
@@ -380,7 +379,7 @@ async def test_model_can_remember_a_preference_without_an_explicit_request(serve
     assert routed["service_forward"]["service_id"] == "notes"
     assert routed["notices"] == ["general_instruction_remembered"]
     assert (await server.get(memories_path, headers=KEY)).json()["topics"] == [
-        preferences, {"name": "workflows.md", "entries": ["보고서는 월요일에 작성합니다."]},
+        {"name": "MEMORY.md", "entries": ["보고서는 월요일에 작성합니다."]},
     ]
     assert (await server.get("/v1/settings", headers=OTHER)).json()["default_instructions"] is None
     assert (await server.get(memories_path, headers=OTHER)).json()["topics"] == []
@@ -402,10 +401,10 @@ async def test_memory_followup_can_use_only_prior_user_evidence_in_the_same_conv
     saved = (await server.post(source + "/chat", headers=KEY, json=followup)).json()
     assert saved["notices"] == ["general_instruction_remembered"]
     assert (await server.get("/v1/settings/memory", headers=KEY)).json()["topics"] == [
-        {"name": "workflows.md", "entries": ["스마트홈 조회 결과는 표로 보고합니다."]},
+        {"name": "MEMORY.md", "entries": ["스마트홈 조회 결과는 표로 보고합니다."]},
     ]
     assert server.gateway.db.general_context.relevant("first", "표") == [
-        {"topic": "workflows", "text": "스마트홈 조회 결과는 표로 보고합니다."},
+        {"topic": "MEMORY", "text": "스마트홈 조회 결과는 표로 보고합니다."},
     ]
 
 
@@ -432,12 +431,12 @@ async def test_general_context_is_injected_on_change_and_only_relevant_memories_
         return json.loads(answer.json()["message"]["content"])
 
     assert await context("침실 조명을 켜줘") == {
-        "injections": 1, "memories": [{"topic": "smart-home", "text": "침실 조명 이름은 별빛등입니다."}],
+        "injections": 1, "memories": [{"topic": "MEMORY", "text": "침실 조명 이름은 별빛등입니다."}],
     }
     assert await context("수학 질문") == {"injections": 1, "memories": []}
     followup = (await server.post(chat, headers=KEY, json={"message": "그거 이름이 뭐였지?"})).json()
     lookup = json.loads(followup["message"]["content"])["lookup"]
-    assert [file["name"] for file in lookup["files"]] == ["smart-home.md"]
+    assert [file["name"] for file in lookup["files"]] == ["MEMORY.md"]
     assert "별빛등" in lookup["files"][0]["content"]
     # Only the two searches explicitly requested by the chat model may inspect notes.
     assert queries == ["침실 조명", "침실 조명"]
@@ -447,79 +446,40 @@ async def test_general_context_is_injected_on_change_and_only_relevant_memories_
     await context("compact")
     assert await context("수학 질문") == {"injections": 3, "memories": []}
     scope = server.gateway.db.general_context.scope("first")
-    assert (scope / "AGENT.md").read_text().strip() == changed
-    assert "smart-home" in (scope / "memory.md").read_text()
-    assert "별빛등" in (scope / "topics" / "smart-home.md").read_text()
+    assert (scope / "AGENTS.md").read_text().strip() == changed
+    assert "별빛등" in (scope / "MEMORY.md").read_text()
 
 
 @pytest.mark.asyncio
-async def test_new_general_chat_can_read_saved_topic_files_on_request(server):
-    async with server.gateway.db.lock:
-        context = server.gateway.db.general_context
-        context.write_instructions("first", "업무 보고서는 결론부터 답합니다.")
-        assert context.remember("first", "workflows", "주간 보고서는 월요일에 작성합니다.", ["보고서"])
-        assert context.remember("first", "smart-home", "침실 조명 이름은 별빛등입니다.", ["조명"])
-    path = await session(server)
-
-    async def ask(session_path, headers, message):
-        result = await server.post(session_path + "/chat", headers=headers, json={"message": message})
-        return json.loads(result.json()["message"]["content"])
-
-    result = await ask(path, KEY, "장기기억을 읽을 수 있어?")
-    assert result["agent"] == "업무 보고서는 결론부터 답합니다."
-    assert result["lookup"]["files"] == [
-        {"name": "smart-home.md", "entries": ["침실 조명 이름은 별빛등입니다."], "truncated": False},
-        {"name": "workflows.md", "entries": ["주간 보고서는 월요일에 작성합니다."], "truncated": False},
-    ]
-    named = (await ask(path, KEY, "workflows.md 읽어줘."))["lookup"]
-    assert named["files"] == [{
-        "name": "workflows.md", "content": "# workflows\n- 주간 보고서는 월요일에 작성합니다.", "truncated": False,
-    }]
-    index = (await ask(path, KEY, "memory.md 내용 보여줘."))["lookup"]
-    assert "workflows" in index["index"] and index["files"] == []
-    absent = (await ask(path, KEY, "장기기억에서 missing.md 읽어줘."))["lookup"]
-    assert absent["missing"] == ["missing.md"]
-    corrected = (await server.post(path + "/chat", headers=KEY, json={
-        "message": "침실 조명 이름은 달빛등이야. 장기기억에 수정해줘.",
-    })).json()
-    assert corrected["notices"] == ["general_instruction_remembered"]
-    updated = (await ask(path, KEY, "smart-home.md 읽어줘."))["lookup"]["files"][0]["content"]
-    assert "달빛등" in updated and "별빛등" not in updated
-    other_id = (await server.post("/v1/sessions", headers=OTHER, json={})).json()["session_id"]
-    private = (await ask("/v1/sessions/" + other_id, OTHER, "장기기억을 읽을 수 있어?"))["lookup"]
-    assert private["files"] == [] and "workflows" not in private["index"]
-
-
-@pytest.mark.asyncio
-async def test_general_topic_reference_is_remembered_without_expanding_agent_instructions(server):
+async def test_new_general_chat_can_read_saved_memory_on_request(server):
     store = server.gateway.db.general_context
-    instructions = "필요한 경우 장기기억을 조회합니다."
-    async with server.gateway.db.tx():
-        store.write_instructions("first", instructions)
-        store.remember("first", "smart-home", "침실 조명 이름은 별빛등입니다.", ["침실 조명"])
-        store.remember("second", "private-topic", "다른 키의 정보")
+    store.remember("first", "MEMORY", "주간 보고서는 월요일에 작성합니다.", ["보고서"])
     path = await session(server)
+    async def ask(message):
+        response = await server.post(path + "/chat", headers=KEY, json={"message":message})
+        return json.loads(response.json()["message"]["content"])["lookup"]
+    overview = await ask("장기기억을 읽을 수 있어?")
+    assert overview["catalog"][0]["file"] == "MEMORY.md" and not overview["files"]
+    result = await ask("MEMORY.md 읽어줘.")
+    assert "월요일" in result["files"][0]["content"]
+    assert "keywords" not in result["files"][0]["content"]
+    assert "월요일" not in str(store.lookup("second", ["MEMORY.md"]))
 
-    async def remember(topic):
-        return (await server.post(path + "/chat", headers=KEY, json={
-            "message": f"앞으로 취침 모드 요청에는 `{topic}`를 참고해. 이 내용을 기억해줘.",
-        })).json()
 
-    denied = await remember("private-topic.md")
-    assert json.loads(denied["message"]["content"]) == {"error": "general_memory_reference_not_found"}
-    assert "notices" not in denied
-    saved = await remember("smart-home.md")
-    assert saved["notices"] == ["general_instruction_remembered"]
-    assert store.instructions("first") == instructions
-    assert store.relevant("first", "취침 모드") == [{
-        "topic": "workflows", "text": "취침 모드 요청은 [smart-home.md](smart-home.md)를 참고합니다.",
-        "reference_topics": ["smart-home.md"],
-    }]
-
-    fresh = await session(server)
-    recalled = (await server.post(fresh + "/chat", headers=KEY, json={"message": "취침 모드 안내해줘."})).json()
-    (file,) = json.loads(recalled["message"]["content"])["lookup"]["files"]
-    assert file["name"] == "smart-home.md" and "별빛등" in file["content"]
+@pytest.mark.asyncio
+async def test_general_memory_reference_is_owner_scoped(server):
+    from app.general_context import journal_name
+    from app.service_memory import MemoryError
+    store = server.gateway.db.general_context
+    name = journal_name()
+    store.remember("second", name, "다른 키의 정보")
+    rule = f"관련 진행은 [일지]({name})를 참고합니다."
+    with pytest.raises(MemoryError, match="Missing memory reference"):
+        store.remember("first", "MEMORY", rule)
+    store.remember("first", name, "실제 진행")
+    assert store.remember("first", "MEMORY", rule)
+    assert store.relevant("first", "관련 진행")[0]["reference_topics"] == [name]
+    assert "다른 키의 정보" not in str(store.lookup("first", [name]))
 
 
 @pytest.mark.asyncio
@@ -573,6 +533,11 @@ async def test_general_memory_can_store_only_allowed_current_lookup_fields(serve
         "```"
     )
     assert (await server.put("/v1/settings", headers=KEY, json={"default_instructions": instructions})).status_code == 200
+    assert (await ask("시험용 기기를 조회해줘."))[0] == {"error":"general_fact_source_not_allowed"}
+    policy = "/v1/settings/workspace-permissions"
+    rev = (await server.get(policy, headers=KEY)).json()["revision"]
+    assert (await server.put(policy,headers=KEY,json={"content":instructions,"expected_revision":rev})).is_success
+    assert not (await server.get(policy,headers=OTHER)).json()["content"]
     connector.read_only = False
     assert (await ask("시험용 기기를 조회해줘."))[0] == {"error": "general_fact_source_not_read_only"}
     assert connector.calls == 0
@@ -584,7 +549,7 @@ async def test_general_memory_can_store_only_allowed_current_lookup_fields(serve
     assert result["status"] == "queued"
     assert notices == ["general_instruction_remembered"]
     assert db.general_context.read_topics("first") == [{
-        "name": "smart-home.md", "entries": ['smart-home/home-mcp/list_devices: devices.0.name="별빛등"'],
+        "name": "MEMORY.md", "entries": ['smart-home/home-mcp/list_devices: devices.0.name="별빛등"'],
     }]
     assert db.general_context.instructions("first") == instructions
     assert (await ask("다른 턴의 조회 결과를 써줘."))[0] == {"error": "general_fact_evidence_unverified"}
@@ -657,74 +622,39 @@ async def test_remember_verified_web_passage(server, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_general_memory_editor_reads_and_updates_only_existing_owned_files(server):
-    context = server.gateway.db.general_context
-    async with server.gateway.db.lock:
-        assert context.remember("first", "workflows", "보고서는 월요일에 작성합니다.", ["보고서", "월요일"])
-        assert context.remember("first", "workflows", "결과는 팀의 문서에 정리합니다.", ["문서"])
-    base = "/v1/settings/memory"
-    path = base + "/workflows.md"
-    origin = {"Origin": "https://test", "X-Chat-Client": "web"}
-    login = await server.post("/v1/browser/login", headers=origin | KEY)
-    browser = origin | {"Cookie": f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"}
-    catalog = (await server.get(base + "?names_only=true", headers=browser)).json()
-    assert catalog == {"topics": [{"name": "workflows.md"}]}
-    index_path = base + "/index/content"
-    index = await server.get(index_path, headers=browser)
-    assert index.status_code == 200
-    assert index.json() == {"name": "memory.md", "content": "# 장기기억 색인\n- workflows\n"}
-    empty_index = await server.get(index_path, headers=OTHER)
-    assert empty_index.json() == {"name": "memory.md", "content": "# 장기기억 색인\n"}
-    assert (await server.get(index_path)).status_code == 401
-    assert (await server.put(index_path, headers=browser, json={})).status_code == 405
-    original = (await server.get(path, headers=browser)).json()
-    assert original["content"] == "# workflows\n- 보고서는 월요일에 작성합니다.\n- 결과는 팀의 문서에 정리합니다."
-    updated = {
-        "content": original["content"].replace("- 보고서는 월요일에 작성합니다.", "보고서는 금요일에 작성합니다."),
-        "expected_revision": original["revision"],
-    }
-    assert (await server.get(path, headers=OTHER)).status_code == 404
-    assert (await server.put(path, headers=OTHER, json=updated)).status_code == 404
-    saved = await server.put(path, headers=browser, json=updated)
-    assert saved.status_code == 200 and saved.json()["content"] == updated["content"]
-    assert saved.json()["revision"] != original["revision"]
-    stale = await server.put(path, headers=browser, json=updated)
-    assert stale.status_code == 409 and stale.json()["error"]["code"] == "memory_version_conflict"
-    raw = (context.scope("first") / "topics" / "workflows.md").read_text()
-    assert "월요일" not in raw and 'keywords: ["문서"]' in raw
-    assert context.relevant("first", "보고서 작성")[0]["text"] == "보고서는 금요일에 작성합니다."
+    from app.general_context import journal_name
+    ctx = server.gateway.db.general_context
+    for name in ("MEMORY.md", journal_name()):
+        ctx.remember("first", name, "보고서는 월요일에 작성합니다.", ["월요일"])
+        path = "/v1/settings/memory/documents/" + name
+        original = (await server.get(path, headers=KEY)).json()
+        assert "월요일" in original["content"]
+        assert "월요일" not in (await server.get(path, headers=OTHER)).text
+        body = {"content":"# 새 내용", "expected_revision":original["revision"]}
+        assert (await server.put(path, headers=KEY, json=body)).is_success
+        assert (await server.put(path, headers=KEY, json=body)).status_code == 409
+        assert ctx.markdown("first", name) == "# 새 내용"
+    assert (await server.get("/v1/settings/memory/documents/memory/2026-02-29.md", headers=KEY)).status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_legacy_general_context_is_migrated_and_topic_corrections_preserve_other_files(tmp_path):
+async def test_legacy_general_context_is_preserved_and_never_loaded(tmp_path):
+    legacy = tmp_path / "general_context" / "old"
+    (legacy / "topics").mkdir(parents=True)
+    originals = {name: ("old-" + name).encode() for name in ("AGENT.md","USER.md","memory.md","topics/example.md")}
+    for name, value in originals.items():
+        (legacy / name).write_bytes(value)
     db = Store(tmp_path)
     await db.open()
-    try:
-        async with db.tx():
-            previous = "간결하게 답합니다.\n\n## 대화에서 기억한 지침\n- 침실 조명 이름은 별빛등입니다."
-            await db.run(
-                "INSERT INTO clients(owner_id,token_hash,role,created_at,default_instructions) VALUES ('legacy',?,'user',0,?)",
-                (digest("legacy"), previous),
-            )
-            await db.run("PRAGMA user_version=19")
-    finally:
-        await db.close()
+    async with db.tx():
+        await db.run("INSERT INTO clients(owner_id,token_hash,role,created_at) VALUES ('old','test','user',0)")
+    await db.close()
     await db.open()
     try:
-        context = db.general_context
-        assert context.instructions("legacy") == merge_shared_rules("간결하게 답합니다.")
-        assert "general" in context.index("legacy")
-        assert context.read_topics("legacy") == [
-            {"name": "general.md", "entries": ["침실 조명 이름은 별빛등입니다."]},
-        ]
-        assert (await db.one("SELECT default_instructions FROM clients WHERE owner_id='legacy'"))["default_instructions"] is None
-        assert context.remember("legacy", "preferences", "표 형식을 선호합니다.", ["답변"])
-        assert context.remember(
-            "legacy", "general", "침실 조명 이름은 은하등입니다.", ["조명"], replaces="침실 조명 이름은 별빛등입니다.",
-        )
-        assert context.relevant("legacy", "침실 조명 켜줘") == [
-            {"topic": "general", "text": "침실 조명 이름은 은하등입니다."},
-        ]
-        assert context.read_topics("legacy")[1]["entries"] == ["표 형식을 선호합니다."]
+        ctx = db.general_context
+        assert "old-" not in str([ctx.markdown("old", n) for n in ctx.documents("old")])
+        ctx.remember("old", "MEMORY", "새로 저장한 정보")
+        assert all((legacy / n).read_bytes() == value for n, value in originals.items())
     finally:
         await db.close()
 
@@ -748,12 +678,12 @@ def test_model_cannot_change_document_permissions_or_store_secrets(tmp_path):
     for block in ("marui-approval", "marui-memory"):
         policy = f"```{block}\nallow edit\n```"
         with pytest.raises(MemoryError, match="permissions"):
-            store.validate_model_document("AGENT.md", "", policy)
+            store.validate_model_document("AGENTS.md", "", policy)
         with pytest.raises(MemoryError, match="permissions"):
-            store.validate_model_document("AGENT.md", policy, "")
+            store.validate_model_document("AGENTS.md", policy, "")
     with pytest.raises(MemoryError):
-        store.remember_document("first", "INSTANT.md", "gw_" + "a" * 40, None)
-    assert store.markdown("first", "INSTANT.md") is None
+        store.remember_document("first", "USER.md", "gw_" + "a" * 40, None)
+    assert store.markdown("first", "USER.md") is None
 
 
 @pytest.mark.asyncio
@@ -761,24 +691,24 @@ async def test_model_memory_preserves_concurrent_settings_changes(server, monkey
     gateway = server.gateway
     context = gateway.db.general_context
     path = await session(server)
-    context.write_markdown("first", "INSTANT.md", "# 기존 문구")
+    context.write_markdown("first", "USER.md", "# 기존 문구")
     commit = gateway.remember_general_instruction
 
     async def concurrent_edit(turn, proposal):
-        context.write_markdown("first", "INSTANT.md", "직접 수정한 내용")
+        context.write_markdown("first", "USER.md", "직접 수정한 내용")
         return await commit(turn, proposal)
 
     monkeypatch.setattr(gateway, "remember_general_instruction", concurrent_edit)
     response = await server.post(path + "/chat", headers=KEY, json={"message": "Instant에서는 두 문장이 편해."})
     assert response.json()["notices"] == ["general_memory_write_failed"]
-    assert context.markdown("first", "INSTANT.md") == "직접 수정한 내용"
+    assert context.markdown("first", "USER.md") == "직접 수정한 내용"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("instant", [False, True])
 async def test_model_routes_and_edits_markdown_without_opt_in(server, instant):
     store = server.gateway.db.general_context
-    store.write_markdown("first", "INSTANT.md", "# 기존 문구")
+    store.write_markdown("first", "USER.md", "# 기존 문구")
     if instant:
         sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
         path = "/v1/sessions/" + sid
@@ -791,19 +721,19 @@ async def test_model_routes_and_edits_markdown_without_opt_in(server, instant):
         return response.json()
 
     declined = await ask("Instant에서는 두 문장이 편해. 저장하지 마.")
-    assert "general_instant_updated" not in declined.get("notices", [])
-    assert store.markdown("first", "INSTANT.md") == "# 기존 문구"
-    assert (await ask("Instant에서는 두 문장이 편해."))["notices"] == ["general_instant_updated"]
-    assert store.markdown("first", "INSTANT.md") == "# 기존 문구\n- 두 문장으로 답한다."
-    assert (await ask("INSTANT.md를 읽을 수 있어?"))["message"]["content"] == "일반 답변"
-    assert (await ask("INSTANT.md에서 두 문장을 한 문장으로 바꿔줘."))["message"]["content"] == "INSTANT.md 문서를 저장했습니다."
-    assert (await ask("Instant는 세 문장이 좋아."))["notices"] == ["general_instant_updated"]
-    assert store.markdown("first", "INSTANT.md") == "# 기존 문구\n- 세 문장으로 답한다."
-    assert (await ask("예약은 보통 아침 8시가 좋아."))["notices"] == ["general_schedule_updated"]
-    assert store.markdown("first", "SCHEDULE.md").endswith("- 기본 예약 시간은 아침 8시다.")
-    assert store.instructions("first") is None
+    assert "general_profile_updated" not in declined.get("notices", [])
+    assert store.markdown("first", "USER.md") == "# 기존 문구"
+    assert (await ask("Instant에서는 두 문장이 편해."))["notices"] == ["general_profile_updated"]
+    assert store.markdown("first", "USER.md") == "# 기존 문구\n\n## Instant에만 적용할 선호\n- 두 문장으로 답한다."
+    assert (await ask("USER.md를 읽을 수 있어?"))["message"]["content"] == "일반 답변"
+    assert (await ask("USER.md에서 두 문장을 한 문장으로 바꿔줘."))["message"]["content"] == "USER.md 문서를 저장했습니다."
+    assert (await ask("Instant는 세 문장이 좋아."))["notices"] == ["general_profile_updated"]
+    assert store.markdown("first", "USER.md") == "# 기존 문구\n\n## Instant에만 적용할 선호\n- 세 문장으로 답한다."
+    assert (await ask("예약은 보통 아침 8시가 좋아."))["notices"] == ["general_profile_updated"]
+    assert store.markdown("first", "USER.md").endswith("- 기본 예약 시간은 아침 8시다.")
+    assert "두 문장" not in store.instructions("first")
     assert store.read_topics("first") == []
-    assert "세 문장" not in (store.markdown("second", "INSTANT.md") or "")
+    assert "세 문장" not in (store.markdown("second", "USER.md") or "")
 
 
 @pytest.mark.asyncio
@@ -833,7 +763,7 @@ async def test_general_document_tree_reads_and_revision_checked_writes(server):
 
     root = "/v1/settings/memory/documents"
     paths = (await server.get(root, headers=KEY)).json()["paths"]
-    assert {"AGENT.md", "RESPONSE_STYLE.md", "USER.md", "memory.md", "topics/"} <= set(paths)
+    assert {"AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md", "MEMORY.md", "BOOTSTRAP.md", "memory/"} <= set(paths)
     path = root + "/USER.md"
     first = (await server.get(path, headers=KEY)).json()
     body = {"content": "# 장비\n- 모니터 A", "expected_revision": first["revision"]}
@@ -851,16 +781,11 @@ async def test_general_document_tree_reads_and_revision_checked_writes(server):
 
 
 @pytest.mark.asyncio
-async def test_general_markdown_edit_creates_and_updates_named_sibling(server):
-    path = await session(server)
-    store = server.gateway.db.general_context
-    original = store.instructions("first")
-    for content in ("- 메모", "- 메모\n- 메모"):
-        response = await server.post(path + "/chat", headers=KEY, json={"message": "AGENT.md 옆에 notes.md 파일에 메모를 추가해줘."})
-        assert response.json()["message"]["content"] == "notes.md 문서를 저장했습니다."
-        assert store.markdown("first", "notes.md") == content
-        assert store.instructions("first") == original
-        assert store.markdown("second", "notes.md") is None
+async def test_general_markdown_edit_rejects_unknown_sibling(server):
+    from app.markdown_edit import sibling_target
+    assert not sibling_target("AGENTS.md 옆에 notes.md 파일에 메모를 추가해줘.")
+    assert sibling_target("SOUL.md에 말투를 추가해줘.") == "SOUL.md"
+    assert (await server.get("/v1/settings/memory/documents/notes.md", headers=KEY)).status_code == 404
 
 
 def test_instruction_edit_only_uses_direct_text_in_general_sessions():
@@ -869,7 +794,7 @@ def test_instruction_edit_only_uses_direct_text_in_general_sessions():
     message = "일반 세션 지침을 업데이트해줘. 존댓말을 사용해."
     turn = {"input": json.dumps(message)}
     assert instruction_edit_request(turn) == message
-    direct = "AGENT.md에 표로 비교하라는 규칙을 추가해줘."
+    direct = "AGENTS.md에 표로 비교하라는 규칙을 추가해줘."
     assert instruction_edit_request({"input": json.dumps(direct)}) == direct
     for flag in ("ephemeral", "managed_service_id", "service_connection_id", "service_task_id", "marui_request_id"):
         assert instruction_edit_request(turn | {flag: True}) is None
@@ -878,11 +803,11 @@ def test_instruction_edit_only_uses_direct_text_in_general_sessions():
     })}) is None
     assert instruction_edit_request({"input": json.dumps("> " + message + "\n위 문장은 예시입니다.")}) is None
     for text in (
-        "그럼 이 대화세션에서 AGENT.md 파일을 업데이트도 못해?",
-        "AGENT.md.bak 파일을 수정해줘.",
-        "AGENT.md 옆에 ../notes.md 파일을 수정해줘.",
-        "AGENT.md 옆에 memory.md 파일을 수정해줘.",
-        "/tmp/AGENT.md 파일을 수정해줘.",
+        "그럼 이 대화세션에서 AGENTS.md 파일을 업데이트도 못해?",
+        "AGENTS.md.bak 파일을 수정해줘.",
+        "AGENTS.md 옆에 ../notes.md 파일을 수정해줘.",
+        "AGENTS.md 옆에 memory.md 파일을 수정해줘.",
+        "/tmp/AGENTS.md 파일을 수정해줘.",
         "왜 지침 사항에 업데이트 하지 않는거지?",
         "이번 대화에서만 앞으로 한국어로 답해. 기억해줘.",
         "이 번호를 기억해줘.",
@@ -1035,6 +960,8 @@ async def test_bearer_instructions_update_existing_codex_session(server):
     created = await server.post("/v1/sessions", headers=bearer, json={"instructions": "대화 지침"})
     session_path = "/v1/sessions/" + created.json()["session_id"]
 
+    async with server.gateway.db.tx():
+        await server.gateway.db.run("UPDATE workspace_setup SET state='done' WHERE owner_id=?", (issued["owner_id"],))
     async def answer():
         response = await server.post(session_path + "/chat", headers=bearer, json={"message": "check-key-instructions"})
         return response.json()["message"]["content"]
@@ -1054,7 +981,7 @@ async def test_bearer_instructions_update_existing_codex_session(server):
     assert (await server.patch(protected + "/instructions", headers=KEY,
                                json={"default_instructions": "운영 지침"})).json()["default_instructions"] == "운영 지침"
     assert (await server.patch(protected + "/instructions", headers=KEY,
-                               json={"default_instructions": "X" * 10001})).status_code == 422
+                               json={"default_instructions": "X" * 10001})).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -1862,6 +1789,8 @@ async def test_marui_auto_routes_only_once_to_an_active_online_session(server):
         return "/v1/sessions/" + created.json()["session_id"]
 
     source = await make_chat("웹 대화")
+    skip = await server.post(source + "/chat", headers=headers, json={"message":"첫 설정은 건너뛰자"})
+    assert skip.json()["message"]["content"] == "설정을 건너뛰었어요."
     active = await make_chat("활성 단말")
     secondary = await make_chat("두 번째 단말")
     closed = await make_chat("닫힌 단말")
@@ -1974,25 +1903,27 @@ async def test_managed_service_reuses_memory_until_it_changes_and_reloads_update
 
     assert (await server.put(memory_path, headers=KEY, json={"content": "첫 기억"})).status_code == 200
     first = await request()
-    assert first == {
-        "instructions": "업무 지침 1", "memory": {"memory.md": "첫 기억\n", "available_topics": ["memory.md"]},
-        "injections": 1,
-    }
-    assert await request() == first
+    assert first["instructions"] == "업무 지침 1"
+    assert first["memory"]["documents"]["MEMORY.md"] == "첫 기억\n"
+    assert "BOOTSTRAP.md" in first["memory"]["documents"]
+    second = await request()
+    assert "BOOTSTRAP.md" not in second["memory"]["documents"]
+    assert await request() == second
     assert (await server.put(memory_path, headers=KEY, json={"content": "새 기억", "expected_revision": 1})).status_code == 200
     changed = await request()
-    assert changed["memory"]["memory.md"] == "새 기억\n"
-    assert changed["injections"] == 2
+    assert changed["memory"]["documents"]["MEMORY.md"] == "새 기억\n"
+    assert changed["injections"] == second["injections"] + 1
     assert (await server.delete(memory_path, headers=KEY)).status_code == 200
     cleared = await request()
-    assert cleared["memory"] == {"memory.md": "", "available_topics": []}
-    assert cleared["injections"] == 3
-
+    assert cleared["memory"]["documents"]["MEMORY.md"] == ""
+    assert cleared["injections"] == changed["injections"] + 1
     assert (await server.patch(service_path + "/service-settings", headers=KEY, json={
         "instructions": "업무 지침 2",
     })).status_code == 200
     restarted_context = await request()
-    assert restarted_context == cleared | {"instructions": "업무 지침 2", "injections": 1}
+    assert restarted_context["instructions"] == restarted_context["memory"]["documents"]["AGENTS.md"] == "업무 지침 2"
+    assert restarted_context["injections"] == 1
+    assert "BOOTSTRAP.md" not in restarted_context["memory"]["documents"]
 
 
 @pytest.mark.asyncio
@@ -2094,6 +2025,8 @@ async def test_general_settings_route_to_registered_device_without_routing_skill
     receiver = receiver.json()
     assert (await server.post(f"/v1/service-connections/{receiver['connection_id']}/claim", headers=device)).status_code == 200
     sender = (await server.post("/v1/sessions", headers=owner, json={"model": "test"})).json()["session_id"]
+    skip = await server.post(f"/v1/sessions/{sender}/chat", headers=owner, json={"message": "첫 설정은 건너뛰자"})
+    assert skip.json()["message"]["content"] == "설정을 건너뛰었어요."
     reply = await server.post(f"/v1/sessions/{sender}/chat", headers=owner, json={"message": "test-smart-home"})
     assert reply.status_code == 200, reply.text
     turn = reply.json()
@@ -2156,6 +2089,8 @@ async def test_service_channel_lifecycle_is_independent_of_conversation(server, 
     assert (await server.post(receiver + "/marui/claim", headers=app)).status_code == 403
     assert (await server.post(connection + "/claim", headers=owner)).status_code == 403
     assert (await server.post(connection + "/claim", headers=app)).json()["request"] is None
+    skip = await server.post(source + "/chat", headers=owner, json={"message": "첫 설정은 건너뛰자"})
+    assert skip.json()["message"]["content"] == "설정을 건너뛰었어요."
     general = await server.post(source + "/chat", headers=owner, json={"message": "check-key-instructions"})
     assert general.json()["message"]["content"] == merge_shared_rules("일반 대화 전용 지침입니다.")
 
@@ -2189,19 +2124,21 @@ async def test_service_channel_lifecycle_is_independent_of_conversation(server, 
     assert saved.json()["revision"] == 1
     assert (await server.patch(config_path, headers=owner, json={"instructions": None, "expected_revision": 0})).status_code == 409
     assert (await server.get(memory_path, headers=KEY)).status_code == 404
-    assert (await server.put(memory_path + "/smart-home.md", headers=owner, json={
+    assert (await server.put(memory_path + "/smart-MEMORY.md", headers=owner, json={
         "content": memory, "expected_revision": 0,
     })).status_code == 200
     check = {"message": "check-connected-service-settings"}
     applied = await server.post(receiver + "/chat", headers=app | claim_header, json=check)
     assert applied.status_code == 200, applied.text
-    assert json.loads(applied.json()["message"]["content"]) == {"instructions": work, "memory": {"smart-home.md": memory + "\n"}}
+    documents = json.loads(applied.json()["message"]["content"])["documents"]
+    assert documents["AGENTS.md"] == work and documents["memory/smart-MEMORY.md"] == memory + "\n"
     assert (await server.patch(config_path, headers=owner, json={"instructions": None, "expected_revision": 1})).status_code == 200
-    assert (await server.delete(memory_path + "/smart-home.md", headers=owner)).status_code == 200
+    assert (await server.delete(memory_path + "/smart-MEMORY.md", headers=owner)).status_code == 200
     cleared = await server.post(receiver + "/chat", headers=app | claim_header, json=check)
-    assert json.loads(cleared.json()["message"]["content"]) == {"instructions": None, "memory": {}}
+    documents = json.loads(cleared.json()["message"]["content"])["documents"]
+    assert work not in documents["AGENTS.md"] and "memory/smart-MEMORY.md" not in documents
     assert (await server.patch(config_path, headers=owner, json={"instructions": work, "expected_revision": 2})).status_code == 200
-    assert (await server.put(memory_path + "/smart-home.md", headers=owner, json={
+    assert (await server.put(memory_path + "/smart-MEMORY.md", headers=owner, json={
         "content": memory, "expected_revision": 2,
     })).status_code == 200
     assert (await server.get(source + "/service-memory", headers=owner)).status_code == 404
@@ -2226,7 +2163,7 @@ async def test_service_channel_lifecycle_is_independent_of_conversation(server, 
     assert catalog["connected_services"][0]["instructions"] == work
     replacement_path = "/v1/sessions/" + replacement["session_id"]
     memories = (await server.get(replacement_path + "/service-memory", headers=owner)).json()
-    assert {file["topic"]: file["content"] for file in memories["files"]} == {"smart-home.md": memory + "\n"}
+    assert {file["topic"]: file["content"] for file in memories["files"]} == {"smart-MEMORY.md": memory + "\n"}
     assert (await server.get(memory_path, headers=owner)).status_code == 409
     assert (await server.get("/v1/managed-services", headers=KEY)).json()["connected_services"] == []
     visible = (await server.get("/v1/sessions", headers=owner)).json()["data"]
@@ -2282,6 +2219,8 @@ async def test_marui_resumes_most_recently_used_online_session(server, monkeypat
         created = await server.post("/v1/sessions", headers=auth, json={"name": name})
         assert created.status_code == 201
         paths[name] = "/v1/sessions/" + created.json()["session_id"]
+    skip = await server.post(paths["source"] + "/chat", headers=auth, json={"message":"첫 설정은 건너뛰자"})
+    assert skip.json()["message"]["content"] == "설정을 건너뛰었어요."
     recent = paths["recently_used"]
     assert (await server.post(recent + "/chat", headers=auth, json={"message": "대화 기록 만들기"})).status_code == 200
 
@@ -2387,7 +2326,7 @@ async def test_general_plan_memory(server, monkeypatch, case):
             raise OSError("disk full")
         monkeypatch.setattr(context, "remember", fail)
     elif case == "duplicate":
-        context.remember("first", "wishlist", "장갑 " + url)
+        context.remember("first", "MEMORY", "장갑 " + url)
     elif case == "veto":
         message += " 저장하지 마."
     elif case in ("invalid", "skipped"):
@@ -2410,8 +2349,8 @@ async def test_general_plan_memory(server, monkeypatch, case):
     assert restored["notices"] == turn["notices"]
     assert context.read_topics("second") == []
     if ok:
-        assert (context.scope("first") / "topics/wishlist.md").read_text().count(url) == 1
-        assert "[wishlist.md](wishlist.md)" in (context.scope("first") / "topics/workflows.md").read_text()
+        assert (context.scope("first") / "MEMORY.md").read_text().count(url) == 1
+        assert "[MEMORY.md](MEMORY.md)" in (context.scope("first") / "MEMORY.md").read_text()
     else:
         assert context.read_topics("first") == []
 
@@ -2559,7 +2498,7 @@ async def test_instant_lifecycle(server):
     assert (await server.delete(path, headers=KEY)).status_code == 409
     assert (await server.patch(path, headers=KEY, json={"pinned":True})).status_code == 409
     assert (await server.get(path, headers=OTHER)).status_code == 404
-    assert "INSTANT.md" in (await server.get("/v1/settings/memory/documents", headers=KEY)).json()["paths"]
+    assert "USER.md" in (await server.get("/v1/settings/memory/documents", headers=KEY)).json()["paths"]
     cfg = dict(backend="codex", model="test", reasoning_effort="low", context_minutes=5, context_limit=8192)
     assert (await server.put(api, headers=KEY, json=cfg)).status_code == 200
     assert (await server.put(api, headers=KEY, json={**cfg, "context_limit":123})).status_code == 422
@@ -2712,8 +2651,8 @@ async def test_scheduled_message_delivery_and_purge(server):
 async def test_schedule_model_receives_scoped_markdown_and_recent_context(server, monkeypatch):
     from app import schedules
     root = "/v1/settings/memory/documents"
-    assert "SCHEDULE.md" in (await server.get(root, headers=KEY)).json()["paths"]
-    path = root + "/SCHEDULE.md"
+    assert "USER.md" in (await server.get(root, headers=KEY)).json()["paths"]
+    path = root + "/USER.md"
     default = (await server.get(path, headers=KEY)).json()
     update = {"content":"진료는 출발 시간을 포함한다.", "expected_revision":default["revision"]}
     assert (await server.put(path, headers=KEY, json=update)).is_success
@@ -2723,11 +2662,11 @@ async def test_schedule_model_receives_scoped_markdown_and_recent_context(server
     db = server.gateway.db
     context = db.general_context
     context.write_instructions("first", "첫 키 지침")
-    context.write_markdown("first", "USER.md", "사용자 프로필")
-    context.write_markdown("first", "INSTANT.md", "Instant 전용 지침")
-    context.write_markdown("first", "PRIVATE.md", "제외한 문서")
-    context.remember("first", "travel", "진료 이동에 삼십 분이 걸립니다.", ["진료"])
-    context.remember("second", "travel", "다른 키 정보", ["진료"])
+
+    context.write_markdown("first", "SOUL.md", "일관된 말투")
+
+    context.remember("first", "MEMORY", "진료 이동에 삼십 분이 걸립니다.", ["진료"])
+    context.remember("second", "MEMORY", "다른 키 정보", ["진료"])
     captured = []
 
     async def classify(service, turn, text, **kwargs):
@@ -2735,7 +2674,7 @@ async def test_schedule_model_receives_scoped_markdown_and_recent_context(server
         captured.append(data)
         if data["request"] == "한 시간 전에 알려줘" and "memory" not in data:
             assert "삼십 분" not in text and "다른 키 정보" not in text
-            return '{"action":"read_memory","topics":["../other.md","travel.md"]}'
+            return '{"action":"read_memory","topics":["../other.md","MEMORY.md"]}'
         return '{"action":"none"}'
 
     monkeypatch.setattr(schedules.instant, "auxiliary", classify)
@@ -2745,12 +2684,12 @@ async def test_schedule_model_receives_scoped_markdown_and_recent_context(server
     assert (await server.post(general+"/chat", headers=KEY, json={"message":"내일 오전 10시 진료야"})).is_success
     assert (await server.post(general+"/chat", headers=KEY, json={"message":"한 시간 전에 알려줘"})).is_success
     data = captured[-1]
-    assert data["documents"] == {"SCHEDULE.md":update["content"], "AGENT.md":"첫 키 지침", "USER.md":"사용자 프로필"}
+    assert data["documents"] == {"USER.md":update["content"], "AGENTS.md":"첫 키 지침", "SOUL.md":"일관된 말투", "IDENTITY.md":context.markdown("first","IDENTITY.md")}
     assert [r["user"] for r in data["history"]] == ["내일 오전 10시 진료야"]
-    assert [f["name"] for f in data["memory"]["files"]] == ["travel.md"]
+    assert [f["name"] for f in data["memory"]["files"]] == ["MEMORY.md"]
     assert "삼십 분" in data["memory"]["files"][0]["content"]
     assert (await server.post(instant+"/chat", headers=KEY, json={"message":"테스트"})).is_success
-    assert captured[-1]["documents"]["INSTANT.md"] == "Instant 전용 지침"
+    assert captured[-1]["documents"]["SOUL.md"] == "일관된 말투"
     assert not captured[-1]["history"]
     async with db.tx():
         await db.run("UPDATE turns SET completed_at=1 WHERE session_id=?", (sid,))
@@ -2770,8 +2709,9 @@ async def test_schedule_created_only_after_selected_memory_read(server, monkeypa
     from app import schedules
 
     db = server.gateway.db
-    db.general_context.remember("first", "travel", "평소 출발 준비에 30분이 걸린다.", ["이동"])
-    db.general_context.remember("first", "other", "무관한 기억")
+    db.general_context.remember("first", "MEMORY", "평소 출발 준비에 30분이 걸린다.", ["이동"])
+    from app.general_context import journal_name
+    db.general_context.remember("first", journal_name(), "무관한 기억")
     calls = []
 
     async def classify(service, turn, text, **kwargs):
@@ -2782,7 +2722,7 @@ async def test_schedule_created_only_after_selected_memory_read(server, monkeypa
             assert not await db.one("SELECT 1 FROM schedules")
         if "memory" not in payload:
             assert "30분" not in text
-            return '{"action":"read_memory","topics":["travel.md"]}'
+            return '{"action":"read_memory","topics":["MEMORY.md"]}'
         assert "30분" in payload["memory"]["files"][0]["content"]
         return json.dumps({"action":"create", "spec":{"title":"출발", "content":"출발해요", "delay_seconds":1800}})
 
@@ -3065,14 +3005,14 @@ async def test_legacy_memory_respects_empty_selection_and_uses_model_when_unclas
     from app import instant
 
     gateway = server.gateway
-    gateway.db.general_context.remember("first", "garden", "물을 하루 두 번 준다.", ["화초"])
+    gateway.db.general_context.remember("first", "MEMORY", "물을 하루 두 번 준다.", ["화초"])
     turn = {"owner_id": "first", "session_id": "test", "ordinal": 1, "input": json.dumps("화초 관리"),
             "selected_topics": []}
     calls = []
 
     async def select(service, turn, text, **kwargs):
         calls.append(json.loads(text))
-        return '{"topics":["garden.md","../private.md"]}'
+        return '{"topics":["MEMORY.md","../private.md"]}'
 
     monkeypatch.setattr(instant, "auxiliary", select)
     assert (await gateway.general_context_for_turn(turn))[3] is None
@@ -3080,7 +3020,7 @@ async def test_legacy_memory_respects_empty_selection_and_uses_model_when_unclas
     del turn["selected_topics"]
     result = (await gateway.general_context_for_turn(turn))[3]
     assert "물을 하루 두 번" not in str(calls[0])
-    assert [f["name"] for f in result["files"]] == ["garden.md"]
+    assert [f["name"] for f in result["files"]] == ["MEMORY.md"]
 
 
 @pytest.mark.asyncio
@@ -3088,8 +3028,8 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
     from app import schedules
     from app.service_cache import record_service_cache
     db = server.gateway.db
-    db.general_context.remember("first", "garden", "튤립에는 일주일에 두 번 물을 준다.", ["화초"])
-    db.general_context.remember("second", "private", "다른 소유자 정보")
+    db.general_context.remember("first", "MEMORY", "튤립에는 일주일에 두 번 물을 준다.", ["화초"])
+    db.general_context.remember("second", "MEMORY", "다른 소유자 정보")
     path = await session(server)
     assert (await server.post("/v1/managed-services", headers=KEY, json={
         "service_id":"notes", "display_name":"메모", "model":"test"})).status_code == 201
@@ -3098,10 +3038,10 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
                                           source_type="managed", query="예식장 위치", reply="서울 강남구")
     async def classify(service, turn, text, **kwargs):
         data = json.loads(text)
-        assert [t["file"] for t in data["topic_catalog"]] == ["garden.md"]
+        assert [t["file"] for t in data["topic_catalog"]] == ["MEMORY.md"]
         assert "preview" not in data["topic_catalog"][0]
         if data["request"] == "봄 식물 돌봄":
-            return '{"action":"none","topics":["../private.md","garden.md"]}'
+            return '{"action":"none","topics":["../private.md","MEMORY.md"]}'
         assert data["cache"][0]["cache_id"] == item["cache_id"] and "reply" not in data["cache"][0]
         return json.dumps({"action":"none","cache_ids":["bogus",item["cache_id"]]})
     monkeypatch.setattr(schedules.instant, "auxiliary", classify)
@@ -3109,7 +3049,7 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
         response = await server.post(path + "/chat", headers=KEY, json={"message":message})
         return json.loads(response.json()["message"]["content"])
     files = (await ask("봄 식물 돌봄"))["lookup"]["files"]
-    assert [f["name"] for f in files] == ["garden.md"]
+    assert [f["name"] for f in files] == ["MEMORY.md"]
     assert "튤립" in files[0]["content"]
     cache = await ask("test-cache-payload")
     assert [c["reply"] for c in cache] == ["서울 강남구"]
@@ -3135,8 +3075,8 @@ async def test_proactive_context_respects_each_opt_in_and_quiet_hours(server, mo
     sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
     await server.post(f"/v1/sessions/{sid}/chat", headers=KEY, json={"message":"과거 발언"})
     db.general_context.write_markdown("first", "USER.md", "사용자 프로필")
-    db.general_context.remember("first", "plants", "식물 키우기가 취미다.")
-    db.general_context.remember("second", "private", "다른 키의 기억")
+    db.general_context.remember("first", "MEMORY", "식물 키우기가 취미다.")
+    db.general_context.remember("second", "MEMORY", "다른 키의 기억")
     seen = []
 
     async def decide(service, turn, text, **kwargs):
@@ -3156,7 +3096,7 @@ async def test_proactive_context_respects_each_opt_in_and_quiet_hours(server, mo
     assert "과거 발언" in str(seen[0]["history"])
     assert "memory" not in seen[0] and "documents" not in seen[0]
     assert "history" not in seen[1] and seen[1]["documents"]["USER.md"] == "사용자 프로필"
-    assert [entry["file"] for entry in seen[1]["memory"]] == ["plants.md"]
+    assert [entry["file"] for entry in seen[1]["memory"]] == ["MEMORY.md"]
     assert "다른 키의 기억" not in str(seen)
 
 
@@ -3313,7 +3253,7 @@ async def test_service_document_routing_and_next_service_context(server):
             break
         await asyncio.sleep(.03)
     snapshot = json.loads(answer["message"]["content"])
-    assert fact in snapshot["memory"]["memory.md"] and rule in snapshot["instructions"]
+    assert fact in snapshot["memory"]["documents"]["MEMORY.md"] and rule in snapshot["instructions"]
 
 
 @pytest.mark.asyncio
@@ -3342,7 +3282,7 @@ async def test_response_style_shared_between_general_and_forwarded_service(serve
         return json.loads(await say("test-service:notes:앞으로 결과부터 알려줘.", True))
     assert (await dispatched())["status"] == "updated"
     snapshot = json.loads(await say("test-service:notes:check-managed-memory", True))["memory"]
-    assert "결과부터" in snapshot["RESPONSE_STYLE.md"] and "합계부터" not in snapshot["RESPONSE_STYLE.md"]
+    assert "결과부터" in snapshot["documents"]["memory/RESPONSE_STYLE.md"] and "합계부터" not in snapshot["documents"]["memory/RESPONSE_STYLE.md"]
     assert (await server.delete(api + "/service-memory/response_style.md", headers=KEY)).is_success
     assert (await dispatched())["error"] == "memory_deleted_by_user"
     assert (await server.patch(api + "/service-settings", headers=KEY, json={"chat_memory":False})).is_success
@@ -3842,12 +3782,12 @@ async def test_preselected_correction_receipt_and_replay(server, monkeypatch, co
     from app import schedules
 
     store = server.gateway.db.general_context
-    store.remember("first", "home", "침실 조명 이름은 별빛등이다.")
+    store.remember("first", "MEMORY", "침실 조명 이름은 별빛등이다.")
     if conflict:
-        store.remember("first", "other", "침실 조명 이름은 은하등이다.")
+        store.remember("first", "MEMORY", "침실 조명 이름은 은하등이다.")
     path = await session(server)
     async def select(*args, **kwargs):
-        return '{"action":"none","topics":["home.md"]}'
+        return '{"action":"none","topics":["MEMORY.md"]}'
     monkeypatch.setattr(schedules.instant, "auxiliary", select)
     headers = KEY | {"Idempotency-Key": "select-correction-1"}
     async def send():
@@ -3859,7 +3799,7 @@ async def test_preselected_correction_receipt_and_replay(server, monkeypatch, co
         assert first["notices"] == ["general_memory_write_failed"]
     else:
         assert first["notices"] == ["general_instruction_remembered"]
-    assert store.read_topics("first")[0]["entries"] == ["침실 조명 이름은 별빛등이다." if conflict else "침실 조명 이름은 은하등이다."]
+    assert store.read_topics("first")[0]["entries"] == (["침실 조명 이름은 별빛등이다.", "침실 조명 이름은 은하등이다."] if conflict else ["침실 조명 이름은 은하등이다."])
 
 
 @pytest.mark.asyncio
@@ -3871,7 +3811,7 @@ async def test_new_key_has_private_documents_before_first_session(server):
     db = server.gateway.db
     context = db.general_context
     context.write_instructions("first", "발급자 전용 지침")
-    context.remember("first", "private", "발급자 전용 기억")
+    context.remember("first", "MEMORY", "발급자 전용 기억")
     form = {"purpose": "신규 테스트", "access": "codex", "default_instructions": None}
     response = await server.post("/v1/admin/keys", headers=KEY, json=form)
     assert response.status_code == 201
@@ -3879,49 +3819,25 @@ async def test_new_key_has_private_documents_before_first_session(server):
     owner = key["owner_id"]
     scope = context.scope(owner)
     # Check disk before any settings endpoint or conversation can lazily create files.
-    paths = {*DEFAULT_DOCUMENTS, "memory.md", "topics/workflows.md", "topics/visualization-card.md"}
-    assert {str(p.relative_to(scope)) for p in scope.rglob("*.md")} == paths
-    assert (scope / "memory.md").read_text() == "# 장기기억 색인\n- visualization-card\n- workflows\n"
-    assert (scope / "USER.md").read_text() == "# 사용자 프로필\n"
-    assert all("발급자 전용" not in (scope / name).read_text() for name in paths)
-    assert all((scope / name).stat().st_mode & 0o077 == 0 for name in paths)
-    assert context.instructions("first") == "발급자 전용 지침"
-    assert context.instructions("second") is None
-    assert key["managed_services"] == []
-    assert not any(key[name] for name in ("general_tool_access", "shell_access", "marui_execution"))
-    for table in ("sessions", "managed_services", "service_connections"):
-        assert not await db.one(f"SELECT 1 FROM {table} WHERE owner_id=?", (owner,))
-    instructions = key["default_instructions"]
-    assert "연결된 서비스가 없어도" in instructions and document_fits("AGENT.md", instructions)
-    assert SHARED_RULES and all(instructions.count(rule) == 1 for rule in SHARED_RULES)
+    assert {p.name for p in scope.iterdir()} == {*DEFAULT_DOCUMENTS, "memory"}
+    assert not list((scope / "memory").iterdir())
+    instructions = context.instructions(owner)
+    assert instructions == key["default_instructions"] and document_fits("AGENTS.md", instructions)
     assert not MEMORY_DISABLED.search(instructions)
+    assert all(instructions.count(rule) == 1 for rule in SHARED_RULES)
     headers = {"Authorization": "Bearer " + key["token"]}
-    documents = await server.get("/v1/settings/memory/documents", headers=headers)
-    assert set(documents.json()["paths"]) == paths | {"topics/"}
-    for instant in (False, True):
-        turn = dict(owner_id=owner, input=json.dumps("작업 순서와 시각화 카드"), instant=instant,
-                    session_id="synthetic", ordinal=1)
-        current, index, observed, lookup, _ = await server.gateway.general_context_for_turn(turn, use_tools=True)
-        assert current == instructions and not observed and lookup is None
-        data = turn["document_context"]
-        assert {entry["file"] for entry in data["catalog"] if entry["keywords"] and entry["entries"]} == {
-            "workflows.md", "visualization-card.md"}
-        messages = general_base_messages(current, index, use_tools=True, **data)
-        text = "".join(messages.values())
-        assert json.dumps(instructions, ensure_ascii=False) in text and "선행 결과가 없어 진행하지 못한" not in text
-        assert ("# Instant 대화 지침" in text) == instant
-        turn["selected_topics"] = ["workflows.md"]
-        result = await server.gateway.general_context_for_turn(turn, use_tools=True)
-        assert [f["name"] for f in result[3]["files"]] == ["workflows.md"]
-        assert "선행 결과가 없어 진행하지 못한" in result[3]["files"][0]["content"]
-    assert (await server.put("/v1/settings", headers=headers, json={"default_instructions": ""})).is_success
-    context.write_markdown(owner, "USER.md", "수정한 프로필")
-    (scope / "topics/workflows.md").unlink()
+    paths = (await server.get("/v1/settings/memory/documents", headers=headers)).json()["paths"]
+    assert set(paths) == {*DEFAULT_DOCUMENTS, "memory/"}
+    for instant in (True, False):
+        turn = dict(owner_id=owner, input=json.dumps("확인"), instant=instant, session_id="synthetic", ordinal=1)
+        current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
+        prompt = "".join(general_base_messages(current, index, use_tools=True, **turn["document_context"]).values())
+        assert "발급자 전용" not in prompt and "처음 합의한 성격" in prompt
+        assert all(prompt.count(rule) == 1 for rule in SHARED_RULES)
+        assert set(turn["document_context"]["documents"]) == {"USER.md", "SOUL.md", "IDENTITY.md"}
     async with db.tx():
         await rotate(db, owner)
-    context.documents(owner)
-    assert context.instructions(owner) == "" and context.markdown(owner, "USER.md") == "수정한 프로필"
-    assert not (scope / "topics/workflows.md").exists()
+    assert instructions == context.instructions(owner)
 
 
 @pytest.mark.asyncio
@@ -3935,7 +3851,19 @@ async def test_new_key_personal_instructions_include_shared_rules(server, instru
     assert context.instructions(owner) == merge_shared_rules(instructions)
     assert response.json()["default_instructions"] == context.instructions(owner)
     assert all(context.instructions(owner).count(rule) == 1 for rule in SHARED_RULES)
-    assert (context.scope(owner) / "memory.md").is_file() and len(context.topics(owner)) == 2
+    assert (context.scope(owner) / "MEMORY.md").is_file() and len(context.topics(owner)) == 1
+    headers = {"Authorization": "Bearer " + response.json()["token"]}
+    stored = (await server.get("/v1/settings/memory/documents/AGENTS.md", headers=headers)).json()["content"]
+    assert stored == merge_shared_rules(instructions)
+    from app.service import general_base_messages
+    for instant in (True, False):
+        turn = dict(owner_id=owner, input=json.dumps("확인"), instant=instant, session_id="synthetic", ordinal=1)
+        current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
+        prompt = "".join(general_base_messages(current, index, use_tools=True, **turn["document_context"]).values())
+        assert all(prompt.count(rule) == 1 for rule in SHARED_RULES)
+    async with server.gateway.db.tx():
+        await rotate(server.gateway.db, owner)
+    assert context.instructions(owner) == stored
 
 
 @pytest.mark.asyncio
@@ -3951,7 +3879,7 @@ async def test_key_seed_rollback_and_existing_scope_protection(server, monkeypat
     with monkeypatch.context() as patch:
         def fail_index(owner):
             raise OSError("index unavailable")
-        patch.setattr(context, "index", fail_index)
+        patch.setattr(context, "ensure_documents", fail_index)
         with pytest.raises(OSError, match="index unavailable"):
             async with db.tx():
                 await issue(db, "쓰기 실패")
@@ -3983,7 +3911,7 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
     await db.open()
     try:
         for owner, original in originals.items():
-            content = db.general_context.document_view(owner, "AGENT.md")["content"]
+            content = db.general_context.document_view(owner, "AGENTS.md")["content"]
             assert content.startswith(original or "")
             assert content.count(SHARED_HEADING) == 1
             assert all(content.count(line) == 1 for line in SHARED_RULES)
@@ -4017,43 +3945,30 @@ async def test_full_personal_instruction_budget_and_shared_rules(server):
     from app.general_instructions import GeneralInstructionEdit
     from app.service import general_base_messages
 
-    personal = "가" * 10000
-    assert (await server.post("/v1/admin/keys", headers=KEY, json={
-        "purpose": "한도 초과", "access": "codex", "default_instructions": personal + "나"})).status_code == 422
+    personal = "가" * 20000
     key = await server.post("/v1/admin/keys", headers=KEY, json={
         "purpose": "최대 길이", "access": "codex", "default_instructions": personal})
     assert key.status_code == 201
     headers = {"Authorization": "Bearer " + key.json()["token"]}
-    path = "/v1/settings/memory/documents/AGENT.md"
+    path = "/v1/settings/memory/documents/AGENTS.md"
     doc = (await server.get(path, headers=headers)).json()
     assert doc["content"] == merge_shared_rules(personal)
-    assert doc["max_length"] == len(doc["content"]) == key.json()["instruction_limit"]
-    assert markdown_edit.SPEC["inputSchema"]["properties"]["content"]["maxLength"] == doc["max_length"]
+    assert "max_length" not in doc and "instruction_limit" not in key.json()
+    assert "maxLength" not in markdown_edit.SPEC["inputSchema"]["properties"]["content"]
     edit = GeneralInstructionEdit(doc["content"], "지침 수정")
-    assert "10000" in edit.prompt() and "10000" in markdown_edit.SPEC["description"]
     assert edit.result(json.dumps({"token": edit.token, "instructions": doc["content"]})) == doc["content"]
     owner = key.json()["owner_id"]
     context = server.gateway.db.general_context
-    context.validate_model_document("AGENT.md", doc["content"], doc["content"])
+    context.validate_model_document("AGENTS.md", doc["content"], doc["content"])
     for instant in (False, True):
         turn = dict(owner_id=owner, input=json.dumps("확인"), instant=instant, session_id="synthetic", ordinal=1)
         current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
         messages = general_base_messages(current, index, use_tools=True, **turn["document_context"])
         assert json.dumps(doc["content"], ensure_ascii=False) in "".join(messages.values())
-    for invalid in (personal + "나", doc["content"] + "나"):
-        assert (await server.put(path, headers=headers, json={
-            "expected_revision": doc["revision"], "content": invalid})).status_code == 422
-    sibling = path.replace("AGENT.md", "INSTANT.md")
+    sibling = path.replace("AGENTS.md", "USER.md")
     revision = (await server.get(sibling, headers=headers)).json()["revision"]
-    for size, status in [(6001, 422), (6000, 200)]:
-        assert (await server.put(sibling, headers=headers, json={
-            "expected_revision": revision, "content": "가" * size})).status_code == status
-    assert (await server.put(path, headers=headers, json={
-        "expected_revision": doc["revision"], "content": doc["content"]})).is_success
-    assert (await server.put("/v1/settings", headers=headers, json={
-        "default_instructions": doc["content"]})).is_success
-    assert (await server.put("/v1/settings", headers=headers, json={
-        "default_instructions": "가" + doc["content"]})).status_code == 422
+    assert (await server.put(sibling, headers=headers, json={
+        "expected_revision": revision, "content": "가" * 20000})).status_code == 200
     async with server.gateway.db.tx():
         await rotate(server.gateway.db, owner)
     assert context.instructions(owner) == doc["content"]
@@ -4065,3 +3980,106 @@ def test_shared_rules_respect_personal_sections():
     assert updated.endswith("## 응답 형식\n\n- 간단히")
     assert all(updated.count(rule) == 1 for rule in SHARED_RULES)
     assert merge_shared_rules(updated) == updated
+
+@pytest.mark.asyncio
+async def test_large_chat_uploads(server):
+    import io
+    import zipfile
+    from app import chat_uploads
+    path = await session(server)
+    limit = 10 * 1024**2
+    data = b"x" * (limit - 6) + b"END-10"
+    item = {"kind": "text", "name": "big.txt", "data": base64.b64encode(data).decode()}
+    body = {"message": 'chat-upload:{"offset":10485754}', "attachments": [item] * 4}
+    browser = {"Origin":"https://test", "X-Chat-Client":"web"}
+    login = await server.post("https://test/v1/browser/login", headers=KEY | browser)
+    assert login.status_code == 200
+    response = await server.post("https://test"+path+"/chat", headers=browser, json=body)
+    assert response.status_code == 200, response.text[:200]
+    assert json.loads(response.json()["message"]["content"])["text"] == "END-10"
+    tid = response.json()["turn_id"]
+    db = server.gateway.db
+    async with db.lock:
+        info = await db.one("SELECT count(*) n,sum(length(data)) size FROM chat_uploads WHERE turn_id=?", (tid,))
+        assert info == {"n": 4, "size": limit * 4}
+        entry = await db.one("SELECT input FROM turns WHERE turn_id=?", (tid,))
+        assert len(entry["input"]) < 16000
+        uid = json.loads(entry["input"])["attachments"][0]["upload_id"]
+    history = (await server.get(path+"/history", headers=KEY)).json()
+    assert uid not in str(history) and "END-10" not in str(history["data"][0]["input"])
+    other = await session(server)
+    r = await server.post(other+"/chat", headers=KEY, json={"message": "hi"})
+    otherturn = dict(session_id=other.split("/")[-1], owner_id="first", turn_id=r.json()["turn_id"])
+    assert (await chat_uploads.read(db, otherturn, {"upload_id":uid}))["error"] == "attachment_unavailable"
+    bad = dict(item, data=base64.b64encode(data+b"x").decode())
+    r = await server.post(path+"/chat", headers=KEY, json={"message":"bad", "attachments":[bad]})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "chat_file_too_large"
+    assert (await server.post(path+"/chat", json={"message":"bad", "attachments":[item]})).status_code == 401
+    instant = "/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED) as z:
+        z.writestr("src/검사.py", "a"*40000+"여기서 읽기")
+        z.writestr("binary.bin", b"\x00\xff")
+    archive = {"kind":"zip","name":"code.ZIP","data":base64.b64encode(buffer.getvalue()).decode()}
+    r = await server.post(instant+"/chat", headers=KEY, json={
+        "message": 'chat-upload:{"member":0,"query":"여기서"}', "attachments":[archive]})
+    assert r.status_code == 200, r.text[:200]
+    assert json.loads(r.json()["message"]["content"])["text"].endswith("여기서 읽기")
+    assert chat_uploads.read_data("zip",buffer.getvalue(),0,1,None)["error"] == "not_utf8_text"
+    assert chat_uploads.read_data("zip",buffer.getvalue(),0,None,None)["count"] == 2
+    for name,code in [("../bad","chat_zip_unsafe"), ("x","chat_zip_invalid")]:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            z.writestr(name, "abcde")
+        raw = buf.getvalue()
+        if name == "x":
+            raw=raw.replace(b"abcde",b"edcba")
+        r=await server.post(path+"/chat",headers=KEY,json={"message":"bad","attachments":[
+            dict(archive,data=base64.b64encode(raw).decode())]})
+        assert r.status_code == 422 and r.json()["error"]["code"] == code
+
+
+@pytest.mark.asyncio
+async def test_key_tool_runner_root(server):
+    from app import tool_controller as tc
+    admin = "/v1/admin/keys"
+    form = {"purpose":"runner permissions", "access":"codex"}
+    key = (await server.post(admin, headers=KEY, json=form)).json()
+    assert key["tool_runner_root"] is False
+    path = admin + "/" + key["owner_id"]
+    for value in (True,False):
+        r = await server.patch(path,headers=KEY,json=form | {"tool_runner_root":value})
+        assert r.status_code == 200 and r.json()["tool_runner_root"] is value
+        assert (await server.patch(path,headers=OTHER,json=form | {"tool_runner_root":True})).status_code == 403
+    flags=tc.limits("job","demo",guest_root=True)
+    assert "--read-only" not in flags and "no-new-privileges" in flags and "none" in flags
+    assert not set(flags).intersection({"--privileged","SYS_ADMIN","NET_ADMIN","NET_RAW","-v","--publish"})
+    assert "--read-only" in tc.limits("job","demo")
+
+def test_chat_zip_boundaries():
+    import io
+    import zipfile
+    from app import chat_uploads as up
+    from app.attachments import Attachment
+    def stored(data):
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            z.writestr("sample.txt",data)
+        return buf.getvalue()
+    n=up.FILE_LIMIT-len(stored(b""))
+    raw=stored(b"x"*n)
+    assert len(raw)==up.FILE_LIMIT
+    def archive(content):
+        return Attachment(kind="zip",name="exact.zip",data=base64.b64encode(content).decode())
+    files, payload = up.prepare([archive(raw)])
+    assert files[0]["entries"][0]["bytes"]==n and payload[0][2]==raw
+    with pytest.raises(up.UploadError,match="chat_file_too_large"):
+        up.prepare([archive(stored(b"x"*(n+1)))])
+    unsafe=io.BytesIO()
+    with zipfile.ZipFile(unsafe,"w",zipfile.ZIP_DEFLATED) as z:
+        for i in range(65):
+            z.writestr(str(i),b"x"*1024**2)
+    with pytest.raises(up.UploadError,match="chat_zip_limit"):
+        up.zip_summary(unsafe.getvalue())
+    with pytest.raises(up.UploadError, match="chat_text_invalid"):
+        up.prepare([Attachment(kind="text",name="bad.txt",data="////")])

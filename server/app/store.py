@@ -46,6 +46,15 @@ CREATE TABLE IF NOT EXISTS clients (
     enabled INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
 );
 """ + CATALOG_SCHEMA + """
+CREATE TABLE IF NOT EXISTS workspace_permissions (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    rules TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS workspace_setup (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    state TEXT NOT NULL DEFAULT 'new', session_id TEXT, revision INTEGER NOT NULL DEFAULT 0,
+    last_turn TEXT, pending TEXT
+);
 CREATE TABLE IF NOT EXISTS key_instruction_updates (
     owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
     revision TEXT NOT NULL,
@@ -190,6 +199,12 @@ CREATE TABLE IF NOT EXISTS service_batch_parts (
     display_name TEXT NOT NULL,
     PRIMARY KEY (batch_turn_id, position)
 );
+CREATE TABLE IF NOT EXISTS chat_uploads (
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    upload_id TEXT NOT NULL, kind TEXT NOT NULL, data BLOB NOT NULL,
+    PRIMARY KEY(turn_id, upload_id)
+);
+CREATE INDEX IF NOT EXISTS chat_upload_lookup ON chat_uploads(upload_id);
 CREATE TABLE IF NOT EXISTS reply_images (
     turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
     position INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
@@ -435,6 +450,11 @@ CREATE TABLE IF NOT EXISTS extension_events (
     request_id TEXT NOT NULL REFERENCES extension_workflows(request_id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, state TEXT NOT NULL, actor TEXT NOT NULL, release TEXT,
     created REAL NOT NULL, PRIMARY KEY(request_id,revision)
+);
+CREATE TABLE IF NOT EXISTS extension_failures (
+    request_id TEXT NOT NULL, revision INTEGER NOT NULL, code TEXT NOT NULL, detail TEXT NOT NULL,
+    PRIMARY KEY(request_id,revision),
+    FOREIGN KEY(request_id,revision) REFERENCES extension_events(request_id,revision) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS tool_extension_installs (
     request_id TEXT PRIMARY KEY REFERENCES tool_extension_requests(id) ON DELETE CASCADE,
@@ -749,9 +769,7 @@ class Store:
                                               (encoded(skills), row["owner_id"]))
                 await self.db.execute("PRAGMA user_version=19")
             if version < 20:
-                for row in await self.all("SELECT owner_id, default_instructions FROM clients WHERE default_instructions IS NOT NULL"):
-                    self.general_context.migrate(row["owner_id"], row["default_instructions"])
-                await self.db.execute("UPDATE clients SET default_instructions=NULL")
+                # Retain historic client text in place. New workspaces never import legacy Markdown.
                 await self.db.execute("PRAGMA user_version=20")
             if version < 21:
                 columns = await self.all("PRAGMA table_info(sessions)")
@@ -965,6 +983,8 @@ class Store:
                         (SELECT registration_id FROM managed_services WHERE service_id='terminal')""")
                 await self.run("PRAGMA user_version=48")
             # Additive and backward compatible with existing v48 installations.
+            if not any(c["name"]=="tool_runner_root" for c in await self.all("PRAGMA table_info(clients)")):
+                await self.run("ALTER TABLE clients ADD COLUMN tool_runner_root INTEGER NOT NULL DEFAULT 0 CHECK(tool_runner_root IN (0,1))")
             if not any(c["name"]=="runner_file_access" for c in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN runner_file_access INTEGER NOT NULL DEFAULT 0")
             for table, identifier in (("managed_services","registration_id"),("service_connections","connection_id")):
@@ -997,7 +1017,13 @@ class Store:
             raise
         (self.path / "gateway.sqlite3").chmod(0o600)
 
+    async def workspace_permissions(self, owner_id):
+        row = await self.one("SELECT rules FROM workspace_permissions WHERE owner_id=?", (owner_id,))
+        return row["rules"] if row else ""
+
     async def apply_shared_instructions(self, owner_id):
+        self.general_context.ensure_documents(owner_id)
+        await self.run("INSERT OR IGNORE INTO workspace_setup(owner_id) VALUES (?)", (owner_id,))
         # Record the revision even when already present, so later personal edits survive restart.
         applied = await self.all("SELECT revision FROM key_instruction_updates WHERE owner_id=?", (owner_id,))
         pending = dict(SHARED_REVISIONS)

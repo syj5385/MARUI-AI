@@ -219,3 +219,41 @@ async def test_malformed_manifest_isolated_and_settings_cascade(tmp_path):
         assert not await db.all("SELECT * FROM tool_library_preferences")
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("channel", ["general", "instant", "service:demo"])
+async def test_json_reference_loss_rejected_before_invocation(server, channel):
+    from app import tool_policy
+    db = server.gateway.db
+    await lib.change_preferences(db, "first", 0, {"key": "on_demand", "general": "inherit", "instant": "inherit"})
+    config = await tool_policy.settings(db, "first")
+    dispatch = tool_policy.Dispatch(db, "first", channel, config, [lib.SEARCH_SPEC])
+    calls = []
+    async def invoke(name, args):
+        calls.append((name, args))
+        return True, "{}"
+    ok, raw = await dispatch.call("tool_describe", {"tool_id": lib.SEARCH_ID}, invoke)
+    assert ok and isinstance(raw, str)
+    d = json.loads(raw)
+    inputs = {"query": "private-input"}
+    # JS omits both undefined fields when serializing a reference read from a string.
+    ok, raw = await dispatch.call("tool_call", {"arguments": inputs}, invoke)
+    result = json.loads(raw)
+    assert not ok and result["error"] == "invalid_tool_arguments"
+    detail = result["detail"]
+    assert detail["missing"] == ["tool_id", "version"] and not detail["invalid"]
+    assert detail["stage"] == "request_validation" and detail["executed"] is False
+    assert "JSON.parse" in detail["hint"] and "private-input" not in raw
+    ref = {"tool_id": d["tool_id"], "version": d["version"]}
+    ok, raw = await dispatch.call("tool_call", ref | {"arguments": None, "private-input": 1}, invoke)
+    detail = json.loads(raw)["detail"]
+    assert not ok and detail["invalid"] == ["arguments"] and detail["unexpected_fields"]
+    assert "private-input" not in raw
+    ok, raw = await dispatch.call("tool_describe", {}, invoke)
+    assert not ok and json.loads(raw)["detail"]["missing"] == ["tool_id"]
+    ok, raw = await dispatch.call("tool_call", ref | {"arguments": inputs, "version": "old"}, invoke)
+    assert not ok and json.loads(raw) == {"error": "tool_version_changed"}
+    assert not calls
+    assert (await dispatch.call("tool_call", ref | {"arguments": inputs}, invoke))[0]
+    assert calls == [(lib.SEARCH, inputs)]

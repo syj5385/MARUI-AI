@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,8 @@ TOPIC_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}\.md$")
 SERVICE_TOPIC_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}\.md$")
 STYLE_TOPIC = "RESPONSE_STYLE.md"
 DEFAULT_TOPIC = "memory.md"
+SERVICE_DEFAULTS = Path(__file__).resolve().parents[1] / "docs/guideline/service"
+INITIAL_MEMORY = (SERVICE_DEFAULTS / "MEMORY.md").read_bytes()
 MAX_FILE_CHARS = 16000
 MAX_TOPICS = 20
 MAX_CACHED_FILES = 256
@@ -63,7 +66,16 @@ def normalize_topic(topic: str | None) -> str:
 
 
 def service_topic(topic: str | None) -> str:
+    if topic and topic.startswith("memory/"):
+        from .general_context import normalize_topic as journal
+        if re.fullmatch(r"memory/[0-9]{4}-[0-9]{2}-[0-9]{2}\.md", topic):
+            return journal(topic)[7:]
+        if not SERVICE_TOPIC_PATTERN.fullmatch(topic[7:]) or topic[7:].lower() in ("memory.md", "user.md"):
+            raise MemoryError("invalid_memory_topic", status=422)
+        return service_topic(topic[7:])
     normalized = normalize_topic(topic)
+    if normalized == "user.md":
+        return "USER.md"
     if normalized == DEFAULT_TOPIC:
         return DEFAULT_TOPIC
     if normalized == STYLE_TOPIC.lower():
@@ -77,10 +89,37 @@ def service_topic(topic: str | None) -> str:
     return name
 
 
+def topic_path(scope: Path, name: str) -> Path:
+    root = scope / "v1"
+    if root.is_symlink() or (root / "memory").is_symlink():
+        raise MemoryError("invalid_memory_path")
+    if root.is_dir():
+        if name in (DEFAULT_TOPIC, "USER.md"):
+            path = root / ("USER.md" if name == "USER.md" else "MEMORY.md")
+        else:
+            path = root / "memory" / name
+    else:
+        path = scope / name
+    if path.is_symlink():
+        raise MemoryError("invalid_memory_path")
+    return path
+
+
+def topic_names(scope: Path):
+    root = scope / "v1"
+    main = topic_path(scope, DEFAULT_TOPIC)
+    if root.is_dir():
+        if main.is_file() and main.stat().st_size and main.read_bytes() != INITIAL_MEMORY:
+            yield DEFAULT_TOPIC
+        scope = root / "memory"
+    for file in scope.glob("*.md"):
+        if SERVICE_TOPIC_PATTERN.fullmatch(file.name) and not file.is_symlink():
+            yield file.name
+
+
 def resolve_topic(scope: Path, requested: str) -> str:
     # Preserve the actual spelling of existing files on both case-sensitive and insensitive volumes.
-    return next((p.name for p in scope.glob("*.md")
-                 if SERVICE_TOPIC_PATTERN.fullmatch(p.name) and p.name.lower() == requested.lower()), requested)
+    return next((n for n in topic_names(scope) if n.lower() == requested.lower()), requested)
 
 
 def validate_memory_content(content: str, *, source: str, limit: int = MAX_FILE_CHARS) -> str:
@@ -137,6 +176,8 @@ class ServiceMemoryStore:
     def _scope_dir(self, owner_id: str, registration_id: str) -> Path:
         o = _safe_segment(owner_id, "owner_id")
         r = _safe_segment(registration_id, "registration_id")
+        if any(p.is_symlink() for p in (self.root, self.root / o, self.root / o / r)):
+            raise MemoryError("invalid_memory_scope", status=403)
         scope = (self.root / o / r).resolve()
         if not str(scope).startswith(str(self.root.resolve())):
             raise MemoryError("invalid_memory_scope", "Path traversal blocked", 403)
@@ -194,9 +235,8 @@ class ServiceMemoryStore:
         async with self._lock(owner_id, registration_id):
             meta = self._read_meta(scope)
             files = []
-            for path in sorted(scope.glob("*.md")):
-                if not SERVICE_TOPIC_PATTERN.fullmatch(path.name):
-                    continue
+            for name in sorted(topic_names(scope)):
+                path = topic_path(scope, name)
                 try:
                     info = path.stat()
                 except FileNotFoundError:
@@ -205,7 +245,7 @@ class ServiceMemoryStore:
                 content = self._read_file(path, info)
                 if content is not None:
                     files.append({
-                        "topic": path.name,
+                        "topic": name,
                         "content": content,
                         "updated_at": datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat().replace("+00:00", "Z"),
                     })
@@ -222,8 +262,8 @@ class ServiceMemoryStore:
         async with self._lock(owner_id, registration_id):
             name = resolve_topic(scope, requested)
             meta = self._read_meta(scope)
-            available = sorted(p.name for p in scope.glob("*.md") if SERVICE_TOPIC_PATTERN.fullmatch(p.name))
-            content = self._read_file(scope / name)
+            available = sorted(topic_names(scope))
+            content = self._read_file(topic_path(scope, name))
             return {
                 "topic": name,
                 "exists": content is not None,
@@ -243,10 +283,12 @@ class ServiceMemoryStore:
         source: str = "admin",
         expected_revision: int | None = None,
         summary: str = "",
+        raw: bool = False,
+        expected_hash: str | None = None,
     ) -> dict:
         scope = self._scope_dir(owner_id, registration_id)
         requested = service_topic(topic)
-        cleaned = validate_memory_content(content, source=source)
+        cleaned = validate_memory_content(content, source=source, limit=len(content) if raw else MAX_FILE_CHARS)
         async with self._lock(owner_id, registration_id):
             name = resolve_topic(scope, requested)
             meta = self._read_meta(scope)
@@ -254,13 +296,16 @@ class ServiceMemoryStore:
                 raise MemoryError("memory_version_conflict", "Memory revision mismatch", 409)
             if source == "model" and name.lower() in meta["deleted_topics"]:
                 raise MemoryError("memory_deleted_by_user", status=409)
-            existing_files = [p.name for p in scope.glob("*.md") if SERVICE_TOPIC_PATTERN.fullmatch(p.name)] if scope.exists() else []
-            if name not in existing_files and len(existing_files) >= MAX_TOPICS:
+            existing_files = list(topic_names(scope))
+            if not (scope / "v1").is_dir() and name not in existing_files and len(existing_files) >= MAX_TOPICS:
                 raise MemoryError("memory_topic_limit", f"Maximum {MAX_TOPICS} memory topics allowed", 422)
             scope.mkdir(parents=True, exist_ok=True, mode=0o700)
-            _atomic_write_text(scope / name, cleaned + ("\n" if cleaned else ""))
+            path = topic_path(scope, name)
+            if expected_hash and (not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash):
+                raise MemoryError("memory_version_conflict", status=409)
+            _atomic_write_text(path, content if raw else cleaned + ("\n" if cleaned else ""))
             meta["revision"] += 1
-            if source == "admin":
+            if source in ("admin", "user"):
                 meta["deleted_topics"].pop(name.lower(), None)
             self._write_meta(scope, meta)
             self._append_history(scope, {
@@ -307,7 +352,7 @@ class ServiceMemoryStore:
                         "This memory item was deleted by the user and will not be restored automatically.",
                         409,
                     )
-            path = scope / name
+            path = topic_path(scope, name)
             current = self._read_file(path)
             lines = current.splitlines() if current is not None else [f"# {name}"]
             prefix = f"- {clean_key}:"
@@ -324,9 +369,9 @@ class ServiceMemoryStore:
             new_text = "\n".join(updated_lines).strip()
             if expected_revision is not None and current is not None and new_text == current.strip():
                 return {"status": "unchanged", "revision": meta["revision"]}
-            if not path.exists() and sum(1 for p in scope.glob("*.md") if SERVICE_TOPIC_PATTERN.fullmatch(p.name)) >= MAX_TOPICS:
+            if not (scope / "v1").is_dir() and not path.exists() and len(list(topic_names(scope))) >= MAX_TOPICS:
                 raise MemoryError("memory_topic_limit", "Memory topic limit reached", 422)
-            validate_memory_content(new_text, source=source)
+            validate_memory_content(new_text, source=source, limit=len(new_text) if (scope / "v1").is_dir() else MAX_FILE_CHARS)
             scope.mkdir(parents=True, exist_ok=True, mode=0o700)
             _atomic_write_text(path, new_text + "\n")
             meta["revision"] += 1
@@ -365,7 +410,7 @@ class ServiceMemoryStore:
         async with self._lock(owner_id, registration_id):
             name = resolve_topic(scope, requested)
             meta = self._read_meta(scope)
-            path = scope / name
+            path = topic_path(scope, name)
             content = self._read_file(path)
             existed = content is not None
             if existed:
@@ -375,7 +420,10 @@ class ServiceMemoryStore:
                         entry_key = stripped[2:].split(":", 1)[0].strip().casefold()
                         if entry_key:
                             meta["deleted_keys"][entry_key] = _utc_now()
-                path.unlink()
+                if name in (DEFAULT_TOPIC, "USER.md") and (scope / "v1").is_dir():
+                    _atomic_write_text(path, "")
+                else:
+                    path.unlink()
                 self._contents.pop(path, None)
             meta["deleted_topics"][name.lower()] = _utc_now()
             meta["revision"] += 1
@@ -389,6 +437,12 @@ class ServiceMemoryStore:
                 "topic": name,
             })
             return {"topic": name, "deleted": existed, "revision": meta["revision"]}
+
+    def record_profile(self, owner_id, registration_id, topic, revision, source):
+        self._append_history(self._scope_dir(owner_id, registration_id), {
+            "timestamp": _utc_now(), "topic": topic, "revision": revision,
+            "action": "edit_profile", "source": source,
+        })
 
     async def read_history(self, owner_id: str, registration_id: str, limit: int = 50) -> list[dict]:
         scope = self._scope_dir(owner_id, registration_id)

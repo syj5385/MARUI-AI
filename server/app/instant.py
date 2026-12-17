@@ -148,7 +148,7 @@ async def prepare(service, turn):
         try:
             async with asyncio.timeout(15):
                 data = {"request": message, "guidance": db.general_context.instructions(turn["owner_id"]),
-                        "instant": db.general_context.markdown(turn["owner_id"], "INSTANT.md")}
+                        "channel": "Instant"}
                 answer = await auxiliary(service, turn, encoded(data),
                                          instructions=RESET_GUIDANCE + "Return only JSON {\"reset_context\":boolean}.\n")
                 reset = json.loads(answer).get("reset_context") is True
@@ -205,8 +205,8 @@ async def prepare(service, turn):
             await db.run("UPDATE turns SET context_event=? WHERE turn_id=?", (event, turn["turn_id"]))
             await db.event(turn, "instant.context", detail=event)
     turn["context_start"] = start
-    turn["instant_guidance"] = ("Instant mode. Apply INSTANT.md over RESPONSE_STYLE.md only for response length "
-        "and structure. Respect explicit user requests.")
+    turn["instant_guidance"] = ("Instant mode. Keep the same identity and personality. Use USER.md Instant preferences "
+        "and concise defaults for simple questions. Respect explicit user requests.")
     if turn.get("instant_reset"):
         turn["instant_guidance"] += " Reset already completed. Answer remaining requests once, or acknowledge briefly."
     if summary or history:

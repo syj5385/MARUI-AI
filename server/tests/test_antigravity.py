@@ -184,7 +184,7 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                         memory_reader, memory_writer = await asyncio.open_unix_connection("test-terminal.sock")
                         memory_writer.write(json.dumps({
                             "token": memory_tokens[sid], "tool": "report_progress" if report else "general_memory_read",
-                            "arguments": {"current": "파일 분석 중"} if report else {"topic": "smart-home.md"},
+                            "arguments": {"current": "파일 분석 중"} if report else {"topic": "MEMORY.md"},
                         }).encode() + b"\n")
                         await memory_writer.drain()
                         found = json.loads(await memory_reader.readline())
@@ -247,7 +247,7 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                         if text.startswith("Classify the user's scheduling intent"):
                             classifiers.add(sid)
                             payload = json.loads(text.splitlines()[-1])
-                            topics = ["general.md"] if payload["request"] == "장기기억을 읽을 수 있어?" else []
+                            topics = ["MEMORY.md"] if payload["request"] == "장기기억을 읽을 수 있어?" else []
                             response = json.dumps({"action":"none", "topics":topics})
                         if text == "일반 세션 지침에 한국어로 답하라고 추가해줘.":
                             edit = next(json.loads(block["text"].split("\n", 1)[1]) for block in params["prompt"][1:]
@@ -258,7 +258,7 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                             if edit["transport"] == "native":
                                 reader_md, writer_md = await asyncio.open_unix_connection("test-terminal.sock")
                                 writer_md.write(json.dumps({"token": memory_tokens[sid], "tool": "general_markdown_edit",
-                                    "arguments": {"token": edit["token"], "filename": "AGENT.md",
+                                    "arguments": {"token": edit["token"], "filename": "AGENTS.md",
                                                   "content": edit["current"] + "\n한국어로 답합니다."}}).encode() + b"\n")
                                 await writer_md.drain()
                                 assert json.loads(await reader_md.readline())["success"]
@@ -401,13 +401,13 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                 current = (await client.get("/v1/settings", headers=OTHER)).json()["default_instructions"]
                 assert current == policy
                 assert (await client.get("/v1/settings/memory", headers=OTHER)).json()["topics"] == [
-                    {"name": "general.md", "entries": ["적절할 때 표로 답변합니다."]},
+                    {"name": "MEMORY.md", "entries": ["적절할 때 표로 답변합니다."]},
                 ]
                 result = (await client.post(second_path + "/chat", headers=OTHER, json={
                     "message": "장기기억을 읽을 수 있어?",
                 })).json()
                 assert json.loads(result["message"]["content"])["files"] == [
-                    {"name": "general.md", "content": "# general\n- 적절할 때 표로 답변합니다.", "truncated": False},
+                    {"name": "MEMORY.md", "content": "# 장기기억\n\n## 여러 대화에서 다시 쓸 사실\n- 적절할 때 표로 답변합니다.\n\n## 계속 유효한 결정", "offset": 0, "truncated": False},
                 ]
                 async with store.tx():
                     store.general_context.write_instructions("other", "")
@@ -512,7 +512,7 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                 async with await asyncio.start_unix_server(gateway.handle_terminal, path="test-terminal.sock") as broker:
                     monkeypatch.setattr(gateway, "terminal_server", broker)
                     async with store.tx():
-                        store.general_context.remember("other", "smart-home", "침실 조명 이름은 별빛등입니다.")
+                        store.general_context.remember("other", "MEMORY", "침실 조명 이름은 별빛등입니다.")
                     opened = await client.post(second_path + "/chat", headers=OTHER, json={"message": "test-memory-bridge"})
                     lookup = json.loads(opened.json()["message"]["content"])
                     reported = await client.post(second_path + "/chat", headers=OTHER, json={"message": "test-progress-bridge"})

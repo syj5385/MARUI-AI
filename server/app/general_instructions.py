@@ -3,23 +3,24 @@ import json
 import re
 from dataclasses import dataclass, field
 from secrets import token_urlsafe
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, field_validator, BaseModel, ConfigDict, Field, StringConstraints
 
 from . import markdown_edit
 from .artifacts import OutputTail
-from .general_context import AGENT_LIMIT, MEMORY_FILENAME, PERSONAL_AGENT_LIMIT, document_fits
+from .general_context import MEMORY_FILENAME, journal_name, normalize_topic
+from .service_memory import MemoryError
 from .general_fact_policy import fact_policy
 
-def _instruction_limit(value):
-    if not document_fits("AGENT.md", value):
-        raise ValueError(f"Personal instructions exceed {PERSONAL_AGENT_LIMIT} characters")
+
+def _instruction_text(value):
+    if "\x00" in value:
+        raise ValueError("Invalid Markdown")
     return value
 
 
-InstructionText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=AGENT_LIMIT),
-                            AfterValidator(_instruction_limit)]
+InstructionText = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_instruction_text)]
 QUOTED_TEXT = re.compile(r'```[\s\S]*?(?:```|\Z)|~~~[\s\S]*?(?:~~~|\Z)|^\s*>[^\n]*|\x60[^\x60\n]*\x60|"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’', re.MULTILINE)
 KOREAN_TARGET = re.compile(r"일반\s*(?:대화\s*)?(?:세션(?:의)?\s*)?(?:기본\s*)?지침")
 KOREAN_COMMAND = re.compile(
@@ -60,7 +61,7 @@ def instruction_edit_request(turn):
     if message is None:
         return None
     visible = visible_request(message)
-    if re.search(r"[/\\]AGENT\.md", visible, re.I):
+    if re.search(r"[/\\]AGENTS\.md", visible, re.I):
         return None
     sibling = markdown_edit.sibling_target(visible)
     if sibling is not None:
@@ -88,7 +89,7 @@ class GeneralInstructionEdit:
     request: str
     token: str = field(default_factory=lambda: token_urlsafe(18))
 
-    filename: str = "AGENT.md"
+    filename: str = "AGENTS.md"
     transport: str = "legacy"
 
     def prompt(self):
@@ -151,11 +152,11 @@ def memory_veto(visible):
 
 
 def is_instruction_target(text):
-    return KOREAN_TARGET.search(text) or ENGLISH_TARGET.search(text) or re.search(r"(?<![\w.-])AGENT\.md(?![a-z0-9_.-])", text, re.I)
+    return KOREAN_TARGET.search(text) or ENGLISH_TARGET.search(text) or re.search(r"(?<![\w.-])AGENTS\.md(?![a-z0-9_.-])", text, re.I)
 
 
 def topic_reference_request(text):
-    if not any(match.group(1).casefold() not in {"agent.md", "memory.md"} for match in MEMORY_FILENAME.finditer(text)):
+    if not any(match.group(1).casefold() not in {"agents.md", "memory.md"} for match in MEMORY_FILENAME.finditer(text)):
         return False
     korean = KOREAN_STANDING.search(text) and KOREAN_PERSIST.search(text) and re.search(r"참고|읽|조회|확인|참조", text)
     english = (re.search(r"\b(?:from now on|going forward|future|always|whenever)\b", text, re.I)
@@ -173,7 +174,21 @@ class ProposedMemory(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     rule: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     evidence: Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=500)]
-    topic: Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=48)] = "general"
+    topic: Annotated[str, StringConstraints(pattern=r"^(?:MEMORY(?:\.md)?|journal|memory/[0-9]{4}-[0-9]{2}-[0-9]{2}(?:\.md)?|document-user|preference|general-preference|instant-preference|schedule-preference)$")] = "MEMORY"
+    section: Literal["decision", "progress", "decided", "next"] | None = None
+
+    @field_validator("topic")
+    @classmethod
+    def destination(cls, value):
+        if value == "journal":
+            return journal_name()[:-3]
+        if value.startswith("memory/"):
+            try:
+                return normalize_topic(value)[:-3]
+            except MemoryError as exc:
+                raise ValueError("Invalid journal date") from exc
+        return value.removesuffix(".md")
+
     keywords: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]] = Field(
         default_factory=list, max_length=6,
     )
@@ -217,7 +232,7 @@ class GeneralInstructionMemory:
         disabled = MEMORY_DISABLED.search(QUOTED_TEXT.sub(" ", current or ""))
         if memory_veto(visible) or (disabled and not explicit_fact_memory_request(visible)):
             return None
-        return cls(current, message, relevant, prior_user_messages, lookup_policy={} if disabled or target == "general" else fact_policy(current))
+        return cls(current, message, relevant, prior_user_messages, lookup_policy={} if disabled or target == "general" else fact_policy(turn.get("workspace_permissions")))
 
     def prompt(self):
         earlier = ""
@@ -238,17 +253,15 @@ class GeneralInstructionMemory:
             + earlier + " "
             "If worthwhile, append exactly one private marker at the very end, after any files or routing marker, "
             "then one JSON object with rule (a brief standalone sentence in the user's language), evidence "
-            "(an exact excerpt of the latest user's own assertion, with any quoted name kept in that sentence), topic (a lowercase "
-            "subject slug such as smart-home, preferences, or workflows; reuse a topic from the memory index "
-            "when appropriate), and keywords (up to six terms the user might use for retrieval, including names). "
-            "For a standing workflow that refers to an existing memory file, include a Markdown link such as "
-            "[smart-home.md](smart-home.md) in the rule and put the triggering request's words in keywords. "
+            "(exact user excerpt), topic (MEMORY for facts, journal for selected daily progress, document-user "
+            "for personal information, preference, general-preference, instant-preference or schedule-preference "
+            "for scoped preferences), and keywords (up to six terms). Never change personality or identity. "
             "When the user corrects an existing memory, keep its topic and include replaces with the exact text "
             "of the old entry from the current relevant memories. Do not replace an item when the user adds another. "
             "Leave ambiguous targets unchanged. Otherwise omit replaces. "
             "The Gateway will validate and save it. Let the Gateway report successful storage. "
             "If there is nothing worthwhile to save, omit the marker and JSON.\n" + self.tail.start
-            + '\n{"rule":"<durable user rule>","evidence":"<exact user excerpt>","topic":"smart-home","keywords":["<device name>"]}'
+            + '\n{"rule":"<durable user rule>","evidence":"<exact user excerpt>","topic":"MEMORY","keywords":["<device name>"]}'
         )
 
     def split(self, output):

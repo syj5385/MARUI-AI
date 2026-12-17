@@ -51,7 +51,7 @@ function renderMarkdownPreview(container, source, emptyText = INSTRUCTIONS_PLACE
 function syncInstructionPreview(textarea) {
   if (!textarea) return;
   const placeholder = textarea.id === "default-instructions"
-    ? "비워 두면 기본 AGENT.md를 적용합니다. 직접 작성해도 공통 도구 개발 지침이 함께 저장됩니다."
+    ? "비워 두면 기본 AGENTS.md를 적용합니다. 직접 작성해도 공통 도구 개발 지침이 함께 저장됩니다."
     : INSTRUCTIONS_PLACEHOLDER;
   renderMarkdownPreview(el(textarea.id + "-preview"), textarea.value, placeholder);
 }
@@ -258,11 +258,11 @@ function showEdit(key) {
   el("edit-shell-access").disabled = key.role === "operator";
   edit.elements.runner_ram_gib.value = String(key.runner_ram_gib);
   el("edit-runner-disk").value = key.runner_disk_gib;
+  el("edit-tool-root").checked = key.tool_runner_root;
   el("edit-runner-network").checked = key.runner_external_network;
   el("edit-general-tool-access").checked = key.general_tool_access;
   el("edit-general-tool-access-option").hidden = key.role === "operator";
   el("edit-default-instructions").value = key.default_instructions || "";
-  el("edit-default-instructions").maxLength = Math.max(key.instruction_limit || 10000, el("edit-default-instructions").value.length);
   syncInstructionPreview(el("edit-default-instructions"));
   if (key.protected) {
     edit.querySelector('[data-expand-target="edit-default-instructions"]')?.focus();
@@ -312,6 +312,23 @@ login.addEventListener("submit", (event) => {
   });
 });
 
+async function prepareInstructions(value, revision) {
+  const text = value.trim();
+  const encoder = new TextEncoder();
+  if (encoder.encode(JSON.stringify(text)).length < 110000) return text || null;
+  const bytes = encoder.encode(text);
+  const hash = async data => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data)),
+    n => n.toString(16).padStart(2, "0")).join("");
+  const ref = {upload: crypto.randomUUID(), sha256: await hash(bytes),
+    expected_revision: revision || await hash(new Uint8Array())};
+  for (let offset = 0; offset < bytes.length; offset += 48000) {
+    const part = bytes.subarray(offset, offset + 48000);
+    await api("/instruction-uploads", "PUT", {...ref, offset, chunk: btoa(String.fromCharCode(...part)),
+      final: offset + part.length === bytes.length});
+  }
+  return ref;
+}
+
 issue.addEventListener("submit", (event) => {
   event.preventDefault();
   const access = selectedAccess(issue, "access_backend");
@@ -329,9 +346,10 @@ issue.addEventListener("submit", (event) => {
       shell_access: el("issue-shell-access").checked,
       runner_ram_gib: Number(issue.elements.runner_ram_gib.value),
       runner_disk_gib: el("issue-runner-disk").valueAsNumber,
+      tool_runner_root: el("issue-tool-root").checked,
       runner_external_network: el("issue-runner-network").checked,
       general_tool_access: values.has("general_tool_access"),
-      default_instructions: values.get("default_instructions").trim() || null,
+      default_instructions: await prepareInstructions(values.get("default_instructions")),
     });
     issue.reset();
     syncInstructionPreview(el("default-instructions"));
@@ -352,12 +370,13 @@ edit.addEventListener("submit", (event) => {
   void run(event.submitter, "dialog-status", async () => {
     const path = "/keys/" + encodeURIComponent(editingKey.owner_id);
     const instructions = {
-      default_instructions: el("edit-default-instructions").value.trim() || null,
+      default_instructions: await prepareInstructions(el("edit-default-instructions").value, editingKey.instruction_revision),
       runner_enabled: el("edit-runner-enabled").checked,
       runner_file_access: el("edit-file-access").checked,
       shell_access: el("edit-shell-access").checked,
       runner_ram_gib: Number(edit.elements.runner_ram_gib.value),
       runner_disk_gib: el("edit-runner-disk").valueAsNumber,
+      tool_runner_root: el("edit-tool-root").checked,
       runner_external_network: el("edit-runner-network").checked,
     };
     if (editingKey.role !== "operator") instructions.general_tool_access = el("edit-general-tool-access").checked;

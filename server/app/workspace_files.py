@@ -22,7 +22,7 @@ TOOLS = [
 GUIDANCE = ("For project files both backends share the key's persistent /workspace. Read files using "
             "workspace_read_file; for additions, edits and deletions use workspace_apply_patch. "
             "Use the real Codex apply_patch format, one file per call. The Gateway enforces approval. "
-            "For directory listings use marui_terminal. Managed AGENT.md and memory are separate.")
+            "For directory listings use marui_terminal. Managed AGENTS.md and memory are separate.")
 
 
 def workspace(context, owner):

@@ -474,7 +474,7 @@ async def collect(db):
                 detail+=" · "+row["error"]
         await transition(db,row,status,detail)
         if row["error"] in {"tool_not_allowed","tool_binding_changed","runner_file_access_required",
-                            "tool_version_changed","invalid_tool_tests","tool_test_failed","test_example_required"}:
+                            "tool_version_changed","invalid_tool_tests","tool_test_failed","test_example_required","reserved_output_error"}:
             await db.run("UPDATE schedules SET status='paused',pause_until=NULL WHERE schedule_id=? AND status='active'",
                          (row["schedule_id"],))
         mode=json.loads(row["spec"])["tool"]["delivery"]

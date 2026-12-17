@@ -90,7 +90,12 @@ def register(pool,app):
     root=pool.ctl.root
 
     async def catalog(request):
-        return web.json_response({"items":await asyncio.to_thread(listing,root,request.query.get("pending")=="1")})
+        result={"items":await asyncio.to_thread(listing,root,request.query.get("pending")=="1")}
+        if request.query.get("tool")=="1":
+            marker=await pool.docker("image","inspect",pool.image,"--format",
+                                     '{{with .Config.Labels}}{{index . "local.marui.media"}}{{end}}')
+            result["tool_modules"]=["av","PIL"] if marker=="pyav-pillow-v1" else []
+        return web.json_response(result)
 
     async def promote(request):
         item=await request.json()
@@ -104,8 +109,18 @@ def register(pool,app):
     app.router.add_post("/packages",promote)
 
 
+async def tool_inventory(runtime):
+    if not getattr(runtime,"http",None):
+        return {"packages":[],"tool_modules":[]}
+    result=await runtime.api("GET","/packages?tool=1")
+    return {"packages":public_packages(result),"tool_modules":result.get("tool_modules",[])}
+
+
+def public_packages(result):
+    return [{k:item[k] for k in ("digest","name","version","modules","bytes")} for item in result.get("items",[])]
+
+
 async def available(runtime):
     if not getattr(runtime,"http",None):
         return []
-    result=await runtime.api("GET","/packages")
-    return [{k:item[k] for k in ("digest","name","version","modules","bytes")} for item in result.get("items",[])]
+    return public_packages(await runtime.api("GET","/packages"))

@@ -44,6 +44,8 @@ def reference(session_id, turn_id, row):
         if result["preview"] == "interactive":
             spec = json.loads(row["view_data"])
             result["preview_has_html"] = bool(spec.get("html", "").strip())
+            if isinstance(spec.get("stream"),dict) and spec["stream"].get("tool_id"):
+                result["tool_stream"] = True
             if spec.get("stream") and spec.get("inline"):
                 result["has_stream"] = True
             if spec.get("template"):

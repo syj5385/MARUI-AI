@@ -13,6 +13,17 @@ from .tool_controller import canonical, checksum
 log=logging.getLogger(__name__)
 
 
+STOP_REASONS = {
+    "transport":"요청한 통신 방식을 SDK에서 지원하지 않습니다. 도구의 직접 통신 가능 여부를 확인하세요.",
+    "auth":"SDK는 보관함 계정을 직접 읽을 수 없습니다. 인증은 승인된 도구에서 처리하세요.",
+    "package":"SDK에 필요한 승인 패키지가 없습니다. 도구 내장 모듈과 승인 패키지를 확인하세요.",
+    "permission":"추가 권한이 필요합니다. 요청 범위와 키별 권한을 확인하세요.",
+    "specification":"입출력 규격이 부족합니다. 공통 기능의 입력과 출력을 먼저 정하세요.",
+    "tool_scope":"기기별 동작은 기존 도구에서 처리하세요. 공통으로 부족한 기능만 확장할 수 있습니다.",
+    "unsupported":"현재 SDK 규격에서 구현할 수 없습니다. 요청 범위와 실행 조건을 검토하세요.",
+}
+
+
 class Stale(Exception):
     pass
 
@@ -76,6 +87,7 @@ async def develop(service,rid):
             return
         await db.run("INSERT OR IGNORE INTO extension_drafts(request_id) VALUES(?)",(rid,))
         row=await checkpoint(db,row,"developing",running=True)
+    stage="environment"
     try:
         from .sdk_packages import available
         base=await sdk.baseline(runtime,row["owner_id"])
@@ -86,7 +98,7 @@ async def develop(service,rid):
                 draft=await db.one("SELECT * FROM extension_drafts WHERE request_id=?",(rid,))
                 error=draft["failure"]
                 if error and row["repairs"]>=5:
-                    await checkpoint(db,row,"failed",detail="자동 수정 5회를 소진했습니다. "+error[:180])
+                    await checkpoint(db,row,"failed",failure_code="repair_limit",detail="자동 수정 5회를 소진했습니다. "+error[:180])
                     return
                 if error:
                     await db.run("UPDATE extension_workflows SET repairs=repairs+1 WHERE request_id=?",(rid,))
@@ -95,7 +107,9 @@ async def develop(service,rid):
             task={"approved_packages":packages,"existing_sdk":dict(tool_capabilities.SDK),
                   "capability":row["capability"],"reason":row["reason"],"tool":row["tool_name"],
                   "previous":json.loads(draft["candidate"]) if draft["candidate"] else None,"failure":error}
+            stage="model"
             text=await monitor(db,row,generate(service,session,task),row["budget"]-row["elapsed"])
+            stage="validation"
             invalid=None
             try:
                 candidate=sdk.parse(text)
@@ -115,11 +129,9 @@ async def develop(service,rid):
                 row=await active(db,row)
                 if candidate is None:
                     reason=json.loads(text)["stop"]
-                    reasons={"transport":"필요한 통신 방식 미지원","auth":"기기 인증 방식 미지원",
-                             "package":"승인된 패키지 필요","permission":"추가 권한 필요",
-                             "specification":"기능 규격 확인 필요"}
-                    why=reasons.get(reason,"현재 규격으로 구현 불가") if isinstance(reason,str) else "현재 규격으로 구현 불가"
-                    await checkpoint(db,row,"failed",detail=why+" · 개발 중단, 이번 후보는 검증하지 않았습니다.")
+                    code=reason if isinstance(reason,str) and reason in STOP_REASONS else "unsupported"
+                    await checkpoint(db,row,"failed",failure_code=code,
+                                     detail=STOP_REASONS[code]+" 후보 검증 전에 중단했습니다.")
                     return
                 await db.run("UPDATE extension_drafts SET candidate=? WHERE request_id=?",(encoded(candidate),rid))
                 row=await checkpoint(db,row,"testing",detail="공유 실행기 대기 중")
@@ -161,10 +173,11 @@ async def develop(service,rid):
             async with db.tx():
                 row=await active(db,row)
                 if error==failure and draft["candidate"]==encoded(candidate):
-                    await checkpoint(db,row,"failed",detail="같은 변경본에서 동일한 오류가 반복되었습니다. "+report.get("check",""))
+                    await checkpoint(db,row,"failed",failure_code="repeated_failure",detail="같은 변경본에서 동일한 오류가 반복되었습니다. "+report.get("check",""))
                     return
                 await db.run("UPDATE extension_drafts SET failure=? WHERE request_id=?",(failure,rid))
                 row=await checkpoint(db,row,"developing",running=True,detail="시험 실패 원인 검토 중")
+        stage="baseline"
         if await sdk.baseline(runtime,row["owner_id"])!=base:
             raise Stale()
         manifest={"request":rid,"revision":row["revision"],"capability":row["capability"],"candidate":candidate,"base":base,
@@ -200,7 +213,14 @@ async def develop(service,rid):
                 await checkpoint(db,current,"paused",detail="개발 또는 검증 시간이 만료되었습니다.")
             else:
                 log.warning("Extension development halted: %s", type(exc).__name__)
-                await checkpoint(db,current,"failed",detail="권한, 모델, 실행 환경 또는 기준 버전을 확인하세요.")
+                if isinstance(exc,Stale):
+                    stage="changed"
+                reason={"environment":"실행 이미지 또는 패키지 목록 조회에 실패했습니다.",
+                        "model":"개발 모델의 응답을 받지 못했습니다.",
+                        "validation":"후보 처리 또는 격리 시험 중 오류가 발생했습니다.",
+                        "baseline":"검증 후 실행 환경을 다시 확인하지 못했습니다.",
+                        "changed":"개발 중 권한, 연결 또는 기준 버전이 변경되었습니다."}[stage]
+                await checkpoint(db,current,"failed",failure_code=stage,detail=reason)
 
 
 async def worker(service):

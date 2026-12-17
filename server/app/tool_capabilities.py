@@ -8,8 +8,8 @@ from .sheets_mcp_client import SheetsMcpError
 
 ADAPTERS = {}
 SDK = {
-    "gateway.network":"Direct outbound LAN/Internet access in the single network slot. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. Read only declared fields locally using operation('gateway.secret',field=id)['value'].",
-    "gateway.preview":"Direct general/Instant jobs only. Publish one JPEG (content as base64, <=192 KiB) to the current turn, for up to 15 seconds. Do not return frames to the model.",
+    "gateway.network":"Direct outbound LAN/Internet access in the single network slot. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
+    "gateway.preview":"General/Instant direct jobs can repeatedly publish JPEGs (content as base64, <=192 KiB each). Ordinary previews last 15s. For approved stream cards declare only gateway.network and gateway.preview, check job.get('preview_card'), limit to 3 fps, <=100 KiB each, <=300s or tool timeout. Never return frames to the model.",
     "gateway.ai.infer": "text -> text, separate foreground approval, once per run, 4096 input bytes, 30 seconds, 500 output tokens. No secrets.",
     "gateway.runtime": "no arguments -> limits and declared SDK operations",
     "gateway.progress": "current, optional title/next/completed/total -> published",
@@ -28,7 +28,7 @@ STATE = {
 }
 SDK.update({k:v+". Scope defaults to session, tool explicitly shares within this tool and key. No secrets." for k,v in STATE.items()})
 FILES = {
-    "gateway.file.input":"name -> current request attachment",
+    "gateway.file.input":"name -> current request attachment (64,000 JSON bytes max, large text/ZIP preview only, approval required)",
     "gateway.file.list":"path, offset -> files with path and token",
     "gateway.file.read":"path, token -> content in base64",
     "gateway.file.write":"path, text, token required for overwriting",
@@ -126,9 +126,16 @@ def network_mode(operations):
         local = {"gateway.network", "gateway.runtime", "gateway.progress", "gateway.attachment", "gateway.preview"}
         if any(op not in local and ADAPTERS.get(op, {}).get("transport") not in {"none", "direct"}
                for op in operations):
-            raise SheetsMcpError("skill_operation_denied")
+            exc=SheetsMcpError("skill_operation_denied")
+            exc.detail={"reason":"incompatible_direct_operations",
+                        "hint":"Keep privileged operations separate from direct networking.",
+                        "allowed_builtins":sorted(local)}
+            raise exc
         return "direct"
-    if "gateway.preview" in operations:raise SheetsMcpError("skill_operation_denied")
+    if "gateway.preview" in operations:
+        exc=SheetsMcpError("skill_operation_denied")
+        exc.detail={"reason":"preview_requires_direct","hint":"Declare gateway.network with an offline mock for direct preview."}
+        raise exc
     return False
 
 
@@ -172,7 +179,11 @@ async def submit(db,owner,session,channel,args,source):
 
 async def listing(db,owner=None,session=None):
     rows=await db.all("""SELECT id,channel,tool_name,capability,reason,status,created,
-        (SELECT state FROM extension_workflows WHERE request_id=tool_extension_requests.id) AS stage
+        (SELECT state FROM extension_workflows WHERE request_id=tool_extension_requests.id) AS stage,
+        (SELECT code FROM extension_failures WHERE request_id=tool_extension_requests.id
+         ORDER BY revision DESC LIMIT 1) AS last_failure_code,
+        (SELECT detail FROM extension_failures WHERE request_id=tool_extension_requests.id
+         ORDER BY revision DESC LIMIT 1) AS last_failure_detail
         FROM tool_extension_requests WHERE (? IS NULL OR owner_id=?) AND (? IS NULL OR session_id=?)
         ORDER BY created DESC LIMIT 100""",(owner,owner,session,session))
     from .extension_flow import STATES

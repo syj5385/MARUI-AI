@@ -52,7 +52,8 @@ def run(args):
     if any(a["transport"] not in ("direct","none") for a in sdk.values()):
         raise SheetsMcpError("skill_operation_denied")
     return {"files":files,"bridge":bool(j["bridge"]),**({"private_input":True} if vault.fields(script) else {}),**({"sdk":sdk} if sdk else {}),
-            "input":{"entry":script.name,"arguments":args} if j["bridge"] else args}
+            "input":{"entry":script.name,"arguments":args, **({"preview_card":True} if
+                j.get("request_id","").startswith("live:") else {})} if j["bridge"] else args}
 
 
 FILE_PURPOSES=("temporary","cache","delivery","reusable","permanent","unknown")
@@ -83,6 +84,8 @@ class Runtime:
         self.sweeper = None
         self.test_locks = WeakValueDictionary()
         self.live_media = {}
+        self.viewers = {}
+        self.stream_reviews = {}
         self.deferred = {}
         self.admissions = {}
         self.admit_lock = asyncio.Lock()
@@ -140,7 +143,7 @@ class Runtime:
             return await response.json()
 
     async def enqueue(self, owner, session, tid, version, arguments, request_id, *, backend="codex",
-                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None, secret_proof=None):
+                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None, secret_proof=None, stream_stamp=None):
         if not self.loop or self.loop.done():
             raise SheetsMcpError("isolation_unavailable")
         now = time.time()
@@ -181,6 +184,13 @@ class Runtime:
                 from .scheduled_tools import claim
                 await claim(db,occurrence,job)
             script = await self.check(job, arguments)
+            if request_id.startswith("live:"):
+                from .tool_access import review
+                if not stream_stamp or (await review(db,owner,channel,script,arguments))["stamp"]!=stream_stamp:
+                    raise SheetsMcpError("approval_changed")
+                if await db.one("""SELECT 1 FROM tool_jobs WHERE owner_id=? AND finished IS NULL
+                        AND request_id LIKE 'live:%' AND cancel=0""",(owner,)):
+                    raise SheetsMcpError("preview_busy")
             auth=await vault.resolve(db,owner,script,arguments,channel,schedule=bool(occurrence))
             if auth:
                 if occurrence:
@@ -201,6 +211,8 @@ class Runtime:
                 if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND (role='operator' OR runner_file_access)",(owner,)):
                     raise SheetsMcpError("runner_file_access_required")
                 await db.run("INSERT INTO tool_file_inputs VALUES(?)",(job["job_id"],))
+            if request_id.startswith("live:"):
+                self.viewers[job["job_id"]] = time.monotonic()+10
             if not background or operations is not None:
                 self.callbacks[job["job_id"]] = operations
         self.wake.set()
@@ -228,6 +240,9 @@ class Runtime:
                 AND cancel_requested=0 AND superseded_by_turn_id IS NULL AND ordinal>=?""",
                 (j["turn_id"],j["session_id"],row["context_start"] or 0)):
             raise SheetsMcpError("tool_not_allowed")
+        if (not for_result and j["request_id"].startswith("live:") and
+                self.viewers.get(j["job_id"],float("inf")) <= time.monotonic()):
+            raise SheetsMcpError("cancelled")
         if not for_result and (j["cancel"] or (not j["started"] and time.time()>=j["expires"])):
             raise SheetsMcpError("cancelled" if j["cancel"] else "approval_expired")
         if args is not None and authorization(j,args)!=j["approval"]:
@@ -281,7 +296,7 @@ class Runtime:
         async with self.db.tx():
             await self.db.run("UPDATE tool_jobs SET cancel=1 WHERE owner_id=? AND job_id=? AND finished IS NULL",
                               (owner,jid))
-        if any(jid==v[0] and owner==k[0] for k,v in self.live_media.items()):
+        if jid in self.viewers or any(jid==v[0] and owner==k[0] for k,v in self.live_media.items()):
             await self.api("POST","/jobs/"+jid+"/cancel")
         self.wake.set()
 
@@ -318,6 +333,16 @@ class Runtime:
                         error=CASE WHEN cancel THEN 'cancelled' ELSE 'approval_expired' END,payload=NULL,finished=?
                         WHERE status='queued' AND (cancel OR expires<=?)""",(now,now))
                     rows=await self.db.all("SELECT rowid seq,job_id,status,priority,created,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE finished IS NULL")
+                unfinished={j["job_id"] for j in rows}
+                for jid in list(self.viewers):
+                    if jid not in self.viewers:
+                        continue
+                    if jid not in unfinished:
+                        self.viewers.pop(jid,None)
+                        self.callbacks.pop(jid,None)
+                    elif self.viewers[jid]<=time.monotonic():
+                        async with self.db.tx():
+                            await self.db.run("UPDATE tool_jobs SET cancel=1 WHERE job_id=? AND finished IS NULL",(jid,))
                 waiting=sorted(rows,key=lambda j:(j["status"]=="queued",*ranking(j,now)))
                 occupied={k:sum(j["net"]==k and j["job_id"] in self.active for j in rows) for k in (0,1)}
                 for j in waiting:
@@ -340,6 +365,9 @@ class Runtime:
 
     def done(self, jid, task):
         self.active.pop(jid,None)
+        if jid in self.viewers and jid not in self.deferred:
+            self.viewers.pop(jid,None)
+            self.callbacks.pop(jid,None)
         for key,value in list(self.live_media.items()):
             if value[0]==jid:self.live_media.pop(key,None)
         if not task.cancelled() and task.exception():
@@ -349,6 +377,13 @@ class Runtime:
     async def finish(self, j, status, result=None, error=None):
         jid=j["job_id"]
         async with self.db.tx():
+            if j["request_id"].startswith("live:"):
+                # Live video is ephemeral. Store neither a tool response nor media in history.
+                if status=="completed" and (not isinstance(result,dict) or result.get("ok") is not True):
+                    from .tool_access import STREAM_ERRORS
+                    reason=result.get("reason") if isinstance(result,dict) else None
+                    status,error="failed",reason if isinstance(reason,str) and reason in STREAM_ERRORS else "stream_unavailable"
+                result=None
             blob=self.db.key_cipher.encrypt(canonical(result)) if result is not None else None
             changed=await self.db.run("""UPDATE tool_jobs SET status=?,finished=?,result=?,error=?,payload=NULL
                 WHERE job_id=? AND finished IS NULL""",(status,time.time(),blob,error,jid))

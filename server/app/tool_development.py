@@ -5,7 +5,7 @@ import json
 import re
 import time
 
-from . import tool_capabilities, tool_management, tool_extensions
+from . import tool_capabilities, tool_management, tool_extensions, tool_library
 from . import instant, key_runner, skill_files, tool_history, tool_policy, tool_testing, tool_schema
 from .backend import BackendError
 from .service_tools import script_tools, tool_spec
@@ -22,7 +22,24 @@ SDK_BOUNDARY = (
     "Check search and requests for tools, SDK contracts, connections and open tickets. Prefer supported "
     "Python packages already allowed in this runtime. Pass only approved package digests from requests.packages in wheels for build. Never fetch packages in a job. Judge reuse by purpose and inputs/outputs, not names. "
     "Group shared needs, reuse existing tickets and request only the smallest missing reusable capability. "
+    "Check requests.tool_modules for built-in tool imports (no wheel). If av and PIL are listed, use them "
+    "in the Python tool for RTSP decoding and JPEG encoding. With gateway.network live=true, read declared "
+    "gateway.secret fields locally, percent-encode credentials in memory only, suppress library logs and never "
+    "return URLs or raw exceptions. Use av.open with TCP, bounded open/read timeouts, one decoder thread, "
+    "frame.to_image() and a bounded JPEG attachment or general/Instant gateway.preview. Mock live=false. "
+    "For general/Instant stream cards use exactly gateway.network and gateway.preview. In a live job require "
+    "job.get('preview_card') before connecting, then publish repeated JPEGs at <=3 fps and <=100 KiB for under 300s. "
+    "Return a preview:true .marui.json with only stream {label, tool_id, version, arguments} from tool_describe. "
+    "Do not invoke a card player directly. The user starts and approves playback separately. "
+    "No SDK adapter can read the vault or use these tool-only imports. Check last_failure_code and "
+    "last_failure_detail before retrying. Fix the prerequisite first. Never replay a cancelled request. "
     "Never file one SDK request per action. Distinguish missing setup, permission or approval from missing SDK support. "
+    "Never include top-level error in expected results. Keep negative cases using ok=false and a safe reason "
+    "code consistently in source, output_schema and expected. Check detail.paths or detail.path before correcting. "
+    "After search, preflight candidates with operations via build(scope='turn'). validated_only means offline "
+    "mocks passed, no handle, installation or live verification. For requested installation check proposals and search, "
+    "then submit the same fields with scope='library', verify the receipt before run. Never assume an unverified "
+    "relay, device endpoint or protocol exists. Confirm the actual device interface and prerequisites. "
     "In general, Instant or managed service, search then submit a "
     "library tool for direct LAN/Internet. Declare gateway.network in operations, "
     "mock it as {live:false} in mocks, branch on operation('gateway.network')['live'] and simulate offline. "
@@ -40,18 +57,23 @@ def guidance(specs):
            "Separate missing permissions, disconnected channels, unsupported operations and pending approval. "
            "In general/Instant, verified pure scripts inherit the key approval mode unless a version preference applies. Batch synthetic cases. Do not retry denied or expired approvals. "
            "For queued work use the existing job/card. Never replay uncertain effects."]
+    rules.append("Ubuntu runs as root in the persistent key guest. Tool jobs use ephemeral container root only when enabled for this key. Verify with os.geteuid() when needed. No host or other key access. Preserve approvals, network declarations and vault grants.")
     if "tool_secure_input" in names:
         rules.append("Use tool_secure_input with exact installed tool_id, version and stable target. Registration stores permanently without probing. For changes, direct the user to vault settings. No secret in forms, shell, model inputs, files or logs. Never claim the user authenticated merely because a card exists.")
     if "tool_search" in names:
-        rules.append("If needed search by purpose, then tool_describe. Call deferred tools with tool_call and exact ID/version. Refresh stale versions once.")
+        rules.append(tool_library.JSON_RESULTS)
+        rules.append("Search by purpose, then tool_describe. For on_demand use tool_call with top-level tool_id, "
+                     "version and nested arguments. Refresh stale versions once. Correct the listed request fields "
+                     "when detail.stage=request_validation and detail.executed=false. Check missing and invalid "
+                     "fields before blaming the device or credentials. Preserve all approvals.")
     if "general_memory_edit" in names:
-        rules.append("For requested changes within long-term memory topics use general_memory_read then general_memory_edit. Never send topics to general_markdown_edit. A delete action on an entry leaves the file intact.")
+        rules.append("For requested changes within MEMORY.md or daily journals use general_memory_read then general_memory_edit. Never send topics to general_markdown_edit. A delete action on an entry leaves the file intact.")
     if "general_memory_delete" in names:
-        rules.append("For an explicit whole-topic deletion read that exact topic first, then use general_memory_delete with the topic slug. Do not replace it with a blank memory or use shell access.")
+        rules.append("Only for explicit whole-journal deletion read that file first, then use general_memory_delete with memory/YYYY-MM-DD.md. MEMORY.md cannot be deleted. Do not replace it with a blank memory or use shell access.")
     if "tool_develop" in names:
         rules.append(SDK_BOUNDARY)
         rules.append("For missing reusable logic use tool_develop search before build or repair. Test with synthetic data. For an installation check proposals, search, then submit structured build fields. SKILL.md edits alone do not install tools. "
-                     "Run the verified handle in this turn. Check returned scope before claiming registration. "
+                     "Run only a returned executable handle in this turn. Check returned scope before claiming registration. "
                      "For general or Instant management use history or usage before proposing an approved change. Never report an optimization as a successful diagnostic. "
                      "For private state use gateway.state.* with explicit scope and revision. Use gateway.file.* for approved paths and gateway.card for typed interactive actions in general or Instant. For authentication consult requests.credential_contract and declare secret_fields and target_field. Services require separate grants in vault settings. For a failing linked script use diagnose then diagnosis. Distinguish blocked, untested and failed. For a feasible missing adapter use request_capability once and report the ticket and stage. Development is approved on the original chat card, deployment separately in its administrator dialog, including exact package sources, hashes, test evidence and scope. Any drift requires fresh review. Never request admin passwords. A queue or legacy review does not imply deployment. After deployment the server resumes once. Inspect requests and proposals first. For an interrupted automated request, including one without a receipt, only the owner can request a fresh proposal on the original card if available. Distinguish installation and live authorization. Require installation approval and verify its receipt. Never retry a live action. No credentials in arguments, code, state, files or chat.")
     return " ".join(rules)
@@ -59,10 +81,13 @@ def guidance(specs):
 
 from . import secret_contract
 NAME = "tool_develop"
-SPEC = tool_spec(NAME, secret_contract.GUIDE+"\n"+"""Develop a missing Python tool. First search existing and archived tools.
+REFERENCE_ACTIONS = (frozenset(tool_management.ACTIONS) - {"import", "optimize"}) | {
+    "diagnose", "diagnosis", "repair", "run"
+}
+SPEC = tool_spec(NAME, tool_library.JSON_RESULTS + "\n" + secret_contract.GUIDE+"\n"+"""Develop a missing Python tool. First search existing and archived tools. Ubuntu runs as root in the persistent key guest. Tool jobs use ephemeral container root only when enabled for this key. Verify with os.geteuid() when needed. No host or other key access. Preserve approvals, network declarations and vault grants.
 Group mock cases into tests for one build. General and Instant isolated runs use auto, conditional (isolated_tool rules), or ask. Temporary preferences end with this request. Saved preferences bind the current library version. Never request broader access to bypass a denial. Approval of a script does not authorize an SDK effect.
 General/Instant management uses the current linked tool_id and version. Use history, usage, configure with mode, archive to disable in this channel, restore with target_version, or export to attach a ZIP. Import with action import and name of a package in the owner's imports folder. No automatic linking. Optimize uses the current key policy. Changes and export require one-time approval.
-Use diagnose with tool_id and version to test one available tool without live effects. Use diagnosis to read its latest result. A declared tool or missing fixture is not a successful test.
+Use both tool_id and version at the top level for diagnose (offline test), diagnosis (latest result), history and usage. If detail.executed=false check detail.missing and detail.invalid before requesting a diagnosis. A declared tool or missing fixture is not a successful test.
 For an installation check proposals in this session first, search existing tools, then submit the same
 structured fields as build for one tool. Gateway creates scripts.json from these fields. Never send a
 filesystem path or SKILL.md as source. submit requires one-time approval and returns an installation receipt.
@@ -79,12 +104,13 @@ Queued is not deployed. Failed or restored requests require the owner to explici
 and the candidate build fields for a one-time installation proposal in the same session and channel.
 Use library scope. This requires explicit approval even when automatic registration is disabled.
 Check proposals and requests for the receipt and verified status. A replayed receipt is historical only. Search again to confirm the installed version is still linked. Never repeat a live action as part of resumption.
-Use build only when needed. Supply name, description, source defining run(args) returning a dict,
+A non-registering build with operations (turn, session, or auto-registration off) is offline verification only.
+For scripts without operations use run(args), otherwise run(job, operation). Return a dict. Supply name, description, source,
 object input_schema, output_schema, and synthetic tests [{input,expected}]. Never embed user data or secrets.
 When creating files, return _attachments entries with name, content, optional encoding and purpose.
 Classify each file by user intent: temporary, cache, delivery, reusable, permanent, or unknown if uncertain.
 Purpose is advisory only. Never claim that an attachment is permanently stored based on a label.
-Choose reusable=true only for general-purpose code. Use scope=session to reuse a verified tool only in this session. Otherwise it lasts for this turn.
+Choose reusable=true only for general-purpose code. For scripts without operations use scope=session for session reuse or turn for a temporary handle.
 Use run with the returned tool_id, version and arguments in this same turn. Use repair with tool_id, version,
 source and a new regression test for code defects. Never repeat external effects. No network or live SDK in tests.""",
     {"type":"object","required":["action"],"additionalProperties":False,"properties":{
@@ -115,6 +141,12 @@ def source_check(source):
         raise SheetsMcpError("tool_test_failed") from exc
 
 
+def operation_denied(reason, hint):
+    exc=SheetsMcpError("skill_operation_denied")
+    exc.detail={"reason":reason,"hint":hint}
+    return exc
+
+
 def make(owner,args):
     name,desc=args["name"],args["description"]
     if not re.fullmatch("[a-z][a-z0-9_]{0,47}",name) or not desc.isprintable() or not 1<=len(desc)<=400:
@@ -128,6 +160,8 @@ def make(owner,args):
         entry["wheels"]=args["wheels"]
     if args.get("operations"):
         ops=args["operations"]
+        if "gateway.secret" in ops:
+            raise operation_denied("secret_is_local", "Remove gateway.secret from operations and mocks. Use secret_fields and target_field with gateway.network.")
         if not isinstance(args.get("mocks"),dict) or set(ops)!=set(args["mocks"]) or "terminal.run" in ops:
             raise SheetsMcpError("invalid_tool_tests")
         tool_capabilities.network_mode(ops)
@@ -144,7 +178,7 @@ def make(owner,args):
     skill={"id":uid("skill"),"name":name,"content":desc,"files":[
         {"path":"scripts.json","content":encoded({name:entry})},{"path":entry["path"],"content":args["source"]}]}
     script_tools([skill])
-    tool_testing.cases(entry)
+    tool_testing.verification_cases(entry)
     return next(tool_history.scripts(owner,[skill]))
 
 
@@ -205,7 +239,7 @@ async def author(db,owner,item):
 async def validate_candidate(gateway,turn,item,attempts,extra=None):
     test=copy.deepcopy(item)
     if extra:
-        tool_testing.cases({**test.entry,"tests":extra})
+        tool_testing.verification_cases({**test.entry,"tests":extra})
     for attempt in range(attempts+1):
         try:
             source_check(test.files[test.entry["path"]])
@@ -258,7 +292,18 @@ class Development:
 
     async def call(self,args):
         try:
-            if self.signal.is_set() or not isinstance(args,dict) or len(encoded(args).encode())>131072 or not tool_schema.matches(args,SPEC["inputSchema"]):
+            if self.signal.is_set() or not isinstance(args,dict) or len(encoded(args).encode())>131072:
+                raise SheetsMcpError("invalid_candidate")
+            action = args.get("action")
+            if isinstance(action, str) and action in REFERENCE_ACTIONS:
+                fields = ("tool_id", "version")
+                if action == "run":
+                    fields += ("arguments",)
+                elif action == "restore":
+                    fields += ("target_version",)
+                if detail := tool_library.reference_error(args, fields=fields, handle=action == "run"):
+                    return False, encoded({"error": "invalid_candidate", "detail": detail})
+            if not tool_schema.matches(args,SPEC["inputSchema"]):
                 raise SheetsMcpError("invalid_candidate")
             if args["action"] in ("submit","resume"):
                 name=args.get("name")
@@ -331,7 +376,7 @@ class Development:
                 sid=self.turn["session_id"]
                 if action=="requests":
                     from . import secure_actions, sdk_library, sdk_packages
-                    return {"credential_contract":secret_contract.CONTRACT,"packages":await sdk_packages.available(db.tool_runtime),"extensions":[e for e in await sdk_library.catalog(db,owner) if e["kind"]=="extension"],"sdk":{k:v for k,v in tool_capabilities.SDK.items() if (k not in tool_capabilities.FILES if linked is not None else k in tool_capabilities.GENERAL)},"requests":await tool_capabilities.listing(db,owner,sid),
+                    return {"credential_contract":secret_contract.CONTRACT,**await sdk_packages.tool_inventory(db.tool_runtime),"extensions":[e for e in await sdk_library.catalog(db,owner) if e["kind"]=="extension"],"sdk":{k:v for k,v in tool_capabilities.SDK.items() if (k not in tool_capabilities.FILES if linked is not None else k in tool_capabilities.GENERAL)},"requests":await tool_capabilities.listing(db,owner,sid),
                             "secure_input":"Use tool_secure_input with tool_id, version and target after installation"}
                 if set(args)!={"action","name","capability","reason"}:
                     raise SheetsMcpError("invalid_capability_request")
@@ -403,11 +448,20 @@ class Development:
         if action=="run":
             return await self.run(item,permanent,args["arguments"],channel)
         operations=item.entry.get("operations",[])
-        if operations or install:
-            if linked is not None and set(operations).intersection(tool_capabilities.FILES):
-                raise SheetsMcpError("skill_operation_denied")
-            if not permanent or (linked is None and not set(operations)<=tool_capabilities.GENERAL) or (operations and linked is not None and not self.bridge):
-                raise SheetsMcpError("skill_operation_denied")
+        # Temporary SDK candidates can only use the synthetic, bridge-free harness.
+        # Keep the channel/SDK checks and never issue a handle or persist a session script.
+        validation_only=bool(operations) and not permanent
+        if linked is not None and set(operations).intersection(tool_capabilities.FILES):
+            raise operation_denied("general_only","File and card operations require a general or Instant chat.")
+        if linked is None and not set(operations)<=tool_capabilities.GENERAL:
+            raise operation_denied("service_only","Use only the operations exposed by search for this channel.")
+        if operations and linked is not None and not self.bridge:
+            raise operation_denied("missing_bridge","The managed service bridge is unavailable.")
+        from .sdk_library import check as check_sdk
+        if validation_only:
+            async with db.lock:
+                await check_sdk(db,owner,operations)
+        elif operations or install:
             request={"title":("도구 설치 및 연결 · " if install else "SDK 도구 등록 및 연결 · ")+item.name,"single_use":True,
                      "details":encoded({"channel":channel,"entry":item.entry,"source":args["source"]})}
             if linked is None:
@@ -427,13 +481,17 @@ class Development:
                                  args["tests"] if action=="repair" else None)
         async with db.tx():
             current,scope,skills=await access(db,self.turn)
-            from .sdk_library import check as check_sdk
-            await check_sdk(db,owner,item.entry.get("operations",[]))
+            await check_sdk(db,owner,operations)
             if ticket:
                 await tool_extensions.check_release(db,self.turn,ticket["id"])
             existing=await skill_files.load(db,owner)
             if self.signal.is_set() or (existing["revision"],current["revision"],scope,skills)!=stamp:
                 raise SheetsMcpError("tool_binding_changed")
+            if validation_only:
+                return {"status":"validated_only","scope":"validation","verified":True,
+                        "installed":False,"runnable":False,"live":False,"linked_channels":[],
+                        "tests_passed":len(item.entry["tests"]),"next":"submit",
+                        "hint":"Offline mocks only. For requested installation check proposals and search, then submit the same candidate with scope=library. Wait for approval and verify the receipt before run."}
             if not permanent and args.get("scope")=="session":
                 sid=self.turn["session_id"]
                 if (await db.one("SELECT 1 FROM session_tools WHERE session_id=? AND name=?",(sid,item.name))

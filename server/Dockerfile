@@ -21,6 +21,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY codex.toml /etc/gateway/codex.toml
 COPY app app
+COPY docs/guideline/workspace docs/guideline/workspace
+COPY docs/guideline/service docs/guideline/service
 COPY scripts scripts
 COPY update.md update.md
 USER gateway

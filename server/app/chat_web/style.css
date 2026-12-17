@@ -1106,3 +1106,10 @@ iframe.runner-preview { height:60dvh; }
 .vault-editor button:hover { text-decoration:underline; }
 .vault-editor button:focus-visible { outline:2px solid currentColor; }
 .vault-editor section { border-block-start:1px solid color-mix(in srgb,currentColor 18%,transparent); padding-top:.65rem; }
+
+.tool-player { display:grid; gap:.45rem; grid-template-columns:minmax(0,1fr); margin-block:.5rem; padding:.75rem; background:var(--surface); border-radius:.75rem; overflow-wrap:anywhere; }
+.tool-player p { margin:0; }
+.tool-player img { max-height:60vh; object-fit:contain; background:var(--bg); border-radius:.5rem; }
+.tool-player button { justify-self:start; color:var(--accent); }
+.tool-player [hidden] { display:none; }
+.player-review p { margin-block:.35rem; }

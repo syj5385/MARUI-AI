@@ -26,3 +26,11 @@ app/builtin_skills/google_sheet_bank_account/
 **/*.zip
 
 .private/
+
+!docs/
+!docs/guideline/
+!docs/guideline/workspace/
+!docs/guideline/workspace/*.md
+app/general_defaults/
+!docs/guideline/service/
+!docs/guideline/service/*.md

@@ -103,3 +103,49 @@ async def test_invalid_manifests_are_distinct_and_redacted(server,monkeypatch):
     assert (await flow.get(dev.db,rid))["state"]=="review"
     assert len(calls)==3 and calls[1]["previous"]!=calls[2]["previous"]
     assert "never persist" not in str(calls)
+
+
+@pytest.mark.asyncio
+async def test_failure_history_survives_retry_and_cancel(server,monkeypatch):
+    dev,rid=await enqueue(server)
+    db=dev.db
+    stops=iter(["auth","package","private fixture text"])
+    async def generate(*args):
+        return json.dumps({"stop":next(stops)})
+    monkeypatch.setattr(agent,"generate",generate)
+    monkeypatch.setattr(sdk,"baseline",base)
+    for i,code in enumerate(("auth","package","unsupported"),1):
+        await agent.develop(server.gateway,rid)
+        row=await flow.get(db,rid)
+        assert row["state"]=="failed" and not row["release"]
+        response=await server.post("/v1/tool-library/requests",headers=KEY,json={
+            "request_id":rid,"revision":row["revision"],"action":"retry" if i<3 else "cancel"})
+        assert response.is_success
+        card=response.json()
+        assert card["last_failure"]["code"]==code and card["last_failure"]["attempts"]==i
+        assert agent.STOP_REASONS[code] in card["detail"]
+        record=(await dev.handle({"action":"requests"}))["requests"][0]
+        assert record["last_failure_code"]==code and agent.STOP_REASONS[code] in record["last_failure_detail"]
+    restored=await flow.card(db,row["card_turn"])
+    assert restored==card and card["actions"]==[] and card["state"]=="cancelled"
+    failures=await db.all("SELECT * FROM extension_failures ORDER BY revision")
+    assert [r["code"] for r in failures]==["auth","package","unsupported"]
+    assert "private fixture text" not in str(failures)
+    async with db.tx():
+        await db.run("DELETE FROM extension_failures")
+    legacy=await flow.card(db,row["card_turn"])
+    assert "실패 3회" in legacy["detail"] and "기록되지 않았습니다" in legacy["detail"]
+    assert legacy["last_failure"]["code"] is None and not legacy["actions"]
+
+
+@pytest.mark.asyncio
+async def test_model_error_has_safe_diagnostic(server,monkeypatch):
+    dev,rid=await enqueue(server)
+    async def broken(*args):
+        raise RuntimeError("opaque provider message")
+    monkeypatch.setattr(agent,"generate",broken)
+    monkeypatch.setattr(sdk,"baseline",base)
+    await agent.develop(server.gateway,rid)
+    card=await flow.view(dev.db,await flow.get(dev.db,rid))
+    assert card["last_failure"]["code"]=="model"
+    assert "opaque provider message" not in str(card)

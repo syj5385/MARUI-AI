@@ -18,7 +18,7 @@
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/keys/app.js?v=direct-vault-1"></script>
+  <script defer src="/keys/app.js?v=tool-root-1"></script>
 </head>
 <body>
   <header class="topbar key-topbar">
@@ -156,6 +156,8 @@
           <label for="issue-runner-disk">저장공간 한도 (GiB)</label>
           <input id="issue-runner-disk" type="number" min="1" max="2147483647" step="1" value="8" required>
           <label class="option"><input id="issue-shell-access" type="checkbox">서비스의 Runner 실행 승인 허용</label>
+          <label class="option"><input id="issue-tool-root" type="checkbox">도구 러너 내부 root 권한 허용</label>
+          <small class="option-help">이 키의 도구가 일회성 컨테이너의 시스템 파일을 변경할 수 있습니다. 작업 종료 시 변경 사항은 사라집니다. 외부 통신과 실행 승인은 별도입니다.</small>
           <label class="option"><input id="issue-runner-network" type="checkbox">외부 네트워크 접근 허용 (인터넷 및 LAN)</label>
           <small class="option-help">저장공간은 파일과 설치한 패키지를 보관하는 영구 디스크입니다.</small>
         </fieldset>
@@ -169,7 +171,7 @@
           </button>
         </div>
         <div id="default-instructions-preview" class="markdown-preview is-empty"></div>
-        <textarea id="default-instructions" name="default_instructions" maxlength="10000" hidden></textarea>
+        <textarea id="default-instructions" name="default_instructions" hidden></textarea>
       </div>
       <div class="dialog-actions decision-actions"><button class="button primary" type="submit">키 발급</button></div>
     </form>
@@ -213,6 +215,8 @@
           <label for="edit-runner-disk">저장공간 한도 (GiB)</label>
           <input id="edit-runner-disk" type="number" min="1" max="2147483647" step="1" value="8" required>
           <label class="option"><input id="edit-shell-access" type="checkbox">서비스의 Runner 실행 승인 허용</label>
+          <label class="option"><input id="edit-tool-root" type="checkbox">도구 러너 내부 root 권한 허용</label>
+          <small class="option-help">이 키의 도구가 일회성 컨테이너의 시스템 파일을 변경할 수 있습니다. 작업 종료 시 변경 사항은 사라집니다. 외부 통신과 실행 승인은 별도입니다.</small>
           <label class="option"><input id="edit-runner-network" type="checkbox">외부 네트워크 접근 허용 (인터넷 및 LAN)</label>
           <small class="option-help">저장공간은 파일과 설치한 패키지를 보관하는 영구 디스크입니다.</small>
         </fieldset>
@@ -230,7 +234,7 @@
           </button>
         </div>
         <div id="edit-default-instructions-preview" class="markdown-preview is-empty" aria-describedby="edit-instructions-note"></div>
-        <textarea id="edit-default-instructions" maxlength="10000" hidden></textarea>
+        <textarea id="edit-default-instructions" hidden></textarea>
         <p id="edit-instructions-note" class="field-note">저장하면 이 키의 다음 요청부터 적용됩니다. 지침을 지우려면 빈칸으로 저장하세요.</p>
       </div>
       <div class="dialog-actions decision-actions"><button class="button primary" type="submit">저장</button></div>

@@ -1,0 +1,106 @@
+{
+  "rtsp_live": {
+    "target_field": "device",
+    "secret_fields": [
+      {
+        "id": "username",
+        "kind": "username",
+        "label": "사용자 이름",
+        "purpose": "기기 로그인"
+      },
+      {
+        "id": "password",
+        "kind": "password",
+        "label": "비밀번호",
+        "purpose": "기기 로그인"
+      }
+    ],
+    "operations": [
+      "gateway.network",
+      "gateway.preview"
+    ],
+    "mocks": {
+      "gateway.network": {
+        "live": false
+      },
+      "gateway.preview": {
+        "published": true
+      }
+    },
+    "input_schema": {
+      "type": "object",
+      "required": [
+        "device",
+        "stream"
+      ],
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "보관함에 연결된 카메라의 사설 IPv4 주소"
+        },
+        "stream": {
+          "type": "string",
+          "enum": [
+            "stream1",
+            "stream2"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "simulated": {
+          "type": "boolean"
+        },
+        "frames": {
+          "type": "integer"
+        }
+      }
+    },
+    "tests": [
+      {
+        "input": {
+          "device": "10.1.2.3",
+          "stream": "stream1"
+        },
+        "expected": {
+          "ok": true,
+          "simulated": true
+        }
+      },
+      {
+        "input": {
+          "device": "192.168.0.4",
+          "stream": "stream2"
+        },
+        "expected": {
+          "ok": true,
+          "simulated": true
+        }
+      },
+      {
+        "input": {
+          "device": "127.0.0.1",
+          "stream": "stream2"
+        },
+        "expected": {
+          "ok": false,
+          "reason": "invalid_target"
+        }
+      }
+    ],
+    "path": "scripts/rtsp_live.py",
+    "description": "일반·Instant RTSP 영상 전용. 실시간 재생 카드는 preview:true인 .marui.json에 stream={label,tool_id,version,arguments:{device,stream}}을 넣습니다. tool_call 직접 실행 금지. 연결된 사설 IPv4, stream1 또는 stream2, TCP 554, 보관함 계정, 재생 확인 필요. 무음 최대 5분. Ubuntu FFmpeg 불필요."
+  }
+}

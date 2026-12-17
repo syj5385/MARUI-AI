@@ -5,8 +5,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from . import chat_uploads
+
 IMAGE_LIMIT = 240_000
-ATTACHMENT_BODY_LIMIT = 2 * 1024 * 1024
+ATTACHMENT_BODY_LIMIT = 56 * 1024 * 1024  # Four 10 MiB files in Base64 plus JSON.
 REPLY_IMAGE_LIMIT = 8 * 1024 * 1024
 IMAGE_RPC_LIMIT = 12 * 1024 * 1024
 IMAGE_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
@@ -16,19 +18,24 @@ ImageData = Annotated[str, StringConstraints(min_length=8, max_length=IMAGE_LIMI
 class Attachment(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["image", "video", "text"]
+    kind: Literal["image", "video", "text", "zip"]
     name: Annotated[str, StringConstraints(min_length=1, max_length=180)]
-    text: Annotated[str, StringConstraints(min_length=1, max_length=32_000)] | None = None
+    text: Annotated[str, StringConstraints(min_length=1, max_length=chat_uploads.FILE_LIMIT)] | None = None
+    data: Annotated[str, StringConstraints(min_length=4, max_length=chat_uploads.ENCODED_LIMIT)] | None = None
     frames: list[ImageData] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def validate_payload(self):
         if not self.name.isprintable():
             raise ValueError("Invalid attachment name")
-        if self.kind == "text":
-            if self.frames or not self.text or "\x00" in self.text:
-                raise ValueError("Expected a text attachment")
+        if self.kind in ("text", "zip"):
+            if self.frames or (self.data is None) == (self.text is None):
+                raise ValueError("Expected one attachment payload")
+            if self.kind == "zip" and (self.data is None or not self.name.lower().endswith(".zip")):
+                raise ValueError("Expected a ZIP attachment")
             return self
+        if self.data is not None:
+            raise ValueError("Expected media frames")
         if self.text is not None or not self.frames or (self.kind == "image" and len(self.frames) != 1):
             raise ValueError("Expected JPEG attachment frames")
         for frame in self.frames:
@@ -47,6 +54,9 @@ def prompt_blocks(value):
     blocks = [{"type": "text", "text": value["message"]}]
     for item in value["attachments"]:
         name = item["name"]
+        if "upload_id" in item:
+            blocks.append({"type": "text", "text": chat_uploads.prompt(item)})
+            continue
         if item["kind"] == "text":
             blocks.append({"type": "text", "text": f"Attached text file: {name}\n\n{item['text']}"})
             continue

@@ -59,6 +59,8 @@ Bearer API 클라이언트는 연결되지 않은 세션에 `POST S/chat`으로 
 
 세션 상태는 `active`, `idle`, `closed`, `expired`, `unavailable`입니다. `GET S`의 `current_turn`은 null 또는 `{"turn_id":"turn_…","status":"running"}`입니다. 기본 페이지 크기는 50, 최대 100이며 offset은 0부터 시작합니다. 응답은 `{"data":[…],"next_offset":null}`이고 결과가 더 있으면 `next_offset`이 정수입니다.
 
+일반·Instant의 `attachments`는 최대 4개입니다. UTF-8 텍스트는 `{"kind":"text","name":"notes.txt","text":"..."}` 또는 원본 바이트를 Base64로 인코딩한 `data` 필드를 사용합니다. ZIP은 `{"kind":"zip","name":"files.zip","data":"..."}`입니다. 파일당 10MiB, 전체 JSON 56MiB이므로 큰 텍스트는 `data`로 보내세요.
+
 **SessionChat**은 필수 `message` 문자열(1–32,000자), 선택 `stream`과 `async` 불리언을 받습니다. 두 옵션의 기본값은 false이며 둘 중 하나만 활성화할 수 있습니다.
 
 ```json

@@ -104,7 +104,7 @@ async def flush(db,owner):
         await db.run("UPDATE extension_workflows SET notice_turn=? WHERE request_id=?",(notice,r["request_id"]))
 
 
-async def change(db,row,state,actor,*,detail="",release=None,review=None,authority=None):
+async def change(db,row,state,actor,*,detail="",failure_code=None,release=None,review=None,authority=None):
     """Must run in the same transaction as the action that caused the change."""
     rid, rev, now = row["request_id"], row["revision"], time.time()
     if state not in STATES or not await db.run("""UPDATE extension_workflows SET state=?,revision=revision+1,
@@ -114,6 +114,10 @@ async def change(db,row,state,actor,*,detail="",release=None,review=None,authori
         raise BackendError("extension_changed",409)
     await db.run("INSERT INTO extension_events VALUES(?,?,?,?,?,?)",
                  (rid,rev+1,state,actor,release or row["release"],now))
+    if state=="failed":
+        # Keep only server-authored summaries. Neither prompts nor exception bodies are diagnostics.
+        await db.run("INSERT INTO extension_failures VALUES(?,?,?,?)",
+                     (rid,rev+1,failure_code or "development_failed",detail))
     await db.run("UPDATE automation_messages SET ready=?,seen=0 WHERE turn_id IN (?,?)",
                  (now,row["card_turn"],row["notice_turn"]))
     if state in ("rejected","cancelled"):
@@ -121,11 +125,27 @@ async def change(db,row,state,actor,*,detail="",release=None,review=None,authori
     return await get(db,rid)
 
 
+async def last_failure(db, rid):
+    # Pre-upgrade cancellations retained the event but erased its detail.
+    return await db.one("""SELECT e.revision,e.created,f.code,f.detail,
+        (SELECT count(*) FROM extension_events WHERE request_id=e.request_id AND state='failed') AS attempts
+        FROM extension_events e LEFT JOIN extension_failures f USING(request_id,revision)
+        WHERE e.request_id=? AND e.state='failed' ORDER BY e.revision DESC LIMIT 1""",(rid,))
+
+
 async def view(db,row):
     state = row["state"]
     result = dict(request_id=row["request_id"], revision=row["revision"], state=state,
                   label=STATES[state], tool=row["tool_name"], capability=row["capability"],
                   reason=row["reason"], detail=row["detail"], actions=[])
+    if state in ("failed","cancelled","queued","developing","testing","paused"):
+        failure=await last_failure(db,row["request_id"])
+        if failure:
+            result["last_failure"]=failure
+            if state!="failed":
+                previous=failure["detail"] or "이전 버전에 상세 사유가 기록되지 않았습니다."
+                result["detail"]=(result["detail"]+" · " if result["detail"] else "") + (
+                    f"실패 {failure['attempts']}회 · 직전 사유 — {previous}")
     if state in ("requested","queued","paused","developing","testing","review","failed","restored","legacy") and await permitted(db,row):
         result["actions"] = {"requested":["develop","reject"],"review":["deploy","decline"],
                              "paused":["extend","cancel"]}.get(state,["cancel"])

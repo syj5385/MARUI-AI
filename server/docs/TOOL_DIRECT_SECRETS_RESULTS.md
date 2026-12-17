@@ -4,10 +4,17 @@
 
 [설계](TOOL_DIRECT_SECRETS_DESIGN.md) · [구현 계획](TOOL_DIRECT_SECRETS_IMPLEMENTATION_PLAN.md) · [진행 기록](TOOL_LIBRARY_STAGE_PROGRESS.md) · [목차](TOOL_LIBRARY_INDEX.md)
 
+## 2026-12-17 KST 실시간 영상 카드 검증
+
+- [RTSP 영상 도구](../examples/rtsp-live/SKILL.md)를 사용자가 요청한 키의 일반·Instant에만 연결했다. 기존 카메라 도구와 허가는 그대로 두고 동의한 보관함 계정만 영상 도구의 단일 대상에 연결했다. 매회 카드에서 실행을 확인한다. 새 영상은 자동 재생·녹화하지 않는다.
+- 운영 Gateway와 Runner Controller를 배포했다. HTTPS 상태와 채팅 자바스크립트의 배포본 일치, 기존 키 세 개의 지침 원문에 새 공통 항목 한 번씩 반영, 실제 스킬 목록과 계정 연결, 원래 Instant 답변의 카드 및 컨트롤 응답을 확인했다. 사용자가 승인한 1회 재생에서 첫 화면 수신까지 약 3.2초, 800×450 JPEG를 19.3초간 56회 수신했으며 서로 다른 화면은 52개였다. 종료 후 추가 프레임이 없었고 작업 입력·결과가 비워졌으며 해당 실행 컨테이너가 종료됐다.
+- 서버 회귀 테스트 222개, 보완 후 관련 테스트 12개, 격리된 RTSP·JPEG 테스트 2개를 실행했다. 일반·Instant 도구와 계정 변경 시 차단, 다른 키 격리, 단건 승인 재사용 거절, 기본·개인·빈 지침의 원문과 실행 안내, 재시작과 키 교체 후 중복 방지를 포함한다. 360×800, 800×360, 1280×850 브라우저에서 모의 영상으로 취소·재생·닫기·다시 재생·화면 이탈을 확인했다. 실제 휴대폰 WebView, 최대 5분 전체 재생, 실제 모델의 새 카드 생성은 확인하지 않았다.
+- 정상 이미지와 복구본은 Gateway 7803251e1f7a / 10133f7a039f, Runner Controller 354a6cdd34af / 855e1aa4c86e다. 아래는 이전 배포 시점의 기록이다.
+
 ## 사용 방법
 
 1. 일반 대화 또는 Instant에서 필요한 도구를 요청한다. 마루이는 기존 도구와 `tool_develop`의 `requests`를 확인한다. 직접 통신은 `gateway.network`를 선언하고, 계정이 필요하면 `credential_contract`의 `secret_fields`와 `target_field`를 사용한다.
-2. 설치 예제는 합성 입력과 예상 출력으로 작성한다. `operation("gateway.network")["live"]`가 거짓이면 기기에 접속하지 않는다. 설치 승인 후 `installed`, 영수증 ID, 버전과 연결 채널을 확인한다.
+2. 설치 예제는 합성 입력과 예상 출력으로 작성한다. `operation("gateway.network")["live"]`가 거짓이면 기기에 접속하지 않는다. `search` 후 `build(scope=turn)`에서 `validated_only`와 통과 건수를 확인한다. 예상된 거절은 `ok=false`와 `reason`으로 검증한다. `reserved_output_error`는 최상위 `error`가 있는 예제 경로를 알려준다. 설치 요청이면 `proposals`와 `search`를 확인하고 `submit(scope=library)`으로 제출한다. 설치 승인 후 `installed`, 영수증 ID, 버전과 연결 채널을 확인한다.
 3. `tool_secure_input`에 설치한 tool_id, version, target을 보내 원래 대화에서 입력 카드를 연다. 설정 → 도구 관리 → 비밀값 보관함에서도 등록한다. 입력 창의 일회성 확인은 2분간 유효하다. 계정 원본은 키별로 암호화해 계속 보관한다. 등록만으로 인증을 시도하지 않는다.
 4. 실행할 때는 일반 인자에 대상 ID만 사용한다. 도구 내부에서 `operation("gateway.secret", field="password")["value"]`로 승인된 필드를 읽는다. 사용자가 허용한 동작에만 사용한다. 인증 거절 시 그 사실을 알리고 자동으로 다른 계정을 시도하지 않는다.
 5. 기존 값 교체·삭제는 설정에서 한다. 같은 계정의 비밀번호만 교체하면 기존 승인 설정을 유지한다. 계정이나 도구가 바뀌면 다시 승인한다. 예약의 계정을 변경할 때 선택하지 않은 예약은 보류되며, 원래 수동 중지한 예약은 자동으로 시작하지 않는다.
