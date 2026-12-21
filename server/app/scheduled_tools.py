@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from cryptography.fernet import InvalidToken
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import vault, tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
+from . import skill_versions, vault, tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid, utc
 
@@ -33,6 +33,8 @@ def permitted(operations, *, service=False):
 async def credential(db,owner,script,tool,channel):
     if not vault.fields(script):
         return None
+    if vault.secret_contract.binding(script.entry):
+        raise ValueError("대화 임시 비밀값을 사용하는 도구는 예약할 수 없습니다.")
     if channel.startswith("service:"):
         raise ValueError("서비스 전용 계정은 예약에 상속되지 않습니다. 일반 또는 Instant에서 연결하세요.")
     if tool.clock and "{{" in str(tool.arguments.get(script.entry["target_field"],"")):
@@ -171,7 +173,7 @@ async def allowed(db,owner,sid):
         "SELECT tool_id,version,status FROM tool_checks WHERE owner_id=?",(owner,))}
     result=[]
     for script in tool_history.scripts(owner,catalog["skills"]):
-        if ((rid and vault.fields(script)) or not permitted(script.entry.get("operations",[]),service=bool(rid)) or tool_policy.mode(cfg,script.tool_id,channel)=="disabled"
+        if (vault.secret_contract.binding(script.entry) or (rid and vault.fields(script)) or not permitted(script.entry.get("operations",[]),service=bool(rid)) or tool_policy.mode(cfg,script.tool_id,channel)=="disabled"
                 or (script.skill["id"] not in linked if rid else channel not in tool_policy.rule(cfg,script.tool_id)["links"])):
             continue
         result.append((script,checks.get((script.tool_id,script.version),"legacy"),channel))
@@ -212,42 +214,41 @@ async def pinned(db,owner,current,version):
                        (owner,current.tool_id,version))
     if check and check["status"]=="failed":
         raise ValueError("도구 검증에 실패했습니다.")
-    if current.version==version:
-        return current
-    row=await db.one("SELECT entry,hashes FROM tool_snapshots WHERE owner_id=? AND tool_id=? AND version=?",
-                     (owner,current.tool_id,version))
-    if not row:
-        raise ValueError("저장된 도구 버전을 사용할 수 없습니다.")
-    entry=json.loads(row["entry"])
-    if set(entry.get("operations",[]))!=set(current.entry.get("operations",[])) or entry.get("wheels",[])!=current.entry.get("wheels",[]):
+    item=await skill_versions.snapshot(db,owner,current,version)
+    if (set(item.entry.get("operations",[]))!=set(current.entry.get("operations",[]))
+            or item.entry.get("wheels",[])!=current.entry.get("wheels",[])):
         raise ValueError("도구의 실행 권한이나 패키지가 변경됐습니다.")
-    files={}
-    for name,sha in json.loads(row["hashes"]).items():
-        blob=await db.one("SELECT content FROM tool_source_files WHERE owner_id=? AND sha=?",(owner,sha))
-        if not blob or digest(blob["content"])!=sha:
-            raise ValueError("이전 도구의 소스를 확인할 수 없습니다.")
-        files[name]=blob["content"]
-    item=tool_history.Script(current.tool_id,current.skill,current.name,entry,files,{current.name:entry})
-    if item.version!=version:
-        raise ValueError("도구 버전이 변경됐습니다.")
     return item
 
 
 async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
-    match=next((x for x in await allowed(db,owner,sid) if x[0].tool_id==tool.tool_id),None)
-    if not match:
-        raise ValueError("도구 연결, 실행 권한과 Ubuntu Runner 설정을 확인하세요.")
-    current,state,channel=match
-    if register and current.version!=tool.version:
-        raise ValueError("도구가 변경됐습니다. 현재 버전을 확인하고 다시 선택하세요.")
-    script=await pinned(db,owner,current,tool.version)
+    session=await active_session(db,owner,sid)
+    if not session:
+        raise ValueError("예약 세션을 사용할 수 없습니다.")
+    if not register and not session["managed_service_id"]:
+        channel="instant" if session["instant"] else "general"
+        try:
+            script,_=await skill_versions.bound(db,owner,sid,tool.tool_id,tool.version,channel,library_only=True)
+        except SheetsMcpError as exc:
+            raise ValueError({"tool_version_changed":"예약한 버전의 파일이나 실행 설정을 확인할 수 없습니다.",
+                              "tool_test_failed":"예약한 버전이 검증에 실패했습니다.",
+                              "skill_operation_denied":"예약한 버전의 SDK 권한을 확인하세요."}.get(
+                                  exc.code,"예약한 스킬의 연결과 사용 권한을 확인하세요.")) from exc
+    else:
+        match=next((x for x in await allowed(db,owner,sid) if x[0].tool_id==tool.tool_id),None)
+        if not match:
+            raise ValueError("도구 연결, 실행 권한과 Ubuntu Runner 설정을 확인하세요.")
+        current,state,channel=match
+        if register and current.version!=tool.version:
+            raise ValueError("도구가 변경됐습니다. 현재 버전을 확인하고 다시 선택하세요.")
+        script=await pinned(db,owner,current,tool.version)
     args=dict(tool.arguments)
     if tool.file:
         if channel.startswith("service:") or not await db.one(
                 "SELECT 1 FROM clients WHERE owner_id=? AND (runner_file_access OR role='operator')",(owner,)):
             raise ValueError("Runner 파일 관리 권한이 필요합니다.")
         args[tool.file.field]="file"
-    if upgrade and state=="verified" and script.version!=current.version:
+    if session["managed_service_id"] and upgrade and state=="verified" and script.version!=current.version:
         # Exact non-input contract and package match. Input changes must still accept the approved data.
         def contract(s):
             return {k:v for k,v in s.entry.items() if k not in {"description","tests","input_schema","mocks"}}
@@ -448,7 +449,11 @@ async def queue(service,row):
             selected = tool.model_copy(update={"version":row["version"]})
             catalog = await skill_files.load(db,row["owner_id"])
             current = tool_history.target(row["owner_id"],catalog,selected.tool_id)
-            script = await pinned(db,row["owner_id"],current,selected.version)
+            if row["channel"] in ("general","instant"):
+                script,_=await skill_versions.bound(db,row["owner_id"],row["session_id"],selected.tool_id,
+                                                    selected.version,row["channel"],library_only=True)
+            else:
+                script = await pinned(db,row["owner_id"],current,selected.version)
             if row["channel"] in ("general","instant"):
                 await check_policy(db,row["owner_id"],script)
             operations = ScheduledOperations(script) if script.entry.get("operations") else None
@@ -497,10 +502,11 @@ async def prune(db,now):
     # Retain the schedule definition and delivered conversation separately from run details.
     await db.run("""DELETE FROM automation_runs WHERE id IN (
         SELECT history_id FROM scheduled_tool_runs WHERE finished IS NOT NULL
+        AND id NOT IN (SELECT id FROM unfinished_tool_runs)
         AND finished<=? - 86400 * CASE WHEN state IN ('unknown','failed') OR delivery='failed' THEN 14 ELSE 7 END
     )""",(now,))
     await db.run("""DELETE FROM scheduled_tool_runs WHERE history_id IS NULL AND finished IS NOT NULL
-        AND delivery!='pending' AND finished<=? - 86400 * CASE
+        AND id NOT IN (SELECT id FROM unfinished_tool_runs) AND finished<=? - 86400 * CASE
             WHEN state IN ('unknown','failed') OR delivery='failed' THEN 14 ELSE 7 END""",(now,))
 
 

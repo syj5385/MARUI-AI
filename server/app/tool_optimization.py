@@ -11,7 +11,7 @@ from typing import Annotated
 import aiohttp
 from pydantic import BaseModel,ConfigDict,Field
 
-from . import scheduled_tools,tool_library,tool_policy,tool_history,skill_files,tool_files
+from . import skill_versions, tool_capabilities, scheduled_tools,tool_library,tool_policy,tool_history,skill_files,tool_files
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest,encoded,uid,utc
 from .tool_controller import canonical,checksum
@@ -78,6 +78,33 @@ async def notice(db,owner,text):
         WHERE owner_id=? AND enabled AND instant AND status IN ('active','idle')""",(owner,))
     if session:
         return await scheduled_tools.note(db,session["session_id"],"tool_maintenance",text,time.time())
+
+
+async def track_removals(db,owner,before,after):
+    """Record observed removals only. Never guess deletion time from an old activation."""
+    from . import skill_history, skill_edits, skill_format
+    old={t.tool_id:t.skill["id"] for t in tool_history.scripts(owner,before)}
+    current={t.tool_id for t in tool_history.scripts(owner,after)}
+    for tid in current-old.keys():
+        await db.run("DELETE FROM retired_skill_entries WHERE owner_id=? AND tool_id=?",(owner,tid))
+    if old.keys()<=current:
+        return
+    config=await tool_policy.settings(db,owner)
+    for tid in old.keys()-current:
+        sid=old[tid]
+        if (await skill_history.origin(db,owner,sid)!="tool" or await skill_edits.shared(db,owner,sid)
+                or tool_policy.rule(config,tid)["protected"]):
+            continue
+        remaining=next((s for s in after if s["id"]==sid),None)
+        if remaining:
+            # A malformed registration cannot establish that an entry was removed.
+            try:
+                declared=skill_format.declarations(remaining)
+                if not isinstance(declared,dict) or len(declared)!=len(list(tool_history.scripts(owner,[remaining]))):
+                    continue
+            except (TypeError,ValueError,KeyError):
+                continue
+        await db.run("INSERT OR REPLACE INTO retired_skill_entries VALUES(?,?,?,?)",(owner,tid,sid,time.time()))
 
 
 async def catalog_changed(db,owner,before,after):
@@ -175,7 +202,7 @@ async def card_versions(db,owner):
     result=set()
     rows=await db.all("""SELECT a.data FROM reply_views v JOIN reply_artifacts a USING(turn_id,position)
         JOIN turns t USING(turn_id) JOIN sessions s USING(session_id)
-        WHERE s.owner_id=? AND t.ordinal>=s.context_start AND v.mime=?
+        WHERE s.owner_id=? AND s.status!='closed' AND t.ordinal>=s.context_start AND v.mime=?
         AND instr(a.data,'tool_id')>0""",(owner,interactive_view.MIME))
     for row in rows:
         view=interactive_view.parse(row["data"])
@@ -187,12 +214,7 @@ async def card_versions(db,owner):
 
 
 async def references(db,owner):
-    return {r["tid"] for r in await db.all("""SELECT json_extract(q.spec,'$.tool.tool_id') tid FROM schedules q
-        JOIN sessions USING(session_id) WHERE owner_id=? AND q.status IN ('active','paused')
-        UNION SELECT json_extract(r.spec,'$.tool.tool_id') FROM scheduled_tool_runs r
-        JOIN sessions USING(session_id) WHERE owner_id=? AND r.state IN ('checking','waiting','ready','queued')
-        UNION SELECT tool_id FROM tool_jobs WHERE owner_id=? AND finished IS NULL
-        UNION SELECT tool_id FROM tool_check_leases WHERE owner_id=?""",(owner,owner,owner,owner)) if r["tid"]}
+    return {tid for tid,_ in await skill_versions.references(db,owner)}
 
 
 async def ai_entries(db,owner,catalog):
@@ -238,7 +260,9 @@ async def plan(db,owner,catalog,policy,now):
                         b["registration_id"]==rid and b["matched"] and b["enabled"] for b in tool["bindings"]):
                     continue
             elif (ch not in ("instant","general") or rule[ch]!="inherit" or
-                    tool["kind"]=="script" and (ch not in rule["links"] or tool["operations"])):
+                    tool["kind"]=="script" and (ch not in rule["links"]
+                    or not set(tool["operations"])<=tool_capabilities.GENERAL
+                    or tool_capabilities.missing(tool["operations"]))):
                 continue
             if ch.startswith("service:") and not config.get("service_enabled",True):
                 continue
@@ -323,6 +347,13 @@ async def retained_environments(db,owner,image):
         if (row["tool_id"] in refs or tool_policy.rule(config,row["tool_id"])["protected"]
                 or (row["tool_id"],row["version"]) in cards):
             retain(json.loads(row["entry"]))
+    for row in await db.all("""SELECT e.*,v.body FROM session_version_entries e JOIN session_skill_versions v
+        USING(session_id,skill_id,revision) JOIN sessions s USING(session_id) WHERE s.owner_id=?""",(owner,)):
+        if row["tool_id"] in refs or (row["tool_id"],row["version"]) in cards:
+            from .skill_storage import unpack
+            skill=await unpack(db,owner,row["body"],session=row["session_id"])
+            for item in tool_history.scripts(owner,[skill]):
+                retain(item.entry)
     return ids
 
 
@@ -447,30 +478,68 @@ async def worker(service):
         db.optimize_wake.clear()
 
 
-async def prune_versions(db,owner,catalog,now):
-    """Inside the optimizer transaction. Skip unknown sources, references and protected tools."""
+async def removable_versions(db,owner,catalog,now):
+    """Same retention calculation for settings and the final transactional recheck."""
     if catalog["issues"]:
-        return 0
+        return set()
     config=await tool_policy.settings(db,owner)
-    refs=await references(db,owner)
-    removed=0
-    cards=await card_versions(db,owner)
+    pins=await skill_versions.references(db,owner) | await card_versions(db,owner)
+    candidates=set()
     eligible=await ai_entries(db,owner,catalog)
     for tool in catalog["tools"]:
         tid=tool["id"]
-        if tid not in eligible or tid in refs or tool_policy.rule(config,tid)["protected"]:
+        if tid not in eligible or tool_policy.rule(config,tid)["protected"]:
             continue
         history=await db.all("""SELECT a.version, max(a.changed_at) AS used, c.status
-            FROM tool_activations a LEFT JOIN tool_checks c USING(owner_id,tool_id,version)
+            FROM tool_activations a JOIN tool_snapshots s USING(owner_id,tool_id,version)
+            LEFT JOIN tool_checks c USING(owner_id,tool_id,version)
             WHERE a.owner_id=? AND a.tool_id=? AND a.version<>?
             GROUP BY a.version ORDER BY max(a.sequence) DESC""",(owner,tid,tool["version"]))
         keep={r["version"] for r in history[:5]}
         keep.update([r["version"] for r in history if r["status"]=="verified"][:5])
         for r in history:
-            if r["version"] not in keep and (tid,r["version"]) not in cards and r["used"]<now-30*DAY:
-                removed+=await db.run("DELETE FROM tool_snapshots WHERE owner_id=? AND tool_id=? AND version=?",
-                                      (owner,tid,r["version"]))
+            if r["version"] not in keep and (tid,r["version"]) not in pins and (tid,None) not in pins and r["used"]<now-30*DAY:
+                candidates.add((tid,r["version"]))
+    active={t["id"] for t in catalog["tools"]}
+    from . import skill_history, skill_edits
+    for row in await db.all("""SELECT r.tool_id,r.skill_id FROM retired_skill_entries r
+            WHERE r.owner_id=? AND r.removed<=?""",(owner,now-30*DAY)):
+        tid,sid=row["tool_id"],row["skill_id"]
+        if (tid in active or (tid,None) in pins
+                or tool_policy.rule(config,tid)["protected"]
+                or await skill_history.origin(db,owner,sid)!="tool"
+                or await skill_edits.shared(db,owner,sid)):
+            continue
+        versions=await db.all("SELECT version FROM tool_snapshots WHERE owner_id=? AND tool_id=?",(owner,tid))
+        candidates.update((tid,v["version"]) for v in versions if (tid,v["version"]) not in pins)
+    return candidates
+
+
+async def version_storage(db,owner,catalog):
+    candidates=await removable_versions(db,owner,catalog,time.time())
+    active={t["id"] for t in catalog["tools"]}
+    kept,unused=set(),set()
+    counts=[0,0]
+    for r in await db.all("""SELECT tool_id,version,hashes FROM tool_snapshots WHERE owner_id=?""",(owner,)):
+        prune=(r["tool_id"],r["version"]) in candidates
+        counts[int(prune)]+=1
+        (unused if prune else kept).update(json.loads(r["hashes"]).values())
+    sizes=[0,0]
+    for r in await db.all("""SELECT sha,length(cast(content AS blob)) bytes FROM tool_source_files
+                             WHERE owner_id=?""",(owner,)):
+        sizes[int(r["sha"] in unused and r["sha"] not in kept)]+=r["bytes"]
+    return dict(kept=counts[0],candidates=counts[1],kept_bytes=sizes[0],candidate_bytes=sizes[1],
+                retired_candidates=sum(tid not in active for tid,_ in candidates))
+
+
+async def prune_versions(db,owner,catalog,now):
+    removed=0
+    for tid,version in await removable_versions(db,owner,catalog,now):
+        removed+=await db.run("DELETE FROM tool_snapshots WHERE owner_id=? AND tool_id=? AND version=?",
+                              (owner,tid,version))
     if removed:
+        await db.run("""DELETE FROM retired_skill_entries AS r WHERE owner_id=? AND NOT EXISTS (
+            SELECT 1 FROM tool_snapshots s WHERE s.owner_id=r.owner_id AND s.tool_id=r.tool_id)""",(owner,))
         await db.run("""DELETE FROM tool_source_files AS f WHERE owner_id=? AND NOT EXISTS (
             SELECT 1 FROM tool_snapshots s,json_each(s.hashes) h
             WHERE s.owner_id=f.owner_id AND h.value=f.sha)""",(owner,))

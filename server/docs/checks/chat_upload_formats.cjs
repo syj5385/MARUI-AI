@@ -59,12 +59,12 @@ async function check(browser, android) {
   for (let i=0; i<all.length; i+=4) {
     if (android && i===12) await page.setViewportSize({width:740,height:360});
     const batch=all.slice(i,i+4);
-    const data=Buffer.from("파일 "+i);
+    const data=ext=>ext==="xlsx" ? require("node:fs").readFileSync("tests/locked-sample.xlsx") : Buffer.from("파일 "+i);
     await page.locator("#attach-picker").click();
     const chooser=page.waitForEvent("filechooser");
     await page.locator("#attach-file").click();
     await (await chooser).setFiles(batch.map(({ext})=>({
-      name:"검증."+ext.toUpperCase(), mimeType:"application/octet-stream", buffer:data,
+      name:"검증."+ext.toUpperCase(), mimeType:"application/octet-stream", buffer:data(ext),
     })));
     await page.locator("#attachments li:visible").first().waitFor();
     assert.equal(await page.locator("#attachments li").count(),batch.length);
@@ -73,7 +73,7 @@ async function check(browser, android) {
     await page.locator("#send").click();
     await page.locator("#attachments li").first().waitFor({state:"detached"});
     assert.deepEqual(sent.at(-1),batch.map(({kind,ext})=>({
-      name:"검증."+ext.toUpperCase(),kind,...(kind==="text"?{text:data.toString()}:{data:data.toString("base64")}),
+      name:"검증."+ext.toUpperCase(),kind,...(kind==="text"?{text:data(ext).toString()}:{data:data(ext).toString("base64")}),
     })));
   }
   assert.equal(sent.flat().length,21);

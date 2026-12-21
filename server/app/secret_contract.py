@@ -5,7 +5,11 @@ from .sheets_mcp_client import SheetsMcpError
 KINDS = ("username", "password", "api_key", "access_token", "ssh_key", "certificate", "custom")
 FIELD = re.compile(r"[a-z][a-z0-9_]{0,47}")
 GUIDE = """For credentials declare secret_fields (1..12 objects: id, label, kind, purpose,
-optional required default true) and target_field (required string property in input_schema for the stable
+optional required default true and binding). Default binding=tool is a persistent vault field for accounts.
+General/Instant only: binding=attachment for a single upload (declare gateway.file.input), binding=session
+for a named non-file target in this session. One temporary binding kind per tool, optionally mixed with
+tool fields configured separately in settings. Temporary fields require interactive consent every run.
+Use a nonsecret alias as target_field (required string property in input_schema for the stable
 device/account alias). Never put credentials in arguments, source, tests or mocks. Declare gateway.network
 and mocks={"gateway.network":{"live":false}}. Use operation("gateway.secret", field="password")["value"]
 only inside run(job, operation). It is local, never declare it in operations. Test offline with live=false.
@@ -18,6 +22,10 @@ CONTRACT = {"kinds": KINDS, "target_field": "device", "secret_fields": [
     "input_schema":{"type":"object","required":["device"],"properties":{"device":{"type":"string"}},"additionalProperties":False},
     "output_schema":{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}},
     "tests":[{"input":{"device":"fixture"},"expected":{"ok":True}}]}
+
+
+def binding(entry):
+    return next((f["binding"] for f in entry.get("secret_fields",[]) if f.get("binding","tool")!="tool"),None)
 
 
 def validate(entry):
@@ -38,13 +46,18 @@ def validate(entry):
           and entry.get("tests"))
     seen=set()
     for f in fields:
-        check(isinstance(f,dict) and not set(f)-{"id","kind","label","purpose","required"}
+        check(isinstance(f,dict) and not set(f)-{"id","kind","label","purpose","required","binding"}
+              and f.get("binding","tool") in ("tool","session","attachment")
               and f.get("kind") in KINDS and isinstance(f.get("required",True),bool)
               and isinstance(f.get("id"),str) and FIELD.fullmatch(f["id"])
               and f["id"] not in seen and f["id"] not in schema.get("properties",{})
               and all(isinstance(f.get(k),str) and f[k].strip() and f[k].isprintable()
                       and len(f[k])<=n for k,n in (("label",64),("purpose",180))))
         seen.add(f["id"])
+    kinds={f.get("binding","tool") for f in fields}-{"tool"}
+    check(len(kinds)<=1)
+    if kinds:
+        check(("gateway.file.input" in ops)==("attachment" in kinds))
 
 
 def mismatch(value, schema, path):

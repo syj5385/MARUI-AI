@@ -8,7 +8,7 @@ from .sheets_mcp_client import SheetsMcpError
 
 from .tool_sqlite import OPS as SQLITE
 SDK = {
-    "gateway.network":"Direct outbound LAN/Internet access on any available Tool Runner. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
+    "gateway.network":"Direct outbound LAN/Internet access on any available Tool Runner. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. General/Instant: binding=attachment or session for temporary fields, tool for permanent accounts. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
     "gateway.preview":"content as Base64 JPEG, up to 60 fps in a live viewer. No model delivery.",
     "gateway.ai.infer": "Chat: text -> text, 5 calls per execution, 300s per call. No secrets. Service: once, automatic for scheduled execution, otherwise with approval.",
     "gateway.runtime": "no arguments -> limits and declared SDK operations",
@@ -28,7 +28,12 @@ STATE = {
 }
 SDK.update({k:v+". Scope defaults to session. tool shares across sessions. In chat, key shares across all tools of the same key. No secrets." for k,v in STATE.items()})
 FILES = {
-    "gateway.file.input":"name -> current request attachment, large text, documents and archives have previews, audio has metadata only",
+    "gateway.file.input":"unique name -> current request attachment preview or metadata. Includes the original "
+                         "request for the linked tool on secure resume, or one explicitly selected and approved "
+                         "upload on a later retry in this chat. Temporary attachment credentials restrict reads to that upload even on resume. For encrypted Excel only, "
+                         "name and byte offset=0 -> original encrypted content (base64), bytes, next_offset. "
+                         "Decode each chunk and follow next_offset until null. No plaintext or password. "
+                         "Use secure input for a known password, never return file bytes or secrets to the model.",
     "gateway.file.list":"path, offset -> files with path and token",
     "gateway.file.read":"path, token -> content in base64",
     "gateway.file.write":"path, text, token required for overwriting",
@@ -37,7 +42,7 @@ FILES = {
     "gateway.file.move":"path, token, target -> move without overwriting",
     "gateway.file.delete":"path, token -> move to trash only",
     "gateway.file.attach":"path, token -> attach to current response",
-    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python, tool_id+version, or service_id+message. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and handles full screen and back. Use natural height without internal scrolling. Never collect passwords.",
+    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python, tool_id+version, or service_id+message. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and handles full screen and back. Use natural height without internal scrolling. Chat draws the outer frame. Never imitate the credential card or collect passwords.",
 }
 SDK.update(FILES)
 SDK.update(SQLITE)
@@ -91,6 +96,8 @@ class GeneralOperations:
     """Live, foreground-only SDK. A general session cannot bind service state or connectors."""
     def __init__(self,gateway,turn,operations):
         self.gateway,self.turn,self.db=gateway,turn,gateway.db
+        self.approved_attachment=None
+        self.temporary_card=None
         self.permissions=frozenset(operations)
         self.bridge=self
         self.inferred=False

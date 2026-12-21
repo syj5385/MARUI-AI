@@ -111,7 +111,7 @@ def key_skill_context(skills, *, include_scripted=False):
     markdown = []
     for skill in json.loads(skills):
         files = skill.get("files") or []
-        if not include_scripted and any(file["path"].casefold() == "scripts.json" for file in files):
+        if not include_scripted and skill.get("tools"):
             continue
         entry = {"name": skill["name"], "content": skill["content"]}
         references = [
@@ -846,13 +846,14 @@ class Gateway:
                 if not item or item.version!=script["version"]:
                     raise SheetsMcpError("tool_binding_changed")
                 await tool_packages.install(tool_development.Development(self,turn,signal),item)
-            proof=await vault.approve(self,turn,signal,request,spec,arguments)
+            operations = tool_capabilities.GeneralOperations(self,turn,spec["operations"]) if spec["operations"] else None
+            proof=await vault.approve(self,turn,signal,request,spec,arguments,operations=operations)
             export = turn.get("artifact_output")
             html_result = bool(script.get("html_result") and export and export.catalog is not None)
             job = await self.db.tool_runtime.enqueue(turn["owner_id"],turn["session_id"],script["id"],
                 script["version"],arguments,uid("tool"),backend=backend,turn=turn["turn_id"],
                 background=not (script.get("operations") or html_result),secret_proof=proof,
-                operations=tool_capabilities.GeneralOperations(self,turn,script["operations"]) if script.get("operations") else None)
+                operations=operations)
             if script.get("operations") or html_result:
                 result = await self.db.tool_runtime.wait(job["job_id"],turn["owner_id"],signal)
                 if html_result:
@@ -1364,7 +1365,8 @@ class Gateway:
         if latest["cancel_requested"]:
             signal.set()
         try:
-            async with asyncio.timeout(service_timeout(managed_service)):
+            async with asyncio.timeout(service_timeout(managed_service)) as deadline:
+                turn["repair_deadline"] = deadline.when()
                 if turn.get("plan_target") == "summary":
                     # Wait out a transient reconnect before summarizing; never replay the completed service actions.
                     try:
@@ -2059,7 +2061,8 @@ class Gateway:
                         usage["cost"] = {"amount": cost["amount"], "currency": cost["currency"]}
 
         try:
-            async with asyncio.timeout(TURN_TIMEOUT):
+            async with asyncio.timeout(TURN_TIMEOUT) as deadline:
+                turn["repair_deadline"] = deadline.when()
                 async with self.db.lock:
                     client = await self.db.one(
                         """

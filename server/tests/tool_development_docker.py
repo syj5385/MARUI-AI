@@ -41,7 +41,7 @@ async def scenario(root):
         gateway=SimpleNamespace(db=db,approvals=SimpleNamespace(request=approved))
         flow=Development(gateway,dict(owner_id=scope,session_id="sid",turn_id="t",backend="codex"),asyncio.Event())
         await flow.handle({"action":"search"})
-        args={"action":"build","name":"calculator","description":"Return a number","reusable":True,
+        args={"action":"build","name":"calculator","description":"Return a number","reusable":True,"scope":"library",
               "input_schema":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]},
               "output_schema":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]},
               "source":"def run(a): return {'n':a['n']}","tests":[{"input":{"n":2},"expected":{"n":2}}]}

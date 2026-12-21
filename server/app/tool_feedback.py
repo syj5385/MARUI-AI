@@ -2,6 +2,9 @@
 from .store import encoded
 
 REASONS={
+    "temporary_secret_required": ("이 대화와 대상에 맞는 임시 입력이 없습니다.","필드와 대상을 확인하고 tool_secure_input으로 임시 입력을 요청하세요."),
+    "temporary_secret_expired": ("임시 입력이 교체됐거나 원래 요청이 만료됐습니다.","원래 첨부와 대화 맥락을 확인하세요. 실행을 자동 반복하지 마세요."),
+    "temporary_secret_unavailable": ("현재 채널에서 임시 입력을 사용할 수 없습니다.","원래 일반 대화나 Instant에서 요청하세요."),
     "session_tool_conflict": ("같은 대화에 같은 이름의 도구가 있습니다.","search와 source로 기존 도구를 확인하고 수정은 repair로 진행하세요."),
     "vault_review_required": ("변경된 도구의 계정 연결 확인이 필요합니다.","설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리에서 기존 계정을 확인한 다음 요청한 작업만 실행하세요."),
     "session_tool_not_found": ("이 세션에서 전환할 도구를 찾을 수 없습니다.","원래 대화의 search와 proposals에서 이미 설치됐는지 확인하세요."),
@@ -34,4 +37,16 @@ REASONS.update({
 })
 def explain(code,detail=None):
     reason,fix=REASONS.get(code,("요청한 작업을 완료하지 못했습니다.","오류 코드와 현재 버전·실행 조건을 확인하세요."))
+    if code=="tool_test_failed" and detail and detail.get("repair"):
+        status=detail["repair"]["status"]
+        reason="합성 검증에 실패했습니다. "+{
+            "timeout":"자동 수정 요청이 제한 시간을 넘겼습니다.",
+            "recheck_timeout":"수정본 재검증이 제한 시간을 넘겼습니다.",
+            "budget_exhausted":"남은 시간이 부족해 자동 수정을 중단했습니다.",
+            "backend_unavailable":"자동 수정 모델을 사용할 수 없습니다.",
+            "context_unavailable":"자동 수정에 필요한 실행 정보를 확인하지 못했습니다.",
+            "empty_response":"자동 수정 모델이 코드를 반환하지 않았습니다.",
+            "exhausted":"수정본도 검증을 통과하지 못했습니다.",
+        }.get(status,"자동 수정을 마치지 못했습니다.")
+        fix="detail의 최초 실패와 latest_failure, repair를 구분하세요. 합성 입력과 모의 응답을 점검하고 실제 요청은 다시 실행하지 마세요."
     return dict(error=code,detail=detail,reason=reason,next=fix)

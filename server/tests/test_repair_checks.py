@@ -94,7 +94,7 @@ async def test_fixture_updates_rollback_and_save(server,monkeypatch):
     saved=await checked(flow,"repair",second,**change)
     assert saved["updated_fixtures"]==["first"] and not saved["executed"]
     latest=await skill_files.load(flow.db,flow.owner)
-    manifest=json.loads(latest["skills"][0]["files"][0]["content"])
-    old=json.loads(before["skills"][0]["files"][0]["content"])
+    manifest=latest["skills"][0]["tools"]
+    old=before["skills"][0]["tools"]
     old["first"]["mocks"]["context"]={"documents":["demo"]}
     assert manifest==old

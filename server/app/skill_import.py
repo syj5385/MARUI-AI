@@ -1,5 +1,4 @@
 """Read portable skill packages in memory and preserve opaque assets byte for byte."""
-import ast
 import base64
 import hashlib
 import json
@@ -15,6 +14,8 @@ import yaml
 
 LIMIT = 600_000
 MAX_FILE = 64_000
+MAX_FILES = 26
+BACKUP = ".marui/registration.json"
 
 
 def valid_path(name):
@@ -48,10 +49,20 @@ def zip_entries(raw):
             if entry.is_dir() or name.startswith("__MACOSX/") or name.split("/")[-1] == ".DS_Store":
                 continue
             total += entry.file_size
-            if total > LIMIT or entry.file_size > MAX_FILE or len(files) >= 26:
+            if total > LIMIT or entry.file_size > MAX_FILE or len(files) >= MAX_FILES+1:
                 raise ValueError("skill_import_limit")
             files.append((name, archive.read(entry)))
+    check_count(files)
     return files
+
+
+def check_count(entries):
+    if len(entries)<=MAX_FILES:
+        return
+    roots=[path[:-len("SKILL.md")] for path,_ in entries if path.split("/")[-1]=="SKILL.md"]
+    if (len(entries)!=MAX_FILES+1 or len(roots)!=1
+            or sum(path==roots[0]+BACKUP for path,_ in entries)!=1):
+        raise ValueError("skill_import_limit")
 
 
 class FrontMatter(yaml.SafeLoader):
@@ -94,29 +105,14 @@ def raw_file(file, stored=False):
     return data
 
 
-def discover(files):
-    entries = {}
-    for item in files:
-        path = item["path"]
-        if not re.fullmatch(r"scripts/[A-Za-z0-9_-]{1,64}\.py",path):
-            continue
-        tree = ast.parse(item["content"])
-        defs = [f for f in tree.body if isinstance(f,ast.FunctionDef) and f.name=="run"]
-        if len(defs)!=1:
-            continue
-        args = defs[0].args
-        if len(args.args)+len(args.posonlyargs)!=1 or args.kwonlyargs or args.vararg or args.kwarg:
-            continue
-        entries[PurePosixPath(path).stem] = {"path":path,"input_schema":{"type":"object"}}
-    return entries
-
-
 def package(entries, label):
     roots = [path for path, _ in entries if path.split("/")[-1] == "SKILL.md"]
-    if len(roots) != 1 or roots[0].count("/") > 1 or len(entries)>26:
+    check_count(entries)
+    if len(roots) != 1 or roots[0].count("/") > 1:
         raise ValueError("skill_main_required")
     prefix = roots[0][:-len("SKILL.md")]
     files, seen, total = [], set(), 0
+    registration=None
     for path, raw in entries:
         valid_path(path)
         if not path.startswith(prefix) or path.casefold() in seen:
@@ -129,6 +125,13 @@ def package(entries, label):
             raise ValueError("skill_import_limit")
         if name=="SKILL.md":
             main = data.decode("utf-8-sig")
+        elif name==BACKUP:
+            from .skill_format import unique
+            registration=json.loads(data.decode(),object_pairs_hook=unique)
+            if (not isinstance(registration,dict) or set(registration)!={"format","name","tools"}
+                    or registration["format"]!="marui-1" or not isinstance(registration["name"],str)
+                    or not isinstance(registration["tools"],dict)):
+                raise ValueError("invalid_skill_archive")
         elif name.startswith(("assets/","references/")) and (
                 name.startswith("assets/") or b"\0" in data or len(data)>16000 or not is_text(data)):
             files.append({"path":name,"content":base64.b64encode(data).decode(),"encoding":"base64",
@@ -136,11 +139,11 @@ def package(entries, label):
         else:
             files.append({"path":name,"content":data.decode("utf-8")})
     meta = metadata(main)
-    if not any(f["path"]=="scripts.json" for f in files):
-        inferred = discover(files)
-        if inferred:
-            files.append({"path":"scripts.json","content":json.dumps(inferred,ensure_ascii=False)})
-    return {"name": meta.get("name") or prefix.rstrip("/") or label, "content":main, "files":files}
+    from .skill_format import normalize
+    skill={"name":meta.get("name") or prefix.rstrip("/") or label,"content":main,"files":files}
+    if registration:
+        skill.update(name=registration["name"],tools=registration["tools"])
+    return normalize(skill)
 
 
 def is_text(data):
@@ -151,8 +154,10 @@ def is_text(data):
         return False
 
 
-def export(owner, skill, tid=None):
+def export(owner, skill, tid=None, *, backup=False):
     from . import tool_history
+    from .skill_format import normalize
+    skill=normalize(dict(skill))
     title, main, files = skill["name"], skill["content"], skill["files"]
     if tid:
         item = tool_history.target(owner,{"skills":[skill]},tid)
@@ -160,7 +165,7 @@ def export(owner, skill, tid=None):
             raise ValueError
         title = item.name
         files = [f for f in files if f["path"] in tool_history.sources(item.entry)]
-        files.append({"path":"scripts.json","content":json.dumps({title:item.entry},ensure_ascii=False)})
+
         requirements = item.entry.get("operations",[])
         main = str(item.entry.get("description") or title)+"\n\n"
         if requirements:
@@ -173,19 +178,16 @@ def export(owner, skill, tid=None):
             main += "\nExample input: "+json.dumps(tests[0]["input"],ensure_ascii=False)
             main += "\nExpected output: "+json.dumps(tests[0]["expected"],ensure_ascii=False)
         if item.entry.get("wheels"):
-            main += "\nRequires the approved packages listed in scripts.json."
-    slug = re.sub("[^a-z0-9]+","-",title.lower()).strip("-")[:63].rstrip("-") or "portable-skill"
-    meta=metadata(main)
-    if not meta:
-        main = "---\nname: "+slug+"\ndescription: "+json.dumps(title,ensure_ascii=False)+"\n---\n"+main
-    else:
-        original_name=meta.get("name","")
-        if re.fullmatch("[a-z0-9]+(?:-[a-z0-9]+)*",original_name) and len(original_name)<=64:
-            slug=original_name
-        if not meta.get("name") and "name" not in meta:
-            main=main.replace("---","---\nname: "+slug,1)
-        if "description" not in meta:
-            main=main.replace("---","---\ndescription: "+json.dumps(title,ensure_ascii=False),1)
+            main += "\nRequires the approved Python wheels in the original Gateway."
+    from .skill_format import standard
+    main=standard(main,title)
+    slug=metadata(main)["name"]
+    if backup:
+        if any(f["path"].casefold()==BACKUP for f in files):
+            raise ValueError("duplicate_skill_path")
+        tools={item.name:item.entry} if tid else skill.get("tools",{})
+        config=json.dumps(dict(format="marui-1",name=title,tools=tools),ensure_ascii=False)
+        files=[*files,{"path":BACKUP,"content":config}]
     output = io.BytesIO()
     with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED) as archive:
         for f in [{"path":"SKILL.md","content":main},*files]:
@@ -195,7 +197,7 @@ def export(owner, skill, tid=None):
                    or part.lower().startswith(".env") or part.lower().endswith((".pem",".key",".sqlite3",".p12"))
                    for part in path.split("/")):
                 raise ValueError("sensitive_path")
-            raw = raw_file(f,stored=True)
+            raw = config.encode() if backup and path==BACKUP else raw_file(f,stored=True)
             if re.search(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:sk-|ghp_|AKIA)[a-zA-Z0-9_-]{18,}|(?i:api[_-]?key|password|access_token)\s*[:=]\s*['\"][^'\"]{8,}",raw):
                 raise ValueError("sensitive_value")
             archive.writestr(slug+"/"+path, raw)
@@ -203,7 +205,7 @@ def export(owner, skill, tid=None):
     if len(main)>12000:
         raise ValueError("skill_import_limit")
     zip_entries(data)
-    return slug, data
+    return slug+("-marui" if backup else ""), data
 
 
 def inbox(db, owner):
@@ -241,7 +243,7 @@ def from_inbox(root, name):
                         return zip_entries(stream.read(LIMIT + 1))
                     raw = stream.read(MAX_FILE + 1)
                 total += len(raw)
-                if len(raw) > MAX_FILE or total > LIMIT or len(files) >= 26:
+                if len(raw) > MAX_FILE or total > LIMIT or len(files) >= MAX_FILES+1:
                     raise ValueError("skill_import_limit")
                 files.append((path, raw))
             else:

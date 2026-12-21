@@ -254,7 +254,7 @@ async def continuation(db,row,response,binding,steps,options):
         raise ValueError("duplicate")
     target=direct.Direct(**item.model_dump(),review=review,
                          delivery=current.delivery,recipient=current.recipient)
-    script,channel,auth=await direct.resolve(db,row["owner_id"],row["session_id"],target,register=True)
+    script,channel,auth=await direct.resolve(db,row["owner_id"],row["session_id"],target,register=action not in ("next","retry"))
     if action=="next" and digest(encoded([item.model_dump(),auth and auth["proof"]]))!=spec.follow_grants[pos-1]:
         raise ValueError("grant changed")
     spec.tool=target

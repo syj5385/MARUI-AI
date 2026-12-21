@@ -164,7 +164,7 @@ class Approvals:
         if not pending or key not in self.specific or pending[0].done():
             return False
         spec, state, binding = self.specific[key]
-        if binding[1] != owner:
+        if binding[1] != owner or pending[2].get("temporary_secret"):
             return False
         if spec is None:
             if decision != "read_turn":
@@ -304,6 +304,8 @@ class Approvals:
             # Only execution prompts are covered. Do not grant administrative changes
             # (package installs, publishing, permissions) or remember an interactive grant.
             if await scheduled_turn(self.db,turn["owner_id"],turn_id):
+                if requested.get("temporary_secret"):
+                    return False
                 allowed = bool(execution or read_scope or scope in ("general","service_terminal")
                                or requested.get("vault_confirmation") or requested.get("scheduled_operation")
                                or (scope=="general_other" and tool is not None))

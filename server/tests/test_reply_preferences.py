@@ -9,11 +9,21 @@ from app.artifacts import ArtifactOutput
 from test_gateway import FAKE, KEY, OTHER, server, session
 
 
+def test_default_reply_format_is_shared():
+    from app.general_context import SHARED_RULES
+
+    rule, = [line for line in SHARED_RULES if "첫 줄에 핵심 답" in line]
+    assert "짧은 한 문장" in rule and "번호를 붙여 구체적으로" in rule
+    assert "항목 사이에 빈 줄을 한 줄" in rule
+
+
 def with_backend(server, tmp_path):
     fake = tmp_path / "presentation.py"
     src = FAKE.read_text()
     src = src.replace('elif instruction.startswith(("Execute this approved"', '''elif instruction.startswith("Write the final answer"):
                 assert "This is final synthesis" in instruction
+                assert "one short sentence" in instruction and "numbered Markdown list" in instruction
+                assert "one blank line" in instruction
                 assert "USER.md" in instruction and "registered_previews" in instruction
                 assert document_snapshots[thread]["USER.md"] == "개인 선호 확인"
             elif instruction.startswith(("Execute this approved"''')

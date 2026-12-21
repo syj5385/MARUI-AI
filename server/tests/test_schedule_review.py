@@ -45,6 +45,13 @@ async def test_conditional_next_and_restart(server,monkeypatch,automatic):
     row=await due(server,key)
     pending=await finish(server,row)
     assert pending["delivery"]=="review"
+    if automatic:
+        from app import skill_files,skill_versions
+        assert (follow["tool_id"],follow["version"]) in await skill_versions.references(db,"first")
+        catalog=await skill_files.load(db,"first")
+        catalog["skills"][0]["files"][0]["content"]+="\n# v2"
+        response=await server.put("/v1/skills",headers=KEY,json=catalog)
+        assert response.is_success,response.text
     await review.review_pending(gw)
     await review.review_pending(gw)
     assert len(seen)==1 and seen[0]["goal"]=="결과가 3이면 다음 도구를 실행"
@@ -53,7 +60,7 @@ async def test_conditional_next_and_restart(server,monkeypatch,automatic):
     assert child and child["state"]=="ready" and not child["approval_turn"],child
     await schedules.tick(gw)
     child=await db.one("select * from scheduled_tool_runs where id=?",(child["id"],))
-    assert child["state"]=="queued",child
+    assert child["state"]=="queued" and child["version"]==follow["version"],child
     await finish(server,child)
     await review.review_pending(gw)
     await schedules.tick(gw)

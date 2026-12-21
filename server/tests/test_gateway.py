@@ -892,6 +892,8 @@ async def test_key_skills_isolation_and_updates(server):
     assert saved.status_code == 200, saved.text
     skill_id = saved.json()["skills"][0]["id"]
     assert saved.json()["revision"] == 1
+    from app.skill_format import standard
+    skill["content"]=standard(skill["content"],skill["name"])
     assert saved.json()["skills"] == [skill | {"id": skill_id, "files": []}]
     assert (await server.put(route, headers=KEY, json={"revision": 0, "skills": []})).status_code == 409
     assert await skills_from_model() == [skill]
@@ -899,7 +901,7 @@ async def test_key_skills_isolation_and_updates(server):
 
     updated = skill | {"id": skill_id, "content": "결론을 한 문장으로 작성합니다."}
     assert (await server.put(route, headers=KEY, json={"revision": 1, "skills": [updated]})).status_code == 200
-    assert await skills_from_model() == [skill | {"content": "결론을 한 문장으로 작성합니다."}]
+    assert await skills_from_model() == [skill | {"content": standard(updated["content"],skill["name"])}]
     removed = await server.put(route, headers=KEY, json={"revision": 2, "skills": []})
     assert removed.json()["revision"] == 3 and removed.json()["skills"] == []
     assert await skills_from_model() == []
@@ -921,6 +923,8 @@ async def test_chat_skill_files_preserve_owner_identity_and_require_admin(server
     assert state["can_edit"] is True
     skill = state["skills"][0]
     skill_id = skill["id"]
+    from app.skill_format import standard
+    legacy["content"]=standard(legacy["content"],legacy["name"])
     assert skill == legacy | {"id": skill_id, "files": []}
     assert [item["id"] for item in (await server.get(route, headers=KEY)).json()["skills"]] == [
         "terminal",
@@ -941,6 +945,7 @@ async def test_chat_skill_files_preserve_owner_identity_and_require_admin(server
     saved = await server.put(route, headers=editor, json=body)
     assert saved.status_code == 200, saved.text
     second_skill_id = saved.json()["skills"][1]["id"]
+    second_skill["content"]=standard(second_skill["content"],second_skill["name"])
     assert saved.json()["skills"] == [skill | {"files": files}, second_skill | {"id": second_skill_id}]
     assert (await server.put(route, headers=editor, json=body)).status_code == 409
 
@@ -956,7 +961,7 @@ async def test_chat_skill_files_preserve_owner_identity_and_require_admin(server
     response = await server.post(path + "/chat", headers=OTHER, json={"message": "check-key-skills"})
     expected = [
         legacy | {"name": "이름 변경", "references": [file]},
-        {"name": "체크리스트", "content": "항목을 점검합니다."},
+        {"name": "체크리스트", "content": second_skill["content"]},
     ]
     assert json.loads(response.json()["message"]["content"]) == expected
 
@@ -1112,7 +1117,7 @@ async def test_service_skill_edits_are_scoped_to_the_current_key(server):
     state = (await server.get(route, headers=OTHER)).json()
     bank, terminal = state["skills"]
     assert terminal["id"] == "terminal" and "terminal_run_code" in terminal["content"]
-    assert {file["path"] for file in terminal["files"]} == {"scripts.json", "scripts/run_code.py"}
+    assert {file["path"] for file in terminal["files"]} == {"scripts/run_code.py"} and terminal["tools"]
     assert bank["id"] == "skill_" + "a" * 32
     assert bank["name"] == "Sample"
     assert {"scripts.json", "scripts/sample.py"} <= {item["path"] for item in bank["files"]}
@@ -1131,6 +1136,8 @@ async def test_service_skill_edits_are_scoped_to_the_current_key(server):
     ]
     saved = await server.put(route, headers=editor, json=body)
     assert saved.status_code == 200, saved.text
+    from app.skill_format import normalize
+    body["skills"]=[normalize(s) for s in body["skills"]]
     assert saved.json()["skills"] == body["skills"]
     assert (await server.get(route, headers=KEY)).json()["skills"] == [terminal]
     catalog = (await server.get("/v1/managed-services", headers=OTHER)).json()
@@ -1166,6 +1173,8 @@ async def test_portable_skill_migration_preserves_files_and_owner(tmp_path, monk
         try:
             first = await skill_files.load(db, "first")
             second = await skill_files.load(db, "second")
+            from app.skill_format import normalize
+            normalize(bank)
             assert first["revision"] == 5 and first["skills"][0] == bank
             assert [s["name"] for s in second["skills"]] == ["메모"]
             assert second["skills"][0]["files"] == custom["files"]
@@ -3660,6 +3669,8 @@ async def test_v46_skill_catalog_upgrade_is_atomic_and_owner_scoped(tmp_path, mo
         (package / f["path"]).write_bytes(f["content"].encode())
     await db.open()
     try:
+        from app.skill_format import normalize
+        normalize(original)
         assert await skill_files.load(db, "first") == {"revision": 27, "skills": [original]}
         assert await skill_files.ledger_profile(db, "first") == {"payment_methods": ["A"]}
         profile.unlink()

@@ -28,13 +28,17 @@ Decode Gateway JSON strings before reading fields. Check tool_id and version in 
 If detail.stage=request_validation and detail.executed=false, correct the listed fields before treating it as a device failure.
 A missing service link does not establish that a chat tool is missing. Never replay uncertain effects.
 For timed device actions use one supported tool with local completion and verify the final state.
+When tool_develop is available, use requests.skill_template for new SKILL.md instructions. Compare any repair with the documented workflow, verification and failure cases. Report needed documentation changes outside your edit scope.
 For reusable computations prefer the registered library and tool_develop when exposed. The runner workspace
 does not include Gateway source by default. Keep device and service actions in tools. In general, Instant and managed services choose Python or Node.js JavaScript. Check SDK contracts, approved package environments and current dependencies. Request new pip, npm and apt packages together via tool_develop. Managed services require a linked Runner. General and Instant need Ubuntu only for its shell and workspace. Gateway SDKs ship only with the server. Report missing support.
 Check requests.tool_modules for av and PIL before processing RTSP and JPEG inside a tool. Only the approved tool reads vault fields. Use bounded timeouts and suppress sensitive URLs, exceptions and logs. Check last_failure_code and last_failure_detail before retry. Never replay cancellation.
+For tool_test_failed report the first detail.suite, path and reason separately from latest_failure and repair.status. executed=false concerns live work. Run synthetic success and failure cases, keep the baseline and use repair mocks only for added tests. A repair timeout is not a preflight refusal.
 Use exact expected only for complete results. For dynamic non-secret tests use assertions on stable values and generated field types. Check suite, differences and other_failures. Use Python steps for ordered calls and arguments.fixture_updates only for obsolete managed service library mocks with regressions. Preserve existing checks.
 Keep negative examples using ok=false and reason in source, output_schema and expected. Top-level error means job failure.
 Check tool_develop requests for packages and tool_modules. In general/Instant, all live slots have network access.
 Declare gateway.network for LAN/Internet, mock live=false during offline tests and use secret_fields and target_field for credentials.
+Set each secret field binding to tool (persistent default), attachment (one upload with gateway.file.input) or session (temporary non-file target).
+Temporary inputs require interactive General/Instant approval each run. Keep permanent fields separate in settings. Never put values in source, tests, logs or messages.
 Use a gateway.preview stream card for video, never send frames to the model. Keep service policies and links separate.
 Ubuntu runs as root in the persistent key guest. Tool jobs use ephemeral container root only when enabled for this key. Verify with os.geteuid() when needed. No host or other key access. Preserve approvals, network declarations and vault grants.
 Do not search unrelated paths or invent credentials, mounts or service access.

@@ -64,17 +64,18 @@ async def test_package_expansion_and_promotion(server,monkeypatch,channel):
         calls.append(item.name)
     monkeypatch.setattr(tool_testing,"verify",verify)
     await flow.handle({"action":"search"})
-    initial=await flow.handle({k:v for k,v in ARGS.items() if k!="reusable"}|{"instructions":"숫자 처리 안내"})
+    initial=await flow.handle({k:v for k,v in ARGS.items() if k!="scope"}|{"instructions":"숫자 처리 안내"})
     assert initial["scope"]=="session"
     assert not await db.one("SELECT * FROM temporary_scripts")
     entry=next(s for s in (await flow.handle({"action":"skill_list"}))["skills"] if s["scope"]=="session")
     raw=await session_skills.load(db,sid,channel)
-    assert raw[0]["content"]=="숫자 처리 안내"
-    manifest=json.loads(raw[0]["files"][0]["content"])
+    assert ARGS["description"] in raw[0]["content"]
+    assert raw[0]["content"].endswith("---\n숫자 처리 안내")
+    manifest=raw[0]["tools"]
     manifest["plus"]=dict(manifest[ARGS["name"]],path="scripts/plus.py")
     edit=apply(entry)
-    edit["arguments"]["changes"] += [dict(path="scripts.json",content=json.dumps(manifest)),
-                                     dict(path="scripts/plus.py",content=ARGS["source"])]
+    edit["arguments"]["tools"]=manifest
+    edit["arguments"]["changes"] += [dict(path="scripts/plus.py",content=ARGS["source"])]
     changed=await flow.handle(edit)
     assert changed["scope"]=="session" and len(changed["affected_versions"])==1
     assert await db.one("SELECT 1 FROM turn_notices WHERE code LIKE 'library_edit:%확장%'")
@@ -92,6 +93,8 @@ async def test_package_expansion_and_promotion(server,monkeypatch,channel):
     assert {s.tool_id for s in tool_history.scripts("first",(await skill_files.load(db,"first"))["skills"])
             if s.skill["id"]==entry["skill_id"]}=={t["tool_id"] for t in tools}
     assert {t["tool_id"] for t in tools}=={t["tool_id"] for t in await scheduled_tools.choices(db,"first",sid)}
+    again,data=await fresh.call(dict(action="promote",tool_id=initial["tool_id"],version=initial["version"]))
+    assert again and json.loads(data)["already_saved"] and json.loads(data)["proposal_id"]==json.loads(raw)["proposal_id"]
     assert sorted(calls)==sorted(["add_two","plus"]*2)
 
 
@@ -125,7 +128,7 @@ async def test_upgrade_v53_reopen(tmp_path):
         db=Store(tmp_path/"upgrade")
         await db.open()
         try:
-            assert (await db.one("PRAGMA user_version"))["user_version"]==54
+            assert (await db.one("PRAGMA user_version"))["user_version"]==55
             assert (await session_skills.load(db,"chat","general"))==[first.skill]
             assert len(await db.all("SELECT * FROM temporary_scripts"))==1
             assert len(await db.all("SELECT * FROM session_skill_versions"))==1
@@ -134,3 +137,53 @@ async def test_upgrade_v53_reopen(tmp_path):
             assert not await db.all("PRAGMA foreign_key_check")
         finally:
             await db.close()
+
+
+async def test_reinstall_resets_all_grants_but_replay_does_not(server,monkeypatch):
+    flow=await context(server,"general")
+    first,second=await packages(server,flow,2)
+    db=flow.db
+    one=flow.turn["session_id"]
+    two=(await session(server)).split("/")[-1]
+    for sid in (one,two):
+        for item in (first,second):
+            await db.run("INSERT INTO skill_session_grants VALUES(?,?,'import')",(sid,item["skill_id"]))
+    body=dict(await skill_files.load(db,"first"),imported_index=0,install_request="fixture-reinstall")
+    response=await server.put("/v1/skills",headers=KEY,json=body)
+    assert response.is_success and response.json()["revision"]==2
+    assert {r["skill_id"] for r in await db.all("SELECT * FROM skill_session_grants")}=={second["skill_id"]}
+    await db.run("INSERT INTO skill_session_grants VALUES(?,?,'import')",(one,first["skill_id"]))
+    replay=await server.put("/v1/skills",headers=KEY,json=body)
+    assert replay.json()["revision"]==2
+    assert len(await db.all("SELECT * FROM skill_session_grants"))==3
+    assert (await server.put("/v1/skills",headers=KEY,json=dict(body,imported_index=1))).status_code==409
+
+
+async def test_reinstall_invalidates_pending_approval(server,monkeypatch):
+    flow=await context(server,"general")
+    first,=await packages(server,flow)
+    async def approve(*args,**kw):
+        body=dict(await skill_files.load(flow.db,"first"),imported_index=0)
+        assert (await server.put("/v1/skills",headers=KEY,json=body)).is_success
+        return True
+    monkeypatch.setattr(flow.gateway.approvals,"request",approve)
+    ok,raw=await flow.call(apply(first))
+    assert not ok and json.loads(raw)["error"]=="tool_binding_changed"
+    assert not await flow.db.one("SELECT * FROM skill_session_grants")
+
+
+@pytest.mark.parametrize("channel",["general","instant"])
+async def test_instruction_only_build_and_publish(server,channel):
+    flow=await context(server,channel)
+    ok,raw=await flow.call(dict(action="skill_create",name="보고서",instructions="결론부터 작성합니다."))
+    assert ok,raw
+    entry=next(s for s in (await flow.handle(dict(action="skill_list")))["skills"] if s["scope"]=="session")
+    assert not entry["tools"]
+    rows=(await server.get("/v1/tool-library/sessions",headers=KEY)).json()["items"]
+    assert any(r.get("instructions_only") and r["skill_id"]==entry["skill_id"] for r in rows)
+    changed=await flow.handle(apply(entry,"개요 다음에 결론"))
+    ok,raw=await flow.call(dict(action="skill_promote",skill_id=entry["skill_id"],version=changed["version"]))
+    assert ok and json.loads(raw)["scope"]=="library",raw
+    assert not await session_skills.load(flow.db,flow.turn["session_id"],channel)
+    assert not await scheduled_tools.choices(flow.db,"first",flow.turn["session_id"])
+    assert not await flow.db.one("SELECT 1 FROM tool_jobs")

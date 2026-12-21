@@ -129,7 +129,14 @@ async def test_local_network_repair_vault_and_approval(server,monkeypatch,channe
         assert await checked(flow,"run",new,arguments={"device":"fixture"})=={"ok":True}
     job,=await db.all("SELECT * FROM tool_jobs")
     assert job["version"]==new["version"] and job["channel"]==("service:rid" if service else channel)
-    await checked(flow,"repair",new,"tool_in_use",**change)
+    if service:
+        await checked(flow,"repair",new,"tool_in_use",**change)
+    else:
+        updated=await checked(flow,"repair",new,**dict(change,source=change["source"]+"\n# v3"))
+        assert updated["version"]!=job["version"]
+        from app.skill_versions import bound
+        prior,local=await bound(db,"first",flow.turn["session_id"],job["tool_id"],job["version"],channel)
+        assert local and prior.version==job["version"]
 
 
 @pytest.mark.asyncio

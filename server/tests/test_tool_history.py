@@ -62,7 +62,7 @@ async def test_scoped_history_restore_and_undo(server):
     assert sorted(r.status_code for r in responses) == [200,409]
     restored = (await server.get("/v1/skills", headers=KEY)).json()
     assert restored["revision"] == 3
-    two["files"][2]["content"] = "value = 1"
+    two["files"][1]["content"] = "value = 1"
     assert restored["skills"] == [two]
     result = await history(server, body["tool_id"])
     assert result["current"] == body["version"]

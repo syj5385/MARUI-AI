@@ -8,6 +8,8 @@ from .store import uid, encoded, digest
 from .sheets_mcp_client import SheetsMcpError
 from . import execution_approval, skill_files, tool_history, tool_policy, secret_contract
 
+from . import temporary_secrets as temporary
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vault_items(
  owner_id TEXT REFERENCES clients ON DELETE CASCADE, id TEXT PRIMARY KEY,
@@ -41,7 +43,7 @@ CREATE TABLE IF NOT EXISTS vault_runs(
 CREATE TRIGGER IF NOT EXISTS vault_service_removed AFTER DELETE ON managed_services BEGIN
  DELETE FROM vault_links WHERE owner_id=OLD.owner_id AND scope='service:'||OLD.registration_id;
 END;
-"""
+""" + temporary.SCHEMA
 PATH="/v1/tool-library/vault"
 
 
@@ -62,8 +64,14 @@ async def enabled(db,owner):
 
 async def stamp(db,owner,script):
     spec=execution_approval.descriptor(script.tool_id,script.version,script.name,script.entry["operations"])
-    row=await db.one("SELECT MAX(sequence) seq FROM tool_activations WHERE owner_id=? AND tool_id=?",(owner,script.tool_id))
+    row=await db.one("SELECT MAX(sequence) seq FROM tool_activations WHERE owner_id=? AND tool_id=? AND version=?",(owner,script.tool_id,script.version))
     return tool_history.fingerprint([execution_approval.signature(spec),row["seq"]])
+
+
+async def expire_reactivated(db,owner,script):
+    if fields(script):
+        await db.run("UPDATE vault_links SET stamp='' WHERE owner_id=? AND tool_id=? AND stamp=?",
+                     (owner,script.tool_id,await stamp(db,owner,script)))
 
 
 def fields(script):
@@ -96,24 +104,29 @@ def open_values(db,record):
         raise SheetsMcpError("vault_unavailable") from None
 
 
-async def catalog(db,owner):
+async def catalog(db,owner,*,secure=False):
     await enabled(db,owner)
     skills=(await skill_files.load(db,owner))["skills"]
     services=await db.all("""SELECT m.registration_id,m.session_id,p.skill_ids,COALESCE(p.display_name,m.service_id) name
         FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
         WHERE m.owner_id=? AND m.enabled AND m.ubuntu_runner""",(owner,))
     tools=[]
-    temporary=await db.all("""SELECT DISTINCT skill,session_id,managed_service_id FROM local_scripts JOIN sessions USING(session_id)
+    local_rows=await db.all("""SELECT DISTINCT skill,session_id,managed_service_id FROM local_scripts JOIN sessions USING(session_id)
                     WHERE owner_id=? AND status IN ('active','idle')""",(owner,))
-    sessions={json.loads(r["skill"])["id"]:r["session_id"] for r in temporary}
-    managed={json.loads(r["skill"])["id"]:r["managed_service_id"] for r in temporary if r["managed_service_id"]}
-    for s in tool_history.scripts(owner,skills+[json.loads(r["skill"]) for r in temporary]):
+    sessions={json.loads(r["skill"])["id"]:r["session_id"] for r in local_rows}
+    managed={json.loads(r["skill"])["id"]:r["managed_service_id"] for r in local_rows if r["managed_service_id"]}
+    for s in tool_history.scripts(owner,skills+[json.loads(r["skill"]) for r in local_rows]):
         if not fields(s): continue
+        permanent,_=temporary.partition(fields(s))
+        if not secure and not permanent:continue
         scopes=[] if s.skill["id"] in managed else [{"id":"chat","name":"일반 · Instant"}]
         scopes.extend({"id":"service:"+r["registration_id"],"name":r["name"]} for r in services
                       if s.skill["id"] in json.loads(r["skill_ids"]) or
                       (managed.get(s.skill["id"])==r["registration_id"] and sessions.get(s.skill["id"])==r["session_id"]))
-        tools.append(dict(id=s.tool_id,name=s.name,version=s.version,fields=fields(s),**({"session":sessions[s.skill["id"]]} if s.skill["id"] in sessions else {}),
+        tools.append(dict(id=s.tool_id,name=s.name,version=s.version,fields=fields(s) if secure else permanent,
+                          **(dict(binding=secret_contract.binding(s.entry),file_input="gateway.file.input" in s.entry["operations"],
+                                  target_schema=s.entry["input_schema"]["properties"][s.entry["target_field"]]) if secure else {}),
+                          **({"session":sessions[s.skill["id"]]} if s.skill["id"] in sessions else {}),
                           target=s.entry["target_field"],stamp=await stamp(db,owner,s),scopes=scopes))
     items=await db.all("SELECT id,label,category,fields,revision,last_use FROM vault_items WHERE owner_id=? ORDER BY label",(owner,))
     for i in items:i["fields"]=json.loads(i["fields"])
@@ -176,7 +189,7 @@ def checked_values(defs,values):
 
 async def change(db,owner,body,*,card=None):
     """Settings edits require a fresh impact snapshot. A card may only create or link."""
-    data=await catalog(db,owner)
+    data=await catalog(db,owner,secure=bool(card))
     require(body.get("revision")==data["revision"],"vault_changed")
     action=body.get("action")
     item=body.get("item")
@@ -234,7 +247,8 @@ async def change(db,owner,body,*,card=None):
     else:
         tool=next((t for t in data["tools"] if t["id"]==body.get("tool_id")),None)
         require(tool and tool["version"]==body.get("version"),"tool_version_changed")
-        defs=tool["fields"]
+        defs=temporary.partition(tool["fields"])[0]
+        require(defs)
     if not item:
         label=text(body.get("label"),80)
         require(not any(i["label"]==label for i in data["items"]),"vault_duplicate")
@@ -320,14 +334,22 @@ async def invalidate(db,owner,links,*,permanent):
             if permanent:await block_schedule(db,row["id"])
             await cancel_pending(db,row["id"])
 
-async def resolve(db,owner,script,args,channel,*,schedule=False):
+async def resolve(db,owner,script,args,channel,*,schedule=False,session=None,turn_id=None,cid=None):
     if not fields(script):
         return None
     await enabled(db,owner)
     if schedule and channel.startswith("service:"):raise SheetsMcpError("vault_review_required")
     secret_contract.validate(script.entry)
-    target=device(script,args)
     require(not any(f["id"] in args for f in fields(script)),"vault_argument_forbidden")
+    if cid:
+        require(not schedule,"temporary_secret_unavailable")
+        return await temporary.resolve(db,owner,script,args,channel,session,turn_id,cid)
+    require(not secret_contract.binding(script.entry),temporary.REQUIRED)
+    return await permanent_auth(db,owner,script,args,channel,schedule=schedule)
+
+
+async def permanent_auth(db,owner,script,args,channel,*,schedule=False):
+    target=device(script,args)
     row=await db.one("""SELECT l.*,v.label,v.revision AS value_revision
         FROM vault_links l JOIN vault_items v ON v.id=l.item AND v.owner_id=l.owner_id
         WHERE l.owner_id=? AND l.tool_id=? AND l.scope=? AND l.target=?""",
@@ -344,9 +366,9 @@ async def resolve(db,owner,script,args,channel,*,schedule=False):
                     row["stamp"],row["revision"],row["value_revision"],context]))
 
 
-async def approve(gateway,turn,signal,request,spec,args):
+async def approve(gateway,turn,signal,request,spec,args,*,operations=None):
     """Bind a chat approval to a single credential revision before entering the queue."""
-    auth=None
+    auth=retry=None
     if spec["operations"]:
         db,owner=gateway.db,turn["owner_id"]
         async with db.lock:
@@ -356,36 +378,61 @@ async def approve(gateway,turn,signal,request,spec,args):
                 script=await temporary_target(db,owner,turn["session_id"],spec["id"],spec["version"])
             if script and fields(script):
                 require(script.version==spec["version"],"tool_version_changed")
-                auth=await resolve(db,owner,script,args,"instant" if turn.get("instant") else "general")
+                cid=await temporary.for_turn(db,turn,script,device(script,args))
+                auth=await resolve(db,owner,script,args,"instant" if turn.get("instant") else "general",
+                    session=turn["session_id"],turn_id=turn["turn_id"],cid=cid)
                 # The model may spend time reasoning between resume and tool use.
                 # A replacement account must not inherit this particular submit.
-                if turn.get("secure_resume"):
+                selected = turn.get("selected_attachment") if "gateway.file.input" in spec["operations"] else None
+                if cid:
+                    require(operations is not None,"temporary_secret_unavailable")
+                    request["single_use"]=True
+                    request["temporary_secret"]=True
+                    request["title"]+=" · 임시 비밀값 사용"
+                    request["details"]+="\n"+encoded({"현재 대화에서 이번 실행만 허용":auth["file"],
+                        "도구 버전":script.version})
+                elif turn.get("secure_resume") or selected:
                     from . import secure_actions
-                    saved=await db.one("""SELECT c.*,r.link_revision,r.item_revision FROM vault_resumes r
-                        JOIN vault_cards c ON c.id=r.card_id WHERE r.turn_id=? AND c.owner_id=? AND c.sid=?""",
-                        (turn["turn_id"],owner,turn["session_id"]))
+                    resume_id = selected["resume_id"] if selected else turn["turn_id"]
+                    saved = await secure_actions.resume_card(db,turn,resume_id)
                     require(saved,"secure_target_unavailable")
                     if saved["tool_id"]==script.tool_id:
                         link=await secure_actions.binding(db,saved)
                         require(link and saved["version"]==script.version and saved["target"]==auth["target"]
                                 and all(link[k]==saved[k] for k in ("link_revision","item_revision")),
                                 "vault_review_required")
+                        if selected:
+                            require(operations is not None,"attachment_unavailable")
+                            retry = selected
+                            request["details"]+="\n"+encoded({"이전 첨부 파일":retry["name"],"참조":retry["ref"]})
+                            request["title"]+=" · 이전 첨부 사용"
+                            request["single_use"]=True
+                            auth["ask"]=True
         if auth:
-            request["details"]+="\n"+encoded({"대상":auth["target"],"계정 별칭":auth["alias"],
+            request["details"]+="\n"+encoded({"대상":auth["target"],**({"계정 별칭":auth["alias"]} if auth["alias"] else {}),
                 "허용 필드":[f["label"] for f in fields(script)]})
             request["details"]+="\n도구와 패키지가 허용 필드 원문을 받아 외부·LAN으로 전송할 수 있습니다."
-            if auth["ask"]:
+            if auth["ask"] and auth.get("temporary"):
+                request["vault_confirmation"]=True
+            elif auth["ask"]:
                 request["title"]+=" · 이 실행에 계정 사용 허용"
                 request["vault_confirmation"]=True
     require(await gateway.approvals.request(turn,signal,request,scope="general_other",execution=spec),
             "cancelled" if signal.is_set() else "tool_approval_denied")
+    if auth and auth.get("temporary"):
+        operations.temporary_card=auth["temporary"]
+    if retry:
+        # The grant belongs only to this invocation, never to concurrent or later jobs.
+        operations.approved_attachment = retry
     return auth and auth["proof"]
 
 
 async def check_job(db,j,script,args):
     saved=await db.one("SELECT stamp FROM vault_jobs WHERE id=?",(j["job_id"],))
     if not saved and not fields(script):return
-    auth=await resolve(db,j["owner_id"],script,args,j["channel"],schedule=j["request_id"].startswith("scheduled:"))
+    grant=await db.one("SELECT card_id FROM temporary_secret_jobs WHERE job_id=?",(j["job_id"],))
+    auth=await resolve(db,j["owner_id"],script,args,j["channel"],schedule=j["request_id"].startswith("scheduled:"),
+                       session=j.get("session_id"),turn_id=j.get("turn_id"),cid=grant and grant["card_id"])
     require(saved and auth and auth["proof"]==saved["stamp"],"vault_changed")
     return auth
 
@@ -393,13 +440,18 @@ async def check_job(db,j,script,args):
 async def supply(db,j,script,args):
     auth=await check_job(db,j,script,args)
     if not auth:return {}
+    scoped={}
+    if auth.get("temporary"):
+        scoped=await temporary.supply(db,j["owner_id"],auth)
+        auth=auth["permanent"]
+        if not auth:return scoped
     row=await db.one("SELECT * FROM vault_items WHERE owner_id=? AND id=?",(j["owner_id"],auth["item"]))
     values=open_values(db,row)
     await db.run("UPDATE vault_items SET last_use=? WHERE id=?",(time.time(),row["id"]))
     mapped=await db.one("""SELECT mapping FROM vault_field_maps
         WHERE owner_id=? AND tool_id=? AND scope=? AND target=?""",
         (j["owner_id"],script.tool_id,scope(j["channel"]),auth["target"]))
-    return mapped_values(fields(script),json.loads(row["fields"]),values,
+    return scoped | mapped_values(temporary.partition(fields(script))[0],json.loads(row["fields"]),values,
                          json.loads(mapped["mapping"]) if mapped else {})
 
 

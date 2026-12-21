@@ -253,7 +253,7 @@ async def test_file_schedule(server,tmp_path,monkeypatch,policy,updates,expected
     assert json.loads(db.key_cipher.decrypt(job["payload"]))=={"n":3,"attachment":"changed"}
 
 
-async def test_verified_upgrade_next_run_only(server,monkeypatch):
+async def test_verified_upgrade_keeps_existing_schedule_pinned(server,monkeypatch):
     path,_,spec=await prepare(server,monkeypatch)
     db=server.gateway.db
     key=await create(server,path,spec|{"repeat":"daily"})
@@ -270,7 +270,7 @@ async def test_verified_upgrade_next_run_only(server,monkeypatch):
     await schedules.tick(server.gateway)
     assert (await db.one("SELECT version FROM tool_jobs"))["version"]==first["version"]
     second=await due(server,key)
-    assert second["upgraded"] and second["version"]==script.version!=first["version"]
+    assert not second["upgraded"] and second["version"]==first["version"]!=script.version
 
 
 @pytest.mark.parametrize("revoke",[True,False])
@@ -344,11 +344,7 @@ async def test_sdk_schedule_policy(server,monkeypatch,op):
     db=server.gateway.db
     catalog=await skill_files.load(db,"first")
     files=catalog["skills"][0]["files"]
-    manifest=next(f for f in files if f["path"]=="scripts.json")
-    data=json.loads(manifest["content"])
-    data["echo"]["operations"]=[op]
-    manifest["content"]=json.dumps(data)
-    manifest.pop("sha256",None)
+    catalog["skills"][0]["tools"]["echo"]["operations"]=[op]
     code=next(f for f in files if f["path"].endswith(".py"))
     code["content"]="def run(job,operation): return {'total':job['arguments']['n']}"
     code.pop("sha256",None)

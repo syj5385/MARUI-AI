@@ -13,6 +13,9 @@ from .store import digest
 from .sheets_mcp_client import SheetsMcpError
 from .tool_controller import canonical, checksum, FINISHED
 
+EXCEPTION_KINDS = ("KeyError","TypeError","ValueError","IndexError","AttributeError","ImportError",
+                   "PermissionError","OperationError","AssertionError","Exception")
+
 # This code runs inside the disposable container only. There is no live SDK bridge.
 HARNESS = """
 def run(case):
@@ -52,9 +55,13 @@ def run(case):
         tracked, cursor, failure = {s["operation"] for s in steps}, 0, None
         try:
             value = invoke(arg)
-        except Exception:
+        except Exception as error:
             if not failure:
-                return {"case_failure":i,"issue":"exception"}
+                # Never serialize the exception message, traceback or its arguments.
+                kinds = (KeyError, TypeError, ValueError, IndexError, AttributeError,
+                         ImportError, PermissionError, OperationError, AssertionError)
+                kind = next((k.__name__ for k in kinds if isinstance(error,k)), "Exception")
+                return {"case_failure":i,"issue":"exception","kind":kind}
         if failure or cursor != len(steps):
             return {"case_failure":i,"issue":failure or "unused","step":cursor}
         values.append(value)
@@ -185,7 +192,9 @@ async def isolated(runtime, owner, payload, wheels, timeout=15, probe=None,guard
                         reason=result.get("error")
                         if reason in ("package_not_approved","environment_budget","output_limit"):
                             raise SheetsMcpError(reason)
-                        raise SheetsMcpError("tool_test_failed" if status=="failed" else "test_interrupted")
+                        exc=SheetsMcpError("tool_test_failed" if status=="failed" else "test_interrupted")
+                        exc.detail={"reason":"isolated_job_failed" if status=="failed" else "test_interrupted"}
+                        raise exc
                     return result
                 await asyncio.sleep(.15)
     except (aiohttp.ClientError,TimeoutError,OSError) as exc:
@@ -215,13 +224,18 @@ async def verify(runtime, owner, script):
         issue=result.get("issue")
         exc=SheetsMcpError("tool_test_failed")
         exc.detail={"path":f"tests[{case}]","reason":"case_exception"}
+        kind=result.get("kind")
+        if kind in EXCEPTION_KINDS:
+            exc.detail["exception"]=kind
         step=result.get("step")
         if issue in ("order","arguments","unused") and type(step) is int and 0 <= step <= 32:
             exc.detail.update(reason="mock_step_"+issue,step=step)
         raise exc
     values=result.get("values")
     if not isinstance(values,list) or len(values)!=len(tests):
-        raise SheetsMcpError("tool_test_failed")
+        exc=SheetsMcpError("tool_test_failed")
+        exc.detail={"reason":"invalid_test_result"}
+        raise exc
     failures=[]
     for i,(test,value) in enumerate(zip(tests,values)):
         diff=[]

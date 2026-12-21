@@ -1,5 +1,6 @@
 """Version only declared script sources. All mutations run inside the catalog transaction."""
 import json
+from .skill_format import declarations
 import time
 from dataclasses import dataclass
 
@@ -49,7 +50,7 @@ def scripts(owner, skills):
         except (SheetsMcpError, RecursionError, ValueError, KeyError, TypeError, AttributeError):
             continue  # A broken legacy manifest must not prevent other skills from being saved.
         files = {file["path"]: file["content"] for file in skill.get("files", [])}
-        manifest = json.loads(files.get("scripts.json", "{}"))
+        manifest = declarations(skill)
         for name, entry in manifest.items():
             yield Script(script_id(owner, skill["id"], name), skill, name, entry, files, manifest)
 
@@ -57,14 +58,15 @@ def scripts(owner, skills):
 async def record(db, owner, revision, skills, reason):
     """Record the baseline or a change exactly once, even if nobody opened settings."""
     last = {row["tool_id"]: row for row in await db.all("""
-        SELECT a.tool_id,a.version,a.sequence FROM tool_activations a
+        SELECT a.tool_id,s.version,a.sequence FROM tool_activations a
         JOIN (SELECT tool_id,MAX(sequence) sequence FROM tool_activations WHERE owner_id=? GROUP BY tool_id)
-        USING(tool_id,sequence) WHERE a.owner_id=?""", (owner, owner))}
+        USING(tool_id,sequence) LEFT JOIN tool_snapshots s ON s.owner_id=a.owner_id AND s.tool_id=a.tool_id AND s.version=a.version WHERE a.owner_id=?""", (owner, owner))}
     blobs, snapshots, changes = {}, [], []
     now = time.time()
     for script in scripts(owner, skills):
         tid, vid = script.tool_id, script.version
         entry, files = script.entry, script.files
+        await db.run("INSERT OR IGNORE INTO tool_parents VALUES(?,?,?,?)",(owner,tid,script.skill["id"],script.name))
         previous = last.get(tid, {})
         if previous.get("version") == vid:
             continue
@@ -97,7 +99,7 @@ def compare(current, saved):
     changed = [p for p, sha in hashes.items() if p not in files or digest(files[p]) != sha]
     changed.extend(p for p in sources(entry) if p not in hashes)
     if fingerprint(entry) != fingerprint(previous):
-        changed.append("scripts.json")
+        changed.append("실행 설정")
     # The restore endpoint cannot change permissions, dependencies or the calling contract.
     def contract(spec):
         return fingerprint({k: v for k, v in spec.items() if k != "description"})
@@ -156,7 +158,7 @@ async def restore(db, owner, tid, current, vid):
         return "snapshot_invalid"
     if fingerprint(current.entry) != fingerprint(saved):
         current.manifest[current.name] = saved
-        files["scripts.json"] = encoded(current.manifest)
+        current.skill["tools"] = current.manifest
     for file in current.skill["files"]:
         file["content"] = files[file["path"]]
     return None

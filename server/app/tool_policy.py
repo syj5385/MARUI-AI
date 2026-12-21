@@ -5,7 +5,7 @@ import time
 import os
 from dataclasses import dataclass
 
-from . import tool_capabilities
+from . import skill_format, tool_capabilities
 from .sheets_mcp_client import SheetsMcpError
 from . import tool_library as library
 from .store import encoded, utc, digest
@@ -175,12 +175,12 @@ def day_number(now):
 
 async def prune(db,now):
     await db.run("DELETE FROM tool_check_failures WHERE created<=?",(now-30*DAY,))
+    await db.run("DELETE FROM tool_check_diagnostics WHERE created<=?",(now-30*DAY,))
     await db.run("DELETE FROM tool_install_receipts WHERE created<=? OR (created<=? AND status='installed')", (now-14*DAY,now-7*DAY))
     await db.run("DELETE FROM tool_invocations WHERE finished<=? OR (finished<=? AND success=1)",
                  (now-14*DAY,now-7*DAY))
     await db.run("""DELETE FROM tool_jobs WHERE (finished<=? OR (finished<=? AND status='completed'))
-        AND NOT EXISTS(SELECT 1 FROM scheduled_tool_runs r WHERE r.job_id=tool_jobs.job_id
-            AND (r.finished IS NULL OR r.delivery='pending'))""",
+        AND NOT EXISTS(SELECT 1 FROM unfinished_tool_runs r WHERE r.job_id=tool_jobs.job_id)""",
                  (now-14*DAY,now-7*DAY))
     await db.run("DELETE FROM tool_daily WHERE day<=?",(day_number(now)-90,))
     await db.run("DELETE FROM tool_request_days WHERE day<=?",(day_number(now)-30,))
@@ -381,7 +381,7 @@ class Dispatch:
                     validation={"status":"synthetic_only"},
                     constraints=dict(direct_schedule=False, requires_runner=requires_runner, network=chat or tool_capabilities.direct(ops),
                         timeout=rule(current, tid)["timeout"],
-                        approval="configured SDK first use and separate vault grants" if chat else "service policy")))
+                        approval=("configured SDK first use and separate vault grants. For temporary fields use tool_secure_input and approve each invocation" if chat else "service policy. No temporary credentials"))))
             if args["version"] != script.version:
                 return denied("tool_version_changed")
             self.authoring.handles[tid] = (script, False)
@@ -454,7 +454,7 @@ class Dispatch:
                     summary=dict(tool_id=script.tool_id,version=script.version,name=script.name,
                                  description=script.entry["description"][:360],scope="library",mode="on_demand",
                                  validation=checks.get((script.tool_id,script.version),"verified"))
-                    if query.strip().casefold() in (" ".join(summary.values())+" "+script.entry["description"]).casefold():
+                    if query.strip().casefold() in (" ".join(summary.values())+" "+script.entry["description"]+" "+skill_format.description(script.skill)).casefold():
                         result.append(summary)
             for script in sessions:
                 if mode(current, script.tool_id, self.channel) == "disabled":
@@ -468,7 +468,7 @@ class Dispatch:
                                mode="always" if pinned else "on_demand", validation="synthetic_only")
                 if pinned:
                     summary["direct_name"]=alias
-                if query.strip().casefold() in (" ".join(summary.values())+" "+script.entry["description"]).casefold():
+                if query.strip().casefold() in (" ".join(summary.values())+" "+script.entry["description"]+" "+skill_format.description(script.skill)).casefold():
                     result.append(summary)
             return True, encoded({"tools":result})
         if name in library.COMMON_NAMES:
@@ -510,11 +510,15 @@ class Dispatch:
                     from .scheduled_tools import permitted
                     if not self.channel.startswith("service:"):
                         details["constraints"]["approval"]="first-use consent by declared SDKs, shared across general and Instant; account grants separately verified"
+                    from . import secret_contract
+                    temporary=secret_contract.binding(script.entry)
+                    if temporary:
+                        details["constraints"]["approval"]="General/Instant only. Use tool_secure_input for "+temporary+" secrets. Confirm each execution. No scheduling."
                     if "gateway.preview" in details["operations"] and self.channel in CHAT_CHANNELS:
                         details["constraints"]["stream_card"]={"max_seconds":rule(cfg,tid)["timeout"],
                             "format":"preview:true .marui.json with stream {label, tool_id, version, arguments}. Public inputs only. User confirms playback on the card."}
                     details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=self.channel in CHAT_CHANNELS or tool_capabilities.direct(details["operations"]),
-                        requires_runner=self.channel.startswith("service:") or any(op.startswith("gateway.file.") and op!="gateway.file.input" for op in details["operations"]), direct_schedule=permitted(details["operations"],service=self.channel.startswith("service:")) and not (details["secret_fields"] and self.channel.startswith("service:")), memory_mib=256,
+                        requires_runner=self.channel.startswith("service:") or any(op.startswith("gateway.file.") and op!="gateway.file.input" for op in details["operations"]), direct_schedule=not temporary and permitted(details["operations"],service=self.channel.startswith("service:")) and not (details["secret_fields"] and self.channel.startswith("service:")), memory_mib=256,
                         schedule_delivery="instant", schedule_approval="automatic")
                 elif tid.startswith("gateway."):
                     key=item.spec["name"]
@@ -593,7 +597,11 @@ def linked_scripts(owner, raw, config, channel):
         alias = "library_" + script.tool_id[6:30]
         html_result = html_contract(script.entry.get("output_schema"))
         hint = " Copy the decoded display_block or download_block verbatim for staged_html." if html_result else ""
-        spec = tool_spec(alias, script.skill["name"] + " · " + str(script.entry.get("description") or script.name)[:1000]
+        description=str(script.entry.get("description") or script.name)[:1000]
+        purpose=skill_format.description(script.skill)
+        if purpose and purpose!=description:
+            description+=" · "+purpose
+        spec = tool_spec(alias, script.skill["name"] + " · " + description
                          + hint + " First use follows declared SDKs. Vault permissions are separate.",
                          script.entry["input_schema"])
         entries[alias] = {"id": script.tool_id, "version": script.version, "spec": spec, "name": script.name,

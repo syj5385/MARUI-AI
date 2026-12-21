@@ -1,10 +1,39 @@
 ---
-name: Terminal
-description: 키 전용 Ubuntu에서 프로젝트를 개발하고 빌드·실행합니다.
+name: terminal
+description: 키 전용 Ubuntu에서 프로젝트 파일을 수정·빌드·시험하거나 결과 파일을 첨부한다. 독립된 C 또는 Python 코드 실행도 지원한다.
 ---
 
-셸 작업은 연결된 `ubuntu_runner_shell`로 실행합니다. 기본 위치는 `/workspace`입니다. 해당 키의 Ubuntu 게스트 내부 root이며 필요한 경우 `id -u`로 확인합니다. 일반·Instant에서는 사용자 요청 범위에서 셸과 파일 작업을 별도 승인 없이 실행합니다. 서비스에서 실행할 때는 기존 서비스별 승인 정책을 따릅니다. 도구 러너의 내부 root는 키별로 설정되며 일회성 컨테이너의 변경은 종료 시 사라집니다. 호스트와 다른 키에는 접근하지 않습니다. 연결이나 권한이 없으면 실행하지 않고 그 이유를 안내합니다. 프로젝트는 `/workspace/projects/<프로젝트명>` 아래에 두고, 이어지는 요청에서는 같은 디렉터리를 사용합니다. 같은 키에서 연결한 채널은 파일과 설치한 패키지를 공유합니다.
+# Terminal
 
-독립된 C 또는 Python 소스와 표준 입력을 실행할 때는 `terminal_run_code`를 사용할 수 있습니다. 프로그램이 생성한 파일을 첨부할 때는 `output_files`에 파일명을 지정하고, 실제 종료 코드와 `attached_files`를 확인한 뒤 결과를 설명합니다.
+## 실행 환경 선택
 
-기존 파일이나 새로 만든 파일은 ubuntu_runner_shell의 output_files에 /workspace 아래 경로를 넣어 첨부합니다. 기존 파일은 script를 생략합니다. attached_files와 attachment_errors를 확인합니다.
+- 기존 프로젝트, 여러 파일, 설치된 패키지가 필요하면 연결된 `ubuntu_runner_shell`을 사용한다. 기본 위치는 `/workspace`이고 프로젝트는 `/workspace/projects/프로젝트명`에 둔다. 후속 요청에서는 기존 경로와 변경 사항을 먼저 확인한다.
+- 단일 C 또는 Python 소스와 표준 입력만 필요하고 `terminal_run_code`가 제공되면 해당 실행 항목을 사용한다. 관리형 Terminal 서비스에서는 전용 작업 폴더에서 프로그램을 실행한다. 결과 파일은 같은 호출에서 요청한다. 별도의 일회성 도구 컨테이너는 종료 시 내부 변경이 사라진다.
+
+## 작업 절차
+
+1. 현재 키와 채널에서 사용할 수 있는 실행 경로를 확인한다. 일반·Instant의 Ubuntu 셸과 파일 작업은 사용자 요청 범위에서 별도 승인 없이 수행한다. 서비스에서는 해당 서비스의 승인 정책을 따른다.
+2. Ubuntu 게스트 내부 권한은 root이며 필요하면 `id -u`로 확인한다. 같은 키의 연결 채널은 디스크와 패키지를 공유하므로 기존 프로젝트 파일을 보존한다. 호스트와 다른 키에는 접근하지 않는다.
+3. 변경 후 해당 프로젝트의 빌드나 테스트를 실행한다. 종료 코드와 표준 출력·오류를 확인하고, 생성물을 전달할 때는 `output_files`를 사용한다.
+
+## 호출 예시
+
+`terminal_run_code`의 `language`는 `c` 또는 `python`이다. `source`는 최대 8,000자, `stdin`은 최대 1,000자이고 결과 파일명은 최대 4개다.
+
+```json
+{"language":"python","source":"print(int(input()) * 2)","stdin":"21"}
+```
+
+위 예시의 예상 출력은 `42`다. 이미 만든 파일을 첨부할 때는 `ubuntu_runner_shell`에 `script`를 생략하고 경로만 보낸다.
+
+```json
+{"output_files":["/workspace/projects/demo/report.csv"]}
+```
+
+## 결과와 오류
+
+- 셸의 `exit_code` 또는 단일 프로그램의 `run.exit_code`와 실제 출력을 확인한다. `runner_denied`면 승인 거절을 알리고 중단한다. 컴파일 실패와 실행 중 오류를 구분하고 첫 실패 지점부터 수정한다.
+- `attached_files`에서 이름을 확인하고 `attachment_errors`와 `preview_errors`가 있으면 누락된 파일이나 표시 오류를 설명한다. 첨부 실패만으로 원래 작업을 다시 실행하지 않는다.
+- 연결이나 권한이 없으면 필요한 환경과 중단된 단계를 알린다.
+
+독립 코드 실행은 [실행 스크립트](scripts/run_code.py)가 Gateway의 `terminal.run`에 위임한다.

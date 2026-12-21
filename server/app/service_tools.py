@@ -17,6 +17,7 @@ from .managed_services import normalize_mcp_bindings
 from .sheets_mcp_client import SheetsMcpClient, SheetsMcpError
 from .store import encoded
 from . import tool_schema
+from .skill_format import declarations
 
 log = logging.getLogger(__name__)
 BANK_SKILL_ID = "google-sheet-bank-account"
@@ -76,12 +77,16 @@ def load_connectors(sheets: SheetsMcpClient) -> dict[str, Connector]:
 
 
 def skill_package(skill_id, name, directory):
+    spec=Path(__file__).with_name("builtin_"+directory.name+"_tools.json")
+    if not spec.exists():
+        spec=directory/"scripts.json"  # optional pre-v37 private bundle
     return {
         "id": skill_id, "name": name,
         "content": (directory / "SKILL.md").read_text(encoding="utf-8").strip(),
+        "tools": json.loads(spec.read_text(encoding="utf-8")),
         "files": [
             {"path": str(path.relative_to(directory)), "content": path.read_text(encoding="utf-8")}
-            for path in [directory / "scripts.json", *sorted((directory / "scripts").glob("*.py"))]
+            for path in sorted((directory / "scripts").glob("*.py"))
         ],
     }
 
@@ -103,7 +108,7 @@ def bank_skill(override=None):
     files = {item["path"]: item["content"] for item in defaults["files"]}
     custom = {item["path"]: item["content"] for item in saved["files"]}
     previous_manifest = json.loads(custom.pop("scripts.json", "{}"))
-    files["scripts.json"] = json.dumps(json.loads(files["scripts.json"]) | previous_manifest, ensure_ascii=False, indent=2)
+    saved["tools"] = defaults["tools"] | previous_manifest
     files.update(custom)
     saved["files"] = [{"path": path, "content": content} for path, content in files.items()]
     return saved
@@ -125,14 +130,8 @@ def selected_service_skills(stored, service):
 
 
 def has_web_tools(skills):
-    for skill in skills:
-        for file in skill.get("files", []):
-            if file["path"] == "scripts.json":
-                entries = json.loads(file["content"])
-                operations = {op for entry in entries.values() for op in entry.get("operations", [])}
-                if {"web.search", "web.open"} <= operations:
-                    return True
-    return False
+    return any({"web.search","web.open"} <= {op for entry in declarations(skill).values()
+                 for op in entry.get("operations",[])} for skill in skills)
 
 
 def tool_spec(name, description, schema):
@@ -144,19 +143,12 @@ def matches_input(value, schema):
     return tool_schema.matches(value, schema)
 
 
-def unique_fields(pairs):
-    result = dict(pairs)
-    if len(result)!=len(pairs):
-        raise ValueError("duplicate_manifest_field")
-    return result
-
-
 def script_tools(skills, bridge=None, runner=None):
     result = {}
     for position, skill in enumerate(skills, start=1):
         files = {file["path"]: file["content"] for file in skill.get("files") or []}
         try:
-            entries = json.loads(files.get("scripts.json", "{}"),object_pairs_hook=unique_fields)
+            entries = declarations(skill)
         except ValueError as exc:
             raise SheetsMcpError("invalid_skill_manifest") from exc
         if not isinstance(entries, dict) or len(entries) > 24:

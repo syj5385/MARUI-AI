@@ -10,7 +10,8 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
 (async()=>{
  const browser=await chromium.launch();
  try{
-  for(const [width,height] of [[390,844],[740,360],[1280,850]]){
+  for(const temporary of [null,{binding:"attachment",name:"긴파일명".repeat(16)+".xlsx",ref:tid+"/upload/0"}])
+  for(const [width,height] of [[390,844],[740,360],[1280,850],[320,640]]){
    const page=await browser.newPage({viewport:{width,height},ignoreHTTPSErrors:true,
      ...width<900?{hasTouch:true,isMobile:true,userAgent:"Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/144 Mobile Safari/537.36 MaruiAndroid/2.12 MaruiAndroidFileDownloads"}:{}});
    const errors=[];page.on("pageerror",e=>errors.push(e.message));
@@ -25,22 +26,27 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
     if(path==="/v1/sessions")json={data:[session],next_offset:null};
     if(path===root)json=session;
     if(path===root+"/history")json={data:[{turn_id:tid,status:"completed",input:{content:"기기 조회"},
-       message:{content:"보안 입력",attachments:[file]}}],next_offset:null};
-    if(path===source+"/controls")json={actions:[],secure:{name:tool.name,target:"test",stored:!!saves,resume_turn:saves?child:null}};
-    if(path===source+"/secure/challenge")json={tool,target:"test",nonce:"nonce",revision:"rev",items:[]};
+       message:{content:"계정 연결을 위해 보안 입력을 열어 주세요.",attachments:[file]}}],next_offset:null};
+    if(path===source.replace(/0$/,"1")+"/controls")json={actions:[]};
+    if(path===source+"/controls")json={actions:[],secure:{temporary,name:tool.name,target:"test",stored:!!saves,resume_turn:saves?child:null}};
+    if(path===source+"/secure/challenge")json={temporary,tool,target:"test",nonce:"nonce",revision:"rev",items:[]};
     if(path===source+"/secure/deliver"){
       const body=req.postDataJSON();
       assert.equal(body.values.password,"synthetic-only");
       assert.equal(body.target,"test");
       assert(body.confirm);
+      if(temporary){
+        assert.equal(body.action,"temporary");
+        for(const key of ["label","item","mode","scope","category"])assert(!(key in body));
+      }
       saves++;
       if(width===740)return route.abort("failed");
-      json={outcome:"stored",resume_turn:child};
+      json={temporary,outcome:"stored",resume_turn:child};
     }else assert(!req.postData()?.includes("synthetic-only"));
     if(path===run){
       reads++;
       json=approvals?{status:"completed",message:{content:"모의 조회 완료"}}:
-       {status:"running",approvals:[{id:"once",scope:"general_other",title:"계정 사용 승인",details:"대상 test",single_use:true}]};
+       {status:"running",approvals:[{id:"once",scope:"general_other",title:"계정 사용 승인",details:"대상 test",single_use:true,...(temporary?{temporary_secret:true,vault_confirmation:true,execution:{mode:"ask",operations:["gateway.file.input"]}}:{})}]};
     }
     if(path===run+"/approvals/once"){
      assert.equal(req.postDataJSON().decision,"allow");approvals++;json={ok:true};
@@ -50,11 +56,74 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
    });
    await page.goto("https://localhost:5447/conversions?session="+sid);
    const box=page.locator(".secure-delivery"), button=name=>box.getByRole("button",{name,exact:true});
+   const title=page.locator(".secure-title");
+   await title.waitFor();
+   // Same computed frame for a native answer, controls, and all top-level chat cards.
+   const verifyFrames=async()=>await page.evaluate(()=>{
+     const root=document.getElementById("messages");
+     const sample=document.createElement("article");
+     sample.className="message assistant";
+     root.append(sample);
+     const fields=["backgroundColor","borderTopWidth","borderTopStyle","borderTopColor","borderRadius",
+       "paddingTop","paddingLeft","paddingRight","paddingBottom","fontSize","boxShadow"];
+     const metrics=el=>{const css=getComputedStyle(el);return fields.map(key=>css[key]);};
+     const expected=metrics(root.querySelector(".secure-title").closest(".preview-body"));
+     if(expected[1]!=="1px" || expected[2]!=="solid" || expected[0]==="rgba(0, 0, 0, 0)")throw Error("missing shell");
+     for (const name of ["answer-card","schedule-card","schedule-result","tool-approval","clarification",
+                         "tool-card","youtube-card","optimization-card","extension-card","audio-card"]){
+       const el=document.createElement("section");
+       el.className=name;
+       sample.append(el);
+       if(name==="answer-card")addPreviewViewer(el,"답변",false);
+       const actual=metrics(el.querySelector(".preview-body")||el);
+       if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error(name+": "+JSON.stringify([actual,expected]));
+     }
+     sample.remove();
+   });
+   await verifyFrames();
+   assert.equal(await title.innerText(),"보안 입력");
+   assert.equal(await title.locator("svg.secure-lock[aria-hidden=true]").count(),1);
+   const card=page.locator(".preview-body").filter({has:title});
+   const fits=async()=>assert(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1),"oversized at "+width);
+   await fits();
+   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"-secure-"+width+".png"});
    await button("보안 입력 열기").click();
-   await box.getByLabel("계정 별칭").fill("fixture");
+   await fits();
+   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"-form-"+width+".png"});
+   if(temporary){
+     assert((await box.innerText()).includes(temporary.name));
+     assert(!(await box.innerText()).includes("영구 저장"));
+     assert.equal(await box.getByLabel("계정 별칭").count(),0);
+     await button("취소").click();
+     assert.equal(await box.locator("input[type=password]").count(),0);
+     await button("입력 다시 열기").click();
+   }else await box.getByLabel("계정 별칭").fill("fixture");
    await box.locator("input[type=password]").fill("synthetic-only");
-   await button("저장하고 이어서 진행").click();
+   await title.press("Enter");
+   await box.waitFor({state:"hidden"});
+   await title.press("Enter");
+   await box.waitFor();
+   await page.evaluate(()=>{
+     chatTheme.set("rosewood-amber");
+     for(const [id,value] of [["chat-card-width",40],["chat-card-font",24]]){
+       const control=document.getElementById(id);
+       control.value=value;control.dispatchEvent(new Event("input"));
+     }
+   });
+   await fits();
+   await verifyFrames();
+   await page.locator(".preview-expand").click();
+   await page.locator(".preview-viewer.is-full").waitFor();
+   assert.equal(await page.locator(".is-full .preview-top strong").innerText(),"보안 입력");
+   await page.getByRole("button",{name:"대화로 돌아가기"}).click();
+   assert.equal(await box.locator("input[type=password]").inputValue(),"synthetic-only");
+   await page.evaluate(()=>{for(const [key,value] of [["chat-card-width",80],["chat-card-font",16]]){
+     const control=document.getElementById(key);control.value=value;control.dispatchEvent(new Event("input"));
+   }});
+   assert.equal(saves,0);
+   await button(temporary?"임시 연결하고 계속":"저장하고 이어서 진행").click();
    await button("이번만 허용").waitFor();
+   if(temporary)assert.equal(await button("자동 승인").count(),0);
    assert.equal(await box.locator("input[type=password]").count(),0);
    assert.equal(saves,1);
    await page.reload();
@@ -62,9 +131,22 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
    await box.getByText("모의 조회 완료").waitFor();
    await page.reload();
    await box.getByText("모의 조회 완료").waitFor();
+   assert.equal(await title.count(),1);
+   await fits();
+   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"-done-"+width+".png"});
    assert.equal(await page.locator("#messages article.assistant").count(),1);
    assert.equal(await box.count(),1);
    assert.equal(saves,1);assert.equal(approvals,1);assert(reads>=3);
+   // The same file name without a verified secure control must not get a lock.
+   await page.evaluate(file=>{
+     const response=appendMessage("assistant","일반 도구");
+     response.parentElement.id="ordinary-control";
+     appendDownloads(response.parentElement,[{...file,url:file.url.replace(/0$/,"1")}]);
+   },file);
+   const other=page.locator("#ordinary-control");
+   await other.locator("summary").waitFor();
+   await other.locator(".control-loading").waitFor({state:"detached"});
+   assert.equal(await other.locator(".secure-lock,.secure-title,.secure-delivery").count(),0);
    assert.deepEqual(errors,[]);
    console.log("PASS",width,height,{saves,approvals,reads});
    await page.close();

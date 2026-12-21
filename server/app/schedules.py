@@ -560,7 +560,9 @@ async def worker(service):
                                 tasks[sid] = asyncio.create_task(proactive(service, sid))
                         await db.run("DELETE FROM notification_events WHERE created<?", (time.time()-3600,))
                         await scheduled_tools.prune(db,time.time())
-                        await db.run("""DELETE FROM automation_runs WHERE created < ? - 86400 * COALESCE((
+                        await db.run("""DELETE FROM automation_runs WHERE NOT EXISTS (
+                            SELECT 1 FROM unfinished_tool_runs u WHERE u.history_id=automation_runs.id)
+                            AND created < ? - 86400 * COALESCE((
                             SELECT json_extract(config,'$.retention') FROM sessions JOIN automation_settings USING(owner_id)
                             WHERE sessions.session_id=automation_runs.session_id),30)""", (time.time(),))
                 for key, task in list(tasks.items()):
@@ -1097,7 +1099,8 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
     @app.delete(BASE + "/runs")
     async def purge(who=owner_dependency):
         async with db.tx():
-            count = await db.run("""DELETE FROM automation_runs WHERE session_id IN
+            count = await db.run("""DELETE FROM automation_runs WHERE NOT EXISTS (
+                SELECT 1 FROM unfinished_tool_runs u WHERE u.history_id=automation_runs.id) AND session_id IN
                 (SELECT session_id FROM sessions WHERE owner_id=?)""", (who["owner_id"],))
         async with db.lock:
             checkpoint = await db.one("PRAGMA wal_checkpoint(TRUNCATE)")

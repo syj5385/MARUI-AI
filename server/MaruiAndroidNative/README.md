@@ -1,0 +1,48 @@
+# 마루이 · Android 네이티브 채팅
+
+[모바일 설계서](../docs/app/README.md)를 기준으로 만든 첫 독립 Android 프로젝트다. 앱 이름은 **마루이**, applicationId는 `kr.marui.chat.nativeapp`이다. 기존 MaruiAndroid와 함께 설치할 수 있다. 기존 앱의 암호화 키와 기기 설정을 가져오지 않으므로 최초 실행 시 Gateway 키를 입력한다.
+
+런처는 서버 앱 아이콘의 산타 모자 쓴 고양이 두 마리다. 채팅 상단은 서버의 중앙 고양이 SVG 도형을 테마 색으로 그린다. Instant에서 누르면 새 일반 대화가 열리고 다른 대화에서 누르면 Instant로 돌아간다.
+
+## 빌드와 실행
+
+이 폴더를 Android Studio에서 연다. JDK 17, Android SDK 35, Build Tools 35.0.0을 사용한다. Android 8.0(API 26) 이상이 대상이다. 최초 빌드의 의존성 및 Robolectric 테스트 이미지 다운로드에는 인터넷 연결이 필요하다.
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+디버그 APK는 `app/build/outputs/apk/debug/app-debug.apk`에 생성된다. 서명 키를 프로젝트에 포함하지 않는다. 배포용 서명과 업데이트 정책은 별도다.
+
+서버 주소는 기존 Android 앱과 같은 `Gateway.ORIGIN`이다. 서버 교체 시 `res/xml/network_security_config.xml`의 허용 호스트 및 `res/raw/caddy_root_ca.crt` 공개 CA도 함께 확인한다. 키 발급과 서버 안내는 외부 브라우저에서 연다. 로그인 성공 후 Android Keystore로 암호화한 키로 자동 연결한다. 앱 알림은 설정 → 예약 및 자동 메시지 → 알림 및 실행에서 별도로 켠다.
+
+## 화면 수정 위치
+
+기준 경로는 `app/src/main`이다. 화면 뼈대와 동적 행 모두 XML에서 inflate한다. LinearLayout이 기본이고 목록에는 RecyclerView, 겹치는 상단·빈 화면·분할 버튼에는 FrameLayout을 사용한다. 웹 페이지를 표시하는 WebView나 Compose는 사용하지 않는다.
+
+|영역|XML 또는 데이터|Java (java/kr/marui/chat)|
+|---|---|---|
+|시작·로그인·상단|activity_main, view_login, view_header|MainActivity, Gateway, GatewayKeyStore|
+|대화 목록·태그|view_drawer, item_session|Sessions|
+|기록·작성·대기|view_chat, view_composer, item_message|Chat, Transcript, EventStream, RunWatcher|
+|테마·크기|assets/ui.json, values, item_theme, item_slider|Appearance|
+|설정 공통|view_page, view_choices, item_setting, item_choice, item_input, view_editor|Page, Settings|
+|도구·예약·서비스|공통 페이지와 선택·입력 행|Tools, Automation, Settings|
+|사진·첨부·알림|item_image, ic_message|Media, ChatImageProvider, SkillFolderReader, MessageService|
+|실행 승인·보안 입력·공동생활비|item_action, item_input, view_page|Cards, Expense|
+
+## 구현 범위
+
+- 일반·Instant 대화, 서비스 기록, 모델과 추론 설정, 전송과 SSE 응답, 중지·대기·즉시 보내기·재전송, Plan과 승인, 추가 질문, 목록 고정·이름·분기·삭제·태그 및 두 창을 제공한다.
+- Markdown 답변과 표, 펼치기·복사, 사진·영상 프레임·문서 첨부, 원본 다운로드·사진 공유, 도구 질문과 일부 실행형 카드, 공동생활비 확인·저장과 보안 입력을 제공한다. 실행형 편집은 해당 응답에서 네이티브 상세 화면으로 연다.
+- 20개 테마와 시스템 자동 선택, 글자·카드 크기, 기본 모델과 캐시, 지침·장기기억, 예약·자율 발화·앱 알림, 서비스 세션, 스킬·도구·계정·SDK·Runner 등 설정의 12개 진입 메뉴를 제공한다.
+- 서버의 기존 API와 권한·승인 규칙을 사용한다. 모델 요청을 앱이 키워드로 분류하지 않는다. 계정 연결과 외부 저장은 각각 서버의 결과로 확인한다. 시각화 카드 복원은 읽기부터 하고 외부 쓰기를 자동 재실행하지 않는다.
+
+## 웹과 남아 있는 차이
+
+- 임의 HTML/JavaScript, YouTube 내장 플레이어, 라이브 영상과 인라인 오디오·영상 재생은 미구현이다. 해당 콘텐츠는 일반 링크·원본 첨부 또는 기존 웹 채팅으로 확인한다.
+- 설정은 좁은 화면의 단계별 탐색을 중심으로 구현했다. 넓은 화면의 설정 2열, 모든 모션, 일부 카드의 인라인 편집·복원과 웹의 모든 키보드·제스처 동작까지 동일하지는 않다.
+- 예약의 후속 도구 검토·재계획과 Runner 입력, 서비스 생성 전 문서 초안, 스킬 버전 복원·공유 승인, 도구 일괄 작업과 상세 정책, 기존 비밀값의 복잡한 필드 대응과 연결 편집, Runner의 다중 파일 관리·휴지통 등은 일부만 제공하거나 웹에서만 지원한다.
+- 웹의 PWA 설치·웹 푸시와 기존 WebView 로컬 데이터 이전은 포함하지 않는다. 일반 설정·대화·예약은 같은 서버 계정의 데이터를 읽고 태그·표시 설정과 전송 전 초안은 기기에서 관리한다. 프로세스 종료 후 작성 중인 초안 복원은 지원하지 않는다.
+
+실기기 검증 범위와 주요 변경은 [작업 기록](CHANGELOG.md)을 참조한다.

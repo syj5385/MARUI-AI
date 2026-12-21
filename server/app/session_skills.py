@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import tool_history
+from . import tool_history, skill_storage
 from .sheets_mcp_client import SheetsMcpError
 from .store import encoded
 
@@ -60,14 +60,16 @@ async def migrate(db):
 async def load(db,sid,channel):
     rows = await db.all("SELECT DISTINCT skill FROM session_sources WHERE session_id=? AND channel=?",
                         (sid,channel))
-    return [json.loads(r["skill"]) for r in rows]
+    docs=await db.all("""SELECT body skill FROM session_documents JOIN session_skill_versions
+                        USING(session_id,skill_id,revision) WHERE session_id=? AND channel=?""",(sid,channel))
+    return [json.loads(r["skill"]) for r in rows+docs]
 
 
 async def save(db,owner,sid,channel,skill,reason,previous=None,migrate=False):
     """Called inside the writer transaction, including during the v53 upgrade."""
     key = skill["id"]
     items = list(tool_history.scripts(owner,[skill]))
-    if not items or len({t.name.lower() for t in items}) != len(items):
+    if len({t.name.lower() for t in items}) != len(items):
         raise SheetsMcpError("session_tool_conflict")
     old = {t.tool_id:t for t in tool_history.scripts(owner,[previous] if previous else [])}
     for item in items:
@@ -76,9 +78,19 @@ async def save(db,owner,sid,channel,skill,reason,previous=None,migrate=False):
             raise SheetsMcpError("session_tool_conflict")
     revision = (await db.one("""SELECT coalesce(max(revision),0)+1 n FROM session_skill_versions
                                  WHERE session_id=? AND skill_id=?""",(sid,key)))["n"]
+    if revision>1:
+        last=await db.one("SELECT body FROM session_skill_versions WHERE session_id=? AND skill_id=? AND revision=?",
+                          (sid,key,revision-1))
+        if last and "packed" not in json.loads(last["body"]):
+            packed=await skill_storage.pack(db,owner,json.loads(last["body"]),session=sid)
+            await db.run("UPDATE session_skill_versions SET body=? WHERE session_id=? AND skill_id=? AND revision=?",
+                         (packed,sid,key,revision-1))
     now = time.time()
     await db.run("INSERT INTO session_skill_versions VALUES(?,?,?,?,?,?)",
                  (sid,key,revision,encoded(skill),now,reason))
+    await db.run("DELETE FROM session_documents WHERE session_id=? AND skill_id=?",(sid,key))
+    if not items:
+        await db.run("INSERT INTO session_documents VALUES(?,?,?,?)",(sid,key,channel,revision))
     pointer = encoded(dict(id=key,revision=revision))
     for tid in old.keys()-{t.tool_id for t in items}:
         await db.run("DELETE FROM session_tools WHERE session_id=? AND name=?",(sid,old[tid].name))
@@ -86,6 +98,8 @@ async def save(db,owner,sid,channel,skill,reason,previous=None,migrate=False):
         await db.run("""INSERT INTO session_tools VALUES(?,?,?,?) ON CONFLICT(session_id,name)
                         DO UPDATE SET skill=excluded.skill,name=excluded.name""",(sid,channel,t.name,pointer))
         await db.run("INSERT OR REPLACE INTO session_entries VALUES(?,?,?,?)",(sid,t.name,t.tool_id,t.version))
+        await db.run("INSERT OR IGNORE INTO session_version_entries VALUES(?,?,?,?,?,?)",
+                     (sid,key,revision,channel,t.tool_id,t.version))
         prior = old.get(t.tool_id)
         if prior and prior.version==t.version:
             continue
@@ -104,5 +118,5 @@ async def save(db,owner,sid,channel,skill,reason,previous=None,migrate=False):
 async def clear(db,owner,sid):
     await db.run("""DELETE FROM vault_links WHERE owner_id=? AND tool_id IN
                     (SELECT tool_id FROM local_scripts WHERE session_id=?)""",(owner,sid))
-    for table in ("temporary_scripts","session_tools","session_skill_versions","skill_session_grants"):
+    for table in ("temporary_scripts","session_tools","session_documents","session_skill_versions","session_blobs","skill_session_grants","published_sessions"):
         await db.run(f"DELETE FROM {table} WHERE session_id=?",(sid,))

@@ -1,0 +1,79 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:id="@+id/pane"
+    android:layout_weight="1"
+    android:tag="bg"
+    android:orientation="vertical">
+    <include layout="@layout/view_header" />
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:tag="line" />
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:id="@+id/stage"
+        android:layout_weight="1">
+        <androidx.recyclerview.widget.RecyclerView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:id="@+id/history"
+            android:clipToPadding="false"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:id="@+id/empty"
+            android:orientation="vertical"
+            android:layout_gravity="center"
+            android:padding="16dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/greeting"
+                android:tag="title"
+                android:text=""
+                android:gravity="center" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/subtitle"
+                android:tag="muted"
+                android:text="@string/subtitle_text"
+                android:gravity="center"
+                android:paddingTop="8dp" />
+        </LinearLayout>
+        <Button
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/older"
+            android:tag="action" style="@style/Action"
+            android:text="@string/older_text"
+            android:visibility="gone"
+            android:layout_gravity="top|center_horizontal" />
+    </FrameLayout>
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/status"
+        android:tag="muted"
+        android:text=""
+        android:paddingHorizontal="14dp"
+        android:visibility="gone" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/queue"
+        android:orientation="vertical" />
+    <include layout="@layout/view_composer" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/serviceNotice"
+        android:tag="muted"
+        android:text="@string/service_notice_text"
+        android:visibility="gone"
+        android:padding="16dp" />
+</LinearLayout>

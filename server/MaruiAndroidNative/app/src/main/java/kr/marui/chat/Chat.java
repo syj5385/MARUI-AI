@@ -1,0 +1,793 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.Gateway.*;
+import static kr.marui.chat.Json.*;
+import static kr.marui.chat.MainActivity.click;
+
+import android.graphics.*;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+
+import androidx.recyclerview.widget.*;
+
+import org.json.*;
+
+import java.util.*;
+
+final class Chat {
+    static final class Draft {
+        String text = "", reason = "", idempotency, createKey, signature;
+        boolean firstRequest;
+        JSONObject model;
+        boolean plan;
+        final ArrayList<JSONObject> files = new ArrayList<>();
+    }
+
+    final MainActivity a;
+    final View view;
+    final EditText prompt;
+    final RecyclerView list;
+    final Transcript transcript;
+    final ImageButton send;
+    final CheckBox remote;
+    JSONObject current = obj();
+    Draft draft = new Draft();
+    private final Set<String> watchers = new HashSet<>();
+    private final Set<String> hidden = new HashSet<>();
+    private volatile int generation;
+    private boolean sending, loading, collapsed, polling;
+    private long before;
+    private double cursor;
+    private int tick;
+    private int lastWidth;
+    private String slot;
+
+    Chat(MainActivity a, View view) {
+        this.a = a;
+        this.view = view;
+        slot = "new." + uid();
+        ViewGroup actions = view.findViewById(R.id.header);
+        View help = actions.findViewById(R.id.guide);
+        actions.removeView(help);
+        actions.addView(help, actions.getChildCount() - 1);
+        list = view.findViewById(R.id.history);
+        send = view.findViewById(R.id.send);
+        prompt = view.findViewById(R.id.prompt);
+        remote = view.findViewById(R.id.remote);
+        list.setLayoutManager(new LinearLayoutManager(a));
+        list.setItemAnimator(null);
+        transcript = new Transcript(this);
+        list.setAdapter(transcript);
+        list.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    if (lastWidth != r - l) {
+                        lastWidth = r - l;
+                        list.post(transcript::notifyDataSetChanged);
+                    }
+                });
+        list.addOnScrollListener(
+                new RecyclerView.OnScrollListener() {
+                    @Override
+                    public void onScrolled(RecyclerView rv, int dx, int dy) {
+                        if (rv.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) {
+                            if (dy < 0) collapse(true);
+                            else if (dy > 0 && !rv.canScrollVertically(1)) collapse(false);
+                        }
+                    }
+                });
+        click(view, R.id.menu, () -> new Sessions(this).show());
+        click(view, R.id.brand, () -> open(isInstant() ? "" : session(a.instant)));
+        click(view, R.id.closePane, () -> a.closePane(this));
+        click(view, R.id.keys, () -> new Sessions(this).details());
+        click(
+                view,
+                R.id.guide,
+                () -> {
+                    if (isInstant()) new Sessions(this).guide();
+                    else new Settings(this).editCurrentService();
+                });
+        click(view, R.id.attach, () -> a.media.choose(this));
+        click(view, R.id.model, () -> new Settings(this).modelPicker());
+        click(view, R.id.older, this::older);
+        click(
+                view,
+                R.id.plan,
+                () -> {
+                    draft.plan = !draft.plan;
+                    if (!sid().isEmpty())
+                        a.account.edit().putBoolean("plan-mode:" + sid(), draft.plan).apply();
+                    controls();
+                });
+        click(
+                view,
+                R.id.box,
+                () -> {
+                    if (collapsed) expand();
+                });
+        send.setOnClickListener(
+                v -> {
+                    JSONObject active = active();
+                    if (stopMode(active)) command(active, "cancel");
+                    else if (collapsed) expand();
+                    else submit(false, null, null);
+                });
+        prompt.addTextChangedListener(
+                new TextWatcher() {
+                    public void beforeTextChanged(
+                            CharSequence s, int start, int count, int after) {}
+
+                    public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+                    public void afterTextChanged(Editable s) {
+                        draft.text = s.toString();
+                        controls();
+                    }
+                });
+        prompt.setOnEditorActionListener(
+                (v, id, e) -> {
+                    if (e != null
+                            && (e.isShiftPressed()
+                                    || e.isAltPressed()
+                                    || e.isCtrlPressed()
+                                    || e.isMetaPressed()
+                                    || android.view.inputmethod.BaseInputConnection
+                                                    .getComposingSpanStart(prompt.getText())
+                                            >= 0)) return false;
+                    if (id == 4 || e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+                        if (e == null
+                                || e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0)
+                            submit(true, null, null);
+                        return true;
+                    }
+                    return false;
+                });
+        remote.setOnCheckedChangeListener((v, on) -> controls());
+    }
+
+    String sid() {
+        return session(current);
+    }
+
+    boolean isInstant() {
+        return current.optBoolean("instant");
+    }
+
+    boolean isService() {
+        return service(current);
+    }
+
+    String path() {
+        return S + "/" + sid();
+    }
+
+    String turn(JSONObject t) {
+        return path() + "/turns/" + str(t, "turn_id");
+    }
+
+    boolean alive(int stamp) {
+        return generation == stamp && a.connected && view.getParent() != null;
+    }
+
+    void restyle() {
+        controls();
+        transcript.notifyDataSetChanged();
+        if (a.connected) files();
+    }
+
+    void detach() {
+        generation++;
+        watchers.clear();
+        polling = false;
+        loading = false;
+    }
+
+    void reset() {
+        detach();
+        current = obj();
+        draft = new Draft();
+        prompt.setText("");
+        transcript.clear();
+        files();
+        sending = false;
+        status("");
+        view.findViewById(R.id.older).setVisibility(View.GONE);
+    }
+
+    private void status(String message) {
+        TextView t = view.findViewById(R.id.status);
+        t.setText(message);
+        t.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    void collapse(boolean value) {
+        if (transcript.items.isEmpty()) value = false;
+        if (value == collapsed) return;
+        collapsed = value;
+        if (value) {
+            a.keyboard(false);
+            prompt.clearFocus();
+        }
+        prompt.setVisibility(value ? View.GONE : View.VISIBLE);
+        controls();
+    }
+
+    void expand() {
+        collapse(false);
+        prompt.requestFocus();
+        prompt.setSelection(prompt.length());
+        a.keyboard(true);
+        bottom();
+    }
+
+    void bottom() {
+        list.post(
+                () -> {
+                    if (transcript.getItemCount() > 0)
+                        list.scrollToPosition(transcript.getItemCount() - 1);
+                });
+    }
+
+    JSONObject active() {
+        for (JSONObject t : transcript.items) if (running(t)) return t;
+        return null;
+    }
+
+    boolean stopMode(JSONObject t) {
+        return t != null && draft.text.trim().isEmpty() && draft.files.isEmpty() && !sending;
+    }
+
+    boolean closed() {
+        return str(current, "status").matches("expired|closed");
+    }
+
+    void controls() {
+        boolean service = isService(),
+                instant = isInstant(),
+                external = current.optBoolean("marui_execution") && remote.isChecked();
+        JSONObject active = active();
+        boolean busy = active != null || sending || loading;
+        View keys = view.findViewById(R.id.keys);
+        ((ImageButton) keys).setImageResource(R.drawable.ic_info);
+        keys.setContentDescription("세션 정보");
+        ImageButton guide = view.findViewById(R.id.guide);
+        guide.setVisibility(instant || service && !closed() ? View.VISIBLE : View.GONE);
+        guide.setImageResource(instant ? R.drawable.ic_help : R.drawable.ic_edit);
+        guide.setContentDescription(instant ? "Instant 맥락 관리 안내" : "서비스 세션 편집");
+        String target = instant ? "새 일반 대화" : "Instant로 이동";
+        view.findViewById(R.id.brand).setContentDescription(target);
+        TextView speech = view.findViewById(R.id.speech);
+        speech.setText(target);
+        speech.setVisibility(
+                a.secondary == null && a.getResources().getConfiguration().screenWidthDp >= 355
+                        ? View.VISIBLE
+                        : View.GONE);
+        view.findViewById(R.id.closePane)
+                .setVisibility(a.secondary == null ? View.GONE : View.VISIBLE);
+        view.findViewById(R.id.serviceNotice).setVisibility(service ? View.VISIBLE : View.GONE);
+        view.findViewById(R.id.composer).setVisibility(service ? View.GONE : View.VISIBLE);
+        remote.setVisibility(current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
+        remote.setEnabled(!busy);
+        Button plan = view.findViewById(R.id.plan);
+        plan.setTextColor(draft.plan ? a.theme.accent : a.theme.muted);
+        plan.setBackground(draft.plan ? a.theme.shape(a.theme.soft, 10, false) : null);
+        plan.setSelected(draft.plan);
+        plan.setEnabled(!external && !sending);
+        TextView model = view.findViewById(R.id.model);
+        boolean locked = instant || str(current, "backend").equals("codex");
+        model.setEnabled(!locked && !busy && !closed() && !external);
+        String level =
+                draft.reason.isEmpty()
+                        ? "기본값"
+                        : str(child(a.theme.labels, "effortNames"), draft.reason, draft.reason);
+        model.setText(str(draft.model, "name", str(draft.model, "id", "모델")) + "\n" + level);
+        model.setContentDescription("모델 및 추론 수준 · " + model.getText());
+        TextView note = view.findViewById(R.id.note);
+        note.setText(
+                instant
+                        ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다."
+                        : locked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "");
+        note.setVisibility(note.length() > 0 ? View.VISIBLE : View.GONE);
+        view.findViewById(R.id.attach).setEnabled(!external && !sending && !closed());
+        prompt.setEnabled(!sending && !loading && (!closed() || external) && (!external || !busy));
+        boolean stop = stopMode(active);
+        send.setImageResource(
+                stop
+                        ? R.drawable.ic_stop
+                        : closed() && !external ? R.drawable.ic_resume : R.drawable.ic_send);
+        send.setContentDescription(
+                stop ? "응답 중지" : closed() && !external ? "대화 재개" : collapsed ? "입력창 열기" : "보내기");
+        send.setEnabled(
+                !loading
+                        && !sending
+                        && !str(current, "status").equals("unavailable")
+                        && (!external || !busy));
+        send.setAlpha(send.isEnabled() ? 1f : .5f);
+        view.findViewById(R.id.empty)
+                .setVisibility(
+                        !loading && !service && transcript.items.isEmpty()
+                                ? View.VISIBLE
+                                : View.GONE);
+    }
+
+    void files() {
+        LinearLayout parent = view.findViewById(R.id.files);
+        parent.removeAllViews();
+        for (JSONObject f : draft.files) {
+            Button b =
+                    button(
+                            parent,
+                            "✕  " + str(f, "name"),
+                            () -> {
+                                if (!sending) {
+                                    draft.files.remove(f);
+                                    files();
+                                }
+                            });
+            b.setMaxLines(1);
+            b.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        }
+        controls();
+    }
+
+    Button button(LinearLayout p, String text, Runnable fn) {
+        Button b = (Button) a.getLayoutInflater().inflate(R.layout.item_action, p, false);
+        b.setText(text);
+        p.addView(b);
+        b.setOnClickListener(v -> fn.run());
+        a.theme.paint(b);
+        return b;
+    }
+
+    private String sample(String key) {
+        JSONArray values = arr(a.theme.labels, key);
+        return values.optString((int) (Math.random() * values.length()));
+    }
+
+    JSONObject findModel(String backend, String id) {
+        for (JSONObject m : a.models)
+            if (backend.equals(str(m, "backend")) && id.equals(str(m, "id"))) return m;
+        if (!id.isEmpty()) return obj("backend", backend, "id", id, "name", id);
+        for (JSONObject m : a.models) if (str(m, "id").equals("gemini-4-carbon")) return m;
+        for (JSONObject m : a.models) if (m.optBoolean("default")) return m;
+        return a.models.isEmpty() ? null : a.models.get(0);
+    }
+
+    void open(String id) {
+        if (sending || loading) return;
+        if (id.isEmpty()) {
+            show(obj(), obj());
+            return;
+        }
+        if (!id.matches("sess_[0-9a-f]{32}")) return;
+        if (a.secondary != null) {
+            Chat other = a.primary == this ? a.secondary : a.primary;
+            if (id.equals(other.sid())) {
+                a.notice("다른 창에서 열려 있습니다.");
+                return;
+            }
+        }
+        loading = true;
+        controls();
+        status("대화를 불러오는 중…");
+        int stamp = generation;
+        Gateway api = a.api;
+        a.run(
+                () -> {
+                    JSONObject s = api.get(S + "/" + id);
+                    JSONObject data = history(api, s, Long.MAX_VALUE);
+                    return obj("session", s, "history", data);
+                },
+                result -> {
+                    if (alive(stamp)) show(child(result, "session"), child(result, "history"));
+                },
+                e -> {
+                    if (!alive(stamp)) return;
+                    loading = false;
+                    status("");
+                    a.notice(a.error(e));
+                    if (this == a.secondary && sid().isEmpty()) a.closePane(this);
+                    else if (sid().isEmpty()) show(obj(), obj());
+                    else controls();
+                });
+    }
+
+    private JSONObject history(Gateway api, JSONObject s, long earlier) throws Exception {
+        String url = S + "/" + session(s) + "/history?include_incomplete=true";
+        if (s.optBoolean("instant"))
+            return api.get(url + "&limit=30&before=" + Math.min(earlier, 9007199254740991L));
+        JSONArray all = new JSONArray();
+        int offset = 0;
+        do {
+            JSONObject page = api.get(url + "&limit=100&offset=" + offset);
+            for (JSONObject t : rows(page, "data")) all.put(t);
+            int next = page.optInt("next_offset", -1);
+            if (next <= offset) break;
+            offset = next;
+        } while (true);
+        return obj("data", all);
+    }
+
+    private void show(JSONObject s, JSONObject data) {
+        detach();
+        current = s;
+        loading = false;
+        sending = false;
+        status("");
+        hidden.clear();
+        view.findViewById(R.id.older).setEnabled(true);
+        String id = sid();
+        a.unread.remove(id);
+        String store = id.isEmpty() ? slot : id;
+        draft = a.drafts.computeIfAbsent(store, k -> new Draft());
+        if (draft.model == null || !id.isEmpty()) {
+            boolean fresh = id.isEmpty();
+            draft.model =
+                    findModel(
+                            str(s, "backend", str(a.general, "default_backend")),
+                            str(s, "model", str(a.general, "default_model")));
+            draft.reason =
+                    fresh
+                            ? str(
+                                    a.general,
+                                    "default_reasoning_effort",
+                                    arr(draft.model, "reasoning_efforts")
+                                                    .toString()
+                                                    .contains("\"medium\"")
+                                            ? "medium"
+                                            : "")
+                            : str(s, "reasoning_effort");
+        }
+        if (!id.isEmpty()) draft.plan = a.account.getBoolean("plan-mode:" + id, false);
+        transcript.clear();
+        cursor = System.currentTimeMillis() / 1000.0;
+        for (JSONObject item : rows(data, "data"))
+            if (!a.account.getBoolean("replaced:" + str(item, "turn_id"), false))
+                transcript.upsert(item, false);
+        prompt.setText(draft.text);
+        prompt.setHint(sample("promptPlaceholders"));
+        ((TextView) view.findViewById(R.id.greeting)).setText(sample("welcomeHeadings"));
+        before = data.optLong("before", 0);
+        view.findViewById(R.id.older).setVisibility(before > 0 ? View.VISIBLE : View.GONE);
+        remote.setChecked(s.optBoolean("marui_execution"));
+        if (!s.isNull("marui_active_request")) {
+            String request = str(child(s, "marui_active_request"), "request_id");
+            if (!request.isEmpty()) {
+                sending = true;
+                pollRemote(request, generation);
+            }
+        }
+        collapse(false);
+        files();
+        queue();
+        bottom();
+        resume();
+        if (!id.isEmpty()) inbox();
+    }
+
+    void older() {
+        int stamp = generation;
+        JSONObject s = current;
+        long at = before;
+        Gateway api = a.api;
+        View b = view.findViewById(R.id.older);
+        b.setEnabled(false);
+        a.run(
+                () -> history(api, s, at),
+                data -> {
+                    b.setEnabled(true);
+                    if (!alive(stamp)) return;
+                    before = data.optLong("before", 0);
+                    b.setVisibility(before > 0 ? View.VISIBLE : View.GONE);
+                    List<JSONObject> added = rows(data, "data");
+                    transcript.items.addAll(0, added);
+                    transcript.notifyItemRangeInserted(0, added.size());
+                },
+                e -> {
+                    b.setEnabled(true);
+                    a.notice(a.error(e));
+                });
+    }
+
+    void submit(boolean keep, String reply, String previous) {
+        if (sending || loading || isService() || !send.isEnabled()) return;
+        if (closed() && !remote.isChecked()) {
+            String p = path();
+            int stamp = generation;
+            a.run(
+                    () -> a.api.post(p + "/resume", null),
+                    x -> {
+                        if (alive(stamp)) open(sid());
+                    });
+            return;
+        }
+        Draft d = draft;
+        boolean external = remote.isChecked() && reply == null;
+        String message = reply == null ? prompt.getText().toString().trim() : reply;
+        JSONArray files = reply == null ? new JSONArray(d.files) : new JSONArray();
+        if (message.isEmpty() && files.length() == 0) return;
+        if (d.model == null && !external) {
+            a.notice("사용 가능한 모델을 확인하세요.");
+            return;
+        }
+        if (external && files.length() > 0) {
+            a.notice("마루이에서 실행하려면 첨부를 지워 주세요.");
+            return;
+        }
+        for (JSONObject f : rows(files))
+            if (f.has("frames") && !external && !d.model.optBoolean("image_input")) {
+                a.notice("이미지 입력을 지원하는 모델을 선택하세요.");
+                return;
+            }
+        String sent = message.isEmpty() ? "첨부한 내용을 설명해 주세요." : message;
+        boolean fresh = sid().isEmpty();
+        String signature =
+                sent
+                        + "|"
+                        + d.plan
+                        + "|"
+                        + d.reason
+                        + "|"
+                        + str(d.model, "id")
+                        + "|"
+                        + d.files.hashCode()
+                        + "|"
+                        + previous
+                        + "|"
+                        + external;
+        if (!signature.equals(d.signature)) {
+            d.signature = signature;
+            d.idempotency = uid();
+            d.createKey = uid();
+        }
+        String request = d.idempotency;
+        int stamp = generation;
+        int ticket = a.epoch;
+        boolean instant = isInstant();
+        Gateway api = a.api;
+        JSONObject source = current;
+        sending = true;
+        controls();
+        status("전송 중…");
+        a.run(
+                () -> {
+                    JSONObject target = source;
+                    if (fresh) {
+                        JSONObject create =
+                                obj(
+                                        "model",
+                                        str(d.model, "id"),
+                                        "backend",
+                                        str(d.model, "backend"));
+                        if (!d.reason.isEmpty()) create.put("reasoning_effort", d.reason);
+                        target = api.request(S, "POST", create, d.createKey);
+                        d.firstRequest = true;
+                        JSONObject created = target;
+                        a.onUi(
+                                ticket,
+                                () -> {
+                                    if (alive(stamp) && draft == d) {
+                                        current = created;
+                                        a.drafts.remove(slot);
+                                        a.drafts.put(sid(), d);
+                                        a.account
+                                                .edit()
+                                                .putBoolean("plan-mode:" + sid(), d.plan)
+                                                .apply();
+                                    }
+                                });
+                    }
+                    String p = S + "/" + session(target);
+                    if (external) {
+                        JSONObject receipt =
+                                api.post(
+                                        p + "/marui/requests",
+                                        obj("request_id", request, "message", sent));
+                        return obj("remote", receipt, "session", target);
+                    }
+                    if (!fresh && !instant && "antigravity".equals(str(source, "backend"))) {
+                        JSONObject patch = obj();
+                        if (!str(source, "model").equals(str(d.model, "id")))
+                            patch.put("model", str(d.model, "id"));
+                        if (!d.reason.isEmpty()
+                                && !d.reason.equals(str(source, "reasoning_effort")))
+                            patch.put("reasoning", d.reason);
+                        if (patch.length() > 0) {
+                            api.patch(p + "/options", patch);
+                            target = api.get(p);
+                        }
+                    }
+                    JSONObject payload = obj("message", sent, "async", true, "plan_mode", d.plan);
+                    if (d.firstRequest) payload.put("auto_title", true);
+                    if (files.length() > 0) payload.put("attachments", files);
+                    if (previous != null) payload.put("reply_to_clarification", previous);
+                    JSONObject turn = api.request(p + "/chat", "POST", payload, request);
+                    turn.put("input", obj("content", sent, "attachments", files));
+                    return obj("session", target, "turn", turn);
+                },
+                r -> {
+                    if (!alive(stamp)) return;
+                    current = child(r, "session");
+                    sending = false;
+                    status("");
+                    d.signature = null;
+                    d.firstRequest = false;
+                    if (reply == null) {
+                        prompt.setText("");
+                        prompt.setHint(sample("promptPlaceholders"));
+                        d.files.clear();
+                        files();
+                    }
+                    if (r.has("remote")) {
+                        sending = true;
+                        pollRemote(request, stamp);
+                    } else {
+                        JSONObject turn = child(r, "turn");
+                        transcript.upsert(turn, true);
+                        queue();
+                        watch(str(turn, "turn_id"));
+                    }
+                    if (!keep && reply == null) collapse(true);
+                    else if (keep) prompt.requestFocus();
+                    bottom();
+                    controls();
+                    a.refresh();
+                },
+                e -> {
+                    if (alive(stamp)) {
+                        sending = false;
+                        status(a.error(e));
+                        controls();
+                    }
+                });
+    }
+
+    void pollRemote(String request, int stamp) {
+        if (!alive(stamp)) return;
+        status("마루이에서 실행 중…");
+        String p = path() + "/marui/requests/" + request;
+        a.run(
+                () -> a.api.get(p),
+                data -> {
+                    if (!alive(stamp)) return;
+                    if (running(data)) a.ui.postDelayed(() -> pollRemote(request, stamp), 3000);
+                    else {
+                        sending = false;
+                        a.notice(str(data, "reply", "마루이 실행 상태를 확인하세요."));
+                        open(sid());
+                    }
+                },
+                e -> {
+                    if (alive(stamp)) {
+                        sending = false;
+                        status("실행 결과 미확인 · " + a.error(e));
+                        controls();
+                    }
+                });
+    }
+
+    void queue() {
+        LinearLayout q = view.findViewById(R.id.queue);
+        q.removeAllViews();
+        int n = 0;
+        for (JSONObject t : transcript.items) {
+            if (!running(t)) continue;
+            if (n++ == 0 || !"queued".equals(str(t, "status"))) continue;
+            LinearLayout row =
+                    (LinearLayout) a.getLayoutInflater().inflate(R.layout.item_session, q, false);
+            q.addView(row);
+            a.theme.paint(row);
+            ((TextView) row.findViewById(R.id.sessionTitle))
+                    .setText((n - 1) + " queued · " + str(child(t, "input"), "content"));
+            TextView now = row.findViewById(R.id.age);
+            now.setText("즉시 보내기");
+            now.setTextColor(a.theme.accent);
+            now.setOnClickListener(v -> command(t, "send-now"));
+            ImageButton cancel = row.findViewById(R.id.more);
+            cancel.setImageResource(R.drawable.ic_close);
+            cancel.setContentDescription("대기 취소");
+            cancel.setOnClickListener(v -> command(t, "cancel"));
+        }
+        controls();
+    }
+
+    void command(JSONObject t, String verb) {
+        String p = turn(t);
+        int stamp = generation;
+        if (sending) return;
+        sending = true;
+        controls();
+        a.run(
+                () ->
+                        a.api.request(
+                                p + "/" + verb, "POST", null, verb.equals("retry") ? uid() : null),
+                result -> {
+                    if (!alive(stamp)) return;
+                    sending = false;
+                    if (verb.equals("retry")) replace(str(t, "turn_id"));
+                    JSONArray ids = arr(result, "superseded_turn_ids");
+                    for (int i = 0; i < ids.length(); i++) replace(ids.optString(i));
+                    open(sid());
+                },
+                e -> {
+                    if (alive(stamp)) {
+                        sending = false;
+                        controls();
+                        a.notice(a.error(e));
+                    }
+                });
+    }
+
+    private void replace(String id) {
+        hidden.add(id);
+        a.account.edit().putBoolean("replaced:" + id, true).apply();
+    }
+
+    void resume() {
+        if (!a.connected || loading || sid().isEmpty()) return;
+        for (JSONObject t : transcript.items) if (RunWatcher.pending(t)) watch(str(t, "turn_id"));
+        List<JSONObject> pending = rows(current, "pending_turns");
+        if (pending.isEmpty() && current.optJSONObject("current_turn") != null)
+            pending.add(child(current, "current_turn"));
+        for (JSONObject t : pending) {
+            String id = str(t, "turn_id");
+            if (!id.isEmpty() && transcript.find(id) < 0) {
+                transcript.upsert(t, false);
+                watch(id);
+            }
+        }
+        queue();
+    }
+
+    void watch(String id) {
+        if (id.isEmpty() || !watchers.add(id)) return;
+        int stamp = generation;
+        new RunWatcher(this, id, stamp, () -> watchers.remove(id)).start();
+    }
+
+    void update(JSONObject turn) {
+        boolean follow = !list.canScrollVertically(1);
+        if (hidden.contains(str(turn, "turn_id"))) return;
+        transcript.upsert(turn, true);
+        queue();
+        if (follow) bottom();
+    }
+
+    void inbox() {
+        if (polling || loading || sid().isEmpty()) return;
+        polling = true;
+        int stamp = generation;
+        String id = sid();
+        String url = A + "/messages?sid=" + id + "&after=" + cursor;
+        Gateway client = a.api;
+        a.run(
+                () -> client.get(url),
+                result -> {
+                    if (!alive(stamp)) return;
+                    polling = false;
+                    JSONArray unseen = arr(result, "unread");
+                    for (int i = 0; i < unseen.length(); i++)
+                        if (!id.equals(unseen.optString(i))) a.unread.add(unseen.optString(i));
+                    if (active() != null) return;
+                    JSONArray seen = new JSONArray();
+                    for (JSONObject t : rows(result, "data")) {
+                        if (t.isNull("turn_id")) continue;
+                        update(t);
+                        seen.put(str(t, "turn_id"));
+                        cursor = Math.max(cursor, t.optDouble("ready", cursor));
+                    }
+                    if (seen.length() > 0)
+                        a.run(() -> client.post(A + "/seen", seen), x -> {}, e -> {});
+                },
+                e -> {
+                    if (alive(stamp)) polling = false;
+                });
+        if (tick++ % 3 == 0 && !isService())
+            a.run(
+                    () -> client.get(S + "/" + id + "/tool-jobs"),
+                    j -> {
+                        if (alive(stamp)) transcript.jobs(rows(j, "jobs"));
+                    },
+                    e -> {});
+    }
+}

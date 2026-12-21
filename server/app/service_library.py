@@ -81,8 +81,7 @@ async def prepare(flow, args, catalog, config, channel, linked):
             raise SheetsMcpError("invalid_tool_tests")
         entry["mocks"].update(patch)
     if updates:
-        manifest = next(f for f in item.skill["files"] if f["path"] == "scripts.json")
-        manifest["content"] = encoded(item.manifest)
+        item.skill["tools"] = item.manifest
         db.validate_skill_shape(item.skill)
     affected = {s.name:s for s in tool_history.scripts(owner, [item.skill]) if s.name in origins}
     if affected.keys() != origins.keys():
@@ -115,6 +114,7 @@ async def repair(flow, catalog, stamp, plan):
     db, owner = flow.db, flow.owner
     await tool_management.library_notice(db, flow.turn, ", ".join(affected))
     failures = []
+    recoveries = {}
     for script in affected.values():
         if failures and (len(failures) >= 8 or script.entry.get("packages")):
             break
@@ -123,7 +123,9 @@ async def repair(flow, catalog, stamp, plan):
         await tool_packages.install(flow, script)
         spec = checks.get(script.name, {})
         try:
-            await validate_candidate(flow.gateway, flow.turn, script, retries, spec.get("tests"), spec.get("mocks"))
+            recovery = await validate_candidate(flow.gateway, flow.turn, script, retries, spec.get("tests"), spec.get("mocks"))
+            if recovery:
+                recoveries[script.name] = recovery
         except SheetsMcpError as exc:
             exc.detail = {**(getattr(exc,"detail",None) or {}), "tool":script.name, "executed":False}
             if exc.code != "tool_test_failed" or not exc.detail.get("path"):
@@ -155,7 +157,7 @@ async def repair(flow, catalog, stamp, plan):
     flow.handles[item.tool_id] = (item, True)
     flow.bindings[item.tool_id] = new_stamp
     flow.repair_stamp = new_stamp
-    return {"status":"saved", "verified":True, "verification":"synthetic_only", "executed":False,
+    return {**({"recoveries":recoveries} if recoveries else {}), "status":"saved", "verified":True, "verification":"synthetic_only", "executed":False,
             "scope":"library", "linked_channels":[channel], "tool_id":item.tool_id, "version":item.version,
             "updated_fixtures":updated, "affected_versions":{name:s.version for name,s in affected.items()},
             "vault_review_required":review, "next":"review_vault" if review else "done"}

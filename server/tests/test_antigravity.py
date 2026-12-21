@@ -391,6 +391,8 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                 saved = await client.put("/v1/skills", headers=OTHER, json={"revision": 0, "skills": [skill]})
                 assert saved.status_code == 200, saved.text
                 check_skills = await client.post(second_path + "/chat", headers=OTHER, json={"message": "check-key-skills"})
+                from app.skill_format import standard
+                skill["content"]=standard(skill["content"],skill["name"])
                 assert json.loads(check_skills.json()["message"]["content"]) == [skill]
                 attached = {"message": "첨부 확인", "attachments": [{"kind": "image", "name": "test.jpg", "frames": ["/9j//9k="]}]}
                 with_photo = await client.post(second_path + "/chat", headers=OTHER, json=attached)

@@ -108,3 +108,89 @@ def test_rule_upgrade_preserves_personal_lines(tmp_path):
         lines = ctx.instructions("owner").splitlines()
         assert not set(old).intersection(lines)
         assert all(lines.count(rule)==1 for rule in personal+current)
+
+
+def locked_book():
+    # Synthetic password-protected OOXML workbook, generated from an empty test sheet
+    # with one sample value. No key or decryption library needed to exercise uploads.
+    from pathlib import Path
+    return Path(__file__).with_name("locked-sample.xlsx").read_bytes()
+
+
+def test_excel_encryption_detection():
+    import struct
+    # BIFF8 workbook globals BOF followed by a FILEPASS record.
+    biff = struct.pack("<HHHHHHII", 0x0809, 16, 0x600, 5, 3515, 1996, 65, 6)
+    biff += struct.pack("<HHHHH", 0x2f, 6, 0, 0, 0)
+    for name, data in (("이전.XLS", biff), ("새.xlsx", locked_book())):
+        items, payloads = uploads.prepare([Attachment(**file("document", name, data))])
+        assert items[0]["encrypted"] and items[0]["notice"] == "password_required"
+        assert payloads[0][2] == data and "start" not in items[0]
+    for name, data in (("broken.xlsx", locked_book()[:512]), ("other.xls", b"invalid"),
+                       ("fake.xlsx", b"EncryptionInfo EncryptedPackage"),
+                       ("missing.xlsx", locked_book().replace("EncryptionInfo".encode("utf-16le"),
+                                                               "DifferentTitle".encode("utf-16le")))):
+        with pytest.raises(uploads.UploadError, match="chat_document_invalid"):
+            uploads.prepare([Attachment(**file("document", name, data))])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instant", [False, True])
+async def test_encrypted_excel_upload_and_tool_input(server, instant, monkeypatch):
+    from types import SimpleNamespace
+    from app import tool_io
+    from app.sheets_mcp_client import SheetsMcpError
+
+    path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+            if instant else await session(server))
+    name = "비공개.XLSX"
+    data = locked_book()
+    request = file("document", name, data)
+    async def post(items):
+        response = await server.post(path+"/chat", headers=KEY, json={
+            "message": "chat-upload:{}", "attachments": items})
+        assert response.is_success, response.text[:200]
+        assert json.loads(response.json()["message"]["content"]) == {"encrypted": True, "notice": "password_required"}
+        return response.json()["turn_id"]
+
+    tid = await post([request, document()])
+    db = server.gateway.db
+    job = dict(session_id=path.split("/")[-1], owner_id="first", turn_id=tid,
+               channel="instant" if instant else "general")
+    row = await db.one("SELECT input FROM turns WHERE turn_id=?", (tid,))
+    assert request["data"][:120] not in row["input"]
+    turn = dict(job, input=row["input"])
+    ref = f"{tid}/upload/0"
+    assert (await uploads.read(db, turn, {"ref": ref}))["notice"] == "password_required"
+    assert (await uploads.read(db, dict(turn, owner_id="second"), {"ref": ref}))["error"] == "attachment_unavailable"
+
+    async def read(args, target=job):
+        cb = SimpleNamespace(turn=dict(turn, **target))
+        return await tool_io.operate(db.tool_runtime, target, cb, "gateway.file.input", args)
+    info = await read({"name": name})
+    assert info["encrypted"] and "content" not in info
+    original = await read({"name": name, "offset": 0})
+    assert original["bytes"] == len(data) and original["next_offset"] is None
+    assert base64.b64decode(original["content"]) == data
+    assert base64.b64decode((await read({"name":name, "offset":13}))["content"]) == data[13:]
+    monkeypatch.setattr(tool_io, "INPUT_CHUNK", 6001)
+    first = await read({"name": name, "offset": 0})
+    assert first["next_offset"] == 6001
+    last = await read({"name": name, "offset": first["next_offset"]})
+    assert last["next_offset"] is None
+    assert base64.b64decode(first["content"]) + base64.b64decode(last["content"]) == data
+    args = {"name": name, "offset": 0}
+    for bad in ({"name":"없는.xlsx"}, {"name":"문서.hwpx"}, {"offset":-1}, {"offset":len(data)},
+                {"offset":True}, {"upload_id":info["upload_id"]}, {"password":"invalid"}):
+        with pytest.raises(SheetsMcpError):
+            await read(args | bad)
+    for change in ({"owner_id":"second"}, {"channel":"service:test"}, {"cancel":1},
+                   {"session_id":(await session(server)).split("/")[-1]}, {"turn_id":None}):
+        with pytest.raises(SheetsMcpError):
+            await read(args, job | change)
+    duplicate = await post([request, request])
+    with pytest.raises(SheetsMcpError):
+        await read(args, job | {"turn_id":duplicate})
+    later = await post([dict(request, name="다른.xlsx")])
+    with pytest.raises(SheetsMcpError):
+        await read(args, job | {"turn_id":later})

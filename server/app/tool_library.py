@@ -1,6 +1,7 @@
 """Owner-local inventory. Reading a manifest never imports or executes its code."""
 import asyncio
 import json
+from .skill_format import declarations
 import logging
 import time
 
@@ -98,7 +99,7 @@ def build(owner, snapshot, skills):
             # Validate with the real legacy parser. No runner, bridge or connector is created.
             script_tools([skill])
             files = {f["path"]: f["content"] for f in skill.get("files", [])}
-            manifest = json.loads(files.get("scripts.json", "{}"))
+            manifest = declarations(skill)
             entries = []
             for name, entry in manifest.items():
                 operations = entry.get("operations", [])

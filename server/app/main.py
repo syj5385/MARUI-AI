@@ -28,7 +28,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
-from . import skill_edits, skill_history, session_skills
+from . import skill_review, skill_versions, skill_format, skill_edits, skill_history, session_skills
 from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
@@ -126,6 +126,18 @@ class ToolRun(Strict):
     version: VersionDigest
     arguments: dict
     request_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{12,80}$")]
+
+
+DocumentID = Annotated[str, StringConstraints(pattern=r"^skill_[a-f0-9]{32}$")]
+
+
+class DocumentPromotion(Strict):
+    session_id: str = Field(min_length=1,max_length=150)
+    skill_id: DocumentID
+    version: VersionDigest
+    state: VersionDigest
+    confirm: Literal[True]
+    name: str | None = Field(None,min_length=1,max_length=80)
 
 
 class Promotion(Strict):
@@ -299,6 +311,8 @@ class SkillFile(Strict):
     @classmethod
     def relative_path(cls, value):
         parts = value.split("/")
+        if value.casefold()==skill_import.BACKUP:
+            raise ValueError("Reserved registration path")
         if value.casefold() in {"keys", "keys/brave-key.log"} or value.casefold().startswith("keys/brave-key.log/"):
             raise ValueError("Reserved credential path")
         if ("\\" in value or not value.isprintable() or parts[0].casefold() == "skill.md"
@@ -308,6 +322,7 @@ class SkillFile(Strict):
 
 
 class KeySkill(Strict):
+    tools: dict[str,dict] | None = None
     id: Annotated[str, StringConstraints(pattern=r"^(?:skill_[0-9a-f]{32}|google-sheet-bank-account|terminal)$")] | None = None
     files: Annotated[list[SkillFile], Field()] | None = None
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -329,6 +344,7 @@ class KeySkill(Strict):
 
 
 class KeySkillsEdit(Strict):
+    install_request: str | None = Field(None,min_length=8,max_length=100)
     imported_index: int | None = Field(None,ge=0)
     restore_skill: str | None = None
     restore_revision: int | None = Field(None,ge=0)
@@ -353,7 +369,7 @@ class SkillImport(Strict):
     source: Literal["zip", "folder", "inbox"]
     name: Annotated[str, StringConstraints(min_length=1, max_length=255)]
     archive: Annotated[str, StringConstraints(max_length=800000)] | None = None
-    files: Annotated[list[ImportFile], Field(max_length=26)] = Field(default_factory=list)
+    files: Annotated[list[ImportFile], Field(max_length=skill_import.MAX_FILES+1)] = Field(default_factory=list)
 
 
 class InstantSettings(Strict):
@@ -1306,7 +1322,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return files
 
     def validate_skill_scripts(item):
-        if any(file["path"] == "scripts.json" or (file["path"].startswith("scripts/") and file["path"].endswith(".py"))
+        if item.get("tools") or any((file["path"].startswith("scripts/") and file["path"].endswith(".py"))
                for file in item["files"]):
             try:
                 script_tools([item])
@@ -1324,17 +1340,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("skill_files_limit", 422)
         for item in skills:
             validate_skill_scripts(item)
-        if skills == current["skills"]:
+        if skills == current["skills"] and not origins:
             return current
         revision = current["revision"] + 1
-        if reason=="restore":
-            old={t.tool_id:t for t in tool_history.scripts(owner_id,current["skills"])}
-            new={t.tool_id:t for t in tool_history.scripts(owner_id,skills)}
-            changed={tid for tid in old if tid not in new or old[tid].version!=new[tid].version}
-            try:
-                await skill_edits.check_references(db,owner_id,old,changed)
-            except SheetsMcpError as exc:
-                raise ApiError(exc.code,409) from exc
         await tool_history.record(db, owner_id, current["revision"], current["skills"], "baseline")
         await tool_testing.pending(db,owner_id,current["skills"],skills)
         await packages.save(db, owner_id, revision, skills, reason=reason, origins=origins)
@@ -1360,6 +1368,17 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def update_key_skills(owner_id, body):
         async with db.tx():
             current = await key_skills(owner_id)
+            if body.install_request is not None:
+                if body.imported_index is None:
+                    raise ApiError("invalid_skill_id",422)
+                signature=tool_history.fingerprint(body.model_dump())
+                receipt=await db.one("SELECT signature FROM package_receipts WHERE owner_id=? AND request=?",
+                                     (owner_id,body.install_request))
+                if receipt:
+                    if receipt["signature"]!=signature:
+                        raise ApiError("key_skills_changed",409)
+                    return current
+                await db.run("INSERT INTO package_receipts VALUES(?,?,?)",(owner_id,body.install_request,signature))
             if body.revision != current["revision"]:
                 raise ApiError("key_skills_changed", 409)
             by_id = {skill["id"]: skill for skill in current["skills"]}
@@ -1388,13 +1407,26 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     "id": previous["id"] if previous else uid("skill"),
                     "name": entry.name, "content": entry.content, "files": files,
                 })
+                skill=skills[-1]
+                if entry.tools is not None:
+                    skill["tools"]=entry.tools
+                elif previous and index!=body.imported_index and not any(f["path"]=="scripts.json" for f in files):
+                    skill["tools"]=previous.get("tools",{})
+                try:
+                    skill_format.normalize(skill)
+                    KeySkill.model_validate(skill)
+                except (ValueError,TypeError,RecursionError) as exc:
+                    raise ApiError("invalid_service_skill_files",422) from exc
                 if index==body.imported_index:
+                    await db.run("""DELETE FROM skill_session_grants WHERE skill_id=? AND session_id IN
+                                    (SELECT session_id FROM sessions WHERE owner_id=?)""",(skill["id"],owner_id))
                     origins[skills[-1]["id"]]="import"
                 elif previous is None:
                     origins[skills[-1]["id"]]="manual"
             if len({skill["id"] for skill in skills}) != len(skills):
                 raise ApiError("invalid_skill_id", 422)
-            return await persist_skills(owner_id, current, skills, "edit", origins)
+            reinstall=body.imported_index is not None and skills[body.imported_index]["id"] in by_id
+            return await persist_skills(owner_id, current, skills, "reinstall" if reinstall else "edit", origins)
 
     async def brave_skill_id(owner, skills):
         if owner != os.getenv("BRAVE_KEY_OWNER_ID"):
@@ -1419,7 +1451,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             metadata={}
             for skill in result["skills"]:
                 sid=skill["id"]
-                metadata[sid]=dict(origin=await skill_history.origin(db,owner,sid),
+                metadata[sid]=dict(origin=await skill_history.origin(db,owner,sid),description=skill_format.description(skill),
+                    warnings=skill_review.warnings(skill),
                     tools=[dict(id=t.tool_id,name=t.name) for t in skill_edits.scripts(owner,skill).values()],
                     channels=skill_edits.channels(cfg,skill_edits.scripts(owner,skill)),
                     service_linked=await skill_edits.shared(db,owner,sid),
@@ -1427,7 +1460,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             return {**result, "can_edit": True, "imports": available, "skill_info":metadata}
 
     @app.get("/v1/skills/export")
-    async def export_skill(skill_id: str, revision: int, tool_id: str | None = None, who=Owner):
+    async def export_skill(skill_id: str, revision: int, tool_id: str | None = None, backup: bool = False, who=Owner):
         async with db.lock:
             catalog = await key_skills(who["owner_id"])
         if revision != catalog["revision"]:
@@ -1436,7 +1469,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if not skill:
             raise ApiError("skill_not_found", 404)
         try:
-            name, data = await asyncio.to_thread(skill_import.export, who["owner_id"], skill, tool_id)
+            name, data = await asyncio.to_thread(skill_import.export, who["owner_id"], skill, tool_id, backup=backup)
         except (ValueError, KeyError, SyntaxError, skill_import.yaml.YAMLError, RecursionError) as exc:
             raise ApiError("skill_export_blocked", 422) from exc
         return Response(data, media_type="application/zip", headers={
@@ -1469,7 +1502,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.tx():
             script=await share_target(owner,tool_id,version)
             try:
-                skill_import.export(owner,script.skill,tool_id)
+                skill_import.export(owner,script.skill,tool_id,backup=True)
             except (ValueError,KeyError,RecursionError) as exc:
                 raise ApiError("skill_export_blocked",422) from exc
             await db.run("INSERT OR IGNORE INTO tool_shares VALUES(?,?,?,?,?,0)",
@@ -1497,7 +1530,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not row["approved"]:
                 raise ApiError("share_unavailable",409)
             try:
-                name,data=skill_import.export(owner,script.skill,script.tool_id)
+                name,data=skill_import.export(owner,script.skill,script.tool_id,backup=True)
             except (ValueError,KeyError,RecursionError) as exc:
                 raise ApiError("skill_export_blocked",422) from exc
             return {"source":"zip","name":name+".zip","archive":base64.b64encode(data).decode()}
@@ -1514,12 +1547,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             code = str(exc) if str(exc) in {"skill_main_required", "skill_import_limit"} else "invalid_skill_package"
             raise ApiError(code, 422) from exc
 
-    async def manual_context(owner,sid,tid,version,args,session,request):
+    async def manual_context(owner,sid,tid,version,args,session,request,*,card=False):
         channel="instant" if session["instant"] else "general"
-        item=tool_history.target(owner,await packages.load(db,owner),tid)
-        temporary=item is None
-        if temporary:
-            item=await tool_runtime.temporary_target(db,owner,sid,tid,version)
+        if card:
+            item,temporary=await skill_versions.bound(db,owner,sid,tid,version,channel)
+        else:
+            item=tool_history.target(owner,await packages.load(db,owner),tid)
+            temporary=item is None
+            if temporary:
+                item=await tool_runtime.temporary_target(db,owner,sid,tid,version)
         if not item or item.version!=version:
             raise ApiError("tool_version_changed",409)
         cfg=await tool_policy.settings(db,owner)
@@ -1736,16 +1772,24 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             return await library_ui.list_sessions(db, who["owner_id"])
 
     @app.get(library_ui.SOURCE)
-    async def library_source(tool_id: ScriptID, version: VersionDigest, session_id: str | None = None, who=Owner):
+    async def library_source(version: VersionDigest, tool_id: ScriptID | None = None, session_id: str | None = None, skill_id: DocumentID | None = None, who=Owner):
         try:
             async with db.lock:
+                if bool(tool_id)==bool(skill_id) or (skill_id and not session_id):
+                    raise ApiError("invalid_skill_id",422)
+                if skill_id:
+                    return await library_ui.document_source(db,who["owner_id"],session_id,skill_id,version)
                 return await library_ui.source(db, who["owner_id"], session_id, tool_id, version)
         except SheetsMcpError as exc:
             raise ApiError(exc.code, 409)
 
     @app.post(library_ui.SESSIONS)
-    async def promote_session_tool(body: Promotion, who=Owner):
+    async def promote_session_tool(body: Promotion | DocumentPromotion, who=Owner):
         try:
+            if isinstance(body,DocumentPromotion):
+                async with db.tx():
+                    return await skill_edits.publish_document(db,who["owner_id"],body.session_id,body.skill_id,
+                                                               body.version,body.name,state=body.state)
             return await library_ui.promote(service, who["owner_id"], body)
         except SheetsMcpError as exc:
             raise ApiError(exc.code, 409)
@@ -1764,6 +1808,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             await execution_approval.decorate(db, owner, report)
             report["diagnostics"]=await tool_diagnostics.status(db,owner)
             report["optimization"]=await tool_optimization.status(db,owner)
+            report["optimization"]["storage"]=await tool_optimization.version_storage(db,owner,report)
             await library_ui.decorate(db, owner, report)
         return report
 
@@ -4295,6 +4340,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 except SheetsMcpError as exc:
                     raise ApiError(exc.code,409) from None
                 data["secure"]={"name":tool["name"],"target":card["target"],"stored":bool(card["used"])}
+                if meta:=card.get("temporary"):
+                    data["secure"]["temporary"]=secure_actions.temporary.public(meta)
                 if card["used"]:
                     resume = await db.one("SELECT turn_id FROM vault_resumes WHERE card_id=?", (card["id"],))
                     if resume:
@@ -4436,10 +4483,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     async with db.lock:
                         session=await session_row(owner,session_id)
                     async with db.tx():
-                        cb,proof=await manual_context(owner,session_id,action.tool_id,action.version,arguments,session,request)
+                        cb,proof=await manual_context(owner,session_id,action.tool_id,action.version,arguments,session,request,card=True)
                     marker="card:"+digest(encoded([turn_id,position,action_id]))+":"+body.request_id
                     job=await db.tool_runtime.enqueue(owner,session_id,action.tool_id,action.version,arguments,
-                        marker,backend=session["backend"],turn=turn_id,background=False,operations=cb,secret_proof=proof)
+                        marker,backend=session["backend"],turn=turn_id,background=False,bound_version=True,operations=cb,secret_proof=proof)
                     result=await db.tool_runtime.wait(job["job_id"],owner,asyncio.Event(),detach=True)
                     if "_attachments" in result:
                         async with db.tx():
@@ -4488,12 +4535,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 turn=await turn_row(session_id,turn_id)
                 if turn["ordinal"] < (session["context_start"] or 0):
                     raise ApiError("player_context_expired",409)
-                item=tool_history.target(owner,await packages.load(db,owner),stream.tool_id)
-                temporary=item is None
-                if not item:
-                    item=await tool_runtime.temporary_target(db,owner,session_id,stream.tool_id,stream.version)
-                if not item or item.version!=stream.version:
-                    raise SheetsMcpError("tool_version_changed")
+                item,temporary=await skill_versions.bound(db,owner,session_id,stream.tool_id,stream.version,channel)
                 info=await tool_access.review(db,owner,channel,item,stream.arguments,temporary=temporary)
                 nonce=secrets.token_urlsafe(24)
                 key=(owner,who["login"],session_id,turn_id,position)
@@ -4523,13 +4565,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         try:
             receipt=await db.tool_runtime.enqueue(owner,session_id,stream.tool_id,stream.version,
                 stream.arguments,"live:"+digest(nonce),backend=session["backend"],turn=turn_id,
-                background=False,operations={},secret_proof=proof,stream_stamp=stamp)
+                background=False,bound_version=True,operations={},secret_proof=proof,stream_stamp=stamp)
             if body.get("remember") is True:
                 async with db.tx():
-                    target=tool_history.target(owner,await packages.load(db,owner),stream.tool_id)
-                    temporary=target is None
-                    if temporary:
-                        target=await tool_runtime.temporary_target(db,owner,session_id,stream.tool_id,stream.version)
+                    target,temporary=await skill_versions.bound(db,owner,session_id,stream.tool_id,stream.version,channel)
                     if target and target.version==stream.version:
                         spec=execution_approval.descriptor(target.tool_id,target.version,target.name,target.entry["operations"],not temporary)
                         current=await execution_approval.state(db,owner,spec,"ask")

@@ -8,6 +8,8 @@ from .store import encoded
 
 OPS={"gateway.file."+op for op in ("list","read","write","copy","move","delete","info","attach","input")}
 CARD="gateway.card"
+# 256 KiB after Base64, at most 54 requests for a 10 MiB workbook.
+INPUT_CHUNK = 192 * 1024
 
 
 def require(value):
@@ -39,6 +41,10 @@ async def publish(runtime,j,callback,args):
         for a in [*view.actions,view.stream]:
             if not getattr(a,"tool_id",None):
                 continue
+            if a.tool_id==j.get("tool_id") and a.version==j.get("version"):
+                # Only this already-admitted invocation can pin its own older source.
+                await runtime.check(j)
+                continue
             target=tool_history.target(j["owner_id"],catalog,a.tool_id)
             if target and j["channel"] not in tool_policy.rule(config,a.tool_id)["links"]:
                 raise SheetsMcpError("tool_binding_changed")
@@ -56,6 +62,63 @@ async def publish(runtime,j,callback,args):
     return {"file":file,"attached":True}
 
 
+def unique_attachment(source, name):
+    data = json.loads(source) if source else None
+    files = [f for f in data.get("attachments", []) if f["name"] == name] if isinstance(data, dict) else []
+    require(len(files) == 1)
+    return files[0]
+
+
+async def attachment_input(db, job, turn, name, offset, retry):
+    """Resolve a card from the admitted job. Never search history by filename."""
+    from . import secure_actions
+
+    if offset is None and not (retry or turn.get("secure_resume")):
+        return unique_attachment(turn.get("input"), name)
+    require(job.get("turn_id") and job["turn_id"] == turn.get("turn_id")
+            and not turn.get("automation_kind") and not job.get("cancel"))
+    async with db.lock:
+        if retry or turn.get("secure_resume"):
+            require(not retry or retry["name"] == name)
+            resume_id = retry["resume_id"] if retry else turn["turn_id"]
+            card,_,src = await secure_actions.checked_source(db,turn,resume_id)
+            require(card["tool_id"] == job.get("tool_id") and card["version"] == job.get("version"))
+        else:
+            from . import document_context
+            src = await document_context.origin(db, turn)
+            require(src and src["session_id"] == job["session_id"]
+                    and src["ordinal"] >= await document_context.boundary(db, src))
+        item = unique_attachment(src["input"], name)
+        if retry:
+            require(item.get("encrypted") and item.get("upload_id") == retry["upload_id"])
+        if offset is None:
+            return item
+        return await encrypted_input(db,job,src,item,offset)
+
+
+async def encrypted_input(db, job, src, item, offset):
+    """Only an explicit byte read by a tool on the originating chat request."""
+    from . import chat_uploads
+
+    require(type(offset) is int and 0 <= offset < chat_uploads.FILE_LIMIT)
+    require(item.get("encrypted") is True and item.get("upload_id")
+            and chat_uploads.extension(item["name"]) in ("xls", "xlsx"))
+    row = await db.one("""
+        SELECT length(u.data) AS size, substr(u.data, ?, ?) AS part
+        FROM chat_uploads u JOIN turns t USING(turn_id)
+        JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
+        WHERE u.turn_id=? AND u.upload_id=? AND u.kind='document'
+          AND s.session_id=? AND s.owner_id=? AND c.enabled=1
+          AND t.status IN ('running','completed') AND t.cancel_requested=0
+          AND t.superseded_by_turn_id IS NULL
+    """, (offset + 1, INPUT_CHUNK, src["turn_id"], item["upload_id"],
+          job["session_id"], job["owner_id"]))
+    require(row and offset < row["size"] <= chat_uploads.FILE_LIMIT)
+    stop = offset + len(row["part"])
+    return {"content": base64.b64encode(row["part"]).decode("ascii"), "encoding": "base64",
+            "offset": offset, "bytes": row["size"], "next_offset": stop if stop < row["size"] else None}
+
+
 async def operate(runtime,j,callback,op,args):
     require(op in OPS and isinstance(args,dict))
     db,owner,ch=runtime.db,j["owner_id"],j["channel"]
@@ -63,12 +126,28 @@ async def operate(runtime,j,callback,op,args):
         raise SheetsMcpError("skill_operation_denied")
     action=op.rsplit(".",1)[1]
     if action=="input":
-        require(set(args)=={"name"} and isinstance(args["name"],str))
+        require(set(args) in ({"name"}, {"name","offset"}) and isinstance(args["name"],str))
         turn=context(j,callback)
-        raw=json.loads(turn["input"]) if turn.get("input") else None
-        files=[f for f in raw.get("attachments",[]) if f["name"]==args["name"]] if isinstance(raw,dict) else []
-        require(len(files)==1)
-        return files[0]
+        require("offset" not in args or type(args["offset"]) is int)
+        cid=getattr(callback,"temporary_card",None)
+        if cid:
+            from . import temporary_secrets as temporary
+            async with db.lock:
+                require(j.get("turn_id")==turn["turn_id"] and not j.get("cancel"))
+                card=await db.one("""SELECT c.* FROM temporary_secret_jobs g JOIN vault_cards c ON c.id=g.card_id
+                    WHERE g.job_id=? AND c.id=? AND c.tool_id=? AND c.sid=? AND c.owner_id=?""",
+                    (j["job_id"],cid,j["tool_id"],j["session_id"],j["owner_id"]))
+                meta=await temporary.metadata(db,cid)
+                require(card and meta and meta["ready"] and meta["binding"]=="attachment"
+                        and meta["name"]==args["name"])
+                src=await temporary.source(db,card,meta)
+                item=unique_attachment(src["input"],args["name"])
+                require(item["upload_id"]==meta["upload_id"])
+                if "offset" not in args:
+                    return item
+                return await encrypted_input(db,j,src,item,args["offset"])
+        return await attachment_input(db,j,turn,args["name"],args.get("offset"),
+                                      getattr(callback,"approved_attachment",None))
     path=args.get("path","")
     require(isinstance(path,str) and len(path)<=1200 and (not path or path.isprintable()))
     if action=="list":

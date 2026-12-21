@@ -52,7 +52,7 @@ for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,fal
   assert(metrics.bottom<=metrics.height+1 && metrics.overflow<=1 && metrics.inner<=1 && Math.abs(metrics.ratio-2)<.05,JSON.stringify(metrics));
  }
  assert(await page.locator(".preview-body").evaluateAll(nodes=>nodes.every(n=>n.scrollHeight<=n.clientHeight+1 && getComputedStyle(n).overflowY==="visible")));
- const sizes=await page.locator('.preview-body').evaluateAll(xs=>xs.map(x=>[x.clientWidth,x.clientHeight,x.scrollWidth,x.closest('ul').clientWidth]));
+ const sizes=await page.locator('.preview-body').evaluateAll(xs=>xs.map(x=>[x.offsetWidth,x.clientHeight,x.scrollWidth,x.closest('ul').clientWidth]));
  console.log(width,height,sizes);
  assert.equal(sizes.length,3);
  for(const [i,[w,h,scroll,parent]] of sizes.entries()){
@@ -254,7 +254,7 @@ for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,fal
  assert.equal(await page.locator('#font-size').inputValue(),'21');
  assert.equal(await page.locator('html').evaluate(el=>el.style.fontSize),'21px');
  assert.equal(await page.locator('#chat-card-width').inputValue(),'81');
- assert(await article.locator('.preview-body').evaluate(el=>Math.abs(el.clientWidth-el.closest('ul').clientWidth*.81)<=1));
+ assert(await article.locator('.preview-body').evaluate(el=>Math.abs(el.offsetWidth-el.closest('ul').clientWidth*.81)<=1));
  assert.equal(await page.locator("#chat-card-font").inputValue(),"21");
  await frame.locator("#entry").fill("크기 유지");
  await page.locator("#show-sessions").click();

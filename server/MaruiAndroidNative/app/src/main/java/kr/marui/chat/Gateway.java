@@ -1,0 +1,263 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.Json.*;
+
+import org.json.*;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+import javax.net.ssl.HttpsURLConnection;
+
+class Gateway {
+    static String imageMime(String name) {
+        String mime = java.net.URLConnection.guessContentTypeFromName(name);
+        return mime != null && mime.startsWith("image/") ? mime : null;
+    }
+
+    static final String ORIGIN = "https://58.232.206.129:5447";
+    static final String CHAT_URL = ORIGIN + "/conversions";
+    static final String S = "/v1/sessions",
+            A = S + "/automation",
+            G = "/v1/settings/general",
+            L = "/v1/tool-library";
+    private volatile String cookie;
+    private final Set<HttpsURLConnection> connections =
+            Collections.synchronizedSet(new HashSet<>());
+    private volatile boolean closed;
+
+    static class Failure extends IOException {
+        final int status, wait;
+        final String code, detail;
+
+        Failure(int status, JSONObject error, int wait) {
+            super("Gateway 응답 · HTTP " + status);
+            this.status = status;
+            this.code = str(error, "code");
+            this.detail = str(error, "message");
+            this.wait = wait;
+        }
+    }
+
+    JSONObject saveDocument(String path, String content, Object revision) throws Exception {
+        JSONObject body = obj("content", content, "expected_revision", revision);
+        if (!path.contains("/documents/")
+                || body.toString().getBytes(StandardCharsets.UTF_8).length < 120000)
+            return put(path, body);
+        String upload = uid();
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        StringBuilder digest = new StringBuilder();
+        for (byte b : java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
+            digest.append(String.format(Locale.ROOT, "%02x", b & 255));
+        for (int offset = 0; offset < bytes.length; offset += 48000) {
+            int n = Math.min(48000, bytes.length - offset);
+            JSONObject response =
+                    put(
+                            path.replace("/documents/", "/uploads/"),
+                            obj(
+                                    "upload",
+                                    upload,
+                                    "expected_revision",
+                                    revision,
+                                    "sha256",
+                                    digest.toString(),
+                                    "offset",
+                                    offset,
+                                    "chunk",
+                                    android.util.Base64.encodeToString(
+                                            bytes, offset, n, android.util.Base64.NO_WRAP),
+                                    "final",
+                                    offset + n == bytes.length));
+            if (response.has("revision")) return response;
+        }
+        throw new IOException("문서 저장 결과를 확인하지 못했습니다.");
+    }
+
+    void login(String key) throws Exception {
+        if (!key.matches("[A-Za-z0-9._~-]{1,256}")) throw new IOException("Gateway 키를 확인하세요.");
+        call("/v1/browser/login", "POST", null, key, null, 0, null, 0);
+        if (cookie == null) throw new IOException("로그인 정보를 확인할 수 없습니다.");
+    }
+
+    void close() {
+        closed = true;
+        HttpsURLConnection[] active;
+        synchronized (connections) {
+            active = connections.toArray(new HttpsURLConnection[0]);
+        }
+        for (HttpsURLConnection c : active) c.disconnect();
+        connections.clear();
+    }
+
+    void logout() {
+        Gateway logout = new Gateway();
+        logout.cookie = cookie;
+        try {
+            logout.post("/v1/browser/logout", null);
+        } catch (Exception ignored) {
+        }
+        cookie = null;
+    }
+
+    JSONObject get(String p) throws Exception {
+        return request(p, "GET", null, null);
+    }
+
+    JSONObject post(String p, Object body) throws Exception {
+        return request(p, "POST", body, null);
+    }
+
+    JSONObject put(String p, Object body) throws Exception {
+        return request(p, "PUT", body, null);
+    }
+
+    JSONObject patch(String p, Object body) throws Exception {
+        return request(p, "PATCH", body, null);
+    }
+
+    JSONObject delete(String p) throws Exception {
+        return request(p, "DELETE", null, null);
+    }
+
+    JSONObject request(String p, String method, Object body, String key) throws Exception {
+        byte[] bytes = call(p, method, body, null, key, 0, null, 0);
+        if (bytes.length == 0) return obj();
+        Object value = new JSONTokener(new String(bytes, StandardCharsets.UTF_8)).nextValue();
+        return value instanceof JSONObject o ? o : obj("data", value);
+    }
+
+    byte[] download(String path, int max) throws Exception {
+        if (!path.matches(
+                "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+)(\\?(preview|original_image)=true)?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update.md"))
+            throw new IOException("올바른 첨부 주소가 아닙니다.");
+        return call(path, "GET", null, null, null, 0, null, max);
+    }
+
+    void events(String path, long cursor, EventStream.Sink sink) throws Exception {
+        call(path + "/events", "GET", null, null, null, cursor, sink, 0);
+    }
+
+    static byte[] read(InputStream in, int max) throws IOException {
+        try (InputStream stream = in;
+                ByteArrayOutputStream result = new ByteArrayOutputStream()) {
+            byte[] b = new byte[16384];
+            int n;
+            while ((n = stream.read(b)) != -1) {
+                if (result.size() + n > max) throw new IOException("파일 또는 응답이 허용 크기를 초과합니다.");
+                result.write(b, 0, n);
+            }
+            return result.toByteArray();
+        }
+    }
+
+    JSONObject consent(String path, JSONObject body, String nonce, String choice) throws Exception {
+        return new JSONObject(
+                new String(
+                        call(path, "POST", body, null, null, 0, null, 0, nonce, choice),
+                        StandardCharsets.UTF_8));
+    }
+
+    private byte[] call(
+            String path,
+            String method,
+            Object body,
+            String bearer,
+            String key,
+            long cursor,
+            EventStream.Sink sink,
+            int max)
+            throws Exception {
+        return call(path, method, body, bearer, key, cursor, sink, max, null, null);
+    }
+
+    private byte[] call(
+            String path,
+            String method,
+            Object body,
+            String bearer,
+            String key,
+            long cursor,
+            EventStream.Sink sink,
+            int max,
+            String nonce,
+            String choice)
+            throws Exception {
+        if (closed
+                || !path.startsWith("/")
+                || path.startsWith("//")
+                || path.contains("..")
+                || path.contains("\\")) throw new IOException("요청이 만료됐습니다.");
+        URL url = new URL(ORIGIN + path);
+        HttpsURLConnection c = (HttpsURLConnection) url.openConnection();
+        connections.add(c);
+        try {
+            if (closed) throw new InterruptedIOException();
+            c.setInstanceFollowRedirects(false);
+            c.setUseCaches(false);
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(sink == null ? 30000 : 45000);
+            c.setRequestMethod(method);
+            c.setRequestProperty("Origin", ORIGIN);
+            c.setRequestProperty("X-Chat-Client", "web");
+            c.setRequestProperty(
+                    "Accept",
+                    sink != null ? "text/event-stream" : max > 0 ? "*/*" : "application/json");
+            if (nonce != null) {
+                c.setRequestProperty("X-Tool-Consent", nonce);
+                c.setRequestProperty("X-Tool-Decision", choice);
+            }
+            if (cursor > 0) c.setRequestProperty("Last-Event-ID", Long.toString(cursor));
+            if (bearer != null) c.setRequestProperty("Authorization", "Bearer " + bearer);
+            else if (cookie != null) c.setRequestProperty("Cookie", cookie);
+            if (key != null) c.setRequestProperty("Idempotency-Key", key);
+            if (body != null) {
+                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                if (bytes.length > 56 * 1024 * 1024) throw new IOException("첨부 파일을 나누어 보내세요.");
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(bytes.length);
+                c.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = c.getOutputStream()) {
+                    out.write(bytes);
+                }
+            }
+            int status = c.getResponseCode();
+            if (status < 200 || status >= 300) {
+                JSONObject error = obj();
+                try {
+                    error =
+                            child(
+                                    new JSONObject(
+                                            new String(
+                                                    read(c.getErrorStream(), 1024 * 1024),
+                                                    StandardCharsets.UTF_8)),
+                                    "error");
+                } catch (Exception ignored) {
+                }
+                throw new Failure(
+                        status, error, Math.min(60, c.getHeaderFieldInt("Retry-After", 0)));
+            }
+            if (bearer != null)
+                for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet()) {
+                    if ("Set-Cookie".equalsIgnoreCase(h.getKey()))
+                        for (String value : h.getValue())
+                            if (value.startsWith("__Host-llm-chat="))
+                                cookie = value.split(";", 2)[0];
+                }
+            if (sink != null) {
+                try (BufferedReader input =
+                        new BufferedReader(
+                                new InputStreamReader(
+                                        c.getInputStream(), StandardCharsets.UTF_8))) {
+                    EventStream.read(input, cursor, sink);
+                }
+                return null;
+            }
+            return read(c.getInputStream(), max > 0 ? max : 64 * 1024 * 1024);
+        } finally {
+            connections.remove(c);
+            c.disconnect();
+        }
+    }
+}

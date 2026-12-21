@@ -1,0 +1,87 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:id="@+id/login"
+    android:orientation="vertical">
+    <include layout="@layout/view_header" />
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:tag="line" />
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:id="@+id/scroll"
+        android:layout_weight="1"
+        android:fillViewport="true">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="18dp"
+            android:paddingTop="30dp"
+            android:paddingBottom="16dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/welcome"
+                android:tag="title"
+                android:text="@string/welcome_text" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/signinInfo"
+                android:tag="muted"
+                android:text="@string/signin_info_text"
+                android:layout_marginVertical="14dp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/loginCard"
+                android:tag="card"
+                android:orientation="vertical"
+                android:padding="16dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/keyLabel"
+                    android:text="@string/key_label_text"
+                    android:textStyle="bold" />
+                <EditText
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/gatewayKey"
+                    android:tag="field"
+                    android:hint="@string/gateway_key_hint"
+                    android:padding="12dp"
+                    android:textSize="16sp"
+                    android:minHeight="48dp"
+                    android:inputType="textPassword"
+                    android:singleLine="true"
+                    android:maxLength="256"
+                    android:imeOptions="actionGo"
+                    android:importantForAutofill="no"
+                    android:layout_marginVertical="12dp"
+                    android:saveEnabled="false" />
+                <Button
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/connect"
+                    android:tag="primary" style="@style/Action"
+                    android:text="@string/connect_text" />
+                <Button
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/issue"
+                    android:tag="action" style="@style/Action"
+                    android:text="@string/issue_text" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/loginStatus"
+                    android:tag="muted"
+                    android:text="" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

@@ -78,7 +78,7 @@
     addButton.disabled = false;
     el("skill-create").disabled = false;
     removeButton.disabled = !editable();
-    el("chat-export-skill").hidden = !skill()?.id;
+    el("chat-backup-skill").hidden = el("chat-export-skill").hidden = !skill()?.id;
   }
 
   function renderTitle() {
@@ -90,10 +90,16 @@
     const info=data.skill_info?.[sid];
     const tools=el("skill-tools");
     tools.replaceChildren();
-    tools.hidden=!info?.tools?.length;
+    const entries=Object.values(skill().tools || {});
+    const unbound=skill().files.filter(f=>f.path.startsWith("scripts/") &&
+      !entries.some(d=>d.path===f.path || d.includes?.includes(f.path)));
+    const warnings=info?.warnings || [];
+    tools.hidden=!info?.tools?.length && !unbound.length && !warnings.length;
+    for(const warning of warnings) tools.append(node("span","danger-text","SKILL.md "+warning.line+"행 · "+warning.message));
     if(!tools.hidden){
-      tools.append(node("span","muted","실행 도구"));
-      for(const t of info.tools){
+      if(unbound.length)tools.append(node("span","muted","실행 미연결 "+unbound.length+"개 · 필요한 기능은 대화에서 연결을 요청하세요."));
+      if(info?.tools?.length)tools.append(node("span","muted","실행 도구"));
+      for(const t of info?.tools || []){
         const button=node("button","button quiet",t.name);
         button.type="button";
         button.title=t.name+" 실행 설정과 이력";
@@ -112,7 +118,7 @@
       node("p","muted",info.service_linked?"서비스와 공유하는 원본입니다. 대화에서는 변경하지 않습니다.":
        ["import","builtin"].includes(info.origin)?"에이전트가 처음 수정할 때 세션마다 스킬 전체에 한 번 확인합니다.":
        "에이전트가 대화에서 변경을 알린 뒤 별도 승인 없이 수정합니다."));
-    const labels={baseline:"최초 확인",edit:"직접 저장",ai_build:"도구 등록",restore:"복원",repair:"수정",rollback:"자동 복구"};
+    const labels={baseline:"최초 확인",edit:"직접 저장",reinstall:"재설치",ai_build:"도구 등록",restore:"복원",repair:"수정",rollback:"자동 복구"};
     if(!info.history.length) panel.append(node("p","muted","아직 변경 내역이 없습니다."));
     for(const [i,record] of info.history.entries()){
       const label="v"+record.revision+" · "+(labels[record.reason]||"저장")+" · "+new Date(record.changed*1000).toLocaleString();
@@ -260,9 +266,9 @@
     }
   });
 
-  el("chat-export-skill").onclick = async () => {
+  el("chat-backup-skill").onclick = el("chat-export-skill").onclick = async event => {
     if (dirty) return status("변경 사항을 먼저 저장하세요.",true);
-    try { await downloadSkill(skill().id,data.revision); }
+    try { await downloadSkill(skill().id,data.revision,null,event.currentTarget.id==="chat-backup-skill"); }
     catch (error) { status(describe(error),true); }
   };
 
@@ -334,7 +340,7 @@
       validation_error: "스킬 이름과 파일 경로, 본문 길이를 확인하세요.",
       conflicting_skill_paths: "파일 경로가 중복되었거나 같은 위치에 폴더가 있습니다.",
       skill_files_limit: "이 키의 하위 파일은 최대 102개, 본문 합계 122,000자까지 저장할 수 있습니다.",
-      invalid_service_skill_files: "scripts.json의 실행 항목, 스크립트 경로와 Python 문법을 확인하세요.",
+      invalid_service_skill_files: "실행 도구 설정, 스크립트 경로와 Python 문법을 확인하세요.",
       web_password_incorrect: "관리 비밀번호를 확인하세요.",
       web_password_not_configured: "키 관리용 비밀번호를 먼저 설정하세요.",
       web_login_required: "관리 인증이 만료됐습니다. 다시 인증한 뒤 저장하세요.",
@@ -466,6 +472,7 @@
   importName.oninput = () => { el("skill-import-update").checked = false; syncImport(); };
   el("skill-import-update").onchange = syncImport;
 
+  let installRequest;
   async function runPreview(getBody) {
     const request = ++operation;
     try {
@@ -475,13 +482,14 @@
       const entry = await api(endpoint, "POST", body);
       if (request !== operation) return;
       imported = entry;
+      installRequest=crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join("-");
       importStep("preview");
       importName.value = entry.name;
       const list = el("skill-import-files");
-      const manifest = entry.files.find(f => f.path === "scripts.json");
-      const tools = manifest ? Object.keys(JSON.parse(manifest.content)) : [];
+      const manifest = entry.tools;
+      const tools = manifest ? Object.keys(manifest) : [];
       list.replaceChildren(...["SKILL.md", ...entry.files.map(f => f.path)].map(f => node("li", "", f)));
-      const declared = manifest ? Object.values(JSON.parse(manifest.content)) : [];
+      const declared = manifest ? Object.values(manifest) : [];
       const other = entry.files.filter(f=>f.path.startsWith("scripts/") &&
         !declared.some(d=>d.path===f.path || d.includes?.includes(f.path)));
       const notices = [tools.length ? "설치 후 최초 실행 검증 · "+tools.join(", ") : "지침 전용"];
@@ -516,7 +524,7 @@
     let bytes = 0;
     for await (const [path, file] of entries) {
       bytes += file.size;
-      if (files.length >= 26 || file.size > 64000 || bytes > 600000) throw Error("폴더의 파일 수 또는 크기가 너무 큽니다.");
+      if (files.length >= 27 || file.size > 64000 || bytes > 600000) throw Error("폴더의 파일 수 또는 크기가 너무 큽니다.");
       files.push({path,encoding:"base64",content:(await zipBody(file)).archive});
     }
     return {source: "folder", name, files};
@@ -569,7 +577,7 @@
     installing = true;
     importInstall.disabled = el("skill-import-cancel").disabled = true;
     try {
-      data = await api(endpoint, "PUT", {revision: data.revision, skills: entries, imported_index:index<0 ? entries.length-1 : index});
+      data = await api(endpoint, "PUT", {revision: data.revision, skills: entries, install_request:installRequest, imported_index:index<0 ? entries.length-1 : index});
       importDialog.close();
       selectSkill(String(index < 0 ? entries.length - 1 : index));
       status("스킬을 설치했습니다.");
@@ -623,6 +631,10 @@
     if (!editable()) return;
     const next = pathInput.value.trim();
     const relative = next.toLowerCase();
+    if (relative==="scripts.json" || relative===".marui/registration.json") {
+      status("실행 설정은 스킬 파일과 별도로 관리합니다. 대화에서 실행 기능의 추가나 변경을 요청하세요.",true);
+      return;
+    }
     if (relative === "keys" || relative === keyPath || relative.startsWith(keyPath + "/")) {
       status("Brave 키는 web-search의 keys 폴더에서만 변경할 수 있습니다.", true);
       return;

@@ -38,7 +38,7 @@ CODE="def run(args): return {'sum': args['n']+2}"
 ARGS={"action":"build","name":"add_two","source":CODE,"description":"Add two to an integer.",
       "input_schema":{"type":"object","required":["n"],"properties":{"n":{"type":"integer"}}},
       "output_schema":{"type":"object","required":["sum"],"properties":{"sum":{"type":"integer"}}},
-      "tests":[{"input":{"n":2},"expected":{"sum":4}}],"reusable":True}
+      "tests":[{"input":{"n":2},"expected":{"sum":4}}],"reusable":True,"scope":"library"}
 
 
 @pytest.mark.asyncio
@@ -55,7 +55,9 @@ async def test_portable_skill_roundtrip_and_first_use(server, monkeypatch):
     android=[f if f.get("encoding") else dict(f,content=base64.b64encode(f["content"].encode()).decode(),encoding="base64") for f in files]
     assert (await server.post(SKILLS,headers=KEY,json=body|{"files":android})).json()==item
     assert item["files"][0]["sha256"]==hashlib.sha256(raw).hexdigest()
-    assert list(json.loads(item["files"][-1]["content"]))==["add"]
+    assert not item.get("tools") and len(item["files"])==3
+    portable=dict(item)
+    item["tools"]={"add":{"path":"scripts/add.py","input_schema":{"type":"object"}}}
     db=server.gateway.db
     assert not await db.one("SELECT * FROM tool_checks")
     saved=await server.put(SKILLS,headers=KEY,json={"revision":0,"skills":[item]})
@@ -69,12 +71,16 @@ async def test_portable_skill_roundtrip_and_first_use(server, monkeypatch):
         assert zip_.read("demo/assets/image.png")==raw
         assert zip_.read("demo/SKILL.md").decode()==files[0]["content"]
     assert (await server.post(SKILLS,headers=KEY,json={"source":"zip","name":"demo.zip",
-        "archive":base64.b64encode(bundle.content).decode()})).json()==item
+        "archive":base64.b64encode(bundle.content).decode()})).json()==portable
+    backup=await server.get(path+"&backup=true",headers=KEY)
+    assert backup.is_success
+    assert (await server.post(SKILLS,headers=KEY,json={"source":"zip","name":"demo.zip",
+        "archive":base64.b64encode(backup.content).decode()})).json()==item
     script=next(tool_history.scripts("first",[skill]))
     single=await server.get(path+"&tool_id="+script.tool_id,headers=KEY)
     assert single.is_success
     with zipfile.ZipFile(io.BytesIO(single.content)) as zip_:
-        assert set(zip_.namelist())=={"add/SKILL.md","add/scripts.json","add/scripts/add.py"}
+        assert set(zip_.namelist())=={"add/SKILL.md","add/scripts/add.py"}
     calls=[]
     async def check(*args):
         calls.append(1)
@@ -121,7 +127,7 @@ async def test_develop_is_scoped_and_verified(server,monkeypatch,channel):
     monkeypatch.setattr(tool_testing,"verify",verify)
     assert not (await flow.call(ARGS))[0]
     await flow.handle({"action":"search"})
-    test=await flow.handle(ARGS|{"reusable":False})
+    test=await flow.handle({k:v for k,v in ARGS.items() if k!="scope"}|{"reusable":False})
     assert test["scope"]==("turn" if channel=="service" else "session") and (await skill_files.load(db,"first"))["revision"]==0
     check=await flow.handle(ARGS)
     assert check["verified"] and check["scope"]=="library"
@@ -350,7 +356,7 @@ async def test_preflight_reports_all_reserved_examples_before_approval(server,mo
     # A pre-existing invalid fixture must stay discoverable so the owner can repair it.
     legacy=dev.make("first",dict(candidate(),action="build"))
     legacy.entry["tests"]=args["tests"]
-    legacy.skill["files"][0]["content"]=json.dumps({legacy.name:legacy.entry})
+    legacy.skill["tools"]={legacy.name:legacy.entry}
     assert list(tool_history.scripts("first",[legacy.skill]))
     with pytest.raises(SheetsMcpError,match="reserved_output_error"):
         await tool_testing.verify(None,"first",legacy)

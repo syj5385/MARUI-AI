@@ -1,7 +1,7 @@
 """Settings-only, owner-scoped views. No additional model tools or cross-session handles."""
 import json
 
-from . import (keys, session_tools, skill_files, tool_capabilities as caps, tool_development as dev,
+from . import (skill_edits, skill_format, keys, session_tools, skill_files, tool_capabilities as caps, tool_development as dev,
                tool_history, tool_optimization, tool_policy, vault)
 from .sheets_mcp_client import SheetsMcpError
 from .store import uid, utc
@@ -32,7 +32,7 @@ async def decorate(db, owner, report):
         item = scripts.get(tid)
         if not item or item.version != t["version"]:
             continue
-        if vault.fields(item):
+        if vault.temporary.partition(vault.fields(item))[0]:
             links = stamps.get(tid, [])
             stamp = await vault.stamp(db, owner, item)
             t["accounts"] = dict(count=len(links), review=any(s != stamp for s in links))
@@ -89,7 +89,31 @@ async def list_sessions(db, owner):
                            tool_id=item.tool_id, version=item.version, name=item.name, mode=state["mode"],
                            description=item.entry.get("description",""), last=utc(last) if last else None,
                            duplicates=sorted({s.skill["name"] for s in saved if s.version == item.version})))
+    client=await db.one("SELECT * FROM clients WHERE owner_id=? AND enabled",(owner,))
+    if client and keys.can_approve_general_tools(client):
+        cfg=await tool_policy.settings(db,owner)
+        for row in await db.all("""SELECT d.session_id,d.channel,d.skill_id,s.name,s.backend,v.body
+            FROM session_documents d JOIN sessions s USING(session_id)
+            JOIN session_skill_versions v USING(session_id,skill_id,revision)
+            WHERE s.owner_id=? AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.managed_service_id IS NULL
+            AND s.service_connection_id IS NULL AND d.channel=CASE WHEN s.instant THEN 'instant' ELSE 'general' END""",(owner,)):
+            if not client[row["backend"]+"_access"] or tool_policy.mode(cfg,"gateway.tool_develop",row["channel"])=="disabled":
+                continue
+            skill=json.loads(row["body"])
+            result.append(dict(session_id=row["session_id"],channel=row["channel"],skill_id=row["skill_id"],
+                title=row["name"] or row["session_id"],name=skill["name"],description=skill_format.description(skill) or "지침 전용",
+                version=tool_history.fingerprint(skill),mode="on_demand",duplicates=[],instructions_only=True))
     return {"items": result}
+
+
+async def document_source(db,owner,sid,skill_id,version):
+    ch,catalog,skill,stamp=await skill_edits.document_target(db,owner,sid,skill_id,version)
+    if not skill:
+        raise SheetsMcpError("session_tool_not_found")
+    files=[dict(path="SKILL.md",content=skill["content"])]
+    files.extend(f for f in skill["files"] if not skill_edits.sensitive(f["path"]))
+    return dict(skill_id=skill_id,version=version,state=stamp,channel=ch,files=files,instructions_only=True,
+                collision=any(s["name"].casefold()==skill["name"].casefold() for s in catalog["skills"]))
 
 
 async def target(db, owner, sid, tid, version):
@@ -120,9 +144,10 @@ async def source(db, owner, sid, tid, version):
             raise SheetsMcpError("tool_version_changed")
     paths = tool_history.sources(item.entry)
     files = [{"path":p, "content":item.files[p]} for p in paths]
-    files.append({"path":"scripts.json", "content":json.dumps({item.name:item.entry}, ensure_ascii=False, indent=2)})
+    files.append({"path":"실행 설정", "content":json.dumps({item.name:item.entry}, ensure_ascii=False, indent=2)})
     if sid is not None and len(item.manifest)>1:
         files=[{"path":"SKILL.md","content":item.skill["content"]},*item.skill["files"]]
+        files.append({"path":"실행 설정", "content":json.dumps(item.manifest,ensure_ascii=False,indent=2)})
         extra["entries"]=list(item.manifest)
         entries=list(tool_history.scripts(owner,[item.skill]))
         extra["operations"]=sorted({op for t in entries for op in t.entry.get("operations",[])})
@@ -154,7 +179,11 @@ async def promote(gateway, owner, body):
         await session_tools.check_idle(db, owner, item.tool_id)
         return item, row, config, catalog
 
+    request=tool_history.fingerprint([body.state,body.name])
     async with db.lock:
+        prior=await dev.published_session(db,owner,sid,body.tool_id,body.version,request=request)
+        if prior:
+            return prior
         item, row, _, _ = await read()
     rid = uid("install")
     channel = row["channel"]
@@ -171,6 +200,7 @@ async def promote(gateway, owner, body):
             await dev.link_install(db, owner, catalog, config, channel, linked, item)
             await dev.publish(db, owner, catalog, item, "ai_build")
             await dev.receipt(db, turn, channel, rid, item.skill["name"], item=item)
+            await dev.remember_publication(db,sid,item,channel,rid,review,request)
     except SheetsMcpError as exc:
         async with db.tx():
             if await db.one("SELECT 1 FROM sessions WHERE owner_id=? AND session_id=?", (owner,sid)):

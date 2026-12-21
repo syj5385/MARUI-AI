@@ -1,0 +1,105 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:id="@+id/article"
+    android:orientation="vertical"
+    android:layout_marginBottom="12dp">
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:id="@+id/user"
+        android:orientation="vertical"
+        android:layout_gravity="end"
+        android:paddingHorizontal="12dp"
+        android:paddingBottom="10dp"
+        android:layout_marginStart="22dp"
+        android:layout_marginBottom="14dp">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/meta"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/author"
+            android:layout_marginEnd="12dp"
+            android:tag="small"
+            android:text=""
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/time"
+            android:tag="small"
+            android:text="" />
+        <ImageButton
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:id="@+id/copy"
+            android:padding="10dp"
+            android:contentDescription="@string/copy_contentdescription"
+            android:background="@null"
+            android:src="@drawable/ic_copy" />
+    </LinearLayout>
+        <TextView android:id="@+id/requestText" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:textIsSelectable="true" />
+    </LinearLayout>
+    <TextView android:id="@+id/sender" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:tag="small"
+        android:textStyle="bold" android:paddingVertical="8dp"/>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/contentBox"
+        android:orientation="vertical"
+        android:paddingVertical="13dp"
+        android:paddingHorizontal="16dp">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:id="@+id/content"
+            android:text=""
+            android:textIsSelectable="true" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:id="@+id/extras"
+            android:orientation="vertical" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/footer"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+        <Button
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/expand"
+            android:tag="action" style="@style/Action"
+            android:text="@string/expand_text" />
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:id="@+id/answerTime"
+            android:layout_weight="1"
+            android:tag="small"
+            android:text=""
+            android:gravity="end" />
+        <ImageButton
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:id="@+id/copyAnswer"
+            android:padding="10dp"
+            android:contentDescription="@string/copy_answer_contentdescription"
+            android:background="@null"
+            android:src="@drawable/ic_copy" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/actions"
+        android:orientation="vertical" />
+</LinearLayout>

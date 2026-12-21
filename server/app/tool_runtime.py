@@ -10,7 +10,7 @@ from weakref import WeakValueDictionary
 
 import aiohttp
 
-from . import tool_capabilities, tool_testing, artifacts, skill_files, tool_history, tool_policy, tool_schema
+from . import skill_versions, tool_capabilities, tool_testing, artifacts, skill_files, tool_history, tool_policy, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, utc
 from . import vault, private_output
@@ -148,7 +148,7 @@ class Runtime:
             return await response.json()
 
     async def enqueue(self, owner, session, tid, version, arguments, request_id, *, backend="codex",
-                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None, secret_proof=None, stream_stamp=None):
+                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None, secret_proof=None, stream_stamp=None, bound_version=False):
         if not self.loop or self.loop.done():
             raise SheetsMcpError("isolation_unavailable")
         now = time.time()
@@ -177,7 +177,12 @@ class Runtime:
                 raise SheetsMcpError("tool_binding_changed")
             cfg = await tool_policy.settings(db,owner)
             limit = tool_policy.rule(cfg,tid)["timeout"]
-            if channel in tool_policy.CHAT_CHANNELS:
+            bound_version=bound_version or bool(occurrence)
+            if bound_version and channel in tool_policy.CHAT_CHANNELS:
+                candidate,local_pin=await skill_versions.bound(db,owner,session,tid,version,channel,library_only=bool(occurrence))
+                if "gateway.ai.infer" in candidate.entry.get("operations",[]):
+                    limit+=1500
+            elif channel in tool_policy.CHAT_CHANNELS:
                 candidate=tool_history.target(owner,await skill_files.load(db,owner),tid)
                 if not candidate:
                     candidate=await temporary_target(db,owner,session,tid,version)
@@ -194,15 +199,18 @@ class Runtime:
             if occurrence:
                 from .scheduled_tools import claim
                 await claim(db,occurrence,job)
-            script = await self.check(job, arguments)
+            script = await self.check(job, arguments, bound_version=bound_version)
             if request_id.startswith("live:"):
                 from .tool_access import review
-                if not stream_stamp or (await review(db,owner,channel,script,arguments,temporary=bool(await temporary_target(db,owner,session,tid,version))))["stamp"]!=stream_stamp:
+                if not bound_version or channel not in tool_policy.CHAT_CHANNELS:
+                    local_pin=bool(await temporary_target(db,owner,session,tid,version))
+                if not stream_stamp or (await review(db,owner,channel,script,arguments,temporary=local_pin))["stamp"]!=stream_stamp:
                     raise SheetsMcpError("approval_changed")
                 if await db.one("""SELECT 1 FROM tool_jobs WHERE owner_id=? AND finished IS NULL
                         AND request_id LIKE 'live:%' AND cancel=0""",(owner,)):
                     raise SheetsMcpError("preview_busy")
-            auth=await vault.resolve(db,owner,script,arguments,channel,schedule=bool(occurrence))
+            auth=await vault.resolve(db,owner,script,arguments,channel,schedule=bool(occurrence),
+                session=session,turn_id=turn,cid=getattr(operations,"temporary_card",None))
             if auth:
                 if occurrence:
                     run=await db.one("SELECT stamp FROM vault_runs WHERE id=?",(occurrence,))
@@ -216,6 +224,8 @@ class Runtime:
                          tuple(job.values()))
             if auth:
                 await db.run("INSERT INTO vault_jobs VALUES(?,?)",(job["job_id"],auth["proof"]))
+                if auth.get("temporary"):
+                    await db.run("INSERT INTO temporary_secret_jobs VALUES(?,?)",(job["job_id"],auth["temporary"]))
             if channel in tool_policy.CHAT_CHANNELS or tool_capabilities.direct(script.entry.get("operations",[])):
                 await db.run("INSERT INTO tool_network_jobs VALUES(?)",(job["job_id"],))
             if file_input:
@@ -229,7 +239,7 @@ class Runtime:
         self.wake.set()
         return receipt(job)
 
-    async def check(self, j, args=None, *, for_result=False):
+    async def check(self, j, args=None, *, for_result=False, bound_version=None):
         """Caller holds the store lock. Never trust a model-provided scope or environment."""
         db, owner, tid, channel = self.db, j["owner_id"], j["tool_id"], j["channel"]
         row = await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.antigravity_access,c.shell_access,c.runner_enabled,c.runner_file_access,
@@ -260,7 +270,14 @@ class Runtime:
         catalog = await skill_files.load(db,owner)
         item = tool_history.target(owner,catalog,tid)
         temporary=False
-        if not item:
+        if bound_version is None:
+            # Only the durable admitted job itself can authorize a historical lookup.
+            bound_version=bool(await db.one("""SELECT 1 FROM tool_jobs WHERE job_id=? AND owner_id=? AND session_id=?
+                AND tool_id=? AND version=? AND approval=?""",(j["job_id"],owner,j["session_id"],tid,j["version"],j["approval"])))
+        if bound_version and channel in tool_policy.CHAT_CHANNELS:
+            item,temporary=await skill_versions.bound(db,owner,j["session_id"],tid,j["version"],channel,
+                library_only=j["request_id"].startswith("scheduled:"))
+        elif not item:
             if channel.startswith("service:"):
                 # Older service tools were stored only in session_tools, without a temporary copy.
                 rows=await db.all("SELECT skill FROM session_tools WHERE session_id=? AND channel=?",
@@ -281,7 +298,7 @@ class Runtime:
                         not (row["role"]=="operator" or row["service_development_access"]) or
                         not set(item.entry.get("operations",[]))<=tool_capabilities.SERVICE):
                     raise SheetsMcpError("tool_not_allowed")
-        if j["request_id"].startswith("scheduled:"):
+        if channel.startswith("service:") and j["request_id"].startswith("scheduled:"):
             from .scheduled_tools import pinned
             try:
                 item=await pinned(db,owner,item,j["version"])

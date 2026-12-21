@@ -509,6 +509,13 @@ CREATE TABLE IF NOT EXISTS schedule_reviews (
     parent TEXT REFERENCES scheduled_tool_runs(id) ON DELETE SET NULL, depth INTEGER NOT NULL DEFAULT 0,
     binding TEXT, summary TEXT
 );
+CREATE VIEW IF NOT EXISTS unfinished_tool_runs AS
+ WITH RECURSIVE needed(id) AS (
+    SELECT id FROM scheduled_tool_runs WHERE finished IS NULL OR delivery IN ('review','pending')
+    UNION
+    SELECT r.parent FROM schedule_reviews r JOIN needed n ON n.id=r.id WHERE r.parent IS NOT NULL
+ )
+ SELECT id,history_id,job_id FROM scheduled_tool_runs JOIN needed USING(id);
 CREATE INDEX IF NOT EXISTS schedule_tool_wait ON scheduled_tool_runs(state,expires);
 CREATE INDEX IF NOT EXISTS schedule_tool_outbox ON scheduled_tool_runs(delivery);
 CREATE TABLE IF NOT EXISTS tool_file_inputs (
@@ -624,7 +631,7 @@ CREATE TABLE IF NOT EXISTS markdown_grants(
 );
 """
 
-SCHEMA_VERSION = 54
+SCHEMA_VERSION = 55
 
 
 def uid(prefix):
@@ -663,10 +670,10 @@ class Store:
         await self.db.execute("PRAGMA journal_mode=WAL")
         try:
             version = (await self.one("PRAGMA user_version"))["user_version"]
-            from . import session_skills
+            from . import session_skills, skill_storage
             from .skill_history import SCHEMA as history_tables, migrate as migrate_skills
             from .vault import SCHEMA as vault_tables
-            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + vault_tables + history_tables + session_skills.SCHEMA + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
+            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + vault_tables + history_tables + session_skills.SCHEMA + skill_storage.SCHEMA + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
             version = (await self.one("PRAGMA user_version"))["user_version"]
             if version > SCHEMA_VERSION:
                 raise RuntimeError("Unsupported database version")
@@ -755,8 +762,7 @@ class Store:
             if version < 19:
                 from .service_tools import TERMINAL_SKILL_ID, terminal_skill
 
-                manifest = next(file["content"] for file in terminal_skill()["files"] if file["path"] == "scripts.json")
-                output_field = json.loads(manifest)["terminal_run_code"]["input_schema"]["properties"]["output_files"]
+                output_field = terminal_skill()["tools"]["terminal_run_code"]["input_schema"]["properties"]["output_files"]
                 for row in await self.all("SELECT owner_id, skills FROM client_skills"):
                     skills = json.loads(row["skills"])
                     updated = False
@@ -1037,6 +1043,9 @@ class Store:
                         SELECT root,skill_id FROM skill_decisions WHERE NOT allowed""")
                     await self.run("DROP TABLE skill_decisions")
                 await self.run("PRAGMA user_version=54")
+            if version < 55:
+                await skill_storage.migrate(self)
+                await self.run("PRAGMA user_version=55")
             from .document_files import recover
             await recover(self)
             self.rollback_actions = ExitStack()
@@ -1058,7 +1067,8 @@ class Store:
             from .tool_policy import upgrade_chat_links
             await upgrade_chat_links(self)
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
-            self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")))
+            self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")
+                or await self.one("SELECT 1 FROM temporary_secrets WHERE cipher IS NOT NULL LIMIT 1")))
             for row in await self.all("SELECT owner_id FROM clients"):
                 await self.apply_shared_instructions(row["owner_id"])
             await self.commit_documents()

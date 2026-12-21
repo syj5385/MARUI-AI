@@ -18,9 +18,10 @@ async def shared_flow(server, monkeypatch):
     flow = await context(server,"service")
     flow.bridge = SimpleNamespace(bind=lambda skill,ops:ops)
     skill = dev.make(flow.owner,ARGS).skill
-    spec = dict(json.loads(skill["files"][0]["content"])[ARGS["name"]], path=MAIN, includes=[HELPER],
+    spec = dict(skill["tools"][ARGS["name"]], path=MAIN, includes=[HELPER],
                 operations=["context","state.get"], mocks={"context":{}, "state.get":{"value":None}})
-    skill["files"] = [{"path":"scripts.json","content":json.dumps({"first":spec,"second":spec})},
+    skill["tools"]={"first":spec,"second":spec}
+    skill["files"] = [
                       {"path":MAIN,"content":CODE}, {"path":HELPER,"content":"def helper(n): return n+2"},
                       {"path":"scripts/private.py","content":"not declared"}]
     async with flow.db.tx():
@@ -43,7 +44,7 @@ async def test_shared_repair_and_correct_entry(server,monkeypatch):
         [dev.SPEC, {"name":"old_alias"}],service_stamp=await tool_policy.service_stamp(db,flow.owner,"rid"),authoring=flow)
     assert (await checked(flow,"source",second))["source"] == CODE
     assert (await checked(flow,"source",second,arguments={"path":HELPER}))["scope"]=="library"
-    entry = json.loads((await checked(flow,"source",second,arguments={"path":"scripts.json"}))["source"])
+    entry = json.loads((await checked(flow,"source",second,arguments={"path":"@tool"}))["source"])
     assert list(entry)==["second"]
     await checked(flow,"source",second,"skill_file_not_found",arguments={"path":"scripts/private.py"})
     seen=[]
@@ -71,7 +72,7 @@ async def test_shared_repair_and_correct_entry(server,monkeypatch):
     for old,new in zip([first,second],updated):
         assert old["tool_id"]==new["tool_id"] and old["version"]!=new["version"]
         await checked(flow,"source",old,"tool_version_changed")
-        manifest=await checked(flow,"source",new,arguments={"path":"scripts.json"})
+        manifest=await checked(flow,"source",new,arguments={"path":"@tool"})
         assert json.loads(manifest["source"])[new["name"]]["mocks"]["context"]=={}
     async def workflow(self,files,job,operations):
         assert job["entry"]=="second" and self.binding==(result["tool_id"],result["version"])
@@ -147,5 +148,5 @@ async def test_service_js_and_dependencies(server,monkeypatch,scope):
     packages={"npm":["example@1.0.0"]}
     new=await checked(flow,"repair",item,source=js+"\n// updated",tests=ARGS["tests"],packages=packages)
     assert seen==[packages] and new["version"]!=item["version"]
-    manifest=await checked(flow,"source",new,arguments={"path":"scripts.json"})
+    manifest=await checked(flow,"source",new,arguments={"path":"@tool"})
     assert json.loads(manifest["source"])["add_two"]["packages"]==packages

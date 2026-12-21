@@ -87,7 +87,7 @@ async def test_catalog_changes_and_stale_snapshot(tmp_path, monkeypatch):
             await skill_files.save(db,"a",3,[sample()])
         result=await lib.inventory(db,"a")
         assert result["revision"]==4 and not scripts(result)
-        assert (await db.one("PRAGMA user_version"))["user_version"]==54
+        assert (await db.one("PRAGMA user_version"))["user_version"]==55
         assert not await db.all("PRAGMA foreign_key_check")
     finally:
         await db.close()
@@ -143,6 +143,7 @@ async def test_old_v48_backup_restore_and_reindex(tmp_path):
     async with db.tx():
         await add_owner(db, "original")
         await skill_files.save(db, "original", 4, [sample()])
+        await db.run("PRAGMA user_version=54")
         for table in ("tool_library_versions", "tool_library_index"):
             await db.run("DROP TABLE " + table)
     await db.close()
@@ -156,7 +157,8 @@ async def test_old_v48_backup_restore_and_reindex(tmp_path):
         try:
             report = await lib.inventory(db, "original")
             assert report["revision"] == 4 and len(scripts(report)) == 1
-            assert (await skill_files.load(db, "original"))["skills"] == [sample()]
+            from app.skill_format import normalize
+            assert (await skill_files.load(db, "original"))["skills"] == [normalize(sample())]
             assert await db.one("PRAGMA integrity_check") == {"integrity_check":"ok"}
             assert not await db.all("PRAGMA foreign_key_check")
         finally:

@@ -26,7 +26,7 @@ async def setup(server,monkeypatch,channel="general",library=False):
     monkeypatch.setattr(flow.db.tool_runtime,"enqueue",enqueue)
     monkeypatch.setattr(flow.db.tool_runtime,"wait",wait)
     await flow.handle({"action":"search"})
-    handle=await flow.handle(ARGS|{"reusable":library})
+    handle=await flow.handle(ARGS|{"reusable":library,"scope":"library" if library else "session"})
     return flow,handle
 
 

@@ -41,9 +41,12 @@ async def snapshot(flow, args):
         rule = tool_policy.rule(config, tid)
         if not item:
             raise SheetsMcpError("tool_not_found")
+        from . import tool_capabilities
+        if not set(item.entry.get("operations",[])) <= tool_capabilities.GENERAL:
+            raise SheetsMcpError("skill_operation_denied")
         if channel not in rule["links"]:
             raise SheetsMcpError("tool_not_linked")
-        if tool_policy.mode(config,tid,channel) == "disabled" and action not in ("history","usage","configure"):
+        if tool_policy.mode(config,tid,channel) == "disabled" and action not in ("history","usage","configure","source"):
             raise SheetsMcpError("tool_disabled")
         if item.version != args["version"]:
             raise SheetsMcpError("tool_version_changed")
@@ -67,7 +70,7 @@ def source_page(item, args):
     paths = tool_history.sources(item.entry)
     if type(offset) is not int or offset < 0 or not isinstance(path, str):
         raise SheetsMcpError("invalid_skill_arguments")
-    if path == "scripts.json":
+    if path in ("@tool","scripts.json"):  # legacy source selector
         content = encoded({item.name: item.entry})
     elif path in paths:
         content = item.files[path]
@@ -77,7 +80,7 @@ def source_page(item, args):
         raise SheetsMcpError("invalid_skill_arguments")
     stop = min(offset + 12000, len(content))
     return {"tool_id": item.tool_id, "version": item.version, "path": path,
-            "paths": [*paths, "scripts.json"], "source": content[offset:stop],
+            "paths": [*paths, "@tool"], "source": content[offset:stop],
             "offset": offset, "characters": len(content),
             "next_offset": stop if stop < len(content) else None, "executed": False}
 

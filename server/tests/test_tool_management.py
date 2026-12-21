@@ -148,7 +148,9 @@ async def test_linked_source_and_pending_export(server, monkeypatch, channel):
     member = next(f["index"] for f in archive["entries"] if f["name"].endswith(".py"))
     assert (await chat_uploads.read(flow.db, flow.turn, dict(args, member=member)))["text"] == ARGS["source"]
     await flow.handle(dict(ref,action="archive"))
-    assert not (await flow.call(request))[0]
+    assert (await flow.call(request))[0]
+    assert not (await flow.call(dict(ref,action="run",arguments={"n":2})))[0]
+    assert not (await flow.call(dict(ref,action="export")))[0]
 
 
 def test_source_pages_exclude_other_tools_in_package():
@@ -228,7 +230,12 @@ async def test_session_source_and_promotion(server,monkeypatch,channel):
         for ch in ("general","instant"):
             cfg=await tool_policy.settings(db,"first")
             assert ch in tool_policy.rule(cfg,saved.tool_id)["links"] and tool_policy.mode(cfg,saved.tool_id,ch)=="on_demand"
-    assert (await call("promote",False))["error"]=="session_tool_not_found"
+    if channel=="service":
+        assert (await call("promote",False))["error"]=="session_tool_not_found"
+    else:
+        replay=await call("promote")
+        assert replay["already_saved"] and replay["proposal_id"]==result["proposal_id"]
+        assert checks==[ref["version"]]*2
     receipts=(await fresh.handle({"action":"proposals"}))["proposals"]
     assert sum(r["status"]=="installed" for r in receipts)==1 and receipts[0]["id"]==result["proposal_id"]
     assert not await db.one("SELECT 1 FROM tool_jobs")
@@ -256,7 +263,11 @@ async def test_session_promotion_isolation_and_failure(server,monkeypatch):
     await db.run("INSERT INTO session_tools VALUES(?,?,?,?)",(flow.turn["session_id"],"general",item.name,encoded(item.skill)))
     for disabled in (item.tool_id,"gateway.tool_develop"):
         await db.run("INSERT OR REPLACE INTO tool_rules VALUES('first',1,?)",(encoded({disabled:{"general":"disabled"}}),))
-        await denied()
+        if disabled=="gateway.tool_develop":
+            await denied()
+        else:
+            assert (await flow.call(dict(ref,action="source")))[0]
+            assert not (await flow.call(dict(ref,action="promote")))[0]
     await db.run("DELETE FROM tool_rules")
     await flow.handle({"action":"search"})
     async def fail(*args):

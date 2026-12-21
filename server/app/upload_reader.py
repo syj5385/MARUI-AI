@@ -190,6 +190,27 @@ def ppt_text(buf, start, end):
         start = stop
 
 
+class ProtectedWorkbook(Exception):
+    """The file can be stored, but no cell preview is available."""
+
+
+def encrypted_package(raw):
+    # Office wraps a password-protected OOXML package in an OLE container.
+    # The inner document type cannot be confirmed until the package is opened.
+    import olefile
+    if not raw.startswith(olefile.MAGIC):
+        return False
+    with olefile.OleFileIO(io.BytesIO(raw), raise_defects=olefile.DEFECT_INCORRECT) as ole:
+        if not all(ole.exists(name) and ole.get_type(name) == olefile.STGTY_STREAM
+                   for name in ("EncryptionInfo", "EncryptedPackage")):
+            return False
+        with ole.openstream("EncryptionInfo") as info, ole.openstream("EncryptedPackage") as package:
+            version = struct.unpack("<HH", info.read(4))
+            size, = struct.unpack("<Q", package.read(8))
+            return (version in {(2, 2), (3, 2), (4, 2), (4, 3), (4, 4)}
+                    and len(info.read(5)) == 5 and 0 < size <= len(package.read()))
+
+
 def document_lines(ext, raw):
     if ext in ("docx", "xlsx", "hwpx", "pptx"):
         yield from xml_document(ext, raw)
@@ -204,7 +225,13 @@ def document_lines(ext, raw):
             yield page.extract_text()
     elif ext == "xls":
         import xlrd
-        with xlrd.open_workbook(file_contents=raw, on_demand=True, ragged_rows=True) as book:
+        try:
+            workbook = xlrd.open_workbook(file_contents=raw, on_demand=True, ragged_rows=True)
+        except xlrd.XLRDError as exc:
+            if str(exc) == "Workbook is encrypted":
+                raise ProtectedWorkbook from exc
+            raise
+        with workbook as book:
             for sheet in book.sheets():
                 yield "[" + sheet.name + "]"
                 for row in range(sheet.nrows):
@@ -237,7 +264,12 @@ def inspect(raw, kind, ext, preview=False, offset=0, member=None, query=None):
         return {"error": "not_an_archive"}
     if kind == "audio":
         return {"audio": audio_info(ext, raw), "transcribed": False}
-    text = "\n".join(document_lines(ext, raw)).replace("\x00", "").strip()
+    try:
+        if ext == "xlsx" and encrypted_package(raw):
+            raise ProtectedWorkbook
+        text = "\n".join(document_lines(ext, raw)).replace("\x00", "").strip()
+    except ProtectedWorkbook:
+        return {"encrypted": True, "notice": "password_required"}
     if not text:
         return {"characters": 0, "notice": "no_extractable_text"} if preview else {"error": "no_extractable_text"}
     if preview:

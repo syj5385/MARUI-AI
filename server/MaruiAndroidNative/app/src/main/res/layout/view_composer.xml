@@ -1,0 +1,91 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:id="@+id/composer"
+    android:orientation="vertical"
+    android:paddingHorizontal="10dp"
+    android:paddingBottom="10dp"
+    android:paddingTop="4dp">
+    <CheckBox
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:id="@+id/remote"
+        android:text="@string/remote_text"
+        android:visibility="gone" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/files"
+        android:orientation="vertical" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/box"
+        android:tag="composer"
+        android:orientation="vertical"
+        android:padding="7dp">
+        <EditText
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:id="@+id/prompt"
+            android:tag="field" android:importantForAutofill="no"
+            android:hint="@string/prompt_hint"
+            android:padding="12dp"
+            android:textSize="16sp"
+            android:minHeight="48dp"
+            android:inputType="textCapSentences|textMultiLine"
+            android:gravity="top"
+            android:maxLength="32000"
+            android:minLines="2"
+            android:maxLines="6"
+            android:imeOptions="actionSend|flagNoExtractUi"
+            android:saveEnabled="false" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <ImageButton
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:id="@+id/attach"
+                android:padding="10dp"
+                android:contentDescription="@string/attach_contentdescription"
+                android:background="@null"
+                android:src="@drawable/ic_add" />
+            <Button
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/plan"
+                android:tag="action" style="@style/Action"
+                android:text="@string/plan_text" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:id="@+id/model"
+                android:layout_weight="1"
+                android:tag="small"
+                android:text="@string/model_text"
+                android:gravity="center_vertical|end"
+                android:paddingEnd="10dp"
+                android:minHeight="44dp"
+                android:maxLines="2"
+                android:ellipsize="end" />
+            <ImageButton
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:id="@+id/send"
+                android:padding="10dp"
+                android:contentDescription="@string/send_contentdescription"
+                android:background="@null"
+                android:src="@drawable/ic_send" />
+        </LinearLayout>
+    </LinearLayout>
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:id="@+id/note"
+        android:tag="small"
+        android:text=""
+        android:paddingTop="4dp" />
+</LinearLayout>

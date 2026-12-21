@@ -18,7 +18,7 @@ async function check(b,width,height,instant) {
  const errors=[];p.on("pageerror",e=>errors.push(e.message));
  const session={session_id:sid,name:"테스트",status:"active",backend:"codex",model:"test",instant};
  const history=[turn(1,"네, 확인했습니다."),turn(2,"파일을 첨부했습니다.",{message:{content:"파일을 첨부했습니다.",attachments:[file]}}),
-   turn(3,"최종 요약",{plan:{phase:"done",step_statuses:["completed"],deliveries:[]}}),
+   turn(3,"두 가지를 확인했습니다.\n\n1. 첫 번째 결과입니다.\n\n2. 두 번째 결과입니다.",{plan:{phase:"done",step_statuses:["completed"],deliveries:[]}}),
    turn(4,"예약 결과",{schedule_result:{source_session_id:sid}})];
  const last=turn(5,"",{input:{content:"에어컨 상태를 다시 확인해줘"},message:{content:progress+summary,progress}});
  if(!process.env.LIVE)await p.route(/\/(conversions|keys)(\/[^/?]+)?(\?.*)?$/,r=>{
@@ -42,6 +42,16 @@ async function check(b,width,height,instant) {
  const article=n=>p.locator('article.assistant[data-turn-id="'+id(n)+'"]');
  await article(3).locator(".answer-card").waitFor();
  assert.equal(await p.locator(".answer-card").count(),3);
+ const checkSpacing=async()=> {
+   const list=article(3).locator(".answer-card .content > ol");
+   const [gap,line]=await list.evaluate(ol=>{
+     const [first,second]=ol.children;
+     return [second.getBoundingClientRect().top-first.getBoundingClientRect().bottom,
+             parseFloat(getComputedStyle(second).lineHeight)];
+   });
+   assert(Math.abs(gap-line)<1, "Expected one blank line, got "+gap+"px for "+line+"px line height");
+ };
+ await checkSpacing();
  assert.equal(await p.locator(".message.user .answer-card,.schedule-result .answer-card").count(),0);
  assert.equal(await article(4).locator(".schedule-result").count(),1);
  const toggle=article(2).getByRole("button",{name:"첨부 파일",exact:true});
@@ -70,6 +80,7 @@ async function check(b,width,height,instant) {
    getComputedStyle(el.querySelector(".content")).fontSize==="24px" &&
    el.querySelector(".content").scrollWidth<=el.querySelector(".content").clientWidth+1));
  await p.reload();await a.locator(".answer-card").waitFor();
+ await checkSpacing();
  assert.equal(await a.locator(".answer-card").count(),1);
  assert.equal(await a.locator(".answer-progress").count(),1);
  assert.equal(await a.locator(".answer-card .content").evaluate(el=>getComputedStyle(el).fontSize),"24px");

@@ -1,0 +1,134 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.Json.*;
+
+import static org.junit.Assert.*;
+
+import android.os.Looper;
+import android.view.View;
+
+import org.json.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.BooleanSupplier;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, qualifiers = "ko-rKR-w840dp-h600dp-land")
+public class ConversationTest {
+    static final String first = "sess_11111111111111111111111111111111",
+            second = "sess_22222222222222222222222222222222";
+
+    static class Fake extends Gateway {
+        final List<String> calls = new CopyOnWriteArrayList<>();
+        volatile boolean fail;
+        JSONObject model =
+                obj(
+                        "backend",
+                        "codex",
+                        "id",
+                        "demo",
+                        "name",
+                        "모델 A",
+                        "image_input",
+                        true,
+                        "reasoning_efforts",
+                        new JSONArray().put("medium"));
+
+        @Override
+        JSONObject request(String url, String method, Object body, String key) throws Exception {
+            calls.add(method + " " + url);
+            if (url.contains("/history?")) return obj("data", new JSONArray(), "next_offset", null);
+            if (url.contains("/messages?") || url.endsWith("/tool-jobs")) return obj();
+            if (url.startsWith(S + "?")) return obj("data", new JSONArray());
+            if (url.endsWith("/chat")) {
+                if (fail) throw new java.io.IOException("모의 전송 실패");
+                return obj("turn_id", "turn_demo", "status", "queued");
+            }
+            if (url.endsWith("/turns/turn_demo"))
+                return obj(
+                        "turn_id",
+                        "turn_demo",
+                        "status",
+                        "completed",
+                        "message",
+                        obj("content", "답변"));
+            if (url.equals(S) || url.equals(S + "/" + first) || url.equals(S + "/" + second))
+                return obj(
+                        "session_id",
+                        url.endsWith(first) ? first : second,
+                        "instant",
+                        url.endsWith(first),
+                        "status",
+                        "active",
+                        "backend",
+                        "codex",
+                        "model",
+                        "demo");
+            throw new java.io.IOException("unexpected " + url);
+        }
+
+        @Override
+        void events(String path, long cursor, EventStream.Sink sink) throws Exception {
+            sink.event(1, "turn.started", "{}");
+            sink.event(2, "message.delta", "{\"delta\":\"답\"}");
+            sink.event(3, "turn.completed", "{}");
+        }
+    }
+
+    static void await(BooleanSupplier condition) throws Exception {
+        for (int i = 0; i < 200; i++) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            if (condition.getAsBoolean()) return;
+            Thread.sleep(10);
+        }
+        fail("화면 상태 변경 시간 초과");
+    }
+
+    @Test
+    public void firstSendAndSplit() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            Fake f = new Fake();
+            a.api = f;
+            a.account = a.getSharedPreferences("demo", 0);
+            a.connected = true;
+            a.models.add(f.model);
+            a.instant = obj("session_id", first, "instant", true);
+            a.findViewById(R.id.login).setVisibility(View.GONE);
+            a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+            Chat c = a.primary;
+            c.open(first);
+            await(() -> c.isInstant());
+            c.prompt.setText("Instant 초안");
+            c.view.findViewById(R.id.brand).performClick();
+            assertEquals("", c.sid());
+            c.prompt.setText("첫 질문");
+            f.fail = true;
+            c.send.performClick();
+            await(() -> second.equals(c.sid()) && c.send.isEnabled());
+            assertEquals("첫 질문", c.prompt.getText().toString());
+            f.fail = false;
+            c.send.performClick();
+            await(() -> c.active() == null && c.transcript.getItemCount() == 1);
+            assertEquals("답변", str(child(c.transcript.items.get(0), "message"), "content"));
+            assertEquals(1, Collections.frequency(f.calls, "POST " + Gateway.S));
+            c.expand();
+            c.prompt.setText("일반 초안");
+            a.split(first);
+            await(() -> a.secondary != null && a.secondary.isInstant());
+            assertEquals("Instant 초안", a.secondary.prompt.getText().toString());
+            a.findViewById(R.id.swap).performClick();
+            a.onBackPressed();
+            assertNull(a.secondary);
+            assertEquals("일반 초안", c.prompt.getText().toString());
+            assertFalse(
+                    f.calls.stream()
+                            .anyMatch(r -> r.startsWith("DELETE") || r.endsWith("/cancel")));
+        }
+    }
+}

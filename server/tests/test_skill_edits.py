@@ -31,7 +31,7 @@ async def test_scope_history_replay_and_restore(server,channel):
     flow=await context(server,channel)
     s,=await packages(server,flow)
     assert s["origin"]=="import" and s["approval"]
-    assert (await flow.handle(dict(action="skill_read",skill_id=s["skill_id"],version=s["version"])))["content"]=="original"
+    assert (await flow.handle(dict(action="skill_read",skill_id=s["skill_id"],version=s["version"])))["content"].endswith("---\noriginal")
     assert (await flow.handle(apply(s,"original")))["status"]=="unchanged"
     args=apply(s)
     args["arguments"]["changes"]+=[dict(path="references/a.md",move="references/b.md"),dict(path="a.txt",content="ok")]
@@ -55,7 +55,7 @@ async def test_scope_history_replay_and_restore(server,channel):
     req=dict(revision=4,skills=[],restore_skill=s["skill_id"],restore_revision=3)
     assert not (await server.put("/v1/skills",headers=OTHER,json=req)).is_success
     result=(await server.put("/v1/skills",headers=KEY,json=req)).json()
-    assert result["skills"][0]["content"]=="third" and result["skill_info"][s["skill_id"]]["origin"]=="import"
+    assert result["skills"][0]["content"].endswith("---\nthird") and result["skill_info"][s["skill_id"]]["origin"]=="import"
     assert (await server.put("/v1/skills",headers=KEY,json=req)).status_code==409
     r,=(await flow.handle(dict(action="skill_list")))["skills"]
     assert not r["approval"]
@@ -78,7 +78,7 @@ async def test_batch_partial_approval(server):
     assert ok,raw
     a,b=json.loads(raw)["results"]
     assert a["error"]=="skill_edit_denied" and b["status"]=="saved"
-    assert [s["content"] for s in (await skill_files.load(flow.db,"first"))["skills"]]==["original","updated"]
+    assert [s["content"].split("---\n")[-1] for s in (await skill_files.load(flow.db,"first"))["skills"]]==["original","updated"]
 
 
 @pytest.mark.parametrize("mode",["same","different","cancel","service"])
@@ -102,7 +102,7 @@ async def test_conflict_while_waiting(server,mode):
         assert (await decide(server,flow,card,"allow")).is_success
     ok,raw=await task
     assert ok==(mode=="different"),raw
-    contents=[s["content"] for s in (await skill_files.load(flow.db,"first"))["skills"]]
+    contents=[s["content"].split("---\n")[-1] for s in (await skill_files.load(flow.db,"first"))["skills"]]
     assert contents=={"same":["external","original"],"different":["updated","external"]}.get(mode,["original","original"])
 
 
@@ -111,7 +111,7 @@ async def test_script_approval_repair_and_shared_rollback(server,monkeypatch):
     item=dev.make("first",ARGS)
     manifest=item.manifest
     manifest["also"]=item.entry
-    item.skill["files"][0]["content"]=json.dumps(manifest)
+    item.skill["tools"]=manifest
     body=dict(revision=0,skills=[{k:v for k,v in item.skill.items() if k!="id"}],imported_index=0)
     stored=(await server.put("/v1/skills",headers=KEY,json=body)).json()
     first,second=tool_history.scripts("first",stored["skills"])
@@ -220,7 +220,7 @@ async def test_card_reference_and_independent_optimization(server,monkeypatch):
         assert policy["versions"]==bool(body.get("versions"))
 
 
-async def test_automatic_recovery_excludes_imports_and_card_versions(server,monkeypatch):
+async def test_automatic_recovery_excludes_imports_and_keeps_pinned_code(server,monkeypatch):
     from app import tool_optimization
     flow=await context(server,"general")
     async def verify(*args):
@@ -231,13 +231,12 @@ async def test_automatic_recovery_excludes_imports_and_card_versions(server,monk
     job=dict(owner_id="first",session_id=flow.turn["session_id"],channel="general",bridge=False,
              tool_id=item["tool_id"],version=item["version"])
     seen=[]
-    async def cards(*args):
-        seen.append(1)
-        return {(job["tool_id"],job["version"])}
-    monkeypatch.setattr(tool_optimization,"card_versions",cards)
-    assert await dev.recover(flow.db.tool_runtime,job,{},"script_exception") is None
-    assert seen==[1]
+    async def verify_probe(*args):
+        seen.append(args[-1].version)
+    monkeypatch.setattr(tool_testing,"verify",verify_probe)
+    assert await dev.recover(flow.db.tool_runtime,job,{"n":1},"script_exception") is None
+    assert len(seen)==2 and seen[0]==item["version"]
     async with flow.db.tx():
         await flow.db.run("UPDATE skill_versions SET origin='import' WHERE origin='tool'")
-    assert await dev.recover(flow.db.tool_runtime,job,{},"script_exception") is None
-    assert seen==[1]
+    assert await dev.recover(flow.db.tool_runtime,job,{"n":1},"script_exception") is None
+    assert len(seen)==2

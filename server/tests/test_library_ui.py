@@ -38,7 +38,12 @@ async def test_review_session_registration(server, monkeypatch, channel):
     assert res.is_success, res.text
     assert res.json()["linked_channels"] == (["service:rid"] if channel == "service" else ["general","instant"])
     assert not res.json()["executed"]
-    assert (await server.post(sessions, headers=KEY, json=body)).status_code == 409
+    repeated=await server.post(sessions, headers=KEY, json=body)
+    if channel=="service":
+        assert repeated.status_code==409
+    else:
+        assert repeated.is_success and repeated.json()["already_saved"]
+        assert repeated.json()["proposal_id"]==res.json()["proposal_id"]
     assert not (await server.get(sessions,headers=KEY)).json()["items"]
     assert not await flow.db.one("SELECT 1 FROM tool_jobs")
     del ref["session_id"]

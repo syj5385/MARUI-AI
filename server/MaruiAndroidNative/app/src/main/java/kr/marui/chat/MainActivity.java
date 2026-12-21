@@ -1,0 +1,526 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.Gateway.*;
+import static kr.marui.chat.Json.*;
+
+import android.app.*;
+import android.content.*;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.*;
+
+import androidx.core.view.*;
+
+import org.json.*;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+public final class MainActivity extends Activity {
+    final Handler ui = new Handler(Looper.getMainLooper());
+    final ExecutorService pool = Executors.newFixedThreadPool(8);
+    final List<Dialog> dialogs = new ArrayList<>();
+    final List<JSONObject> models = new ArrayList<>(), sessions = new ArrayList<>();
+    final Map<String, Chat.Draft> drafts = new HashMap<>();
+    final Set<String> unread = new HashSet<>();
+    volatile Gateway api;
+    Appearance theme;
+    GatewayKeyStore keys;
+    SharedPreferences account;
+    JSONObject instant = obj(), general = obj();
+    private View login, shell;
+    LinearLayout panes;
+    Chat primary, secondary;
+    Media media;
+    volatile int epoch;
+    boolean foreground, connected;
+    io.noties.markwon.Markwon markdown;
+    private String pendingSession = "";
+    int nextOffset = -1;
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        setContentView(R.layout.activity_main);
+        View root = findViewById(R.id.root);
+        root.setSaveFromParentEnabled(false);
+        ViewCompat.setOnApplyWindowInsetsListener(
+                root,
+                (v, insets) -> {
+                    var p =
+                            insets.getInsets(
+                                    WindowInsetsCompat.Type.systemBars()
+                                            | WindowInsetsCompat.Type.ime()
+                                            | WindowInsetsCompat.Type.displayCutout());
+                    v.setPadding(p.left, p.top, p.right, p.bottom);
+                    return insets;
+                });
+        markdown =
+                io.noties.markwon.Markwon.builder(this)
+                        .usePlugin(io.noties.markwon.ext.tables.TablePlugin.create(this))
+                        .usePlugin(io.noties.markwon.ext.strikethrough.StrikethroughPlugin.create())
+                        .usePlugin(io.noties.markwon.SoftBreakAddsNewLinePlugin.create())
+                        .usePlugin(
+                                new io.noties.markwon.AbstractMarkwonPlugin() {
+                                    @Override
+                                    public void configureConfiguration(
+                                            io.noties.markwon.MarkwonConfiguration.Builder
+                                                    builder) {
+                                        builder.linkResolver((v, url) -> browse(url));
+                                    }
+                                })
+                        .build();
+        theme = new Appearance(this);
+        keys = new GatewayKeyStore(this);
+        login = findViewById(R.id.login);
+        shell = findViewById(R.id.shell);
+        panes = findViewById(R.id.panes);
+        primary = new Chat(this, panes.getChildAt(0));
+        media = new Media(this);
+        login.findViewById(R.id.menu).setVisibility(View.INVISIBLE);
+        click(login, R.id.guide, () -> browse(ORIGIN + "/guides"));
+        click(login, R.id.keys, () -> browse(ORIGIN + "/keys"));
+        click(login, R.id.issue, () -> browse(ORIGIN + "/keys"));
+        click(login, R.id.connect, () -> connect(false));
+        EditText field = login.findViewById(R.id.gatewayKey);
+        field.setOnEditorActionListener(
+                (v, id, e) -> {
+                    if (id == 2 || id == 6) {
+                        connect(false);
+                        return true;
+                    }
+                    return false;
+                });
+        click(
+                shell,
+                R.id.swap,
+                () -> {
+                    View first = panes.getChildAt(0);
+                    panes.removeView(first);
+                    panes.addView(first);
+                });
+        applyTheme();
+        pendingSession = state != null ? state.getString("session", "") : target(getIntent());
+        if (keys.hasKey()) connect(true);
+    }
+
+    static String target(Intent i) {
+        String id = i.getStringExtra("session");
+        return id != null && id.matches("sess_[0-9a-f]{32}") ? id : "";
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        pendingSession = target(i);
+        if (connected && !pendingSession.isEmpty()) {
+            closePages();
+            primary.open(pendingSession);
+            pendingSession = "";
+        }
+    }
+
+    void connect(boolean auto) {
+        Button button = login.findViewById(R.id.connect);
+        if (!button.isEnabled()) return;
+        EditText field = login.findViewById(R.id.gatewayKey);
+        String entered = field.getText().toString().trim();
+        if (!auto && entered.isEmpty()) {
+            field.setError("Gateway 키를 입력하세요.");
+            return;
+        }
+        TextView status = login.findViewById(R.id.loginStatus);
+        status.setText(auto ? "자동 로그인 확인 중…" : "연결 중…");
+        button.setEnabled(false);
+        field.setEnabled(false);
+        keyboard(false);
+        Gateway client = new Gateway();
+        api = client;
+        int ticket = ++epoch;
+        pool.execute(
+                () -> {
+                    try {
+                        String key = auto ? keys.read() : entered;
+                        if (key == null) throw new IOException("키를 다시 입력하세요.");
+                        client.login(key);
+                        JSONArray backends = arr(client.get("/v1/capabilities"), "agent_backends");
+                        List<JSONObject> found = new ArrayList<>();
+                        List<String> warnings = new ArrayList<>();
+                        for (int i = 0; i < backends.length(); i++) {
+                            String b = backends.getString(i);
+                            try {
+                                JSONObject data =
+                                        client.get(
+                                                "/v1/"
+                                                        + (b.equals("codex") ? "" : "antigravity/")
+                                                        + "models?details=true");
+                                for (JSONObject m : rows(data, "data")) {
+                                    m.put("backend", b);
+                                    if (!b.equals("codex")) {
+                                        m.put("id", str(m, "value"));
+                                        m.put("default", str(m, "id").equals(str(data, "default")));
+                                        m.put("image_input", data.optBoolean("image_input"));
+                                        JSONArray levels = new JSONArray();
+                                        for (JSONObject e :
+                                                rows(child(data, "reasoning"), "choices"))
+                                            levels.put(str(e, "value"));
+                                        m.put("reasoning_efforts", levels);
+                                    }
+                                    found.add(m);
+                                }
+                            } catch (Exception e) {
+                                warnings.add(backend(b) + " · " + error(e));
+                            }
+                        }
+                        JSONObject g = obj(), ins = obj();
+                        try {
+                            g = client.get(G);
+                        } catch (Exception e) {
+                            warnings.add(error(e));
+                        }
+                        try {
+                            ins = client.post(S + "/instant", null);
+                        } catch (Exception e) {
+                            warnings.add(error(e));
+                        }
+                        JSONObject page = client.get(S + "?limit=50&offset=0");
+                        if (!auto) {
+                            MessageService.disable(this);
+                            keys.save(key);
+                        }
+                        String scope =
+                                android.util.Base64.encodeToString(
+                                        MessageDigest.getInstance("SHA-256")
+                                                .digest(key.getBytes(StandardCharsets.UTF_8)),
+                                        android.util.Base64.NO_WRAP | android.util.Base64.URL_SAFE);
+                        JSONObject generalResult = g, instantResult = ins;
+                        onUi(
+                                ticket,
+                                () -> {
+                                    connected = true;
+                                    account =
+                                            getSharedPreferences("account_" + scope, MODE_PRIVATE);
+                                    models.clear();
+                                    models.addAll(found);
+                                    general = generalResult;
+                                    instant = instantResult;
+                                    merge(page, true);
+                                    field.setText("");
+                                    field.setEnabled(true);
+                                    button.setEnabled(true);
+                                    status.setText("");
+                                    login.setVisibility(View.GONE);
+                                    shell.setVisibility(View.VISIBLE);
+                                    String id =
+                                            pendingSession.isEmpty()
+                                                    ? session(instant)
+                                                    : pendingSession;
+                                    pendingSession = "";
+                                    primary.open(id);
+                                    if (MessageService.enabled(this)) alerts(true);
+                                    if (!warnings.isEmpty()) notice(String.join("\n", warnings));
+                                    pollInbox(ticket);
+                                });
+                    } catch (Exception e) {
+                        client.close();
+                        onUi(
+                                ticket,
+                                () -> {
+                                    if (e instanceof Failure f && f.status == 401) {
+                                        keys.clear();
+                                        MessageService.disable(this);
+                                    }
+                                    field.setEnabled(true);
+                                    button.setEnabled(true);
+                                    status.setText(error(e));
+                                });
+                    }
+                });
+    }
+
+    private void pollInbox(int ticket) {
+        if (ticket != epoch || !connected) return;
+        for (Chat chat : secondary == null ? new Chat[] {primary} : new Chat[] {primary, secondary})
+            if (foreground) chat.inbox();
+        ui.postDelayed(() -> pollInbox(ticket), 5000);
+    }
+
+    void merge(JSONObject page, boolean reset) {
+        if (reset) sessions.clear();
+        for (JSONObject s : rows(page, "data")) {
+            sessions.removeIf(x -> session(x).equals(session(s)));
+            sessions.add(s);
+        }
+        nextOffset = page.optInt("next_offset", -1);
+    }
+
+    void refresh() {
+        run(() -> api.get(S + "?limit=50&offset=0"), v -> merge(v, true));
+    }
+
+    void logout() {
+        ++epoch;
+        connected = false;
+        closePages();
+        MessageService.disable(this);
+        Gateway old = api;
+        old.close();
+        pool.execute(old::logout);
+        keys.clear();
+        drafts.clear();
+        unread.clear();
+        sessions.clear();
+        models.clear();
+        if (secondary != null) closePane(secondary);
+        primary.reset();
+        media = new Media(this);
+        account = null;
+        general = obj();
+        instant = obj();
+        pendingSession = "";
+        shell.setVisibility(View.GONE);
+        login.setVisibility(View.VISIBLE);
+        ((TextView) login.findViewById(R.id.loginStatus)).setText("");
+    }
+
+    void alerts(boolean enable) {
+        if (!enable) {
+            MessageService.disable(this);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 310);
+            return;
+        }
+        if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+            startActivity(
+                    new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(
+                                    android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            return;
+        }
+        try {
+            MessageService.start(this);
+        } catch (Exception e) {
+            notice("알림 서비스를 시작하지 못했습니다.");
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] p, int[] results) {
+        super.onRequestPermissionsResult(code, p, results);
+        if (code == 310 && connected) {
+            if (results.length > 0
+                    && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                alerts(true);
+            else notice("알림 권한이 필요합니다.");
+        }
+    }
+
+    @Override
+    public void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (connected) media.result(code, result, data);
+    }
+
+    boolean wide() {
+        Configuration c = getResources().getConfiguration();
+        return c.screenWidthDp > c.screenHeightDp
+                || c.screenWidthDp >= 600 && 4 * c.screenWidthDp >= 3 * c.screenHeightDp;
+    }
+
+    void split(String id) {
+        if (secondary != null || !wide()) return;
+        View pane = getLayoutInflater().inflate(R.layout.view_chat, panes, false);
+        secondary = new Chat(this, pane);
+        panes.addView(pane, 0);
+        applyTheme();
+        secondary.open(id);
+    }
+
+    void closePane(Chat which) {
+        if (secondary == null) return;
+        which.detach();
+        panes.removeView(which.view);
+        if (which == primary) primary = secondary;
+        secondary = null;
+        applyTheme();
+    }
+
+    void applyTheme() {
+        theme.load();
+        theme.window(getWindow());
+        theme.paint(findViewById(R.id.root));
+        findViewById(R.id.swap).setVisibility(secondary == null ? View.GONE : View.VISIBLE);
+        primary.restyle();
+        if (secondary != null) secondary.restyle();
+        for (Dialog dialog : dialogs) {
+            theme.window(dialog.getWindow());
+            theme.paint(dialog.findViewById(android.R.id.content));
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (!wide() && secondary != null) closePane(secondary);
+        applyTheme();
+        for (Dialog d : dialogs) Page.resize(this, d);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (secondary != null) {
+            closePane(secondary);
+            return;
+        }
+        if (connected && !primary.isInstant() && !session(instant).isEmpty()) {
+            primary.open(session(instant));
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putString("session", primary.sid());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        if (connected) {
+            primary.resume();
+            if (secondary != null) secondary.resume();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        foreground = false;
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        ++epoch;
+        closePages();
+        ui.removeCallbacksAndMessages(null);
+        if (api != null) api.close();
+        pool.shutdownNow();
+        super.onDestroy();
+    }
+
+    void closePages() {
+        for (Dialog d : new ArrayList<>(dialogs)) d.dismiss();
+        dialogs.clear();
+    }
+
+    void keyboard(boolean show) {
+        View v = getCurrentFocus();
+        if (v == null) return;
+        InputMethodManager m = getSystemService(InputMethodManager.class);
+        if (show) m.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT);
+        else m.hideSoftInputFromWindow(v.getWindowToken(), 0);
+    }
+
+    void render(TextView view, String raw) {
+        if (raw.length() > 65536) {
+            view.setText(raw);
+            return;
+        }
+        try {
+            markdown.setMarkdown(view, raw);
+        } catch (RuntimeException e) {
+            view.setText(raw);
+        }
+    }
+
+    void browse(String url) {
+        if (!url.matches("https?://.*")) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            notice("링크를 열 앱이 없습니다.");
+        }
+    }
+
+    void copy(String value) {
+        getSystemService(ClipboardManager.class)
+                .setPrimaryClip(ClipData.newPlainText("마루이", value));
+        notice("복사했습니다.");
+    }
+
+    void notice(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    String error(Exception e) {
+        if (e instanceof Failure f) {
+            return str(
+                    child(theme.labels, "errors"),
+                    f.code,
+                    str(
+                            child(theme.labels, "interactiveErrors"),
+                            f.code,
+                            f.status == 409 ? "변경된 내용을 다시 확인하세요." : f.getMessage()));
+        }
+        if (e instanceof IOException && e.getClass() == IOException.class && e.getMessage() != null)
+            return e.getMessage();
+        if (e instanceof JSONException) return "응답 형식을 확인하지 못했습니다.";
+        return "연결을 확인하고 다시 시도하세요.";
+    }
+
+    void onUi(int ticket, Runnable r) {
+        ui.post(
+                () -> {
+                    if (ticket == epoch && !isDestroyed()) r.run();
+                });
+    }
+
+    <T> void run(Callable<T> task, Consumer<T> ok) {
+        run(task, ok, e -> notice(error(e)));
+    }
+
+    <T> void run(Callable<T> task, Consumer<T> ok, Consumer<Exception> fail) {
+        int ticket = epoch;
+        Gateway owner = api;
+        pool.execute(
+                () -> {
+                    if (owner != api || ticket != epoch) return;
+                    try {
+                        T result = task.call();
+                        onUi(ticket, () -> ok.accept(result));
+                    } catch (Exception e) {
+                        onUi(
+                                ticket,
+                                () -> {
+                                    if (e instanceof Failure f && f.status == 401 && connected) {
+                                        logout();
+                                        notice("인증이 만료됐습니다. 다시 연결하세요.");
+                                        return;
+                                    }
+                                    fail.accept(e);
+                                });
+                    }
+                });
+    }
+
+    static void click(View root, int id, Runnable action) {
+        root.findViewById(id).setOnClickListener(v -> action.run());
+    }
+}

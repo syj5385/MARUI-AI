@@ -64,7 +64,7 @@ async def save(db, owner, revision, skills, *, notify=True, reason="edit", origi
                     or name in paths):
                 raise ValueError("invalid_skill_path")
             paths.add(name)
-    from .tool_optimization import catalog_changed
+    from .tool_optimization import catalog_changed, track_removals
     from . import vault, tool_history
     links=await db.all("SELECT * FROM vault_links WHERE owner_id=?",(owner,))
     if links:
@@ -84,6 +84,7 @@ async def save(db, owner, revision, skills, *, notify=True, reason="edit", origi
         for removed_id in {s["id"] for s in before["skills"]}-ids:
             await db.run("""DELETE FROM skill_session_grants WHERE skill_id=? AND session_id IN
                             (SELECT session_id FROM sessions WHERE owner_id=?)""",(removed_id,owner))
+        await track_removals(db,owner,before["skills"],skills)
         await skill_history.record(db,owner,revision,skills,reason,origins)
         await catalog_changed(db,owner,before["skills"],skills)
         await db.run("DELETE FROM service_response_cache WHERE owner_id=?", (owner,))

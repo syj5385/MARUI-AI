@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import tool_history
+from . import tool_history, skill_storage
 from .store import encoded
 
 SCHEMA = """
@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS tool_check_failures(
  version TEXT NOT NULL, stage TEXT NOT NULL, code TEXT NOT NULL, retries INTEGER NOT NULL,
  created REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS check_failure_age ON tool_check_failures(created);
+CREATE TABLE IF NOT EXISTS tool_check_diagnostics(
+ check_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+ tool_id TEXT NOT NULL, version TEXT NOT NULL, created REAL NOT NULL,
+ first_failure TEXT NOT NULL, latest_failure TEXT NOT NULL, repair TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS check_diagnostic_age ON tool_check_diagnostics(created);
 """
 
 
@@ -64,13 +69,13 @@ async def record(db, owner, revision, skills, reason, origins=None):
         stamp = tool_history.fingerprint(skill)
         last = await latest(db,owner,sid)
         source = (origins or {}).get(sid) or (last["origin"] if last else initial(sid))
-        if last and stamp == last["stamp"] and source == last["origin"]:
+        if last and stamp == last["stamp"] and source == last["origin"] and not (reason=="reinstall" and sid in (origins or {})):
             continue
         if last and source!=last["origin"]:
             await db.run("""DELETE FROM skill_session_grants WHERE skill_id=? AND session_id IN
                             (SELECT session_id FROM sessions WHERE owner_id=?)""",(sid,owner))
         await db.run("INSERT INTO skill_versions VALUES(?,?,?,?,?,?,?,?)",
-                     (owner,sid,revision,source,stamp,encoded(skill),time.time(),reason))
+                     (owner,sid,revision,source,stamp,await skill_storage.pack(db,owner,skill),time.time(),reason))
 
 
 async def history(db, owner, sid):
@@ -82,12 +87,25 @@ async def previous(db,owner,sid,revision):
     row = await db.one("""SELECT body,stamp FROM skill_versions
         WHERE owner_id=? AND skill_id=? AND revision=?""",(owner,sid,revision))
     if row:
-        skill = json.loads(row["body"])
+        skill = await skill_storage.unpack(db,owner,row["body"])
         if skill["id"] == sid and tool_history.fingerprint(skill) == row["stamp"]:
             return skill
 
 
-async def failure(db,owner,item,stage,code,retries):
+async def failure(db,owner,item,stage,code,retries,*,check_id,diagnostic):
+    # Keep the old event format readable by rollback images. Every candidate has
+    # its own check ID even when concurrent attempts share a tool and version.
+    now=time.time()
     async with db.tx():
         await db.run("INSERT INTO tool_check_failures VALUES(?,?,?,?,?,?,?)",
-                     (owner,item.tool_id,item.version,stage,code,retries,time.time()))
+                     (owner,item.tool_id,item.version,stage,code,retries,now))
+        await db.run("""INSERT INTO tool_check_diagnostics VALUES(?,?,?,?,?,?,?,?)
+            ON CONFLICT(check_id) DO UPDATE SET latest_failure=excluded.latest_failure""",
+            (check_id,owner,item.tool_id,item.version,now,encoded(diagnostic),encoded(diagnostic),
+             encoded({"status":"failed","attempts":retries})))
+
+
+async def finish_check(db,owner,check_id,repair):
+    async with db.tx():
+        await db.run("UPDATE tool_check_diagnostics SET repair=? WHERE check_id=? AND owner_id=?",
+                     (encoded(repair),check_id,owner))

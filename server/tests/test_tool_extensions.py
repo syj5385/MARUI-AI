@@ -24,11 +24,19 @@ async def attach(flow,manifest):
     return "/v1/sessions/"+flow.turn["session_id"]+"/turns/turn_demo/artifacts/0"
 
 
-async def install_secret(server):
+def file_candidate():
+    from test_vault import candidate
+    spec = candidate()
+    spec["operations"].append("gateway.file.input")
+    spec["mocks"]["gateway.file.input"] = {"encrypted":True}
+    return spec
+
+
+async def install_secret(server, with_file=False):
     from app import tool_development,skill_files,tool_history
     from test_vault import candidate
     db=server.gateway.db
-    s=tool_development.make("first",candidate())
+    s=tool_development.make("first",file_candidate() if with_file else candidate())
     async with db.tx():
         await skill_files.save(db,"first",1,[s.skill],notify=False)
         await tool_history.record(db,"first",1,[s.skill],"test")
@@ -132,6 +140,39 @@ async def test_registered_card_pins_version_and_uses_job(server,monkeypatch):
         rt.loop=None
 
 
+async def retry_file(server,path,db,ref,name,calls):
+    from test_gateway import session,wait_status
+    payload = {"message":"retry-secure-file "+ref}
+    for url,body in [((await session(server)),payload),(path,{"message":payload["message"][:-1]+"1"})]:
+        response=await server.post(url+"/chat",headers=KEY,json=body)
+        assert json.loads(response.json()["message"]["content"])["error"]=="attachment_unavailable"
+    for decision in ("deny","allow"):
+        r=await server.post(path+"/chat",headers=KEY,json=payload | {"async":True})
+        turn=r.json()["turn_id"]
+        url=path+"/turns/"+turn
+        for _ in range(150):
+            pending=server.gateway.approvals.pending_for(turn,scopes=["general_other"])
+            if pending:
+                break
+            await asyncio.sleep(.02)
+        assert len(pending)==1, (await server.get(url,headers=KEY)).text[:400]
+        approval=pending[0]
+        assert approval["vault_confirmation"] and name in approval["details"] and approval["single_use"]
+        assert len(calls)==1
+        result=await server.post(url+"/approvals/"+approval["id"],headers=KEY,json={"decision":decision})
+        assert result.is_success,result.text
+        done=await wait_status(server,url,"completed")
+        assert len(calls)==1+int(decision=="allow"),done
+    assert (await db.one("SELECT count(*) n FROM chat_uploads"))["n"]==1
+    assert (await db.one("SELECT count(*) n FROM vault_cards"))["n"]==1
+    r=await server.post(path+"/chat",headers=KEY,json=payload | {"attachments":[dict(kind="text",name="new.txt",text="test")]})
+    assert json.loads(r.json()["message"]["content"])["error"]=="use_current_attachments"
+    async with db.tx():
+        await db.run("UPDATE vault_links SET revision='replaced'")
+    r=await server.post(path+"/chat",headers=KEY,json=payload)
+    assert json.loads(r.json()["message"]["content"])["error"]=="vault_review_required"
+
+
 async def test_no_chat_sdk_authoring(server):
     flow=await context(server,"general")
     assert not (await flow.call({"action":"resume","request_id":"old"}))[0]
@@ -218,22 +259,49 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
     path = ("/v1/sessions/"+(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
             if mode=="instant" else await session(server))
     db=server.gateway.db
+    with_file = decision in ("allow","auto","reset")
     if secret_scope == "session":
         from app import tool_development
         from test_vault import candidate
-        script = tool_development.make("first", candidate())
+        script = tool_development.make("first", file_candidate() if with_file else candidate())
         args = dict(tool_id=script.tool_id, version=script.version, target="device")
         sid = path.split("/")[-1]
         async with db.tx():
             await db.run("INSERT INTO session_tools VALUES(?,?,?,?)", (sid,mode,script.name,encoded(script.skill)))
             await db.run("INSERT INTO temporary_scripts VALUES(?,?,?,?)", (sid,script.tool_id,script.version,encoded(script.skill)))
     else:
-        args=await install_secret(server)
+        args=await install_secret(server,with_file)
         cfg=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
         assert (await save(server,cfg,{args["tool_id"]:{"links":["general","instant"],"key":"on_demand"}})).is_success
     calls=[]
     async def enqueue(owner,sid,tid,version,arguments,request_id,**options):
         assert options["secret_proof"]
+        if with_file:
+            import base64
+            from app import tool_io
+            from app.sheets_mcp_client import SheetsMcpError
+            cb = options["operations"]
+            job = dict(owner_id=owner,session_id=sid,channel=mode,tool_id=tid,version=version,turn_id=options["turn"])
+            async def read(change=None, **params):
+                return await tool_io.operate(db.tool_runtime,job | (change or {}),cb,"gateway.file.input",params)
+            if cb.turn.get("secure_resume"):
+                message = json.loads(cb.turn["input"])
+                info = json.loads(message.split("\n",1)[1])
+                assert [f["name"] for f in info["attachments"]] == [name, "note.txt"]
+                assert all(secret not in message for secret in (marker,"upload_id","test-private-body"))
+                assert (await read(name="note.txt"))["text"]=="test-private-body"
+            else:
+                assert cb.approved_attachment["ref"] == ref
+                with pytest.raises(SheetsMcpError):
+                    await read(name="note.txt")
+            assert (await read(name=name))["encrypted"]
+            for change in ({"tool_id":"other"},{"version":"other"},{"cancel":1},{"turn_id":"other"},
+                           {"owner_id":"second"},{"channel":"service:demo"},{"session_id":"other"}):
+                with pytest.raises(SheetsMcpError):
+                    await read(change,name=name,offset=0)
+            for offset in (0,3000):
+                chunk = await read(name=name,offset=offset)
+                assert base64.b64decode(chunk["content"]) == raw[offset:]
         calls.append((tid,arguments))
         return {"job_id":"test"}
     async def wait(*args,**kwargs):
@@ -241,10 +309,25 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
     monkeypatch.setattr(db.tool_runtime,"enqueue",enqueue)
     monkeypatch.setattr(db.tool_runtime,"wait",wait)
     original="test-secure-native "+encoded(args)
-    r=await server.post(path+"/chat",headers=KEY,json={"message":original})
+    payload={"message":original}
+    if with_file:
+        from test_upload_formats import file, locked_book
+        raw, name = locked_book(), "원본.xlsx"
+        payload["attachments"]=[file("document",name,raw),dict(kind="text",name="note.txt",text="test-private-body")]
+    r=await server.post(path+"/chat",headers=KEY,json=payload)
     assert r.is_success,r.text
+    ref=r.json()["turn_id"]+"/upload/0"
     item,=r.json()["message"]["attachments"]
     url=item["url"]
+    if mode=="general" and with_file and secret_scope=="session":
+        # A plan publishes the general step's card on its root turn.
+        root = r.json()["turn_id"]
+        async with db.tx():
+            await db.run("""INSERT INTO turns(turn_id,session_id,status,created_at,request_id,input)
+                VALUES('part',?,'completed',0,'step',?)""",(sid,encoded("pending")))
+            await db.run("INSERT INTO service_batches VALUES(?, '')",(root,))
+            await db.run("INSERT INTO service_batch_parts VALUES(?,'part',0,'general','test')",(root,))
+            await db.run("UPDATE vault_cards SET turn_id='part' WHERE turn_id=?",(root,))
     headers={"Origin":"https://test","X-Chat-Client":"web","X-Forwarded-Proto":"https"}
     login=await server.post("/v1/browser/login",headers=headers|KEY)
     headers["Cookie"]=f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"
@@ -293,6 +376,9 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
         else:
             assert response == expected
         assert len(calls)==int(decision=="auto")
+        if decision=="auto":
+            # A later message in this same conversation must still prompt, even in auto mode.
+            await retry_file(server,path,db,ref,name,calls)
         return
     for _ in range(150):
         state=(await server.get(run,headers=KEY)).json()
@@ -319,6 +405,9 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
     history=(await server.get(path+"/history",headers=KEY)).json()
     assert len(history["data"])==1 and history["data"][0]["input"]["content"]==original
     assert (await db.one("SELECT COUNT(*) n FROM vault_resumes"))["n"]==1
+    assert not await db.one("SELECT 1 FROM chat_uploads WHERE turn_id=?",(tid,))
+    if decision=="allow" and with_file and mode=="general":
+        await retry_file(server,path,db,ref,name,calls)
     for table in ("events","turns","vault_resumes","vault_cards","reply_artifacts","vault_items"):
         assert marker not in str(await db.all("SELECT * FROM "+table))
 

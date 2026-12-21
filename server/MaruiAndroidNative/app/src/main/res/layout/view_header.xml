@@ -1,0 +1,75 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="50dp"
+    android:id="@+id/bar">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:id="@+id/header"
+        android:tag="surface"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="6dp">
+        <ImageButton
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:id="@+id/menu"
+            android:padding="10dp"
+            android:contentDescription="@string/menu_contentdescription"
+            android:background="@null"
+            android:src="@drawable/ic_menu" />
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+        <ImageButton
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:id="@+id/guide"
+            android:padding="10dp"
+            android:contentDescription="@string/guide_contentdescription"
+            android:background="@null"
+            android:src="@drawable/ic_help" />
+        <ImageButton
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:id="@+id/keys"
+            android:padding="10dp"
+            android:contentDescription="@string/keys_contentdescription"
+            android:background="@null"
+            android:src="@drawable/ic_key" />
+        <ImageButton
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:id="@+id/closePane"
+            android:padding="10dp"
+            android:contentDescription="@string/close_pane_contentdescription"
+            android:background="@null"
+            android:src="@drawable/ic_close"
+            android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:id="@+id/brand"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_gravity="center"
+        android:focusable="true"
+        android:clickable="true">
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:id="@+id/cat"
+            android:importantForAccessibility="no" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/speech"
+            android:tag="speech"
+            android:text="@string/speech_text"
+            android:layout_marginStart="5dp"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="3dp" />
+    </LinearLayout>
+</FrameLayout>

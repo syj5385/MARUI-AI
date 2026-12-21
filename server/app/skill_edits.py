@@ -4,14 +4,14 @@ import copy
 import json
 from dataclasses import dataclass
 
-from . import (document_context, session_skills, session_tools, skill_files, skill_history, tool_capabilities, tool_history,
-               tool_management, tool_optimization, tool_packages, tool_policy, tool_testing, tool_assertions)
+from . import (document_context, skill_review, skill_format, session_skills, session_tools, skill_storage, skill_files, skill_history, tool_capabilities, tool_history,
+               tool_management, tool_packages, tool_policy, tool_testing, tool_assertions)
 from .backend import BackendError
 from .service_tools import script_tools
 from .sheets_mcp_client import SheetsMcpError
-from .store import encoded
+from .store import encoded, uid
 
-ACTIONS = ("skill_list","skill_read","skill_history","skill_apply","skill_restore")
+ACTIONS = ("skill_create","skill_promote","skill_list","skill_read","skill_history","skill_apply","skill_restore")
 fingerprint = tool_history.fingerprint
 
 
@@ -29,17 +29,20 @@ def scripts(owner,skill):
     return {s.tool_id:s for s in tool_history.scripts(owner,[skill])}
 
 
-def linked(config,ch,item):
+def manageable(config,ch,item):
     return (ch in tool_policy.rule(config,item.tool_id)["links"]
-            and tool_policy.mode(config,item.tool_id,ch)!="disabled"
             and set(item.entry.get("operations",())) <= tool_capabilities.GENERAL)
 
 
+def linked(config,ch,item):
+    return manageable(config,ch,item) and tool_policy.mode(config,item.tool_id,ch)!="disabled"
+
+
 def visible(owner,config,ch,skill):
-    if not any(f["path"].casefold()=="scripts.json" for f in skill["files"]):
+    if not skill_format.declarations(skill):
         return True
     items = scripts(owner,skill)
-    return bool(items) and all(linked(config,ch,s) for s in items.values())
+    return bool(items) and all(manageable(config,ch,s) for s in items.values())
 
 
 def channels(config,items):
@@ -97,12 +100,18 @@ async def packages(flow,cfg,ch,catalog):
             yield skill,False
     sid=flow.turn["session_id"]
     for skill in await session_skills.load(flow.db,sid,ch):
-        for item in scripts(flow.owner,skill).values():
-            if (tool_policy.mode(cfg,item.tool_id,ch)=="disabled" or
-                    (await session_tools.settings(flow.db,sid,item.name))["mode"]=="disabled"):
-                break
-        else:
+        if all(set(t.entry.get("operations",())) <= tool_capabilities.GENERAL
+               for t in scripts(flow.owner,skill).values()):
             yield skill,True
+
+
+async def disabled_entries(db,owner,session,cfg,ch,skill,local):
+    result=[]
+    for item in scripts(owner,skill).values():
+        if (tool_policy.mode(cfg,item.tool_id,ch)=="disabled" or
+                (local and (await session_tools.settings(db,session,item.name))["mode"]=="disabled")):
+            result.append(item.name)
+    return result
 
 
 async def read(flow,args):
@@ -112,10 +121,18 @@ async def read(flow,args):
         async for skill,local in packages(flow,cfg,ch,catalog):
             sid = skill["id"]
             if args["action"]=="skill_list":
+                description=skill_format.description(skill)
+                query=args.get("arguments",{}).get("query","")
+                require(isinstance(query,str),"invalid_skill_arguments")
+                names=list(skill.get("tools",{}))
+                if query.strip().casefold() not in " ".join([skill["name"],description,*names]).casefold():
+                    continue
                 origin = "tool" if local else await skill_history.origin(flow.db,flow.owner,sid)
-                result.append(dict(skill_id=sid,name=skill["name"],version=fingerprint(skill),origin=origin,
-                    scope="session" if local else "library",approval=await needs_approval(flow,sid,origin),service_linked=await shared(flow.db,flow.owner,sid),
-                    tools=[s.name for s in scripts(flow.owner,skill).values()]))
+                service=await shared(flow.db,flow.owner,sid)
+                disabled=await disabled_entries(flow.db,flow.owner,flow.turn["session_id"],cfg,ch,skill,local)
+                result.append(dict(skill_id=sid,name=skill["name"],description=description,version=fingerprint(skill),
+                    origin=origin,scope="session" if local else "library",approval=await needs_approval(flow,sid,origin),
+                    service_linked=service,editable=not service,tools=names,disabled_tools=disabled))
                 continue
             if sid!=args.get("skill_id"):
                 continue
@@ -132,7 +149,11 @@ async def read(flow,args):
             entry = entries[path]
             text = entry["content"]
             require(type(offset) is int and 0<=offset<=len(text),"invalid_skill_arguments")
-            return dict(skill_id=sid,version=args["version"],paths=[p for p in entries if not sensitive(p)],
+            disabled=await disabled_entries(flow.db,flow.owner,flow.turn["session_id"],cfg,ch,skill,local)
+            return dict(skill_id=sid,version=args["version"],warnings=skill_review.warnings(skill),
+                        entries=[dict(name=t.name,tool_id=t.tool_id,version=t.version,disabled=t.name in disabled)
+                                 for t in scripts(flow.owner,skill).values()],
+                        tools=skill.get("tools",{}),paths=[p for p in entries if not sensitive(p)],
                         path=path,content=text[offset:offset+12000],encoding=entry.get("encoding","text"),
                         next_offset=offset+12000 if len(text)>offset+12000 else None,executed=False)
         require(args["action"]=="skill_list")
@@ -140,27 +161,34 @@ async def read(flow,args):
 
 
 def apply_files(skill,opts):
-    changes = opts.get("changes")
-    require(isinstance(changes,list) and changes,"invalid_skill_arguments")
+    changes=opts.get("changes",[])
+    require(isinstance(changes,list) and (changes or "tools" in opts),"invalid_skill_arguments")
+    if "tools" in opts:
+        require(isinstance(opts["tools"],dict),"invalid_skill_arguments")
+        skill["tools"]=opts["tools"]
     entries = files(skill)
     for change in changes:
         require(isinstance(change,dict) and isinstance(change.get("path"),str),"invalid_skill_arguments")
         path = change["path"]
-        require(not sensitive(path))
+        require(not sensitive(path) and path.casefold()!=skill_format.LEGACY)
         if set(change)=={"path","delete"} and change["delete"] is True:
             require(path in entries and path!="SKILL.md","skill_file_not_found")
             del entries[path]
         elif set(change)=={"path","move"}:
             dest=change["move"]
-            require(isinstance(dest,str) and not sensitive(dest) and dest not in entries
+            require(isinstance(dest,str) and not sensitive(dest) and dest.casefold()!=skill_format.LEGACY and dest not in entries
                     and path in entries and path!="SKILL.md","invalid_skill_arguments")
             entries[dest]=dict(entries.pop(path),path=dest)
         else:
             require(isinstance(change.get("content"),str) and set(change)<={"path","content","encoding","sha256"}
                     and (path!="SKILL.md" or len(change)==2),"invalid_skill_arguments")
             entries[path]=change
-    skill["content"]=entries.pop("SKILL.md")["content"]
+    main=entries.pop("SKILL.md")["content"]
+    require(main.strip(),"invalid_skill_arguments")
+    if main!=skill["content"]:
+        skill["content"]=skill_format.edit_main(skill["content"],main)
     skill["files"]=list(entries.values())
+    skill_format.normalize(skill)
 
 
 @dataclass
@@ -175,6 +203,8 @@ class Edit:
     channel:str
     config:dict
     local:bool
+    revision:int | None
+    session_settings:dict
 
     @property
     def sid(self):
@@ -185,12 +215,11 @@ class Edit:
         return fingerprint(self.args)
 
 
-async def check_references(db,owner,old,changed):
-    if not changed:
-        return
-    require(not set(changed).intersection(await tool_optimization.references(db,owner)),"tool_in_use")
-    refs=await tool_optimization.card_versions(db,owner)
-    require(not any((tid,old[tid].version) in refs for tid in changed if tid in old),"tool_in_use")
+async def session_state(db,sid,skill):
+    row=await db.one("SELECT MAX(revision) rev FROM session_skill_versions WHERE session_id=? AND skill_id=?",
+                     (sid,skill["id"]))
+    state={name:(await session_tools.settings(db,sid,name))["revision"] for name in skill.get("tools",{})}
+    return row["rev"],state
 
 
 async def guard(flow,edit):
@@ -203,19 +232,22 @@ async def guard(flow,edit):
             break
     require(root==edit.root and ch==edit.channel and current==edit.before
             and (edit.local or edit.origin==await skill_history.origin(db,owner,edit.sid)),"tool_binding_changed")
+    if edit.local:
+        state=await session_state(db,flow.turn["session_id"],current)
+        require(state==(edit.revision,edit.session_settings),"tool_binding_changed")
+    else:
+        latest=await skill_history.latest(db,owner,edit.sid)
+        require((latest and latest["revision"])==edit.revision,"tool_binding_changed")
     require(not await shared(db,owner,edit.sid),"skill_service_linked")
     old,new=scripts(owner,current),scripts(owner,edit.after)
     for tid in old.keys()|new.keys():
-        require(tool_policy.rule(cfg,tid)==tool_policy.rule(edit.config,tid)
-                and tool_policy.mode(cfg,tid,ch)!="disabled","tool_binding_changed")
+        require(tool_policy.rule(cfg,tid)==tool_policy.rule(edit.config,tid),"tool_binding_changed")
         if tid not in old and not edit.local:
             require(tid not in cfg["rules"] or ch in tool_policy.rule(cfg,tid)["links"],"tool_binding_changed")
         if tid in old and not edit.local:
-            require(linked(cfg,ch,old[tid]),"tool_binding_changed")
+            require(manageable(cfg,ch,old[tid]),"tool_binding_changed")
     changed=set(edit.affected)|(old.keys()-new.keys())
-    await check_references(db,owner,old,changed)
     if edit.local:
-        require(bool(new),"session_tool_conflict")
         for item in new.values():
             require(isinstance(item.entry.get("description"),str) and item.entry.get("output_schema")
                     and item.entry.get("tests"),"invalid_skill_manifest")
@@ -243,7 +275,7 @@ async def prepare(flow,args):
         if item is None:
             item=await flow.session_target(args,cfg,ch)
             local=True
-        require(item and item.skill["id"] in accessible and (local or linked(cfg,ch,item)))
+        require(item and item.skill["id"] in accessible and (local or manageable(cfg,ch,item)))
         require(item.version==args["version"],"tool_version_changed")
         if action=="repair":
             require(flow.searched==(catalog["revision"],cfg["revision"],ch,None),"search_required_or_limit")
@@ -263,7 +295,7 @@ async def prepare(flow,args):
         if local:
             row=await db.one("SELECT body FROM session_skill_versions WHERE session_id=? AND skill_id=? AND revision=?",
                              (flow.turn["session_id"],sid,revision))
-            after=row and json.loads(row["body"])
+            after=row and await skill_storage.unpack(db,owner,row["body"],session=flow.turn["session_id"])
         else:
             after=await skill_history.previous(db,owner,sid,revision)
         require(after,"tool_restore_not_found")
@@ -289,13 +321,15 @@ async def prepare(flow,args):
             if "packages" in args:
                 dev.set_packages(target,args["packages"])
             dev.replace_source(target,args["source"])
-    if after==before:
-        return dict(status="unchanged",executed=False,skill_id=sid,version=args["version"])
+    if after==before and action!="repair":
+        return dict(status="unchanged",executed=False,skill_id=sid,version=args["version"],warnings=skill_review.warnings(before))
     # Validate shape, paths, manifests and dependencies before any installation.
     db.validate_skill_shape(after)
     script_tools([after])
     old,new=scripts(owner,before),scripts(owner,after)
     affected=sorted(t for t in new if t not in old or old[t].version!=new[t].version)
+    if action=="repair" and after==before:
+        affected=[args["tool_id"]]
     origin="tool" if local else await skill_history.origin(db,owner,sid)
     purpose=args.get("purpose") or ("이전 버전 복원" if "restore" in action else "도구 오류 수정")
     require(isinstance(purpose,str) and purpose.strip() and len(purpose)<=300 and purpose.isprintable(),
@@ -315,7 +349,12 @@ async def prepare(flow,args):
                removed=[old[t].name for t in old.keys()-new.keys()],
                transfer=args.get("transfer",""))
     require(isinstance(scope["transfer"],str) and len(scope["transfer"])<=300,"invalid_skill_arguments")
-    edit=Edit(args,root,before,after,origin,scope,affected,ch,cfg,local)
+    if local:
+        revision,settings=await session_state(db,flow.turn["session_id"],before)
+    else:
+        latest=await skill_history.latest(db,owner,sid)
+        revision,settings=latest and latest["revision"],{}
+    edit=Edit(args,root,before,after,origin,scope,affected,ch,cfg,local,revision,settings)
     await guard(flow,edit)
     return edit
 
@@ -385,21 +424,32 @@ async def commit(flow,edit):
     # Auto-fix only a main source already in scope. Shared includes may affect several
     # scripts, so run the complete affected suite again after any automatic changes.
     verified={}
+    recoveries={}
+    check_only=edit.before==edit.after
     for tid in edit.affected:
         item=scripts(owner,edit.after)[tid]
         regression=args.get("tests") if args.get("tool_id")==tid else None
-        if args["action"] in ("restore","skill_restore") or item.entry["path"] in item.shared:
+        if check_only or args["action"] in ("restore","skill_restore") or item.entry["path"] in item.shared:
             attempts=0
         else:
             attempts=edit.config["retries"]
-        await dev.validate_candidate(flow.gateway,flow.turn,item,attempts,regression)
+        recovery=await dev.validate_candidate(flow.gateway,flow.turn,item,attempts,regression,
+                                              args.get("mocks") if regression else None)
+        if recovery:
+            recoveries[tid]=recovery
         verified[tid]=item.version
     items=scripts(owner,edit.after)
     for tid in edit.affected:
         if verified[tid]!=items[tid].version:
-            await tool_testing.verify(db.tool_runtime,owner,items[tid])
+            regression=args.get("tests") if args.get("tool_id")==tid else None
+            await dev.validate_candidate(flow.gateway,flow.turn,items[tid],0,regression,
+                                         args.get("mocks") if regression else None)
     async with db.tx():
         catalog=await guard(flow,edit)
+        if check_only:
+            return dict(status="unchanged",skill_id=edit.sid,tool_id=args["tool_id"],version=args["version"],
+                        verified=True,executed=False,verification="synthetic_only",
+                        scope="session" if edit.local else "library")
         updated=[edit.after if s["id"]==edit.sid else s for s in catalog["skills"]]
         require(len({s["name"].casefold() for s in updated})==len(updated),"duplicate_skill_tool")
         require(not await needs_approval(flow,edit.sid,edit.origin),"skill_edit_denied")
@@ -407,6 +457,7 @@ async def commit(flow,edit):
         vault=False
         if edit.local:
             revision=await session_skills.save(db,owner,flow.turn["session_id"],edit.channel,edit.after,reason,edit.before)
+            await db.run("DELETE FROM service_response_cache WHERE owner_id=?",(owner,))
         else:
             saved=await db.save_managed_skills(owner,catalog,updated,reason)
             revision=saved["revision"]
@@ -424,31 +475,134 @@ async def commit(flow,edit):
             if not edit.local:
                 author=await dev.author(db,owner,old[tid]) if tid in old else "ai"
                 await tool_testing.mark(db,owner,items[tid],author,"verified")
-            vault |= bool(await db.run("UPDATE vault_links SET stamp='' WHERE owner_id=? AND tool_id=?",(owner,tid)))
-        result=dict(status="saved",skill_id=edit.sid,version=fingerprint(edit.after),revision=revision,
+            # Unchanged links may still authorize an existing pin. A new activation
+            # must pass its own vault review, including a rollback to old source.
+            if edit.local:
+                from . import vault as credentials
+                await credentials.expire_reactivated(db,owner,items[tid])
+            vault |= bool(await db.one("SELECT 1 FROM vault_links WHERE owner_id=? AND tool_id=?",(owner,tid)))
+        result=dict(status="saved",warnings=skill_review.warnings(edit.after),skill_id=edit.sid,version=fingerprint(edit.after),revision=revision,
                     verified=True,executed=False,scope="session" if edit.local else "library",removed_tools=sorted(old.keys()-items.keys()),verification="synthetic_only" if edit.affected else "structure",
                     vault_review_required=vault,affected_versions={tid:items[tid].version for tid in edit.affected})
+        if recoveries:
+            result["recoveries"]=recoveries
+        result["disabled_tools"]=await disabled_entries(db,owner,flow.turn["session_id"],edit.config,edit.channel,edit.after,edit.local)
         if args.get("tool_id"):
             tid=args["tool_id"]
-            result.update(tool_id=tid,version=items[tid].version,linked_channels=[] if edit.local else tool_policy.rule(edit.config,tid)["links"])
+            result.update(tool_id=tid,version=items[tid].version,next="disabled" if items[tid].name in result["disabled_tools"] else "review_vault" if vault else "run",linked_channels=[] if edit.local else tool_policy.rule(edit.config,tid)["links"])
         await db.run("INSERT INTO skill_receipts VALUES(?,?,?)",(edit.root,edit.request,encoded(result)))
     for tid in edit.affected:
+        if items[tid].name in result["disabled_tools"]:
+            flow.handles.pop(tid,None)
+            continue
         flow.handles[tid]=(items[tid],not edit.local)
         if edit.local:
             flow.session_ids.add(tid)
     return result
 
 
+async def document_target(db,owner,sid,skill_id,version,channel=None):
+    """Both UI and foreground promotion operate on one owner, session and exact revision."""
+    from . import keys
+    row=await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.antigravity_access,
+        s.backend,s.instant FROM sessions s JOIN clients c USING(owner_id)
+        WHERE owner_id=? AND session_id=? AND c.enabled AND s.status IN ('active','idle')
+        AND NOT s.ephemeral AND s.service_connection_id IS NULL AND s.managed_service_id IS NULL""",(owner,sid))
+    require(row and keys.can_approve_general_tools(row) and row[row["backend"]+"_access"])
+    ch="instant" if row["instant"] else "general"
+    cfg=await tool_policy.settings(db,owner)
+    require(channel in (None,ch) and tool_policy.mode(cfg,"gateway.tool_develop",ch)!="disabled")
+    catalog=await skill_files.load(db,owner)
+    record=await db.one("""SELECT v.body,d.revision FROM session_documents d JOIN session_skill_versions v
+        USING(session_id,skill_id,revision) WHERE d.session_id=? AND d.skill_id=? AND d.channel=?""",
+        (sid,skill_id,ch))
+    if not record:
+        return ch,catalog,None,None
+    skill=json.loads(record["body"])
+    require(not skill_format.declarations(skill) and fingerprint(skill)==version,"tool_version_changed")
+    stamp=fingerprint([owner,sid,ch,skill_id,version,record["revision"],cfg["revision"],catalog["revision"]])
+    return ch,catalog,skill,stamp
+
+
+async def publish_document(db,owner,sid,skill_id,version,name=None,*,channel=None,state=None,preview=False):
+    """Caller holds the transaction. No executable registration or synthetic tool ID."""
+    import time
+    ch,catalog,skill,stamp=await document_target(db,owner,sid,skill_id,version,channel)
+    request=fingerprint([state,name])
+    if not skill:
+        row=await db.one("SELECT result FROM published_sessions WHERE session_id=? AND tool_id=? AND version=?",
+                         (sid,skill_id,version))
+        require(row,"tool_version_changed")
+        prior=json.loads(row["result"])
+        current=next((s for s in catalog["skills"] if s["id"]==skill_id),None)
+        require(prior["request"]==request and prior["channel"]==ch and current
+                and fingerprint(current)==prior["version"],"tool_binding_changed")
+        return dict(prior,already_saved=True)
+    require(state is None or state==stamp,"tool_binding_changed")
+    if name is not None:
+        require(isinstance(name,str) and name.isprintable() and 1<=len(name.strip())<=80,"invalid_candidate_name")
+        skill=dict(skill,name=name.strip())
+    require(not any(s["id"]==skill_id or s["name"].casefold()==skill["name"].casefold()
+                    for s in catalog["skills"]),"duplicate_skill_tool")
+    if preview:
+        return {"library_name":skill["name"],"state":stamp}
+    saved=await db.save_managed_skills(owner,catalog,[*catalog["skills"],skill],"ai_build",{skill_id:"tool"})
+    await db.run("DELETE FROM session_documents WHERE session_id=? AND skill_id=?",(sid,skill_id))
+    result=dict(status="installed",warnings=skill_review.warnings(skill),proposal_id=uid("install"),channel=ch,library_name=skill["name"],
+                linked_channels=list(tool_policy.CHAT_CHANNELS),scope="library",skill_id=skill_id,
+                version=fingerprint(skill),source_version=version,revision=saved["revision"],verification="structure",
+                executed=False,promoted=True,request=request,instructions_only=True)
+    await db.run("INSERT INTO tool_install_receipts VALUES(?,?,?,?,?,'installed',NULL,NULL,?,?)",
+                 (result["proposal_id"],owner,sid,ch,skill["name"],result["version"],time.time()))
+    await db.run("INSERT INTO published_sessions VALUES(?,?,?,?)",(sid,skill_id,version,encoded(result)))
+    return result
+
+
+async def document(flow,args):
+    db,owner,sid=flow.db,flow.owner,flow.turn["session_id"]
+    create=args["action"]=="skill_create"
+    if create:
+        require(set(args)-{"description"}=={"action","name","instructions"},"invalid_skill_arguments")
+        name=args["name"].strip()
+        summary=args.get("description","").strip()
+        require(args["instructions"].strip() and len(summary)<=1024,"invalid_skill_arguments")
+        skill=dict(id=uid("skill"),name=name,files=[],
+                   content=skill_format.standard(args["instructions"],name,summary))
+        db.validate_skill_shape(skill)
+    else:
+        require(set(args)-{"name"}=={"action","skill_id","version"},"invalid_skill_arguments")
+        ref=(db,owner,sid,args["skill_id"],args["version"],args.get("name"))
+    async with db.lock:
+        _,ch,root,_=await context(flow)
+        if not create:
+            plan=await publish_document(*ref,channel=ch,preview=True)
+            if plan.get("already_saved"):
+                return plan
+    await tool_management.skill_notice(flow,skill["name"] if create else plan["library_name"],"개발" if create else "등록")
+    async with db.tx():
+        _,channel,current,_=await context(flow)
+        require(ch==channel and current==root,"tool_binding_changed")
+        if not create:
+            return await publish_document(*ref,channel=ch)
+        sessions=await session_skills.load(db,sid,ch)
+        require(all(s["name"].casefold()!=skill["name"].casefold() for s in sessions),"duplicate_skill_tool")
+        revision=await session_skills.save(db,owner,sid,ch,skill,"build")
+    return dict(status="saved",warnings=skill_review.warnings(skill),scope="session",skill_id=skill["id"],version=fingerprint(skill),
+                revision=revision,verification="structure",executed=False)
+
+
 async def handle(flow,args):
+    if args["action"] in ("skill_create","skill_promote"):
+        return await document(flow,args)
     if args["action"] in ("skill_list","skill_read","skill_history"):
         return await read(flow,args)
     batch=args["action"]=="skill_apply" and "edits" in args.get("arguments",{})
     calls=args["arguments"]["edits"] if batch else [args]
     require(isinstance(calls,list) and calls and all(isinstance(c,dict) for c in calls),"invalid_skill_arguments")
     if batch:
-        require(all(set(c)<={"skill_id","version","purpose","transfer","changes"} for c in calls),"invalid_skill_arguments")
+        require(all(set(c)<={"skill_id","version","purpose","transfer","changes","tools"} for c in calls),"invalid_skill_arguments")
         calls=[dict(action="skill_apply",skill_id=c["skill_id"],version=c["version"],purpose=c["purpose"],
-                    transfer=c.get("transfer",""),arguments={"changes":c["changes"]}) for c in calls]
+                    transfer=c.get("transfer",""),arguments={k:c[k] for k in ("changes","tools") if k in c}) for c in calls]
     async with flow.db.lock:
         _,_,root,_=await context(flow)
     lock=flow.gateway.approvals.locks.setdefault(("skill_edit",flow.owner,flow.turn["session_id"]),asyncio.Lock())
@@ -478,5 +632,8 @@ async def handle(flow,args):
                     if isinstance(exc,SheetsMcpError):
                         raise
                     raise SheetsMcpError(exc.code) from exc
-                results.append(dict(skill_id=edit.sid,error=exc.code,executed=False))
+                failed=dict(skill_id=edit.sid,error=exc.code,executed=False)
+                if exc.code=="tool_test_failed" and getattr(exc,"detail",None):
+                    failed["detail"]=exc.detail
+                results.append(failed)
         return {"results":results} if batch else results[0]

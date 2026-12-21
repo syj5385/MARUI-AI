@@ -115,6 +115,11 @@ for line in sys.stdin:
         event("item/completed", threadId=thread, turnId=turn, item={
             "id": request["id"], "type": "dynamicToolCall", "tool": request["id"].split("-", 1)[1],
         })
+        if context.get("retry_file") and result["success"]:
+            assert output["status"]=="selected" and output["approval_required"]
+            memory_call(thread,turn,"tool_call",dict(tool_id=output["tool_id"],version=output["version"],
+                        arguments={"device":output["target"]}),write_reference=True)
+            continue
         if context.get("library") == "search" and result["success"]:
             memory_call(thread, turn, "tool_describe", {"tool_id":output["tools"][0]["tool_id"]}, library="describe")
             continue
@@ -518,6 +523,11 @@ for line in sys.stdin:
             send(id=rid,result=result)
             memory_call(thread,turn,"tool_call",dict(tool_id=data["tool_id"],version=data["version"],
                         arguments={"device":data["target"]}),write_reference=True)
+            continue
+        if text.startswith("retry-secure-file "):
+            send(id=rid,result=result)
+            memory_call(thread,turn,"tool_secure_input",{"attachment_ref":text.split(" ",1)[1]},
+                        retry_file=True,write_reference=True)
             continue
         if text.startswith("test-secure-native "):
             assert "tool_secure_input" in dynamic_tool_names[thread]
