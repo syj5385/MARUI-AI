@@ -7,7 +7,7 @@ from contextlib import suppress
 
 import aiohttp
 
-from . import tool_capabilities
+from . import tool_capabilities, tool_assertions
 from . import tool_history, tool_schema
 from .store import digest
 from .sheets_mcp_client import SheetsMcpError
@@ -16,15 +16,29 @@ from .tool_controller import canonical, checksum, FINISHED
 # This code runs inside the disposable container only. There is no live SDK bridge.
 HARNESS = """
 def run(case):
+    import json
     scope = {"__name__":"skill", "OperationError":OperationError}
     for file in case["files"]:
         scope["__file__"]=file["path"]
         exec(compile(file["source"],file["path"],"exec"),scope)
+    steps, tracked, cursor, failure = [], set(), 0, None
     def mock(name,/,**kwargs):
+        nonlocal cursor, failure
         if name=="gateway.secret" and kwargs.get("field") in case.get("fields",[]):
             return {"value":"synthetic-fixture"}
         if name not in case["permissions"]:
             raise PermissionError()
+        if name in tracked:
+            step = steps[cursor] if cursor < len(steps) else None
+            if not step or step["operation"] != name:
+                failure = "order"
+            elif any(k not in kwargs or json.dumps(kwargs[k],sort_keys=True)!=json.dumps(v,sort_keys=True)
+                     for k,v in step.get("arguments",{}).items()):
+                failure = "arguments"
+            if failure:
+                raise OperationError("mock_step_mismatch")
+            cursor += 1
+            return step["result"]
         if name not in case["mocks"]:
             raise OperationError("mock_unavailable")
         return case["mocks"][name]
@@ -32,7 +46,19 @@ def run(case):
         if case["permissions"]:
             return scope["run"]({"entry":case["name"],"arguments":arg}, mock)
         return scope["run"](arg)
-    values = [invoke(arg) for arg in case["inputs"]]
+    values = []
+    for i,arg in enumerate(case["inputs"]):
+        steps = case["steps"][i] if "steps" in case else []
+        tracked, cursor, failure = {s["operation"] for s in steps}, 0, None
+        try:
+            value = invoke(arg)
+        except Exception:
+            if not failure:
+                return {"case_failure":i,"issue":"exception"}
+        if failure or cursor != len(steps):
+            return {"case_failure":i,"issue":failure or "unused","step":cursor}
+        values.append(value)
+    tracked = set()
     try:
         bad = invoke(None)
         if not isinstance(bad,dict):
@@ -80,6 +106,7 @@ def cases(entry):
     from .secret_contract import mismatch
     for i,case in enumerate(tests):
         if isinstance(case,dict):
+            tool_assertions.validate(case,entry,i)
             for key in ("input","expected"):
                 if key=="expected" and key not in case and not entry.get("secret_fields"):
                     continue
@@ -88,7 +115,7 @@ def cases(entry):
                     exc=SheetsMcpError("test_example_required")
                     exc.detail=mismatch(case.get(key),schema,f"tests[{i}].{key}")
                     raise exc
-        if (not isinstance(case,dict) or set(case)-{"input","expected"} or not isinstance(case.get("input"),dict)
+        if (not isinstance(case,dict) or set(case)-{"input","expected","assertions","steps"} or not isinstance(case.get("input"),dict)
                 or not tool_schema.matches(case["input"],entry["input_schema"])
                 or ("expected" in case and (not isinstance(case["expected"],dict)
                     or not tool_schema.matches(case["expected"],entry.get("output_schema",{}))))):
@@ -114,17 +141,25 @@ def verification_cases(entry):
     return tests
 
 
-async def isolated(runtime, owner, payload, wheels, timeout=15):
+def options(script):
+    return {**({"javascript":True} if script.entry["path"].endswith(".js") else {}),
+            **({"packages":script.entry["packages"]} if script.entry.get("packages") else {})}
+
+
+async def isolated(runtime, owner, payload, wheels, timeout=15, probe=None,guard=None, **opts):
     """No caller-supplied environment, credentials, network, or real operations."""
     if not runtime.loop or runtime.loop.done():
         raise SheetsMcpError("isolation_unavailable")
     path="/jobs/"+uuid.uuid4().hex
-    spec={"scope":digest(owner),"timeout":timeout,"payload_hash":checksum(canonical(payload)),"wheels":wheels}
+    spec={"scope":digest(owner),"timeout":timeout,"payload_hash":checksum(canonical(payload)),"wheels":wheels,**opts}
+    if probe:
+        spec["network"]="direct"
+    sequence=0
     sent = done = False
     try:
         async with asyncio.timeout(120):
             if hasattr(runtime,"admit"):
-                await runtime.admit(path,spec)
+                await runtime.admit(path,spec,**({"guard":guard} if guard else {}))
             else:
                 while (await runtime.api("PUT",path,spec))["status"]=="busy":
                     await asyncio.sleep(.5)
@@ -133,6 +168,13 @@ async def isolated(runtime, owner, payload, wheels, timeout=15):
                 status=state["status"]
                 if status=="missing":
                     raise SheetsMcpError("isolation_unavailable")
+                if probe:
+                    await guard()
+                    if state.get("operation") and state["sequence"]==sequence+1:
+                        operation=state["operation"]
+                        sequence+=1
+                        value=await probe(operation["operation"],operation["arguments"])
+                        await runtime.api("POST",path+"/send",{"sequence":sequence,"value":{"ok":True,"value":value}})
                 if status=="ready" and not sent:
                     await runtime.api("POST",path+"/send",{"sequence":0,"value":payload})
                     sent=True
@@ -162,22 +204,45 @@ async def verify(runtime, owner, script):
     tests=verification_cases(entry)
     synthetic={"fields":[f["id"] for f in entry.get("secret_fields",[])],"files":sources(script),"permissions":entry.get("operations",[]),"name":script.name,
                "mocks":entry.get("mocks",{}),"inputs":[test["input"] for test in tests]}
+    if any("steps" in t for t in tests):
+        synthetic["steps"]=[t.get("steps",[]) for t in tests]
     payload={"bridge":False,"files":[{"path":"test.py","source":HARNESS}],"input":synthetic}
-    result=await isolated(runtime,owner,payload,entry.get("wheels",[]))
+    if entry["path"].endswith(".js"):
+        payload={"synthetic":synthetic}
+    result=await isolated(runtime,owner,payload,entry.get("wheels",[]),**options(script))
+    case=result.get("case_failure")
+    if type(case) is int and 0 <= case < len(tests):
+        issue=result.get("issue")
+        exc=SheetsMcpError("tool_test_failed")
+        exc.detail={"path":f"tests[{case}]","reason":"case_exception"}
+        step=result.get("step")
+        if issue in ("order","arguments","unused") and type(step) is int and 0 <= step <= 32:
+            exc.detail.update(reason="mock_step_"+issue,step=step)
+        raise exc
     values=result.get("values")
     if not isinstance(values,list) or len(values)!=len(tests):
         raise SheetsMcpError("tool_test_failed")
+    failures=[]
     for i,(test,value) in enumerate(zip(tests,values)):
+        diff=[]
         if isinstance(value,dict) and "error" in value:
             reason="reserved_output_error"
         elif not isinstance(value,dict) or not tool_schema.matches(value,entry.get("output_schema",{})):
             reason="output_schema_mismatch"
-        elif "expected" in test and canonical(test["expected"])!=canonical(value):
-            reason="expected_mismatch"
         else:
-            continue
+            diff=tool_assertions.differences(test,value)
+            if not diff:
+                continue
+            reason="assertion_mismatch" if "assertions" in test else "expected_mismatch"
+        detail={"path":f"tests[{i}]","reason":reason}
+        if diff and not entry.get("secret_fields"):
+            detail["differences"]=diff
+        failures.append(detail)
+    if failures:
         exc=SheetsMcpError("tool_test_failed")
-        exc.detail={"path":f"tests[{i}]","reason":reason}
+        exc.detail=failures[0]
+        if len(failures)>1:
+            exc.detail["also_failed"]=[{"path":f["path"],"reason":f["reason"]} for f in failures[1:]]
         raise exc
 
 

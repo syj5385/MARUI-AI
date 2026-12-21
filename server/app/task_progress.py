@@ -41,7 +41,7 @@ class Report(BaseModel):
         return self
 
 
-SPEC = {"type": "function", "name": NAME, "description": "Publish a brief, user-visible progress update for this task.",
+SPEC = {"type": "function", "name": NAME, "description": "Publish a brief, user-visible progress update for this task. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan or grant approval.",
         "inputSchema": Report.model_json_schema()}
 
 

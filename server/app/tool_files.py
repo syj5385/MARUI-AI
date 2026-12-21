@@ -26,7 +26,7 @@ async def permission(db,owner):
 async def exchange(db,owner,channel,args):
     if channel not in ("general","instant") or not await key_runner.channel_enabled(db,owner,channel):
         raise SheetsMcpError("runner_disconnected")
-    if not args.get("_sdk") and args["action"]!="list" and not await permission(db,owner):
+    if not args.get("_sdk") and args["action"] not in ("list","capacity") and not await permission(db,owner):
         raise SheetsMcpError("runner_file_access_required")
     proc=await key_runner.ssh_process(owner,shlex.join(["python3","-IB","-c",WORKER]),stderr=asyncio.subprocess.DEVNULL)
     try:
@@ -49,7 +49,7 @@ async def exchange(db,owner,channel,args):
                 raise SheetsMcpError("runner_path_unavailable")
             if result.get("error"):
                 raise SheetsMcpError(str(result["error"])[:50])
-            if not args.get("_sdk") and args["action"]!="list" and not await permission(db,owner):
+            if not args.get("_sdk") and args["action"] not in ("list","capacity") and not await permission(db,owner):
                 raise SheetsMcpError("runner_file_access_required")
             return result
     finally:
@@ -151,6 +151,26 @@ async def action(db,owner,channel,args):
                 (SELECT session_id FROM sessions WHERE owner_id=?) AND (?='projects' OR project=?)""",
                 (owner,path,path.split("/")[-1]))
     return result
+
+
+async def execution_status(db, owner):
+    """Only aggregate shared occupancy and the caller's own queue."""
+    runtime = db.tool_runtime
+    if not runtime.loop or runtime.loop.done():
+        raise SheetsMcpError("isolation_unavailable")
+    data = await runtime.api("GET", "/capabilities")
+    if data.get("protocol") != 1:
+        raise SheetsMcpError("isolation_unavailable")
+    slots = data["max_jobs"]
+    network, offline = data["occupied"]["network"], data["occupied"]["offline"]
+    if (any(type(n) is not int or n < 0 for n in (slots, network, offline))
+            or not slots or network + offline > slots):
+        raise SheetsMcpError("isolation_unavailable")
+    async with db.lock:
+        queue = await db.one("""SELECT COUNT(*) AS waiting, MIN(created) AS oldest FROM tool_jobs
+            WHERE owner_id=? AND status='queued' AND cancel=0""", (owner,))
+    return {"slots": slots, "occupied": network + offline, "waiting": queue["waiting"],
+            "oldest_seconds": max(0, int(time.time() - queue["oldest"])) if queue["waiting"] else None}
 
 
 async def environments(db,owner):

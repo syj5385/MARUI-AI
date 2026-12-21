@@ -18,11 +18,19 @@ CREATE TABLE IF NOT EXISTS vault_links(
  item TEXT NOT NULL, stamp TEXT NOT NULL, mode TEXT NOT NULL, conditions TEXT NOT NULL,
  revision TEXT NOT NULL, PRIMARY KEY(owner_id,tool_id,scope,target),
  FOREIGN KEY(owner_id,item) REFERENCES vault_items(owner_id,id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS vault_field_maps(
+ owner_id TEXT NOT NULL, tool_id TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL,
+ mapping TEXT NOT NULL, PRIMARY KEY(owner_id,tool_id,scope,target),
+ FOREIGN KEY(owner_id,tool_id,scope,target) REFERENCES vault_links(owner_id,tool_id,scope,target) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS vault_cards(
  id TEXT PRIMARY KEY, owner_id TEXT REFERENCES clients ON DELETE CASCADE,
  sid TEXT REFERENCES sessions ON DELETE CASCADE, turn_id TEXT REFERENCES turns(turn_id) ON DELETE CASCADE,
  tool_id TEXT NOT NULL, version TEXT NOT NULL, target TEXT NOT NULL,
  revision TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS vault_resumes(
+ card_id TEXT PRIMARY KEY REFERENCES vault_cards(id) ON DELETE CASCADE,
+ turn_id TEXT NOT NULL UNIQUE REFERENCES turns(turn_id) ON DELETE CASCADE,
+ link_revision TEXT NOT NULL, item_revision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS vault_jobs(
  id TEXT PRIMARY KEY REFERENCES tool_jobs ON DELETE CASCADE, stamp TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS vault_schedules(
@@ -48,8 +56,8 @@ def text(value, size=128):
 
 
 async def enabled(db,owner):
-    require(await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND (role='operator' OR general_tool_access)",(owner,))
-            and (await tool_policy.settings(db,owner))["enabled"],"tool_not_allowed")
+    require(await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled",(owner,))
+            ,"tool_not_allowed")
 
 
 async def stamp(db,owner,script):
@@ -91,24 +99,30 @@ def open_values(db,record):
 async def catalog(db,owner):
     await enabled(db,owner)
     skills=(await skill_files.load(db,owner))["skills"]
-    services=await db.all("""SELECT m.registration_id,p.skill_ids,COALESCE(p.display_name,m.service_id) name
+    services=await db.all("""SELECT m.registration_id,m.session_id,p.skill_ids,COALESCE(p.display_name,m.service_id) name
         FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
         WHERE m.owner_id=? AND m.enabled AND m.ubuntu_runner""",(owner,))
     tools=[]
-    temporary=await db.all("""SELECT skill,session_id FROM temporary_scripts JOIN sessions USING(session_id)
+    temporary=await db.all("""SELECT skill,session_id,managed_service_id FROM temporary_scripts JOIN sessions USING(session_id)
                     WHERE owner_id=? AND status IN ('active','idle')""",(owner,))
     sessions={json.loads(r["skill"])["id"]:r["session_id"] for r in temporary}
+    managed={json.loads(r["skill"])["id"]:r["managed_service_id"] for r in temporary if r["managed_service_id"]}
     for s in tool_history.scripts(owner,skills+[json.loads(r["skill"]) for r in temporary]):
         if not fields(s): continue
-        scopes=[{"id":"chat","name":"일반 · Instant"}]
+        scopes=[] if s.skill["id"] in managed else [{"id":"chat","name":"일반 · Instant"}]
         scopes.extend({"id":"service:"+r["registration_id"],"name":r["name"]} for r in services
-                      if s.skill["id"] in json.loads(r["skill_ids"]))
+                      if s.skill["id"] in json.loads(r["skill_ids"]) or
+                      (managed.get(s.skill["id"])==r["registration_id"] and sessions.get(s.skill["id"])==r["session_id"]))
         tools.append(dict(id=s.tool_id,name=s.name,version=s.version,fields=fields(s),**({"session":sessions[s.skill["id"]]} if s.skill["id"] in sessions else {}),
                           target=s.entry["target_field"],stamp=await stamp(db,owner,s),scopes=scopes))
     items=await db.all("SELECT id,label,category,fields,revision,last_use FROM vault_items WHERE owner_id=? ORDER BY label",(owner,))
     for i in items:i["fields"]=json.loads(i["fields"])
-    links=await db.all("SELECT * FROM vault_links WHERE owner_id=? ORDER BY tool_id,scope,target",(owner,))
+    links=await db.all("""SELECT l.*, m.mapping FROM vault_links l LEFT JOIN vault_field_maps m
+        USING(owner_id,tool_id,scope,target) WHERE l.owner_id=? ORDER BY l.tool_id,l.scope,l.target""",(owner,))
     for link in links:
+        mapping=link.pop("mapping")
+        if mapping:
+            link["mapping"]=json.loads(mapping)
         link["conditions"]=json.loads(link["conditions"])
         link["review"]=not any(t["id"]==link["tool_id"] and t["stamp"]==link["stamp"] for t in tools)
         link.pop("owner_id")
@@ -117,6 +131,40 @@ async def catalog(db,owner):
       WHERE v.owner_id=? ORDER BY v.id""",(owner,))
     revision=tool_history.fingerprint([tools,links,schedules,[(i["id"],i["revision"]) for i in items]])
     return dict(tools=tools,items=items,links=links,schedules=schedules,revision=revision)
+
+
+FIELD_LABELS = {"username":"사용자 이름", "password":"비밀번호", "api_key":"API 키",
+                "access_token":"액세스 토큰", "ssh_key":"SSH 키", "certificate":"인증서", "custom":"사용자 지정"}
+
+
+def standalone_fields(fields):
+    # Only identifiers and types are public metadata. Never copy submitted values into it.
+    require(isinstance(fields, list) and 1 <= len(fields) <= 12)
+    defs = []
+    seen = set()
+    for field in fields:
+        require(isinstance(field, dict) and set(field) == {"id", "kind"})
+        name, kind = field["id"], field["kind"]
+        require(isinstance(name, str) and secret_contract.FIELD.fullmatch(name) and name not in seen)
+        require(kind in secret_contract.KINDS)
+        seen.add(name)
+        defs.append(dict(id=name, kind=kind, label=FIELD_LABELS[kind], purpose=name))
+    return defs
+
+
+def mapped_values(required, stored, values, mapping):
+    """Only release fields declared by the tool and explicitly linked by the user."""
+    kinds = {f["id"]: f["kind"] for f in stored}
+    require(isinstance(mapping, dict) and set(mapping) <= {f["id"] for f in required})
+    result = {}
+    for field in required:
+        name = field["id"]
+        source = mapping.get(name, name)
+        require(isinstance(source, str) and kinds.get(source) == field["kind"]
+                and (source in values or not field.get("required", True)), "vault_fields_missing")
+        if source in values:
+            result[name] = values[source]
+    return result
 
 
 def checked_values(defs,values):
@@ -178,30 +226,53 @@ async def change(db,owner,body,*,card=None):
                              (mode,conditions,uid("link"),owner,l["revision"]))
         return {"ok":True,"affected":len(matches)}
     require(action in ("bind","create"))
-    tool=next((t for t in data["tools"] if t["id"]==body.get("tool_id")),None)
-    require(tool and tool["version"]==body.get("version"),"tool_version_changed")
+    mapping=body.get("mapping", {})
+    require(isinstance(mapping,dict) and (not mapping or (item and not card and action=="bind")))
+    if action=="create" and "tool_id" not in body:
+        require(not item and set(body)<={"action","revision","fields","label","category","values"})
+        defs=standalone_fields(body.get("fields"))
+    else:
+        tool=next((t for t in data["tools"] if t["id"]==body.get("tool_id")),None)
+        require(tool and tool["version"]==body.get("version"),"tool_version_changed")
+        defs=tool["fields"]
     if not item:
         label=text(body.get("label"),80)
         require(not any(i["label"]==label for i in data["items"]),"vault_duplicate")
         item,rev=uid("account"),uid("value")
-        values=checked_values(tool["fields"],body.get("values"))
-        defs=tool["fields"]
+        values=checked_values(defs,body.get("values"))
         await db.run("INSERT INTO vault_items VALUES(?,?,?,?,?,?,?,NULL)",
             (owner,item,label,text(body.get("category") or "일반",48),encoded(defs),seal(db,owner,item,rev,values),rev))
     else:
         require(meta and action=="bind" and not body.get("values"))
         rec=await db.one("SELECT * FROM vault_items WHERE owner_id=? AND id=?",(owner,item))
         values=open_values(db,rec)
-        require(all(any(x["id"]==f["id"] and x["kind"]==f["kind"] for x in meta["fields"])
-                    and (not f.get("required",True) or f["id"] in values) for f in tool["fields"]),"vault_fields_missing")
+        mapped_values(defs,meta["fields"],values,mapping)
     if action=="create":return {"ok":True,"item":item}
     target,area=text(body.get("target")),body.get("scope")
     require(any(s["id"]==area for s in tool["scopes"]))
     mode,conditions=policy(body)
     old=[l for l in data["links"] if (l["tool_id"],l["scope"],l["target"])==(tool["id"],area,target)]
+    # A settings edit may move a link. Never transfer its schedules to another target
+    # or replace a different link. The enclosing settings transaction covers both ends.
+    if "edit_link" in body:
+        require(not card and body.get("confirm") is True)
+        revision=body["edit_link"]
+        if revision is not None:
+            previous=next((l for l in data["links"] if l["revision"]==revision),None)
+            require(previous and previous["tool_id"]==tool["id"],"vault_changed")
+            if (previous["scope"],previous["target"])!=(area,target):
+                require(not old,"vault_link_exists")
+                await invalidate(db,owner,[previous],permanent=True)
+                await db.run("DELETE FROM vault_links WHERE owner_id=? AND revision=?",(owner,revision))
+        else:
+            require(not old,"vault_link_exists")
     await invalidate(db,owner,old,permanent=False)
     await db.run("INSERT OR REPLACE INTO vault_links VALUES(?,?,?,?,?,?,?,?,?)",
         (owner,tool["id"],area,target,item,tool["stamp"],mode,conditions,uid("link")))
+    # REPLACE cascades the old mapping, including when reconnecting with matching IDs.
+    if mapping:
+        await db.run("INSERT INTO vault_field_maps VALUES(?,?,?,?,?)",
+                     (owner,tool["id"],area,target,encoded(mapping)))
     if area=="chat":
         selected=body.get("schedules",[])
         require(isinstance(selected,list))
@@ -286,6 +357,19 @@ async def approve(gateway,turn,signal,request,spec,args):
             if script and fields(script):
                 require(script.version==spec["version"],"tool_version_changed")
                 auth=await resolve(db,owner,script,args,"instant" if turn.get("instant") else "general")
+                # The model may spend time reasoning between resume and tool use.
+                # A replacement account must not inherit this particular submit.
+                if turn.get("secure_resume"):
+                    from . import secure_actions
+                    saved=await db.one("""SELECT c.*,r.link_revision,r.item_revision FROM vault_resumes r
+                        JOIN vault_cards c ON c.id=r.card_id WHERE r.turn_id=? AND c.owner_id=? AND c.sid=?""",
+                        (turn["turn_id"],owner,turn["session_id"]))
+                    require(saved,"secure_target_unavailable")
+                    if saved["tool_id"]==script.tool_id:
+                        link=await secure_actions.binding(db,saved)
+                        require(link and saved["version"]==script.version and saved["target"]==auth["target"]
+                                and all(link[k]==saved[k] for k in ("link_revision","item_revision")),
+                                "vault_review_required")
         if auth:
             request["details"]+="\n"+encoded({"대상":auth["target"],"계정 별칭":auth["alias"],
                 "허용 필드":[f["label"] for f in fields(script)]})
@@ -293,7 +377,8 @@ async def approve(gateway,turn,signal,request,spec,args):
             if auth["ask"]:
                 request["title"]+=" · 이 실행에 계정 사용 허용"
                 request["vault_confirmation"]=True
-    require(await gateway.approvals.request(turn,signal,request,scope="general_other",execution=spec),"tool_not_allowed")
+    require(await gateway.approvals.request(turn,signal,request,scope="general_other",execution=spec),
+            "cancelled" if signal.is_set() else "tool_approval_denied")
     return auth and auth["proof"]
 
 
@@ -311,7 +396,11 @@ async def supply(db,j,script,args):
     row=await db.one("SELECT * FROM vault_items WHERE owner_id=? AND id=?",(j["owner_id"],auth["item"]))
     values=open_values(db,row)
     await db.run("UPDATE vault_items SET last_use=? WHERE id=?",(time.time(),row["id"]))
-    return {f["id"]:values[f["id"]] for f in fields(script) if f["id"] in values}
+    mapped=await db.one("""SELECT mapping FROM vault_field_maps
+        WHERE owner_id=? AND tool_id=? AND scope=? AND target=?""",
+        (j["owner_id"],script.tool_id,scope(j["channel"]),auth["target"]))
+    return mapped_values(fields(script),json.loads(row["fields"]),values,
+                         json.loads(mapped["mapping"]) if mapped else {})
 
 
 

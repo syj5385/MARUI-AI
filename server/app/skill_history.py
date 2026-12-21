@@ -1,0 +1,91 @@
+"""Key-local package provenance and complete revisions. Called inside catalog transactions."""
+import json
+import time
+
+from . import tool_history
+from .store import encoded
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS skill_versions(
+ owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+ skill_id TEXT NOT NULL, revision INTEGER NOT NULL, origin TEXT NOT NULL,
+ stamp TEXT NOT NULL, body TEXT NOT NULL, changed REAL NOT NULL, reason TEXT NOT NULL,
+ PRIMARY KEY(owner_id,skill_id,revision));
+CREATE TABLE IF NOT EXISTS skill_decisions(
+ root TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE, skill_id TEXT NOT NULL,
+ scope TEXT NOT NULL, allowed INTEGER NOT NULL, epoch TEXT NOT NULL,
+ PRIMARY KEY(root,skill_id,scope));
+CREATE TABLE IF NOT EXISTS skill_receipts(
+ root TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE, request TEXT NOT NULL,
+ result TEXT NOT NULL, PRIMARY KEY(root,request));
+CREATE TABLE IF NOT EXISTS tool_check_failures(
+ owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL,
+ version TEXT NOT NULL, stage TEXT NOT NULL, code TEXT NOT NULL, retries INTEGER NOT NULL,
+ created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS check_failure_age ON tool_check_failures(created);
+"""
+
+
+def initial(sid):
+    return "builtin" if sid in ("terminal", "google-sheet-bank-account") else "unknown"
+
+
+async def migrate(db):
+    for row in await db.all("SELECT * FROM skill_catalogs"):
+        owner = row["owner_id"]
+        for skill in json.loads(row["skills"]):
+            sid = skill["id"]
+            items = list(tool_history.scripts(owner, [skill]))
+            origin = initial(sid)
+            if origin == "unknown" and len(items) == 1:
+                item = items[0]
+                history = await db.all("""SELECT sequence,reason,version FROM tool_activations
+                    WHERE owner_id=? AND tool_id=? ORDER BY sequence""", (owner, item.tool_id))
+                if (history and history[0]["sequence"] == 1 and history[0]["reason"] == "ai_build"
+                        and history[-1]["sequence"] == len(history) and history[-1]["version"] == item.version
+                        and all(h["reason"] in ("ai_build","repair","rollback","restore") for h in history)
+                        and {f["path"] for f in skill["files"]} == {"scripts.json", item.entry["path"]}):
+                    origin = "tool"
+            await record(db,owner,row["revision"],[skill],"baseline",{sid:origin})
+
+
+async def latest(db, owner, sid):
+    return await db.one("""SELECT origin,revision,stamp FROM skill_versions
+        WHERE owner_id=? AND skill_id=? ORDER BY revision DESC LIMIT 1""",(owner,sid))
+
+
+async def origin(db, owner, sid):
+    row = await latest(db,owner,sid)
+    return row["origin"] if row else initial(sid)
+
+
+async def record(db, owner, revision, skills, reason, origins=None):
+    for skill in skills:
+        sid = skill["id"]
+        stamp = tool_history.fingerprint(skill)
+        last = await latest(db,owner,sid)
+        source = (origins or {}).get(sid) or (last["origin"] if last else initial(sid))
+        if last and stamp == last["stamp"] and source == last["origin"]:
+            continue
+        await db.run("INSERT INTO skill_versions VALUES(?,?,?,?,?,?,?,?)",
+                     (owner,sid,revision,source,stamp,encoded(skill),time.time(),reason))
+
+
+async def history(db, owner, sid):
+    return await db.all("""SELECT revision,origin,stamp AS version,changed,reason FROM skill_versions
+        WHERE owner_id=? AND skill_id=? ORDER BY revision DESC""",(owner,sid))
+
+
+async def previous(db,owner,sid,revision):
+    row = await db.one("""SELECT body,stamp FROM skill_versions
+        WHERE owner_id=? AND skill_id=? AND revision=?""",(owner,sid,revision))
+    if row:
+        skill = json.loads(row["body"])
+        if skill["id"] == sid and tool_history.fingerprint(skill) == row["stamp"]:
+            return skill
+
+
+async def failure(db,owner,item,stage,code,retries):
+    async with db.tx():
+        await db.run("INSERT INTO tool_check_failures VALUES(?,?,?,?,?,?,?)",
+                     (owner,item.tool_id,item.version,stage,code,retries,time.time()))

@@ -24,7 +24,7 @@ def demo():
 
 async def save(client, config, edits, **kw):
     return await client.put(LIB+"/rules",headers=KEY,json=dict(revision=config["revision"],
-        memory_revision=config["memory_revision"],edits=edits,**kw))
+        edits=edits,**kw))
 
 
 async def setup(client):
@@ -44,7 +44,7 @@ async def test_rules_and_alias_version_recheck(server):
     path,tool,config=await setup(server)
     tid=tool["id"]
     edit={tid:{"links":["general"],"general":"on_demand","protected":True},
-          "gateway.general_memory_read":{"general":"disabled","instant":"on_demand"}}
+          "gateway.general_fact_lookup":{"general":"disabled","instant":"on_demand"}}
     assert (await save(server,config,{tid:{"timeout":1801}})).status_code==422
     assert (await save(server,config,{"unknown":{}})).status_code==422
     updated=(await save(server,config,edit)).json()
@@ -53,7 +53,7 @@ async def test_rules_and_alias_version_recheck(server):
     assert tid not in (await server.get(LIB,headers=OTHER)).json()["configuration"]["rules"]
     reply=await server.post(path+"/chat",headers=KEY,json={"message":"library-probe initial"})
     names=json.loads(reply.json()["message"]["content"])["names"]
-    assert "general_memory_read" not in names and "tool_call" in names
+    assert "general_fact_lookup" not in names and "tool_call" in names
     db=server.gateway.db
     alias="example"
     spec=tool_spec(alias,"echo",{"type":"object"})
@@ -99,6 +99,7 @@ async def test_approval_dedup_restart_cancel_and_attachment(server):
                 await resumed.check(job,{"n":2})
         await resumed.finish(job,"completed",{"total":3,"_attachments":[{"name":"demo.txt","content":"example","purpose":"reusable"}]})
         view=(await server.get(route,headers=KEY)).json()["jobs"][0]
+        assert view["turn_id"] is None
         assert view["result"]=={"total":3}
         assert view["files"][0]["purpose"]=="reusable"
         file=view["files"][0]["url"]
@@ -108,9 +109,32 @@ async def test_approval_dedup_restart_cancel_and_attachment(server):
         second=(await submit(request_id="abcdefgh1235")).json()
         cancelled=await server.post(route+"/"+second["job_id"]+"/cancel",headers=KEY)
         assert cancelled.json()["cancel"]
-        assert (await save(server,updated,{},enabled=False)).is_success
-        assert (await server.get(file,headers=KEY)).status_code==404
-        assert (await submit(request_id="abcdefgh1236")).status_code==409
+        assert (await save(server,updated,{},enabled=False)).status_code==422
+        assert (await server.get(file,headers=KEY)).status_code==200
+    finally:
+        runtime.loop=None
+
+
+@pytest.mark.asyncio
+async def test_job_card_keeps_origin_after_later_turn(server):
+    path,tool,config=await setup(server)
+    assert (await save(server,config,{tool["id"]:{"links":["general"]}})).is_success
+    origin=(await server.post(path+"/chat",headers=KEY,json={"message":"first"})).json()["turn_id"]
+    db=server.gateway.db
+    runtime=db.tool_runtime
+    runtime.loop=asyncio.current_task()
+    try:
+        receipt=await runtime.enqueue("first",path.split("/")[-1],tool["id"],tool["version"],
+                                      {"n":3},"request_tool_1",backend="codex",turn=origin)
+        async def card():
+            return (await server.get(path+"/tool-jobs",headers=KEY)).json()["jobs"][0]
+        assert (await card())["turn_id"]==origin
+        assert (await server.post(path+"/chat",headers=KEY,json={"message":"next"})).is_success
+        job=await db.one("SELECT * FROM tool_jobs WHERE job_id=?",(receipt["job_id"],))
+        await runtime.finish(job,"completed",{"total":3})
+        view=await card()
+        assert view["turn_id"]==origin and view["result"]=={"total":3}
+        assert (await server.get(path+"/tool-jobs",headers=OTHER)).status_code==404
     finally:
         runtime.loop=None
 

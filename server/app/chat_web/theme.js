@@ -69,7 +69,7 @@ for (const type of ["gesturestart", "gesturechange"]) {
 
   function resolve(id) {
     if (id !== "auto") return normalize(id);
-    const dark = nativeTheme ? window.prompt("marui-system-mode") === "dark" : prefersDark.matches;
+    const dark = nativeTheme ? top.prompt("marui-system-mode") === "dark" : prefersDark.matches;
     return dark ? systemThemes.dark : systemThemes.light;
   }
 
@@ -102,7 +102,7 @@ for (const type of ["gesturestart", "gesturechange"]) {
     const theme = paint(root, resolve(choice));
     root.dataset.themeChoice = choice;
     document.querySelector('meta[name="theme-color"]').content = theme.bg;
-    if (nativeTheme) window.prompt("marui-theme-bars", theme.mode + " " + theme.bg);
+    if (nativeTheme) top.prompt("marui-theme-bars", theme.mode + " " + theme.bg);
     window.dispatchEvent(new Event("marui-theme-change"));
   }
 

@@ -52,7 +52,7 @@ async def test_catalog_preserves_defaults_empty_profile_and_key_isolation(tmp_pa
                             (a["id"],)) == {"n":1}
         async with db.tx():
             assert await keys.revoke(db,"a")
-        for table in ("tool_library_versions","tool_library_index","tool_library_preferences"):
+        for table in ("tool_library_versions","tool_library_index"):
             assert not await db.one(f"SELECT * FROM {table} WHERE owner_id='a'")
         assert scripts(await lib.inventory(db,"b"))==[b]
     finally:
@@ -87,7 +87,7 @@ async def test_catalog_changes_and_stale_snapshot(tmp_path, monkeypatch):
             await skill_files.save(db,"a",3,[sample()])
         result=await lib.inventory(db,"a")
         assert result["revision"]==4 and not scripts(result)
-        assert (await db.one("PRAGMA user_version"))["user_version"]==50
+        assert (await db.one("PRAGMA user_version"))["user_version"]==53
         assert not await db.all("PRAGMA foreign_key_check")
     finally:
         await db.close()
@@ -123,37 +123,16 @@ async def test_aliases_and_private_material(server):
 
 
 @pytest.mark.asyncio
-async def test_library_preferences_and_codex_roundtrip(server):
+async def test_unified_document_tool_is_always_available(server):
     path=await session(server)
-    async def probe(action):
-        reply=await server.post(path+"/chat",headers=KEY,json={"message":"library-probe "+action})
-        assert reply.status_code==200,reply.text
-        return json.loads(reply.json()["message"]["content"])
-    async def save(body):
-        return await server.put("/v1/tool-library/load",headers=KEY,json=body)
-    initial=(await server.get("/v1/tool-library",headers=KEY)).json()["memory_search"]
-    assert lib.SEARCH in (await probe("initial"))["names"]
-    prefs=initial|{"key":"on_demand","instant":"disabled"}
-    changed=await save(prefs)
-    assert changed.status_code==200,changed.text
-    assert (await save(prefs)).status_code==409
-    assert (await save(prefs|{"owner_id":"second"})).status_code==422
-    assert (await server.get("/v1/tool-library",headers=OTHER)).json()["memory_search"]==initial
-    assert lib.resolve(changed.json(),"instant")=="disabled"
-    after=await probe("after")
-    assert "library-probe initial" in after["history"]
-    assert lib.COMMON_NAMES <= set(after["names"]) and lib.SEARCH not in after["names"]
-    assert "entries" in await probe("call")
-    assert (await save(changed.json()|{"general":"disabled"})).is_success
-    names=(await probe("disabled"))["names"]
-    assert not lib.COMMON_NAMES.intersection(names) and lib.SEARCH not in names
+    reply=await server.post(path+"/chat",headers=KEY,json={"message":"library-probe initial"})
+    names=json.loads(reply.json()["message"]["content"])["names"]
+    assert "markdown_document" in names and not any("general_memory" in n for n in names)
+    report=(await server.get("/v1/tool-library",headers=KEY)).json()
+    assert "memory_search" not in report
+    assert (await server.put("/v1/tool-library/load",headers=KEY,json={})).status_code in (404,405)
+    assert not next(t for t in report["tools"] if t["name"]=="markdown_document")["configurable"]
 
-
-def test_no_dynamic_dispatch_by_name_or_stale_version():
-    args={"tool_id":lib.SEARCH_ID,"version":lib.SEARCH_VERSION,"arguments":{"query":"demo"}}
-    for alteration in ({"tool_id":"terminal_run_code"},{"version":"old"},{"owner":"other"},{"arguments":None}):
-        assert lib.common_request("tool_call",args|alteration)[0] is False
-    assert lib.common_request("tool_call",args)==(None,args["arguments"])
 
 
 @pytest.mark.asyncio
@@ -164,7 +143,7 @@ async def test_old_v48_backup_restore_and_reindex(tmp_path):
     async with db.tx():
         await add_owner(db, "original")
         await skill_files.save(db, "original", 4, [sample()])
-        for table in ("tool_library_versions", "tool_library_index", "tool_library_preferences"):
+        for table in ("tool_library_versions", "tool_library_index"):
             await db.run("DROP TABLE " + table)
     await db.close()
     backup = tmp_path / "snapshot"
@@ -184,21 +163,6 @@ async def test_old_v48_backup_restore_and_reindex(tmp_path):
             await db.close()
 
 
-@pytest.mark.asyncio
-async def test_instant_uses_own_mode_and_checks_revocation_at_read(server):
-    db = server.gateway.db
-    sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-    settings = {"key":"disabled","general":"inherit","instant":"on_demand"}
-    await lib.change_preferences(db, "first", 0, settings)
-    reply = await server.post("/v1/sessions/" + sid + "/chat", headers=KEY, json={"message":"library-probe call"})
-    assert reply.status_code == 200,reply.text
-    assert "entries" in json.loads(reply.json()["message"]["content"])
-    await lib.change_preferences(db, "first", 1, settings | {"instant":"disabled"})
-    import asyncio
-    turn = {"owner_id":"first", "instant":True, "instructions_memory":None, "library_search_mode":"on_demand"}
-    ok, result = await server.gateway.call_general_memory(turn, asyncio.Event(), lib.SEARCH, {"query":"x"})
-    assert not ok and json.loads(result)["error"] == "tool_not_allowed"
-
 
 @pytest.mark.asyncio
 async def test_malformed_manifest_isolated_and_settings_cascade(tmp_path):
@@ -213,10 +177,9 @@ async def test_malformed_manifest_isolated_and_settings_cascade(tmp_path):
         report = await lib.inventory(db,"a")
         assert report["issues"] == [{"code":"invalid_manifest","skill_id":"broken"}]
         assert len(scripts(report)) == 1
-        await lib.change_preferences(db,"a",0,lib.DEFAULTS | {"key":"disabled"})
         async with db.tx():
             assert await keys.revoke(db, "a")
-        assert not await db.all("SELECT * FROM tool_library_preferences")
+        assert not await db.all("SELECT * FROM markdown_versions")
     finally:
         await db.close()
 
@@ -226,14 +189,15 @@ async def test_malformed_manifest_isolated_and_settings_cascade(tmp_path):
 async def test_json_reference_loss_rejected_before_invocation(server, channel):
     from app import tool_policy
     db = server.gateway.db
-    await lib.change_preferences(db, "first", 0, {"key": "on_demand", "general": "inherit", "instant": "inherit"})
-    config = await tool_policy.settings(db, "first")
-    dispatch = tool_policy.Dispatch(db, "first", channel, config, [lib.SEARCH_SPEC])
+    async with db.tx():
+        await db.run("INSERT INTO tool_rules VALUES(?,?,?)",("first",1,json.dumps({"gateway.general_fact_lookup":{"key":"on_demand"}})))
+    config=await tool_policy.settings(db,"first")
+    dispatch=tool_policy.Dispatch(db,"first",channel,config,[lib.GENERAL_MEMORY_TOOLS[0]])
     calls = []
     async def invoke(name, args):
         calls.append((name, args))
         return True, "{}"
-    ok, raw = await dispatch.call("tool_describe", {"tool_id": lib.SEARCH_ID}, invoke)
+    ok, raw = await dispatch.call("tool_describe", {"tool_id": "gateway.general_fact_lookup"}, invoke)
     assert ok and isinstance(raw, str)
     d = json.loads(raw)
     inputs = {"query": "private-input"}
@@ -256,4 +220,4 @@ async def test_json_reference_loss_rejected_before_invocation(server, channel):
     assert not ok and json.loads(raw) == {"error": "tool_version_changed"}
     assert not calls
     assert (await dispatch.call("tool_call", ref | {"arguments": inputs}, invoke))[0]
-    assert calls == [(lib.SEARCH, inputs)]
+    assert calls == [("general_fact_lookup", inputs)]

@@ -54,7 +54,7 @@ async def remember(db,owner,spec,state,mode="auto"):
 
 
 async def decorate(db,owner,report):
-    client=await db.one("SELECT role,general_tool_access,general_tool_approval_mode FROM clients WHERE owner_id=?", (owner,))
+    client=await db.one("SELECT role,service_development_access,general_tool_approval_mode FROM clients WHERE owner_id=?", (owner,))
     if not client or not can_approve_general_tools(client):
         return
     default=report["execution_default"]=client["general_tool_approval_mode"]
@@ -71,7 +71,7 @@ async def decorate(db,owner,report):
 async def save(db, owner, tid, expected, mode):
     """Called only inside a write transaction. Resolve identity from the owner's live catalog."""
     from . import skill_files
-    client = await db.one("""SELECT role,general_tool_access,general_tool_approval_mode
+    client = await db.one("""SELECT role,service_development_access,general_tool_approval_mode
         FROM clients WHERE owner_id=? AND enabled""",(owner,))
     if not client or not can_approve_general_tools(client):
         return None
@@ -87,7 +87,7 @@ async def save(db, owner, tid, expected, mode):
     return await state(db,owner,spec,current["default"])
 
 
-async def interactive(db, owner, sid, item, args, channel, request, error, *, temporary=False, schedule=False):
+async def interactive(db, owner, sid, item, args, channel, request, error, *, temporary=False):
     """Bind browser/API consent to one immutable invocation. Caller owns transaction."""
     import json, time, secrets
     from . import vault
@@ -106,9 +106,9 @@ async def interactive(db, owner, sid, item, args, channel, request, error, *, te
             raise error("approval_policy_denied",403)
         if mode=="conditional":
             mode="auto" if rule=="allow" else "ask"
-    auth=await vault.resolve(db,owner,item,args,channel,schedule=schedule)
+    auth=await vault.resolve(db,owner,item,args,channel)
     proof=auth and auth["proof"]
-    if mode=="auto" and (schedule or not auth or not auth["ask"]):
+    if mode=="auto" and (not auth or not auth["ask"]):
         return proof
     now=time.monotonic()
     pending=db.tool_runtime.first_use
@@ -128,4 +128,4 @@ async def interactive(db, owner, sid, item, args, channel, request, error, *, te
     nonce=secrets.token_hex(24)
     pending[(owner,nonce)]=(now+90,identity)
     raise error("tool_first_use",409,json.dumps({"nonce":nonce,"name":item.name,"operations":ops,
-        "account":auth and auth["alias"],"schedule":schedule},ensure_ascii=False))
+        "account":auth and auth["alias"]},ensure_ascii=False))

@@ -145,9 +145,23 @@ CREATE TABLE IF NOT EXISTS automation_messages (
     ready REAL, seen INTEGER DEFAULT 0, pushed INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, model TEXT
 );
 CREATE INDEX IF NOT EXISTS automation_delivery ON automation_messages(ready, seen);
+CREATE TABLE IF NOT EXISTS schedule_outbox (
+    turn_id TEXT PRIMARY KEY REFERENCES automation_messages(turn_id) ON DELETE CASCADE,
+    delivered INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS schedule_unsent ON schedule_outbox(delivered) WHERE delivered=0;
+CREATE TABLE IF NOT EXISTS schedule_results (
+    turn_id TEXT PRIMARY KEY REFERENCES automation_messages(turn_id) ON DELETE CASCADE,
+    source_session_id TEXT REFERENCES sessions(session_id) ON DELETE SET NULL,
+    source_turn_id TEXT REFERENCES turns(turn_id) ON DELETE SET NULL
+);
 CREATE TABLE IF NOT EXISTS automation_cards (
     turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
     schedule_id TEXT NOT NULL REFERENCES schedules ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS automation_extra_cards (
+    turn_id TEXT REFERENCES turns(turn_id) ON DELETE CASCADE, position INTEGER NOT NULL,
+    schedule_id TEXT NOT NULL REFERENCES schedules ON DELETE CASCADE, PRIMARY KEY(turn_id,position)
 );
 CREATE TABLE IF NOT EXISTS notification_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -167,11 +181,6 @@ CREATE TABLE IF NOT EXISTS web_sources (
 CREATE TABLE IF NOT EXISTS document_resets (
     turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE
 );
-CREATE TABLE IF NOT EXISTS document_questions (
-    root_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
-    step_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
-    draft TEXT NOT NULL, question TEXT NOT NULL, answered_by TEXT REFERENCES turns(turn_id) ON DELETE CASCADE
-);
 CREATE TABLE IF NOT EXISTS document_continuations (
     turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
     original_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE
@@ -185,6 +194,10 @@ CREATE INDEX IF NOT EXISTS document_versions ON document_history(owner_id,regist
 CREATE TABLE IF NOT EXISTS chat_plans (
     turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE, phase TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1, tasks TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS plan_recovery (
+    turn_id TEXT PRIMARY KEY REFERENCES chat_plans(turn_id) ON DELETE CASCADE,
+    provider TEXT NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0, history TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS plan_phase ON chat_plans(phase);
 CREATE TABLE IF NOT EXISTS service_batches (
@@ -422,7 +435,7 @@ CREATE TABLE IF NOT EXISTS temporary_scripts (
 );
 CREATE TABLE IF NOT EXISTS tool_development_settings (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
-    retries INTEGER NOT NULL, auto_register INTEGER NOT NULL
+    retries INTEGER NOT NULL, service_register INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tool_check_leases (
     owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, version TEXT NOT NULL,
@@ -432,6 +445,17 @@ CREATE TABLE IF NOT EXISTS session_tools (
     session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE, channel TEXT NOT NULL,
     name TEXT NOT NULL COLLATE NOCASE, skill TEXT NOT NULL, PRIMARY KEY(session_id,name)
 );
+CREATE TABLE IF NOT EXISTS session_tool_settings (
+    session_id TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, mode TEXT NOT NULL DEFAULT 'on_demand',
+    revision INTEGER NOT NULL DEFAULT 0, diagnosis TEXT, PRIMARY KEY(session_id,name),
+    FOREIGN KEY(session_id,name) REFERENCES session_tools(session_id,name) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS session_tool_history (
+    sequence INTEGER PRIMARY KEY, session_id TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
+    version TEXT NOT NULL, skill TEXT NOT NULL, changed_at REAL NOT NULL, reason TEXT NOT NULL,
+    FOREIGN KEY(session_id,name) REFERENCES session_tools(session_id,name) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS session_tool_versions ON session_tool_history(session_id,name,sequence);
 CREATE TABLE IF NOT EXISTS tool_shares (
     id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
     tool_id TEXT NOT NULL, version TEXT NOT NULL, name TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0,
@@ -440,6 +464,10 @@ CREATE TABLE IF NOT EXISTS tool_shares (
 CREATE TABLE IF NOT EXISTS runner_downloads (
     id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
     expires REAL NOT NULL, request TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_verification (
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, version TEXT NOT NULL,
+    environment INTEGER NOT NULL, used INTEGER NOT NULL, PRIMARY KEY(owner_id,tool_id,version)
 );
 CREATE TABLE IF NOT EXISTS tool_checks (
     owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE, tool_id TEXT NOT NULL, version TEXT NOT NULL,
@@ -472,6 +500,11 @@ CREATE TABLE IF NOT EXISTS scheduled_tool_runs (
     attempts INTEGER NOT NULL DEFAULT 0, retry_at REAL NOT NULL DEFAULT 0,
     UNIQUE(schedule_id,marker)
 );
+CREATE TABLE IF NOT EXISTS schedule_reviews (
+    id TEXT PRIMARY KEY REFERENCES scheduled_tool_runs ON DELETE CASCADE,
+    parent TEXT REFERENCES scheduled_tool_runs(id) ON DELETE SET NULL, depth INTEGER NOT NULL DEFAULT 0,
+    binding TEXT, summary TEXT
+);
 CREATE INDEX IF NOT EXISTS schedule_tool_wait ON scheduled_tool_runs(state,expires);
 CREATE INDEX IF NOT EXISTS schedule_tool_outbox ON scheduled_tool_runs(delivery);
 CREATE TABLE IF NOT EXISTS tool_file_inputs (
@@ -479,7 +512,7 @@ CREATE TABLE IF NOT EXISTS tool_file_inputs (
 );
 CREATE INDEX IF NOT EXISTS tool_jobs_queue ON tool_jobs(status,created);
 CREATE INDEX IF NOT EXISTS tool_jobs_session ON tool_jobs(owner_id,session_id,created);
-CREATE TABLE IF NOT EXISTS tool_switch (
+CREATE TABLE IF NOT EXISTS service_tool_switch (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE, enabled INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS execution_preferences (
@@ -570,13 +603,24 @@ CREATE TABLE IF NOT EXISTS tool_activations (
     sequence INTEGER NOT NULL, PRIMARY KEY(owner_id,tool_id,sequence),
     FOREIGN KEY(owner_id,tool_id,version) REFERENCES tool_snapshots ON DELETE CASCADE
 );
-CREATE TABLE IF NOT EXISTS tool_library_preferences (
-    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
-    revision INTEGER NOT NULL, settings TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS markdown_commits(id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS markdown_versions(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+ scope TEXT NOT NULL, path TEXT NOT NULL, original TEXT, revision TEXT, actor TEXT NOT NULL,
+ reason TEXT NOT NULL, changed REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS markdown_lookup ON markdown_versions(owner_id,scope,path,id);
+CREATE TABLE IF NOT EXISTS markdown_receipts(
+ root TEXT REFERENCES turns(turn_id) ON DELETE CASCADE, scope TEXT, signature TEXT, receipt TEXT,
+ PRIMARY KEY(root,scope,signature)
+);
+CREATE TABLE IF NOT EXISTS markdown_grants(
+ root TEXT REFERENCES turns(turn_id) ON DELETE CASCADE, registration TEXT, path TEXT,
+ PRIMARY KEY(root,registration,path)
 );
 """
 
-SCHEMA_VERSION = 50
+SCHEMA_VERSION = 53
 
 
 def uid(prefix):
@@ -615,8 +659,9 @@ class Store:
         await self.db.execute("PRAGMA journal_mode=WAL")
         try:
             version = (await self.one("PRAGMA user_version"))["user_version"]
+            from .skill_history import SCHEMA as history_tables, migrate as migrate_skills
             from .vault import SCHEMA as vault_tables
-            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + vault_tables + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
+            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + vault_tables + history_tables + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
             version = (await self.one("PRAGMA user_version"))["user_version"]
             if version > SCHEMA_VERSION:
                 raise RuntimeError("Unsupported database version")
@@ -825,23 +870,6 @@ class Store:
                 await migrate(self)
                 await self.run("DROP TABLE marui_routing_skills")
                 await self.run("PRAGMA user_version=37")
-            if version < 38:
-                columns = {c["name"] for c in await self.all("PRAGMA table_info(managed_services)")}
-                if "chat_memory" not in columns:
-                    await self.run("ALTER TABLE managed_services ADD COLUMN chat_memory INTEGER NOT NULL DEFAULT 1")
-                    await self.run("ALTER TABLE managed_services ADD COLUMN chat_instructions INTEGER NOT NULL DEFAULT 0")
-                    from .skill_files import load
-                    for row in await self.all("""SELECT m.owner_id,m.registration_id,p.skill_ids FROM managed_services m
-                            LEFT JOIN managed_service_profiles p USING(registration_id)"""):
-                        ids = json.loads(row["skill_ids"] or "[]")
-                        catalog = await load(self, row["owner_id"])
-                        writes = any(operation in {"memory.update","memory.write"}
-                            for skill in catalog["skills"] if skill["id"] in ids
-                            for file in skill["files"] if file["path"] == "scripts.json"
-                            for entry in json.loads(file["content"]).values() for operation in entry.get("operations", []))
-                        await self.run("UPDATE managed_services SET chat_memory=? WHERE registration_id=?",
-                                       (int(writes),row["registration_id"]))
-                await self.run("PRAGMA user_version=38")
             if version < 39:
                 columns = {row["name"] for row in await self.all("PRAGMA table_info(managed_services)")}
                 for column in ("runner_file_mode", "runner_shell_mode"):
@@ -855,12 +883,6 @@ class Store:
                     await self.run("ALTER TABLE reply_views ADD COLUMN width TEXT NOT NULL DEFAULT 'medium' "
                                    "CHECK (width IN ('small','medium','wide'))")
                 await self.run("PRAGMA user_version=40")
-            if version < 41:
-                columns = {row["name"] for row in await self.all("PRAGMA table_info(connected_service_settings)")}
-                for column, default in (("chat_memory", 1), ("chat_instructions", 0)):
-                    if column not in columns:
-                        await self.run(f"ALTER TABLE connected_service_settings ADD COLUMN {column} INTEGER NOT NULL DEFAULT {default}")
-                await self.run("PRAGMA user_version=41")
             if version < 42:
                 columns = {row["name"] for row in await self.all("PRAGMA table_info(clients)")}
                 if "runner_enabled" not in columns:
@@ -960,17 +982,66 @@ class Store:
                 await self.run(f"""CREATE TRIGGER IF NOT EXISTS clear_{table}_document_history
                     AFTER DELETE ON {table} BEGIN DELETE FROM document_history
                     WHERE owner_id=OLD.owner_id AND registration_id=OLD.{identifier}; END""")
+            if version < 51:
+                for trigger in ("invalidate_execution_permissions","invalidate_vault_permissions"):
+                    await self.run("DROP TRIGGER IF EXISTS "+trigger)
+                if await self.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tool_switch'"):
+                    await self.run("INSERT OR REPLACE INTO service_tool_switch SELECT * FROM tool_switch")
+                    await self.run("DROP TABLE tool_switch")
+                if "general_tool_access" in {c["name"] for c in await self.all("PRAGMA table_info(clients)")}:
+                    await self.run("ALTER TABLE clients RENAME COLUMN general_tool_access TO service_development_access")
+                if "auto_register" in {c["name"] for c in await self.all("PRAGMA table_info(tool_development_settings)")}:
+                    await self.run("ALTER TABLE tool_development_settings RENAME COLUMN auto_register TO service_register")
+                await self.run("PRAGMA user_version=51")
+            if version < 52:
+                for table in ("managed_services","connected_service_settings"):
+                    for col in await self.all(f"PRAGMA table_info({table})"):
+                        if col["name"] in {"chat_memory","chat_instructions"}:
+                            await self.run(f"ALTER TABLE {table} DROP COLUMN {col['name']}")
+                await self.run("DROP TABLE IF EXISTS document_questions")
+                await self.run("DROP TABLE IF EXISTS tool_library_preferences")
+                retired={"gateway.general_memory_"+x for x in ("search","read","write","edit","delete")}
+                retired.add("gateway.general_markdown_edit")
+                for item in await self.all("SELECT owner_id,rules FROM tool_rules"):
+                    rules=json.loads(item["rules"])
+                    if retired.intersection(rules):
+                        await self.run("UPDATE tool_rules SET rules=?,revision=revision+1 WHERE owner_id=?",
+                            (encoded({k:v for k,v in rules.items() if k not in retired}),item["owner_id"]))
+                for tid in retired:
+                    await self.run("DELETE FROM tool_auto_load WHERE tool_id=?",(tid,))
+                await self.run("PRAGMA user_version=52")
+            if version < 53:
+                await migrate_skills(self)
+                await self.run("PRAGMA user_version=53")
+            # Preserve links for deliveries that still have a verifiable origin at upgrade.
+            await self.run("""INSERT OR IGNORE INTO schedule_results(turn_id,source_session_id)
+                SELECT r.delivery_turn,r.session_id FROM scheduled_tool_runs r
+                JOIN automation_messages a ON a.turn_id=r.delivery_turn
+                JOIN turns t ON t.turn_id=a.turn_id JOIN sessions dst ON dst.session_id=t.session_id
+                JOIN sessions src ON src.session_id=r.session_id AND src.owner_id=dst.owner_id
+                WHERE a.kind IN ('tool_result','tool_failure')""")
+            await self.run("""INSERT OR IGNORE INTO schedule_results(turn_id,source_session_id)
+                SELECT a.turn_id,t.session_id FROM automation_messages a JOIN turns t USING(turn_id)
+                WHERE a.ready IS NOT NULL AND a.schedule_id IS NOT NULL AND a.kind IN ('ai','message','service')
+                AND NOT EXISTS (SELECT 1 FROM service_tasks j WHERE j.source_turn_id=a.turn_id AND j.status='awaiting_confirmation')
+                AND NOT EXISTS (SELECT 1 FROM schedule_outbox o WHERE o.turn_id=a.turn_id)""")
+            self.skill_epoch = uid("epoch")
+            from .document_files import recover
+            await recover(self)
+            self.rollback_actions = ExitStack()
+            self.document_commits = []
+            if version<52:
+                from .service_workspace import upgrade_document_guidance
+                await upgrade_document_guidance(self)
             # Older databases only acquire the referenced columns during migration above.
             await self.run("""CREATE TRIGGER IF NOT EXISTS invalidate_execution_permissions
-                AFTER UPDATE OF enabled,role,runner_enabled,general_tool_access ON clients
-                WHEN NEW.enabled<OLD.enabled OR NEW.runner_enabled<OLD.runner_enabled
-                  OR NEW.general_tool_access<OLD.general_tool_access OR (OLD.role='operator' AND NEW.role!='operator')
+                AFTER UPDATE OF enabled,role ON clients
+                WHEN NEW.enabled<OLD.enabled OR (OLD.role='operator' AND NEW.role!='operator')
                 BEGIN UPDATE execution_preferences SET stamp='',revision=hex(randomblob(16))
                     WHERE owner_id=OLD.owner_id; END""")
             await self.run("""CREATE TRIGGER IF NOT EXISTS invalidate_vault_permissions
-                AFTER UPDATE OF enabled,role,runner_enabled,general_tool_access ON clients
-                WHEN NEW.enabled<OLD.enabled OR NEW.runner_enabled<OLD.runner_enabled
-                  OR NEW.general_tool_access<OLD.general_tool_access OR (OLD.role='operator' AND NEW.role!='operator')
+                AFTER UPDATE OF enabled,role ON clients
+                WHEN NEW.enabled<OLD.enabled OR (OLD.role='operator' AND NEW.role!='operator')
                 BEGIN UPDATE vault_links SET stamp='',revision=hex(randomblob(16))
                     WHERE owner_id=OLD.owner_id; END""")
             from .tool_policy import upgrade_chat_links
@@ -979,9 +1050,11 @@ class Store:
             self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")))
             for row in await self.all("SELECT owner_id FROM clients"):
                 await self.apply_shared_instructions(row["owner_id"])
-            await self.db.commit()
+            await self.commit_documents()
         except BaseException:
             await self.db.rollback()
+            if getattr(self,"rollback_actions",None):
+                self.rollback_actions.close()
             await self.db.close()
             raise
         (self.path / "gateway.sqlite3").chmod(0o600)
@@ -1022,15 +1095,28 @@ class Store:
         self.vault_root_key=material
         return Fernet(material)
 
+    async def commit_documents(self):
+        for key,_ in self.document_commits:
+            await self.run("INSERT INTO markdown_commits VALUES(?)",(key,))
+        await self.db.commit()
+        for key,journal in self.document_commits:
+            try:
+                journal.unlink(missing_ok=True)
+            except OSError:
+                continue
+            await self.run("DELETE FROM markdown_commits WHERE id=?",(key,))
+        self.rollback_actions.pop_all()
+
     @asynccontextmanager
     async def tx(self):
         async with self.lock:
             await self.db.execute("BEGIN IMMEDIATE")
             # Issuing a key also creates files. Undo these if later validation fails.
             self.rollback_actions = ExitStack()
+            self.document_commits = []
             try:
                 yield self
-                await self.db.commit()
+                await self.commit_documents()
             except BaseException:
                 if self.db.in_transaction:
                     await self.db.rollback()

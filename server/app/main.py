@@ -6,6 +6,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -26,7 +27,8 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development
+from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
+from . import skill_edits, skill_history
 from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
@@ -48,7 +50,7 @@ from .routing_skill import (
     INSTALL_POLICY, ServiceId,
 )
 from .service import Gateway, MAX_QUEUE, MAX_TURNS, RETENTION
-from . import execution_approval, tool_access, tool_diagnostics, tool_optimization, tool_testing, chat_plan, scheduled_tools, schedules, task_progress, tool_library, tool_history, tool_policy, tool_runtime, tool_files, skill_files as packages
+from . import library_ui, execution_approval, tool_access, tool_diagnostics, tool_optimization, tool_testing, chat_plan, scheduled_tools, schedules, task_progress, tool_library, tool_history, tool_policy, tool_runtime, tool_files, skill_files as packages
 from .service_batch import batch_view
 from .service_cache import (
     get_cache_settings, invalidate_service_cache, list_cacheable_services, record_service_cache, save_cache_settings,
@@ -87,7 +89,7 @@ CHAT_PERMISSIONS_PATH = "/v1/settings/workspace-permissions"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
 CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
-LIBRARY_PATHS = {"/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/load", "/v1/tool-library/history", "/v1/tool-library/restore"}
+LIBRARY_PATHS = {library_ui.SESSIONS, library_ui.SOURCE, "/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
                      CHAT_MEMORY_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
                      "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
@@ -126,6 +128,15 @@ class ToolRun(Strict):
     request_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{12,80}$")]
 
 
+class Promotion(Strict):
+    session_id: str = Field(min_length=1, max_length=150)
+    tool_id: ScriptID
+    version: VersionDigest
+    state: VersionDigest
+    confirm: Literal[True]
+    name: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,47}$")] | None = None
+
+
 class ToolRestore(Strict):
     tool_id: ScriptID
     version: VersionDigest
@@ -147,18 +158,8 @@ class ToolRule(Strict):
 
 class ToolRuleEdit(Strict):
     revision: int = Field(ge=0)
-    memory_revision: int = Field(ge=0)
-    enabled: bool | None = None
-    retries: int | None = Field(default=None, ge=0, le=3)
-    auto_register: bool | None = None
+    retries: int | None = Field(default=None, ge=0, le=5)
     edits: dict[str, ToolRule] = Field(max_length=512)
-
-
-class LibraryPreferences(Strict):
-    revision: int = Field(ge=0)
-    key: Literal["always", "on_demand", "disabled"]
-    general: Literal["inherit", "always", "on_demand", "disabled"]
-    instant: Literal["inherit", "always", "on_demand", "disabled"]
 
 
 class RunnerSettings(Strict):
@@ -190,7 +191,6 @@ class KeySpec(RunnerSettings):
     purpose: Name
     access: Literal["codex", "antigravity", "both"]
     shell_access: bool = False
-    general_tool_access: bool = False
     marui_execution: bool = False
     default_instructions: KeyInstructions | InstructionUpload | None = None
 
@@ -231,7 +231,6 @@ class KeyInstructionsEdit(RunnerSettings):
     shell_access: bool | None = None
     default_instructions: KeyInstructions | InstructionUpload | None
     marui_execution: bool | None = None
-    general_tool_access: bool | None = None
 
 
 class RunnerChange(Strict):
@@ -254,6 +253,7 @@ class RunnerChannelEdit(Strict):
 
 
 class ChatSettingsEdit(Strict):
+    expected_revision: Revision
     default_instructions: KeyInstructions | None
 
 
@@ -286,7 +286,7 @@ class BraveKeyEdit(Strict):
 
 class SkillFile(Strict):
     path: Annotated[str, StringConstraints(min_length=1, max_length=180)]
-    content: Annotated[str, StringConstraints(max_length=86000)]
+    content: str
     encoding: Literal["base64"] | None = None
     sha256: VersionDigest | None = None
 
@@ -309,7 +309,7 @@ class SkillFile(Strict):
 
 class KeySkill(Strict):
     id: Annotated[str, StringConstraints(pattern=r"^(?:skill_[0-9a-f]{32}|google-sheet-bank-account|terminal)$")] | None = None
-    files: Annotated[list[SkillFile], Field(max_length=25)] | None = None
+    files: Annotated[list[SkillFile], Field()] | None = None
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     content: Annotated[str, StringConstraints(min_length=1, max_length=12000)]
 
@@ -329,21 +329,22 @@ class KeySkill(Strict):
 
 
 class KeySkillsEdit(Strict):
+    imported_index: int | None = Field(None,ge=0)
+    restore_skill: str | None = None
+    restore_revision: int | None = Field(None,ge=0)
     revision: Annotated[int, Field(ge=0)]
-    skills: Annotated[list[KeySkill], Field(max_length=21)]
+    skills: Annotated[list[KeySkill], Field()]
 
     @model_validator(mode="after")
     def validate_skills(self):
         if len({skill.name.casefold() for skill in self.skills}) != len(self.skills):
             raise ValueError("Skill names must be unique")
-        if sum(len(skill.content) for skill in self.skills) > 61000:
-            raise ValueError("Combined skill content exceeds 61000 characters")
         return self
 
 
 class ImportFile(Strict):
     path: Annotated[str, StringConstraints(min_length=1, max_length=400)]
-    content: Annotated[str, StringConstraints(max_length=86000)]
+    content: str
     encoding: Literal["base64"] | None = None
     sha256: VersionDigest | None = None
 
@@ -414,10 +415,8 @@ class RunnerModes(Strict):
 
 
 class ServiceBindings(RunnerModes):
-    chat_memory: bool = True
-    chat_instructions: bool = False
     ubuntu_runner: bool = False
-    skill_ids: Annotated[list[Annotated[str, StringConstraints(pattern=r"^(?:skill_[0-9a-f]{32}|google-sheet-bank-account|terminal)$")]], Field(max_length=21)] = Field(default_factory=list)
+    skill_ids: Annotated[list[Annotated[str, StringConstraints(pattern=r"^(?:skill_[0-9a-f]{32}|google-sheet-bank-account|terminal)$")]], Field()] = Field(default_factory=list)
     mcp_bindings: Annotated[list[McpBinding | ServiceId], Field(max_length=10)] = Field(default_factory=list)
 
 
@@ -445,12 +444,6 @@ class ManagedServiceUpdate(ServiceBindings):
     mcp_connection_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
     ledger_ref: LedgerRefInput | str | None = None
     enabled: bool | None = None
-
-
-class MemoryPutBody(Strict):
-    content: Annotated[str, StringConstraints(max_length=16000)]
-    expected_revision: Annotated[int, Field(ge=0)] | None = None
-    summary: Annotated[str, StringConstraints(max_length=200)] = ""
 
 
 class GeneralMemoryPutBody(Strict):
@@ -481,7 +474,9 @@ class AgentOptions(Strict):
 
 
 class ToolDecision(Strict):
-    decision: Literal["allow", "allow_turn", "allow_service", "deny", "tool_turn", "tool_auto", "read_turn"]
+    skills: list[str] | None = None
+    name: str | None = None
+    decision: Literal["skill_choices","rename","replace","allow", "allow_turn", "allow_service", "deny", "tool_turn", "tool_auto", "read_turn"]
 
 
 class Fork(Strict):
@@ -543,7 +538,7 @@ def error_data(exc):
 
 
 def error_reply(exc, request_id=None):
-    headers = {"Retry-After": "5"} if exc.status in (429, 503) else {}
+    headers = {"Retry-After": str(getattr(exc, "retry_after", 5))} if exc.status in (429, 503) else {}
     if request_id:
         headers["X-Request-ID"] = request_id
     return JSONResponse(error_data(exc), exc.status, headers=headers)
@@ -641,15 +636,18 @@ LAST_MESSAGE_AT_SQL = """(
     SELECT MAX(at) FROM (
         SELECT MAX(t.completed_at) AS at
         FROM turns t WHERE t.session_id=s.session_id AND t.status='completed' AND t.superseded_by_turn_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM schedule_outbox o WHERE o.turn_id=t.turn_id)
         UNION ALL
         SELECT MAX(COALESCE(r.completed_at, r.created_at))
         FROM marui_requests r WHERE r.session_id=s.session_id
         UNION ALL
         SELECT MAX(r.completed_at) FROM turns t JOIN marui_requests r ON r.source_turn_id=t.turn_id
         WHERE t.session_id=s.session_id
+        AND NOT EXISTS (SELECT 1 FROM schedule_outbox o WHERE o.turn_id=t.turn_id)
         UNION ALL
         SELECT MAX(task.completed_at) FROM turns t JOIN service_tasks task ON task.source_turn_id=t.turn_id
         WHERE t.session_id=s.session_id
+        AND NOT EXISTS (SELECT 1 FROM schedule_outbox o WHERE o.turn_id=t.turn_id)
     )
 )"""
 
@@ -782,7 +780,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             clients = await db.all("""
                 SELECT owner_id, role, token_hash, codex_access, antigravity_access, shell_access,
-                       general_tool_access, marui_execution, ledger_execution
+                       service_development_access, marui_execution, ledger_execution
                 FROM clients WHERE enabled=1
             """)
         match = None
@@ -793,25 +791,42 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_api_key", 401)
         return match
 
-    def charge_client(match, *, polling=False, files=False, frames=False, approval=False):
+    # Keep browser refresh traffic bounded per owner, independent of message submission.
+    browser_buckets = {
+        "messages": "automation_updates", "seen": "automation_updates",
+        "sessions": "conversation_reads", "get_session": "conversation_reads",
+        "history": "conversation_reads", "get_agent_options": "conversation_reads",
+        "turn": "turn_status", "replay_events": "turn_status",
+        "follow_work": "turn_status", "get_marui_request": "turn_status",
+        "turn_image": "conversation_media", "download_artifact": "conversation_media",
+        "preview_controls": "conversation_media", "card_state": "conversation_media",
+        "session_jobs": "job_status", "live_frame": "stream_frames",
+        "list_runner_files": "runner_files", "change_runner_file": "runner_files",
+        "runner_download": "runner_files", "decide_tool": "approval_decision",
+    }
+
+    def charge_client(match, bucket="general"):
         now = time.monotonic()
-        bucket="approval_decision" if approval else "stream_frames" if frames else "runner_files" if files else "job_status" if polling else None
-        requests = rates[(match["owner_id"],bucket) if bucket else match["owner_id"]]
+        requests = rates[match["owner_id"], bucket]
         while requests and requests[0] <= now - 60:
             requests.popleft()
-        if len(requests) >= (max(RATE_LIMIT,4200) if frames else RATE_LIMIT):
-            raise ApiError("rate_limit", 429)
+        limit = max(RATE_LIMIT, 4200) if bucket == "stream_frames" else RATE_LIMIT
+        if len(requests) >= limit:
+            exc = ApiError("rate_limit", 429)
+            exc.retry_after = max(1, math.ceil(requests[0] + 60 - now)) if requests else 60
+            raise exc
         requests.append(now)
         return match
 
     async def principal(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(Bearer)]):
+        route = request.scope["route"].name
         if "authorization" in request.headers:
-            return charge_client(await bearer_client(credentials), approval=request.scope["route"].name=="decide_tool")
-        match = await browser_client(request, request.scope["route"].name)
+            return charge_client(await bearer_client(credentials),
+                                 "approval_decision" if route == "decide_tool" else "general")
+        match = await browser_client(request, route)
         if request.method == "GET" and request.url.path.startswith("/v1/services/tasks/"):
             return match
-        return charge_client(match, approval=request.scope["route"].name=="decide_tool", frames=request.scope["route"].name=="live_frame", polling=request.method == "GET" and request.scope["route"].name == "session_jobs",
-                             files=request.scope["route"].name in {"list_runner_files","change_runner_file","runner_download"})
+        return charge_client(match, browser_buckets.get(route, "general"))
 
     async def browser_client(request, route):
         path = request.url.path
@@ -825,7 +840,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             match = await db.one("""
                 SELECT l.session_hash AS login, c.owner_id, c.role, c.codex_access, c.antigravity_access, c.shell_access,
-                       c.general_tool_access, c.marui_execution, c.ledger_execution
+                       c.service_development_access, c.marui_execution, c.ledger_execution
                 FROM chat_logins l JOIN clients c ON c.owner_id=l.owner_id
                 WHERE l.session_hash=? AND l.expires_at>? AND c.enabled=1 AND c.token_hash=l.key_hash
             """, (digest(token), time.time()))
@@ -873,7 +888,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "runner_status": key_runner.status(db, row["owner_id"], row["runner_ram_gib"]) if row["runner_enabled"] else "disabled",
             "runner_disk_gib": row["runner_disk_gib"],
             "runner_external_network": bool(row["runner_external_network"]),
-            "general_tool_access": can_approve_general_tools(row),
             "marui_execution": bool(row["marui_execution"]),
             "ledger_execution": bool(row["ledger_execution"]),
             "can_copy": bool(row["enabled"] and row["can_copy"]),
@@ -917,7 +931,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def key_row(owner_id):
         row = await db.one("""
             SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
-                   general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
+                   service_development_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
             FROM clients WHERE owner_id=?
         """, (owner_id,))
         if row is None:
@@ -1134,7 +1148,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             rows = await db.all("""
                 SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
-                       general_tool_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
+                       service_development_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
                 FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
             """)
             svc_rows = await db.all("""
@@ -1203,7 +1217,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def create_key(request: Request, body: KeySpec, _=ConsoleAdmin):
         async with db.tx():
             owner_id, token = await issue(db, body.purpose, codex=body.codex, antigravity=body.antigravity,
-                                          shell=body.shell_access, general_tools=body.general_tool_access,
+                                          shell=body.shell_access,
                                           default_instructions=resolve_instructions(body.default_instructions),
                                           marui_execution=body.marui_execution)
             await save_runner_settings(owner_id, body)
@@ -1249,13 +1263,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("key_edit_forbidden", 409)
             await save_runner_settings(owner_id, body)
             shell = int(body.shell_access) if "shell_access" in body.model_fields_set else None
-            general_tools = int(body.general_tool_access) if "general_tool_access" in body.model_fields_set else None
             await db.run("""
-                UPDATE clients SET purpose=?, codex_access=?, antigravity_access=?, shell_access=COALESCE(?,shell_access),
-                    general_tool_access=COALESCE(?,general_tool_access),
-                    general_tool_approval_mode=CASE WHEN ?=0 THEN 'ask' ELSE general_tool_approval_mode END
+                UPDATE clients SET purpose=?, codex_access=?, antigravity_access=?, shell_access=COALESCE(?,shell_access)
                 WHERE owner_id=?
-            """, (body.purpose, int(body.codex), int(body.antigravity), shell, general_tools, general_tools, owner_id))
+            """, (body.purpose, int(body.codex), int(body.antigravity), shell, owner_id))
             await update_legacy_marui_execution(
                 owner_id, row, body.marui_execution if "marui_execution" in body.model_fields_set else None,
             )
@@ -1272,12 +1283,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             await save_runner_settings(owner_id, body)
             if row["role"] != "operator" and body.shell_access is not None:
                 await db.run("UPDATE clients SET shell_access=? WHERE owner_id=?", (int(body.shell_access),owner_id))
-            if row["role"] != "operator" and body.general_tool_access is not None:
-                await db.run("""
-                    UPDATE clients SET general_tool_access=?,
-                        general_tool_approval_mode=CASE WHEN ?=0 THEN 'ask' ELSE general_tool_approval_mode END
-                    WHERE owner_id=?
-                """, (int(body.general_tool_access), int(body.general_tool_access), owner_id))
             await update_legacy_marui_execution(owner_id, row, body.marui_execution)
             db.general_context.write_instructions(owner_id, resolve_instructions(body.default_instructions, owner_id) or "")
             return await key_row(owner_id)
@@ -1313,9 +1318,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     raise ApiError(exc.code, 422)
                 raise ApiError("invalid_service_skill_files", 422)
 
-    async def persist_skills(owner_id, current, skills, reason):
+    async def persist_skills(owner_id, current, skills, reason, origins=None):
         files = [file for skill in skills for file in skill["files"]]
-        if len(files) > 102 or sum(len(file["content"]) for file in files if not file.get("encoding")) > 122000 or sum(len(file["content"]) for file in files if file.get("encoding")) > 800000:
+        if sum(len(file["content"]) for file in files if file.get("encoding")) > 800000:
             raise ApiError("skill_files_limit", 422)
         for item in skills:
             validate_skill_scripts(item)
@@ -1324,17 +1329,23 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         revision = current["revision"] + 1
         await tool_history.record(db, owner_id, current["revision"], current["skills"], "baseline")
         await tool_testing.pending(db,owner_id,current["skills"],skills)
-        await packages.save(db, owner_id, revision, skills)
+        await packages.save(db, owner_id, revision, skills, reason=reason, origins=origins)
         await tool_history.record(db, owner_id, revision, skills, reason)
-        await db.run("DELETE FROM tool_library_index WHERE owner_id=?", (owner_id,))
         return await key_skills(owner_id)
 
-    async def save_managed_skills(owner, catalog, skills, reason):
+    def validate_skill_shape(skill):
+        entry=KeySkill.model_validate(skill)
+        skill["files"]=skill_files(entry,[])
+        skill["name"]=entry.name
+
+    db.validate_skill_shape=validate_skill_shape
+
+    async def save_managed_skills(owner, catalog, skills, reason, origins=None):
         body = KeySkillsEdit.model_validate(dict(revision=catalog["revision"], skills=skills))
         for entry, skill in zip(body.skills, skills):
             skill["files"] = skill_files(entry, [])
             skill["name"] = entry.name
-        return await persist_skills(owner, catalog, skills, reason)
+        return await persist_skills(owner, catalog, skills, reason, origins)
 
     db.save_managed_skills = save_managed_skills
 
@@ -1346,7 +1357,24 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             by_id = {skill["id"]: skill for skill in current["skills"]}
             by_name = {skill["name"].casefold(): skill for skill in current["skills"]}
             skills = []
-            for entry in body.skills:
+            if body.restore_skill is not None or body.restore_revision is not None:
+                sid=body.restore_skill
+                if sid not in by_id or body.skills or body.imported_index is not None:
+                    raise ApiError("invalid_skill_id",422)
+                old=await skill_history.previous(db,owner_id,sid,body.restore_revision)
+                if not old:
+                    raise ApiError("skill_version_missing",404)
+                affected=set(skill_edits.scripts(owner_id,by_id[sid]))|set(skill_edits.scripts(owner_id,old))
+                if affected & await tool_optimization.references(db,owner_id):
+                    raise ApiError("tool_in_use",409)
+                restored=[old if s["id"]==sid else s for s in current["skills"]]
+                if len({s["name"].casefold() for s in restored})!=len(restored):
+                    raise ApiError("duplicate_skill_tool",409)
+                return await save_managed_skills(owner_id,current,restored,"restore")
+            origins={}
+            if body.imported_index is not None and body.imported_index>=len(body.skills):
+                raise ApiError("invalid_skill_id",422)
+            for index,entry in enumerate(body.skills):
                 if entry.id is not None and entry.id not in by_id:
                     raise ApiError("invalid_skill_id", 422)
                 previous = by_id[entry.id] if entry.id else by_name.get(entry.name.casefold())
@@ -1355,9 +1383,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     "id": previous["id"] if previous else uid("skill"),
                     "name": entry.name, "content": entry.content, "files": files,
                 })
+                if index==body.imported_index:
+                    origins[skills[-1]["id"]]="import"
+                elif previous is None:
+                    origins[skills[-1]["id"]]="manual"
             if len({skill["id"] for skill in skills}) != len(skills):
                 raise ApiError("invalid_skill_id", 422)
-            return await persist_skills(owner_id, current, skills, "edit")
+            return await persist_skills(owner_id, current, skills, "edit", origins)
 
     async def brave_skill_id(owner, skills):
         if owner != os.getenv("BRAVE_KEY_OWNER_ID"):
@@ -1378,7 +1410,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             root = skill_import.inbox(db, owner)
             available = sorted(p.name for p in root.iterdir() if not p.is_symlink() and
                                (p.is_dir() or (p.is_file() and p.suffix.lower() == ".zip")))
-            return {**result, "can_edit": True, "imports": available}
+            cfg=await tool_policy.settings(db,owner)
+            metadata={}
+            for skill in result["skills"]:
+                sid=skill["id"]
+                metadata[sid]=dict(origin=await skill_history.origin(db,owner,sid),
+                    channels=skill_edits.channels(cfg,skill_edits.scripts(owner,skill)),
+                    service_linked=await skill_edits.shared(db,owner,sid),
+                    history=await skill_history.history(db,owner,sid))
+            return {**result, "can_edit": True, "imports": available, "skill_info":metadata}
 
     @app.get("/v1/skills/export")
     async def export_skill(skill_id: str, revision: int, tool_id: str | None = None, who=Owner):
@@ -1547,6 +1587,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 except SheetsMcpError:
                     continue
                 item = tool_runtime.receipt(j)
+                item["turn_id"] = j["turn_id"]
                 if j["job_id"] in db.tool_runtime.questions:
                     item["question"]=db.tool_runtime.questions[j["job_id"]][0]
                 item["progress"]=db.tool_runtime.progress.get(j["job_id"])
@@ -1650,7 +1691,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.get("/v1/tool-library/sdk")
     async def sdk_catalog(who=Owner):
-        return {"items":[dict(name=k,kind="builtin",contract=v) for k,v in sorted(tool_capabilities.SDK.items())]}
+        checks = None
+        if can_approve_general_tools(who):
+            async with db.lock:
+                checks = await execution_approval.targets(db, who["owner_id"])
+        return {"items": list(sdk_settings.items(checks))}
 
     @app.get("/v1/tool-library/proposals")
     async def tool_proposals(who=Owner):
@@ -1679,6 +1724,26 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         db.optimize_wake.set()
         return result
 
+    @app.get(library_ui.SESSIONS)
+    async def library_sessions(who=Owner):
+        async with db.lock:
+            return await library_ui.list_sessions(db, who["owner_id"])
+
+    @app.get(library_ui.SOURCE)
+    async def library_source(tool_id: ScriptID, version: VersionDigest, session_id: str | None = None, who=Owner):
+        try:
+            async with db.lock:
+                return await library_ui.source(db, who["owner_id"], session_id, tool_id, version)
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code, 409)
+
+    @app.post(library_ui.SESSIONS)
+    async def promote_session_tool(body: Promotion, who=Owner):
+        try:
+            return await library_ui.promote(service, who["owner_id"], body)
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code, 409)
+
     @app.get("/v1/tool-library")
     async def library_index(who=Owner):
         owner = who["owner_id"]
@@ -1689,17 +1754,17 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if report is None:
             raise ApiError("unauthorized", 401)
         async with db.lock:
-            settings = await tool_library.preferences(db, owner)
             await tool_policy.decorate(db, owner, report)
             await execution_approval.decorate(db, owner, report)
             report["diagnostics"]=await tool_diagnostics.status(db,owner)
             report["optimization"]=await tool_optimization.status(db,owner)
-        return {**report, "memory_search": settings}
+            await library_ui.decorate(db, owner, report)
+        return report
 
     @app.put("/v1/tool-library/first-use")
     async def first_use_settings(body:list[str],who=Owner):
         if not can_approve_general_tools(who):
-            raise ApiError("general_tool_access_required",403)
+            raise ApiError("service_development_access_required",403)
         if not set(body)<=tool_capabilities.GENERAL|{"gateway.file.*"}:
             raise ApiError("invalid_tool_arguments",422)
         async with db.tx():
@@ -1723,19 +1788,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not report:
                 raise ApiError("unauthorized", 401)
             return await tool_policy.save(db, owner, report, {k:v.model_dump() for k,v in body.edits.items()},
-                                          body.revision, body.memory_revision, body.enabled, body.retries, body.auto_register)
+                                          body.revision,body.retries)
         except tool_library.CatalogChanged:
             raise ApiError("tool_library_changed", 409)
         except ValueError:
             raise ApiError("invalid_tool_rule", 422)
 
-    @app.put("/v1/tool-library/load")
-    async def library_load(body: LibraryPreferences, who=Owner):
-        result = await tool_library.change_preferences(
-            db, who["owner_id"], body.revision, body.model_dump(exclude={"revision"}))
-        if result is None:
-            raise ApiError("tool_library_changed", 409)
-        return result
 
     async def history_target(owner, tool_id):
         current = await key_skills(owner)
@@ -1818,15 +1876,26 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
                 raise ApiError("invalid_api_key", 401)
-            return {"default_instructions": db.general_context.instructions(who["owner_id"])}
+            current=db.general_context.instructions(who["owner_id"])
+            return {"default_instructions":db.general_context.markdown(who["owner_id"],"AGENTS.md"),"revision":digest(current or "")}
 
     @app.put(CHAT_SETTINGS_PATH)
     async def save_chat_settings(body: ChatSettingsEdit, who=Owner):
         async with db.tx():
-            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
-                raise ApiError("invalid_api_key", 401)
-            db.general_context.write_instructions(who["owner_id"], body.default_instructions or "")
-        return {"default_instructions": body.default_instructions or ""}
+            owner=who["owner_id"]
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1",(owner,)):
+                raise ApiError("invalid_api_key",401)
+            ctx=db.general_context
+            if not ctx.markdown_path(owner,"AGENTS.md").exists() and body.expected_revision!=digest(""):
+                raise ApiError("memory_version_conflict",409)
+            try:
+                await service_documents.apply(db, owner, None, [{
+                    "action":"update" if ctx.markdown(owner,"AGENTS.md") is not None else "create",
+                    "path":"AGENTS.md","expected_revision":body.expected_revision,
+                    "content":body.default_instructions or ""}],"settings","설정에서 직접 편집")
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code,exc.status,exc.message) from exc
+        return {"default_instructions":body.default_instructions or ""}
 
     async def general_settings_view(owner_id: str) -> dict:
         settings = await get_cache_settings(db, owner_id)
@@ -1935,6 +2004,30 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         channels.update({row["channel"]: bool(row["connected"]) for row in rows})
         return {"enabled": bool(key["runner_enabled"]), "channels": channels}
 
+    @app.get(CHAT_GENERAL_SETTINGS_PATH + "/runner/storage")
+    async def runner_storage(who=Owner):
+        settings = await runner_channels(who)
+        # Both channels share the same Ubuntu filesystem. Do not enumerate files.
+        channel = next((c for c in ("general", "instant") if settings["channels"][c]), None)
+        if not settings["enabled"] or not channel:
+            return {**settings, "capacity": None}
+        try:
+            data = await tool_files.exchange(db, who["owner_id"], channel, {"action": "capacity"})
+            capacity = {key: data[key] for key in ("total", "used", "free")}
+            if (any(type(n) is not int or n < 0 for n in capacity.values())
+                    or not capacity["total"] or capacity["used"] + capacity["free"] > capacity["total"]):
+                raise ValueError
+            return {**settings, "capacity": capacity}
+        except (SheetsMcpError, OSError, TimeoutError, KeyError, ValueError) as exc:
+            raise ApiError(getattr(exc, "code", "runner_path_unavailable"), 409) from exc
+
+    @app.get(CHAT_GENERAL_SETTINGS_PATH + "/runner/execution")
+    async def runner_execution(who=Owner):
+        try:
+            return await tool_files.execution_status(db, who["owner_id"])
+        except (ClientError, TimeoutError, KeyError, TypeError, ValueError, SheetsMcpError) as exc:
+            raise ApiError("isolation_unavailable", 409) from exc
+
     @app.put(CHAT_GENERAL_SETTINGS_PATH + "/runner/{channel}")
     async def set_channel_runner(channel: Literal["general", "instant"], body: RunnerChannelEdit, who=Owner):
         async with db.tx():
@@ -1981,7 +2074,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                                          backend: Literal["antigravity"] = "antigravity", who=Owner):
         async with db.lock:
             client = await db.one("""
-                SELECT role, general_tool_access, general_tool_approval_mode
+                SELECT role, service_development_access, general_tool_approval_mode
                 FROM clients WHERE owner_id=? AND enabled=1
             """, (who["owner_id"],))
             if client is None:
@@ -1992,12 +2085,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def put_tool_approval_settings(body: ToolApprovalSettingsEdit, scope: Literal["tool"] | None = None,
                                          backend: Literal["antigravity"] = "antigravity", who=Owner):
         async with db.tx():
-            client = await db.one("SELECT role, general_tool_access FROM clients WHERE owner_id=? AND enabled=1",
+            client = await db.one("SELECT role, service_development_access FROM clients WHERE owner_id=? AND enabled=1",
                                   (who["owner_id"],))
             if client is None:
                 raise ApiError("invalid_api_key", 401)
             if not can_approve_general_tools(client):
-                raise ApiError("general_tool_access_required", 403)
+                raise ApiError("service_development_access_required", 403)
             await db.run("UPDATE clients SET general_tool_approval_mode=? WHERE owner_id=?", (body.mode, who["owner_id"]))
             return {"enabled": True, "mode": body.mode}
 
@@ -2063,7 +2156,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
                 raise ApiError("invalid_api_key", 401)
             try:
-                return db.general_context.upload(who["owner_id"], name, body)
+                return await service_documents.settings_save(db,who["owner_id"],None,name,body)
             except ServiceMemoryError as exc:
                 raise ApiError(exc.code, exc.status, exc.message) from exc
 
@@ -2071,7 +2164,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def save_general_document(name: str, body: GeneralMemoryPutBody, who=Owner):
         async with db.tx():
             try:
-                return db.general_context.save_document(who["owner_id"], name, body.content, body.expected_revision)
+                return await service_documents.settings_save(db,who["owner_id"],None,name,body)
             except ServiceMemoryError as exc:
                 raise ApiError(exc.code, exc.status, exc.message) from exc
 
@@ -2173,6 +2266,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         definition = get_service_definition(body.service_id)
         for filename, content in body.workspace.items():
             try:
+                if filename not in service_workspace.DEFAULT_DOCUMENTS:
+                    raise ApiError("invalid_markdown_filename",422)
                 service_workspace.validate_document(filename, content)
             except ServiceMemoryError as exc:
                 raise ApiError(exc.code, exc.status, exc.message) from exc
@@ -2232,10 +2327,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 await db.run("""
                     INSERT INTO managed_services (
                         registration_id, owner_id, service_id, enabled, ubuntu_runner, backend, model,
-                        instructions, mcp_connection_ref, ledger_ref, session_id, created_at, updated_at, chat_memory, chat_instructions, runner_file_mode, runner_shell_mode
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?,?)
+                        instructions,mcp_connection_ref,ledger_ref,session_id,created_at,updated_at,runner_file_mode,runner_shell_mode
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)
                 """, (reg_id, owner_id, body.service_id, int(body.enabled), int(body.ubuntu_runner), "codex", model,
-                      instructions, mcp_ref, ledger_serialized, now, now, body.chat_memory, body.chat_instructions,
+                      instructions, mcp_ref, ledger_serialized, now, now,
                       body.runner_file_mode, body.runner_shell_mode))
                 sid = await new_session(owner_id, spec, model, managed_service_id=reg_id)
                 if not definition or body.display_name or skill_ids or mcp_bindings:
@@ -2278,7 +2373,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 runner = body.ubuntu_runner if "ubuntu_runner" in body.model_fields_set else current["ubuntu_runner"]
                 if runner != current["ubuntu_runner"] and await managed_service_busy(registration_id, current["session_id"]):
                     raise ApiError("service_channel_busy", 409)
-                profile_fields = {"runner_file_mode", "runner_shell_mode", "chat_memory", "chat_instructions", "ubuntu_runner", "instructions", "skill_ids", "mcp_bindings", "display_name", "model",
+                profile_fields = {"runner_file_mode", "runner_shell_mode", "ubuntu_runner", "instructions", "skill_ids", "mcp_bindings", "display_name", "model",
                                   "mcp_connection_ref", "ledger_ref"}
                 if body.model_fields_set & profile_fields:
                     skill_ids = body.skill_ids if "skill_ids" in body.model_fields_set else json.loads(current["skill_ids"] or "[]")
@@ -2300,11 +2395,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 await db.run("""
                     UPDATE managed_services
                     SET model=?, instructions=?, mcp_connection_ref=?, ledger_ref=?, enabled=?, ubuntu_runner=?, updated_at=?,
-                        chat_memory=?,chat_instructions=?,runner_file_mode=?,runner_shell_mode=?
+                        runner_file_mode=?,runner_shell_mode=?
                     WHERE registration_id=? AND owner_id=?
                 """, (model, instructions, mcp_ref, ledger_serialized, enabled, int(runner), now,
-                      body.chat_memory if "chat_memory" in body.model_fields_set else current["chat_memory"],
-                      body.chat_instructions if "chat_instructions" in body.model_fields_set else current["chat_instructions"],
                       *body.modes_for(current),
                       registration_id, owner_id))
                 await service_documents.record_history(db,owner_id,registration_id,(current["revision"] or 0)+1,
@@ -2323,8 +2416,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             skills = await key_skills(who["owner_id"])
             connected = await db.all("""
-                SELECT s.*, c.service_id, settings.instructions AS work_instructions, settings.revision,
-                   COALESCE(settings.chat_memory,1) AS chat_memory, COALESCE(settings.chat_instructions,0) AS chat_instructions
+                SELECT s.*, c.service_id, settings.instructions AS work_instructions, settings.revision
                 FROM service_connections c
                 JOIN sessions s ON s.session_id=c.session_id AND s.owner_id=c.owner_id
                 LEFT JOIN connected_service_settings settings USING (connection_id)
@@ -2380,15 +2472,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "display_name": row["name"] or ("마루이 서비스" if row["service_id"] == "marui" else row["service_id"]),
             "service_online": marui_session_fields(row, who, now)["service_online"],
             "instructions": row["work_instructions"],
-            "chat_memory": bool(row["chat_memory"]),
-            "chat_instructions": bool(row["chat_instructions"]),
             "revision": row["revision"] or 0,
         }
 
     async def connected_service_row(owner_id, session_id):
         return await db.one("""
-            SELECT s.*, c.service_id, settings.instructions AS work_instructions, settings.revision,
-                   COALESCE(settings.chat_memory,1) AS chat_memory, COALESCE(settings.chat_instructions,0) AS chat_instructions
+            SELECT s.*, c.service_id, settings.instructions AS work_instructions, settings.revision
             FROM sessions s JOIN service_connections c
                 ON c.connection_id=s.service_connection_id AND c.session_id=s.session_id AND c.owner_id=s.owner_id
             LEFT JOIN connected_service_settings settings USING (connection_id)
@@ -2405,26 +2494,20 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 row = await connected_service_row(owner_id, session_id)
                 if row is None:
                     raise ApiError("service_config_changed", 409)
-                if body.model_fields_set - {"instructions", "chat_memory", "chat_instructions", "expected_revision"}:
+                if body.model_fields_set - {"instructions", "expected_revision"}:
                     raise ApiError("connected_service_settings_read_only", 403)
                 revision = row["revision"] or 0
                 if body.expected_revision is not None and body.expected_revision != revision:
                     raise ApiError("service_config_changed", 409)
-                changes = body.model_dump(include={"instructions", "chat_memory", "chat_instructions"}, exclude_unset=True)
+                changes = body.model_dump(include={"instructions"}, exclude_unset=True)
                 if changes:
-                    settings = {"instructions": row["work_instructions"], "chat_memory": row["chat_memory"],
-                                "chat_instructions": row["chat_instructions"]} | changes
-                    await db.run("""
-                        INSERT INTO connected_service_settings(connection_id,instructions,chat_memory,chat_instructions,revision)
-                        VALUES (?,?,?,?,?) ON CONFLICT(connection_id) DO UPDATE SET instructions=excluded.instructions,
-                        chat_memory=excluded.chat_memory, chat_instructions=excluded.chat_instructions, revision=excluded.revision
-                    """, (row["service_connection_id"], settings["instructions"], settings["chat_memory"],
-                          settings["chat_instructions"], revision + 1))
+                    settings=changes
+                    await service_documents.persist_instructions(db,owner_id,row["service_connection_id"],True,
+                        revision,row["work_instructions"],settings["instructions"],"설정")
                     await service_documents.record_history(db,owner_id,row["service_connection_id"],revision+1,
                                                            row["work_instructions"],settings["instructions"])
                     await invalidate_service_cache(db,owner_id,row["service_id"])
-                    row.update(work_instructions=settings["instructions"], chat_memory=settings["chat_memory"],
-                               chat_instructions=settings["chat_instructions"], revision=revision + 1)
+                    row.update(work_instructions=settings["instructions"],revision=revision+1)
                 return connected_service_view(row, who, time.time())
         registration_id = await owned_managed_service(who, session_id)
         return await update_managed_service(who["owner_id"], registration_id, body)
@@ -2476,7 +2559,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     return {"paths": service_workspace.names(root), "service_revision": row["revision"]}
                 if body is None:
                     return service_workspace.read(root, name)
-                return await service_workspace.save(service, owner, row, name, body)
+                return await service_documents.settings_save(db,owner,row,name,body)
         except ServiceMemoryError as exc:
             raise ApiError(exc.code, exc.status, exc.message) from exc
 
@@ -2498,32 +2581,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def service_workspace_upload(session_id: str, name: str, body: DocumentPart, who=Owner):
         return await service_workspace_request(who, session_id, name, body)
 
-    @app.get("/v1/sessions/{session_id}/service-memory")
-    async def chat_list_service_memory(session_id: str, who=Owner):
-        registration_id = await service_memory_scope(who, session_id)
-        try:
-            return await service.memory.list_files(who["owner_id"], registration_id)
-        except ServiceMemoryError as exc:
-            raise ApiError(exc.code, exc.status, exc.message) from exc
-
-    @app.put("/v1/sessions/{session_id}/service-memory/{topic}")
-    async def chat_put_service_memory(session_id: str, topic: str, body: MemoryPutBody, who=Owner):
-        registration_id = await service_memory_scope(who, session_id)
-        try:
-            return await service.memory.put_topic(
-                who["owner_id"], registration_id, topic, body.content,
-                source="user", expected_revision=body.expected_revision, summary=body.summary,
-            )
-        except ServiceMemoryError as exc:
-            raise ApiError(exc.code, exc.status, exc.message) from exc
-
-    @app.delete("/v1/sessions/{session_id}/service-memory/{topic}")
-    async def chat_delete_service_memory(session_id: str, topic: str, who=Owner):
-        registration_id = await service_memory_scope(who, session_id)
-        try:
-            return await service.memory.delete_topic(who["owner_id"], registration_id, topic, source="user")
-        except ServiceMemoryError as exc:
-            raise ApiError(exc.code, exc.status, exc.message) from exc
 
     @app.post("/v1/admin/keys/{owner_id}/services/{registration_id}/pause")
     async def pause_managed_service(owner_id: str, registration_id: str, _=ConsoleAdmin):
@@ -2632,47 +2689,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     await db.run("UPDATE sessions SET status='closed', updated_at=? WHERE session_id=?", (time.time(), old_id))
                 await db.run("DELETE FROM managed_services WHERE registration_id=? AND owner_id=?", (registration_id, owner_id))
                 await invalidate_service_cache(db, owner_id, current["service_id"])
+            await db.run("DELETE FROM markdown_versions WHERE owner_id=? AND scope=?",(owner_id,registration_id))
             service.memory.purge_service(owner_id, registration_id)
             return {"registration_id": registration_id, "status": "deleted"}
 
-    @app.get("/v1/admin/keys/{owner_id}/services/{registration_id}/memory")
-    async def admin_list_service_memory(owner_id: str, registration_id: str, _=ConsoleAdmin):
-        async with db.lock:
-            await target_client_row(owner_id)
-            await managed_service_row(owner_id, registration_id)
-        try:
-            return await service.memory.list_files(owner_id, registration_id)
-        except ServiceMemoryError as exc:
-            raise ApiError(exc.code, exc.status, exc.message) from exc
-
-    @app.get("/v1/admin/keys/{owner_id}/services/{registration_id}/memory/history")
-    async def admin_service_memory_history(owner_id: str, registration_id: str, _=ConsoleAdmin):
-        async with db.lock:
-            await target_client_row(owner_id)
-            await managed_service_row(owner_id, registration_id)
-        return {"data": await service.memory.read_history(owner_id, registration_id)}
-
-    @app.put("/v1/admin/keys/{owner_id}/services/{registration_id}/memory/{topic}")
-    async def admin_put_service_memory(owner_id: str, registration_id: str, topic: str, body: MemoryPutBody, _=ConsoleAdmin):
-        async with db.lock:
-            await target_client_row(owner_id)
-            await managed_service_row(owner_id, registration_id)
-        try:
-            return await service.memory.put_topic(
-                owner_id, registration_id, topic, body.content,
-                source="admin", expected_revision=body.expected_revision, summary=body.summary,
-            )
-        except ServiceMemoryError as exc:
-            raise ApiError(exc.code, exc.status, exc.message) from exc
-
-    @app.delete("/v1/admin/keys/{owner_id}/services/{registration_id}/memory/{topic}")
-    async def admin_delete_service_memory(owner_id: str, registration_id: str, topic: str, _=ConsoleAdmin):
-        async with db.lock:
-            await target_client_row(owner_id)
-            await managed_service_row(owner_id, registration_id)
-        try:
-            return await service.memory.delete_topic(owner_id, registration_id, topic, source="admin")
-        except ServiceMemoryError as exc:
             raise ApiError(exc.code, exc.status, exc.message) from exc
 
     @app.get("/v1/services/tasks/{task_id}/activity")
@@ -2799,10 +2819,22 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def current_turn(result):
         metric = await db.one("SELECT timings FROM metrics WHERE turn_id=?", (result["turn_id"],))
         item = view_turn(result, json.loads(metric["timings"]) if metric else None)
+        # Resolve only same-owner origins. Original artifact routes retain their
+        # channel checks and interactive state, without copying executable data.
+        media_sid, media_tid = result["session_id"], result["turn_id"]
+        delivery = await db.one("""SELECT src.session_id,orig.turn_id FROM schedule_results r
+            JOIN sessions dst ON dst.session_id=?
+            LEFT JOIN sessions src ON src.session_id=r.source_session_id AND src.owner_id=dst.owner_id
+            LEFT JOIN turns orig ON orig.turn_id=r.source_turn_id AND orig.session_id=src.session_id
+            WHERE r.turn_id=?""", (media_sid, media_tid))
+        if delivery:
+            item["schedule_result"] = {"source_session_id": delivery["session_id"]}
+            if delivery["turn_id"]:
+                media_sid, media_tid = delivery["session_id"], delivery["turn_id"]
         if item["message"] is not None:
-            images = await db.all("SELECT position, mime FROM reply_images WHERE turn_id=? ORDER BY position", (result["turn_id"],))
+            images = await db.all("SELECT position, mime FROM reply_images WHERE turn_id=? ORDER BY position", (media_tid,))
             if images:
-                item["message"]["images"] = [reply_reference(result["session_id"], result["turn_id"], image["position"], image["mime"])
+                item["message"]["images"] = [reply_reference(media_sid, media_tid, image["position"], image["mime"])
                                              for image in images]
         if result.get("marui_auto_route"):
             forwarded = await db.one("""
@@ -2844,7 +2876,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if svc_task["reply"]:
                 item["message"] = chat_plan.assistant_message(svc_task["reply"])
         if item["message"] is not None:
-            attachments = await artifact_references(db, result["session_id"], result["turn_id"])
+            attachments = await artifact_references(db, media_sid, media_tid)
             if attachments:
                 item["message"]["attachments"] = attachments
         plan = await db.one("SELECT * FROM chat_plans WHERE turn_id=?", (result["turn_id"],))
@@ -2856,6 +2888,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             labels["general"] = "일반 대화"
             state = {"phase": phase, "revision": plan["revision"], "approvals": []}
             rows = await chat_plan.results(db, result["turn_id"], time.time())
+            recovery = await db.one("SELECT history FROM plan_recovery WHERE turn_id=?",(result["turn_id"],))
+            if recovery:
+                state["changes"] = json.loads(recovery["history"])
+                state["reviewing"] = bool(await db.one("""SELECT 1 FROM service_batch_parts b
+                    JOIN turns t ON t.turn_id=b.part_turn_id WHERE batch_turn_id=? AND position<0
+                    AND t.status IN ('queued','running')""",(result["turn_id"],)))
+                state["amendment"] = phase=="approval" and bool(state["changes"])
             state["step_statuses"] = [r["status"] for r in rows if r["position"] < len(tasks)]
             state["deliveries"] = [
                 {"service_id": r["service_id"], "display_name": r["display_name"], "status": r["status"],
@@ -2923,7 +2962,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         message = item["message"] or {}
         if item["status"] == "completed" and not (message.get("content") or "").strip() and not (message.get("images") or message.get("attachments")):
             item.update(status="failed", error="empty_response", message=None)
-        notices = await db.all("SELECT code FROM turn_notices WHERE turn_id=? ORDER BY code", (result["turn_id"],))
+        notices = await db.all("SELECT code FROM turn_notices WHERE turn_id=? ORDER BY code", (media_tid,))
         if plan:
             # The original turn can finish before its children. Project verified memory
             # receipts on reload without replaying writes or appending events after completion.
@@ -2938,10 +2977,18 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             item["notices"] = sorted({notice["code"] for notice in notices})
         if result.get("superseded_by_turn_id"):
             item["superseded_by_turn_id"] = result["superseded_by_turn_id"]
-        card = await db.one("""SELECT q.* FROM automation_cards a JOIN schedules q USING(schedule_id)
-            WHERE a.turn_id=? AND q.status IN ('active','paused')""", (result["turn_id"],))
-        if card:
-            item["schedule"] = schedules.view(card)
+        cards=await db.all("""WITH source(id) AS (
+            SELECT ? UNION ALL SELECT part_turn_id FROM service_batch_parts WHERE batch_turn_id=?),
+            links AS (
+              SELECT turn_id,0 AS pos,schedule_id FROM automation_cards WHERE turn_id IN source
+              UNION ALL SELECT turn_id,position,schedule_id FROM automation_extra_cards WHERE turn_id IN source)
+            SELECT q.* FROM links a JOIN schedules q USING(schedule_id)
+            WHERE q.session_id=? AND q.status IN ('active','paused')
+            ORDER BY a.turn_id,a.pos""",(result["turn_id"],result["turn_id"],result["session_id"]))
+        if cards:
+            item["schedule"]=schedules.view(cards[0])
+            if len(cards)>1:
+                item["schedules"]=[schedules.view(card) for card in cards]
         if run:=await db.one("SELECT * FROM tool_optimizations WHERE turn_id=?",(result["turn_id"],)):
             item["optimization"]=tool_optimization.view(run)
         if event:=await scheduled_tools.card(db,result["turn_id"]):
@@ -3492,6 +3539,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 SELECT turn_id, status, input, created_at FROM turns WHERE session_id=? AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id) AND status IN ('running','queued')
                     AND marui_request_id IS NULL AND superseded_by_turn_id IS NULL
                     AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                    AND NOT EXISTS (SELECT 1 FROM vault_resumes WHERE turn_id=turns.turn_id)
                 ORDER BY (status='running') DESC, urgent DESC, ordinal
             """, (session_id,))
             pending = {"turn_id": pending_rows[0]["turn_id"], "status": pending_rows[0]["status"]} if pending_rows else None
@@ -3616,16 +3664,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if row is None:
             raise ApiError("marui_request_not_found", 404)
         if row["status"] == "running":
-            pending = await db.one("SELECT question,draft FROM document_questions WHERE step_id=? AND answered_by IS NULL",
-                                   (row["source_turn_id"],))
-            if pending:
-                body = body.model_copy(update={"reply":service_documents.question_text(pending["question"],json.loads(pending["draft"]))})
             await db.run("""
                 UPDATE marui_requests SET status=?, reply=?, completed_at=? WHERE request_id=?
             """, ("completed" if body.ok else "failed", body.reply, now, request_id))
             if row["source_turn_id"]:
                 await db.run("UPDATE turns SET output=? WHERE turn_id=?", (body.reply, row["source_turn_id"]))
-                if body.ok and not pending and (body.reply or "").strip():
+                if body.ok and (body.reply or "").strip():
                     target_meta = await db.one(
                         """
                         SELECT s.owner_id, COALESCE(c.service_id, 'marui') AS service_id
@@ -3957,6 +4001,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 for row in await db.all("""
                     SELECT * FROM turns WHERE session_id=? AND status='completed' AND superseded_by_turn_id IS NULL
                         AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                        AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
                     ORDER BY ordinal
                 """, (session_id,)):
                     turn_id = uid("turn")
@@ -4053,6 +4098,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     AND marui_request_id IS NULL AND superseded_by_turn_id IS NULL
                     AND (status='completed' OR (? AND status IN ('failed','cancelled','timed_out','unknown')))
                     AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                    AND NOT EXISTS (SELECT 1 FROM vault_resumes WHERE turn_id=turns.turn_id)
                     ORDER BY ordinal DESC LIMIT ?""", (session_id, before, include_incomplete, limit + 1))
                 page = list(reversed(rows[:limit]))
                 items = [dict(await current_turn(row), input=turn_input_payload(session_id, row)) for row in page]
@@ -4063,7 +4109,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         SELECT turn_id AS ref, 0 AS external, created_at FROM turns
                         WHERE session_id=? AND marui_request_id IS NULL AND superseded_by_turn_id IS NULL AND (
                             status='completed' OR (? AND status IN ('failed','cancelled','timed_out','unknown')))
+                          AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
                           AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                    AND NOT EXISTS (SELECT 1 FROM vault_resumes WHERE turn_id=turns.turn_id)
                         UNION ALL
                         SELECT request_id, 1, created_at FROM marui_requests
                         WHERE session_id=? AND (status='completed' OR (? AND status='failed'))
@@ -4078,6 +4126,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 rows = await db.all("""
                     SELECT * FROM turns WHERE session_id=?
                         AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                        AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
                     ORDER BY ordinal LIMIT ? OFFSET ?
                 """, (session_id, limit + 1, offset))
             items = []
@@ -4109,7 +4158,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def turn(session_id: str, turn_id: str, who=Owner):
         async with db.lock:
             await session_row(who["owner_id"], session_id)
-            return await current_turn(await turn_row(session_id, turn_id))
+            result = await current_turn(await turn_row(session_id, turn_id))
+            if result["status"]=="running" and await db.one("SELECT 1 FROM vault_resumes WHERE turn_id=?", (turn_id,)):
+                scopes = ["general","general_other"] if can_approve_general_tools(who) else []
+                if who["role"]=="operator":
+                    scopes.append("operator")
+                result["approvals"] = service.approvals.pending_for(turn_id,scopes=scopes)
+            return result
 
     @app.post("/v1/sessions/{session_id}/turns/{turn_id}/plan")
     async def decide_plan(session_id: str, turn_id: str, body: PlanDecision, who=Owner):
@@ -4120,13 +4175,20 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("session_requires_resume",409)
             row = await turn_row(session_id,turn_id)
             plan = await db.one("SELECT * FROM chat_plans WHERE turn_id=?",(turn_id,))
-            if not plan or not row["plan_mode"] or plan["phase"] != "approval" or plan["revision"] != body.revision:
+            amendment = await db.one("SELECT 1 FROM plan_recovery WHERE turn_id=? AND reviewed>0",(turn_id,))
+            if (not plan or not (row["plan_mode"] or amendment) or plan["phase"] != "approval"
+                    or plan["revision"] != body.revision or (amendment and body.action=="revise")):
                 raise ApiError("plan_decision_stale",409)
             if body.action == "approve":
                 await db.run("UPDATE chat_plans SET phase='executing' WHERE turn_id=?",(turn_id,))
             elif body.action == "cancel":
                 await db.run("UPDATE chat_plans SET phase='cancelled' WHERE turn_id=?",(turn_id,))
-                await db.run("UPDATE turns SET output='계획을 취소했습니다.' WHERE turn_id=?",(turn_id,))
+                if amendment:
+                    for part in await chat_plan.results(db,turn_id,time.time()):
+                        await chat_plan.copy_artifacts(db,part["part_turn_id"],turn_id,append=True,
+                            general_plan_step=part["service_id"]=="general" and part["status"]=="completed")
+                await db.run("UPDATE turns SET output=? WHERE turn_id=?",
+                             ("남은 계획을 취소했습니다. 이미 실행한 작업은 유지됩니다." if amendment else "계획을 취소했습니다.",turn_id))
             else:
                 if not body.note.strip():
                     raise ApiError("plan_revision_required",422)
@@ -4141,6 +4203,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             await session_row(who["owner_id"], session_id)
             row = await turn_row(session_id, turn_id)
+            if await db.one("SELECT 1 FROM vault_resumes WHERE turn_id=?", (turn_id,)):
+                raise ApiError("turn_retry_unavailable",409)
             item = await current_turn(row)
         if item["status"] not in {"failed", "cancelled", "timed_out", "unknown"} or not row["input"]:
             raise ApiError("turn_retry_unavailable", 409)
@@ -4209,8 +4273,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         view, _ = await interactive_context(who["owner_id"], session_id, turn_id, position)
         data=view.controls()
         async with db.lock:
-            source=await db.one("""SELECT r.session_id FROM scheduled_tool_runs r JOIN sessions s USING(session_id)
-                WHERE r.delivery_turn=? AND s.owner_id=? AND s.status IN ('active','idle')""",(turn_id,who["owner_id"]))
+            source=await db.one("""SELECT s.session_id FROM schedule_results r JOIN sessions s ON s.session_id=r.source_session_id
+                WHERE r.turn_id=? AND s.owner_id=? AND s.status IN ('active','idle')""",(turn_id,who["owner_id"]))
         data["source_session"]=source["session_id"] if source else session_id
         if view.actions and view.actions[0].connection:
             async with db.lock:
@@ -4220,6 +4284,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 except SheetsMcpError as exc:
                     raise ApiError(exc.code,409) from None
                 data["secure"]={"name":tool["name"],"target":card["target"],"stored":bool(card["used"])}
+                if card["used"]:
+                    resume = await db.one("SELECT turn_id FROM vault_resumes WHERE card_id=?", (card["id"],))
+                    if resume:
+                        data["secure"]["resume_turn"] = resume["turn_id"]
         for action in data.get("actions",[]):
             if action.get("tool_id"):
                 prefix="card:"+digest(encoded([turn_id,position,action["id"]]))+":"
@@ -4263,7 +4331,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             require_browser_origin(request)
             if not who.get("login"):
                 raise ApiError("settings_login_required",403)
-            result=await secure_actions.deliver(db,who["owner_id"],session_id,turn_id,position,action,body)
+            async def enqueue(message):
+                session = await session_row(who["owner_id"],session_id)
+                require_backend(who,session["backend"])
+                return await queue(request,session_id,message)
+            result=await secure_actions.deliver(db,who["owner_id"],session_id,turn_id,position,action,body,enqueue)
+            if result.get("resume_turn"):
+                service.wake.set()
             return JSONResponse(result,headers={"Cache-Control":"no-store"})
         except SheetsMcpError as exc:
             raise ApiError(exc.code,409) from None
@@ -4316,7 +4390,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         action = next((item for item in view.actions if item.id == action_id), None)
         if not action or action.connection or set(body.inputs) != {field.id for field in action.inputs}:
             raise ApiError("invalid_preview_action", 422)
-        if not await key_runner.channel_enabled(db, owner, channel):
+        if action.python and not await key_runner.channel_enabled(db, owner, channel):
             raise ApiError("runner_disconnected", 403)
         if owner in active_preview_actions:
             raise ApiError("preview_busy", 409)
@@ -4397,8 +4471,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         stream=view.stream
         if not isinstance(stream,interactive_view.ToolStream):
             raise ApiError("invalid_preview_action",422)
-        if not await key_runner.channel_enabled(db,owner,channel):
-            raise ApiError("runner_disconnected",403)
         try:
             async with db.lock:
                 session=await session_row(owner,session_id)
@@ -4437,8 +4509,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("approval_expired",409)
             _,nonce,stamp,proof,stream=reviews.pop(key)
             session=await session_row(owner,session_id)
-        if not await key_runner.channel_enabled(db,owner,channel):
-            raise ApiError("runner_disconnected",403)
         try:
             receipt=await db.tool_runtime.enqueue(owner,session_id,stream.tool_id,stream.version,
                 stream.arguments,"live:"+digest(nonce),backend=session["backend"],turn=turn_id,
@@ -4608,6 +4678,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 session = await session_row(owner, session_id)
                 require_backend(who, session["backend"])
                 queued_row = await turn_row(session_id, turn_id)
+                if await db.one("""SELECT 1 FROM vault_resumes r JOIN turns t USING(turn_id)
+                        WHERE t.session_id=? AND (t.turn_id=? OR t.status='running')""",(session_id,turn_id)):
+                    raise ApiError("session_busy",409)
                 if queued_row["status"] != "queued":
                     raise ApiError("turn_not_queued", 409)
                 running_row = await db.one("""
@@ -4666,7 +4739,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def decide_tool(session_id: str, turn_id: str, approval_id: str, body: ToolDecision, who=Owner):
         runner_future = None
         async with db.tx():
-            grants = await db.one("SELECT role, shell_access, general_tool_access FROM clients WHERE owner_id=? AND enabled=1",
+            grants = await db.one("SELECT role, shell_access, service_development_access FROM clients WHERE owner_id=? AND enabled=1",
                                   (who["owner_id"],))
             if grants is None:
                 raise ApiError("shell_approval_required", 403)
@@ -4675,9 +4748,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             row = await turn_row(session_id, turn_id)
             if row["status"] != "running" or row["cancel_requested"]:
                 raise ApiError("approval_closed", 409)
-            if body.decision in {*execution_approval.MODES,"tool_turn","read_turn"}:
+            if body.decision=="skill_choices":
+                if not can_approve_general_tools(grants) or not service.approvals.choose_skills(turn_id,approval_id,body.skills):
+                    raise ApiError("approval_closed",409)
+            elif body.decision in ("rename","replace"):
+                if not service.approvals.resolve_name(turn_id,approval_id,body.decision,body.name):
+                    raise ApiError("approval_closed",409)
+            elif body.decision in {*execution_approval.MODES,"tool_turn","read_turn"}:
                 if not can_approve_general_tools(grants):
-                    raise ApiError("general_tool_access_required",403)
+                    raise ApiError("service_development_access_required",403)
                 if not await service.approvals.decide_specific(who["owner_id"],turn_id,approval_id,body.decision):
                     raise ApiError("approval_closed",409)
             elif body.decision == "allow_service":

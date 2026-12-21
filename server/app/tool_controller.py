@@ -285,9 +285,17 @@ class Pool:
         elif network is not False:
             raise web.HTTPBadRequest()
         inference=spec.pop("inference",False) if isinstance(spec,dict) else False
+        from . import tool_packages
+        options={}
+        if isinstance(spec,dict):
+            if spec.pop("javascript",False) is True:
+                options["javascript"]=True
+            if "packages" in spec:
+                options["packages"]=tool_packages.normalize(spec.pop("packages"))
         validate(spec,inference=direct and inference is True)
         if not ID.fullmatch(jid) or spec["scope"] not in self.ctl.allowed:
             raise web.HTTPForbidden()
+        spec.update(options)
         stamp=checksum(canonical(["direct",spec] if direct else spec))
         async with self.lock:
             existing = self.db.execute("SELECT hash,status FROM jobs WHERE id=?",(jid,)).fetchone()
@@ -347,7 +355,9 @@ class Pool:
         name, spec = state["name"],state["spec"]
         # Finish bounded Docker creation before releasing the name on cancellation.
         state["provisioning"] = True
-        image = await self.docker("image","inspect",self.image,"--format","{{.Id}}")
+        from . import tool_packages
+        ref=tool_packages.tag(spec["scope"],spec["packages"]) if spec.get("packages") else self.image
+        image = await self.docker("image","inspect",ref,"--format","{{.Id}}")
         if state.setdefault("image",image)!=image:
             raise ValueError("image_changed")
         volume = await self.environment(state,name,image)
@@ -363,6 +373,10 @@ class Pool:
         worker = ["-I","-B","-u","-c",WORKER]
         if state["profile"] == NETWORK:
             worker = ["-ISB","-u","-c",f"DIRECT={direct!r}\n"+NETWORK_GUARD+"\n"+WORKER]
+        if spec.get("javascript"):
+            js=Path(__file__).with_name("runner_skill_worker.js").read_text()
+            worker=["-ISB","-u","-c","DIRECT="+repr(direct)+"\n"+NETWORK_GUARD+
+                    "\nimport os\nos.execv('/usr/local/bin/node',['node','-e',"+repr(js)+"])"]
         guest_root = state["guest_root"]
         user = "0:0" if guest_root else "65534:65534"
         state["container_id"]=await self.docker("create",*limits(name,self.namespace,state["profile"],direct=direct,guest_root=guest_root),"--user",user,*mount,
@@ -499,6 +513,8 @@ class Pool:
     def register(self, app):
         from . import sdk_packages
         sdk_packages.register(self,app)
+        from . import tool_packages
+        tool_packages.register(self,app)
         app.on_startup.append(self.open)
         app.on_shutdown.append(self.close)
         app.router.add_get("/jobs/{jid}/frame",self.frame)

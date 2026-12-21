@@ -118,15 +118,20 @@ class OutputTail:
         self.start = start
         self.pending = ""
         self.started = False
+        self.header = ""
 
     def visible(self, delta):
         if self.started:
+            if "\n" not in self.header and len(self.header) <= 1024:
+                self.header += delta[:1025 - len(self.header)]
             return ""
         value = self.pending + delta
         if self.start in value:
             self.started = True
             self.pending = ""
-            return value.split(self.start, 1)[0]
+            text, _, rest = value.partition(self.start)
+            self.header = rest[:1025]
+            return text
         for size in range(min(len(value), len(self.start) - 1), 0, -1):
             if value.endswith(self.start[:size]):
                 self.pending = value[-size:]
@@ -146,11 +151,34 @@ class ArtifactOutput:
         self.preview_errors = {}
         self.reuse = {}
         self.catalog = None
+        self.invalid_preview = False
+        self.intro = ""
+        self.streaming = False
+        self.preparing = False
+
+    def preview_stage(self):
+        # Inspect only the bounded, machine-readable header. Never send file data.
+        if self.display or any(n.endswith(".marui.json") for n in self.files):
+            return "preview"
+        header, newline, _ = self.tail.header.partition("\n")
+        if not newline and len(header) <= 1024:
+            return None
+        try:
+            metadata = json.loads(header)
+        except ValueError:
+            return "attachment"
+        if isinstance(metadata, dict) and (metadata.get("preview") or "display" in metadata or
+                "reuse" in metadata or str(metadata.get("name")).endswith(".marui.json")):
+            return "preview"
+        return "attachment"
 
     def prompt(self):
         return (
             "Gateway downloadable files for this turn only. When the user wants a file, attach its exact generated "
-            "contents after the visible reply, using one block per file, up to five files individually, more files are combined into a ZIP. "
+            "contents using one block per file. For inline previews, display or reuse start directly with the "
+            "MARUI_FILE block before any reply text. Put all blocks first, then a brief caption on a new line "
+            "after the last end delimiter. Never claim the browser has displayed a card. For ordinary downloads "
+            "put blocks after the visible reply. Attach up to five files individually, more files are combined into a ZIP. "
             "Use a single filename without directories. For text, use encoding text and raw file contents. "
             "For binary, use encoding base64 and valid base64 of the actual file; do not guess bytes. "
             "Do not use Markdown fences around the blocks. Use this exact format (the final delimiter needs its own line):\n"
@@ -163,7 +191,21 @@ class ArtifactOutput:
         )
 
     def visible(self, delta):
-        return self.tail.visible(delta)
+        text = self.tail.visible(delta)
+        if self.catalog is None:
+            return text
+        # Tools may already have staged a preview before the first model token.
+        if self.display or any(n.endswith(".marui.json") for n in self.files) or self.tail.started:
+            self.intro = ""
+            return ""
+        # Older agents put a short caption before the file marker. Bound the
+        # lookahead so long ordinary answers still stream, including Markdown.
+        if not self.streaming:
+            self.intro += text
+            if len(self.intro) <= 48:
+                return ""
+            text, self.intro, self.streaming = self.intro, "", True
+        return text
 
     def add(self, name, content, encoding):
         if not valid_name(name) or name in self.files:
@@ -196,19 +238,22 @@ class ArtifactOutput:
         visible, marker, remainder = (output or "").partition(self.start)
         if not marker:
             return output
+        caption = ""
         for block in remainder.split(self.start):
             header, newline, rest = block.partition("\n")
-            contents, end, _ = rest.partition("\n" + self.end)
+            contents, end, after = rest.partition("\n" + self.end)
             if rest.startswith(self.end):
-                contents, end = "", self.end
-            if not newline or not end or len(header) > 1024:
-                continue
+                contents, end, after = "", self.end, rest[len(self.end):]
             try:
-                metadata = json.loads(header)
+                metadata = json.loads(header) if newline and len(header) <= 1024 else None
             except ValueError:
+                metadata = None
+            if not isinstance(metadata, dict) or not end or (after and not after.startswith(("\n", "\r\n"))):
+                self.invalid_preview = True
+                caption = ""
                 continue
-            if not isinstance(metadata, dict):
-                continue
+            # The caption follows the final complete block, never a partial one.
+            caption = after.strip()
             if self.catalog is not None:
                 width = metadata.pop("width", None)
                 if width not in ("small", "medium", "wide"):
@@ -224,7 +269,16 @@ class ArtifactOutput:
                             or (valid_name(metadata["name"]) and metadata["name"] in self.files
                                 and self.files[metadata["name"]] == artifact_bytes(metadata["name"], contents, metadata["encoding"]))):
                         self.display[metadata["name"]] = width or "medium"
+                    else:
+                        self.invalid_preview = True
+                    continue
+                if metadata.get("preview") is False:
+                    metadata.pop("preview")
+                if {"display", "reuse", "preview"} & metadata.keys():
+                    self.invalid_preview = True
                     continue
             if set(metadata) == {"name", "encoding"}:
                 self.add(metadata["name"], contents, metadata["encoding"])
-        return visible.rstrip()
+            elif self.catalog is not None:
+                self.invalid_preview = True
+        return "\n\n".join(part for part in (visible.rstrip(), caption) if part)

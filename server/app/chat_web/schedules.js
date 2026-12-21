@@ -24,10 +24,10 @@
   const fields = form.elements;
   const clock = new Intl.DateTimeFormat("ko-KR", {dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Seoul"});
   const local = date => new Date(+new Date(date) + 32400000).toISOString().slice(0,16);
-  const labels = {tool:"도구 직접 실행",waiting:"승인 대기",ready:"실행 대기",queued:"대기열 등록",
+  const labels = {tool:"도구 직접 실행",waiting:"실행 준비",approved:"승인 완료",ready:"실행 대기",queued:"대기열 등록",
     checking:"파일 확인 중",expired:"만료",rejected:"거절",message:"단순 메시지",ai:"AI 작업",service:"서비스 실행",proactive:"자율 발화",
     completed:"완료",failed:"실패",retry:"재시도 예정",skipped:"건너뜀",unknown:"결과 미확인",
-    cancelled:"취소",timed_out:"시간 초과",awaiting_confirmation:"승인 대기"};
+    cancelled:"취소",timed_out:"시간 초과",awaiting_confirmation:"추가 정보 필요"};
   let tab = "list", data, editing, filter = "", sequence = 0, category = "all", stateFilter = "";
   const path = sid => sessionPath(sid) + "/schedules";
   const name = s => s.instant ? "Instant" : s.name || s.service_id || s.session_id.slice(-10);
@@ -64,7 +64,6 @@
     const line = node("div","schedule-actions");
     async function perform(verb) {
       if (verb === "delete" && !confirm("이 예약을 삭제할까요?")) return;
-      if (verb === "run" && !confirm("예약 시각을 유지하고 지금 한 번 실행할까요?")) return;
       const manual=verb==="run" && item.kind==="tool";
       if(manual && !manualRequests.has(item.schedule_id)) manualRequests.set(item.schedule_id,newRequestId());
       await api(path(item.session_id) + "/" + item.schedule_id + "/" + verb,"POST",undefined,
@@ -89,7 +88,8 @@
     box.dataset.schedule = item.schedule_id;
     const when = item.status === "paused" ? "일시정지" : clock.format(new Date(item.next_run_at)) + " (한국 시간)";
     box.append(node("strong","",item.title), node("p","",item.content),
-      node("small","",[labels[item.kind], item.repeat_label, when].join(" · ")));
+      node("small","",[labels[item.kind], item.repeat_label, when, "결과 수신 · Instant"].join(" · ")));
+    if (item.tool?.review) box.append(node("small","", "모델 검토 · 추가 실행 최대 "+item.tool.review.max_steps+"회"));
     if (full) box.append(button(sessionName(item.session_id),async()=>{
       el("chat-settings").close();
       await openSession(item.session_id);
@@ -119,7 +119,6 @@
     select.onchange = () => {
       filter = select.value;
       list.replaceChildren();
-      for(const r of data.pending || []) if(!filter || r.session_id===filter) occurrence(list,r);
       for (const item of data.data) if ((!filter || item.session_id === filter) && (!stateFilter || stateFilter===item.status)) card(list,item,true);
       if (!list.childElementCount) list.append(node("p","muted","등록된 예약이 없습니다."));
     };
@@ -135,6 +134,37 @@
 
   let tools=[], tool, args={}, file, toolSession, toolRequest=0;
   const pretty = value=>JSON.stringify(value,null,2);
+  let goal="", steps=[];
+  function renderSteps() {
+    el("review-text").textContent=goal || "예시 · 결과를 확인하고 조건을 만족할 때만 다음 도구를 실행하세요.";
+    const list=el("review-list");
+    list.replaceChildren();
+    steps.forEach((step,i)=>{
+      const match=tools.find(t=>t.tool_id===step.tool_id && t.version===step.version);
+      const row=node("div","editor-label-row");
+      row.append(node("strong","",(i+1)+". "+(match?.name || "연결 또는 버전 확인 필요")));
+      const remove=button("",()=>{steps.splice(i,1);renderSteps();});
+      row.append(window.actionIcon(remove,"remove","후속 도구 "+(i+1)+" 삭제"));
+      list.append(row,node("pre","",pretty(step.arguments)));
+    });
+    el("review-add").disabled=steps.length>=5 || !tools.length;
+  }
+  el("review-edit").onclick=event=>showFullscreenEditor({
+    title:"검토 목표와 조건", text:goal, trigger:event.currentTarget, maxLength:1600,
+    onSave:async text=>{goal=text.trim();renderSteps();}
+  });
+  el("review-add").onclick=event=>{
+    const t=tools[el("review-choice").selectedIndex];
+    if (!t || steps.length>=5) return;
+    showFullscreenEditor({title:t.name+" · 후속 도구 입력값 (JSON 객체)",text:"{}",mono:true,maxLength:32000,
+      trigger:event.currentTarget,onSave:async text=>{
+        let value;
+        try { value=JSON.parse(text); } catch {}
+        if(!value || typeof value!=="object" || Array.isArray(value)) throw new Error("JSON 객체를 입력하세요.");
+        steps.push({tool_id:t.tool_id,version:t.version,arguments:value});
+        renderSteps();
+      }});
+  };
   function renderChoices() {
     const root=el("direct-choices"), term=el("direct-search").value.trim().toLowerCase();
     root.replaceChildren();
@@ -162,15 +192,8 @@
   function showTool() {
     el("direct-name").textContent=tool ? tool.name+" · "+tool.version.slice(0,12) : "도구 한 개를 선택하세요.";
     el("direct-contract").hidden=!tool;
-    const readsState=tool?.operations?.some(name=>name.startsWith("gateway.state."));
-    if(tool) {
-      const sourceOnly=readsState || tool.channel.startsWith("service:");
-      for(const opt of fields.delivery.options) opt.disabled=sourceOnly && opt.value!=="source";
-      if(sourceOnly) fields.delivery.value="source";
-    }
     if(tool) el("direct-contract").querySelector("pre").textContent=[
       ...(tool.operations?.length?["사용 기능 · "+tool.operations.join(", ")]:[]),
-      ...(readsState?["상태 조회 결과는 원래 대화에서만 받을 수 있습니다."]:[]),
       tool.channel,tool.check==="verified"?"검증 완료":"첫 실행 시 검증",pretty(tool.schema),
       tool.packages.length?"패키지 "+pretty(tool.packages):"추가 패키지 없음"].join("\n");
     el("direct-args").textContent=pretty(args);
@@ -178,10 +201,15 @@
     el("direct-edit").disabled=!tool;
     el("direct-file").hidden=!tool || tool.channel.startsWith("service:");
     el("direct-clear").hidden=!file;
-    el("direct-updates").hidden=!file || fields.approval.value!=="scope";
-    fields.hours.parentElement.hidden=fields.approval.value==="fixed";
-    fields.hours.disabled=fields.hours.parentElement.hidden || fields.kind.value!=="tool";
-    fields.recipient.parentElement.hidden=fields.delivery.value!=="session";
+    const review=fields.review.checked && fields.kind.value==="tool";
+    el("direct-clock").hidden=!fields.clock.checked;
+    el("direct-review").hidden=!review;
+    el("direct-plain").hidden=review;
+    fields.max_steps.disabled=!review;
+    fields.max_steps.required=review;
+    fields.allow_search.parentElement.hidden=!!tool?.channel.startsWith("service:") || !Number(fields.max_steps.value);
+    el("direct-updates").hidden=!file;
+    el("review-tools").hidden=!Number(fields.max_steps.value);
   }
   async function loadTools(s) {
     const token=++toolRequest;
@@ -190,19 +218,22 @@
     el("direct-search").value="";
     el("direct-choices").textContent="도구를 불러오는 중…";
     const saved=editing?.tool;
-    fields.delivery.value=saved?.delivery || (s.service_id?"source":"instant");
-    for(const op of fields.delivery.options) op.disabled=!!s.service_id && op.value!=="source";
-    fields.recipient.replaceChildren(new Option("수신 대화 선택",""),...data.sessions
-      .filter(x=>!x.service_id && !x.service_connection_id && ["active","idle"].includes(x.status))
-      .map(x=>new Option(name(x),x.session_id)));
-    fields.recipient.value=saved?.recipient || "";
-    fields.approval.value=saved?.approval || "always";
-    fields.hours.value=saved?.hours || 24;
+    fields.clock.checked=!!saved?.clock;
+    fields.review.checked=!!saved?.review;
+    fields.max_steps.value=saved?.review?.max_steps ?? 2;
+    fields.allow_search.checked=!!saved?.review?.allow_search && !s.service_id;
+    goal=saved?.review?.goal || "";
+    steps=[...(saved?.review?.steps || [])];
+    renderSteps();
     fields.allow_updates.checked=!!saved?.file?.allow_updates;
     try {
       const result=await api(base+"/tools/"+encodeURIComponent(toolSession));
       if(token!==toolRequest) return;
       tools=result.data;
+      const choice=el("review-choice");
+      choice.replaceChildren(...tools.map(t=>new Option(t.category+" · "+t.name,t.tool_id)));
+      dropdowns.get(choice)?.();
+      renderSteps();
       tool=tools.find(t=>t.tool_id===saved?.tool_id && t.version===saved.version);
       if(tool) {args=saved.arguments; file=saved.file;}
       else if(saved) el("schedule-editor-error").textContent="기존 버전을 선택할 수 없습니다. 도구와 입력을 다시 확인하세요.";
@@ -232,12 +263,12 @@
     box.dataset.occurrence=item.id;
     box.dataset.runState=item.state;
     box.dataset.runDelivery=item.delivery;
-    const expired=item.state==="waiting" && Date.parse(item.expires)<=Date.now();
-    const status=expired?"만료":labels[item.state]||item.state;
+    const status=labels[item.state]||item.state;
     box.append(node("strong","",item.title+" · "+status),node("p","",item.name+" · "+item.version.slice(0,12)+
       (item.upgraded?" · 호환 버전으로 갱신":"")+(item.manual?" · 수동 실행":"")));
+    if(item.delivery==="review") box.append(node("small","","모델이 결과를 검토하고 있습니다."));
     if(item.path) box.append(node("small","",item.path+" → "+item.field));
-    const note=node("p","muted",expired?"승인 기한이 지났습니다.":item.detail);
+    const note=node("p","muted",item.detail);
     note.setAttribute("role","status");
     box.append(note);
     const line=node("div","schedule-actions");
@@ -252,30 +283,12 @@
         for(const b of line.querySelectorAll("button")) b.disabled=false;
       }
     }
-    if(item.state==="waiting" && !expired) {
-      box.dataset.deadline=item.expires;
-      const destination={instant:"Instant",failure:"실패 시에만 Instant",source:"예약을 만든 대화",
-        session:data?.sessions?.find(s=>s.session_id===item.target)?.name || item.target};
-      box.append(node("p","","결과 수신 · "+destination[item.destination]),
-        node("pre","",pretty(item.arguments)),node("small","","승인 기한 "+clock.format(new Date(item.expires))+" (한국 시간)"));
-      box.append(node("small","muted","다음 회차가 먼저 오면 이 요청은 만료됩니다."));
-      line.append(button("이번 회차 승인",()=>act("approve")),button("거절",()=>act("reject")));
-    }
     if(item.delivery==="failed" && parent.tagName==="DETAILS") {
-      const target=node("select");
-      target.id="delivery-"+item.id;
-      target.setAttribute("aria-label","결과를 다시 보낼 대화");
-      target.add(new Option("수신 대화 선택",""));
-      for(const s of data.sessions) if(["active","idle"].includes(s.status) && !s.service_connection_id &&
-        (item.channel.startsWith("service:") ? s.session_id===item.session_id : !s.service_id)) target.add(new Option(name(s),s.session_id));
-      line.append(target,button("결과만 다시 전달",()=>{
-        if(target.value) return act("deliver","?target="+encodeURIComponent(target.value));
-        note.textContent="수신 대화를 선택하세요.";
-      }));
+      line.append(button("Instant에 결과만 다시 전달",()=>act("deliver")));
     }
-    if(item.delivery==="failed") note.textContent+=" · 전달 실패. 예약 실행 기록에서 수신처를 선택하세요.";
+    if(item.delivery==="failed") note.textContent+=" · 전달 실패. 실행 기록에서 결과만 다시 전달할 수 있습니다.";
+    if(item.delivery==="pending") note.textContent+=" · Instant 전달 대기 중";
     if(line.childElementCount) box.append(line);
-    if(line.querySelector("select")) bindDropdown(line.querySelector("select"),dropdownScope.signal);
     parent.append(box);
   }
 
@@ -289,6 +302,10 @@
     if(s?.service_connection_id && fields.kind.value==="tool") fields.kind.value="message";
     const direct=fields.kind.value==="tool";
     el("direct-fields").hidden=!direct;
+    const interval=fields.repeat.value==="interval";
+    el("schedule-interval").hidden=!interval;
+    fields.interval_minutes.disabled=!interval;
+    fields.interval_minutes.required=interval;
     fields.content.closest("section").hidden=direct;
     if(direct && s && toolSession!==s.session_id) void loadTools(s);
     showTool();
@@ -322,6 +339,7 @@
     fields.at.value = local(item?.at || Date.now()+3600000);
     fields.limit.value = item?.remaining ?? "";
     fields.until.value = item?.until ? local(item.until) : "";
+    fields.interval_minutes.value=item?.interval_minutes ?? 60;
     const days = el("schedule-days");
     days.replaceChildren();
     [..."월화수목금토일"].forEach((day,i)=>{
@@ -355,20 +373,24 @@
     if (spec.kind==="service") spec.service_id=fields.service_id.value;
     if (spec.kind==="tool") {
       const fail=text=>{el("schedule-editor-error").textContent=text;};
-      if(!fields.hours.disabled && !fields.hours.value) return fail("승인 대기 시간을 입력하세요.");
       if(!tool || toolSession!==sid) return fail("실행할 도구를 선택하세요.");
-      if(fields.delivery.value==="session" && !fields.recipient.value) return fail("수신 대화를 선택하세요.");
       if(file && Object.hasOwn(args,file.field)) return fail("입력값에서 파일에 사용할 필드를 빼 주세요.");
       spec.content="";
-      spec.tool={tool_id:tool.tool_id,version:tool.version,arguments:args,approval:fields.approval.value,
-        hours:fields.hours.disabled?24:Number(fields.hours.value),delivery:fields.delivery.value};
-      if(spec.tool.delivery==="session") spec.tool.recipient=fields.recipient.value;
-      if(file) spec.tool.file={...file,allow_updates:spec.tool.approval==="scope" && fields.allow_updates.checked};
+      spec.tool={tool_id:tool.tool_id,version:tool.version,arguments:args};
+      if(fields.clock.checked) spec.tool.clock=true;
+      if(fields.review.checked) {
+        if(!goal) {el("review-edit").focus();return fail("검토 목표와 실행 조건을 작성하세요.");}
+        const count=Number(fields.max_steps.value);
+        spec.tool.review={goal,max_steps:count,allow_search:count>0 && !tool.channel.startsWith("service:") && fields.allow_search.checked,
+                          steps:count>0 ? steps : []};
+      }
+      if(file) spec.tool.file={...file,allow_updates:fields.allow_updates.checked};
     }
     if (spec.repeat!=="once") {
       spec.limit = Number(fields.limit.value) || null;
       spec.until = fields.until.value || null;
     }
+    if(spec.repeat==="interval") spec.interval_minutes=Number(fields.interval_minutes.value);
     if (spec.repeat==="custom") spec.days = [...el("schedule-days").querySelectorAll(":checked")].map(c=>+c.value);
     const submit = form.querySelector('[type="submit"]');
     submit.disabled=true;
@@ -613,13 +635,11 @@
     if (!fromHistory) popModalHistoryFor(["chat-settings-panel"]);
     reset();
     if (compactSettings.matches) {
-      currentSettingsPanel = "general";
-      dialog.dataset.view = "menu";
-      syncSettingsHeader();
+      setSettingsView(null);
       el("schedule-settings-nav").focus();
     } else {
-      void showChatSettingsPanel("general");
-      el("general-settings-nav").focus();
+      void showChatSettingsPanel(defaultSettingsPanel);
+      el(defaultSettingsPanel + "-settings-nav").focus();
     }
   }
 
@@ -658,10 +678,10 @@
   dialog.addEventListener("close",reset);
   window.scheduleUI={load,actions,card,occurrence,enter,back,syncHeader};
 
-  let polling=false;
+  let polling=false, pollAfter=0;
   const cursor=new Map();
   async function poll(){
-    if(polling || document.hidden || !el("signin").hidden)return;
+    if(polling || Date.now()<pollAfter || document.hidden || !el("signin").hidden)return;
     polling=true;
     const sid=selected?.session_id || "", token=viewToken;
     const after=cursor.get(sid) || Date.now()/1000;
@@ -679,13 +699,14 @@
         if(!result.data.length)return;
       }
       for(const turn of result.data) {
-        if(!turn.tool_schedule && !turn.optimization && !turn.extension) continue;
+        if(!turn.schedule_result && !turn.tool_schedule && !turn.optimization && !turn.extension) continue;
         const old=el("messages").querySelector('[data-turn-id="'+CSS.escape(turn.turn_id)+'"]');
         if(!old) continue;
         if(turn.extension && Number(old.querySelector(".extension-card")?.dataset.revision)>=turn.extension.revision) continue;
         if(turn.optimization && old.querySelector(".optimization-card")?.dataset.updated===turn.optimization.updated) continue;
-        const prior=old.querySelector(".direct-run");
-        if(turn.tool_schedule && prior?.dataset.runState===turn.tool_schedule.state && prior.dataset.runDelivery===turn.tool_schedule.delivery) continue;
+        const prior=old.querySelector(".direct-run,.schedule-result");
+        if(turn.schedule_result && prior?.classList.contains("schedule-result")) continue;
+        if(!turn.schedule_result && turn.tool_schedule && prior?.dataset.runState===turn.tool_schedule.state && prior.dataset.runDelivery===turn.tool_schedule.delivery) continue;
         const fragment=document.createDocumentFragment();
         renderHistoryPage([turn],sid,fragment);
         old.replaceWith(fragment);
@@ -702,18 +723,11 @@
       }
       if(result.data.length)await api(base+"/seen","POST",result.data.map(t=>t.turn_id));
       if(!activeTurnFor(sid))cursor.set(sid,result.data.at(-1)?.ready || after);
-    }catch{ /* Retry on the next visible polling interval. */ }
+    }catch(error){
+      if(error.retryAfter) pollAfter=Date.now()+error.retryAfter*1000;
+    }
     finally{polling=false;}
   }
-  function checkDeadlines() {
-    for(const card of document.querySelectorAll(".direct-run[data-deadline]")) {
-      if(Date.parse(card.dataset.deadline)>Date.now()) continue;
-      delete card.dataset.deadline;
-      card.querySelector(".schedule-actions")?.remove();
-      card.querySelector("[role=status]").textContent="승인 기한이 지났습니다.";
-      if(dialog.open && body.contains(card) && !editor.open) void load();
-    }
-  }
-  setInterval(()=>{checkDeadlines(); void poll();},5000);
+  setInterval(poll,5000);
   document.addEventListener("visibilitychange",poll);
 })();

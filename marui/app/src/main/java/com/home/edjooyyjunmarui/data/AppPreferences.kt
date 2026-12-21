@@ -237,6 +237,27 @@ class AppPreferences(context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    internal fun timerHistory(): List<JSONObject> {
+        val entries = JSONArray(prefs.getString("auto_off_history", "[]") ?: "[]")
+        return (0 until entries.length()).map { entries.getJSONObject(it) }
+    }
+
+    internal fun saveTimerState(schedules: List<DeviceSchedule>, records: List<JSONObject>) {
+        val ids = records.map { it.getString("timer_id") }.toSet()
+        val history = records + timerHistory().filterNot { it.getString("timer_id") in ids }
+        val before = prefs.getString(KEY_DEVICE_SCHEDULES, "[]")
+        val oldHistory = prefs.getString("auto_off_history", "[]")
+        check(JSONArray(before ?: "[]").length() == getDeviceSchedules().size) {
+            "기존 예약을 모두 읽지 못했습니다. 저장을 중단합니다."
+        }
+        if (!prefs.edit().putString(KEY_DEVICE_SCHEDULES, JSONArray(schedules.map { it.toJson() }).toString())
+                .putString("auto_off_history", JSONArray(history.take(100)).toString()).commit()) {
+            // Android updates the in-memory map even when the disk write fails.
+            prefs.edit().putString(KEY_DEVICE_SCHEDULES, before).putString("auto_off_history", oldHistory).commit()
+            error("타이머를 저장하지 못했습니다.")
+        }
+    }
+
     fun saveDeviceSchedules(schedules: List<DeviceSchedule>) {
         val arr = org.json.JSONArray()
         schedules.forEach { arr.put(it.toJson()) }

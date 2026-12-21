@@ -25,7 +25,7 @@ async def test_existing_thread_refreshes_memory_tools_once(server):
         await db.run("UPDATE sessions SET service_tool_signature=? WHERE session_id=?",
                      ("previous-memory-tool-list",sid))
     after = await probe("after-memory-upgrade")
-    assert "general_memory_edit" in after["names"]
+    assert "markdown_document" in after["names"]
     assert "library-probe before-memory-upgrade" in after["history"]
     new = await current()
     assert new["codex_thread_id"] != old["codex_thread_id"]

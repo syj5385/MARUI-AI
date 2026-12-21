@@ -2,8 +2,7 @@ package com.home.edjooyyjunmarui.routine
 
 import android.content.Context
 import com.home.edjooyyjunmarui.data.AppPreferences
-import com.home.edjooyyjunmarui.schedule.DeviceSchedule
-import com.home.edjooyyjunmarui.schedule.ScheduleManager
+import com.home.edjooyyjunmarui.schedule.AutoOffTimers
 import com.home.edjooyyjunmarui.smarthome.data.DeviceCategory
 import com.home.edjooyyjunmarui.smarthome.data.LgThinQProvider
 import com.home.edjooyyjunmarui.smarthome.data.ProviderType
@@ -13,14 +12,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import java.time.LocalDateTime
-import java.time.ZoneId
+import org.json.JSONObject
 
-data class RoutineActionResult(
+data class RoutineActionResult @JvmOverloads constructor(
     val deviceName: String,
     val ok: Boolean,
     val detail: String,
-    val powerApplied: Boolean = ok
-)
+    val powerApplied: Boolean = ok,
+    val timer: JSONObject? = null
+) {
+    internal fun describe() = JSONObject().put("device_name", deviceName).put("ok", ok)
+        .put("detail", detail).put("power_applied", powerApplied).put("timer", timer)
+}
 
 data class RoutineRunSummary(
     val routineName: String,
@@ -130,29 +133,20 @@ object RoutineExecutor {
             }
         }
 
-        // If turned ON with a durationMinutes timer, register a one-shot auto-OFF schedule
-        val mins = action.durationMinutes
-        if (result.powerApplied && action.turnOn && mins != null && mins > 0) {
-            val offTime = LocalDateTime.now().plusMinutes(mins.toLong())
-            val offEpoch = offTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val autoOffSchedule = DeviceSchedule(
-                id = "routine_timer_${action.deviceId}" + if (action.componentId == "main") "" else "_${action.componentId}",
-                deviceId = action.deviceId,
-                componentId = action.componentId,
-                provider = action.provider,
-                deviceName = action.deviceName,
-                turnOn = false,
-                hour = offTime.hour,
-                minute = offTime.minute,
-                repeatDays = emptySet(),
-                oneShotEpochMillis = offEpoch,
-                enabled = true,
-                restoreLastState = false
-            )
-            ScheduleManager.upsertSchedule(context, autoOffSchedule)
+        val minutes = action.durationMinutes
+        if (!action.turnOn || minutes == null || minutes <= 0) return result
+        if (!result.powerApplied || isDemo) {
+            return result.copy(ok = false, powerApplied = false,
+                detail = if (isDemo) "데모 기기에서는 자동 꺼짐을 등록하지 않습니다." else result.detail,
+                timer = JSONObject().put("status", "not_registered"))
         }
-
-        return result
+        return try {
+            val timer = AutoOffTimers.register(context, action, minutes)
+            result.copy(timer = timer, detail = result.detail + " · 자동 꺼짐 " + timer.getString("off_at"))
+        } catch (_: Exception) {
+            result.copy(ok = false, detail = "켜기 전송 성공 · 자동 꺼짐 등록 미확인. 타이머를 조회해 주세요.",
+                timer = JSONObject().put("status", "registration_unconfirmed"))
+        }
     }
 
     private suspend fun executeSmartThingsAction(

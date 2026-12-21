@@ -36,7 +36,7 @@ async def registration(db, owner, session, turn):
         JOIN runner_channels r ON r.owner_id=m.owner_id AND r.channel=CASE WHEN src.instant THEN 'instant' ELSE 'general' END
         WHERE m.owner_id=? AND m.service_id='household-ledger' AND m.enabled=1 AND m.ubuntu_runner=1
           AND c.enabled=1 AND c.runner_enabled=1 AND c.codex_access=1 AND r.connected=1
-          AND (c.role='operator' OR c.general_tool_access=1)
+          AND (c.role='operator' OR c.service_development_access=1)
           AND src.status IN ('active','idle','expired') AND src.managed_service_id IS NULL AND src.service_connection_id IS NULL AND t.status='completed' AND t.superseded_by_turn_id IS NULL
     """, (session, turn, owner))
 
@@ -55,7 +55,7 @@ class CardBridge(SkillBridge):
         if self.read_only:
             allowed.difference_update({"state.get", "state.put"})
         if self.confirming:
-            allowed.add("mcp.google-sheets.sheets_batch_update")
+            allowed.update({"mcp.google-sheets.sheets_batch_update", "mcp.google-sheets.sheets_ensure_row"})
         return CardOperations(self, skill_id, allowed.intersection(permissions))
 
 
@@ -178,6 +178,10 @@ async def expense(gateway, owner, session, turn, position, operation, body):
             result = await call("ledger_confirm_draft", {"draft_id": key, "version": draft["version"]})
         state = {}
         if result:
+            if result.get("status") == "blocked" and result.get("reason") in (
+                    "sheet_capacity_unknown", "sheet_expansion_failed", "sheet_expansion_api_error",
+                    "sheet_expansion_permission_denied", "sheet_expansion_unavailable"):
+                raise SheetsMcpError(result["reason"])
             if result.get("status") != "recorded" or result.get("sheet", {}).get("verified") is not True:
                 raise SheetsMcpError("write_needs_verification")
             state["receipt"] = {"entry": draft["entry"], "range": result["sheet"].get("range"), "at": time.time()}

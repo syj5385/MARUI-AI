@@ -55,7 +55,9 @@ async def native_notifications(db, owner, after):
             FROM notification_events n JOIN automation_messages a USING(turn_id)
             JOIN turns t USING(turn_id) JOIN sessions s USING(session_id)
             LEFT JOIN session_notifications sn ON sn.session_id=t.session_id
-            WHERE s.owner_id=? AND n.id>? AND n.created>? AND COALESCE(sn.push,1)=1
+            LEFT JOIN schedule_results sr ON sr.turn_id=t.turn_id AND a.kind IN ('schedule_result','schedule_failure','tool_result','tool_failure')
+            LEFT JOIN session_notifications src ON src.session_id=sr.source_session_id
+            WHERE s.owner_id=? AND n.id>? AND n.created>? AND COALESCE(sn.push,1)=1 AND COALESCE(src.push,1)=1
             AND (NOT ? OR a.seen=0) AND (? OR n.failed=0)
             ORDER BY n.id LIMIT 50""", (cfg.preview, owner, after, now-3600, cfg.skip_open, cfg.failure))
         return {"cursor": rows[-1]["id"] if len(rows) == 50 else latest, "data": [
@@ -81,11 +83,15 @@ async def send_pending(db):
             if msg["kind"] in ("tool_result","tool_approval","tool_failure","tool_pause") and not await can_notify(
                     db,owner,msg["turn_id"],msg["session_id"]):
                 continue
-            failed = msg["kind"] in ("tool_failure","tool_pause") or (msg["service_status"] or msg["status"]) in ("failed", "timed_out", "unknown", "cancelled")
+            failed = msg["kind"] in ("tool_failure","tool_pause","schedule_failure") or (msg["service_status"] or msg["status"]) in ("failed", "timed_out", "unknown", "cancelled")
             if ((failed and not cfg.failure) or (cfg.skip_open and msg["seen"])
                     or (quiet(cfg, now) and (not cfg.exception or msg["kind"] == "proactive"))):
                 continue
             if await db.one("SELECT 1 FROM session_notifications WHERE session_id=? AND push=0", (msg["session_id"],)):
+                continue
+            if msg["kind"] in ("schedule_result","schedule_failure","tool_result","tool_failure") and await db.one("""
+                    SELECT 1 FROM schedule_results r JOIN session_notifications sn ON sn.session_id=r.source_session_id
+                    WHERE r.turn_id=? AND sn.push=0""", (msg["turn_id"],)):
                 continue
             # Store only a short-lived reference. Web Push is a separate device transport.
             await db.run("INSERT OR IGNORE INTO notification_events(turn_id,created,failed) VALUES(?,?,?)",

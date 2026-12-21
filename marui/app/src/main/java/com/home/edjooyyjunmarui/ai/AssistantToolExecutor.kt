@@ -55,7 +55,12 @@ class AssistantToolExecutor(
             beforeTool(if (read) "마루이 홈 조회 중…" else "마루이 홈 요청 처리 중…")
             val result = try {
                 if (!read && key in completed) completed.getValue(key)
-                else execute(call).also { if (!read && JSONObject(it).optBoolean("ok")) completed[key] = it }
+                else execute(call).also {
+                    if (!read) {
+                        val response = JSONObject(it)
+                        if (response.optBoolean("ok") || response.optBoolean("attempted")) completed[key] = it
+                    }
+                }
             } catch (e: Exception) {
                 coroutineContext.ensureActive()
                 JSONObject().put("ok",false).put("error",e.message ?: "도구 요청을 확인해 주세요.").toString()
@@ -102,7 +107,7 @@ class AssistantToolExecutor(
         val tool = call.strictText("tool")
         val input = JSONObject(call.toString()).apply { remove("type"); remove("tool") }
         if (tool != "list_devices" && tool != "get_device_details") {
-            val result = RoutineTools(context,prefs) { devices() }.execute(tool,input)
+            val result = RoutineTools(context, prefs, smartThings = smartThingsProvider) { devices() }.execute(tool,input)
             if (tool in listOf("control_device","control_devices","run_routine")) cachedDevices = null
             return result.toString()
         }

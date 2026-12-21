@@ -3,8 +3,31 @@
   "toolPermission": "strict",
   "enableTerminalSandbox": true,
   "permissions": {
-    "allow": ["mcp(marui/terminal)", "mcp(marui/general_memory_search)", "mcp(marui/general_memory_read)", "mcp(marui/general_memory_write)", "mcp(marui/general_fact_lookup)", "mcp(marui/general_web_search)", "mcp(marui/general_web_open)", "mcp(marui/general_markdown_edit)", "mcp(marui/workspace_read_file)", "mcp(marui/workspace_apply_patch)"],
-    "ask": ["read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)"],
-    "deny": ["command(*)", "unsandboxed(*)", "read_file(/state)", "write_file(/state)", "read_file(/run)", "write_file(/run)", "read_file(/proc)", "read_file(/sys)"]
+    "allow": [
+      "mcp(marui/terminal)",
+      "mcp(marui/general_fact_lookup)",
+      "mcp(marui/general_web_search)",
+      "mcp(marui/general_web_open)",
+      "mcp(marui/workspace_read_file)",
+      "mcp(marui/workspace_apply_patch)",
+      "mcp(marui/markdown_document)"
+    ],
+    "ask": [
+      "read_file(*)",
+      "write_file(*)",
+      "read_url(*)",
+      "execute_url(*)",
+      "download_url(*)"
+    ],
+    "deny": [
+      "command(*)",
+      "unsandboxed(*)",
+      "read_file(/state)",
+      "write_file(/state)",
+      "read_file(/run)",
+      "write_file(/run)",
+      "read_file(/proc)",
+      "read_file(/sys)"
+    ]
   }
 }

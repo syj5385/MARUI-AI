@@ -32,11 +32,19 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
             }
             return
         }
+        val timer = scheduleId.startsWith(AutoOffTimers.PREFIX)
+        if (timer) {
+            val work = Intent(AutoOffTimers.ACTION).putExtra(ScheduleManager.EXTRA_SCHEDULE_ID, scheduleId)
+            if (runCatching { RoutineStartScheduler.enqueue(appCtx, work) }.getOrDefault(false)) return
+        }
         val pendingResult = goAsync()
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                executeSchedule(appCtx, scheduleId)
+                if (timer) AutoOffTimers.execute(appCtx, scheduleId)
+                else executeSchedule(appCtx, scheduleId)
+            } catch (error: Exception) {
+                android.util.Log.e("ScheduleAlarmReceiver", "Schedule execution failed", error)
             } finally {
                 pendingResult.finish()
             }

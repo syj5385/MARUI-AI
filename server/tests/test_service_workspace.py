@@ -55,27 +55,6 @@ async def test_create_edit_upload_restart_delete(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant",[True,False])
-async def test_verified_handoff_and_permissions(server,instant):
-    source,api,row=await setup_docs(server,instant)
-    root=api+"/service-workspace/documents/"
-    for name in ["SOUL.md","USER.md","MEMORY.md","journal"]:
-        result=await ask(server,source,"test-service:notes:handoff-"+name)
-        assert "리비전" in result["message"]["content"],result
-        path=journal_name() if name=="journal" else name
-        assert "검증한 서비스 원칙" in (await server.get(root+path,headers=KEY)).json()["content"]
-    assert journal_name() in (await server.get(root[:-1],headers=KEY)).json()["paths"]
-    assert (await server.patch(api+"/service-settings",headers=KEY,json={"chat_instructions":False,"chat_memory":False})).is_success
-    for name in ["IDENTITY.md","USER.md"]:
-        before=(await server.get(root+name,headers=KEY)).json()
-        result=await ask(server,source,"test-service:notes:handoff-"+name)
-        assert "service_document_unavailable" in result["message"]["content"],result
-        assert (await server.get(root+name,headers=KEY)).json()==before
-    personal=server.gateway.db.general_context
-    assert all("검증한 서비스 원칙" not in (personal.markdown("first",n) or "") for n in DEFAULT_DOCUMENTS)
-
-
-@pytest.mark.asyncio
 async def test_legacy_files_migrate_once_and_keep_skill_access(server):
     source,api,row=await setup_docs(server)
     db=server.gateway.db
@@ -119,19 +98,19 @@ async def test_paraphrased_handoff_has_verified_source_and_commit_checks(server,
             VALUES('internal',?,'running','i',?,2,'task')""",(sid,json.dumps(forwarded)))
     turn = await db.one("SELECT t.*,s.owner_id,s.managed_service_id FROM turns t JOIN sessions s USING(session_id) WHERE turn_id='internal'")
     tools = service_documents.own_tools(server.gateway,turn,"notes",asyncio.Event())
-    target = dict(document="memory",topic="MEMORY.md")
-    assert (await tools["service_document_read"].call(target))[0]
-    proposal = dict(target,key="정산 단위",value="원",evidence="없는 위임문")
-    ok, result = await tools["service_document_propose"].call(proposal)
-    assert not ok and "service_document_unverified" in result
-    async def decide(service, actor, data):
-        assert data["request"] == original and data["handoff"] == forwarded
-        return {"decision":"allow"}
-    monkeypatch.setattr(document_context,"decide",decide)
-    proposal["evidence"]=forwarded
-    assert (await tools["service_document_propose"].call(proposal))[0]
+    target=dict(scope="service",action="read",path="MEMORY.md")
+    assert set(tools)=={"markdown_document"}
+    call=tools["markdown_document"].call
+    ok,out=await call(target)
+    assert ok,out
+    assert not (await call(target|dict(scope="shared")))[0]
+    assert not (await call(target|dict(service_id="terminal")))[0]
     async with db.tx():
-        await db.run("UPDATE managed_services SET chat_memory=0 WHERE registration_id=?",(reg,))
-        assert "service_document_unavailable" in str(await service_documents.finalize(server.gateway,turn))
+        await db.run("INSERT INTO markdown_grants VALUES('human',?,'USER.md')",(reg,))
+    assert (await call(dict(scope="shared",action="read",path="USER.md")))[0]
+    assert not (await call(target|dict(scope="shared")))[0]
+    async with db.tx():
+        await db.run("UPDATE managed_services SET enabled=0 WHERE registration_id=?",(reg,))
+    assert not (await call(target|dict(action="update",expected_revision=json.loads(out)["revision"],append=forwarded)))[0]
     doc = (await server.get(api+"/service-workspace/documents/MEMORY.md",headers=KEY)).json()
-    assert "정산 단위" not in doc["content"]
+    assert forwarded not in doc["content"]

@@ -27,7 +27,7 @@ PERMISSION_FAILURE = re.compile(r"permission[_ ]denied|permission[^\n]{0,50}deni
 MARUI_TERMINAL_TITLE = re.compile(r"Run (?:mcp_marui(?:_[0-9a-f]{8})?_terminal|marui(?:_[0-9a-f]{8})?/terminal)")
 MARUI_MEMORY_TITLE = re.compile(
     r"Run (?:mcp_marui(?:_[0-9a-f]{8})?_|marui(?:_[0-9a-f]{8})?/)"
-    r"(?:library_[0-9a-f]{24}|tool_(?:search|describe|call|develop)|report_progress|general_(?:memory_(?:search|read|write)|fact_lookup|markdown_edit)|workspace_(?:read_file|apply_patch))"
+    r"(?:library_[0-9a-f]{24}|tool_(?:search|describe|call|develop)|report_progress|general_fact_lookup|markdown_document|workspace_(?:read_file|apply_patch))"
 )
 
 
@@ -70,7 +70,7 @@ class ACPConnection:
     async def write(self, **message):
         async with self.write_lock:
             try:
-                self.writer.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
+                self.writer.write(json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False).encode("utf-8", "backslashreplace") + b"\n")
                 await asyncio.wait_for(self.writer.drain(), RPC_TIMEOUT)
             except (OSError, TimeoutError) as exc:
                 raise BackendError("antigravity_disconnected", 502) from exc
@@ -165,7 +165,7 @@ class ACPConnection:
         if isinstance(tool, dict) and isinstance(tool.get("toolCallId"), str) and blocked:
             tool = self.tool_calls.get(sid, {}).get(tool["toolCallId"], {}) | tool
         reason = None
-        if (blocked and sid not in self.general_approvals and options.get("allow_once")
+        if (blocked and options.get("allow_once")
                 and isinstance(tool, dict) and read_product_guide(tool)):
             option = options["allow_once"]
         elif sid in self.terminal_bridges and options.get("allow_once") and isinstance(tool, dict) and marui_terminal_bridge(tool):

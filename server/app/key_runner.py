@@ -19,11 +19,13 @@ CHAT_GUIDANCE = (
     "Do not repeat completed writes. Report connection or execution failures. Service and SDK policies are separate."
 )
 
+ATTACHMENT_NOTE = (" Check attached_files and any preview_errors. Attachment does not confirm display. "
+                   "Repair invalid cards before replying. Never repeat a write to retry display.")
 NAME = "ubuntu_runner_shell"
 SERVICE_SPEC = {
     "name": NAME, "type": "function",
     "description": ("Run Bash as root inside the connected key’s Ubuntu guest, subject to the channel approval policy. The guest disk persists. To attach generated or existing files to the user's conversation, "
-                    "provide output_files with their workspace paths. For existing files omit script."),
+                    "provide output_files with their workspace paths. For existing files omit script." + ATTACHMENT_NOTE),
     "inputSchema": {
         "type":"object", "properties":{
             "script":{"type":"string"},
@@ -37,7 +39,7 @@ SPEC = {
     **SERVICE_SPEC,
     "description": ("Run Bash as root in the connected Ubuntu Runner at /workspace without shell or file "
                     "approval in general and Instant chat, including Plan. Disk changes persist. "
-                    "Use output_files for workspace attachments. Omit script to attach existing files."),
+                    "Use output_files for workspace attachments. Omit script to attach existing files." + ATTACHMENT_NOTE),
 }
 
 
@@ -204,6 +206,9 @@ class SkillRunner:
                     from . import vault,skill_files,tool_history
                     async with self.db.lock:
                         script=tool_history.target(self.owner,await skill_files.load(self.db,self.owner),self.binding[0])
+                        if not script:
+                            from .tool_runtime import temporary_target
+                            script=await temporary_target(self.db,self.owner,sid,*self.binding)
                         auth=await vault.resolve(self.db,self.owner,script,arguments["arguments"],
                             "service:"+operations.bridge.registration_id) if script and vault.fields(script) else None
                     if auth:
@@ -285,8 +290,8 @@ async def reconcile(db, socket):
                                      timeout=aiohttp.ClientTimeout(total=90)) as http:
         while True:
             async with db.lock:
-                rows = await db.all("SELECT owner_id,runner_ram_gib,runner_disk_gib,runner_external_network,tool_runner_root,runner_restart_generation FROM clients WHERE enabled=1 AND runner_enabled=1 ORDER BY owner_id")
-            desired = {digest(row["owner_id"]): {"disk_gib": row["runner_disk_gib"], "ram_gib": row["runner_ram_gib"],
+                rows = await db.all("SELECT owner_id,runner_enabled,runner_ram_gib,runner_disk_gib,runner_external_network,tool_runner_root,runner_restart_generation FROM clients WHERE enabled=1 ORDER BY owner_id")
+            desired = {digest(row["owner_id"]): {"ubuntu":bool(row["runner_enabled"]), "disk_gib": row["runner_disk_gib"], "ram_gib": row["runner_ram_gib"],
                        "external": bool(row["runner_external_network"]), "tool_root": bool(row["tool_runner_root"]), "restart": row["runner_restart_generation"]} for row in rows}
             if desired != last or elapsed >= 10:
                 try:

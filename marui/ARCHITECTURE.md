@@ -149,7 +149,8 @@ app/src/main/
   - `MarkdownRenderer.stripForTts()`가 마크다운, 이모지, URL, 괄호 부연설명을 제거한 텍스트만 읽음.
 - **사용자 지정 기본 지침**: 설정에서 입력한 텍스트가 새 세션 시작 시 `[사용자 지정 기본 지침]`으로 자동 주입됨.
 - **AI 도구 호출 루프 (`AssistantActivity` 최대 20회 + `AssistantToolExecutor` 30초 기기 캐시)**:
-  - `ToolInstructions.kt`와 `RoutineTools.kt`에 도구 계약과 실행 경로를 정의한다. 기기 조회/직접 제어 4개, 루틴 관리 7개, 동작 편집 4개, 시각 관리 5개, 기록 조회 2개다.
+  - `ToolInstructions.kt`와 `RoutineTools.kt`에 도구 계약과 실행 경로를 정의한다. 기기 조회/직접 제어 4개, 루틴 관리 7개, 동작 편집 4개, 시각 관리 5개, 기록 조회 2개, 자동 꺼짐 타이머 3개다.
+  - 앱 비서와 Marui 원격 요청의 control_device는 단일 스위치의 power=on과 duration_seconds(1~59 정수)를 함께 받는다. TimedPower.kt에서 기기와 구성 요소·계정을 고정한 채 켜기, 앱 내부 대기, 끄기를 처리한다. 모델 응답과 무관하게 끄기를 한 번 시도하며 대기 중 취소되면 곧바로 끄기를 시도한다. 시도한 명령은 같은 요청에서 동일 인자로 반복하지 않는다. 응답이 없으면 전송 여부가 불확실하므로 재전송하지 않는다. 마지막 전원은 최대 세 번 읽고 확인할 수 없으면 unknown으로 돌려준다. 앱 프로세스 종료나 네트워크 장애에 대한 실행 보장은 없다.
   - 입력에 시간 없는 즉시 제어는 저장하지 않는다. 같은 루틴에 대한 일괄 변경은 `update_routine.edits`로 검증 후 저장한다. 원격 요청 ID는 최근 128개를 보관한다.
 
 ### 4.6 직접 실행 및 시간 자동화
@@ -160,7 +161,10 @@ app/src/main/
   - 루틴과 예약을 함께 변경할 때는 백업 복원과 동일하게 `ScheduleManager`, `RoutineStartScheduler` 순서로 잠근다.
 - **복합 루틴 (`RoutineExecutor` + `RoutineListDialog`)**:
   - 여러 기기의 상세 제어 동작을 하나의 씬으로 묶어 원터치 또는 AI 음성으로 실행.
-  - **유지 시간 (`durationMinutes`)**: 켜기 동작에 지정 시 `ScheduleManager`에 `routine_timer_<deviceId>` 1회성 자동 꺼짐 예약을 자동 등록.
+  - **유지 시간 (`durationMinutes`)**: 켜기 응답 후 `AutoOffTimers`에서 같은 제공자·기기·구성 요소의 기존 타이머를 일회성 자동 꺼짐으로 교체한다. 기존 `routine_timer_` 예약도 조회할 수 있다. 데모는 등록하지 않는다.
+  - 앱 비서 및 연결된 원격 서비스는 `ToolInstructions.kt`를 공유한다. `control_device`, `control_devices`, 즉시 실행한 `run_routine`의 기기별 `timer`와 루틴 실행 기록에서 등록 결과를 확인한다. `power_applied`는 전송 응답이다. `scheduled`는 알람 요청과 저장 확인을 뜻한다. `exact_alarm=false`면 지연될 수 있다. 미확인 명령을 재전송하지 않는다.
+  - `list_auto_off_timers`는 활성 목록, `include_history=true`는 최근 100건도 표시하며 `timer_id`로 한 건의 결과를 찾는다. `update_auto_off_timer`는 최신 ID와 `after_minutes`(지금부터), `add_minutes`(기존 시각에 증감), `off_at`(UTC 오프셋 포함 ISO 시각) 중 하나로 새 ID를 발급한다. `cancel_auto_off_timer`는 명시한 대기 ID만 취소한다. 두 변경 모두 전원 명령을 보내지 않는다.
+  - `ScheduleAlarmReceiver`가 기존 작업 서비스에 넘기고 큐 등록 실패 시 수신기에서 시도한다. 실행 직전 ID와 시각을 검사해 한 번만 소비하고 미확인 상태를 먼저 저장한다. 끄기 시도 후 전원을 최대 세 번 읽는다. `off_accepted`와 `observed_power`는 별개다. `checked_at`은 점검 시각이다. `overdue`는 예정 시각을 넘긴 미처리 항목이다. 백업 복원, 앱 강제 종료, 통신 장애 시 실행을 보장하지 않는다. 기록은 앱에서 요청 시 조회하며 Gateway 예약이나 Instant 알림을 추가하지 않는다.
   - **실행 시간 조건 (`conditionStartHour` ~ `conditionEndHour`)**: 자정 넘김 야간(`18~06시`) 및 주간(`06~18시`) 등 시간대 조건을 만족하는 동작만 선별 실행.
   - 상단 번개 아이콘(`ic_play_scene`, 스마트홈·마루이랑 대화) 및 대시보드/대기화면 하단 슬롯에서 원터치 실행 가능.
   - 루틴 이름 기반 자동 아이콘 (`ic_routine_away` 외출, `ic_routine_arrive` 도착, `ic_ventilation` 환기, `ic_light_on` 조명, `ic_play_scene` 기본).
@@ -171,6 +175,7 @@ app/src/main/
 
 | 키 | 용도 |
 |---|---|
+| `auto_off_history` | 종료·취소·교체 등 최근 타이머 결과 100건. 로컬 전용 |
 | `theme_id`, `custom_accent_color` | 선택 테마 ID, 사용자 커스텀 포인트 색상 (`Int`) |
 | `standby_timeout_sec` | 무입력 대기화면 진입 시간 (초, 기본 60) |
 | `smartthings_token`, `lg_thinq_token`, `demo_mode` | 스마트홈 플랫폼 토큰 및 데모 모드 |

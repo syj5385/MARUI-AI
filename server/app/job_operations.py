@@ -33,6 +33,15 @@ def validate_prompt(args):
 
 async def ask(runtime,j,args):
     prompt=validate_prompt(args)
+    from .approvals import scheduled_turn
+    async with runtime.db.lock:
+        scheduled = (j.get("request_id","").startswith("scheduled:") or
+                     await scheduled_turn(runtime.db,j.get("owner_id"),j.get("turn_id")))
+    if scheduled:
+        # Authorization is automatic. A choice or missing value is data, never infer it.
+        if "choices" in args or prompt["fields"]:
+            raise SheetsMcpError("invalid_skill_arguments")
+        return {"approved":True}
     jid=j["job_id"]
     answer=asyncio.get_running_loop().create_future()
     runtime.questions[jid]=prompt,answer

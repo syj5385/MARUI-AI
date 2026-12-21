@@ -1,4 +1,5 @@
 """Persistent direct-tool occurrences. The schedule worker owns timing, the tool queue owns execution."""
+import asyncio
 import base64
 import json
 import re
@@ -34,12 +35,14 @@ async def credential(db,owner,script,tool,channel):
         return None
     if channel.startswith("service:"):
         raise ValueError("서비스 전용 계정은 예약에 상속되지 않습니다. 일반 또는 Instant에서 연결하세요.")
+    if tool.clock and "{{" in str(tool.arguments.get(script.entry["target_field"],"")):
+        raise ValueError("계정과 대상은 고정해야 합니다.")
     if tool.file and tool.file.field==script.entry["target_field"]:
         raise ValueError("대상 ID는 고정된 입력값으로 지정하세요.")
     try:
         return await vault.resolve(db,owner,script,tool.arguments,channel,schedule=True)
     except SheetsMcpError as exc:
-        raise ValueError("비밀값 보관함에서 해당 도구 버전과 대상의 계정 연결을 확인하세요.") from exc
+        raise ValueError("설정 → Tool 및 Secret → Secret 및 Key에서 해당 도구 버전과 대상의 계정 연결을 확인하세요.") from exc
 
 
 async def bind_schedule(db,session,key,tool):
@@ -91,16 +94,40 @@ def secret(value):
     return isinstance(value,str) and Credentials.search(value)
 
 
+class Followup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool_id: str = Field(pattern=r"^skill\.[0-9a-f]{64}$")
+    version: Digest
+    arguments: dict = Field(default_factory=dict)
+
+
+class Review(BaseModel):
+    model_config = ConfigDict(extra="forbid",str_strip_whitespace=True)
+    goal: str = Field(min_length=1,max_length=1600)
+    max_steps: int = Field(default=2,ge=0,le=5,strict=True)
+    allow_search: bool = False
+    steps: list[Followup] = Field(default_factory=list,max_length=5)
+
+    @model_validator(mode="after")
+    def validate_scope(self):
+        if secret(self.goal) or any(secret(s.arguments) for s in self.steps) or len(encoded(self.model_dump()).encode())>40000:
+            raise ValueError("검토 목표와 후속 도구 입력에는 비밀값을 넣을 수 없습니다.")
+        return self
+
+
 class Direct(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tool_id: str = Field(pattern=r"^skill\.[0-9a-f]{64}$")
     version: Digest
     arguments: dict = Field(default_factory=dict)
-    approval: Literal["always","fixed","scope"]="always"
-    hours: int = Field(default=24,ge=1,le=168,strict=True)
+    # Accept legacy definitions and clients, but never persist per-run consent settings.
+    approval: Literal["always","fixed","scope"] | None = Field(default=None,exclude=True)
+    hours: int | None = Field(default=None,ge=1,le=168,strict=True,exclude=True)
     delivery: Literal["instant","source","session","failure"]="instant"
     recipient: str | None = Field(default=None,max_length=100)
     file: FileInput | None = None
+    review: Review | None = None
+    clock: bool = False
 
     @model_validator(mode="after")
     def valid(self):
@@ -108,50 +135,31 @@ class Direct(BaseModel):
             raise ValueError("recipient")
         if len(encoded(self.arguments).encode())>32000 or secret(self.arguments):
             raise ValueError("invalid input or credentials")
-        if self.file and (self.file.field in self.arguments or self.file.allow_updates and self.approval!="scope"):
+        if self.file and self.file.field in self.arguments:
             raise ValueError("file scope")
         return self
 
 
 async def active_session(db,owner,sid):
-    return await db.one("""SELECT s.*,c.role,c.general_tool_access,c.runner_file_access,c.runner_enabled
+    return await db.one("""SELECT s.*,c.role,c.service_development_access,c.runner_file_access,c.runner_enabled
         FROM sessions s JOIN clients c USING(owner_id) WHERE owner_id=? AND s.session_id=? AND c.enabled
         AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.service_connection_id IS NULL
         AND ((s.backend='codex' AND c.codex_access) OR (s.backend='antigravity' AND c.antigravity_access))""",(owner,sid))
 
 
-async def recipient(db,owner,sid,target):
-    row=await active_session(db,owner,target)
-    if not row or row["managed_service_id"] and sid!=target:
-        raise ValueError("결과를 받을 수 있는 대화를 선택하세요.")
-    if row["managed_service_id"] and not await db.one(
-            "SELECT 1 FROM managed_services WHERE owner_id=? AND session_id=? AND enabled",(owner,target)):
-        raise ValueError("수신 서비스가 중지됐습니다.")
-    return target
-
-
-async def destination(db,session,tool):
-    owner,sid=session["owner_id"],session["session_id"]
-    if tool.delivery=="source":
-        target=sid
-    elif tool.delivery=="session":
-        target=tool.recipient
-    else:
-        row=await db.one("SELECT session_id FROM sessions WHERE owner_id=? AND instant=1",(owner,))
-        if not row:
-            raise ValueError("Instant를 먼저 열거나 결과를 받을 대화를 지정하세요.")
-        target=row["session_id"]
-    if session["managed_service_id"] and target!=sid:
-        raise ValueError("서비스 도구의 결과는 해당 서비스 대화에서만 받을 수 있습니다.")
-    return await recipient(db,owner,sid,target)
+async def instant_target(db, owner):
+    row = await db.one("""SELECT session_id FROM sessions WHERE owner_id=? AND instant=1
+        AND status IN ('active','idle') AND NOT ephemeral AND service_connection_id IS NULL
+        AND managed_service_id IS NULL""", (owner,))
+    return row["session_id"] if row else None
 
 
 async def allowed(db,owner,sid):
     s=await active_session(db,owner,sid)
-    if not s or not s["runner_enabled"]:
+    if not s or s["managed_service_id"] and not s["runner_enabled"]:
         return []
     cfg=await tool_policy.settings(db,owner)
-    if not cfg["enabled"]:
+    if s["managed_service_id"] and not cfg["service_enabled"]:
         return []
     rid=s["managed_service_id"]
     channel="service:"+rid if rid else "instant" if s["instant"] else "general"
@@ -161,9 +169,6 @@ async def allowed(db,owner,sid):
         if not svc:
             return []
         linked=json.loads(svc["skill_ids"])
-    elif (not (s["role"]=="operator" or s["general_tool_access"]) or not await db.one(
-            "SELECT 1 FROM runner_channels WHERE owner_id=? AND channel=? AND connected",(owner,channel))):
-        return []
     catalog=await skill_files.load(db,owner)
     checks={(r["tool_id"],r["version"]):r["status"] for r in await db.all(
         "SELECT tool_id,version,status FROM tool_checks WHERE owner_id=?",(owner,))}
@@ -178,8 +183,28 @@ async def allowed(db,owner,sid):
 
 async def choices(db,owner,sid):
     return [dict(tool_id=script.tool_id,version=script.version,name=script.name,category=script.skill["name"],
+                 description=script.entry.get("description","")[:700],
                  schema=script.entry["input_schema"],operations=script.entry.get("operations",[]),channel=channel,check=state,packages=script.entry.get("wheels",[]))
             for script,state,channel in await allowed(db,owner,sid) if state!="failed"]
+
+
+async def agent_choices(db,owner,sid):
+    # Public target_field aliases only. Never read secret values or another scope's vault items.
+    links={}
+    for link in await db.all("SELECT tool_id,target FROM vault_links WHERE owner_id=? AND scope='chat'",(owner,)):
+        if not secret(link["target"]):
+            links.setdefault(link["tool_id"],[]).append(link["target"])
+    items=[]
+    for script,state,channel in await allowed(db,owner,sid):
+        if state=="failed":
+            continue
+        entry=script.entry
+        target=entry.get("target_field")
+        items.append(dict(tool_id=script.tool_id,version=script.version,name=script.name,category=script.skill["name"],
+                          description=entry.get("description","")[:700],schema=entry["input_schema"],
+                          operations=entry.get("operations",[]),target_field=target,
+                          targets=links.get(script.tool_id,[]) if target and channel in ("general","instant") else []))
+    return items
 
 
 async def pinned(db,owner,current,version):
@@ -195,7 +220,7 @@ async def pinned(db,owner,current,version):
     row=await db.one("SELECT entry,hashes FROM tool_snapshots WHERE owner_id=? AND tool_id=? AND version=?",
                      (owner,current.tool_id,version))
     if not row:
-        raise ValueError("승인된 도구 버전을 사용할 수 없습니다.")
+        raise ValueError("저장된 도구 버전을 사용할 수 없습니다.")
     entry=json.loads(row["entry"])
     if set(entry.get("operations",[]))!=set(current.entry.get("operations",[])) or entry.get("wheels",[])!=current.entry.get("wheels",[]):
         raise ValueError("도구의 실행 권한이나 패키지가 변경됐습니다.")
@@ -219,8 +244,6 @@ async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
     if register and current.version!=tool.version:
         raise ValueError("도구가 변경됐습니다. 현재 버전을 확인하고 다시 선택하세요.")
     script=await pinned(db,owner,current,tool.version)
-    if READ_STATE.intersection(script.entry.get("operations",[])) and tool.delivery!="source":
-        raise ValueError("도구 상태를 읽는 예약은 원래 대화에서만 결과를 받을 수 있습니다.")
     args=dict(tool.arguments)
     if tool.file:
         if channel.startswith("service:") or not await db.one(
@@ -236,13 +259,37 @@ async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
             script=current
     if not tool_schema.matches(args,script.entry["input_schema"]):
         raise ValueError("도구 입력 규격을 확인하세요.")
+    if channel in ("general","instant"):
+        await check_policy(db,owner,script)
     if register:await credential(db,owner,script,tool,channel)
     return script,channel
 
 
+async def check_policy(db,owner,script):
+    """The schedule replaces an interactive decision, never an explicit denial."""
+    from . import execution_approval
+    from .approvals import instruction_decision
+    client=await db.one("SELECT general_tool_approval_mode FROM clients WHERE owner_id=? AND enabled",(owner,))
+    if not client:
+        raise ValueError("예약 실행 권한을 확인하세요.")
+    default=client["general_tool_approval_mode"]
+    desc=execution_approval.descriptor(script.tool_id,script.version,script.name,script.entry.get("operations",[]))
+    policy=await execution_approval.state(db,owner,desc,default)
+    if "conditional" in (policy["mode"],default):
+        rule=instruction_decision(await db.workspace_permissions(owner),
+                                  {"kind":"isolated_tool","rawInput":{"path":"/"+script.name}})
+        if rule=="deny":
+            raise ValueError("도구 실행이 명시적으로 차단됐습니다.")
+
+
 async def register(db,session,tool):
     script,channel=await resolve(db,session["owner_id"],session["session_id"],tool,register=True)
-    target=await destination(db,session,tool)
+    # Accept legacy clients without granting a caller-selected delivery route.
+    owner = session["owner_id"]
+    if tool.recipient and not await active_session(db, owner, tool.recipient):
+        raise ValueError("유효하지 않은 수신 대화입니다.")
+    tool.delivery, tool.recipient = "instant", None
+    target = await instant_target(db, owner)
     return script.name,channel,target
 
 
@@ -259,10 +306,14 @@ async def transition(db,row,status,detail):
     finished=time.time() if status in {"rejected","expired","cancelled","completed","failed","unknown"} else None
     await db.run("UPDATE scheduled_tool_runs SET state=?,detail=?,finished=? WHERE id=?",(status,detail,finished,row["id"]))
     await db.run("UPDATE automation_runs SET status=?,detail=? WHERE id=?",(status,detail,row["history_id"]))
+    if status in ("rejected", "expired"):
+        await db.run("UPDATE scheduled_tool_runs SET delivery='pending' WHERE id=?", (row["id"],))
     if row.get("approval_turn"):
-        await db.run("UPDATE turns SET output=? WHERE turn_id=?",
-                     ("도구 예약 · "+row["title"]+"\n"+detail,row["approval_turn"]))
-        await db.run("UPDATE automation_messages SET ready=? WHERE turn_id=?",(time.time(),row["approval_turn"]))
+        # Keep the approval receipt in its own chat, never replace it with execution details.
+        if status in ("ready", "rejected", "expired", "cancelled"):
+            await db.run("UPDATE turns SET output=? WHERE turn_id=?",
+                         ("도구 예약 · "+row["title"]+"\n"+detail,row["approval_turn"]))
+        await db.run("UPDATE automation_messages SET ready=?,seen=1,pushed=1 WHERE turn_id=?",(time.time(),row["approval_turn"]))
 
 
 async def expire(db,now,key=None,reason=None):
@@ -274,54 +325,58 @@ async def expire(db,now,key=None,reason=None):
 
 
 async def cancel_pending(db,key):
+    await db.run("""UPDATE scheduled_tool_runs SET delivery='pending' WHERE schedule_id=? AND delivery='review'""",(key,))
     for row in await db.all("""SELECT * FROM scheduled_tool_runs WHERE schedule_id=?
                               AND state IN ('waiting','ready','checking')""",(key,)):
         await transition(db,row,"cancelled","예약이 변경되어 이 회차를 취소했습니다.")
 
 
-async def reserve(db,session,row,spec,now,manual,request_id):
+async def reserve(db,session,row,spec,now,manual,request_id,*,follow=None):
     key,sid,owner=row["schedule_id"],session["session_id"],session["owner_id"]
     marker="manual:"+(request_id or uid("req")) if manual else "due:"+str(row["next_run_at"])
+    if follow:
+        marker="review:"+follow["id"]
     if await db.one("SELECT 1 FROM scheduled_tool_runs WHERE schedule_id=? AND marker=?",(key,marker)):
         return
-    if not manual:
+    if not manual and not follow:
         await expire(db,now,key,"다음 회차가 도래해 만료됐습니다.")
     tool=spec.tool
-    script,channel=await resolve(db,owner,sid,tool,upgrade=True)
+    # Existing recurring definitions may still carry a source, failure or session override.
+    tool.delivery, tool.recipient = "instant", None
+    spec.target = await instant_target(db, owner)
+    if tool.clock:
+        from .schedule_review import clock_values
+        tool.arguments=clock_values(tool.arguments,now)
+        tool.clock=False
+    script,channel=await resolve(db,owner,sid,tool,upgrade=not follow)
     if channel!=spec.execution_channel:
         raise ValueError("실행 채널이 바뀌어 다시 설정해야 합니다.")
     auth=await credential(db,owner,script,tool,channel)
     mapping=await db.one("SELECT * FROM vault_schedules WHERE id=? AND owner_id=?",(key,owner))
-    if bool(mapping)!=bool(auth) or (auth and (mapping["blocked"] or mapping["item"]!=auth["item"]
-            or mapping["tool_id"]!=script.tool_id or mapping["target"]!=auth["target"])):
+    if not follow and (bool(mapping)!=bool(auth) or (auth and (mapping["blocked"] or mapping["item"]!=auth["item"]
+            or mapping["tool_id"]!=script.tool_id or mapping["target"]!=auth["target"]))):
         raise ValueError("예약의 계정 연결을 다시 확인하세요.")
     changed=script.version!=tool.version
     if changed:
         tool.version=script.version
-        await db.run("UPDATE schedules SET spec=? WHERE schedule_id=?",(spec.model_dump_json(),key))
+        original=json.loads(row["spec"])
+        original["tool"]["version"]=script.version
+        await db.run("UPDATE schedules SET spec=? WHERE schedule_id=?",(encoded(original),key))
     rid=uid("occ")
-    state="checking" if tool.file else "waiting" if tool.approval=="always" or (auth and auth["ask"]) else "ready"
+    state="checking" if tool.file else "ready"
     why="검증한 호환 버전으로 변경 · " if changed else ""
-    detail=why+("파일 확인 중" if state=="checking" else "실행 승인 대기" if state=="waiting" else "실행 대기")
-    if auth and auth["ask"]:detail+=" · 계정 사용 승인 필요 · "+auth["alias"]+" · "+auth["target"]
+    detail=why+("파일 확인 중" if tool.file else "실행 대기")
     await db.run("""INSERT INTO automation_runs(session_id,kind,title,status,detail,created)
                     VALUES(?,'tool',?,?,?,?)""",(sid,spec.title,state,detail,now))
     history=(await db.one("SELECT last_insert_rowid() AS id"))["id"]
     await db.run("""INSERT INTO scheduled_tool_runs(id,schedule_id,marker,session_id,title,spec,created,state,
         detail,version,channel,target,history_id,expires,upgraded) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (rid,key,marker,sid,spec.title,spec.model_dump_json(),now,state,detail,script.version,channel,spec.target,
-         history,now+tool.hours*3600 if state=="waiting" else None,int(changed)))
+        (rid,key,marker,sid,spec.title,spec.model_dump_json(),now,state,detail,script.version,channel,spec.target or "",
+         history,None,int(changed)))
     if auth:await db.run("INSERT INTO vault_runs VALUES(?,?)",(rid,auth["proof"]))
-    if state=="waiting":
-        await request_approval(db,rid,sid,spec.title,detail,now,tool.hours)
-
-
-async def request_approval(db,rid,sid,title,detail,now,hours):
-    tid=await note(db,sid,"tool_approval","도구 실행 승인 · "+title+"\n"+detail,now)
-    await db.run("""UPDATE scheduled_tool_runs SET state='waiting',expires=?,approval_turn=?,detail=? WHERE id=?""",
-                 (now+hours*3600,tid,detail,rid))
-    await db.run("""UPDATE automation_runs SET status='waiting',detail=? WHERE id=(
-        SELECT history_id FROM scheduled_tool_runs WHERE id=?)""",(detail,rid))
+    if follow:
+        await db.run("INSERT INTO schedule_reviews(id,parent,depth,binding) VALUES(?,?,?,?)",
+                     (rid,follow["id"],follow["depth"]+1,encoded(follow.get("binding"))))
 
 
 def info(row):
@@ -329,9 +384,8 @@ def info(row):
     tool=spec["tool"]
     return dict(id=row["id"],session_id=row["session_id"],title=row["title"],state=row["state"],detail=row["detail"],
                 name=spec["tool_name"],version=row["version"],channel=row["channel"],target=row["target"],
-                destination=tool["delivery"],delivery=row["delivery"],manual=row["marker"].startswith("manual:"),upgraded=bool(row["upgraded"]),
-                expires=utc(row["expires"]),created=utc(row["created"]),approval=tool["approval"],
-                arguments=tool["arguments"] if row["state"]=="waiting" else None,
+                destination="instant",delivery=row["delivery"],manual=row["marker"].startswith("manual:"),upgraded=bool(row["upgraded"]),
+                created=utc(row["created"]),
                 path=tool["file"]["path"] if tool.get("file") else None,
                 field=tool["file"]["field"] if tool.get("file") else None)
 
@@ -341,19 +395,15 @@ async def get_owned(db,owner,rid):
         WHERE r.id=? AND s.owner_id=?""",(rid,owner))
 
 
-async def decide(db,owner,rid,decision):
-    now=time.time()
-    await expire(db,now)
-    row=await get_owned(db,owner,rid)
-    if not row or row["state"]!="waiting":
-        return None
-    if decision=="reject":
-        await transition(db,row,"rejected","이 회차의 승인을 거절했습니다.")
-    else:
-        tool=Direct.model_validate(json.loads(row["spec"])["tool"])
-        await resolve(db,owner,row["session_id"],tool)
-        await transition(db,row,"ready","승인 완료 · 실행 대기")
-    return True
+async def resume_legacy(db):
+    # Called after expiration. Never revive a cancelled, expired or already submitted occurrence.
+    for row in await db.all("""SELECT r.*, q.status AS schedule_status FROM scheduled_tool_runs r
+            LEFT JOIN schedules q USING(schedule_id) WHERE r.state='waiting' AND r.job_id IS NULL"""):
+        if row["schedule_status"] not in ("active","completed"):
+            await transition(db,row,"cancelled","예약이 비활성화되어 이 회차를 취소했습니다.")
+            continue
+        await db.run("UPDATE scheduled_tool_runs SET expires=NULL WHERE id=?",(row["id"],))
+        await transition(db,row,"ready","자동 실행 대기 · 결과는 Instant에서 확인하세요.")
 
 
 async def selected_file(db,owner,channel,source):
@@ -368,27 +418,22 @@ async def selected_file(db,owner,channel,source):
 
 
 async def file_step(service,row,tool):
-    """Resolve an explicitly selected path. Never silently switch the file after approval."""
+    """Resolve an explicitly selected path. Pin the checked token for the subsequent download."""
     db=service.db
     owner,channel=row["owner_id"],row["channel"]
     source=tool.file
     async with service.session_lock("workspace:"+owner):
         if row["state"]=="checking":
             token=await selected_file(db,owner,channel,source)
-            changed=token!=source.token
-            if changed and tool.approval=="fixed":
-                raise ValueError("등록한 파일이 변경됐습니다. 예약을 수정해 다시 승인하세요.")
-            need=tool.approval=="always" or changed and not source.allow_updates
+            if token!=source.token and not source.allow_updates:
+                raise ValueError("등록한 파일이 변경됐습니다. 파일을 다시 선택하거나 같은 경로의 변경을 허용하세요.")
             source.token=token
             spec=json.loads(row["spec"])
             spec["tool"]=tool.model_dump()
             async with db.tx():
-                saved=await db.run("""UPDATE scheduled_tool_runs SET spec=?,state='ready' WHERE id=? AND state='checking'""",
-                                   (encoded(spec),row["id"]))
-                account=await db.one("SELECT 1 FROM vault_runs WHERE id=?",(row["id"],))
-                if saved and (need or account and "계정 사용 승인 필요" in row["detail"]):
-                    await request_approval(db,row["id"],row["session_id"],row["title"],
-                        ("입력 파일이 변경됐습니다. 이 버전만 승인하세요." if changed else "실행 승인 대기") + (" · "+row["detail"] if account else ""),time.time(),tool.hours)
+                if await db.run("UPDATE scheduled_tool_runs SET spec=? WHERE id=? AND state='checking'",
+                                (encoded(spec),row["id"])):
+                    await transition(db,row,"ready","실행 대기")
             return
         data=await tool_files.download(db,owner,channel,{"path":source.path,"token":source.token})
         if len(data)>96000:
@@ -409,8 +454,8 @@ async def queue(service,row):
             catalog = await skill_files.load(db,row["owner_id"])
             current = tool_history.target(row["owner_id"],catalog,selected.tool_id)
             script = await pinned(db,row["owner_id"],current,selected.version)
-            if READ_STATE.intersection(script.entry.get("operations",[])) and tool.delivery!="source":
-                raise ValueError("도구 상태 조회의 수신 대화가 변경됐습니다.")
+            if row["channel"] in ("general","instant"):
+                await check_policy(db,row["owner_id"],script)
             operations = ScheduledOperations(script) if script.entry.get("operations") else None
         await db.tool_runtime.enqueue(row["owner_id"],row["session_id"],tool.tool_id,row["version"],
             tool.arguments,"scheduled:"+row["id"],backend=row["backend"],file_input=bool(tool.file),
@@ -430,7 +475,8 @@ async def queue(service,row):
                              (time.time()+30*(row["attempts"]+1),row["id"]))
                 return
             await transition(db,row,"failed",reason)
-            await db.run("UPDATE scheduled_tool_runs SET delivery='pending' WHERE id=?",(row["id"],))
+            await db.run("UPDATE scheduled_tool_runs SET delivery=? WHERE id=?",
+                         ("review" if json.loads(row["spec"])["tool"].get("review") else "pending",row["id"]))
             if reason in {"tool_not_allowed","runner_disconnected","tool_binding_changed","runner_file_access_required"} or "등록한 파일" in reason:
                 await db.run("UPDATE schedules SET status='paused',pause_until=NULL WHERE schedule_id=? AND status='active'",
                              (row["schedule_id"],))
@@ -446,6 +492,8 @@ async def claim(db,occurrence,job):
             or not (await config(db,row["owner_id"])).enabled
             or await db.one("SELECT 1 FROM session_notifications WHERE session_id=? AND NOT enabled",(row["session_id"],))):
         raise SheetsMcpError("tool_not_allowed")
+    from .schedule_review import verify_follow
+    await verify_follow(db,row)
     await db.run("UPDATE scheduled_tool_runs SET job_id=? WHERE id=?",(job["job_id"],occurrence))
     await transition(db,row,"queued","도구 대기열에 등록했습니다.")
 
@@ -477,29 +525,97 @@ async def collect(db):
                             "tool_version_changed","invalid_tool_tests","tool_test_failed","test_example_required","reserved_output_error"}:
             await db.run("UPDATE schedules SET status='paused',pause_until=NULL WHERE schedule_id=? AND status='active'",
                          (row["schedule_id"],))
-        mode=json.loads(row["spec"])["tool"]["delivery"]
-        delivery="silent" if status=="completed" and mode=="failure" else "pending"
+        settings=json.loads(row["spec"])["tool"]
+        delivery="review" if settings.get("review") else "pending"
         await db.run("UPDATE scheduled_tool_runs SET delivery=? WHERE id=?",(delivery,row["id"]))
 
 
-async def deliver(db,row,now,target=None):
+async def completed_result(db, row):
+    job = await db.one("""SELECT * FROM tool_jobs WHERE job_id=? AND owner_id=? AND session_id=?
+        AND channel=? AND status='completed'""",
+        (row["job_id"],row["owner_id"],row["session_id"],row["channel"]))
+    if not job or not job["result"]:
+        raise ValueError("저장된 결과의 보관 기한이 지났습니다.")
+    await db.tool_runtime.check(job,for_result=True)
+    return json.loads(db.key_cipher.decrypt(job["result"]))
+
+
+def result_fallback(row, result):
+    """Keep usable evidence when the model is unavailable, without dumping the payload."""
+    title = row["title"] if not secret(row["title"]) else "예약한 도구"
+    if secret(result):
+        return title + "\n민감한 정보가 포함될 수 있어 결과 본문을 표시하지 않았습니다."
+    summary = result.get("summary")
+    if isinstance(summary,str) and 0 < len(summary.strip()) <= 1600 and not summary.lstrip().startswith(("{","[")):
+        return title + "\n" + summary.strip()
+    lines = []
+    def values(obj, prefix="", depth=0):
+        if depth > 4 or len(lines) >= 12:
+            return
+        if isinstance(obj,dict):
+            for key,value in obj.items():
+                if key in {"id","job_id","tool_id","request_id","session_id","logs","log","traceback","stderr","stdout"}:
+                    continue
+                if not key.startswith("_"):
+                    values(value, prefix+" › "+key if prefix else key, depth+1)
+        elif isinstance(obj,list):
+            for i,value in enumerate(obj[:12],1):
+                values(value, f"{prefix} {i}", depth+1)
+        elif obj is not None and len(str(obj))<=200 and len(prefix)<=100:
+            value = ("예" if obj else "아니요") if isinstance(obj,bool) else str(obj)
+            if value and value.isprintable() and prefix.isprintable() and not value.lstrip().startswith(("{","[")):
+                lines.append(f"- {prefix} · {value}")
+    values(result)
+    if lines:
+        return title + "\n결과 설명을 만들지 못해 확인 가능한 값만 표시합니다.\n\n" + "\n".join(lines)
+    return title + "\n도구 실행은 끝났지만 결과를 설명할 수 없습니다. 실행 기록이나 첨부 파일을 확인해 주세요."
+
+
+def failure_message(row):
+    detail = row["detail"]
+    reason = detail.split(" · ")[-1]
+    if row["state"] in ("rejected", "expired"):
+        return detail
+    if row["state"] == "unknown":
+        return "실행 결과를 확인하지 못했습니다. 중복 실행을 피하려면 먼저 현재 상태를 확인해 주세요."
+    return {
+        "runner_disconnected":"실행 환경에 연결하지 못했습니다. Runner 연결을 확인해 주세요.",
+        "runner_not_ready":"실행 환경이 준비되지 않았습니다. Runner 상태를 확인해 주세요.",
+        "tool_queue_full":"대기 중인 작업이 많아 실행하지 못했습니다. 예약 실행 기록을 확인해 주세요.",
+        "파일 또는 입력 확인 실패":"파일이나 도구 입력을 확인하지 못했습니다. 예약에 지정한 파일과 입력값을 확인해 주세요.",
+        "tool_not_allowed":"도구를 사용할 수 없습니다. 도구 연결과 실행 권한을 확인해 주세요.",
+        "tool_binding_changed":"도구 연결이 바뀌었습니다. 예약에 연결된 도구와 계정을 확인해 주세요.",
+        "runner_file_access_required":"파일을 읽을 권한이 없습니다. Runner 파일 권한을 확인해 주세요.",
+        "tool_version_changed":"도구 버전이 바뀌었습니다. 예약에서 사용할 버전을 다시 확인해 주세요.",
+        "tool_test_failed":"도구 검증에 실패했습니다. 예약을 재개하기 전에 도구를 점검해 주세요.",
+    }.get(reason, "예약한 작업을 완료하지 못했습니다. 예약 실행 기록에서 원인을 확인해 주세요.")
+
+
+async def deliver(db,row,now,target=None,*,explanation=None):
     """Only read an existing finished job. Never submit a job on the delivery path."""
     owner=row["owner_id"]
-    sid=await recipient(db,owner,row["session_id"],target or row["target"])
-    if row["channel"].startswith("service:") and sid!=row["session_id"]:
-        raise ValueError("서비스 결과는 원래 서비스에서만 확인하세요.")
+    sid = await instant_target(db, owner)
+    if not sid or (target is not None and target != sid) or not await active_session(db, owner, sid):
+        raise ValueError("같은 키의 Instant에서만 결과를 받을 수 있습니다.")
+    if row["channel"].startswith("service:") and not await db.one(
+            """SELECT 1 FROM managed_services WHERE owner_id=? AND session_id=?
+               AND registration_id=? AND enabled""", (owner, row["session_id"], row["channel"][8:])):
+        raise ValueError("원래 서비스의 연결과 권한을 확인하세요.")
     files=[]
-    text=row["title"]+"\n"+row["detail"]
+    evaluated=await db.one("SELECT summary FROM schedule_reviews WHERE id=?",(row["id"],))
+    reviewed=evaluated and evaluated["summary"]
     if row["state"]=="completed":
-        job=await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND owner_id=? AND status='completed'",(row["job_id"],owner))
-        if not job or not job["result"]:
-            raise ValueError("저장된 결과의 보관 기한이 지났습니다.")
-        await db.tool_runtime.check(job,for_result=True)
-        result=json.loads(db.key_cipher.decrypt(job["result"]))
+        result=await completed_result(db,row)
         files=tool_runtime.attachments(result)
         attachments=result.pop("_attachments",[])
-        text=row["title"]+"\n"+(result["summary"] if isinstance(result.get("summary"),str) and result["summary"].strip()
-                                 else json.dumps(result,ensure_ascii=False,indent=2))
+        if not result and files and not reviewed:
+            text=row["title"]+"\n결과 파일을 첨부했습니다. 아래 첨부 파일에서 확인해 주세요."
+        else:
+            text=reviewed or explanation or result_fallback(row,result)
+    else:
+        text=row["title"]+"\n"+failure_message(row)
+        if reviewed:
+            text+="\n\n"+reviewed
     kind="tool_result" if row["state"]=="completed" else "tool_failure"
     if sid==row["session_id"] and row["approval_turn"]:
         tid=row["approval_turn"]
@@ -508,6 +624,7 @@ async def deliver(db,row,now,target=None):
         await db.run("UPDATE automation_messages SET kind=?,ready=?,seen=0,pushed=0 WHERE turn_id=?",(kind,now,tid))
     else:
         tid=await note(db,sid,kind,text,now)
+    await db.run("INSERT INTO schedule_results(turn_id,source_session_id) VALUES(?,?)", (tid,row["session_id"]))
     for pos,(name,data) in enumerate(files):
         await db.run("INSERT INTO reply_artifacts(turn_id,position,name,data) VALUES(?,?,?,?)",(tid,pos,name,data))
         if name.endswith(".marui.json"):
@@ -521,20 +638,42 @@ async def deliver(db,row,now,target=None):
     await db.run("UPDATE automation_runs SET detail=? WHERE id=?",(row["detail"]+" · 전달 완료",row["history_id"]))
 
 
-async def deliveries(db,now):
-    rows=await db.all("""SELECT r.*,s.owner_id FROM scheduled_tool_runs r JOIN sessions s USING(session_id)
-                        WHERE delivery='pending' LIMIT 30""")
-    for row in rows:
-        await db.run("SAVEPOINT deliver_tool")
-        try:
-            await deliver(db,row,now)
-        except (ValueError,InvalidToken,SheetsMcpError):
-            await db.run("ROLLBACK TO deliver_tool")
-            await db.run("UPDATE scheduled_tool_runs SET delivery='failed' WHERE id=?",(row["id"],))
-            await db.run("UPDATE automation_runs SET detail=? WHERE id=?",
-                         (row["detail"]+" · 전달 실패, 수신처와 접근 권한을 확인하세요.",row["history_id"]))
-        finally:
-            await db.run("RELEASE deliver_tool")
+async def deliveries(service):
+    from .schedule_review import explain
+    db = service.db
+    async with db.lock:
+        rows = await db.all("""SELECT r.id,s.owner_id FROM scheduled_tool_runs r JOIN sessions s USING(session_id)
+            WHERE delivery='pending' AND EXISTS (
+                SELECT 1 FROM sessions dst WHERE dst.owner_id=s.owner_id AND dst.instant=1
+                AND dst.status IN ('active','idle')) ORDER BY r.created LIMIT 30""")
+    capacity = asyncio.Semaphore(3)
+
+    async def send(item):
+        rid,owner = item["id"],item["owner_id"]
+        async with capacity, service.session_lock("schedule-delivery:"+rid):
+            async with db.lock:
+                row = await get_owned(db,owner,rid)
+                if not row or row["delivery"]!="pending":
+                    return
+            explanation = await explain(service,row)
+            async with db.tx():
+                fresh = await get_owned(db,owner,rid)
+                if not fresh or fresh["delivery"]!="pending" or not await instant_target(db,owner):
+                    return
+                await db.run("SAVEPOINT deliver_tool")
+                try:
+                    await deliver(db,fresh,time.time(),explanation=explanation)
+                except (ValueError,InvalidToken,SheetsMcpError):
+                    await db.run("ROLLBACK TO deliver_tool")
+                    await db.run("UPDATE scheduled_tool_runs SET delivery='failed' WHERE id=?",(rid,))
+                    await db.run("UPDATE automation_runs SET detail=? WHERE id=?",
+                                 (fresh["detail"]+" · 전달 실패, Instant와 원래 대화의 접근 권한을 확인하세요.",fresh["history_id"]))
+                finally:
+                    await db.run("RELEASE deliver_tool")
+
+    async with asyncio.TaskGroup() as tasks:
+        for item in rows:
+            tasks.create_task(send(item))
 
 
 async def advance(service,*,files=False):
@@ -550,7 +689,11 @@ async def advance(service,*,files=False):
 async def card(db,turn_id):
     row=await db.one("SELECT * FROM scheduled_tool_runs WHERE approval_turn=? OR delivery_turn=?",(turn_id,turn_id))
     if row:
-        return info(row)
+        item = info(row)
+        if (row["approval_turn"]==turn_id and row["delivery_turn"]!=turn_id
+                and row["state"] in ("ready", "queued", "completed", "failed", "unknown")):
+            item.update(state="ready" if not row["expires"] else "approved", detail="결과는 Instant에서 확인하세요.", delivery="none")
+        return item
 
 
 async def can_notify(db,owner,tid,sid):
@@ -561,12 +704,8 @@ async def can_notify(db,owner,tid,sid):
     if not await active_session(db,owner,sid):
         return False
     if row["approval_turn"]==tid and row["delivery_turn"]!=tid:
-        try:
-            await resolve(db,owner,sid,Direct.model_validate(json.loads(row["spec"])["tool"]))
-        except ValueError:
-            return False
-        return row["session_id"]==sid and row["state"]=="waiting" and row["expires"]>time.time()
-    if row["target"]!=sid:
+        return False
+    if row["target"] != sid or sid != await instant_target(db, owner):
         return False
     if row["state"]=="completed":
         job=await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND owner_id=?",(row["job_id"],owner))

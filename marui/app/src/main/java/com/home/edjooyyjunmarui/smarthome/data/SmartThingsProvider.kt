@@ -254,7 +254,13 @@ class SmartThingsProvider : SmartHomeProvider {
             else -> "꺼짐"
         }
 
-        return DeviceStatusSnapshot(isOn = isOn, statusDetail = detail)
+        val reported = when {
+            root.optJSONObject("components")?.optJSONObject(componentId) == null -> null
+            switchVal.equals("on", true) -> true
+            switchVal.equals("off", true) -> false
+            else -> null
+        }
+        return DeviceStatusSnapshot(isOn = isOn, statusDetail = detail, reportedPower = reported)
     }
 
     override suspend fun setPower(

@@ -182,6 +182,7 @@ class Controller:
         async with self.lock:
             if self.pool:
                 await self.pool.reconcile(desired)
+            desired={k:v for k,v in desired.items() if v.get("ubuntu",True)}
             owned = await command("docker", "ps", "-a", "--filter", f"label={LABEL}={self.namespace}",
                                   "--format", '{{.Names}} {{.State}}')
             states = dict(row.split() for row in owned.splitlines())
@@ -286,6 +287,7 @@ class Controller:
             or type(policy.get("ram_gib", 1)) is not int or policy.get("ram_gib", 1) not in (1, 2, 4, 8, 16)
             or type(policy.get("disk_gib")) is not int or not 1 <= policy["disk_gib"] <= 2147483647
             or type(policy.get("restart", 0)) is not int or policy.get("restart", 0) < 0
+            or type(policy.get("ubuntu",True)) is not bool
             or type(policy.get("tool_root", False)) is not bool
             or type(policy.get("external")) is not bool for scope, policy in desired.items()
         ):
@@ -309,7 +311,7 @@ def main():
     ctl = Controller(root, args.namespace)
     from .tool_controller import Pool
     app = web.Application(client_max_size=0)
-    ctl.pool = Pool(ctl, command, IMAGE)
+    ctl.pool = Pool(ctl, command, "llm-gateway-tool-runtime:dev51")
     ctl.pool.register(app)
     app.router.add_put("/desired", ctl.sync)
     web.run_app(app, path=str(socket), access_log=None)

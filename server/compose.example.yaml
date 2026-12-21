@@ -48,11 +48,24 @@ services:
     image: llm-gateway-key-runner:bounded
     entrypoint: ["/bin/true"]
     network_mode: none
+  tool-image:
+    build:
+      context: .
+      dockerfile: ops/Tool.Dockerfile
+      additional_contexts:
+        runnerbase: service:runner-image
+      args:
+        RUNNER_BASE: runnerbase
+    image: llm-gateway-tool-runtime:dev51
+    entrypoint: ["/bin/true"]
+    network_mode: none
   runner-controller:
     build:
       context: .
       target: runner-controller
     depends_on:
+      tool-image:
+        condition: service_completed_successfully
       runner-image:
         condition: service_completed_successfully
     init: true

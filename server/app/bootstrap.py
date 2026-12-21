@@ -117,7 +117,7 @@ async def handle(service, turn):
             row.update(state="active", session_id=sid)
         active = row["state"] == "active" and row["session_id"] == sid
         context.ensure_documents(owner)
-        docs = {name: context.markdown(owner, name) for name in (AGENTS, *PERSONA, BOOTSTRAP)}
+        docs = {name: (context.markdown(owner, name) or "") for name in (AGENTS, *PERSONA, BOOTSTRAP)}
         if sum(map(len, docs.values())) > 64_000:
             raise BackendError("workspace_instructions_too_large", 422)
         if len(filled(docs)) == 3:
@@ -167,7 +167,7 @@ async def handle(service, turn):
             return True
         latest = await db.one("""SELECT revision FROM workspace_setup JOIN clients USING(owner_id)
             WHERE owner_id=? AND enabled=1""", (owner,))
-        if not latest or row["revision"] != latest["revision"] or any(context.markdown(owner, k) != v for k, v in docs.items()):
+        if not latest or row["revision"] != latest["revision"] or any((context.markdown(owner, k) or "") != v for k, v in docs.items()):
             reply = "다른 대화에서 설정이 변경되어 이번 답변은 저장하지 않았어요. 최신 설정을 확인해 주세요."
         else:
             for name, value in changes.items():

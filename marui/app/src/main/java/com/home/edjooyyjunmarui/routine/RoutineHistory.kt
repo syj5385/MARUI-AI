@@ -20,9 +20,7 @@ internal object RoutineHistory {
             .put("routine_id", routine.id).put("name",routine.name).put("source",source)
             .put("time",System.currentTimeMillis()).put("failed",results.count { !it.ok })
             .put("skipped",routine.actions.size - results.size)
-            .put("results", JSONArray(results.map {
-                JSONObject().put("device_name",it.deviceName).put("ok",it.ok).put("detail",it.detail)
-            }))
+            .put("results", JSONArray(results.map { it.describe() }))
         prefs(context).edit().putString("entries", JSONArray(listOf(entry) + read(context).take(99)).toString()).apply()
     }
 

@@ -7,46 +7,12 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.general_context import GeneralContextStore
-from app.general_instructions import ProposedMemory
 from app.service import Gateway
 from app.service_memory import MemoryError
 from app.store import Store
 
 OLD = "침실 조명 이름은 별빛등이다."
 NEW = "침실 조명 이름은 은하등이다."
-
-
-async def prepare(store, names, *, tools=True, instant=False):
-    gateway = Gateway.__new__(Gateway)
-    gateway.db = SimpleNamespace(general_context=store)
-    gateway.recent_user_inputs = AsyncMock(return_value=[])
-    turn = dict(owner_id="first", turn_id="test", input=json.dumps(NEW), selected_topics=names,
-                instant=instant, read_only_plan=False)
-    current, index, relevant, lookup, prior = await gateway.general_context_for_turn(turn, use_tools=tools)
-    memory = gateway.conversation_memory(turn, current, relevant, prior)
-    turn["instructions_memory"] = memory
-    return gateway, turn, memory, lookup
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("tools", [True, False])
-async def test_preselected_correction_is_scoped_to_turn_and_owner(tmp_path, tools):
-    store = GeneralContextStore(tmp_path)
-    store.remember("first", "MEMORY", OLD, ["조명"])
-    store.remember("second", "MEMORY", OLD)
-    proposal = ProposedMemory(topic="MEMORY", rule=NEW, evidence=NEW, replaces=OLD)
-    gateway, turn, memory, lookup = await prepare(store, ["MEMORY.md"], tools=tools)
-    assert OLD in lookup["files"][0]["content"]
-    assert memory.validate(proposal) is None
-    assert memory.validate(proposal.model_copy(update={"topic": "other"})) == "general_memory_target_unverified"
-    _, _, fresh, _ = await prepare(store, [], tools=tools)
-    assert fresh.validate(proposal) == "general_memory_target_unverified"
-    gateway.db.one = AsyncMock(return_value={"enabled": 1})
-    gateway.db.event = gateway.db.notice = AsyncMock()
-    assert await gateway.remember_general_instruction(turn, proposal)
-    assert store.read_topics("first")[0]["entries"] == [NEW]
-    assert store.read_topics("second")[0]["entries"] == [OLD]
-    assert store.topic_catalog("first")[0]["keywords"] == ["조명"]
 
 
 @pytest.mark.parametrize("document", [False, True])
@@ -68,50 +34,6 @@ def test_check_target_before_duplicate_and_reject_ambiguous(tmp_path, document):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["selected", "general_memory_search", "general_memory_read"])
-async def test_queued_correction_does_not_overwrite_concurrent_edits(tmp_path, source):
-    db = Store(tmp_path)
-    await db.open()
-    try:
-        await db.run("INSERT INTO clients(owner_id,token_hash,role,created_at) VALUES ('first','hash','user',0)")
-        store = db.general_context
-        store.remember("first", "MEMORY", OLD)
-        gateway, turn, memory, _ = await prepare(store, ["MEMORY.md"] if source == "selected" else [])
-        gateway.db = db
-        db.event = db.notice = AsyncMock()
-        signal = asyncio.Event()
-        if source != "selected":
-            args = {"query": "침실 조명"} if source.endswith("search") else {"topic": "MEMORY.md"}
-            assert (await gateway.call_general_memory(turn, signal, source, args))[0]
-        args = dict(topic="MEMORY", rule=NEW, evidence=NEW, replaces=OLD)
-        for _ in range(2):
-            ok, body = await gateway.call_general_memory(turn, signal, "general_memory_write", args)
-            assert ok and json.loads(body)["status"] == "queued"
-        proposal, = turn["general_memory_proposals"]
-        store.remember("first", "MEMORY", "공동 편집")
-        assert (await gateway.call_general_memory(turn, signal, "general_memory_read", {"topic": "MEMORY"}))[0]
-        assert await gateway.remember_general_instruction(turn, proposal) is None
-        assert turn["memory_conflict"]
-        assert store.read_topics("first")[0]["entries"] == [OLD, "공동 편집"]
-    finally:
-        await db.close()
-
-
-@pytest.mark.asyncio
-async def test_two_changes_in_one_turn_preserve_list_and_hints(tmp_path):
-    s = GeneralContextStore(tmp_path)
-    s.remember("first", "MEMORY", OLD, ["침실"])
-    s.remember("first", "MEMORY", "옛 문장")
-    g, t, m, _ = await prepare(s, ["MEMORY.md"])
-    g.db.one = AsyncMock(return_value=True)
-    g.db.event = g.db.notice = AsyncMock()
-    for old, new in [(OLD, NEW), ("옛 문장", "새 문장")]:
-        assert await g.remember_general_instruction(t, ProposedMemory(topic="MEMORY", rule=new, evidence=NEW, replaces=old))
-    assert s.read_topics("first")[0]["entries"] == [NEW, "새 문장"]
-    assert s.topic_catalog("first")[0]["keywords"] == ["침실"]
-
-
-@pytest.mark.asyncio
 async def test_budget_complete_entries_and_separate_read(tmp_path):
     store = GeneralContextStore(tmp_path)
     folder = store.scope("first") / "memory"
@@ -119,15 +41,13 @@ async def test_budget_complete_entries_and_separate_read(tmp_path):
     names = [f"memory/2026-08-0{i}.md" for i in range(1,4)]
     for name in names:
         (store.scope("first") / name).write_text("# title\n" + "".join(f"- {i} " + "가" * 490 + "\n" for i in range(31)))
-    _, _, m, result = await prepare(store, names + [names[0]])
+    result=store.lookup("first",names+[names[0]])
     assert sum(len(f["content"]) for f in result["files"]) <= 16000
     for f in result["files"]:
         assert f["truncated"] and f["content"].endswith("\n")
-        assert (f["name"][:-3], f["content"].splitlines()[-1][2:]) in m.relevant
         assert not store.lookup("first", [f["name"]])["files"][0]["truncated"]
     (store.scope("first") / names[0]).write_text("- " + "긴" * 20000)
-    _, _, m, result = await prepare(store, names)
-    assert not any(key == names[0][:-3] for key, note in m.relevant)
+    assert store.lookup("first",names)["files"][0]["truncated"]
     assert store.lookup("first", ["memory/2026-08-04.md"])["missing"] == ["memory/2026-08-04.md"]
 
 
@@ -138,22 +58,21 @@ async def test_only_visible_documents_authorize_corrections(tmp_path, instant):
     s = GeneralContextStore(tmp_path)
     s.write_markdown("first", "USER.md", "- instant-private")
     s.write_markdown("first", "SOUL.md", "- personality")
-    s.write_markdown("first", "BOOTSTRAP.md", "- setup-private")
-    g, turn, m, _ = await prepare(s, [], instant=instant)
+    s.write_markdown("first","BOOTSTRAP.md","- setup-private")
+    g=Gateway.__new__(Gateway)
+    g.db=SimpleNamespace(general_context=s)
+    turn={"owner_id":"first","input":json.dumps("test"),"instant":instant}
+    await g.general_context_for_turn(turn,use_tools=True)
     messages = general_base_messages(None, "", use_tools=True, **turn["document_context"])
     text = "".join(messages.values())
     assert "instant-private" in text and "personality" in text and "setup-private" not in text
-    assert ("instant-preference", "instant-private") in m.relevant
-    assert not any(note == "personality" for topic, note in m.relevant)
-    _, legacy, _, _ = await prepare(s, [], tools=False, instant=instant)
-    assert legacy["document_context"]["documents"] == turn["document_context"]["documents"]
+    assert "MEMORY.md" in turn["document_context"]["catalog"]
 
 
 def test_draft_merge_keeps_permission_blocks_and_veto(tmp_path):
     from pathlib import Path
     from app.approvals import approval_policy_blocks
     from app.general_fact_policy import fact_policy
-    from app.general_instructions import GeneralInstructionMemory
     source = Path(__file__).parents[1] / "docs/AGENT_HARNESS_OPTIMIZATION.md"
     draft = source.read_text().split("```markdown\n")[1].split("\n```")[0]
     policy = ('자동 저장하지 마.\n```marui-approval\nask edit\n```\n\n'
@@ -166,31 +85,8 @@ def test_draft_merge_keeps_permission_blocks_and_veto(tmp_path):
         assert store.instructions(owner) == updated
         assert fact_policy(old) == fact_policy(updated)
         assert approval_policy_blocks(old) == approval_policy_blocks(updated)
-        turn = {"input": json.dumps("나는 음악을 좋아해.")}
-        assert bool(GeneralInstructionMemory.for_turn(turn, updated)) == (owner == "first")
         store.write_instructions(owner, old)
         assert store.instructions(owner) == old
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
-@pytest.mark.parametrize("recent", [[], ["이번에만 간단히 해 줘.", "보이차를 좋아해.", "이건 저장하지 마."]])
-async def test_memory_reuses_same_turn_history_and_filters_vetoes(tmp_path, instant, recent):
-    store = GeneralContextStore(tmp_path)
-    gateway = Gateway.__new__(Gateway)
-    gateway.db = SimpleNamespace(general_context=store)
-    gateway.recent_user_inputs = AsyncMock(return_value=["다른 시점의 발언"])
-    turn = dict(owner_id="first", input=json.dumps("방금 이야기한 취향을 기억해 줘."),
-                instant=instant, plan_source_messages=recent)
-    current, _, relevant, _, prior = await gateway.general_context_for_turn(turn, use_tools=True)
-    gateway.recent_user_inputs.assert_not_awaited()
-    assert prior == (["보이차를 좋아해."] if recent else [])
-    memory = gateway.conversation_memory(turn, current, relevant, prior)
-    for phrase in ("다른 시점의 발언", "이번에만 간단히 해 줘.", "이건 저장하지 마."):
-        assert memory.validate(ProposedMemory(rule=phrase, evidence=phrase)) == "general_memory_unverified"
-    turn.pop("plan_source_messages")
-    assert (await gateway.general_context_for_turn(turn, use_tools=True))[-1] == ["다른 시점의 발언"]
-    gateway.recent_user_inputs.assert_awaited_once_with(turn)
 
 
 def test_selected_memory_prompt_keeps_complete_evidence_and_truncation_metadata():
@@ -206,15 +102,11 @@ def test_selected_memory_prompt_keeps_complete_evidence_and_truncation_metadata(
 
 @pytest.mark.parametrize("phrase", ["이번만", "이번에만", "이번 한 번만", "이번 답변만"])
 def test_one_turn_scope_blocks_memory_without_disabling_future_turns(phrase):
-    from app.general_instructions import GeneralInstructionMemory
+    from app.general_instructions import visible_request,memory_veto
+    assert memory_veto(visible_request(phrase+" 표로 보여 줘."))
+    assert not memory_veto(visible_request(f"“{phrase}”은 예시야. 나는 목록을 선호해."))
+    assert not memory_veto("앞으로는 목록을 선호해.")
 
-    turn = {"input": json.dumps(f"{phrase} 표로 보여 줘.")}
-    assert GeneralInstructionMemory.for_turn(turn, "") is None
-    assert GeneralInstructionMemory.for_turn(
-        {"input": json.dumps("표로 보여 줘."), "plan_target": "general", "original_plan_input": turn["input"]}, ""
-    ) is None
-    assert GeneralInstructionMemory.for_turn({"input": json.dumps(f"“{phrase}”은 예시야. 나는 목록을 선호해.")}, "")
-    assert GeneralInstructionMemory.for_turn({"input": json.dumps("앞으로는 목록을 선호해.")}, "")
 
 
 def test_memory_requirement_is_boolean_and_only_for_general_tasks():

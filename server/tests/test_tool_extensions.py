@@ -15,40 +15,6 @@ from app.general_context import journal_name
 
 pytestmark=pytest.mark.asyncio
 
-@pytest.mark.parametrize("channel",["instant","general"])
-async def test_delete_topic_requires_fresh_read_and_confirmation(server,monkeypatch,channel):
-    flow=await context(server,channel)
-    db,turn=flow.db,flow.turn
-    turn["instructions_memory"]=None
-    ctx=db.general_context
-    ctx.remember("first",journal_name(),"Example sentence")
-    ctx.remember("second",journal_name(),"Other entry")
-    result=False
-    async def approve(t,signal,request,scope):
-        assert scope=="general_other" and request["single_use"] and journal_name() in request["details"]
-        return result
-    monkeypatch.setattr(flow.gateway.approvals,"request",approve)
-    async def call(name="delete",topic=journal_name()):
-        ok,data=await flow.gateway.call_general_memory(turn,flow.signal,"general_memory_"+name,{"topic":topic})
-        return json.loads(data)
-    assert (await call())["error"]=="memory_topic_read_required"
-    for name in ("memory.md","AGENTS.md","../other"):
-        assert "error" in await call(topic=name)
-    await call("read")
-    assert (await call())["error"]=="memory_delete_denied"
-    result=True
-    await call("read")
-    ctx.remember("first",journal_name(),"New sentence")
-    assert (await call())["error"]=="memory_version_conflict"
-    await call("read")
-    turn["read_only_plan"]=True
-    assert (await call())["error"]=="read_only_phase"
-    turn["read_only_plan"]=False
-    assert (await call())["deleted"]
-    assert not (ctx.scope("first") / journal_name()).exists() and (ctx.scope("second") / journal_name()).exists()
-    assert journal_name() in (await call("read"))["missing"]
-
-
 async def attach(flow,manifest):
     db=flow.db
     async with db.tx():
@@ -191,7 +157,7 @@ async def test_management_tools_visible_and_fixed(server):
         assert not t["configurable"] and t["kind"]=="native" and t["id"]=="gateway."+name
     cfg=data["configuration"]
     reply=await server.put("/v1/tool-library/rules",headers=KEY,json={
-        "revision":cfg["revision"],"memory_revision":cfg["memory_revision"],
+        "revision":cfg["revision"],
         "edits":{"gateway.tool_develop":tool_policy.DEFAULT}})
     assert reply.status_code==422
 
@@ -202,6 +168,8 @@ async def test_install_proposals(server,monkeypatch,channel):
     decision=False
     async def approve(turn,signal,req,scope):
         assert scope=="general_other" and req["single_use"]
+        if req.get("collision"):
+            return "deny"
         assert json.loads(req["details"])["source"]==ARGS["source"]
         return decision
     async def verify(*args):
@@ -228,31 +196,206 @@ async def test_install_proposals(server,monkeypatch,channel):
     assert (await server.get("/v1/tool-library/proposals",headers=KEY)).json()["proposals"]==history
     await flow.handle({"action":"search"})
     ok,duplicate=await flow.call(args)
-    assert not ok and json.loads(duplicate)["error"]=="duplicate_skill_tool"
+    assert not ok and json.loads(duplicate)["error"]==("duplicate_skill_tool" if channel=="service" else "tool_not_allowed")
 
-async def test_instant_memory_deletion_via_model_and_http_approval(server):
-    sid=(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
-    path="/v1/sessions/"+sid
-    ctx=server.gateway.db.general_context
-    ctx.remember("first",journal_name(),"Example sentence")
-    target=ctx.scope("first")/journal_name()
-    for decision in ("deny","allow"):
-        async with asyncio.timeout(10):
-            task=asyncio.create_task(server.post(path+"/chat",headers=KEY,json={"message":"test-delete-native"}))
-            try:
-                pending=server.gateway.approvals.pending
-                while not pending:
-                    assert not task.done(),task.result().text
-                    await asyncio.sleep(.01)
-                (tid,aid),(_,scope,approval)=next(iter(pending.items()))
-                assert scope=="general_other" and approval["single_use"] and target.exists()
-                url=path+"/turns/"+tid+"/approvals/"+aid
-                assert not (await server.post(url,headers=OTHER,json={"decision":"allow"})).is_success
-                assert (await server.post(url,headers=KEY,json={"decision":decision})).is_success
-                response=await task
-                assert response.is_success,response.text
-                assert target.exists()==(decision=="deny")
-            finally:
-                if not task.done():
-                    task.cancel()
-                    await asyncio.gather(task,return_exceptions=True)
+
+@pytest.fixture(params=["library", "session"])
+def secret_scope(request, server):
+    runtime = server.gateway.db.tool_runtime
+    # Enable the same dynamic development tools as a connected controller.
+    with pytest.MonkeyPatch.context() as patch:
+        if request.param == "session":
+            patch.setattr(runtime, "loop", object())
+        yield request.param
+
+
+@pytest.mark.parametrize("mode,decision", [("general","allow"),("instant","allow"),("general","deny"),("instant","reset"),
+                                        ("instant","auto"),("general","changed"),("general","rollback")])
+async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope):
+    from app.main import CHAT_COOKIE
+    from test_gateway import session,wait_status
+    from app import vault
+    path = ("/v1/sessions/"+(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+            if mode=="instant" else await session(server))
+    db=server.gateway.db
+    if secret_scope == "session":
+        from app import tool_development
+        from test_vault import candidate
+        script = tool_development.make("first", candidate())
+        args = dict(tool_id=script.tool_id, version=script.version, target="device")
+        sid = path.split("/")[-1]
+        async with db.tx():
+            await db.run("INSERT INTO session_tools VALUES(?,?,?,?)", (sid,mode,script.name,encoded(script.skill)))
+            await db.run("INSERT INTO temporary_scripts VALUES(?,?,?,?)", (sid,script.tool_id,script.version,encoded(script.skill)))
+    else:
+        args=await install_secret(server)
+        cfg=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
+        assert (await save(server,cfg,{args["tool_id"]:{"links":["general","instant"],"key":"on_demand"}})).is_success
+    calls=[]
+    async def enqueue(owner,sid,tid,version,arguments,request_id,**options):
+        assert options["secret_proof"]
+        calls.append((tid,arguments))
+        return {"job_id":"test"}
+    async def wait(*args,**kwargs):
+        return {"ok":True}
+    monkeypatch.setattr(db.tool_runtime,"enqueue",enqueue)
+    monkeypatch.setattr(db.tool_runtime,"wait",wait)
+    original="test-secure-native "+encoded(args)
+    r=await server.post(path+"/chat",headers=KEY,json={"message":original})
+    assert r.is_success,r.text
+    item,=r.json()["message"]["attachments"]
+    url=item["url"]
+    headers={"Origin":"https://test","X-Chat-Client":"web","X-Forwarded-Proto":"https"}
+    login=await server.post("/v1/browser/login",headers=headers|KEY)
+    headers["Cookie"]=f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"
+    info=(await server.post(url+"/secure/challenge",headers=headers)).json()
+    marker=uuid.uuid4().hex
+    body=dict(args,nonce=info["nonce"],revision=info["revision"],action="bind",mode="ask",label="demo",
+              scope="chat",values={"username":"user","password":marker},confirm=True)
+    if decision=="reset":
+        reset=await server.post(path+"/chat",headers=KEY,json={"message":"여기서부터 백지로 가자"})
+        assert reset.is_success
+    if decision=="auto":
+        async with db.tx():
+            await db.run("INSERT OR REPLACE INTO first_use_settings VALUES('first','[]')")
+        body["mode"]="auto"
+    if decision=="changed":
+        approve=vault.approve
+        async def changed(*a,**kw):
+            async with db.tx():
+                await db.run("UPDATE vault_links SET revision='replaced'")
+            return await approve(*a,**kw)
+        monkeypatch.setattr(vault,"approve",changed)
+    post=lambda:server.post(url+"/secure/deliver",headers=headers,json=body)
+    if decision=="rollback":
+        with monkeypatch.context() as m:
+            m.setattr("app.main.MAX_QUEUE",0)
+            assert (await post()).status_code==429
+        assert not await db.one("SELECT 1 FROM vault_links")
+        assert not await db.one("SELECT 1 FROM vault_items")
+        assert not (await db.one("SELECT used FROM vault_cards"))["used"]
+        decision="allow"
+    results=await asyncio.gather(post(),post())
+    assert sorted(x.status_code for x in results)==[200,409]
+    receipt=next(x.json() for x in results if x.is_success)
+    if decision=="reset":
+        assert receipt=={"outcome":"stored"} and not calls
+        assert not await db.one("SELECT * FROM vault_resumes")
+        return
+    tid=receipt["resume_turn"]
+    run=path+"/turns/"+tid
+    if decision in ("auto","changed"):
+        done=await wait_status(server,run,"completed")
+        expected={"ok":True} if decision=="auto" else {"error":"vault_review_required"}
+        response = json.loads(done["message"]["content"])
+        if secret_scope == "session" and decision == "changed":
+            assert response["error"] == expected["error"] and "reason" in response
+        else:
+            assert response == expected
+        assert len(calls)==int(decision=="auto")
+        return
+    for _ in range(150):
+        state=(await server.get(run,headers=KEY)).json()
+        if state.get("approvals") or state["status"] not in ("queued","running"):
+            break
+        await asyncio.sleep(.025)
+    assert state.get("approvals"),state
+    approval,=state["approvals"]
+    assert approval["vault_confirmation"] and not calls
+    assert (await server.get(run,headers=OTHER)).status_code==404
+    assert not (await server.get(path,headers=KEY)).json()["pending_turns"]
+    for _ in range(2):
+        card=(await server.get(url+"/controls",headers=headers)).json()["secure"]
+        assert card["stored"] and card["resume_turn"]==tid
+    res=await server.post(run+"/approvals/"+approval["id"],headers=KEY,json={"decision":decision})
+    assert res.is_success,res.text
+    result=await wait_status(server,run,"completed")
+    assert calls==([(args["tool_id"],{"device":"device"})] if decision=="allow" else [])
+    response = json.loads(result["message"]["content"])
+    if secret_scope == "session" and decision == "deny":
+        assert response["error"] == "tool_approval_denied" and "reason" in response
+    else:
+        assert response == ({"ok":True} if decision=="allow" else {"error":"tool_approval_denied"})
+    history=(await server.get(path+"/history",headers=KEY)).json()
+    assert len(history["data"])==1 and history["data"][0]["input"]["content"]==original
+    assert (await db.one("SELECT COUNT(*) n FROM vault_resumes"))["n"]==1
+    for table in ("events","turns","vault_resumes","vault_cards","reply_artifacts","vault_items"):
+        assert marker not in str(await db.all("SELECT * FROM "+table))
+
+
+@pytest.mark.parametrize("channel", ["general", "instant", "service"])
+async def test_session_dispatch_next_turn(server, monkeypatch, channel):
+    from app import tool_development as dev
+    flow = await context(server, channel)
+    db, turn = flow.db, flow.turn
+    async def verify(*args):
+        pass
+    monkeypatch.setattr(tool_testing, "verify", verify)
+    await flow.handle({"action":"search"})
+    item = await flow.handle(ARGS | {"scope":"session"})
+    transient = await flow.handle(ARGS | {"scope":"turn", "name":"turn_only"})
+    assert not item["linked_channels"]
+    async with db.tx():
+        await db.run("UPDATE turns SET status='completed' WHERE turn_id='turn_demo'")
+        await db.run("""INSERT INTO turns(turn_id,session_id,status,created_at,request_id)
+                     VALUES('next',?,'running',1,'next')""",(turn["session_id"],))
+    fresh = dev.Development(server.gateway, turn | {"turn_id":"next"}, asyncio.Event())
+    cfg = await tool_policy.settings(db, "first")
+    ch = "service:rid" if channel == "service" else channel
+    stamp = await tool_policy.service_stamp(db,"first","rid") if channel == "service" else None
+    dispatch = tool_policy.Dispatch(db,"first",ch,cfg,[dev.SPEC],authoring=fresh,service_stamp=stamp)
+    async def call(name, args, success=True):
+        ok, raw = await dispatch.call(name, args, None)
+        assert ok == success, raw
+        return json.loads(raw)
+    for scope in ("available", "on_demand", "direct"):
+        found = (await call("tool_search", {"scope":scope, "query":"add_two"}))["tools"]
+        assert [t["tool_id"] for t in found] == ([] if scope=="direct" else [item["tool_id"]])
+    ref = {"tool_id":item["tool_id"]}
+    detail = await call("tool_describe", ref)
+    assert detail["scope"]=="session" and detail["mode"]=="on_demand" and detail["channel"]==ch
+    assert detail["input_schema"] == ARGS["input_schema"] and detail["output_schema"] == ARGS["output_schema"]
+    assert not detail["constraints"]["direct_schedule"] and "source" not in detail
+    assert (await call("tool_describe", {"tool_id":transient["tool_id"]}, False))["error"]=="tool_not_found"
+    run = dict(ref, version=item["version"], arguments={"n":3})
+    assert (await call("tool_call",run | {"version":"old"}, False))["error"]=="tool_version_changed"
+    assert (await call("tool_call",run | {"arguments":{}}, False))["error"]=="invalid_skill_arguments"
+    calls=[]
+    async def execute(script,permanent,arguments,actual):
+        calls.append((script.tool_id,permanent,arguments,actual))
+        return {"sum":5}
+    monkeypatch.setattr(fresh,"run",execute)
+    assert await call("tool_call",run)=={"sum":5}
+    assert calls==[(item["tool_id"],False,{"n":3},ch)]
+    await db.run("DELETE FROM session_tools WHERE session_id=?",(turn["session_id"],))
+    assert (await call("tool_call",run,False))["error"]=="tool_not_found"
+    assert len(calls)==1
+
+
+async def test_session_visibility_and_permissions(server):
+    from app import tool_development as dev
+    from test_gateway import session
+    flow = await context(server,"general")
+    db = flow.db
+    sid = (await session(server)).split("/")[-1]
+    cfg = await tool_policy.settings(db,"first")
+    dispatch = tool_policy.Dispatch(db,"first","general",cfg,[dev.SPEC],authoring=flow)
+    script=dev.make("first",ARGS)
+    ref={"tool_id":script.tool_id}
+    async def error():
+        ok, raw = await dispatch.call("tool_describe",ref,None)
+        assert not ok
+        return json.loads(raw)
+    await db.run("INSERT INTO session_tools VALUES(?,?,?,?)",(sid,"general",script.name,encoded(script.skill)))
+    assert await error()=={"error":"tool_session_mismatch"}
+    assert script.tool_id not in (await dispatch.call("tool_search",{},None))[1]
+    await db.run("UPDATE sessions SET owner_id='second' WHERE session_id=?",(sid,))
+    assert await error()=={"error":"tool_not_found"}
+    await db.run("INSERT INTO session_tools VALUES(?,?,?,?)",(flow.turn["session_id"],"general",script.name,encoded(script.skill)))
+    await db.run("INSERT INTO tool_rules(owner_id,revision,rules) VALUES('first',1,?)",
+                 (encoded({script.tool_id:{"general":"disabled"}}),))
+    assert await error()=={"error":"tool_disabled"}
+    assert script.tool_id not in (await dispatch.call("tool_search",{},None))[1]
+    await db.run("DELETE FROM tool_rules WHERE owner_id='first'")
+    flow.turn["read_only_plan"]=True
+    assert await error()=={"error":"tool_not_allowed"}

@@ -18,7 +18,7 @@ ImageData = Annotated[str, StringConstraints(min_length=8, max_length=IMAGE_LIMI
 class Attachment(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["image", "video", "text", "zip"]
+    kind: Literal["image", "video", "text", "zip", "document", "archive", "audio"]
     name: Annotated[str, StringConstraints(min_length=1, max_length=180)]
     text: Annotated[str, StringConstraints(min_length=1, max_length=chat_uploads.FILE_LIMIT)] | None = None
     data: Annotated[str, StringConstraints(min_length=4, max_length=chat_uploads.ENCODED_LIMIT)] | None = None
@@ -28,11 +28,12 @@ class Attachment(BaseModel):
     def validate_payload(self):
         if not self.name.isprintable():
             raise ValueError("Invalid attachment name")
-        if self.kind in ("text", "zip"):
+        if self.kind not in ("image", "video"):
             if self.frames or (self.data is None) == (self.text is None):
                 raise ValueError("Expected one attachment payload")
-            if self.kind == "zip" and (self.data is None or not self.name.lower().endswith(".zip")):
-                raise ValueError("Expected a ZIP attachment")
+            if self.kind != "text" and (self.data is None or
+                    chat_uploads.file_kind(self.name) != self.kind):
+                raise ValueError("Invalid file extension or payload")
             return self
         if self.data is not None:
             raise ValueError("Expected media frames")

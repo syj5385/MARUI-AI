@@ -1,0 +1,6 @@
+defusedxml==0.7.1
+libarchive-c==5.3
+mutagen==1.48.1
+olefile==0.47
+pypdf==7.4.2
+xlrd==2.0.2

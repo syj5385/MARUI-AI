@@ -15,21 +15,17 @@ const section=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
    await page.addScriptTag({content:read("key_web/actions.js")});
    await page.addScriptTag({content:[
      'const el=id=>document.getElementById(id),libraryGeneration=1,describe=e=>e.message;',
-     'const item={name:"gateway.fixture",state:"deployed",kind:"extension",transport:"none",enabled:false,digest:"f".repeat(64),contract:"Sample",references:["demo"],packages:["b".repeat(64)]};',
-     'let calls=0;async function api(url,method){if(method==="PUT"){calls++;return {enabled:true};} if(url.endsWith("/sdk"))return {items:[item]}; if(url.endsWith("/packages"))return {items:[{digest:"b".repeat(64),name:"sample",version:"1.0",reason:"demo",source:"https://example.invalid",tests:"ok"}]};return {requests:[],connections:[]};}',
+     'let calls=0;async function api(url,method){if(method)calls++;if(url.endsWith("/packages"))return {items:[{digest:"b".repeat(64),name:"sample",version:"1.0",reason:"demo",source:"https://example.invalid",tests:"ok"}]};throw Error(url);}',
      section(chat,"function node(tag","function sessionAge("),
-     section(chat,"function sdkLibraryPanel","async function loadToolLibrary"),
+     section(chat,"function approvedPackagesPanel","const sdkBrowser"),
      section(keys,"function message(","function renderMarkdownPreview"),
      section(keys,"async function showSdk(","\n}")+"\n}",
-     'el("library-body").append(sdkLibraryPanel(1));'
+     'el("library-body").append(approvedPackagesPanel(1));'
    ].join("\n")});
    assert.deepEqual(errors,[]);
    await page.locator(".sdk-library > summary").click();
-   await page.locator(".sdk-library .library-group summary").first().click();
-   await page.getByRole("button",{name:"이 키에서 사용 허용"}).focus();
-   await page.keyboard.press("Enter");
-   await page.getByRole("button",{name:"이 키에서 사용 중지"}).waitFor();
-   assert.equal(await page.evaluate(()=>calls),1);
+   await page.getByText(/sample 1.0/).waitFor();
+   assert.equal(await page.evaluate(()=>calls),0);
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    await page.evaluate(()=>showSdk({purpose:"fixture",owner_id:"demo"}));
    await page.locator("#sdk-dialog details summary").first().click();

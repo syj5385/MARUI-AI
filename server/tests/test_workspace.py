@@ -9,7 +9,7 @@ import pytest
 
 from app import instant
 from app.general_context import DEFAULT_DOCUMENTS, KEY_DEFAULTS, GeneralContextStore, journal_name
-from app.general_memory_tools import MemoryWrite, read_general_memory
+from app.general_context import page
 from app.keys import rotate
 from app.service_memory import MemoryError
 from test_gateway import KEY, OTHER, server
@@ -103,7 +103,7 @@ async def test_upload_revision_integrity_and_unicode(server):
     ctx = server.gateway.db.general_context
     offset = 0
     while True:
-        part = read_general_memory(ctx, "first", {"topic":target,"offset":offset})["files"][0]
+        part=page(target,ctx.markdown("first",target),offset)
         if not part["truncated"]:
             assert "마지막 항목" in part["content"]
             break
@@ -117,21 +117,12 @@ def test_journal_is_selective_and_never_replaces_memory(tmp_path):
     for i in range(40):
         name = f"memory/{date(2025, 1, 1) + timedelta(days=i)}.md"
         (ctx.scope("owner") / name).write_text(f"- 기록 {i}")
-    entry = MemoryWrite(topic="journal", section="next", evidence="다음에 확인하자", rule="다음에 확인할 항목")
-    assert entry.topic + ".md" == journal_name()
-    assert ctx.remember("owner",entry.topic,entry.rule,section="다음에 이어갈 일")
-    assert not ctx.remember("owner",entry.topic,entry.rule)
-    assert len(ctx.topics("owner")) == 42
-    assert "다음에 이어갈 일" in ctx.markdown("owner", journal_name())
-    assert ctx.markdown("owner","MEMORY.md") == memory
-    for bad in ("memory/2025-02-29.md","../MEMORY.md","memory.md","topics/home.md","memory/../../file.md","BOOTSTRAP.md"):
+    ctx.write_markdown("owner",journal_name(),"다음에 확인할 항목")
+    assert len(ctx.topics("owner"))==42
+    assert ctx.markdown("owner","MEMORY.md")==memory
+    for bad in ("../MEMORY.md","memory/../../file.md","/root.md"):
         with pytest.raises(MemoryError):
-            read_general_memory(ctx, "owner", {"topic":bad})
-    for protected in ("document-agent","document-soul","document-identity","SOUL.md"):
-        with pytest.raises(ValueError):
-            MemoryWrite(topic=protected,rule="장기 설정",evidence="이름을 바꾸자")
-    with pytest.raises(ValueError):
-        MemoryWrite(topic="MEMORY",rule="짧은 근거",evidence="모아")
+            ctx.markdown("owner",bad)
 
 
 @pytest.mark.asyncio

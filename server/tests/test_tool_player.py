@@ -40,6 +40,9 @@ async def test_tool_player(server,monkeypatch,channel):
     script=next(tool_history.scripts("first",response.json()["skills"]))
     cfg=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
     assert (await save(server,cfg,{script.tool_id:{"links":[channel],"key":"on_demand"}})).is_success
+    async with db.tx():
+        await db.run("UPDATE clients SET runner_enabled=0 WHERE owner_id='first'")
+        await db.run("DELETE FROM runner_channels WHERE owner_id='first'")
     args={"device":"10.0.0.1","stream":"stream1"}
     view=dict(stream=dict(label="Camera",tool_id=script.tool_id,version=script.version,arguments=args))
     async with db.tx():

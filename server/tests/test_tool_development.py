@@ -139,7 +139,7 @@ async def test_develop_is_scoped_and_verified(server,monkeypatch,channel):
     await flow.handle({"action":"search"})
     async with db.tx():
         await db.run("UPDATE clients SET runner_enabled=0 WHERE owner_id='first'")
-    assert not (await flow.call(ARGS))[0]
+    assert (await flow.call(ARGS|{"name":"independent"}))[0] == (channel!="service")
 
 
 @pytest.mark.asyncio
@@ -179,7 +179,7 @@ async def test_pending_failure_blocks_real_execution_and_retest(server,monkeypat
 
 
 @pytest.mark.asyncio
-async def test_user_edit_repair_requires_separate_approval(server,monkeypatch):
+async def test_user_edit_repair_notifies_without_approval(server,monkeypatch):
     flow=await context(server,"general")
     async def verify(*args):
         return None
@@ -201,8 +201,9 @@ async def test_user_edit_repair_requires_separate_approval(server,monkeypatch):
     await flow.handle({"action":"search"})
     ok,_=await flow.call({"action":"repair","version":script.version,"tool_id":script.tool_id,
                             "source":CODE,"tests":ARGS["tests"]})
-    assert not ok and len(approvals)==1 and approvals[0]["single_use"]
-    assert (await skill_files.load(flow.db,"first"))["skills"]==response.json()["skills"]
+    assert ok and not approvals
+    assert await flow.db.one("SELECT 1 FROM turn_notices WHERE code LIKE 'library_edit:%'")
+    assert (await skill_files.load(flow.db,"first"))["skills"]!=response.json()["skills"]
 
 
 @pytest.mark.asyncio
@@ -330,7 +331,8 @@ async def test_temporary_sdk_preflight_is_offline_and_never_bound(server,monkeyp
     args["tests"][0]["expected"]["ok"]=False
     ok,raw=await flow.call(args)
     assert not ok and json.loads(raw)["error"]=="tool_test_failed" and not flow.handles
-    assert json.loads(raw)["detail"]=={"path":"tests[0]","reason":"expected_mismatch"}
+    assert json.loads(raw)["detail"]=={"path":"tests[0]","reason":"expected_mismatch",
+                                       "executed":False,"tool":"device_check","suite":"declared"}
 
 
 @pytest.mark.asyncio

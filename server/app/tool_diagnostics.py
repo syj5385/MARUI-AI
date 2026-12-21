@@ -9,7 +9,14 @@ from .store import uid
 PATH = "/v1/tool-library/diagnostics"
 
 
+class Target(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tool_id: str = Field(min_length=1, max_length=180)
+    version: str = Field(pattern="^[0-9a-f]{64}$")
+
+
 class Request(BaseModel):
+    targets: list[Target] | None = Field(None, min_length=1, max_length=512)
     model_config = ConfigDict(extra="forbid", strict=True)
     tool_id: str | None = Field(None, min_length=1, max_length=180)
     version: str | None = Field(None, pattern="^[0-9a-f]{64}$")
@@ -18,6 +25,8 @@ class Request(BaseModel):
     def pair(self):
         if (self.tool_id is None) != (self.version is None):
             raise ValueError("both ID and version required")
+        if self.targets and self.tool_id:
+            raise ValueError("choose one selector")
         return self
 
 
@@ -30,7 +39,7 @@ async def status(db, owner):
 async def inspect_tool(db, owner, tool):
     tid, name = tool["id"], tool["name"]
     async with db.lock:
-        c = await db.one("""SELECT runner_enabled,role,general_tool_access,shell_access FROM clients
+        c = await db.one("""SELECT runner_enabled,role,service_development_access,shell_access FROM clients
             WHERE owner_id=? AND enabled""", (owner,))
         if not c:
             return "disabled","key_disabled"
@@ -40,7 +49,7 @@ async def inspect_tool(db, owner, tool):
             return "disabled","tool_disabled"
         if tool["kind"]=="mcp":
             return "unchecked","external_not_called"
-        if tool["kind"]=="script" or name in {"ubuntu_runner_shell","tool_develop"}:
+        if name=="ubuntu_runner_shell":
             if not c["runner_enabled"] or not key_runner.available(db,owner):
                 return "blocked","runner_disconnected"
         if tool["kind"]=="native":
@@ -49,11 +58,6 @@ async def inspect_tool(db, owner, tool):
             spec = next((s for s in specs if s["name"]==name),None)
             if not spec or not spec.get("inputSchema") or tool_history.fingerprint(spec)!=tool["version"]:
                 return "failed","invalid_native_spec"
-            if name in {"tool_secure_input","tool_develop","general_memory_edit","general_memory_delete"} and not (
-                    c["role"]=="operator" or c["general_tool_access"]):
-                return "blocked","permission_required"
-            if name in {"tool_secure_input","tool_develop"} and not config["enabled"]:
-                return "disabled","tool_disabled"
             if name=="tool_develop" and not db.tool_runtime.loop:
                 return "blocked","isolation_unavailable"
             return "declared","native_contract_only"
@@ -68,8 +72,7 @@ async def inspect_tool(db, owner, tool):
         general = False
         if set(ops)<=tool_capabilities.GENERAL:
             for ch in ("general","instant"):
-                if ch in links and tool_policy.mode(config,tid,ch)!="disabled" and await db.one(
-                        "SELECT 1 FROM runner_channels WHERE owner_id=? AND channel=? AND connected",(owner,ch)):
+                if ch in links and tool_policy.mode(config,tid,ch)!="disabled":
                     general = True
         service = any(b["enabled"] and b["runner_configured"] and b["matched"] and
                       tool_policy.mode(config,tid,"service:"+b["registration_id"])!="disabled"
@@ -127,6 +130,11 @@ async def start(db,owner,body,*,maintenance=False):
         await tool_policy.decorate(db,owner,report)
         tools=[t for t in report["tools"] if body.tool_id is None or
                (body.tool_id,body.version)==(t["id"],t["version"])]
+        if body.targets:
+            selected = {(t.tool_id, t.version) for t in body.targets}
+            tools = [t for t in tools if (t["id"], t["version"]) in selected]
+            if len(tools) != len(selected):
+                raise SheetsMcpError("tool_version_changed")
         if maintenance:
             from .tool_optimization import references, settings
             config=report["configuration"]

@@ -392,6 +392,13 @@ class Codex:
         if self.connection:
             await self.connection.stop()
 
+
+def is_sleep_item(item):
+    """Pinned Codex SleepThreadItem. A display event never authorizes a tool request."""
+    return (item.get("type") == "sleep" and isinstance(item.get("id"), str) and bool(item["id"])
+            and type(item.get("durationMs")) is int and 0 <= item["durationMs"] < 2**64)
+
+
 def is_empty_resource_lookup(item, method):
     if (item.get("type") != "mcpToolCall" or item.get("server") != "codex" or item.get("arguments") != {}
             or item.get("tool") not in {"list_mcp_resources", "list_mcp_resource_templates"}):

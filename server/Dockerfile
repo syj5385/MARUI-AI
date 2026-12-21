@@ -32,6 +32,8 @@ FROM docker:29-cli AS docker-client
 
 FROM base AS runner-controller
 COPY --from=docker-client /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-client /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+ENV DOCKER_CONFIG=/tmp/marui-docker
 USER root
 RUN install -d -m 0700 -o gateway -g gateway /run/key-runner
 USER gateway
@@ -39,5 +41,7 @@ CMD ["python", "-m", "app.runner_controller", "--root", "/run/key-runner", "--na
 
 FROM base AS gateway
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libheif-examples util-linux && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libheif-examples util-linux libarchive13 antiword && rm -rf /var/lib/apt/lists/*
+COPY requirements-uploads.txt .
+RUN pip install --no-cache-dir -r requirements-uploads.txt
 USER gateway

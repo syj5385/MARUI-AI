@@ -37,7 +37,7 @@ def authorization(j, args):
 
 def job_payload(j,script,args):
     files=tool_testing.sources(script)
-    if not j["bridge"]:
+    if not j["bridge"] and not script.entry["path"].endswith(".js"):
         # Distinguish a definite Python exception from a timeout, lost reply or Docker failure.
         files.append({"path":"_marui_result.py","source":"""
 _original_run = run
@@ -86,6 +86,7 @@ class Runtime:
         self.sweeper = None
         self.test_locks = WeakValueDictionary()
         self.first_use = {}
+        self.first_use_locks = WeakValueDictionary()
         self.live_media = {}
         self.questions, self.progress, self.inferences = {}, {}, {}
         self.viewers = {}
@@ -140,7 +141,7 @@ class Runtime:
             await self.http.close()
 
     async def api(self, method, path, body=None):
-        async with self.http.request(method,"http://controller"+path,json=body) as response:
+        async with self.http.request(method,"http://controller"+path,json=body, **({"timeout":620} if path=="/dependencies" else {})) as response:
             if response.status in (404,429):
                 return {"status":"missing" if response.status==404 else "busy"}
             response.raise_for_status()
@@ -231,9 +232,9 @@ class Runtime:
     async def check(self, j, args=None, *, for_result=False):
         """Caller holds the store lock. Never trust a model-provided scope or environment."""
         db, owner, tid, channel = self.db, j["owner_id"], j["tool_id"], j["channel"]
-        row = await db.one("""SELECT c.role,c.general_tool_access,c.codex_access,c.antigravity_access,c.shell_access,c.runner_file_access,
+        row = await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.antigravity_access,c.shell_access,c.runner_enabled,c.runner_file_access,
             s.instant,s.context_start,s.managed_service_id,s.service_connection_id,s.backend
-            FROM clients c JOIN sessions s USING(owner_id) WHERE c.enabled=1 AND c.runner_enabled=1
+            FROM clients c JOIN sessions s USING(owner_id) WHERE c.enabled=1
             AND s.session_id=? AND c.owner_id=? AND s.status IN ('active','idle')""", (j["session_id"],owner))
         if (not row or row["service_connection_id"] or row["backend"]!=j["backend"]
                 or not (row[j["backend"]+"_access"] or
@@ -243,7 +244,7 @@ class Runtime:
                 and await db.one("SELECT 1 FROM tool_file_inputs WHERE job_id=?",(j["job_id"],))):
             raise SheetsMcpError("runner_file_access_required")
         config = await tool_policy.settings(db, owner)
-        if not config["enabled"] or tool_policy.mode(config,tid,channel)=="disabled":
+        if tool_policy.mode(config,tid,channel)=="disabled":
             raise SheetsMcpError("tool_not_allowed")
         if j["turn_id"] and not await db.one("""SELECT 1 FROM turns WHERE turn_id=? AND session_id=?
                 AND cancel_requested=0 AND superseded_by_turn_id IS NULL AND ordinal>=?""",
@@ -259,9 +260,27 @@ class Runtime:
         catalog = await skill_files.load(db,owner)
         item = tool_history.target(owner,catalog,tid)
         temporary=False
-        if not item and channel in tool_policy.CHAT_CHANNELS:
-            item=await temporary_target(db,owner,j["session_id"],tid,j["version"])
+        if not item:
+            if channel.startswith("service:"):
+                # Older service tools were stored only in session_tools, without a temporary copy.
+                rows=await db.all("SELECT skill FROM session_tools WHERE session_id=? AND channel=?",
+                                  (j["session_id"],channel))
+                item=tool_history.target(owner,{"skills":[json.loads(r["skill"]) for r in rows]},tid)
+            else:
+                item=await temporary_target(db,owner,j["session_id"],tid,j["version"])
             temporary=bool(item)
+            if item:
+                local=await db.one("""SELECT t.channel,s.mode FROM session_tools t
+                    LEFT JOIN session_tool_settings s USING(session_id,name)
+                    WHERE t.session_id=? AND json_extract(t.skill,'$.id')=?""",
+                    (j["session_id"],item.skill["id"]))
+                if local and (local["channel"]!=channel or local["mode"]=="disabled"
+                              or tool_policy.mode(config,"gateway.tool_develop",channel)=="disabled"):
+                    raise SheetsMcpError("tool_not_allowed")
+                if channel.startswith("service:") and (not local or not j["turn_id"] or
+                        not (row["role"]=="operator" or row["service_development_access"]) or
+                        not set(item.entry.get("operations",[]))<=tool_capabilities.SERVICE):
+                    raise SheetsMcpError("tool_not_allowed")
         if j["request_id"].startswith("scheduled:"):
             from .scheduled_tools import pinned
             try:
@@ -289,7 +308,7 @@ class Runtime:
                 JOIN managed_service_profiles p USING(registration_id)
                 WHERE owner_id=? AND m.registration_id=? AND session_id=? AND m.enabled AND m.ubuntu_runner""",
                 (owner,rid,j["session_id"]))
-            if (not svc or rid!=row["managed_service_id"] or item.skill["id"] not in json.loads(svc["skill_ids"])
+            if (not row["runner_enabled"] or not svc or rid!=row["managed_service_id"] or (not temporary and item.skill["id"] not in json.loads(svc["skill_ids"]))
                     or not j["binding"] or j["binding"]!=await tool_policy.service_stamp(db,owner,rid)):
                 raise SheetsMcpError("tool_binding_changed")
             if set(ops).intersection(set(tool_capabilities.FILES)|set(tool_capabilities.SQLITE)):
@@ -298,9 +317,7 @@ class Runtime:
                                          or not (row["role"]=="operator" or row["shell_access"])):
                 raise SheetsMcpError("skill_operation_denied")
         elif (not set(ops)<=tool_capabilities.GENERAL or row["managed_service_id"] or (not temporary and channel not in tool_policy.rule(config,tid)["links"])
-              or not (row["role"]=="operator" or row["general_tool_access"])
-              or not await db.one("SELECT 1 FROM runner_channels WHERE owner_id=? AND channel=? AND connected=1",
-                                   (owner,channel))):
+              ):
             raise SheetsMcpError("tool_not_allowed")
         return item
 
@@ -452,6 +469,7 @@ class Runtime:
                         spec["network"]="direct"
                         if "gateway.ai.infer" in script.entry.get("operations",[]):
                             spec["inference"]=True
+                    spec.update(tool_testing.options(script))
                     state=await self.admit(path,spec,j)
                     if state["status"]=="busy":
                         async with self.db.tx():
@@ -491,6 +509,11 @@ class Runtime:
                         elif getattr(cb,"files",None):
                             import base64
                             data.setdefault("_attachments",[]).extend({"name":n,"encoding":"base64","content":base64.b64encode(b).decode()} for n,b in cb.files.items())
+                    if status=="completed" and j["channel"] in tool_policy.CHAT_CHANNELS:
+                        async with self.db.tx():
+                            await self.db.run("""INSERT INTO tool_verification VALUES(?,?,?,0,1)
+                                ON CONFLICT(owner_id,tool_id,version) DO UPDATE SET used=1""",
+                                              (j["owner_id"],j["tool_id"],j["version"]))
                     await self.finish(j,status,data if status=="completed" else None,error)
                     with suppress(aiohttp.ClientError,TimeoutError):
                         await self.api("POST",path+"/ack")

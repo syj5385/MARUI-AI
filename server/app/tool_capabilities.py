@@ -10,10 +10,10 @@ from .tool_sqlite import OPS as SQLITE
 SDK = {
     "gateway.network":"Direct outbound LAN/Internet access on any available Tool Runner. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
     "gateway.preview":"content as Base64 JPEG, up to 60 fps in a live viewer. No model delivery.",
-    "gateway.ai.infer": "Chat: text -> text, 5 calls per execution, 300s per call. No secrets. Service: once with separate approval.",
+    "gateway.ai.infer": "Chat: text -> text, 5 calls per execution, 300s per call. No secrets. Service: once, automatic for scheduled execution, otherwise with approval.",
     "gateway.runtime": "no arguments -> limits and declared SDK operations",
     "gateway.progress": "current, optional title/next/completed/total -> published",
-    "gateway.confirm": "question up to 1000 characters, optional choices (distinct strings) and optional fields [{id,label}], returns choice and inputs or approved, timeout 90s. Use secure input for passwords.",
+    "gateway.confirm": "question up to 1000 characters, optional choices (distinct strings) and optional fields [{id,label}], returns choice and inputs or approved, timeout 90s. Scheduled jobs auto-approve a bare question and reject interactive fields or choices. Use secure input for passwords.",
     "gateway.attachment": "name, content, optional encoding/purpose -> validated attachment for _attachments",
 }
 GENERAL = frozenset({"gateway.network","gateway.preview","gateway.runtime","gateway.confirm","gateway.progress","gateway.attachment"})
@@ -28,7 +28,7 @@ STATE = {
 }
 SDK.update({k:v+". Scope defaults to session. tool shares across sessions. In chat, key shares across all tools of the same key. No secrets." for k,v in STATE.items()})
 FILES = {
-    "gateway.file.input":"name -> current request attachment, large text/ZIP may be previews",
+    "gateway.file.input":"name -> current request attachment, large text, documents and archives have previews, audio has metadata only",
     "gateway.file.list":"path, offset -> files with path and token",
     "gateway.file.read":"path, token -> content in base64",
     "gateway.file.write":"path, text, token required for overwriting",
@@ -37,7 +37,7 @@ FILES = {
     "gateway.file.move":"path, token, target -> move without overwriting",
     "gateway.file.delete":"path, token -> move to trash only",
     "gateway.file.attach":"path, token -> attach to current response",
-    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. Supports html, inline, stream and actions targeting Python, tool_id+version, or service_id+message. Never collect passwords.",
+    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python, tool_id+version, or service_id+message. Keep controls responsive. Chat applies the user-selected maximum width and handles full screen and back. Use natural height without internal scrolling. Never collect passwords.",
 }
 SDK.update(FILES)
 SDK.update(SQLITE)
@@ -62,7 +62,7 @@ async def infer(bound, arguments):
     if not signal or signal.is_set():
         raise SheetsMcpError("operation_interrupted")
     bound.inferred = True
-    request={"title":"도구에서 별도 AI 추론 요청","details":text,"single_use":True}
+    request={"scheduled_operation":True,"title":"도구에서 별도 AI 추론 요청","details":text,"single_use":True}
     if not await gateway.approvals.request(turn,signal,request,scope="general_other"):
         raise SheetsMcpError("skill_operation_denied")
     owner, channel = await bound.inference_scope()
@@ -168,7 +168,7 @@ async def operation(bound,name,args):
         text=args["question"]
         if isinstance(text,str) and text.isprintable() and 1<=len(text)<=180 and not PRIVATE.search(text):
             accepted=await gateway.approvals.request(b.turn,signal,
-                {"title":"도구 확인 요청","single_use":True,"details":text},scope="general_other")
+                {"title":"도구 확인 요청","scheduled_operation":True,"single_use":True,"details":text},scope="general_other")
             service=await bound.active_service()
             if not service or signal.is_set():
                 raise SheetsMcpError("operation_interrupted")

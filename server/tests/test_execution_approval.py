@@ -131,7 +131,7 @@ async def test_saved_mode_version_revocation(server,monkeypatch):
     async with flow.db.tx():
         assert (await policy.state(flow.db,"first",dict(spec,version="changed"),"auto"))["mode"]=="auto"
         await flow.db.run("UPDATE clients SET runner_enabled=0 WHERE owner_id='first'")
-    assert (await info())["selected"]=="inherit"
+    assert (await info())["selected"]=="auto"
 
 
 @pytest.mark.asyncio

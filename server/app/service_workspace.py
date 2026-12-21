@@ -1,16 +1,17 @@
 """Service v1.0 documents. All DB-facing functions run under the caller's owner-scoped lock."""
+from . import document_files as md
 import hashlib
 import shutil
 import tempfile
 from pathlib import Path
 
 from .general_context import (AGENTS, BOOTSTRAP, DEFAULT_DOCUMENTS, IDENTITY, MEMORY,
-                              PROFILE, SOUL, GeneralContextStore, journal_name, page, validate_document)
+                              PROFILE, SOUL, journal_name, validate_document)
 from .service_memory import (DEFAULT_TOPIC, SERVICE_DEFAULTS, SERVICE_TOPIC_PATTERN, MemoryError,
                              _atomic_write_text, _safe_segment)
-from .service_cache import invalidate_service_cache
 
-ROLE_FILES = (BOOTSTRAP, IDENTITY, SOUL)
+
+
 
 
 def defaults(name, instructions):
@@ -91,86 +92,15 @@ def workspace(db, owner, row):
 
 
 def names(root):
-    return [*DEFAULT_DOCUMENTS, "memory/", *sorted(
-        "memory/" + f.name for f in (root / "memory").glob("*.md")
-        if SERVICE_TOPIC_PATTERN.fullmatch(f.name) and not f.is_symlink())]
+    found=set(md.files(root))
+    return [n for n in DEFAULT_DOCUMENTS if n in found]+["memory/"]+sorted(found.difference(DEFAULT_DOCUMENTS))
 
 
 def read(root, name):
-    if name not in DEFAULT_DOCUMENTS and (not name.startswith("memory/") or
-            not SERVICE_TOPIC_PATTERN.fullmatch(name[7:])):
-        raise MemoryError("invalid_markdown_filename", status=422)
-    path = root / name
-    if path.is_symlink() or not path.is_file():
+    text=md.read(root,name)
+    if text is None:
         raise MemoryError("document_not_found", status=404)
-    content = path.read_bytes()
-    return dict(name=name, content=content.decode(), revision=hashlib.sha256(content).hexdigest())
-
-
-def mirror(db, owner, reg, text):
-    root = directory(db, owner, reg)
-    if root.is_dir():
-        write_file(db, root, AGENTS, text if text is not None else defaults("", None)[AGENTS])
-
-
-def write_file(db, root, name, content):
-    current = read(root, name)
-    if current["content"] != content:
-        _atomic_write_text(root / name, content)
-        if db.db.in_transaction:
-            db.rollback_actions.callback(_atomic_write_text, root / name, current["content"])
-
-
-def role_snapshot(root, topic):
-    data = read(root, topic)
-    return dict(content=data["content"], revision=int(data["revision"][:13], 16))
-
-
-def save_role(service, owner, reg, topic, content, source):
-    if topic not in ROLE_FILES:
-        raise MemoryError("invalid_markdown_filename")
-    db = service.db
-    root = directory(db, owner, reg)
-    validate_document(topic, content)
-    write_file(db, root, topic, content)
-    result = role_snapshot(root, topic)
-    if result["content"] != content:
-        raise MemoryError("service_document_verify_failed")
-    service.memory.record_profile(owner, reg, topic, result["revision"], source)
-    return dict(status="updated", topic=topic, revision=result["revision"])
-
-
-async def save(service, owner, row, name, body):
-    """The UI uses the same hash, multipart transport and conflict handling as personal documents."""
-    from .service_documents import persist_instructions
-    db, reg = service.db, row["registration_id"]
-    root = workspace(db, owner, row)
-    current = read(root, name)
-    if body.expected_revision != current["revision"]:
-        raise MemoryError("memory_version_conflict", status=409)
-    if hasattr(body, "chunk"):
-        text = GeneralContextStore.receive_upload(root, name, body)
-        if isinstance(text, dict):
-            return text
-    else:
-        text = body.content
-    validate_document(name if name in DEFAULT_DOCUMENTS else MEMORY, text)
-    if text != current["content"]:
-        if name == AGENTS:
-            await persist_instructions(db, owner, reg, row["connected"], row["revision"],
-                                       current["content"], text, "설정에서 직접 편집")
-            row["revision"] += 1
-        elif name in ROLE_FILES:
-            save_role(service,owner,reg,name,text,"user")
-        else:
-            topic = {MEMORY: DEFAULT_TOPIC, PROFILE: PROFILE}.get(name, name[7:])
-            await service.memory.put_topic(owner,reg,topic,text,source="user",raw=True,
-                                           expected_hash=current["revision"])
-        await invalidate_service_cache(db,owner,row["service_id"])
-    result = read(root, name)
-    if result["content"] != text:
-        raise MemoryError("service_document_verify_failed")
-    return dict(result, service_revision=row["revision"], changed=text != current["content"])
+    return dict(name=name,content=text,revision=md.revision(text))
 
 
 async def runtime(db, owner, reg):
@@ -180,25 +110,39 @@ async def runtime(db, owner, reg):
         WHERE s.owner_id=? AND (s.managed_service_id=? OR s.service_connection_id=?)
         AND t.status='completed' AND (t.service_task_id IS NOT NULL OR t.marui_request_id IS NOT NULL)
         LIMIT 1""", (owner,reg,reg))
-    docs = {n: read(root,n)["content"] for n in DEFAULT_DOCUMENTS if n != BOOTSTRAP or not seen}
-    files = names(root)
-    for name in files:
-        if not name.startswith("memory/") or name == "memory/":
-            continue
-        if name.casefold() == "memory/response_style.md" or (row["connected"] and not name[7:8].isdigit()):
-            docs[name] = read(root, name)["content"]
-    # Retain complete role instructions. Long reference files are read in explicit windows.
-    remaining = 64_000 - sum(len(docs.get(k,"")) for k in (AGENTS, PROFILE, *ROLE_FILES))
-    if remaining < 0:
+    docs = {n: md.read(root,n) or "" for n in (AGENTS, IDENTITY, SOUL, PROFILE, BOOTSTRAP)
+            if n != BOOTSTRAP or not seen}
+    if sum(map(len, docs.values())) > 64000:
         raise MemoryError("workspace_instructions_too_large", status=422)
-    continued = {}
-    for name in docs:
-        if name == MEMORY or name.startswith("memory/"):
-            view = page(name, docs[name], budget=min(16_000, remaining))
-            docs[name] = view["content"]
-            remaining -= len(view["content"])
-            if view["truncated"]:
-                continued[name] = view["next_offset"]
-    return dict(documents=docs, journal=journal_name(), files=files, next_offsets=continued,
+    return dict(documents=docs, journal=journal_name(), files=names(root), next_offsets={},
                 first_request=not bool(seen))
 
+
+
+async def upgrade_document_guidance(db):
+    """One-time migration of byte-identical service defaults. Preserve user-supplied text."""
+    from .managed_services import DEFAULT_HOUSEHOLD_LEDGER_INSTRUCTIONS
+    from .service_documents import persist_instructions
+    from .service_cache import invalidate_service_cache
+    replacement=next(x for x in DEFAULT_HOUSEHOLD_LEDGER_INSTRUCTIONS.splitlines() if "markdown_document" in x)
+    old_rule="8c5b6f8dbac80d2d00e5af5bc6980e2cdab5eec40a6e81f1437a08485b088ba3"
+    for item in await db.all("""SELECT owner_id,registration_id FROM managed_services
+        UNION ALL SELECT owner_id,connection_id FROM service_connections"""):
+        owner,reg=item["owner_id"],item["registration_id"]
+        row=await registration(db,owner,reg)
+        root=directory(db,owner,reg)
+        if not root.is_dir():
+            continue
+        raw=md.read(root,AGENTS)
+        if raw is None:
+            continue
+        if hashlib.sha256(raw.rstrip().encode()).hexdigest()=="a487da6e0e84ee60153e8d8475f9da8b190dd5a5000af41c05a71010078ed613":
+            updated=defaults(row["name"],None)[AGENTS]
+        else:
+            updated="".join(replacement+line[len(line.rstrip(chr(13)+chr(10))):]
+                if hashlib.sha256(line.rstrip(chr(13)+chr(10)).encode()).hexdigest()==old_rule else line
+                for line in raw.splitlines(True))
+        if raw!=updated:
+            md.publish(db,root,{AGENTS:raw},{AGENTS:updated})
+            await persist_instructions(db,owner,reg,row["connected"],row["revision"],raw,updated,"공통 문서 지침")
+            await invalidate_service_cache(db,owner,row["service_id"])

@@ -169,9 +169,9 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                             terminal_tokens[sid] = env["MARUI_TERMINAL_TOKEN"]
                         if "MARUI_MEMORY_TOKEN" in env:
                             names = {tool["name"] for tool in json.loads(env["MARUI_MEMORY_TOOLS"])}
-                            assert names - {"tool_secure_input"} == {
-                                "general_memory_search", "general_memory_read", "general_memory_write", "general_memory_edit", "general_memory_delete", "general_fact_lookup",
-                                "general_markdown_edit", "report_progress",
+                            assert ("schedule_tools" in names)==("tool_secure_input" in names)
+                            assert names - {"tool_secure_input","schedule_tools"} == {
+                                "general_fact_lookup", "markdown_document", "report_progress",
                             }
                             memory_tokens[sid] = env["MARUI_MEMORY_TOKEN"]
                     result = {"configOptions": [model_option]}
@@ -184,8 +184,8 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                         report = text == "test-progress-bridge"
                         memory_reader, memory_writer = await asyncio.open_unix_connection("test-terminal.sock")
                         memory_writer.write(json.dumps({
-                            "token": memory_tokens[sid], "tool": "report_progress" if report else "general_memory_read",
-                            "arguments": {"current": "파일 분석 중"} if report else {"topic": "MEMORY.md"},
+                            "token":memory_tokens[sid],"tool":"report_progress" if report else "markdown_document",
+                            "arguments":{"current":"파일 분석 중"} if report else {"action":"read","scope":"shared","path":"MEMORY.md"},
                         }).encode() + b"\n")
                         await memory_writer.drain()
                         found = json.loads(await memory_reader.readline())
@@ -251,32 +251,23 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                             topics = ["MEMORY.md"] if payload["request"] == "장기기억을 읽을 수 있어?" else []
                             response = json.dumps({"action":"none", "topics":topics})
                         if text == "일반 세션 지침에 한국어로 답하라고 추가해줘.":
-                            edit = next(json.loads(block["text"].split("\n", 1)[1]) for block in params["prompt"][1:]
-                                        if block["text"].startswith("Gateway general session instructions editor"))
-                            response = json.dumps({
-                                "token": edit["token"], "instructions": edit["current"] + "\n한국어로 답합니다.",
-                            }, ensure_ascii=False)
-                            if edit["transport"] == "native":
-                                reader_md, writer_md = await asyncio.open_unix_connection("test-terminal.sock")
-                                writer_md.write(json.dumps({"token": memory_tokens[sid], "tool": "general_markdown_edit",
-                                    "arguments": {"token": edit["token"], "filename": "AGENTS.md",
-                                                  "content": edit["current"] + "\n한국어로 답합니다."}}).encode() + b"\n")
-                                await writer_md.drain()
-                                assert json.loads(await reader_md.readline())["success"]
-                                writer_md.close()
-                                await writer_md.wait_closed()
-                                response = "편집 요청 처리"
+                            args=dict(scope="shared",path="AGENTS.md",action="read")
+                            for step in range(2):
+                                r,w=await asyncio.open_unix_connection("test-terminal.sock")
+                                w.write(json.dumps({"token":memory_tokens[sid],"tool":"markdown_document","arguments":args}).encode()+b"\n")
+                                await w.drain()
+                                message=json.loads(await r.readline())
+                                w.close()
+                                await w.wait_closed()
+                                assert message["success"],message
+                                args.update(action="update",append="\n한국어로 답합니다.",expected_revision=json.loads(message["output"]).get("revision"))
+                            response="지침을 저장했습니다"
                         if text == "test-download":
                             instructions = next(block["text"] for block in params["prompt"][1:]
                                                 if block["text"].startswith("Gateway downloadable files"))
                             token = next(line.split(" ", 2)[1] for line in instructions.splitlines()
                                          if line.startswith("<<<MARUI_FILE "))
                             response = f'<<<MARUI_FILE {token} {{"name":"data.bin","encoding":"base64"}}\nAAEC\n<<<END_MARUI_FILE {token}>>>'
-                        if text == "나는 답변을 표로 보는 게 편해.":
-                            memory = next(block["text"] for block in params["prompt"][1:]
-                                          if block["text"].startswith("Gateway automatic general-instruction memory"))
-                            marker = next(line for line in memory.splitlines() if line.startswith("<<<MARUI_MEMORY "))
-                            response += "\n" + marker + "\n" + json.dumps({"rule": "적절할 때 표로 답변합니다.", "evidence": text})
                         if text == "장기기억을 읽을 수 있어?":
                             lookup = next(block["text"] for block in params["prompt"][1:]
                                           if block["text"].startswith("Gateway requested general memory"))
@@ -386,30 +377,12 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                 assert (await client.post(second_path + "/chat", headers=OTHER, json=count)).json()["message"]["content"] == "1"
                 await client.post(second_path + "/chat", headers=OTHER, json={"message": "test-context-compaction"})
                 assert (await client.post(second_path + "/chat", headers=OTHER, json=count)).json()["message"]["content"] == "2"
-                updated = await client.post(second_path + "/chat", headers=OTHER, json={"message": "일반 세션 지침에 한국어로 답하라고 추가해줘."})
-                assert "지침을 저장했습니다" in updated.json()["message"]["content"]
-                assert (await client.get("/v1/settings", headers=OTHER)).json()["default_instructions"] == "Antigravity 지침\n한국어로 답합니다."
                 exported = await client.post(second_path + "/chat", headers=OTHER, json={"message": "test-download"})
                 file, = exported.json()["message"]["attachments"]
                 assert file["name"] == "data.bin" and (await client.get(file["url"], headers=OTHER)).content == b"\x00\x01\x02"
                 policy = "기억할 필요가 있다고 판단되면 일반 대화 지침에 자동으로 저장해."
-                assert (await client.put("/v1/settings", headers=OTHER, json={"default_instructions": policy})).status_code == 200
-                remembered = (await client.post(second_path + "/chat", headers=OTHER, json={
-                    "message": "나는 답변을 표로 보는 게 편해.",
-                })).json()
-                assert remembered["notices"] == ["general_instruction_remembered"]
-                assert "MARUI_MEMORY" not in remembered["message"]["content"]
-                current = (await client.get("/v1/settings", headers=OTHER)).json()["default_instructions"]
-                assert current == policy
-                assert (await client.get("/v1/settings/memory", headers=OTHER)).json()["topics"] == [
-                    {"name": "MEMORY.md", "entries": ["적절할 때 표로 답변합니다."]},
-                ]
-                result = (await client.post(second_path + "/chat", headers=OTHER, json={
-                    "message": "장기기억을 읽을 수 있어?",
-                })).json()
-                assert json.loads(result["message"]["content"])["files"] == [
-                    {"name": "MEMORY.md", "content": "# 장기기억\n\n## 여러 대화에서 다시 쓸 사실\n- 적절할 때 표로 답변합니다.\n\n## 계속 유효한 결정", "offset": 0, "truncated": False},
-                ]
+                rev=(await client.get("/v1/settings",headers=OTHER)).json()["revision"]
+                assert (await client.put("/v1/settings",headers=OTHER,json={"default_instructions":policy,"expected_revision":rev})).is_success
                 async with store.tx():
                     store.general_context.write_instructions("other", "")
                 assert (await client.post(second_path + "/chat", headers=OTHER, json=check)).json()["message"]["content"] == "NO_INSTRUCTIONS"
@@ -448,22 +421,19 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                 assert (await client.get(preview["url"], headers=OTHER)).content == image.content
                 assert (await client.get(preview["url"], headers=AUTH)).status_code == 404
 
-                # Only the public guide can be read with a normal key; other tools leave an explanation.
-                guide = await client.post(second_path + "/chat", headers=OTHER, json={"message": "test-guide", "async": True})
-                general = await client.post(second_path + "/chat", headers=OTHER, json={"message": "test-general", "async": True})
-                for turn_request, expected in ((guide, []), (general, ["approval_operator_required"])):
-                    address = second_path + "/turns/" + turn_request.json()["turn_id"]
-                    await client.get(address + "/events", headers=OTHER)
-                    turn_result = (await client.get(address, headers=OTHER)).json()
-                    assert turn_result["error"] == "empty_response" and turn_result.get("notices", []) == expected
+                # Active chat keys can handle tool approvals without an admin file switch.
+                guide = await client.post(second_path + "/chat", headers=OTHER, json={"message":"test-guide","async":True})
+                address=second_path+"/turns/"+guide.json()["turn_id"]
+                await client.get(address+"/events",headers=OTHER)
+                assert not (await client.get(address,headers=OTHER)).json().get("notices")
+
 
                 approval_settings = "/v1/settings/general/tool-approval"
                 grant_path = "/v1/admin/keys/other"
                 key_update = {"purpose": "General chat", "access": "antigravity"}
-                assert (await client.put(approval_settings, headers=OTHER, json={"mode": "auto"})).status_code == 403
-                grant = await client.patch(grant_path, headers=ADMIN, json=key_update | {"general_tool_access": True})
-                assert grant.status_code == 200, grant.text
-                assert grant.json()["role"] == "user" and grant.json()["general_tool_access"] and not grant.json()["shell_access"]
+                assert (await client.put(approval_settings, headers=OTHER, json={"mode":"ask"})).is_success
+                grant = await client.patch(grant_path, headers=ADMIN, json=key_update)
+                assert grant.is_success and "general_tool_access" not in grant.json()
                 assert (await client.get(approval_settings, headers=OTHER)).json() == {"enabled": True, "mode": "ask"}
 
                 async def request_policy_turn(message):
@@ -492,8 +462,8 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                 assert scope == "general_other"
                 assert (await client.post(read_path + "/approvals/" + aid, headers=OTHER, json={"decision":"allow"})).status_code == 200
                 assert "approval.requested" in (await client.get(read_path + "/events", headers=OTHER)).text
-                assert (await client.patch(grant_path, headers=ADMIN, json=key_update | {"general_tool_access": False})).status_code == 200
-                assert (await client.get(approval_settings, headers=OTHER)).json() == {"enabled": False, "mode": "ask"}
+                assert (await client.patch(grant_path,headers=ADMIN,json=key_update|{"general_tool_access":False})).status_code==422
+                assert (await client.put(approval_settings,headers=OTHER,json={"mode":"ask"})).is_success
 
                 for suffix in ("?scope=shell", "?backend=codex"):
                     assert (await client.get(approval_settings + suffix, headers=OTHER)).status_code == 422
@@ -512,13 +482,16 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                 gateway.terminal_isolated = antigravity.terminal_enabled = True
                 async with await asyncio.start_unix_server(gateway.handle_terminal, path="test-terminal.sock") as broker:
                     monkeypatch.setattr(gateway, "terminal_server", broker)
+                    updated=await client.post(second_path+"/chat",headers=OTHER,json={"message":"일반 세션 지침에 한국어로 답하라고 추가해줘."})
+                    assert "지침을 저장했습니다" in updated.json()["message"]["content"]
+                    assert (await client.get("/v1/settings",headers=OTHER)).json()["default_instructions"].endswith("한국어로 답합니다.")
                     async with store.tx():
                         store.general_context.remember("other", "MEMORY", "침실 조명 이름은 별빛등입니다.")
                     opened = await client.post(second_path + "/chat", headers=OTHER, json={"message": "test-memory-bridge"})
                     lookup = json.loads(opened.json()["message"]["content"])
                     reported = await client.post(second_path + "/chat", headers=OTHER, json={"message": "test-progress-bridge"})
                     assert reported.json()["reports"][0]["current"] == "파일 분석 중"
-                    assert "별빛등" in lookup["files"][0]["content"]
+                    assert "별빛등" in lookup["content"]
                     for role in ("user", "operator"):
                         async with store.tx():
                             await store.run("UPDATE clients SET role=? WHERE owner_id='other'", (role,))

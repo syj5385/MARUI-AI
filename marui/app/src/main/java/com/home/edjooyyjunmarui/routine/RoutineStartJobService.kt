@@ -1,5 +1,6 @@
 package com.home.edjooyyjunmarui.routine
 
+import com.home.edjooyyjunmarui.schedule.AutoOffTimers
 import com.home.edjooyyjunmarui.schedule.ScheduleManager
 import android.app.job.JobParameters
 import android.app.job.JobService
@@ -24,6 +25,11 @@ class RoutineStartJobService : JobService() {
                 val work = params.dequeueWork() ?: break
                 try {
                     withContext(Dispatchers.IO) {
+                        if (work.intent.action == AutoOffTimers.ACTION) {
+                            val id = work.intent.getStringExtra(ScheduleManager.EXTRA_SCHEDULE_ID) ?: return@withContext
+                            AutoOffTimers.execute(context, id)
+                            return@withContext
+                        }
                         val routine = if (work.intent.action == ScheduleManager.ACTION_RUN_SCHEDULE) {
                             ScheduleManager.takeScheduledRoutine(context, work.intent)
                         } else {

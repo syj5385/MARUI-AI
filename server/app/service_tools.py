@@ -24,7 +24,7 @@ BANK_DIRECTORY = Path(__file__).with_name("legacy") / "google_sheet_bank_account
 TERMINAL_SKILL_ID = "terminal"
 TERMINAL_DIRECTORY = Path(__file__).with_name("builtin_skills") / "terminal"
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
-SCRIPT_PATH = re.compile(r"scripts/[A-Za-z0-9_-]+\.py")
+SCRIPT_PATH = re.compile(r"scripts/[A-Za-z0-9_-]+\.(?:py|js)")
 OPERATION_NAME = re.compile(r"(context|gateway\.[A-Za-z0-9_.-]+|state\.(get|put|list)|memory\.(read|update|write)|terminal\.run|web\.(search|open)|mcp\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
 BANK_PACKAGE_VERSION = 2
 
@@ -57,7 +57,7 @@ class Connector:
 def load_connectors(sheets: SheetsMcpClient) -> dict[str, Connector]:
     connectors = {"google-sheets": Connector(sheets, frozenset({
         "sheets_list_spreadsheets", "sheets_list_tabs", "sheets_create_tab",
-        "sheets_read_range", "sheets_batch_update",
+        "sheets_read_range", "sheets_batch_update", "sheets_ensure_row",
     }))}
     for name, entry in json.loads(os.getenv("SERVICE_MCP_CONNECTORS") or "{}").items():
         if not TOOL_NAME.fullmatch(name) or name in connectors:
@@ -165,6 +165,11 @@ def script_tools(skills, bridge=None, runner=None):
             path = entry.get("path") if isinstance(entry, dict) else None
             if not TOOL_NAME.fullmatch(name) or not isinstance(path, str) or not SCRIPT_PATH.fullmatch(path) or path not in files:
                 raise SheetsMcpError("invalid_skill_manifest")
+            from .tool_packages import normalize
+            try:
+                normalize(entry.get("packages",{}))
+            except ValueError:
+                raise SheetsMcpError("invalid_tool_dependencies") from None
             schema = entry.get("input_schema")
             if not isinstance(schema, dict) or schema.get("type") != "object":
                 raise SheetsMcpError("invalid_skill_manifest")
@@ -191,6 +196,9 @@ def script_tools(skills, bridge=None, runner=None):
             if "tests" in entry or "mocks" in entry:
                 from .tool_testing import cases
                 cases(entry)
+            # Installed standalone memory wrappers are superseded by the built-in protocol.
+            if operations and set(operations)<={"memory.read","memory.write","memory.update"}:
+                continue
             alias = name if skill["id"] in {BANK_SKILL_ID, TERMINAL_SKILL_ID} and operations else f"skill_{position}_{name[:52]}"
             if alias in result:
                 raise SheetsMcpError("duplicate_skill_tool")
@@ -271,6 +279,9 @@ async def skill_tools(connectors, owner_id, service, skills, *, bridge=None, run
             tool_name = remote.get("name")
             schema = remote.get("inputSchema")
             if not isinstance(tool_name, str) or tool_name not in connector.allowed_tools or not isinstance(schema, dict) or schema.get("type") != "object":
+                continue
+            # Row growth is a declared script operation, never a direct model action.
+            if name == "google-sheets" and tool_name == "sheets_ensure_row":
                 continue
             if not TOOL_NAME.fullmatch(tool_name):
                 continue

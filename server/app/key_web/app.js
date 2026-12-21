@@ -182,7 +182,6 @@ function showKeys(keys) {
       badges.append(node("span", "badge", "Ubuntu runner · RAM " + key.runner_ram_gib + " GiB · " +
         (state[key.runner_status] || "확인 중")));
     }
-    if (key.enabled && key.general_tool_access) badges.append(node("span", "badge", "파일 수정 승인"));
     if (key.default_instructions) badges.append(node("span", "badge", "기본 지침"));
     if (key.protected) badges.append(node("span", "badge", "보호됨"));
     if (key.enabled && !key.can_copy) badges.append(node("span", "badge", "원본 미보관"));
@@ -260,8 +259,6 @@ function showEdit(key) {
   el("edit-runner-disk").value = key.runner_disk_gib;
   el("edit-tool-root").checked = key.tool_runner_root;
   el("edit-runner-network").checked = key.runner_external_network;
-  el("edit-general-tool-access").checked = key.general_tool_access;
-  el("edit-general-tool-access-option").hidden = key.role === "operator";
   el("edit-default-instructions").value = key.default_instructions || "";
   syncInstructionPreview(el("edit-default-instructions"));
   if (key.protected) {
@@ -348,7 +345,6 @@ issue.addEventListener("submit", (event) => {
       runner_disk_gib: el("issue-runner-disk").valueAsNumber,
       tool_runner_root: el("issue-tool-root").checked,
       runner_external_network: el("issue-runner-network").checked,
-      general_tool_access: values.has("general_tool_access"),
       default_instructions: await prepareInstructions(values.get("default_instructions")),
     });
     issue.reset();
@@ -379,7 +375,6 @@ edit.addEventListener("submit", (event) => {
       tool_runner_root: el("edit-tool-root").checked,
       runner_external_network: el("edit-runner-network").checked,
     };
-    if (editingKey.role !== "operator") instructions.general_tool_access = el("edit-general-tool-access").checked;
     if (editingKey.protected) await api(path + "/instructions", "PATCH", instructions);
     else await api(path, "PATCH", {
       purpose: el("edit-purpose").value,

@@ -29,6 +29,7 @@ class Policy(BaseModel):
     load: bool=True
     review: bool=True
     environments: bool=False
+    versions: bool=False
     trash: bool=False
 
 
@@ -152,7 +153,7 @@ async def disk_alerts(db,now,free):
         for client in await db.all("""SELECT owner_id FROM clients WHERE enabled AND runner_enabled
                 AND (role='operator' OR runner_file_access) AND owner_id NOT IN (SELECT owner_id FROM tool_disk_alerts)"""):
             owner=client["owner_id"]
-            if await notice(db,owner,"저장공간 부족 · Gateway 여유 공간이 512 MiB 미만입니다. 설정의 실행 환경 및 저장공간에서 정리할 항목을 확인하세요."):
+            if await notice(db,owner,"저장공간 부족 · Gateway 여유 공간이 512 MiB 미만입니다. 설정 → 도구 관리 → 검증 및 최적화 → 도구 최적화에서 정리할 항목을 확인하세요."):
                 await db.run("INSERT INTO tool_disk_alerts VALUES(?,?)",(owner,now))
 
 
@@ -166,6 +167,23 @@ async def maintain(db,now):
                 WHERE enabled AND next_run<=? AND json_extract(policy,'$.weekly')=1""",(now,)):
             await enqueue(db,row["owner_id"],"week:"+str(int(row["next_run"])),now)
             await db.run("UPDATE tool_optimization_settings SET next_run=? WHERE owner_id=?",(next_week(now),row["owner_id"]))
+
+
+async def card_versions(db,owner):
+    """Tools referenced by saved cards or video streams in live session history."""
+    from . import interactive_view
+    result=set()
+    rows=await db.all("""SELECT a.data FROM reply_views v JOIN reply_artifacts a USING(turn_id,position)
+        JOIN turns t USING(turn_id) JOIN sessions s USING(session_id)
+        WHERE s.owner_id=? AND t.ordinal>=s.context_start AND v.mime=?
+        AND instr(a.data,'tool_id')>0""",(owner,interactive_view.MIME))
+    for row in rows:
+        view=interactive_view.parse(row["data"])
+        if view:
+            result.update((a.tool_id,a.version) for a in view.actions if a.tool_id)
+            if isinstance(view.stream,interactive_view.ToolStream):
+                result.add((view.stream.tool_id,view.stream.version))
+    return result
 
 
 async def references(db,owner):
@@ -209,7 +227,7 @@ async def plan(db,owner,catalog,policy,now):
             elif (ch not in ("instant","general") or rule[ch]!="inherit" or
                     tool["kind"]=="script" and (ch not in rule["links"] or tool["operations"])):
                 continue
-            if tool["kind"]=="script" and not config["enabled"]:
+            if ch.startswith("service:") and not config.get("service_enabled",True):
                 continue
             data=usage.get((tid,ch),{})
             if (tid,ch) in previous:
@@ -258,7 +276,7 @@ async def prepare(db,row):
                 tool_library.source_hash(source)!=index["source_hash"]):
             raise ValueError("changed")
         report=await plan(db,owner,catalog,policy,time.time())
-        if policy.environments:
+        if policy.versions:
             report["pruned_versions"]=await prune_versions(db,owner,catalog,time.time())
         for change in report["changes"]:
             key=(owner,change["tool_id"],change["channel"])
@@ -280,13 +298,17 @@ async def retained_environments(db,owner,image):
     catalog=await skill_files.load(db,owner)
     for item in tool_history.scripts(owner,catalog["skills"]):
         retain(item.entry)
-    for row in await db.all("SELECT skill FROM session_tools t JOIN sessions s USING(session_id) WHERE s.owner_id=?",(owner,)):
+    # A persisted card can still invoke a temporary script in its original session.
+    for row in await db.all("""SELECT skill FROM session_tools JOIN sessions USING(session_id) WHERE owner_id=?
+        UNION ALL SELECT skill FROM temporary_scripts JOIN sessions USING(session_id) WHERE owner_id=?""",(owner,owner)):
         for script in tool_history.scripts(owner,[json.loads(row["skill"])]):
             retain(script.entry)
     refs=await references(db,owner)
     config=await tool_policy.settings(db,owner)
-    for row in await db.all("SELECT tool_id,entry FROM tool_snapshots WHERE owner_id=?",(owner,)):
-        if row["tool_id"] in refs or tool_policy.rule(config,row["tool_id"])["protected"]:
+    cards=await card_versions(db,owner)
+    for row in await db.all("SELECT tool_id,version,entry FROM tool_snapshots WHERE owner_id=?",(owner,)):
+        if (row["tool_id"] in refs or tool_policy.rule(config,row["tool_id"])["protected"]
+                or (row["tool_id"],row["version"]) in cards):
             retain(json.loads(row["entry"]))
     return ids
 
@@ -419,6 +441,7 @@ async def prune_versions(db,owner,catalog,now):
     config=await tool_policy.settings(db,owner)
     refs=await references(db,owner)
     removed=0
+    cards=await card_versions(db,owner)
     for tool in catalog["tools"]:
         tid=tool["id"]
         if tool["kind"]!="script" or tid in refs or tool_policy.rule(config,tid)["protected"]:
@@ -430,7 +453,7 @@ async def prune_versions(db,owner,catalog,now):
         keep={r["version"] for r in history[:5]}
         keep.update([r["version"] for r in history if r["status"]=="verified"][:5])
         for r in history:
-            if r["version"] not in keep and r["used"]<now-30*DAY:
+            if r["version"] not in keep and (tid,r["version"]) not in cards and r["used"]<now-30*DAY:
                 removed+=await db.run("DELETE FROM tool_snapshots WHERE owner_id=? AND tool_id=? AND version=?",
                                       (owner,tid,r["version"]))
     if removed:

@@ -15,6 +15,19 @@ PATH_KEYS = {"path", "paths", "filepath", "filepaths", "absolutepath", "filename
 GENERAL_SCOPES = {"general", "general_other"}
 
 
+async def scheduled_turn(db,owner,tid):
+    """Only the server's occurrence or its bound service task can be unattended."""
+    if not tid:
+        return False
+    return bool(await db.one("""SELECT 1 FROM turns t JOIN sessions s USING(session_id)
+        LEFT JOIN service_tasks j ON j.task_id=t.service_task_id AND j.owner_id=s.owner_id
+            AND j.service_session_id=t.session_id
+        JOIN automation_messages a ON a.turn_id=COALESCE(j.source_turn_id,t.turn_id)
+        JOIN schedules q ON q.schedule_id=a.schedule_id
+            AND q.session_id=COALESCE(j.source_session_id,t.session_id)
+        WHERE t.turn_id=? AND s.owner_id=? AND a.kind IN ('ai','service')""",(tid,owner)))
+
+
 def approval_policy_blocks(instructions):
     return tuple(POLICY_BLOCK.findall(instructions or ""))
 
@@ -106,6 +119,8 @@ class Approvals:
         permitted = {"service_terminal": service_terminal, "general": general_tools, "general_other": general_tools, "operator": operator}
         if future.done() or not permitted.get(scope) or ((scope in GENERAL_SCOPES or approval.get("single_use")) and decision == "allow_turn"):
             return False
+        if (approval.get("collision") or approval.get("skill_choices")) and decision!="deny":
+            return False
         if decision in {*execution_policy.MODES, "tool_turn", "read_turn"}:
             return False  # Only decide_specific may accept a server-bound grant.
         if decision == "allow_turn":
@@ -116,6 +131,31 @@ class Approvals:
                     request.set_result(decision)
         else:
             future.set_result(decision)
+        return True
+
+    def choose_skills(self, turn_id, approval_id, selected):
+        pending=self.pending.get((turn_id,approval_id))
+        if not pending or pending[0].done() or pending[1]!="general_other":
+            return False
+        valid={s["id"] for s in pending[2].get("skill_choices",[])}
+        if not valid or not selected or not set(selected)<=valid or len(selected)!=len(set(selected)):
+            return False
+        pending[0].set_result(selected)
+        return True
+
+    def resolve_name(self, turn_id, approval_id, decision, name):
+        pending=self.pending.get((turn_id,approval_id))
+        if not pending or pending[0].done() or pending[1]!="general_other":
+            return False
+        form=pending[2].get("collision")
+        if not form:
+            return False
+        if decision=="replace" and form["replace"]:
+            pending[0].set_result("replace")
+        elif decision=="rename" and isinstance(name,str) and re.fullmatch("[a-z][a-z0-9_]{0,47}",name):
+            pending[0].set_result("rename:"+name)
+        else:
+            return False
         return True
 
     async def decide_specific(self, owner, turn_id, approval_id, decision):
@@ -193,7 +233,7 @@ class Approvals:
         decision = "deny"
         async with self.db.tx():
             client = await self.db.one("""
-                SELECT role, shell_access, general_tool_access, general_tool_approval_mode
+                SELECT role, shell_access, service_development_access, general_tool_approval_mode
                 FROM clients WHERE owner_id=? AND enabled=1
             """, (turn["owner_id"],))
             if signal.is_set() or client is None:
@@ -261,6 +301,15 @@ class Approvals:
                             "registration_id": row["registration_id"], "name": row["name"], "revision": row["revision"]}}
             elif scope != "operator" or client["role"] != "operator":
                 return False
+            # Only execution prompts are covered. Do not grant administrative changes
+            # (package installs, publishing, permissions) or remember an interactive grant.
+            if await scheduled_turn(self.db,turn["owner_id"],turn_id):
+                allowed = bool(execution or read_scope or scope in ("general","service_terminal")
+                               or requested.get("vault_confirmation") or requested.get("scheduled_operation")
+                               or (scope=="general_other" and tool is not None))
+                await self.db.event(turn,"approval.resolved",approval_id=approval_id,
+                                    decision="allow" if allowed else "deny",reason="schedule",scope=scope)
+                return allowed and not signal.is_set()
             # Recheck the setting after entering the transaction so simultaneous requests agree.
             if not requested.get("single_use") and scope in self.allowed_turns.get(turn_id, ()):
                 await self.db.event(turn, "approval.resolved", approval_id=approval_id, decision="allow_turn",
@@ -289,4 +338,6 @@ class Approvals:
                 await self.db.event(turn, "approval.resolved", approval_id=approval_id, decision=decision, reason=reason)
                 if reason and reason != "approval_cancelled":
                     await self.db.notice(turn, reason)
+        if requested.get("collision") or requested.get("skill_choices"):
+            return decision
         return decision != "deny"

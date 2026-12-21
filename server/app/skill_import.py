@@ -84,7 +84,7 @@ def metadata(main):
 def raw_file(file, stored=False):
     content = file["content"]
     if not file.get("encoding"):
-        if file.get("sha256") or len(content)>16000:
+        if file.get("sha256") or (len(content)>16000 and not file["path"].startswith("scripts/")):
             raise ValueError("skill_import_limit")
         return content.encode()
     data = base64.b64decode(content, validate=True)

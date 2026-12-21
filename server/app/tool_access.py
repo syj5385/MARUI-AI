@@ -56,7 +56,7 @@ async def review(db, owner, channel, item, args, *, temporary=False):
     if (not temporary and channel not in tool_policy.rule(cfg,item.tool_id)["links"]) or tool_policy.mode(cfg,item.tool_id,channel)=="disabled":
         raise SheetsMcpError("tool_not_allowed")
     client = await db.one("""SELECT general_tool_approval_mode AS mode FROM clients WHERE owner_id=?
-        AND enabled AND runner_enabled AND (role='operator' OR general_tool_access)""", (owner,))
+        AND enabled""", (owner,))
     if not client:
         raise SheetsMcpError("tool_not_allowed")
     spec = execution_approval.descriptor(item.tool_id,item.version,item.name,ops,not temporary)

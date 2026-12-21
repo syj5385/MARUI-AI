@@ -120,3 +120,38 @@ async def test_browser_sdk_auth_and_live_bucket(server,monkeypatch):
         assert frame.headers["cache-control"]=="no-store"
     assert (await server.get(url,headers=browser)).is_success
 
+
+
+@pytest.mark.asyncio
+async def test_builtin_sdk_details_and_owner_policy(server):
+    from app import sdk_catalog
+    url = "/v1/tool-library/sdk"
+
+    async def catalog(headers):
+        response = await server.get(url, headers=headers)
+        assert response.is_success
+        return {item["name"]: item for item in response.json()["items"]}
+
+    assert (await server.get(url)).status_code in (401, 403)
+    original = await catalog(KEY)
+    assert set(original) == set(caps.SDK) == set(sdk_catalog.DETAILS)
+    for name, item in original.items():
+        assert item["kind"] == "builtin" and item["contract"] == caps.SDK[name]
+        assert item["description"] and item["policy"]
+        assert ("관리형 서비스" in item["channels"]) == (name in caps.SERVICE)
+        assert item["first_use"] == (name.startswith("gateway.file.") or name == "gateway.network")
+    assert (await server.put("/v1/tool-library/first-use", headers=KEY, json=["gateway.progress"])).is_success
+    changed = await catalog(KEY)
+    assert [name for name, item in changed.items() if item["first_use"]] == ["gateway.progress"]
+    assert (await catalog(OTHER)) == original
+
+
+def test_settings_paths_in_runtime_guidance():
+    from app import secure_actions, tool_development, general_context
+    vault_path = "설정 → Tool 및 Secret → Secret 및 Key"
+    sdk_path = "설정 → Tool 및 Secret → Gateway SDK"
+    assert vault_path in general_context._default_agent
+    assert vault_path in secure_actions.SPEC["description"]
+    assert sdk_path in tool_development.SPEC["description"]
+    guidance = tool_development.guidance([secure_actions.SPEC, tool_development.SPEC])
+    assert vault_path in guidance and sdk_path in guidance

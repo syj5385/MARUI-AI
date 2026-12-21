@@ -4,9 +4,9 @@ import json
 import logging
 import time
 
-from . import secure_actions, key_runner, markdown_edit, task_progress
+from . import schedule_contract, secure_actions, key_runner, markdown_edit, task_progress
 from .backend import TERMINAL_SPEC
-from .general_memory_tools import GENERAL_MEMORY_TOOLS, SEARCH
+from .general_memory_tools import GENERAL_MEMORY_TOOLS
 from .managed_services import normalize_mcp_bindings
 from .service_tools import (BANK_SKILL_ID, TERMINAL_SKILL_ID, default_skills, script_tools,
                             selected_service_skills, tool_spec)
@@ -17,57 +17,29 @@ from .tool_history import fingerprint
 
 log = logging.getLogger(__name__)
 
-NATIVE = [*GENERAL_MEMORY_TOOLS, secure_actions.SPEC, markdown_edit.SPEC, task_progress.SPEC, key_runner.SPEC, TERMINAL_SPEC]
-SEARCH_SPEC = next(spec for spec in NATIVE if spec["name"] == SEARCH)
-SEARCH_ID = "gateway." + SEARCH
-DEFAULTS = {"key": "always", "general": "inherit", "instant": "inherit"}
-
-
-SEARCH_VERSION = fingerprint(SEARCH_SPEC)
+NATIVE = [*GENERAL_MEMORY_TOOLS, schedule_contract.SPEC, secure_actions.SPEC, markdown_edit.SPEC, task_progress.SPEC, key_runner.SPEC, TERMINAL_SPEC]
 JSON_RESULTS = (
     "In JavaScript decode each Gateway JSON result before reading fields or storing it. "
     "`const d = typeof raw === 'string' ? JSON.parse(raw) : raw`. "
     "Stop on parse failure. Check errors and verify nonempty tool_id and version strings before reusing a reference."
 )
 COMMON_SPECS = [
-    tool_spec("tool_search", "Find callable tools by name or purpose. Scope available includes direct and on-demand. Use on_demand for deferred tools. For archived candidates use tool_develop search. Read the tools array. " + JSON_RESULTS,
+    tool_spec("tool_search", "Find callable tools by name or purpose, including this turn’s verified library publications. Scope available includes direct and on-demand tools, including scope=session in this conversation only. Use on_demand for deferred tools. When tool_develop is available, use its search for linked library or session source and repair, archived candidates, diagnosis, session history, restore or promotion. Read the tools array. " + JSON_RESULTS,
               {"type": "object", "properties": {"scope":{"type":"string","enum":["available","on_demand","direct"]},"query": {"type": "string", "maxLength": 200}},
                "additionalProperties": False}),
-    tool_spec("tool_describe", "Get version, input/output contracts, required operations, validation and execution limits. Use the direct name for always-loaded tools. " + JSON_RESULTS,
+    tool_spec("tool_describe", "Describe a callable tool, including a new library ID returned this turn, including a session tool after secure input. Get version, input/output contracts, required operations, validation and execution limits. Use direct_name when returned for an always-loaded tool. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}},
                "required": ["tool_id"], "additionalProperties": False}),
-    tool_spec("tool_call", "Call an on-demand tool under its existing permissions. "
+    tool_spec("tool_call", "For same_turn library handles choose either tool_develop run or tool_call once. Call an on-demand library or same-session tool under its existing permissions. Check results and respect separate vault and execution approvals. "
               "Pass {tool_id: d.tool_id, version: d.version, arguments: inputs} from decoded tool_describe. "
-              "Only inputs follow input_schema. Never replay uncertain effects. " + JSON_RESULTS,
+              "For background jobs in general or Instant chat, point to the job card below the originating reply. A receipt alone does not confirm success. "
+              "Only inputs follow input_schema. For public research honor USER.md tool priorities, browsing restrictions and quota. Never replay uncertain effects. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}, "version": {"type": "string"},
                "arguments": {"type": "object"}}, "required": ["tool_id", "version", "arguments"],
                "additionalProperties": False}),
 ]
 COMMON_NAMES = frozenset(spec["name"] for spec in COMMON_SPECS)
-COMMON_SIGNATURE = fingerprint([SEARCH_VERSION, COMMON_SPECS])
-
-
-async def preferences(db, owner):
-    row = await db.one("SELECT revision,settings FROM tool_library_preferences WHERE owner_id=?", (owner,))
-    return {"revision": row["revision"], **json.loads(row["settings"])} if row else {"revision": 0, **DEFAULTS}
-
-
-def resolve(settings, channel):
-    return settings["key"] if settings[channel] == "inherit" else settings[channel]
-
-
-async def change_preferences(db, owner, revision, settings):
-    async with db.tx():
-        current = await preferences(db, owner)
-        if revision != current["revision"]:
-            return None
-        if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (owner,)):
-            return None
-        if settings != {k: current[k] for k in DEFAULTS}:
-            await db.run("""INSERT INTO tool_library_preferences VALUES(?,?,?)
-                ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,settings=excluded.settings""",
-                         (owner, revision + 1, encoded(settings)))
-        return await preferences(db, owner)
+COMMON_SIGNATURE = fingerprint(COMMON_SPECS)
 
 
 def reference_error(args, *, fields, exact=False, handle=False):
@@ -98,31 +70,6 @@ def common_error(name, args):
     return reference_error(args, fields=fields, exact=True)
 
 
-def common_request(name, args):
-    """Resolve only allowlisted native reads. Never interpret an ID as a function name."""
-    if not isinstance(args, dict):
-        return False, {"error": "invalid_tool_arguments"}
-    summary = {"tool_id": SEARCH_ID, "version": SEARCH_VERSION, "description": SEARCH_SPEC["description"]}
-    if name == "tool_search":
-        query = args.get("query", "")
-        if set(args) - {"query"} or not isinstance(query, str) or len(query) > 200:
-            return False, {"error": "invalid_tool_arguments"}
-        match = query.strip().casefold() in (SEARCH_ID + " " + summary["description"] + " 장기기억 검색").casefold()
-        return True, {"tools": [summary] if match else []}
-    if name in ("tool_describe", "tool_call"):
-        if detail := common_error(name, args):
-            return False, {"error": "invalid_tool_arguments", "detail": detail}
-    if args.get("tool_id") != SEARCH_ID:
-        return False, {"error": "tool_not_allowed"}
-    if name == "tool_describe":
-        return True, {**summary, "input_schema": SEARCH_SPEC["inputSchema"]}
-    if name == "tool_call":
-        if args["version"] != SEARCH_VERSION:
-            return False, {"error": "tool_version_changed"}
-        return None, args["arguments"]
-    return False, {"error": "invalid_tool_arguments"}
-
-
 async def source(db, owner):
     key = await db.one("""SELECT c.runner_enabled,c.codex_access,c.shell_access,c.role,
         s.skills,s.revision FROM clients c LEFT JOIN skill_catalogs s USING(owner_id)
@@ -144,7 +91,7 @@ def build(owner, snapshot, skills):
         name = spec["name"]
         items.append({"id": "gateway." + name, "version": fingerprint(spec), "name": name,
                       "source": "Gateway", "kind": "native", "description": spec["description"],
-                      "configurable": name == SEARCH, "bindings": []})
+                      "configurable": name != markdown_edit.NAME, "bindings": []})
     for skill in skills:
         sid = skill["id"]
         try:
@@ -155,6 +102,8 @@ def build(owner, snapshot, skills):
             entries = []
             for name, entry in manifest.items():
                 operations = entry.get("operations", [])
+                if operations and set(operations)<={"memory.read","memory.write","memory.update"}:
+                    continue
                 version = tool_history.version(entry, files)
                 identity = tool_history.script_id(owner, sid, name)
                 expected_specs[identity] = (f"{skill['name']} · {entry.get('description') or name}", entry["input_schema"])

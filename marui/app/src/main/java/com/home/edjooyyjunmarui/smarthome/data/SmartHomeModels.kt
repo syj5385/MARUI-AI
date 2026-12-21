@@ -37,7 +37,9 @@ data class SmartHomeDevice(
 
 data class DeviceStatusSnapshot(
     val isOn: Boolean,
-    val statusDetail: String? = null
+    val statusDetail: String? = null,
+    // Display defaults and fallback components are not evidence of a completed command.
+    val reportedPower: Boolean? = null
 )
 
 data class TemperatureDeviceInfo(

@@ -1,6 +1,11 @@
 "use strict";
 
 (() => {
+  // A split pane shares the installation and update lifecycle of its host.
+  if (window.frameElement?.id === "split-chat") {
+    window.maruiPwa = parent.maruiPwa;
+    return;
+  }
   const standaloneQuery = window.matchMedia("(display-mode: standalone)");
   let deferredPrompt = null;
   let waitingWorker = null;

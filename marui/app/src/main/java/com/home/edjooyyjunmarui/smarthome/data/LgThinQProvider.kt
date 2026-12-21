@@ -99,7 +99,7 @@ class LgThinQProvider : SmartHomeProvider {
         device: SmartHomeDevice
     ): DeviceStatusSnapshot = withContext(Dispatchers.IO) {
         val state = queryStateInternal(token, device.id, device.componentId.takeIf { it.isNotBlank() })
-        DeviceStatusSnapshot(isOn = state.isOn, statusDetail = state.statusDetail)
+        DeviceStatusSnapshot(state.isOn, state.statusDetail, state.reportedPower)
     }
 
     override suspend fun setPower(
@@ -130,7 +130,8 @@ class LgThinQProvider : SmartHomeProvider {
         val isOn: Boolean,
         val statusDetail: String?,
         val operationKey: String?,
-        val supportsPower: Boolean
+        val supportsPower: Boolean,
+        val reportedPower: Boolean? = null
     )
 
     private fun queryStateInternal(
@@ -192,7 +193,12 @@ class LgThinQProvider : SmartHomeProvider {
             isOn = isOn,
             statusDetail = detail,
             operationKey = effectiveKey,
-            supportsPower = supportsPower
+            supportsPower = supportsPower,
+            reportedPower = if (preferredOpKey != null && preferredOpKey != discoveredKey) null else when (modeUpper) {
+                "POWER_OFF", "OFF" -> false
+                "POWER_ON", "ON" -> true
+                else -> null
+            }
         )
     }
 

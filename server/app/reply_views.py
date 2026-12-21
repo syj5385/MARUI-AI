@@ -32,7 +32,7 @@ Use await marui.loadState() and await marui.saveState(object) for small nonsecre
 Restore on DOMContentLoaded, catch errors, disable pending submits, never auto-run actions on load.
 For a linked tool or a current temporary tool prefer an action with tool_id and version from tool_describe
 instead of python. Inputs use id, label, optional kind string/integer/number/boolean, passed as strings.
-Do not generate credential fields. Use tool_secure_input separately. No secrets in state or arguments.
+Do not generate credential fields. Use tool_secure_input separately. The host resumes the pending request in that card on save. Do not add another submit action. No secrets in state or arguments.
 For general/Instant live video prefer a linked Tool Runner player. Search and describe the actual tool.
 For a player declaring gateway.preview, return ONE preview:true NAME.marui.json:
 {"stream":{"label":"Live view","tool_id":"<exact tool_id>","version":"<exact version>","arguments":{"device":"<private IPv4>","stream":"stream1"}}}.
@@ -50,11 +50,14 @@ Action input values are strings. Return a small JSON object. Include the actual 
 Never include credentials in the downloadable file. Ubuntu streams reference an existing ID in the runner's
 /workspace/.marui/streams.json and need ffmpeg. Ask for the source when unknown. Use a static HTML preview
 when actions or live video were not requested. Use project output_files for real media; never generate binary media as model text. To present a generated file
-include "preview":true in its MARUI_FILE header. For an existing tool output, emit an empty MARUI_FILE block
-with {"display":"exact filename"}. In preview or display headers choose "width":"small" for a single chart or
-calculator, "medium" for a form or ordinary preview (default), or "wide" for comparisons, tables and dashboards.
-Use the narrowest size that keeps labels readable. Put a chart and legend side by side when space permits,
-and stack them on narrow screens. The chat uses full available width on narrow phones. For reuse use {"reuse":"exact recent ref"} with an empty body. Supported
+include "preview":true in its MARUI_FILE header. Start the answer with that block, before any caption.
+Put the user-facing text on a new line AFTER the last END_MARUI_FILE delimiter. Never announce display.
+Check attachment errors and repair before replying. Do not repeat external writes to retry display. For an existing tool output, emit an empty MARUI_FILE block
+with {"display":"exact filename"}. The chat applies a device-local width ratio to every inline preview,
+including existing previews with width hints. Never assume a fixed size or add a width slider to the card.
+Put a chart and legend side by side only when space permits. Let all content determine height.
+Wrap labels, stack fields and scale media proportionally. Do not clip content or add vertical scroll regions.
+The chat provides 펼치기 for full screen and a back control. Do not duplicate these controls or resize the document to fit. For reuse use {"reuse":"exact recent ref"} with an empty body. Supported
 extensions: marui.json, html, jpg, jpeg, png, gif, heic, heif, mp3, wav, ogg, mp4, mov, mkv, webm. Describe only results actually produced. Revisions are new files
 in the current turn; preserve the earlier version. When source is needed to revise a recent HTML preview,
 use general_fact_lookup(service="gateway", connector="reply_views", tool="read_html", arguments={"ref":ref,
@@ -69,6 +72,8 @@ PREVIEW_LAYOUT = b"""
 <style>
 html, body { height: auto !important; min-height: 0 !important; max-height: none !important; }
 html { display: flow-root; }
+body :is(img,video,canvas,svg[viewBox]) { max-width:100%; height:auto; }
+body pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 html[data-marui-mode], html[data-marui-mode] body {
   background-color:var(--marui-surface) !important; color:var(--marui-text) !important;
   font-family:var(--marui-font) !important; overflow-wrap:anywhere;
@@ -114,7 +119,7 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
   const body = document.body;
   if (!body) return;
   let pending = false;
-  let last = 0;
+  let last = 0, lastReady = false;
   function expand(element) {
     if (element.matches("input, textarea, select, svg, script, style, html")) return;
     const overflow = getComputedStyle(element).overflowY;
@@ -146,9 +151,12 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
     // extent when it exceeds the viewport so a shorter layout can also shrink the card.
     const overflow = root.scrollHeight > window.innerHeight ? root.scrollHeight : 0;
     const height = Math.max(1, Math.ceil(box.bottom + margin), overflow);
-    if (force || height !== last) {
+    const ready = document.readyState === "complete" && (box.height > 0 || overflow > 0 ||
+      Array.from(body.children).some(element => element.getBoundingClientRect().height > 0));
+    if (force || height !== last || ready !== lastReady) {
       last = height;
-      parent.postMessage({type: "marui-preview-height", height}, "*");
+      lastReady = ready;
+      parent.postMessage({type: "marui-preview-height", height, ready}, "*");
     }
   }
   function schedule() {
@@ -184,6 +192,7 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
   }).observe(body, {subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style"]});
   window.addEventListener("resize", schedule);
   document.addEventListener("load", schedule, true);
+  window.addEventListener("load", () => requestAnimationFrame(() => measure(true)));
   document.fonts?.ready.then(schedule);
   measure(true);
 })();

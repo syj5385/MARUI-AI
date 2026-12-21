@@ -41,10 +41,6 @@ async def prepare(server,monkeypatch,**options):
 
 async def create(server,path,spec):
     r=await server.post(path+"/schedules",headers=KEY,json=spec)
-    if r.status_code==409 and r.json()["error"]["code"]=="tool_first_use":
-        question=json.loads(r.json()["error"]["message"])
-        assert question["schedule"]
-        r=await server.post(path+"/schedules",headers=KEY|{"X-Tool-Consent":question["nonce"],"X-Tool-Decision":"auto"},json=spec)
     assert r.status_code==200,r.text
     return r.json()["schedule_id"]
 
@@ -70,9 +66,9 @@ async def finish(server,row):
 @pytest.mark.parametrize("mode",["instant","source","session","failure"])
 async def test_delivery(server,monkeypatch,mode):
     path,instant,spec=await prepare(server,monkeypatch,approval="fixed",delivery=mode)
-    target=instant if mode=="instant" else path.split("/")[-1]
+    target=instant
     if mode=="session":
-        target=spec["tool"]["recipient"]=(await session(server)).split("/")[-1]
+        spec["tool"]["recipient"]=(await session(server)).split("/")[-1]
     key=await create(server,path,spec)
     row=await due(server,key)
     assert row["state"]=="queued" and not row["expires"]
@@ -82,14 +78,13 @@ async def test_delivery(server,monkeypatch,mode):
     assert (await db.one("SELECT count(*) AS n FROM tool_jobs"))["n"]==1
     assert not await db.one("SELECT * FROM turns WHERE codex_turn_id IS NOT NULL")
     messages=await db.all("SELECT * FROM turns WHERE session_id=?",(target,))
-    if mode=="failure":
-        assert not messages and done["delivery"]=="silent"
-    else:
-        assert len(messages)==1 and done["delivery"]=="sent"
-        assert (await db.one("SELECT data FROM reply_artifacts WHERE turn_id=?",(done["delivery_turn"],)))["data"]==b"ok"
-        r=await server.get(BASE+"/messages?sid="+target,headers=KEY)
-        assert r.json()["data"][0]["tool_schedule"]["state"]=="completed",r.text
-        assert r.json()["data"][0]["message"]["attachments"][0]["purpose"]=="delivery"
+    assert not await db.one("SELECT 1 FROM turns WHERE session_id!=?",(instant,))
+    assert len(messages)==1 and done["delivery"]=="sent"
+    assert (await db.one("SELECT data FROM reply_artifacts WHERE turn_id=?",(done["delivery_turn"],)))["data"]==b"ok"
+    r=await server.get(BASE+"/messages?sid="+target,headers=KEY)
+    assert r.json()["data"][0]["tool_schedule"]["state"]=="completed",r.text
+    assert r.json()["data"][0]["schedule_result"]=={"source_session_id":path.split("/")[-1]}
+    assert r.json()["data"][0]["message"]["attachments"][0]["purpose"]=="delivery"
     assert (await server.get(BASE+"/runs",headers=KEY)).json()["data"][0]["occurrence"]["version"]==row["version"]
 
 
@@ -99,12 +94,11 @@ async def test_approval_and_manual(server,monkeypatch):
     key=await create(server,path,spec)
     db=server.gateway.db
     row=await due(server,key)
-    assert row["state"]=="waiting" and row["expires"]==pytest.approx(row["created"]+86400,abs=.001,rel=0)
+    assert row["state"]=="queued" and not row["expires"] and not row["approval_turn"]
+    assert not await db.all("SELECT * FROM automation_messages WHERE kind='tool_approval'")
     endpoint=BASE+"/occurrences/"+row["id"]+"/approve"
-    assert (await server.post(endpoint,headers=OTHER)).status_code==409
-    assert (await server.post(endpoint,headers=KEY)).status_code==200
-    assert (await server.post(endpoint,headers=KEY)).status_code==409
-    await schedules.tick(server.gateway)
+    for headers in (KEY,OTHER):
+        assert (await server.post(endpoint,headers=headers)).status_code==404
     before=await db.one("SELECT * FROM schedules WHERE schedule_id=?",(key,))
     for _ in range(2):
         assert (await server.post(path+"/schedules/"+key+"/run",headers=KEY|{"Idempotency-Key":"manual-123"})).is_success
@@ -113,22 +107,42 @@ async def test_approval_and_manual(server,monkeypatch):
     assert len(await db.all("SELECT * FROM tool_jobs"))==1
 
 
-async def test_last_occurrence_expiration_and_next(server,monkeypatch):
-    path,instant,spec=await prepare(server,monkeypatch,hours=48)
+async def test_existing_definition_runs_automatically(server,monkeypatch):
+    path,_,spec=await prepare(server,monkeypatch)
     key=await create(server,path,spec|{"repeat":"daily","limit":2})
     db=server.gateway.db
-    a=await due(server,key)
-    b=await due(server,key)
-    assert a["id"]!=b["id"]
-    assert (await db.one("SELECT state FROM scheduled_tool_runs WHERE id=?",(a["id"],)))["state"]=="expired"
-    assert (await db.one("SELECT next_run_at FROM schedules WHERE schedule_id=?",(key,)))["next_run_at"] is None
     async with db.tx():
-        await db.run("UPDATE scheduled_tool_runs SET expires=? WHERE id=?",(time.time(),b["id"]))
-    res=await server.post(BASE+"/occurrences/"+b["id"]+"/approve",headers=KEY)
-    assert res.status_code==409
-    await schedules.tick(server.gateway)
+        await db.run("""UPDATE schedules SET spec=json_set(spec,'$.tool.approval','always','$.tool.hours',24)
+                        WHERE schedule_id=?""",(key,))
+    item=(await server.get(path+"/schedules",headers=KEY)).json()["data"][0]
+    assert not {"approval","hours"}.intersection(item["tool"])
+    a=await due(server,key)
+    await finish(server,a)
+    b=await due(server,key)
+    assert a["id"]!=b["id"] and a["state"]==b["state"]=="queued"
+    assert (await db.one("SELECT next_run_at FROM schedules WHERE schedule_id=?",(key,)))["next_run_at"] is None
     assert not await db.one("SELECT * FROM scheduled_tool_runs WHERE state='waiting'")
-    assert not await db.one("SELECT * FROM tool_jobs")
+
+
+async def test_tool_waits_for_instant_and_ignores_legacy_destination(server,monkeypatch):
+    path,instant,spec=await prepare(server,monkeypatch,approval="fixed")
+    db=server.gateway.db
+    async with db.tx():
+        await db.run("DELETE FROM sessions WHERE session_id=?",(instant,))
+    key=await create(server,path,spec)
+    async with db.tx():
+        await db.run("""UPDATE schedules SET spec=json_set(spec,'$.tool.delivery','failure','$.target',session_id)
+                        WHERE schedule_id=?""",(key,))
+    row=await due(server,key)
+    assert (await finish(server,row))["delivery"]=="pending"
+    assert not await db.one("SELECT 1 FROM turns")
+    target=(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+    for _ in range(2):
+        await schedules.tick(server.gateway)
+    inbox=(await server.get(BASE+"/messages?sid="+target,headers=KEY)).json()["data"]
+    card,=[item for item in inbox if item.get("schedule_result")]
+    assert card["schedule_result"]["source_session_id"]==path.split("/")[-1]
+    assert len(await db.all("SELECT * FROM tool_jobs"))==1
 
 
 async def test_delivery_retry_never_repeats_job(server,monkeypatch):
@@ -136,10 +150,14 @@ async def test_delivery_retry_never_repeats_job(server,monkeypatch):
     row=await due(server,await create(server,path,spec))
     db=server.gateway.db
     async with db.tx():
-        await db.run("DELETE FROM sessions WHERE session_id=?",(instant,))
+        await db.run("UPDATE sessions SET status='unavailable' WHERE session_id=?",(instant,))
     done=await finish(server,row)
-    assert done["delivery"]=="failed"
-    route=BASE+"/occurrences/"+row["id"]+"/deliver?target="+path.split("/")[-1]
+    assert done["delivery"]=="pending" and not await db.one("SELECT 1 FROM turns")
+    async with db.tx():
+        await db.run("UPDATE sessions SET status='active' WHERE session_id=?",(instant,))
+        await db.run("UPDATE scheduled_tool_runs SET delivery='failed' WHERE id=?",(row["id"],))
+    route=BASE+"/occurrences/"+row["id"]+"/deliver"
+    assert (await server.post(route+"?target="+path.split("/")[-1],headers=KEY)).status_code==409
     assert (await server.post(route,headers=OTHER)).status_code==409
     assert (await server.post(route,headers=KEY)).status_code==200
     assert (await server.post(route,headers=KEY)).status_code==409
@@ -156,8 +174,9 @@ async def test_reject_invalid_or_revoked(server,monkeypatch):
     db=server.gateway.db
     async with db.tx():
         await db.run("UPDATE runner_channels SET connected=0 WHERE owner_id='first'")
-    assert (await server.post(BASE+"/occurrences/"+row["id"]+"/approve",headers=KEY)).status_code==409
-    assert not await db.one("SELECT * FROM tool_jobs")
+    assert row["state"]=="queued"
+    await schedules.tick(server.gateway)
+    assert await db.one("SELECT * FROM tool_jobs")
 
 
 async def test_chat_tool_registration(server,monkeypatch):
@@ -171,52 +190,43 @@ async def test_chat_tool_registration(server,monkeypatch):
     assert (await server.get(path+"/schedules",headers=KEY)).json()["data"][0]["kind"]=="tool"
 
 
-async def test_restart_approval_busy_and_same_card(server,monkeypatch):
+@pytest.mark.parametrize("expired",[True,False])
+async def test_legacy_wait_on_restart(server,monkeypatch,expired):
     from app.store import Store
-    path,_,spec=await prepare(server,monkeypatch,delivery="source")
+    path,_,spec=await prepare(server,monkeypatch,approval="always")
     key=await create(server,path,spec)
     db=server.gateway.db
-    row=await due(server,key)
+    assert (await server.post(path+"/schedules/"+key+"/run",headers=KEY)).is_success
+    async with db.tx():
+        row=await db.one("SELECT * FROM scheduled_tool_runs WHERE schedule_id=?",(key,))
+        assert row["state"]=="ready"
+        tid=await direct.note(db,row["session_id"],"tool_approval","legacy",time.time())
+        await db.run("UPDATE scheduled_tool_runs SET state='waiting',approval_turn=?,expires=? WHERE id=?",
+                     (tid,time.time()+(-30 if expired else 60),row["id"]))
     reopened=Store(db.path)
     await reopened.open()
     try:
         async with reopened.tx():
-            recovered=await direct.get_owned(reopened,"first",row["id"])
-            assert recovered["state"]=="waiting" and recovered["expires"]==row["expires"]
-            assert await direct.decide(reopened,"first",row["id"],"approve")
+            await direct.expire(reopened,time.time())
+            await direct.resume_legacy(reopened)
     finally:
         await reopened.close()
     await schedules.tick(server.gateway)
+    await schedules.tick(server.gateway)
     queued=await direct.get_owned(db,"first",row["id"])
-    assert queued["state"]=="queued"
-    done=await finish(server,queued)
-    assert done["delivery_turn"]==row["approval_turn"]
-    assert await direct.can_notify(db,"first",done["delivery_turn"],row["session_id"])
-    assert len(await db.all("SELECT * FROM turns"))==1
-    async with db.tx():
-        await db.run("UPDATE runner_channels SET connected=0 WHERE owner_id='first'")
-        assert not await direct.can_notify(db,"first",done["delivery_turn"],row["session_id"])
+    assert queued["state"]==("expired" if expired else "queued")
+    assert len(await db.all("SELECT * FROM tool_jobs"))==int(not expired)
+    assert not await direct.can_notify(db,"first",tid,row["session_id"])
+    if not expired:
+        done=await finish(server,queued)
+        assert done["delivery_turn"]!=tid and done["target"]!=row["session_id"]
+        assert await direct.can_notify(db,"first",done["delivery_turn"],done["target"])
+        receipt, = (await server.get(path+"/history",headers=KEY)).json()["data"]
+        assert "total" not in receipt["message"]["content"]
 
 
-async def test_busy_expiry_and_reject(server,monkeypatch):
-    path,_,spec=await prepare(server,monkeypatch)
-    db=server.gateway.db
-    key=await create(server,path,spec|{"repeat":"daily"})
-    one=await due(server,key)
-    assert (await server.post(BASE+"/occurrences/"+one["id"]+"/reject",headers=KEY)).is_success
-    async with db.tx():
-        await db.run("""INSERT INTO turns(turn_id,session_id,status,request_id,input,created_at)
-                        VALUES('running',?,'running','busy','null',?)""",(one["session_id"],time.time()))
-    two=await due(server,key)
-    assert two["state"]=="waiting"
-    async with db.tx():
-        await direct.expire(db,two["expires"])
-        assert not await direct.decide(db,"first",two["id"],"approve")
-        assert not await db.one("SELECT * FROM tool_jobs")
-
-
-@pytest.mark.parametrize("policy,updates,expected",[("fixed",False,"failed"),("scope",False,"waiting"),
-                                                     ("scope",True,"ready"),("always",False,"waiting")])
+@pytest.mark.parametrize("policy,updates,expected",[("fixed",False,"failed"),("scope",False,"failed"),
+                                                     ("scope",True,"ready"),("always",False,"failed"),("always",True,"ready")])
 async def test_file_schedule(server,tmp_path,monkeypatch,policy,updates,expected):
     from test_runner_files import setup as files
     root,call,listing=await files(server,tmp_path,monkeypatch)
@@ -238,8 +248,6 @@ async def test_file_schedule(server,tmp_path,monkeypatch,policy,updates,expected
     if expected=="failed":
         assert (await db.one("SELECT status FROM schedules WHERE schedule_id=?",(key,)))["status"]=="paused"
         return
-    if expected=="waiting":
-        assert (await server.post(BASE+"/occurrences/"+row["id"]+"/approve",headers=KEY)).is_success
     await direct.advance(server.gateway,files=True)
     job=await db.one("SELECT * FROM tool_jobs")
     assert json.loads(db.key_cipher.decrypt(job["payload"]))=={"n":3,"attachment":"changed"}
@@ -258,14 +266,15 @@ async def test_verified_upgrade_next_run_only(server,monkeypatch):
         await tool_history.record(db,"first",cat["revision"]+1,cat["skills"],"test")
         script=tool_history.target("first",cat,spec["tool"]["tool_id"])
         await tool_testing.mark(db,"first",script,"user","verified")
-        assert await direct.decide(db,"first",first["id"],"approve")
+        assert first["state"]=="queued"
     await schedules.tick(server.gateway)
     assert (await db.one("SELECT version FROM tool_jobs"))["version"]==first["version"]
     second=await due(server,key)
     assert second["upgraded"] and second["version"]==script.version!=first["version"]
 
 
-async def test_managed_restricted_and_same_target(server,monkeypatch):
+@pytest.mark.parametrize("revoke",[True,False])
+async def test_managed_tool_delivery_requires_original_access(server,monkeypatch,revoke):
     path,instant,spec=await prepare(server,monkeypatch,approval="fixed")
     db=server.gateway.db
     sid=path.split("/")[-1]
@@ -276,10 +285,13 @@ async def test_managed_restricted_and_same_target(server,monkeypatch):
         await db.run("INSERT INTO managed_service_profiles(registration_id,skill_ids) VALUES('rid',?)",
                      (json.dumps([item.skill["id"]]),))
         await db.run("UPDATE sessions SET managed_service_id='rid' WHERE session_id=?",(sid,))
-    assert (await server.post(path+"/schedules",headers=KEY,json=spec)).status_code==422
-    spec["tool"]["delivery"]="source"
     row=await due(server,await create(server,path,spec))
     assert row["state"]=="queued" and row["channel"]=="service:rid"
+    if not revoke:
+        done=await finish(server,row)
+        assert done["delivery"]=="sent" and done["target"]==instant
+        assert not await db.one("SELECT * FROM turns WHERE session_id=?",(sid,))
+        return
     async with db.tx():
         await db.run("UPDATE managed_service_profiles SET skill_ids='[]' WHERE registration_id='rid'")
     done=await finish(server,row)
@@ -304,6 +316,9 @@ async def test_unknown_outcome_no_replay_and_prune(server,monkeypatch):
         assert not await direct.get_owned(db,"first",row["id"])
         assert not await db.one("SELECT * FROM automation_runs")
         assert await db.one("SELECT * FROM turns WHERE session_id=?",(instant,))
+    card, = (await server.get("/v1/sessions/"+instant+"/history", headers=KEY)).json()["data"]
+    assert card["schedule_result"]["source_session_id"] == path.split("/")[-1]
+    assert "tool_schedule" not in card
 
 
 async def test_duplicate_due_and_early_validation_failure(server,monkeypatch):
@@ -343,9 +358,6 @@ async def test_sdk_schedule_policy(server,monkeypatch,op):
     choices=await direct.choices(db,"first",sid)
     assert choices[0]["operations"]==[op]
     spec["tool"]["version"]=choices[0]["version"]
-    if op=="gateway.state.get":
-        with pytest.raises(ValueError):
-            await direct.resolve(db,"first",sid,direct.Direct(**dict(spec["tool"],delivery="instant")))
     key=await create(server,path,spec)
     row=await due(server,key)
     assert row["state"]=="queued",row
@@ -375,11 +387,60 @@ async def test_direct_credentials(server,mode):
     key=await create(server,path,spec)
     second=await create(server,path,spec)
     row=await due(server,key)
-    assert row and row["state"]==("queued" if mode=="auto" else "waiting"),row
+    assert row and row["state"]=="queued" and not row["approval_turn"],row
     assert await db.one("SELECT 1 FROM vault_runs WHERE id=?",(row["id"],))
     await modify(db,"first","delete",item=item["item"],confirm=True)
-    if mode!="auto":
-        assert (await db.one("SELECT state FROM scheduled_tool_runs WHERE id=?",(row["id"],)))["state"]=="cancelled"
+    assert not await db.one("SELECT 1 FROM scheduled_tool_runs WHERE state='waiting'")
     assert (await db.one("SELECT status FROM schedules WHERE schedule_id=?",(second,)))["status"]=="paused"
     await modify(db,"first","bind",**grant,label="new",values={"username":"dummy2","password":"new-pass"},schedules=[second])
     assert (await db.one("SELECT status FROM schedules WHERE schedule_id=?",(second,)))["status"]=="active"
+
+
+async def test_vault_target_move_holds_prior_schedule(server):
+    from test_tool_extensions import install_secret,context
+    from test_vault import modify, vault
+    flow=await context(server,"general")
+    db=flow.db
+    args=await install_secret(server)
+    path="/v1/sessions/"+flow.turn["session_id"]
+    spec={"kind":"tool","title":"Direct","at":(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat(),
+          "tool":{"tool_id":args["tool_id"],"version":args["version"],"arguments":{"device":"device"},
+                  "delivery":"source","approval":"fixed"}}
+    grant=dict(args,scope="chat",mode="ask")
+    item=await modify(db,"first","bind",**grant,label="test",values={"username":"dummy","password":"dummy-pass"})
+    sid=await create(server,path,spec)
+    data=await vault.catalog(db,"first")
+    revision=data["links"][0]["revision"]
+    await modify(db,"first","bind",**dict(grant,target="new",mode="auto"),item=item["item"],edit_link=revision,confirm=True)
+    assert (await db.one("SELECT status FROM schedules WHERE schedule_id=?",(sid,)))["status"]=="paused"
+    data=await vault.catalog(db,"first")
+    assert data["schedules"][0]["blocked"] and data["schedules"][0]["target"]=="device"
+    assert data["links"][0]["target"]=="new" and data["links"][0]["mode"]=="auto"
+
+async def test_schedule_cannot_override_explicit_denial(server,monkeypatch):
+    path,_,spec=await prepare(server,monkeypatch)
+    key=await create(server,path,spec|{"repeat":"daily"})
+    db=server.gateway.db
+    async with db.tx():
+        await db.run("UPDATE clients SET general_tool_approval_mode='conditional' WHERE owner_id='first'")
+        await db.run("INSERT OR REPLACE INTO workspace_permissions VALUES('first',?)",
+                     ("```marui-approval\ndeny isolated_tool /echo\n```",))
+    assert (await server.post(path+"/schedules",headers=KEY,json=spec)).status_code==422
+    assert not await due(server,key)
+    assert not await db.one("SELECT 1 FROM tool_jobs")
+    assert (await db.one("SELECT status FROM schedules WHERE schedule_id=?",(key,)))["status"]=="paused"
+
+
+async def test_automatic_confirmation_never_supplies_unknown_input(server,monkeypatch):
+    from app import job_operations
+    from app.sheets_mcp_client import SheetsMcpError
+    path,_,spec=await prepare(server,monkeypatch)
+    row=await due(server,await create(server,path,spec))
+    db=server.gateway.db
+    job=await db.one("SELECT * FROM tool_jobs WHERE job_id=?",(row["job_id"],))
+    args={"question":"continue?"}
+    assert await job_operations.ask(db.tool_runtime,job,args)=={"approved":True}
+    for extra in [{"choices":["one","two"]},{"fields":[{"id":"device","label":"device"}]}]:
+        with pytest.raises(SheetsMcpError):
+            await job_operations.ask(db.tool_runtime,job,args|extra)
+    assert not db.tool_runtime.questions

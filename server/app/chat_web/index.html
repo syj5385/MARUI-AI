@@ -14,26 +14,38 @@
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
   <link rel="stylesheet" href="/keys/style.css?v=sdk-runtime-11">
-  <link rel="stylesheet" href="/conversions/style.css?v=tool-player-1">
-  <script src="/conversions/theme.js?v=palettes-1"></script>
-  <script defer src="/keys/actions.js?v=image-actions-1"></script>
-  <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
+  <link rel="stylesheet" href="/conversions/style.css?v=theme-cat-1">
+  <script src="/conversions/theme.js?v=split-1"></script>
+  <script defer src="/keys/actions.js?v=runner-sort-1"></script>
+  <script defer src="/conversions/pwa.js?v=split-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=chat-shell-1"></script>
-  <script defer src="/conversions/runner.js?v=chat-upload-1"></script>
-  <script defer src="/conversions/schedules.js?v=extension-1"></script>
-  <script defer src="/conversions/skills.js?v=tool-sdk-8"></script>
+  <script defer src="/conversions/app.js?v=upload-formats-1"></script>
+  <script defer src="/conversions/runner.js?v=runner-sort-1"></script>
+  <script defer src="/conversions/schedules.js?v=auto-run-1"></script>
+  <script defer src="/conversions/skills.js?v=tool-catalog-1"></script>
 </head>
 <body>
   <header class="topbar chat-topbar">
     <button id="show-sessions" class="plain-icon" type="button" aria-label="대화 목록" aria-controls="sidebar" aria-expanded="false" title="대화 목록" hidden><span class="session-list-icon" aria-hidden="true"></span></button>
     <button id="brand-home" class="brand-cat" type="button" aria-label="새 대화" title="새 대화">
-      <img src="/conversions/cat-touch-icon.png?v=santa-cats" alt="" width="36" height="36">
+      <svg aria-hidden="true" viewBox="0 0 64 64" width="36" height="36">
+        <path class="cat-body" d="M9.5 29.5 8 9.6c-.1-1.6 1.7-2.6 3-1.6l11.6 8.6a27 27 0 0 1 18.8 0L53 8c1.3-1 3.1 0 3 1.6l-1.5 19.9c2 3.3 3 6.9 3 10.6C57.5 51.3 46 58 32 58S6.5 51.3 6.5 40.1c0-3.7 1-7.3 3-10.6Z"/>
+        <path class="cat-ear" d="m13 14.6 7.4 5.6a28 28 0 0 0-6.6 5.4Zm38 0-7.4 5.6a28 28 0 0 1 6.6 5.4Z"/>
+        <ellipse class="cat-eye" cx="22.5" cy="36" rx="3.6" ry="4.4"/>
+        <ellipse class="cat-eye" cx="41.5" cy="36" rx="3.6" ry="4.4"/>
+        <circle class="cat-shine" cx="23.8" cy="34.4" r="1.3"/>
+        <circle class="cat-shine" cx="42.8" cy="34.4" r="1.3"/>
+        <ellipse class="cat-cheek" cx="15.5" cy="44" rx="3.6" ry="2.3"/>
+        <ellipse class="cat-cheek" cx="48.5" cy="44" rx="3.6" ry="2.3"/>
+        <path class="cat-nose" d="M29.6 41.8h4.8c.8 0 1.2.9.7 1.5l-2.4 2.3a1 1 0 0 1-1.4 0l-2.4-2.3c-.5-.6-.1-1.5.7-1.5Z"/>
+        <path class="cat-line" d="M32 46c0 2.4-1.8 3.8-4 3.8m4-3.8c0 2.4 1.8 3.8 4 3.8"/>
+      </svg>
       <span class="cat-speech" aria-hidden="true">새 대화</span>
     </button>
     <div class="topbar-actions">
       <button id="edit-service" class="button quiet session-icon" type="button" aria-label="서비스 세션 편집" aria-haspopup="dialog" aria-controls="service-editor" title="서비스 세션 편집" hidden data-action-icon="edit"><span aria-hidden="true">✎</span></button>
       <button id="show-details" class="plain-icon" type="button" aria-label="세션 정보" aria-haspopup="dialog" aria-controls="details" title="세션 정보" hidden><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.5h.01"/></svg></button>
+      <button type="button" id="close-chat" class="plain-icon" aria-label="이 대화창 닫기" data-action-icon="close"></button>
       <button type="button" id="instant-help" class="plain-icon" aria-label="Instant 맥락 관리 안내" aria-haspopup="dialog" hidden>?</button>
       <nav id="signed-out-nav" class="icon-nav" aria-label="주요 메뉴">
         <a class="plain-icon" href="/guides" aria-label="서버 안내" title="서버 안내"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.6-2.8 2.6M12 16.9h.01"/></svg></a>
@@ -42,6 +54,7 @@
     </div>
   </header>
 
+  <button type="button" id="swap-chats" class="plain-icon" aria-label="좌우 대화창 바꾸기" data-action-icon="swap" hidden></button>
   <main id="signin" class="access">
     <h1>모델과 대화하기</h1>
     <p>Gateway 키를 한 번 연결하면 이 브라우저에서 30일 동안 키를 다시 입력하지 않아도 됩니다.</p>
@@ -74,6 +87,11 @@
         <h2 id="pinned-sessions-title">고정된 세션</h2>
         <ul id="pinned-session-list"></ul>
       </section>
+      <section id="tag-sessions-group" class="session-group tag-sessions-group" aria-labelledby="tag-sessions-title">
+        <h2 id="tag-sessions-title">태그</h2>
+        <p id="no-tags" class="muted">등록된 태그가 없습니다.</p>
+        <div id="tag-list" class="tag-folder-list"></div>
+      </section>
       <section class="session-group" aria-labelledby="sessions-title">
         <div class="session-list-heading">
           <h2 id="sessions-title">일반 세션</h2>
@@ -85,11 +103,6 @@
         <ul id="session-list"></ul>
       </section>
       <button id="more-sessions" class="button quiet" hidden>더 보기</button>
-      <section id="tag-sessions-group" class="session-group tag-sessions-group" aria-labelledby="tag-sessions-title">
-        <h2 id="tag-sessions-title">태그</h2>
-        <p id="no-tags" class="muted">등록된 태그가 없습니다.</p>
-        <div id="tag-list" class="tag-folder-list"></div>
-      </section>
       <details id="service-sessions-group" class="session-group service-sessions-group">
         <summary id="service-sessions-title">서비스 세션</summary>
         <p id="no-service-sessions" class="muted">등록된 서비스 세션이 없습니다.</p>
@@ -113,7 +126,6 @@
         <div id="welcome" class="welcome"><h2>집사야, 츄르 하나만 까주면 안 돼?</h2><p class="muted">모델과 추론 수준을 고른 뒤 질문을 보내세요.</p></div>
         <button type="button" class="button quiet" id="instant-older" hidden>이전 대화 보기</button>
         <div id="messages"></div>
-        <div id="tool-cards" aria-label="도구 실행"></div>
       </div>
 
       <div id="composer-area" class="composer-area">
@@ -133,10 +145,10 @@
                 <button id="attach-picker" class="plain-icon icon-button" data-action-icon="add" type="button" aria-label="첨부 추가" aria-controls="attach-menu" aria-expanded="false" title="첨부 추가">+</button>
                 <div id="attach-menu" class="setting-menu attachment-menu" aria-label="첨부 방식" hidden>
                   <button id="attach-media" class="plain-icon attach-icon-btn" type="button" aria-label="사진·동영상" title="사진·동영상"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-7 7"/></svg></button>
-                  <button id="attach-file" class="plain-icon attach-icon-btn" type="button" aria-label="텍스트·ZIP 파일" title="텍스트·ZIP 파일 (각 10MB 이하)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></button>
+                  <button id="attach-file" class="plain-icon attach-icon-btn" type="button" aria-label="문서·코드·오디오·압축 파일" title="문서·코드·오디오·압축 파일 (각 10MB 이하)"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></button>
                 </div>
               </div>
-              <button id="plan-toggle" class="plain-button" type="button" aria-label="Plan 모드. Ubuntu Runner 셸은 계획 승인 전에도 실행됩니다." aria-pressed="false" title="계획 검토 · Ubuntu Runner 셸은 승인 전에도 실행 가능">Plan</button>
+              <button id="plan-toggle" class="plain-button" type="button" aria-label="Plan 모드. Ubuntu Runner 셸과 문서 변경은 계획 승인 전에도 실행됩니다." aria-pressed="false" title="계획 검토 · Ubuntu Runner 셸과 문서 변경은 승인 전에도 실행 가능">Plan</button>
             </div>
             <div class="send-actions">
               <button id="settings-picker" class="button quiet settings-trigger" type="button" aria-label="모델과 추론 수준 선택" aria-haspopup="dialog" aria-controls="model-dialog">
@@ -155,7 +167,7 @@
         </div>
         <div hidden>
           <input id="media-input" type="file" accept="image/*,video/*" multiple hidden>
-          <input id="file-input" type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml,.xml,.zip,application/zip,application/x-zip-compressed,text/plain" multiple hidden>
+          <input id="file-input" type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml,.xml,.zip,.pdf,.doc,.docx,.hwp,.hwpx,.xls,.xlsx,.ppt,.pptx,.py,.js,.html,.css,.java,.kt,.mp3,.wav,.m4a,.7z,.rar,.tar.gz,application/zip,application/x-zip-compressed,text/plain,application/octet-stream,application/gzip" multiple hidden>
           <select id="model" hidden></select>
           <select id="reasoning" hidden></select>
         </div>
@@ -218,9 +230,9 @@
     </header>
     <form id="schedule-form" class="decision-form session-settings-form">
       <div class="decision-body fields">
-        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-session_id">대상 세션</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대상 세션 도움말" data-setting-help="예약을 저장하고 결과를 받을 대화를 선택합니다.">?</button></span><select id="schedule-session_id" name="session_id" required></select></div>
+        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-session_id">대상 세션</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대상 세션 도움말" data-setting-help="예약을 저장하고 실행할 대화를 선택합니다. 결과는 같은 키의 Instant에서 받습니다.">?</button></span><select id="schedule-session_id" name="session_id" required></select><small class="muted">예약은 별도 승인 없이 실행되며 결과는 Instant의 예약 실행 카드로 받습니다.</small></div>
         <label>예약 이름<input name="title" required maxlength="80"></label>
-        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-kind">실행 유형</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="실행 유형 도움말" data-setting-help="단순 메시지는 작성한 내용을 보내고, AI 작업은 실행 시점에 모델을 호출합니다. 서비스 실행은 선택한 서비스에 요청을 전달합니다. 도구 직접 실행은 연결한 스크립트를 모델 호출 없이 실행합니다.">?</button></span><select id="schedule-kind" name="kind"><option value="message">단순 메시지</option><option value="ai">AI 작업</option><option value="service">서비스 실행</option><option value="tool">도구 직접 실행</option></select></div>
+        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-kind">실행 유형</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="실행 유형 도움말" data-setting-help="단순 메시지는 작성한 내용을 보내고, AI 작업은 실행 시점에 모델을 호출합니다. 서비스 실행은 선택한 서비스에 요청을 전달합니다. 모든 예약은 별도 승인 없이 실행되며 결과는 Instant의 예약 실행 카드로 받습니다. 도구 직접 실행은 등록한 입력으로 실행하고 모델이 결과를 쉽게 설명합니다. 모델 검토를 켜면 결과를 평가하고 다음 동작을 선택합니다.">?</button></span><select id="schedule-kind" name="kind"><option value="message">단순 메시지</option><option value="ai">AI 작업</option><option value="service">서비스 실행</option><option value="tool">도구 직접 실행</option></select></div>
         <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-model">사용 모델</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="사용 모델 도움말" data-setting-help="예약 시각에 AI 작업을 수행할 모델입니다.">?</button></span><select id="schedule-model" name="model"></select></div>
         <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-service_id">서비스</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="서비스 도움말" data-setting-help="예약된 작업을 수행할 서비스를 선택합니다.">?</button></span><select id="schedule-service_id" name="service_id"></select></div>
         <section class="schedule-editor-field" id="direct-fields" hidden>
@@ -231,20 +243,31 @@
           <div class="editor-label-row"><h3 class="section-label">입력값 (JSON)</h3>
             <button type="button" class="plain-icon" id="direct-edit" data-action-icon="edit" aria-label="입력값 편집"></button></div>
           <pre id="direct-args"></pre>
-          <small>모델을 호출하지 않습니다. 비밀번호나 인증 키는 입력하지 마세요.</small>
+          <small>비밀번호나 인증 키는 입력하지 마세요.</small>
+          <label class="schedule-option"><input type="checkbox" name="clock">실행 시각을 입력값에 반영</label>
+          <small id="direct-clock" hidden>문자열의 {{date}}, {{time}}, {{datetime}}을 한국 날짜, 시각, 날짜와 시각으로 바꿉니다.</small>
           <div class="schedule-actions"><button type="button" class="button quiet" id="direct-file">Runner 파일 선택</button>
             <button type="button" class="button quiet" id="direct-clear">선택 해제</button></div>
           <small id="direct-path"></small>
-          <label>실행 승인<select name="approval" id="direct-approval">
-            <option value="always">실행할 때마다 승인</option><option value="fixed">등록한 입력과 권한으로 자동 실행</option>
-            <option value="scope">승인 범위를 벗어날 때만 확인</option></select></label>
+          <small>등록한 도구와 연결된 계정은 별도 승인 없이 예약 시각에 사용합니다.</small>
           <label id="direct-updates"><input type="checkbox" name="allow_updates">선택한 경로의 파일 내용이 바뀌어도 허용</label>
-          <label>승인 대기 시간 (1~168시간)<input type="number" min="1" max="168" value="24" name="hours"></label>
-          <small>승인 전에 다음 회차가 오면 이전 요청은 만료됩니다.</small>
-          <label>결과 수신<select id="direct-delivery" name="delivery">
-            <option value="instant">Instant</option><option value="source">예약을 만든 대화</option>
-            <option value="session">지정한 대화</option><option value="failure">실패 시에만 Instant로 알림</option></select></label>
-          <label>수신 대화<select id="direct-recipient" name="recipient"></select></label>
+          <label class="schedule-option"><input type="checkbox" name="review">모델이 결과 검토 및 재계획</label>
+          <small id="direct-plain">검토를 꺼도 예약한 대화의 모델이 실행 결과를 쉽게 설명합니다. 모델 사용량이 발생하며, 설명을 위해 도구를 다시 실행하지 않습니다.</small>
+          <div id="direct-review" hidden>
+            <div class="editor-label-row"><strong>검토 목표와 조건</strong>
+              <button type="button" class="plain-icon" id="review-edit" data-action-icon="edit" aria-label="검토 목표 편집"></button>
+            </div>
+            <pre id="review-text"></pre>
+            <label>최대 추가 실행 횟수 (0~5)<input type="number" name="max_steps" min="0" max="5" value="2"></label>
+            <small>0은 평가만 합니다. 검토마다 모델 사용량이 발생합니다. 결과와 목표는 해당 세션의 모델에 전달됩니다.</small>
+            <label class="schedule-option"><input type="checkbox" name="allow_search">연결된 도구로 공개 웹 검색 허용</label>
+            <details id="review-tools"><summary>후속 도구 후보</summary>
+              <p>최대 5개까지 추가합니다. 모델은 목표에 따라 필요한 동작을 고릅니다. 검토 목표에 따라 새 입력과 후속 도구도 권한 내에서 자동 실행합니다.</p>
+              <div id="review-list"></div>
+              <label>후속 도구 선택<select id="review-choice"></select></label>
+              <button id="review-add" type="button" class="settings-nav-item">입력값 작성 후 추가</button>
+            </details>
+          </div>
         </section>
         <section class="schedule-editor-field">
           <div class="editor-label-row"><h3 id="schedule-content-title" class="section-label">보낼 메시지 또는 실행할 작업</h3>
@@ -253,7 +276,8 @@
           <div id="schedule-content-preview" class="markdown-preview"></div>
         </section>
         <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-at">첫 실행 기준 (한국 시간)</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="첫 실행 기준 (한국 시간) 도움말" data-setting-help="예약을 처음 실행할 날짜와 시각입니다. 한국 시간을 기준으로 합니다.">?</button></span><input type="datetime-local" id="schedule-at" name="at" required></div>
-        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-repeat">반복</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="반복 도움말" data-setting-help="한 번 실행하거나 지정한 주기에 따라 반복합니다.">?</button></span><select id="schedule-repeat" name="repeat"><option value="once">한 번</option><option value="daily">매일</option><option value="weekdays">평일</option><option value="weekly">매주</option><option value="monthly">매월</option><option value="last">매월 말일</option><option value="custom">요일 선택</option></select></div>
+        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-repeat">반복</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="반복 도움말" data-setting-help="한 번 실행하거나 지정한 주기에 따라 반복합니다.">?</button></span><select id="schedule-repeat" name="repeat"><option value="once">한 번</option><option value="daily">매일</option><option value="weekdays">평일</option><option value="weekly">매주</option><option value="monthly">매월</option><option value="last">매월 말일</option><option value="custom">요일 선택</option><option value="interval">간격 반복</option></select></div>
+        <label id="schedule-interval" hidden>반복 간격 (분)<input name="interval_minutes" type="number" step="1" min="1" max="525600" value="60"></label>
         <div id="schedule-days" class="schedule-actions"></div>
         <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-until">종료 시각 (선택)</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="종료 시각 (선택) 도움말" data-setting-help="반복 예약을 끝낼 시각입니다.">?</button></span><input type="datetime-local" id="schedule-until" name="until"></div>
         <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-limit">남은 실행 횟수 (선택)</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="남은 실행 횟수 (선택) 도움말" data-setting-help="이 예약을 앞으로 몇 번 더 실행할지 정합니다.">?</button></span><input type="number" min="1" max="10000" id="schedule-limit" name="limit"></div>
@@ -266,18 +290,20 @@
   </dialog>
 
   <dialog id="runner-manager" class="decision-dialog" aria-labelledby="runner-title">
-    <h2 id="runner-title">실행 환경 및 저장공간</h2>
+    <h2 id="runner-title">파일 탐색기</h2>
     <div class="decision-body">
       <div id="runner-controls" class="library-modes"></div>
       <div id="runner-storage" class="settings-group"></div>
       <section id="runner-browser" hidden>
-        <div class="runner-bar">
-          <button type="button" id="runner-up">상위 폴더</button>
+        <div class="runner-location">
+          <button type="button" id="runner-up" data-action-icon="up" aria-label="상위 폴더"></button>
           <bdi id="runner-path"></bdi>
-          <button type="button" id="runner-reload">새로고침</button>
+          <div id="runner-order"></div>
+          <button type="button" id="runner-bin" data-action-icon="bin" aria-label="휴지통 열기" hidden></button>
+          <button type="button" id="runner-reload" data-action-icon="reload" aria-label="새로고침"></button>
         </div>
         <input id="runner-query" type="search" maxlength="120" placeholder="현재 폴더에서 검색" aria-label="현재 폴더에서 검색">
-        <div id="runner-actions" class="runner-bar"></div>
+        <div id="runner-actions"></div>
         <div id="runner-items"></div>
         <input type="file" hidden multiple id="runner-upload">
       </section>
@@ -285,9 +311,30 @@
     </div>
     <footer class="decision-actions">
       <span role="status" id="runner-status"></span>
-      <button type="button" id="runner-home">저장공간</button>
+      <button type="button" id="runner-home">폴더별 용량</button>
       <button type="button" id="runner-close">닫기</button>
     </footer>
+  </dialog>
+  <dialog id="library-menu" class="decision-dialog" aria-labelledby="library-menu-title">
+    <header><strong id="library-menu-title"></strong>
+      <button type="button" id="library-menu-close" data-action-icon="close" aria-label="도구 메뉴 닫기"></button>
+    </header>
+    <div id="library-menu-list" class="decision-body settings-group"></div>
+  </dialog>
+  <dialog id="library-source" class="decision-dialog" aria-labelledby="library-source-title">
+    <h2 id="library-source-title"></h2>
+    <div id="library-source-body" class="decision-body"></div>
+    <footer class="decision-actions">
+      <button type="button" id="library-source-close">닫기</button>
+      <button type="button" id="library-promote" class="primary" hidden>등록 및 연결 승인</button>
+    </footer>
+  </dialog>
+  <dialog id="runner-menu" class="decision-dialog" aria-labelledby="runner-menu-title">
+    <header>
+      <strong id="runner-menu-title"></strong>
+      <button type="button" id="runner-menu-close" data-action-icon="close" aria-label="작업 메뉴 닫기"></button>
+    </header>
+    <div class="decision-body settings-group" id="runner-menu-list" role="menu" aria-labelledby="runner-menu-title"></div>
   </dialog>
   <dialog id="runner-decision" class="decision-dialog" aria-labelledby="runner-question">
     <h2 id="runner-question"></h2>
@@ -343,6 +390,15 @@
     </footer>
   </dialog>
 
+  <dialog id="vault-dialog" class="decision-dialog" aria-labelledby="vault-heading">
+    <header class="skill-panel-head"><h2 id="vault-heading" tabindex="-1"></h2></header>
+    <div id="vault-form-body" class="decision-body"></div>
+    <footer class="decision-actions">
+      <span id="vault-feedback" role="status"></span>
+      <button type="button" id="vault-cancel">취소</button>
+      <button type="submit" form="vault-form" id="vault-submit">저장</button>
+    </footer>
+  </dialog>
   <dialog id="chat-settings" class="session-settings-dialog" aria-labelledby="chat-settings-title" data-view="menu">
     <header class="skill-panel-head settings-head">
       <button id="chat-settings-back" class="plain-icon settings-back" type="button" aria-label="설정 목록으로 돌아가기" title="뒤로"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
@@ -354,19 +410,27 @@
         <section class="settings-group" aria-labelledby="settings-group-sessions">
           <h3 id="settings-group-sessions">세션 관리</h3>
           <button id="common-settings-nav" class="settings-nav-item" type="button" aria-controls="common-settings-panel">일반 설정</button>
-          <button id="general-settings-nav" class="settings-nav-item" type="button" aria-controls="general-settings-panel" aria-current="page">일반 &amp; Instant 대화 세션</button>
+          <button id="general-settings-nav" class="settings-nav-item" type="button" aria-controls="general-settings-panel">일반 &amp; Instant 대화 세션</button>
           <button id="schedule-settings-nav" class="settings-nav-item" type="button" aria-controls="schedule-settings-panel">예약 및 자동 메시지</button>
           <button id="service-settings-nav" class="settings-nav-item" type="button" aria-controls="service-settings-panel">서비스 세션</button>
         </section>
-        <section class="settings-group" aria-labelledby="settings-group-external">
-          <h3 id="settings-group-external">외부 서비스 관리</h3>
-          <button type="button" class="settings-nav-item" id="storage-nav" aria-haspopup="dialog">실행 환경 및 저장공간</button>
-          <button id="library-settings-nav" class="settings-nav-item" type="button" aria-controls="library-settings-panel">도구 관리</button>
-          <button id="skill-settings-nav" class="settings-nav-item" type="button" aria-controls="skill-settings-panel">스킬 관리</button>
-        </section>
         <section class="settings-group" aria-labelledby="settings-group-display">
           <h3 id="settings-group-display">화면</h3>
+          <button id="display-settings-nav" class="settings-nav-item" type="button" aria-controls="display-settings-panel">일반 옵션</button>
           <button id="theme-settings-nav" class="settings-nav-item" type="button" aria-controls="theme-settings-panel">테마</button>
+          <button id="conversation-settings-nav" class="settings-nav-item" type="button" aria-controls="conversation-settings-panel">채팅창</button>
+        </section>
+        <section class="settings-group" aria-labelledby="settings-group-tools">
+          <h3 id="settings-group-tools">Tool 및 Secret</h3>
+          <button id="library-settings-nav" class="settings-nav-item" type="button" aria-controls="library-settings-panel">도구 관리</button>
+          <button id="skill-settings-nav" class="settings-nav-item" type="button" aria-controls="skill-settings-panel">스킬 관리</button>
+          <button id="vault-settings-nav" class="settings-nav-item" type="button" aria-controls="vault-settings-panel">Secret 및 Key</button>
+          <button id="sdk-settings-nav" class="settings-nav-item" type="button" aria-controls="sdk-settings-panel">Gateway SDK</button>
+        </section>
+        <section class="settings-group" aria-labelledby="settings-group-runners">
+          <h3 id="settings-group-runners">실행환경 관리</h3>
+          <button id="task-runner-settings-nav" class="settings-nav-item" type="button" aria-controls="task-runner-settings-panel">Task Runner</button>
+          <button id="tool-runner-settings-nav" class="settings-nav-item" type="button" aria-controls="tool-runner-settings-panel">Tool Runner</button>
         </section>
         <button id="logout" class="settings-nav-item logout-button" type="button">로그아웃</button>
       </nav>
@@ -385,9 +449,43 @@
           </footer>
         </div>
       </section>
+      <section id="display-settings-panel" class="settings-panel" aria-labelledby="display-settings-nav" hidden>
+        <div class="common-settings-section">
+          <div class="editor-label-row">
+            <span class="setting-caption"><label for="font-size">화면 글자 크기</label><button type="button" class="plain-icon setting-help" data-setting-help="대화와 설정, 시각화 카드의 글자 크기와 줄 간격을 조절합니다. 기본값은 16 px입니다. 키보드로는 방향키를 눌러 한 단계씩 변경할 수 있습니다." aria-haspopup="dialog" aria-label="화면 글자 크기 도움말">?</button></span>
+            <output id="font-value" for="font-size">16 px</output>
+          </div>
+          <div>
+            <input id="font-size" class="reasoning-slider" type="range" min="14" max="22" step="1" value="16" aria-describedby="font-size-help">
+            <div class="reasoning-slider-ticks muted" aria-hidden="true"><span>14 px</span><span>22 px</span></div>
+          </div>
+          <p class="muted" id="font-size-help">슬라이더를 움직이면 숫자만 바뀝니다. 손을 떼면 글자 크기가 적용되고 이 브라우저나 앱에 저장됩니다.</p>
+          <p class="muted" id="font-size-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
+        </div>
+      </section>
       <section id="theme-settings-panel" class="settings-panel" aria-labelledby="theme-settings-nav" hidden>
         <p class="muted">시스템 설정은 밝을 때 모노 스톤, 어두울 때 로즈우드 엠버를 적용합니다. 직접 고른 테마는 이 브라우저에 저장됩니다.</p>
         <div id="theme-options" class="theme-options" role="radiogroup" aria-label="테마"></div>
+      </section>
+      <section id="conversation-settings-panel" class="settings-panel" aria-labelledby="conversation-settings-nav" hidden>
+        <div class="common-settings-section">
+          <div class="editor-label-row">
+            <label for="chat-card-width">대화창 카드 가로 최대 크기 비율</label>
+            <output id="chat-card-width-value" for="chat-card-width">80%</output>
+          </div>
+          <div>
+            <input id="chat-card-width" class="reasoning-slider" type="range" min="40" max="100" step="1" value="80" aria-describedby="chat-card-width-help">
+            <div class="reasoning-slider-ticks muted" aria-hidden="true"><span>40%</span><span>100%</span></div>
+          </div>
+          <div class="card-width-sample" aria-hidden="true">
+            <div><span>미리보기</span><svg viewBox="0 0 160 32" preserveAspectRatio="none" fill="none">
+              <path d="M0 26L24 16L47 21L73 8L98 15L116 11L132 14L160 2V32H0Z" fill="currentColor" opacity=".12"/>
+              <path d="M0 26L24 16L47 21L73 8L98 15L116 11L132 14L160 2" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+            </svg></div>
+          </div>
+          <p class="muted" id="chat-card-width-help">메시지 영역을 기준으로 카드의 최대 너비를 조절합니다. 이 기기의 브라우저나 앱에 바로 저장되며 전체 화면 크기는 바뀌지 않습니다.</p>
+          <p class="muted" id="chat-card-width-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
+        </div>
       </section>
       <section id="common-settings-panel" class="settings-panel" aria-labelledby="common-settings-nav" hidden>
         <section class="common-settings-section" aria-labelledby="common-default-model-heading">
@@ -423,11 +521,6 @@
             </section>
           </div>
           <p id="instant-model-status" class="feedback" role="status" hidden></p>
-        </section>
-        <section class="common-settings-section">
-          <span class="setting-caption"><label class="editor-label-row" for="font-size">화면 글자 크기 <output id="font-value"></output></label><button type="button" class="plain-icon setting-help" data-setting-help="대화 화면에 표시할 글자 크기를 조절합니다." aria-haspopup="dialog" aria-label="화면 글자 크기 도움말">?</button></span>
-          <input type="range" class="reasoning-slider" min="14" max="22" step="1" id="font-size" value="16">
-          <p class="muted">글자 크기와 줄 간격을 이 브라우저에 적용합니다.</p>
         </section>
         <section class="common-settings-section" aria-labelledby="common-cache-heading">
           <div class="editor-label-row">
@@ -468,19 +561,11 @@
         </div>
         <p id="common-settings-status" class="feedback" role="status" hidden></p>
       </section>
-      <section id="general-settings-panel" class="settings-panel" aria-labelledby="general-settings-nav">
-        <div class="session-settings-form">
-          <div class="setting-toggle-row">
-            <label for="general-runner">일반 대화 Ubuntu runner 연결</label>
-            <input id="general-runner" class="toggle-switch" type="checkbox" role="switch" disabled>
-          </div>
-          <p class="muted">일반·Instant에서 연결한 Ubuntu Runner는 Plan 승인 전에도 셸 명령과 파일 변경을 확인 없이 실행합니다.</p>
-          <p id="general-runner-status" class="feedback" role="status" hidden></p>
-          <p id="general-settings-status" class="feedback" role="status" hidden></p>
-        </div>
+      <section id="general-settings-panel" class="settings-panel" aria-labelledby="general-settings-nav" hidden>
+        <p id="general-settings-status" class="feedback" role="status" hidden></p>
         <section id="general-memory-section" class="memory-section" aria-labelledby="general-memory-heading">
           <div class="editor-label-row">
-            <h3 id="general-memory-heading" class="section-label">대화 지침 및 장기기억<button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대화 지침 및 장기기억 도움말" data-setting-help="일반 대화와 Instant에서 사용할 파일을 선택해 내용을 보고 편집합니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 채널별·예약 선호는 USER.md에서 편집합니다. MEMORY.md에는 장기기억을, memory 폴더에는 날짜별 일지를 보관합니다.">?</button></h3>
+            <h3 id="general-memory-heading" class="section-label">대화 지침 및 장기기억<button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대화 지침 및 장기기억 도움말" data-setting-help="일반 대화와 Instant에서 사용할 파일을 선택해 내용을 보고 편집합니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 채널별·예약 선호는 USER.md에서 편집합니다. MEMORY.md에는 장기기억을, memory 폴더에는 날짜별 일지를 보관합니다. 대화에서 하위 폴더의 Markdown도 만들고 편집·삭제할 수 있습니다. 계획 승인 전에 저장한 내용도 유지됩니다.">?</button></h3>
           </div>
           <p id="general-memory-status" class="feedback" role="status" hidden></p>
           <ul id="general-memory-topics" class="memory-tree"></ul>
@@ -489,11 +574,6 @@
         <section class="common-settings-section">
           <h3 class="common-section-title">Instant 대화</h3>
           <div class="session-settings-form">
-          <div class="setting-toggle-row">
-            <label for="instant-runner">Instant Ubuntu runner 연결</label>
-            <input id="instant-runner" class="toggle-switch" type="checkbox" role="switch" disabled>
-          </div>
-          <p id="instant-runner-status" class="feedback" role="status" hidden></p>
             <div class="default-model-field">
               <span class="setting-caption"><label for="instant-minutes">컨텍스트 유지 시간</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="컨텍스트 유지 시간 도움말" data-setting-help="설정한 시간 동안 대화가 없으면 다음 Instant 요청은 새 맥락에서 시작합니다.">?</button></span>
               <select id="instant-minutes" hidden></select>
@@ -513,26 +593,116 @@
         <ul id="managed-service-list" class="managed-service-list"></ul>
         <p id="managed-service-status" class="feedback" role="status" hidden></p>
       </section>
+      <section id="task-runner-settings-panel" class="settings-panel" aria-labelledby="task-runner-settings-nav" hidden>
+        <nav class="settings-group runner-tabs" aria-label="Task Runner 메뉴">
+          <button type="button" class="settings-nav-item" id="runner-status-tab" aria-controls="runner-content">상태 보기</button>
+          <button type="button" class="settings-nav-item" id="runner-explore" aria-controls="runner-content">파일 탐색기</button>
+          <button type="button" class="settings-nav-item" id="runner-usage" aria-controls="runner-content">폴더별 용량</button>
+        </nav>
+        <div id="runner-content">
+          <section id="runner-disk" class="runner-monitor" aria-labelledby="disk-title" hidden>
+            <div class="library-bar">
+              <h3 id="disk-title">Ubuntu Runner 저장공간</h3>
+              <button type="button" class="plain-icon" data-action-icon="reload" aria-label="Ubuntu Runner 저장공간 새로고침"></button>
+            </div>
+            <p class="monitor-notice" role="status"></p>
+            <div class="monitor-chart"></div>
+            <div class="monitor-pair monitor-channels">
+              <label class="monitor-metric">
+                <span class="muted">일반 대화</span>
+                <span class="runner-connection">
+                  <strong id="general-runner-state">확인 중</strong>
+                  <input id="general-runner" class="toggle-switch" type="checkbox" role="switch" aria-label="일반 대화 Ubuntu Runner 연결" aria-describedby="runner-channel-note" disabled>
+                </span>
+              </label>
+              <label class="monitor-metric">
+                <span class="muted">Instant</span>
+                <span class="runner-connection">
+                  <strong id="instant-runner-state">확인 중</strong>
+                  <input id="instant-runner" class="toggle-switch" type="checkbox" role="switch" aria-label="Instant Ubuntu Runner 연결" aria-describedby="runner-channel-note" disabled>
+                </span>
+              </label>
+            </div>
+            <p id="runner-channel-feedback" class="feedback" role="status" hidden></p>
+            <small id="runner-channel-note" class="muted">연결하면 Plan 승인 전에도 셸 명령과 파일 변경을 별도 확인 없이 실행할 수 있습니다.</small>
+            <small class="monitor-time muted"></small>
+          </section>
+        </div>
+      </section>
+      <section id="tool-runner-settings-panel" class="settings-panel" aria-labelledby="tool-runner-settings-nav" hidden>
+        <nav class="settings-group runner-tabs" aria-label="Tool Runner 메뉴">
+          <button type="button" class="settings-nav-item" id="runner-jobs-tab" aria-controls="runner-jobs">실행 현황</button>
+        </nav>
+        <section id="runner-jobs" class="runner-monitor" aria-labelledby="jobs-title">
+          <div class="library-bar">
+            <h3 id="jobs-title">공용 실행 슬롯</h3>
+            <button type="button" class="plain-icon" data-action-icon="reload" aria-label="공용 실행 슬롯 새로고침"></button>
+          </div>
+          <p class="monitor-notice" role="status"></p>
+          <div class="monitor-chart"></div>
+          <small class="monitor-time muted"></small>
+        </section>
+      </section>
+      <section id="vault-settings-panel" class="settings-panel" aria-labelledby="vault-settings-nav" hidden>
+        <nav id="vault-tabs" class="settings-group" aria-label="Secret 및 Key">
+          <button type="button" class="settings-nav-item" data-vault="items">비밀값 목록</button>
+          <button type="button" class="settings-nav-item" data-vault="links">도구 연결 관리</button>
+          <button type="button" class="settings-nav-item" data-vault="usage">사용 현황</button>
+        </nav>
+        <div id="vault-content">
+          <div id="vault-body" class="decision-body"></div>
+          <footer id="vault-actions" class="decision-actions"></footer>
+        </div>
+      </section>
+      <section id="sdk-settings-panel" class="settings-panel" aria-labelledby="sdk-settings-nav" hidden>
+        <nav id="sdk-list" class="settings-group" aria-label="내장 SDK"></nav>
+        <div id="sdk-detail" tabindex="0" role="region" aria-label="SDK 설명 및 정책"></div>
+      </section>
       <section id="library-settings-panel" class="settings-panel" aria-labelledby="library-settings-nav" hidden>
-        <div class="library-bar">
-          <h3>도구 라이브러리</h3>
-          <button type="button" class="button quiet" id="diagnose-all">전체 검증</button>
-          <button type="button" class="button quiet" id="library-refresh">새로고침</button>
+        <div id="library-scroll" class="decision-body">
+          <nav id="library-tabs" class="catalog-tabs" aria-label="도구 관리 메뉴">
+            <button type="button" data-library="list">도구 라이브러리</button>
+            <button type="button" data-library="sessions">세션 도구</button>
+            <button type="button" data-library="shares">공용 도구</button>
+            <button type="button" data-library="installs">설치 관리</button>
+            <button type="button" data-library="health">검증 및 최적화</button>
+            <button type="button" data-library="defaults">기본 설정</button>
+          </nav>
+          <div class="library-bar">
+            <button type="button" id="library-back" data-action-icon="back" aria-label="도구 목록으로" hidden></button>
+            <h3 id="library-heading" tabindex="-1">도구 라이브러리</h3>
+            <button type="button" id="library-select" class="button quiet" hidden>선택</button>
+            <button type="button" class="plain-icon" id="diagnose-all" data-action-icon="check" aria-label="전체 검증" disabled></button>
+            <button type="button" class="plain-icon" id="library-refresh" data-action-icon="reload" aria-label="새로고침"></button>
+          </div>
+          <p id="library-state" class="feedback" role="status"></p>
+          <div id="library-body" hidden>
+            <p id="diagnosis-status" class="muted" role="status"></p>
+            <div data-page="list">
+              <div id="library-searchbar">
+                <label for="library-search" class="visually-hidden">도구 검색</label>
+                <input id="library-search" type="search" placeholder="도구, 기능, 스킬, 서비스 검색" autocomplete="off">
+                <details id="library-options">
+                  <summary>필터 및 정렬</summary>
+                  <div id="library-filters" class="library-modes"></div>
+                </details>
+                <div id="library-count" role="status"></div>
+              </div>
+              <div id="library-tree"></div>
+              <p id="library-empty" class="muted" hidden>검색 결과가 없습니다.</p>
+            </div>
+            <div data-page="sessions" id="library-sessions" hidden></div>
+            <div data-page="shares" hidden><details class="library-group" id="library-shares"></details></div>
+            <div data-page="installs" id="library-installs" hidden></div>
+            <div data-page="health" hidden>
+              <div id="library-warnings" role="status"></div>
+              <div id="library-review"></div>
+              <details id="library-optimization" class="library-group"></details>
+            </div>
+            <div data-page="defaults" id="library-defaults" hidden></div>
+          </div>
         </div>
-        <p id="library-state" class="feedback" role="status"></p>
-        <div id="library-body" hidden>
-          <p class="muted">이 키의 내장 도구와 스킬에 선언된 도구입니다. 스킬 연결은 비교용으로 표시하며 실행 권한은 바뀌지 않습니다.</p>
-          <p id="diagnosis-status" class="muted" role="status"></p>
-          <div id="library-warnings" role="status"></div>
-          <label for="library-search" class="visually-hidden">도구 검색</label>
-          <input id="library-search" type="search" placeholder="이름, 기능, 스킬 또는 서비스 검색" autocomplete="off">
-          <details id="library-runner" class="library-group"></details>
-          <details class="library-group" id="library-shares"></details>
-          <details id="library-optimization" class="library-group"></details>
-          <div id="library-batch" class="library-batch"></div>
-          <div id="library-tree"></div>
-          <p id="library-empty" class="muted" hidden>검색 결과가 없습니다.</p>
-        </div>
+        <footer id="library-batch" class="library-batch decision-actions" hidden></footer>
       </section>
       <section id="skill-settings-panel" class="settings-panel" aria-labelledby="skill-settings-nav" hidden>
         <p id="chat-skills-status" class="feedback" role="status" hidden></p>
@@ -563,6 +733,7 @@
                   <input id="chat-skill-name" type="text" maxlength="80">
                 </details>
               </header>
+              <details id="skill-versions" class="skill-versions"></details>
               <div class="skill-files-layout">
                 <nav class="skill-file-nav" aria-label="스킬 파일">
                   <h4>파일</h4>
@@ -629,14 +800,7 @@
           <p id="service-memory-status" class="feedback" role="status" hidden></p>
           <ul id="service-memory-tree" class="memory-tree"></ul>
         </section>
-        <div id="service-chat-memory-row" class="setting-toggle-row">
-          <label for="service-chat-memory">에이전트의 사용자 선호·기억 변경 허용</label>
-          <input id="service-chat-memory" class="toggle-switch" type="checkbox" role="switch">
-        </div>
-        <div id="service-chat-instructions-row" class="setting-toggle-row">
-          <label for="service-chat-instructions">에이전트의 업무 지침·역할 변경 허용</label>
-          <input id="service-chat-instructions" class="toggle-switch" type="checkbox" role="switch">
-        </div>
+        <p class="muted">위임한 업무의 지침과 참고 문서는 별도 승인 없이 갱신됩니다. 공통 문서는 해당 요청에서 위임된 파일만 사용할 수 있습니다.</p>
         <div id="service-editor-runner-row" class="setting-toggle-row" >
           <span class="setting-toggle-text">
             <span class="setting-caption"><label for="service-editor-runner"><strong>ubuntu-runner 연결</strong></label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="ubuntu-runner 연결 도움말" data-setting-help="이 서비스가 키 전용 Ubuntu의 /workspace에서 명령과 스킬을 실행합니다. 같은 키의 연결된 채널과 파일을 공유합니다.">?</button></span>

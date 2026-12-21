@@ -133,3 +133,118 @@ def test_guard_rejects_nested_echoes():
                 {"_attachments":[{"content":base64.b64encode(("prefix"+value).encode()).decode()}]},
                 {"frame":"synthetic%26password"}]:
         with pytest.raises(ValueError,match="private_output"):check(obj)
+
+
+from test_gateway import server, KEY, OTHER
+
+
+@pytest.mark.asyncio
+async def test_settings_only_standalone_create(server):
+    from app.main import CHAT_COOKIE
+    origin = {"Origin":"https://test", "X-Chat-Client":"web", "X-Forwarded-Proto":"https"}
+    login = await server.post("/v1/browser/login", headers=origin | KEY)
+    headers = origin | {"Cookie":f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"}
+    path = vault.PATH
+    original = (await server.get(path, headers=headers)).json()
+    fields = [{"id":kind, "kind":kind} for kind in spec.KINDS]
+    body = dict(action="create", label="보관함", revision=original["revision"], fields=fields,
+                values={kind:"private-fixture-"+kind for kind in spec.KINDS})
+    async def post(**kw):
+        response = await server.post(path, headers=headers, json=body | kw)
+        assert "private-fixture" not in response.text
+        return response
+    assert not (await server.post(path, headers=origin | KEY, json=body)).is_success
+    for invalid in [[], fields*2, [fields[0]]*2, [dict(id="a",kind="other")],
+                    [dict(fields[0], value="private-fixture")], [dict(fields[0],id="a b")]]:
+        assert not (await post(fields=invalid)).is_success
+    assert not (await post(values={})).is_success
+    assert (await post()).is_success
+    assert (await post()).status_code == 409
+    snapshot = await server.get(path, headers=headers)
+    assert "no-store" in snapshot.headers.get_list("cache-control") and "private-fixture" not in snapshot.text
+    data = snapshot.json()
+    assert data["links"] == original["links"] and len(data["items"]) == 1
+    assert data["items"][0]["last_use"] is None
+    assert not (await server.get(path,headers=origin | OTHER)).json()["items"]
+    assert not await server.gateway.db.one("SELECT 1 FROM tool_jobs")
+
+
+@pytest.mark.asyncio
+async def test_map_existing_fields_per_link(tmp_path, monkeypatch):
+    monkeypatch.setenv("GATEWAY_KEY_COPY_DIR",str(tmp_path/"keys"))
+    db=Store(tmp_path/"db")
+    await db.open()
+    try:
+        owner,script=await install(db)
+        fields=[dict(id="login",kind="username"),dict(id="pin",kind="password"),dict(id="extra",kind="api_key")]
+        values={"login":"test-user","pin":"synthetic-credential","extra":"unrelated"}
+        item=(await modify(db,owner,"create",label="기기",fields=fields,values=values))["item"]
+        link=binding(script)|dict(item=item)
+        mapping={"username":"login","password":"pin"}
+        for invalid in [{}, dict(mapping,password="extra"),dict(mapping,other="extra"),dict(mapping,password="bad")]:
+            with pytest.raises(SheetsMcpError):
+                await modify(db,owner,"bind",**link,mapping=invalid)
+        await modify(db,owner,"bind",**link,mapping=mapping)
+        snapshot=await vault.catalog(db,owner)
+        assert snapshot["links"][0]["mapping"]==mapping
+        await modify(db,owner,"policy",links=[snapshot["links"][0]["revision"]],mode="ask")
+        await db.db.close()
+        db=Store(tmp_path/"db")
+        await db.open()
+        args={"device":"cam"}
+        auth=await vault.resolve(db,owner,script,args,"general")
+        assert auth["ask"]
+        async with db.tx():
+            await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds)
+                VALUES('s',?,'test','idle',0,0,0,3600)""",(owner,))
+            await db.run("""INSERT INTO tool_jobs(job_id,owner_id,session_id,request_id,tool_id,version,name,channel,
+                backend,priority,created,expires,timeout,status,approval,background,bridge)
+                VALUES('job',?,'s','r',?,?,'test','general','codex',0,0,100,60,'running','ok',0,0)""",
+                (owner,script.tool_id,script.version))
+            await db.run("INSERT INTO vault_jobs VALUES('job',?)",(auth["proof"],))
+            job=await db.one("SELECT * FROM tool_jobs WHERE job_id='job'")
+            assert await vault.supply(db,job,script,args)=={"username":"test-user","password":"synthetic-credential"}
+        assert (await vault.catalog(db,owner))["items"][0]["last_use"]
+        await modify(db,owner,"bind",**binding(script),label="두번째",values=dict(username="other",password="secret"))
+        assert not await db.one("SELECT 1 FROM vault_field_maps")
+        with pytest.raises(SheetsMcpError,match="vault_changed"):
+            await vault.supply(db,job,script,args)
+        await modify(db,owner,"bind",**link,mapping=mapping)
+        await modify(db,owner,"delete",item=item,confirm=True)
+        assert not await db.one("SELECT 1 FROM vault_field_maps")
+    finally:
+        await db.db.close()
+
+
+@pytest.mark.asyncio
+async def test_move_vault_link_requires_fresh_revision_and_free_destination(tmp_path,monkeypatch):
+    monkeypatch.setenv("GATEWAY_KEY_COPY_DIR",str(tmp_path/"keys"))
+    db=Store(tmp_path/"db")
+    await db.open()
+    try:
+        owner,script=await install(db)
+        item=(await modify(db,owner,"bind",**binding(script),label="계정",values={"username":"a","password":"b"}))["item"]
+        await modify(db,owner,"bind",**binding(script,"other"),item=item)
+        original=await vault.catalog(db,owner)
+        link=next(l for l in original["links"] if l["target"]=="cam")
+        for target,revision,error in [("other",link["revision"],"vault_link_exists"),
+                                       ("other",None,"vault_link_exists"),("new","stale","vault_changed")]:
+            with pytest.raises(SheetsMcpError,match=error):
+                await modify(db,owner,"bind",**binding(script,target),item=item,edit_link=revision,confirm=True)
+            assert await vault.catalog(db,owner)==original
+        async with db.tx():
+            await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds)
+                VALUES('svc',?,'test','idle',0,0,0,3600)""",(owner,))
+            await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at,ubuntu_runner)
+                VALUES('svc',?,'svc','svc','test',0,0,1)""",(owner,))
+            await db.run("INSERT INTO managed_service_profiles(registration_id,skill_ids) VALUES('svc',?)",
+                         (json.dumps([script.skill["id"]]),))
+        change=binding(script,"new")|dict(scope="service:svc",mode="ask",edit_link=link["revision"],confirm=True)
+        await modify(db,owner,"bind",**change,item=item)
+        data=await vault.catalog(db,owner)
+        assert {(l["target"],l["scope"]) for l in data["links"]}=={("other","chat"),("new","service:svc")}
+        assert (await vault.resolve(db,owner,script,{"device":"new"},"service:svc"))["ask"]
+        with pytest.raises(SheetsMcpError,match="credential_required"):
+            await vault.resolve(db,owner,script,{"device":"cam"},"general")
+    finally:
+        await db.db.close()

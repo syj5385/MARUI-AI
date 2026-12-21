@@ -146,8 +146,66 @@ async def test_runner_input_snapshot_and_revoke(server,tmp_path,monkeypatch):
         (root/"input.txt").write_text("changed")
         assert (await server.post(path+"/tool-jobs",headers=KEY,json=body|{"request_id":"runner_demo_2"})).status_code==409
         async with db.tx():
-            await db.run("UPDATE clients SET role='user',general_tool_access=1,runner_file_access=0 WHERE owner_id='first'")
+            await db.run("UPDATE clients SET role='user',runner_file_access=0 WHERE owner_id='first'")
             with pytest.raises(SheetsMcpError,match="runner_file_access_required"):
                 await runtime.check(job)
     finally:
         runtime.loop=None
+
+
+@pytest.mark.asyncio
+async def test_runner_storage_is_key_bound_and_does_not_list(server, tmp_path, monkeypatch):
+    import os
+    root, call, listing = await setup(server, tmp_path, monkeypatch)
+    db = server.gateway.db
+    async with db.tx():
+        await db.run("UPDATE clients SET role='user',runner_file_access=0 WHERE owner_id='first'")
+    assert (await server.get(PATH+"storage", headers=OTHER)).json()["capacity"] is None
+    result = (await server.get(PATH+"storage", headers=KEY)).json()
+    assert result["channels"] == {"general": True, "instant": False}
+    disk = result["capacity"]
+    stats = os.statvfs(root)
+    assert set(disk) == {"total", "free", "used"}
+    assert disk["total"] == stats.f_blocks * stats.f_frsize
+    assert 0 <= disk["used"] + disk["free"] <= disk["total"]
+    await call("usage", 403)
+    async with db.tx():
+        await db.run("UPDATE runner_channels SET channel='instant' WHERE owner_id='first'")
+    assert (await server.get(PATH+"storage", headers=KEY)).json()["capacity"]["total"] == disk["total"]
+    monkeypatch.setattr(key_runner, "available", lambda *_: False)
+    assert (await server.get(PATH+"storage", headers=KEY)).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_execution_status_shared_slots_private_queue(server, monkeypatch):
+    import time
+    from test_tool_execution import setup as tool_setup, save
+    path, tool, cfg = await tool_setup(server)
+    assert (await save(server, cfg, {tool["id"]: {"links": ["general"]}})).is_success
+    db = server.gateway.db
+    runtime = db.tool_runtime
+    caps = dict(protocol=1, max_jobs=5, occupied=dict(network=2, offline=1), image="private")
+
+    async def api(method, route):
+        assert (method, route) == ("GET", "/capabilities")
+        return caps
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, "loop", asyncio.current_task())
+        body = {"tool_id": tool["id"], "version": tool["version"], "arguments": {"n": 2}, "request_id": "test_queue_status"}
+        assert (await server.post(path+"/tool-jobs", headers=KEY, json=body)).is_success
+        patch.setattr(runtime, "api", api)
+        async with db.tx():
+            await db.run("UPDATE tool_jobs SET created=? WHERE owner_id='first'", (time.time()-45,))
+        async def status(headers):
+            return (await server.get(PATH+"execution", headers=headers)).json()
+        first = await status(KEY)
+        assert first["waiting"] == 1 and first["oldest_seconds"] >= 45
+        assert await status(OTHER) == dict(slots=5, occupied=3, waiting=0, oldest_seconds=None)
+        async with db.tx():
+            await db.run("UPDATE tool_jobs SET cancel=1 WHERE owner_id='first'")
+        assert await status(KEY) == await status(OTHER)
+        caps["occupied"]["offline"] = 4
+        assert (await server.get(PATH+"execution", headers=KEY)).status_code == 409
+        del caps["occupied"]
+        assert (await server.get(PATH+"execution", headers=KEY)).status_code == 409

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+from . import document_files as md
 
 from .service_memory import (
     MemoryError, _atomic_write_text, _safe_segment, validate_memory_content,
@@ -30,6 +31,20 @@ SHARED_HEADING = "## 필요한 도구가 없을 때"
 _default_agent = (KEY_DEFAULTS / AGENTS).read_text(encoding="utf-8")
 _shared_section = _default_agent.split(SHARED_HEADING + "\n", 1)[1].split("\n## ", 1)[0]
 RETIRED_SDK_RULES = ('07aac78b4f307ed45a1993eea11715160bfde9aaa76475466a1b2fe7678239b5', '3413f71f45761c8c09d4318b8db31c5b6f704382010af0376263d788f853b983', '36f249efb323e24fd98c9ad51ec2eb27a33115f064e3c884fa1a7e99c2611bee', '4988487e264ca16a9b7d555d788b3fe5ec78b07d8faa8de8ea3ad63887ed6127', '6cfae24962fe382bd968e48b100dfa33c55fdff105c74b4d7cc29473dc6d0bb1', '95cdec51f5b50bcd6e6ad4bc8a420383034b480b6473e3384f4b66f209783767', 'd14c365af83bee050c441c4c646c84ec2e19079c61a7887d85af350e5282060d')
+RETIRED_SDK_RULES += ('5bc272695bfb359b15d11cedd452ad0a736bf4c1297b396b862551d9f271b221', '6a8a297805a68ca1d7420cd216f5c307435fa7286ecd83f9e0684c6232e0ee7c', '7c963444843fa40e4e3e21d98a07db61f40f90941ee55261ef48e0e011fdf4e6', '9ca5d6bb22fc2e60d6d50ad97702341d3f542221569be67905fce35ed683d861', 'b475b99c6d7002986fcc4f5d83316e9580790d0911f254ec4d35258e0093600b')
+RETIRED_SDK_RULES += ('4c1800d69498b96df33fa47f4cc0c7482c2bd344b7681c675fcd04d5e3f3e8bc', 'c417b555c02a4bb5833474069bba88b9e94a4dd12bad43c4dd024865bdc66f19', '944e27df7a2959943f459097c25b361119b1e631097ac821f54834c2001a3694', '3775011418f775c457f685692a519df616fefb12d804542acc48a039f7e8108b', 'b97288ccdd15509bbb8fbe5b2f4b0c5def37b8f5a7a91c9a1cb2fb3219ca98fa')
+# Superseded default for the fixed half-width preview. Keep personally edited versions.
+RETIRED_SDK_RULES += ("2ce8905130d5045d672bfed78288ba132c7254b9091826145fb0fff6fd9590b0",)
+# The original plan-review rule required a route at planning time.
+RETIRED_SDK_RULES += ("49fc0ce85a347fac88bccf81916f19a767f6e915ffd66a27b9e9e55382490e87",)
+# Replace only the exact legacy direct schedule and app-only defaults.
+RETIRED_SDK_RULES += ('3c2d09a9c8feebc7b4d062ab4829ef65bd3f45a69653c931446ffe0ca89f71de', 'e01ca7f9126462fbfd9abd1819a4b641944a31888fa1331cde0135f67a3eda4e')
+# Retire only the original schedule delivery defaults.
+RETIRED_SDK_RULES += ('92ae08fa71dacc0f03544ed9da55e7f075384f05e808af149d5f84da2ecf1ab6', 'd17de59eae550ce88c4f90d22730a244b96aa8227f34ed6ad958b02f79d9222f')
+# Retire only the exact schedule approval defaults.
+RETIRED_SDK_RULES += ('1d234232d2b2f53311187b0953a178dc1c85b0af3d612363d51db068dab968e9', '59277e1fd1487b37c263ae9b08b649b05ea3814023472ca747c2cdd59d4b6994', 'd7be7af30a605523c3786f07bc45c8ae3b941504527c9def97b6e1172c928853', 'fd49314612c12fda66030ed42a70d8f2b054275cd0a4e8844ee126129f6c58a6', 'fec09440629cb774f9398aa75d2dbaa06dc9cdc60ac946a3a423b20415a7f747')
+# Superseded upload and retrieval defaults. Preserve user-edited wording.
+RETIRED_SDK_RULES += ('f553f694fb215b97e365aa75ebd9f6b61700ab171156f7261bf918b2eda72973', '9e20cb6c169a37d3b8d09a866adf7de59fa5a0ed9d23f22045ef7b1a2ef64d12')
 SHARED_RULES = tuple(line for line in _shared_section.splitlines() if line.startswith("- "))
 SHARED_REVISIONS = {hashlib.sha256(("workspace-v1:" + rule).encode()).hexdigest(): rule for rule in SHARED_RULES}
 READ_WINDOW = 16_000
@@ -86,7 +101,7 @@ def merge_shared_rules(text, rules=SHARED_RULES):
 
 
 def document_fits(name, text):
-    return name in DEFAULT_DOCUMENTS and isinstance(text, str) and "\x00" not in text
+    return isinstance(text, str) and "\x00" not in text
 
 
 def validate_document(name, text):
@@ -191,11 +206,18 @@ class GeneralContextStore:
 
     def ensure_documents(self, owner_id):
         (self.scope(owner_id) / "memory").mkdir(parents=True, mode=0o700, exist_ok=True)
+        initialized=self.scope(owner_id)/".initialized"
+        if initialized.exists():
+            return
         for name in DEFAULT_DOCUMENTS:
             if not self.markdown_path(owner_id, name).exists():
                 self.write_markdown(owner_id, name, (KEY_DEFAULTS / name).read_text(encoding="utf-8").rstrip("\n"))
 
+        _atomic_write_text(initialized,"1")
+
     def add_instruction_rules(self, owner_id, rules):
+        if self.markdown(owner_id, AGENTS) is None:
+            return
         current = self.instructions(owner_id) or ""
         # Retire only byte-identical server rules. User edits and all session instructions survive.
         current_clean="".join(line for line in current.splitlines(keepends=True)
@@ -205,33 +227,27 @@ class GeneralContextStore:
             self.write_instructions(owner_id, merged)
 
     def instructions(self, owner_id):
-        return self.markdown(owner_id, AGENTS)
+        return self.markdown(owner_id, AGENTS) or ""
 
     def write_instructions(self, owner_id, text):
         self.write_markdown(owner_id, AGENTS, text)
 
     def markdown_path(self, owner_id, name):
-        if name not in DEFAULT_DOCUMENTS:
-            normalize_topic(name)
-            if not name.endswith(".md"):
-                raise MemoryError("invalid_markdown_filename")
-        path = self.scope(owner_id) / name
-        if path.is_symlink():
-            raise MemoryError("invalid_markdown_filename")
-        return path
+        return md.path(self.scope(owner_id),name)
 
     def markdown(self, owner_id, name):
         path = self.markdown_path(owner_id, name)
         return path.read_bytes().decode() if path.exists() else None
 
     def write_markdown(self, owner_id, name, content):
-        if name not in DEFAULT_DOCUMENTS or "\x00" in content:
+        if "\x00" in content:
             raise MemoryError("invalid_document_content")
         _atomic_write_text(self.markdown_path(owner_id, name), content)
 
     def documents(self, owner_id):
         self.ensure_documents(owner_id)
-        return [*DEFAULT_DOCUMENTS, *(self.relative(path) for path in self.topics(owner_id) if path.name != MEMORY)]
+        found=set(md.files(self.scope(owner_id)))
+        return [n for n in DEFAULT_DOCUMENTS if n in found]+sorted(found.difference(DEFAULT_DOCUMENTS))
 
     def document_view(self, owner_id, name):
         if name not in self.documents(owner_id):
@@ -239,27 +255,6 @@ class GeneralContextStore:
         content = self.markdown(owner_id, name) or ""
         view = {"name": name, "content": content, "revision": hashlib.sha256(content.encode()).hexdigest()}
         return view
-
-    def save_document(self, owner_id, name, content, revision):
-        if self.document_view(owner_id, name)["revision"] != revision:
-            raise MemoryError("memory_version_conflict", "Document changed", 409)
-        if name in DEFAULT_DOCUMENTS:
-            validate_document(name, content)
-            self.write_markdown(owner_id, name, content)
-        else:
-            validate_document(MEMORY, content)
-            _atomic_write_text(self.markdown_path(owner_id, name), content)
-        return self.document_view(owner_id, name)
-
-    def upload(self, owner_id, name, part):
-        """One partial upload per document. A new first part supersedes an abandoned upload."""
-        view = self.document_view(owner_id, name)
-        if view["revision"] != part.expected_revision:
-            raise MemoryError("memory_version_conflict", "Document changed", 409)
-        result = self.receive_upload(self.scope(owner_id), name, part)
-        if isinstance(result, dict):
-            return result
-        return self.save_document(owner_id, name, result, part.expected_revision)
 
     @classmethod
     def receive_upload(cls, scope, name, part):
@@ -442,7 +437,9 @@ class GeneralContextStore:
             result["catalog"] = self.topic_catalog(owner_id)
             return result
         for name in requested:
-            name = normalize_topic(name)
+            if name not in self.documents(owner_id):
+                result["missing"].append(name)
+                continue
             raw = self.markdown(owner_id, name)
             if raw is None:
                 result["missing"].append(name)
@@ -472,52 +469,6 @@ class GeneralContextStore:
             {"name": self.relative(path), "entries": [note for note, _ in _entries(path.read_text(encoding="utf-8"))]}
             for path in self.topics(owner_id) if any(_entries(path.read_text(encoding="utf-8")))
         ]
-
-    def topic_for_edit(self, owner_id, topic):
-        path = self.markdown_path(owner_id, normalize_topic(topic))
-        if not path.is_file():
-            raise MemoryError("memory_topic_not_found", "General memory file not found", 404)
-        raw = path.read_bytes().decode()
-        return path, raw, hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-    def read_topic_file(self, owner_id, topic):
-        path, raw, revision = self.topic_for_edit(owner_id, topic)
-        return {"name": self.relative(path), "content": _editable_content(raw), "revision": revision}
-
-    def edit_topic_entry(self, owner_id, topic, entry, replacement, expected_revision, *, check_only=False):
-        """Apply exactly the approved line change, preserving other lines and the topic itself."""
-        name = normalize_topic(topic)
-        path, raw, revision = self.topic_for_edit(owner_id, name)
-        if revision != expected_revision:
-            raise MemoryError("memory_version_conflict", "Topic changed since read", 409)
-        lines = raw.splitlines(keepends=True)
-        position = _target(lines, entry)
-        if replacement is None:
-            del lines[position]
-        else:
-            if list(_entries(replacement)) != [(replacement, [])] or not replacement.isprintable() or "<!--" in replacement:
-                raise MemoryError("invalid_memory_content")
-            # Apply the existing validation for secrets, links, duplicate facts and size.
-            self.remember(owner_id, name, replacement, replaces=entry, expected_revision=revision, check_only=True)
-            line = lines[position]
-            lines[position] = _replace_line(line, entry, replacement)
-        if not check_only:
-            _atomic_write_text(path, "".join(lines))
-        return {"name": name, "action": "delete" if replacement is None else "replace",
-                "edited": not check_only, "file_deleted": False}
-
-    def delete_topic_file(self, owner_id, topic, expected_revision):
-        name = normalize_topic(topic)
-        if name == MEMORY:
-            raise MemoryError("reserved_memory_file")
-        path, _, revision = self.topic_for_edit(owner_id, topic)
-        if revision != expected_revision:
-            raise MemoryError("memory_version_conflict")
-        files = self.topics(owner_id)
-        if any(name in topic_links(p.read_text(encoding="utf-8")) for p in files if p != path):
-            raise MemoryError("general_memory_topic_referenced")
-        path.unlink()
-        return {"deleted": True, "name": name}
 
     def purge(self, owner_id):
         scope = self.scope(owner_id)

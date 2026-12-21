@@ -141,21 +141,21 @@ object ScheduleManager {
         setWakeupAlarm(context, triggerAt, buildPendingIntent(context, schedule.id, schedule.occurrenceId))
     }
 
-    internal fun setWakeupAlarm(context: Context, triggerAt: Long, pi: PendingIntent) {
+    internal fun armTimer(context: Context, timer: DeviceSchedule): Boolean =
+        setWakeupAlarm(context, requireNotNull(timer.oneShotEpochMillis), buildPendingIntent(context, timer.id))
+
+    internal fun setWakeupAlarm(context: Context, triggerAt: Long, pi: PendingIntent): Boolean {
         val alarmManager = checkNotNull(context.getSystemService(AlarmManager::class.java))
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                } else {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                }
-            } else {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                return true
             }
         } catch (_: SecurityException) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            // Exact alarm access may change between the check and the call.
         }
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        return false
     }
 
     fun cancelAlarm(context: Context, scheduleId: String) {

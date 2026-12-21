@@ -63,7 +63,7 @@ class SkillOperations:
     async def active_service(self):
         db = self.bridge.db
         async with db.lock:
-            return await db.one("""
+            service = await db.one("""
                 SELECT s.service_id, s.mcp_connection_ref, s.ledger_ref, p.mcp_bindings, p.skill_ids
                 FROM managed_services s
                 JOIN clients c ON c.owner_id=s.owner_id
@@ -75,6 +75,18 @@ class SkillOperations:
                   AND u.status='running' AND u.cancel_requested=0
                   AND (u.service_task_id IS NULL OR t.status='running')
             """, (self.bridge.turn["turn_id"], *self.scope[:2]))
+            if service and self.permissions <= tool_capabilities.SERVICE:
+                row=await db.one("""SELECT t.skill FROM session_tools t
+                    JOIN sessions s USING(session_id) LEFT JOIN session_tool_settings cfg USING(session_id,name)
+                    WHERE s.owner_id=? AND s.session_id=? AND s.managed_service_id=?
+                    AND t.channel=? AND json_extract(t.skill,'$.id')=? AND COALESCE(cfg.mode,'')!='disabled'""",
+                    (self.scope[0],self.bridge.turn["session_id"],self.scope[1],"service:"+self.scope[1],self.scope[2]))
+                if row:
+                    from .tool_history import scripts
+                    item=next(scripts(self.scope[0],[json.loads(row["skill"])]),None)
+                    if item and self.permissions==set(item.entry.get("operations",[])):
+                        service["skill_ids"]=encoded([*json.loads(service["skill_ids"]),self.scope[2]])
+            return service
 
     async def __call__(self, name, arguments):
         if not isinstance(name, str) or name not in self.permissions or not isinstance(arguments, dict):

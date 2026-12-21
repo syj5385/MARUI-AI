@@ -72,13 +72,55 @@
     });
     emptyEl.hidden = data.skills.length > 0;
     addButton.disabled = false;
-    el("skill-create").disabled = data.skills.length >= 21;
+    el("skill-create").disabled = false;
     removeButton.disabled = !editable();
     el("chat-export-skill").hidden = !skill()?.id;
   }
 
   function renderTitle() {
     el("current-skill-title").textContent = "스킬명 : " + skillName();
+  }
+
+  function renderVersions() {
+    const panel=el("skill-versions"), sid=skill().id;
+    const info=data.skill_info?.[sid];
+    panel.hidden=!info;
+    panel.open=false;
+    panel.replaceChildren();
+    if(!info) return;
+    const origin={builtin:"기본 제공",manual:"직접 작성",import:"가져온 스킬",tool:"도구 개발",unknown:"출처 미확인"};
+    const channels=info.channels.map(c=>c==="general"?"일반 대화":c==="instant"?"Instant":"서비스");
+    if(info.service_linked) channels.push("서비스");
+    const scope=[...new Set(channels)].join(" · ")||"연결 없음";
+    panel.append(node("summary","",origin[info.origin]+" · "+scope+" · 변경 이력"),
+      node("p","muted",info.service_linked?"서비스와 공유하는 원본입니다. 대화에서는 변경하지 않습니다.":
+       info.origin==="tool"?"일반 도구는 대화에서 변경을 알린 뒤 수정합니다.":
+       "에이전트가 수정할 때 요청별로 한 번 확인합니다. 직접 저장한 변경은 즉시 적용됩니다."));
+    const labels={baseline:"최초 확인",edit:"직접 저장",ai_build:"도구 등록",restore:"복원",repair:"수정",rollback:"자동 복구"};
+    if(!info.history.length) panel.append(node("p","muted","아직 변경 내역이 없습니다."));
+    for(const [i,record] of info.history.entries()){
+      const label="v"+record.revision+" · "+(labels[record.reason]||"저장")+" · "+new Date(record.changed*1000).toLocaleString();
+      const row=node("div","skill-version");
+      row.append(node("span","",label+(i?"":" · 현재")));
+      if(i){
+        const button=window.actionIcon(node("button"),"reload","v"+record.revision+" 스킬 전체 복원");
+        button.type="button";
+        button.onclick=async()=>{
+          if(dirty || conflict) return status("편집 내용을 저장하거나 다시 불러온 뒤 복원하세요.",true);
+          if(busy || !confirm(skillName()+" 스킬 전체를 v"+record.revision+"으로 복원할까요?\n"+scope+"에 적용됩니다. 현재 버전은 이력에 남습니다.")) return;
+          busy=true;
+          el("skill-workspace").inert=true;
+          try{
+            data=await api(endpoint,"PUT",{revision:data.revision,skills:[],restore_skill:sid,restore_revision:record.revision});
+            selectSkill(String(data.skills.findIndex(s=>s.id===sid)));
+            status("스킬 전체를 복원했습니다. 실행과 계정 확인은 별도입니다.");
+          }catch(error){showError(error);}
+          finally{busy=false;el("skill-workspace").inert=false;}
+        };
+        row.append(button);
+      }
+      panel.append(row);
+    }
   }
 
   function renderTree() {
@@ -216,7 +258,7 @@
     const file = {content: path === mainFile ? skill().content : currentFile().content};
     documentView = {file, draft: true, plainText: !/\.(md|markdown)$/i.test(path)};
     showFullscreenEditor({
-      title: path, text: file.content, mono: true, maxLength: path === mainFile ? 12000 : 16000, trigger,
+      title: path, text: file.content, mono: true, ...(path === mainFile ? {maxLength:12000} : {}), trigger,
       onSave: content => {
         if (path === mainFile) skill().content = content;
         else currentFile().content = content;
@@ -262,8 +304,9 @@
     nameControls.hidden = false;
     nameInput.value = skill().name;
     renderTitle();
+    renderVersions();
     el("chat-add-file").hidden = false;
-    el("chat-add-file").disabled = skill().files.length >= 25;
+    el("chat-add-file").disabled = false;
     renderTree();
     renderFile();
   }
@@ -322,6 +365,13 @@
   }
 
   window.chatSkillsPanel = {
+    previewShared(id) {
+      if (!data || busy || dirty || conflict) return;
+      importStep("pick");
+      el("skill-import-inbox").replaceChildren();
+      importDialog.showModal();
+      return runPreview(()=>api("/v1/tool-library/shares?"+new URLSearchParams({id,action:"import"}),"PUT"));
+    },
     load,
     reset,
     canLeave: () => !busy && discard(),
@@ -394,7 +444,7 @@
     const exists = matchImport() >= 0;
     el("skill-update-option").hidden = !exists;
     importInstall.disabled = installing || !importName.value.trim() ||
-      (exists ? !el("skill-import-update").checked : data.skills.length >= 21);
+      (exists ? !el("skill-import-update").checked : false);
   }
   importName.oninput = () => { el("skill-import-update").checked = false; syncImport(); };
   el("skill-import-update").onchange = syncImport;
@@ -502,7 +552,7 @@
     installing = true;
     importInstall.disabled = el("skill-import-cancel").disabled = true;
     try {
-      data = await api(endpoint, "PUT", {revision: data.revision, skills: entries});
+      data = await api(endpoint, "PUT", {revision: data.revision, skills: entries, imported_index:index<0 ? entries.length-1 : index});
       importDialog.close();
       selectSkill(String(index < 0 ? entries.length - 1 : index));
       status("스킬을 설치했습니다.");
@@ -516,7 +566,7 @@
   };
   el("skill-create").addEventListener("click", () => {
     importDialog.close();
-    if (!data || data.skills.length >= 21) return;
+    if (!data) return;
     data.skills.push({ name: "", content: "", files: [] });
     selectSkill(String(data.skills.length - 1));
     markDirty();
@@ -601,9 +651,8 @@
       status("모든 스킬에 이름과 SKILL.md 본문을 입력하세요.", true);
       return;
     }
-    if (new Set(entries.map((entry) => entry.name.toLowerCase())).size !== entries.length
-        || entries.reduce((total, entry) => total + [...entry.content].length, 0) > 61000) {
-      status("스킬 이름은 중복될 수 없고 SKILL.md 본문의 합계는 61,000자까지 저장할 수 있습니다.", true);
+    if (new Set(entries.map((entry) => entry.name.toLowerCase())).size !== entries.length) {
+      status("같은 이름의 스킬이 있습니다.", true);
       return;
     }
     busy = true;

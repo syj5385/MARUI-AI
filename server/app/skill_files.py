@@ -51,7 +51,7 @@ async def ledger_profile(db, owner):
     return json.loads(row["ledger_profile"]) if row and row["ledger_profile"] else {}
 
 
-async def save(db, owner, revision, skills, *, notify=True):
+async def save(db, owner, revision, skills, *, notify=True, reason="edit", origins=None):
     ids = set()
     for item in skills:
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", item["id"]) or item["id"] in ids:
@@ -69,12 +69,22 @@ async def save(db, owner, revision, skills, *, notify=True):
     links=await db.all("SELECT * FROM vault_links WHERE owner_id=?",(owner,))
     if links:
         current={s.tool_id for s in tool_history.scripts(owner,skills) if vault.fields(s)}
+        # A library save must not unlink other conversations' temporary tools.
+        current.update(row["tool_id"] for row in await db.all(
+            "SELECT tool_id FROM temporary_scripts JOIN sessions USING(session_id) WHERE owner_id=?", (owner,)))
         removed=[link for link in links if link["tool_id"] not in current]
         await vault.invalidate(db,owner,removed,permanent=True)
         for link in removed:
             await db.run("DELETE FROM vault_links WHERE owner_id=? AND revision=?",(owner,link["revision"]))
     if notify:
-        await catalog_changed(db,owner,(await load(db,owner))["skills"],skills)
+        from . import skill_history
+        before = await load(db,owner)
+        if not before["revision"]:
+            await skill_history.record(db,owner,0,before["skills"],"baseline")
+        await skill_history.record(db,owner,revision,skills,reason,origins)
+        await catalog_changed(db,owner,before["skills"],skills)
+        await db.run("DELETE FROM service_response_cache WHERE owner_id=?", (owner,))
+        await db.run("DELETE FROM tool_library_index WHERE owner_id=?", (owner,))
     await db.run("""INSERT INTO skill_catalogs(owner_id,revision,skills) VALUES(?,?,?)
         ON CONFLICT(owner_id) DO UPDATE SET skills=excluded.skills, revision=excluded.revision,
         ledger_profile=CASE WHEN ? THEN ledger_profile END""",

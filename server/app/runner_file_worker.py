@@ -236,6 +236,12 @@ def describe(fd,key,path,trash=None):
     return value
 
 
+def capacity():
+    v=os.fstatvfs(root)
+    return dict(total=v.f_blocks*v.f_frsize, used=(v.f_blocks-v.f_bfree)*v.f_frsize,
+                free=v.f_bavail*v.f_frsize)
+
+
 def listing(args):
     path=args.get("path","")
     trash=args.get("trash",False)
@@ -263,14 +269,14 @@ def listing(args):
     sort=args.get("sort","name")
     rows.sort(key=lambda f:(not f["directory"],f["name"].casefold() if sort=="name" else -f[sort],f["name"]))
     offset=args.get("offset",0)
-    v=os.fstatvfs(root)
-    return dict(files=rows[offset:offset+100],count=len(rows),free=free(),total=v.f_blocks*v.f_frsize,
-                used=(v.f_blocks-v.f_bfree)*v.f_frsize)
+    return dict(files=rows[offset:offset+100],count=len(rows),**capacity())
 
 
 def operate(args):
     action=args["action"]
     item=args.get("item",{})
+    if action=="capacity":
+        return capacity()
     if action=="usage":
         groups={}
         skipped=0

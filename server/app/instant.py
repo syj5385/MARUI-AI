@@ -136,7 +136,7 @@ async def prepare(service, turn):
     async with db.lock:
         last = await db.one("""SELECT completed_at,context_tokens FROM turns WHERE session_id=? AND ordinal<?
             AND status='completed' AND superseded_by_turn_id IS NULL
-            AND NOT EXISTS(SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id AND a.kind LIKE 'tool_%')
+            AND NOT EXISTS(SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id AND (a.kind LIKE 'tool_%' OR a.kind IN ('schedule_result','schedule_failure')))
             ORDER BY ordinal DESC LIMIT 1""",
             (sid, turn["ordinal"]))
     minutes = turn["context_minutes"]
@@ -171,7 +171,7 @@ async def prepare(service, turn):
             WHERE session_id=? AND ordinal>=? AND ordinal<? AND status='completed'
             AND superseded_by_turn_id IS NULL AND marui_request_id IS NULL
             AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
-            AND NOT EXISTS (SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id AND a.kind LIKE 'tool_%')
+            AND NOT EXISTS (SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id AND (a.kind LIKE 'tool_%' OR a.kind IN ('schedule_result','schedule_failure')))
             ORDER BY ordinal""",
             (sid, start, turn["ordinal"]))
     history = [{"user": r["content"], "assistant": r["output"]} for r in rows]
