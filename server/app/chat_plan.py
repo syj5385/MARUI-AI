@@ -300,6 +300,9 @@ async def advance(service, parent):
                 await copy_artifacts(db, row["part_turn_id"], pid, append=True,
                                      general_plan_step=row["service_id"] == "general" and row["status"] == "completed")
             await db.run("UPDATE turns SET output=?,completed_at=? WHERE turn_id=?", (reply, time.time(), pid))
+            if ok:
+                await db.run("""INSERT OR REPLACE INTO reply_boundaries SELECT ?,answer_start
+                    FROM reply_boundaries WHERE turn_id=?""", (pid,final["part_turn_id"]))
             await db.run("UPDATE chat_plans SET phase=? WHERE turn_id=?", ("done" if ok else "summary_failed", pid))
         return
     if any(r["status"] in ("queued","running") for r in rows.values()):

@@ -151,10 +151,41 @@ class ArtifactOutput:
         self.preview_errors = {}
         self.reuse = {}
         self.catalog = None
+        self.summary = False
+        self.step_pages = {}
+        self.show_steps = {}
+        self.staged = {}
+        self.staged_tools = {}
+        self.download_only = set()
+        self.preference_error = False
         self.invalid_preview = False
         self.intro = ""
         self.streaming = False
         self.preparing = False
+
+    def staged_block(self, name, action):
+        # Generate both delimiters here so the model need not reconstruct them.
+        return self.start + json.dumps({action: name}, ensure_ascii=False) + "\n" + self.end
+
+    def file_header(self, header):
+        if len(header) > 1024:
+            return None
+        try:
+            return json.loads(header)
+        except ValueError:
+            # Some replies mirror the closing delimiter on the opening line.
+            # Accept that variant only for an exact reference to this turn's staged HTML.
+            clean = header.rstrip()
+            if self.staged and clean.endswith(">>>"):
+                try:
+                    ref = json.loads(clean[:-3])
+                except ValueError:
+                    return None
+                if isinstance(ref, dict) and len(ref) == 1:
+                    action, name = next(iter(ref.items()))
+                    if action in {"display", "download"} and valid_name(name) and name in self.staged:
+                        return ref
+            return None
 
     def preview_stage(self):
         # Inspect only the bounded, machine-readable header. Never send file data.
@@ -163,10 +194,7 @@ class ArtifactOutput:
         header, newline, _ = self.tail.header.partition("\n")
         if not newline and len(header) <= 1024:
             return None
-        try:
-            metadata = json.loads(header)
-        except ValueError:
-            return "attachment"
+        metadata = self.file_header(header)
         if isinstance(metadata, dict) and (metadata.get("preview") or "display" in metadata or
                 "reuse" in metadata or str(metadata.get("name")).endswith(".marui.json")):
             return "preview"
@@ -244,10 +272,7 @@ class ArtifactOutput:
             contents, end, after = rest.partition("\n" + self.end)
             if rest.startswith(self.end):
                 contents, end, after = "", self.end, rest[len(self.end):]
-            try:
-                metadata = json.loads(header) if newline and len(header) <= 1024 else None
-            except ValueError:
-                metadata = None
+            metadata = self.file_header(header) if newline else None
             if not isinstance(metadata, dict) or not end or (after and not after.startswith(("\n", "\r\n"))):
                 self.invalid_preview = True
                 caption = ""
@@ -255,9 +280,28 @@ class ArtifactOutput:
             # The caption follows the final complete block, never a partial one.
             caption = after.strip()
             if self.catalog is not None:
+                if self.summary:
+                    target = metadata.get("display", metadata.get("name"))
+                    if (not valid_name(target) or target.endswith(".marui.json")
+                            or ((metadata.get("preview") or "display" in metadata)
+                                and not target.lower().endswith(".html"))):
+                        self.invalid_preview = True
+                        continue
                 width = metadata.pop("width", None)
                 if width not in ("small", "medium", "wide"):
                     width = None
+                # A reference is not a new zero-byte file. Keep the validated tool bytes.
+                name = metadata.get("name")
+                if (not contents.strip() and valid_name(name) and name in self.staged
+                        and set(metadata) <= {"name", "encoding", "preview"}
+                        and type(metadata.get("preview")) is bool):
+                    metadata = {"display" if metadata["preview"] else "download": name}
+                if set(metadata) == {"download"} and valid_name(metadata["download"]):
+                    if metadata["download"] in self.staged or metadata["download"] in self.files:
+                        self.download_only.add(metadata["download"])
+                    else:
+                        self.invalid_preview = True
+                    continue
                 if set(metadata) == {"display"} and valid_name(metadata["display"]):
                     self.display[metadata["display"]] = width or "medium"
                     continue
@@ -273,6 +317,8 @@ class ArtifactOutput:
                         self.invalid_preview = True
                     continue
                 if metadata.get("preview") is False:
+                    if valid_name(metadata.get("name")):
+                        self.download_only.add(metadata["name"])
                     metadata.pop("preview")
                 if {"display", "reuse", "preview"} & metadata.keys():
                     self.invalid_preview = True

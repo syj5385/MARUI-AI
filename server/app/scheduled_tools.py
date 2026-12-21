@@ -45,15 +45,12 @@ async def credential(db,owner,script,tool,channel):
         raise ValueError("설정 → Tool 및 Secret → Secret 및 Key에서 해당 도구 버전과 대상의 계정 연결을 확인하세요.") from exc
 
 
-async def bind_schedule(db,session,key,tool):
+async def bind_schedule(db,owner,key,tool,auth):
+    """Use the binding just validated inside schedules.save's transaction."""
     await db.run("DELETE FROM vault_schedules WHERE id=?",(key,))
-    if tool:
-        owner=session["owner_id"]
-        script,channel=await resolve(db,owner,session["session_id"],tool,register=True)
-        if auth:=await credential(db,owner,script,tool,channel):
-            await db.run("INSERT INTO vault_schedules VALUES(?,?,?,?,?,0)",
-                         (key,owner,script.tool_id,auth["target"],auth["item"]))
-
+    if auth:
+        await db.run("INSERT INTO vault_schedules VALUES(?,?,?,?,?,0)",
+                     (key,owner,tool.tool_id,auth["target"],auth["item"]))
 
 
 class ScheduledOperations:
@@ -261,8 +258,7 @@ async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
         raise ValueError("도구 입력 규격을 확인하세요.")
     if channel in ("general","instant"):
         await check_policy(db,owner,script)
-    if register:await credential(db,owner,script,tool,channel)
-    return script,channel
+    return script,channel,await credential(db,owner,script,tool,channel)
 
 
 async def check_policy(db,owner,script):
@@ -283,14 +279,14 @@ async def check_policy(db,owner,script):
 
 
 async def register(db,session,tool):
-    script,channel=await resolve(db,session["owner_id"],session["session_id"],tool,register=True)
+    script,channel,auth=await resolve(db,session["owner_id"],session["session_id"],tool,register=True)
     # Accept legacy clients without granting a caller-selected delivery route.
     owner = session["owner_id"]
     if tool.recipient and not await active_session(db, owner, tool.recipient):
         raise ValueError("유효하지 않은 수신 대화입니다.")
     tool.delivery, tool.recipient = "instant", None
     target = await instant_target(db, owner)
-    return script.name,channel,target
+    return script.name,channel,target,auth
 
 
 async def note(db,sid,kind,text,now):
@@ -348,10 +344,9 @@ async def reserve(db,session,row,spec,now,manual,request_id,*,follow=None):
         from .schedule_review import clock_values
         tool.arguments=clock_values(tool.arguments,now)
         tool.clock=False
-    script,channel=await resolve(db,owner,sid,tool,upgrade=not follow)
+    script,channel,auth=await resolve(db,owner,sid,tool,upgrade=not follow)
     if channel!=spec.execution_channel:
         raise ValueError("실행 채널이 바뀌어 다시 설정해야 합니다.")
-    auth=await credential(db,owner,script,tool,channel)
     mapping=await db.one("SELECT * FROM vault_schedules WHERE id=? AND owner_id=?",(key,owner))
     if not follow and (bool(mapping)!=bool(auth) or (auth and (mapping["blocked"] or mapping["item"]!=auth["item"]
             or mapping["tool_id"]!=script.tool_id or mapping["target"]!=auth["target"]))):

@@ -102,8 +102,10 @@ async def manage(flow, args):
                     "mode":tool_policy.mode(config,item.tool_id,stamp[2]["channel"])}
     titles = {"configure":"채널 도구 설정 변경", "archive":"이 채널에서 도구 사용 중지",
               "import":"보관함 패키지 설치 · 자동 연결 없음", "export":"도구 소스 ZIP 첨부",
-              "optimize":"현재 키의 설정으로 도구 최적화 실행"}
+              "optimize":"현재 키의 설정으로 스킬 최적화 실행"}
     request = {"title":titles[action], "details":encoded(stamp[2]), "single_use":True}
+    if action=="import":
+        await skill_notice(flow,item["name"],"등록")
     if action in ("import","optimize") and not await flow.gateway.approvals.request(flow.turn,flow.signal,request,scope="general_other"):
         raise SheetsMcpError("tool_not_allowed")
     async with db.tx():
@@ -146,3 +148,23 @@ async def library_notice(db,turn,name):
     async with db.tx():
         await db.notice(turn,"library_edit:"+message)
         await db.event(turn,"tool.library_notice",message=message)
+
+
+async def skill_notice(flow, name, action):
+    """One durable, plain chat line before a change. Never include inputs or source."""
+    from .tool_development import access
+    db,turn=flow.db,flow.turn
+    if turn.get("managed_service_id"):
+        return
+    label=" ".join(str(name).split())[:80]
+    message=f"‘{label}’ 스킬을 {action}합니다."
+    if action=="등록":
+        message=f"‘{label}’ 스킬을 스킬 라이브러리에 등록합니다."
+    code="library_edit:"+message
+    async with db.tx():
+        await access(db,turn)
+        if flow.signal.is_set():
+            raise SheetsMcpError("cancelled")
+        if not await db.one("SELECT 1 FROM turn_notices WHERE turn_id=? AND code=?",(turn["turn_id"],code)):
+            await db.notice(turn,code)
+            await db.event(turn,"tool.library_notice",message=message)

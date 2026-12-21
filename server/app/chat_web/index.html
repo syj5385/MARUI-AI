@@ -14,15 +14,15 @@
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
   <link rel="stylesheet" href="/keys/style.css?v=sdk-runtime-11">
-  <link rel="stylesheet" href="/conversions/style.css?v=theme-cat-1">
+  <link rel="stylesheet" href="/conversions/style.css?v=answer-card-1">
   <script src="/conversions/theme.js?v=split-1"></script>
   <script defer src="/keys/actions.js?v=runner-sort-1"></script>
   <script defer src="/conversions/pwa.js?v=split-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=upload-formats-1"></script>
+  <script defer src="/conversions/app.js?v=answer-card-1"></script>
   <script defer src="/conversions/runner.js?v=runner-sort-1"></script>
-  <script defer src="/conversions/schedules.js?v=auto-run-1"></script>
-  <script defer src="/conversions/skills.js?v=tool-catalog-1"></script>
+  <script defer src="/conversions/schedules.js?v=skills54"></script>
+  <script defer src="/conversions/skills.js?v=skills54"></script>
 </head>
 <body>
   <header class="topbar chat-topbar">
@@ -422,8 +422,7 @@
         </section>
         <section class="settings-group" aria-labelledby="settings-group-tools">
           <h3 id="settings-group-tools">Tool 및 Secret</h3>
-          <button id="library-settings-nav" class="settings-nav-item" type="button" aria-controls="library-settings-panel">도구 관리</button>
-          <button id="skill-settings-nav" class="settings-nav-item" type="button" aria-controls="skill-settings-panel">스킬 관리</button>
+          <button id="library-settings-nav" class="settings-nav-item" type="button" aria-controls="skill-settings-panel library-settings-panel">스킬 라이브러리</button>
           <button id="vault-settings-nav" class="settings-nav-item" type="button" aria-controls="vault-settings-panel">Secret 및 Key</button>
           <button id="sdk-settings-nav" class="settings-nav-item" type="button" aria-controls="sdk-settings-panel">Gateway SDK</button>
         </section>
@@ -452,7 +451,7 @@
       <section id="display-settings-panel" class="settings-panel" aria-labelledby="display-settings-nav" hidden>
         <div class="common-settings-section">
           <div class="editor-label-row">
-            <span class="setting-caption"><label for="font-size">화면 글자 크기</label><button type="button" class="plain-icon setting-help" data-setting-help="대화와 설정, 시각화 카드의 글자 크기와 줄 간격을 조절합니다. 기본값은 16 px입니다. 키보드로는 방향키를 눌러 한 단계씩 변경할 수 있습니다." aria-haspopup="dialog" aria-label="화면 글자 크기 도움말">?</button></span>
+            <span class="setting-caption"><label for="font-size">화면 글자 크기</label><button type="button" class="plain-icon setting-help" data-setting-help="대화와 설정의 글자 크기와 줄 간격을 조절합니다. 카드 글자 크기를 따로 지정하면 해당 크기가 유지됩니다. 기본값은 16 px입니다. 키보드로는 방향키를 눌러 한 단계씩 변경할 수 있습니다." aria-haspopup="dialog" aria-label="화면 글자 크기 도움말">?</button></span>
             <output id="font-value" for="font-size">16 px</output>
           </div>
           <div>
@@ -477,14 +476,27 @@
             <input id="chat-card-width" class="reasoning-slider" type="range" min="40" max="100" step="1" value="80" aria-describedby="chat-card-width-help">
             <div class="reasoning-slider-ticks muted" aria-hidden="true"><span>40%</span><span>100%</span></div>
           </div>
+          <p class="muted" id="chat-card-width-help">메시지 영역에 맞춰 최대 너비를 정합니다. 전체 화면에서는 너비 제한이 해제됩니다.</p>
+          <p class="muted" id="chat-card-width-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
+        </div>
+        <div class="common-settings-section">
+          <div class="editor-label-row">
+            <label for="chat-card-font">카드 글자 크기</label>
+            <output id="chat-card-font-value" for="chat-card-font">16 px</output>
+          </div>
+          <div>
+            <input id="chat-card-font" class="reasoning-slider" type="range" min="12" max="24" step="1" value="16" aria-describedby="chat-card-font-help">
+            <div class="reasoning-slider-ticks muted" aria-hidden="true"><span>12 px</span><span>24 px</span></div>
+          </div>
           <div class="card-width-sample" aria-hidden="true">
-            <div><span>미리보기</span><svg viewBox="0 0 160 32" preserveAspectRatio="none" fill="none">
+            <div><strong>미리보기</strong><span>카드 본문은 이 크기로 표시됩니다.</span><svg viewBox="0 0 160 32" preserveAspectRatio="none" fill="none">
               <path d="M0 26L24 16L47 21L73 8L98 15L116 11L132 14L160 2V32H0Z" fill="currentColor" opacity=".12"/>
               <path d="M0 26L24 16L47 21L73 8L98 15L116 11L132 14L160 2" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
             </svg></div>
           </div>
-          <p class="muted" id="chat-card-width-help">메시지 영역을 기준으로 카드의 최대 너비를 조절합니다. 이 기기의 브라우저나 앱에 바로 저장되며 전체 화면 크기는 바뀌지 않습니다.</p>
-          <p class="muted" id="chat-card-width-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
+          <button id="chat-card-font-reset" class="plain-button" type="button">화면 글자 크기 따르기</button>
+          <p class="muted" id="chat-card-font-help">카드에만 적용됩니다. 너비와 글자 크기는 이 브라우저나 앱에 바로 저장됩니다.</p>
+          <p class="muted" id="chat-card-font-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
         </div>
       </section>
       <section id="common-settings-panel" class="settings-panel" aria-labelledby="common-settings-nav" hidden>
@@ -660,9 +672,10 @@
       </section>
       <section id="library-settings-panel" class="settings-panel" aria-labelledby="library-settings-nav" hidden>
         <div id="library-scroll" class="decision-body">
-          <nav id="library-tabs" class="catalog-tabs" aria-label="도구 관리 메뉴">
-            <button type="button" data-library="list">도구 라이브러리</button>
-            <button type="button" data-library="sessions">세션 도구</button>
+          <nav id="library-tabs" class="catalog-tabs" aria-label="스킬 라이브러리 메뉴">
+            <button type="button" id="skill-settings-nav" data-library="skills" aria-controls="skill-settings-panel">내 스킬</button>
+            <button type="button" data-library="list">실행 도구</button>
+            <button type="button" data-library="sessions">세션 스킬</button>
             <button type="button" data-library="shares">공용 도구</button>
             <button type="button" data-library="installs">설치 관리</button>
             <button type="button" data-library="health">검증 및 최적화</button>
@@ -670,7 +683,7 @@
           </nav>
           <div class="library-bar">
             <button type="button" id="library-back" data-action-icon="back" aria-label="도구 목록으로" hidden></button>
-            <h3 id="library-heading" tabindex="-1">도구 라이브러리</h3>
+            <h3 id="library-heading" tabindex="-1">실행 도구</h3>
             <button type="button" id="library-select" class="button quiet" hidden>선택</button>
             <button type="button" class="plain-icon" id="diagnose-all" data-action-icon="check" aria-label="전체 검증" disabled></button>
             <button type="button" class="plain-icon" id="library-refresh" data-action-icon="reload" aria-label="새로고침"></button>
@@ -704,7 +717,7 @@
         </div>
         <footer id="library-batch" class="library-batch decision-actions" hidden></footer>
       </section>
-      <section id="skill-settings-panel" class="settings-panel" aria-labelledby="skill-settings-nav" hidden>
+      <section id="skill-settings-panel" class="settings-panel" aria-labelledby="library-settings-nav" hidden>
         <p id="chat-skills-status" class="feedback" role="status" hidden></p>
         <div id="skill-workspace" class="decision-body skill-workspace" hidden>
           <div id="skill-list-view" class="skill-list-view">
@@ -733,6 +746,7 @@
                   <input id="chat-skill-name" type="text" maxlength="80">
                 </details>
               </header>
+              <div id="skill-tools" class="skill-tools" hidden></div>
               <details id="skill-versions" class="skill-versions"></details>
               <div class="skill-files-layout">
                 <nav class="skill-file-nav" aria-label="스킬 파일">

@@ -218,6 +218,10 @@ CREATE TABLE IF NOT EXISTS chat_uploads (
     PRIMARY KEY(turn_id, upload_id)
 );
 CREATE INDEX IF NOT EXISTS chat_upload_lookup ON chat_uploads(upload_id);
+CREATE TABLE IF NOT EXISTS reply_boundaries (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    answer_start INTEGER NOT NULL CHECK(answer_start>0)
+);
 CREATE TABLE IF NOT EXISTS reply_images (
     turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
     position INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
@@ -620,7 +624,7 @@ CREATE TABLE IF NOT EXISTS markdown_grants(
 );
 """
 
-SCHEMA_VERSION = 53
+SCHEMA_VERSION = 54
 
 
 def uid(prefix):
@@ -659,9 +663,10 @@ class Store:
         await self.db.execute("PRAGMA journal_mode=WAL")
         try:
             version = (await self.one("PRAGMA user_version"))["user_version"]
+            from . import session_skills
             from .skill_history import SCHEMA as history_tables, migrate as migrate_skills
             from .vault import SCHEMA as vault_tables
-            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + vault_tables + history_tables + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
+            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + vault_tables + history_tables + session_skills.SCHEMA + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
             version = (await self.one("PRAGMA user_version"))["user_version"]
             if version > SCHEMA_VERSION:
                 raise RuntimeError("Unsupported database version")
@@ -1025,7 +1030,13 @@ class Store:
                 WHERE a.ready IS NOT NULL AND a.schedule_id IS NOT NULL AND a.kind IN ('ai','message','service')
                 AND NOT EXISTS (SELECT 1 FROM service_tasks j WHERE j.source_turn_id=a.turn_id AND j.status='awaiting_confirmation')
                 AND NOT EXISTS (SELECT 1 FROM schedule_outbox o WHERE o.turn_id=a.turn_id)""")
-            self.skill_epoch = uid("epoch")
+            if version < 54:
+                await session_skills.migrate(self)
+                if await self.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='skill_decisions'"):
+                    await self.run("""INSERT OR IGNORE INTO skill_denials
+                        SELECT root,skill_id FROM skill_decisions WHERE NOT allowed""")
+                    await self.run("DROP TABLE skill_decisions")
+                await self.run("PRAGMA user_version=54")
             from .document_files import recover
             await recover(self)
             self.rollback_actions = ExitStack()

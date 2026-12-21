@@ -56,6 +56,10 @@
     render();
   }
 
+  function originLabel(origin){
+    return ({builtin:"기본 제공",manual:"직접 작성",import:"사용자 설치",tool:"AI 개발",unknown:"출처 미확인"})[origin]||"직접 작성";
+  }
+
   function renderList() {
     listEl.replaceChildren();
     data.skills.forEach((entry, position) => {
@@ -63,8 +67,8 @@
       const button = node("button", "button quiet service-list-button skill-list-button");
       button.type = "button";
       const fileCount = 1 + (entry.files?.length || 0) + Number(ownsKey(entry));
-      const isScripted = Boolean(entry.files?.some((file) => file.path.toLowerCase() === "scripts.json"));
-      const meta = (isScripted ? "스크립트 · " : "") + `파일 ${fileCount}개`;
+      const info=data.skill_info?.[entry.id];
+      const meta=[entry.id?originLabel(info?.origin):"저장 전","실행 도구 "+(info?.tools?.length||0)+"개","파일 "+fileCount+"개"].join(" · ");
       button.append(node("span", "skill-list-name", entry.name || "새 스킬"), node("small", "muted", meta));
       button.addEventListener("click", () => selectSkill(String(position)));
       item.append(button);
@@ -84,18 +88,30 @@
   function renderVersions() {
     const panel=el("skill-versions"), sid=skill().id;
     const info=data.skill_info?.[sid];
+    const tools=el("skill-tools");
+    tools.replaceChildren();
+    tools.hidden=!info?.tools?.length;
+    if(!tools.hidden){
+      tools.append(node("span","muted","실행 도구"));
+      for(const t of info.tools){
+        const button=node("button","button quiet",t.name);
+        button.type="button";
+        button.title=t.name+" 실행 설정과 이력";
+        button.onclick=()=>window.openSkillTool(t.id);
+        tools.append(button);
+      }
+    }
     panel.hidden=!info;
     panel.open=false;
     panel.replaceChildren();
     if(!info) return;
-    const origin={builtin:"기본 제공",manual:"직접 작성",import:"가져온 스킬",tool:"도구 개발",unknown:"출처 미확인"};
     const channels=info.channels.map(c=>c==="general"?"일반 대화":c==="instant"?"Instant":"서비스");
     if(info.service_linked) channels.push("서비스");
     const scope=[...new Set(channels)].join(" · ")||"연결 없음";
-    panel.append(node("summary","",origin[info.origin]+" · "+scope+" · 변경 이력"),
+    panel.append(node("summary","",originLabel(info.origin)+" · "+scope+" · 변경 이력"),
       node("p","muted",info.service_linked?"서비스와 공유하는 원본입니다. 대화에서는 변경하지 않습니다.":
-       info.origin==="tool"?"일반 도구는 대화에서 변경을 알린 뒤 수정합니다.":
-       "에이전트가 수정할 때 요청별로 한 번 확인합니다. 직접 저장한 변경은 즉시 적용됩니다."));
+       ["import","builtin"].includes(info.origin)?"에이전트가 처음 수정할 때 세션마다 스킬 전체에 한 번 확인합니다.":
+       "에이전트가 대화에서 변경을 알린 뒤 별도 승인 없이 수정합니다."));
     const labels={baseline:"최초 확인",edit:"직접 저장",ai_build:"도구 등록",restore:"복원",repair:"수정",rollback:"자동 복구"};
     if(!info.history.length) panel.append(node("p","muted","아직 변경 내역이 없습니다."));
     for(const [i,record] of info.history.entries()){
@@ -297,6 +313,7 @@
     el("skill-workspace").hidden = false;
     renderList();
     const editing = editable();
+    el("library-tabs").hidden = editing;
     listView.hidden = editing;
     detailView.hidden = !editing;
     el("skill-editor").hidden = !editing;

@@ -37,7 +37,7 @@ FILES = {
     "gateway.file.move":"path, token, target -> move without overwriting",
     "gateway.file.delete":"path, token -> move to trash only",
     "gateway.file.attach":"path, token -> attach to current response",
-    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python, tool_id+version, or service_id+message. Keep controls responsive. Chat applies the user-selected maximum width and handles full screen and back. Use natural height without internal scrolling. Never collect passwords.",
+    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python, tool_id+version, or service_id+message. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and handles full screen and back. Use natural height without internal scrolling. Never collect passwords.",
 }
 SDK.update(FILES)
 SDK.update(SQLITE)

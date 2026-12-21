@@ -103,7 +103,7 @@ async def catalog(db,owner):
         FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
         WHERE m.owner_id=? AND m.enabled AND m.ubuntu_runner""",(owner,))
     tools=[]
-    temporary=await db.all("""SELECT skill,session_id,managed_service_id FROM temporary_scripts JOIN sessions USING(session_id)
+    temporary=await db.all("""SELECT DISTINCT skill,session_id,managed_service_id FROM local_scripts JOIN sessions USING(session_id)
                     WHERE owner_id=? AND status IN ('active','idle')""",(owner,))
     sessions={json.loads(r["skill"])["id"]:r["session_id"] for r in temporary}
     managed={json.loads(r["skill"])["id"]:r["managed_service_id"] for r in temporary if r["managed_service_id"]}

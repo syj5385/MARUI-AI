@@ -886,7 +886,7 @@ for line in sys.stdin:
                 preamble = "마루이의 역할을 확인해서 설명할게요."
                 event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="preamble", delta=preamble)
                 event("item/completed", threadId=thread, turnId=turn,
-                      item={"id": "preamble", "type": "agentMessage", "text": preamble})
+                      item={"id": "preamble", "type": "agentMessage", "phase":"commentary", "text": preamble})
                 answer = "## 나는 마루이예요\n\n우리 집의 AI 비서예요."
                 event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[:2])
                 event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant", delta=answer[2:])

@@ -1,0 +1,92 @@
+// Run from server/ with Playwright on NODE_PATH. LIVE=1 loads deployed assets.
+// Conversation, service and file routes always use synthetic data.
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+const sid="sess_"+"1".repeat(32);
+const id=n=>"turn_"+n.toString(16).padStart(32,"0");
+const path="/v1/sessions/"+sid+"/turns/";
+const file={name:"결과.csv",kind:"file",url:path+id(2)+"/artifacts/0"};
+const summary="**에어컨 3대 중 1대가 켜져 있어요.**\n\n| 기기 | 전원 | 현재 온도 |\n| --- | --- | --- |\n| 거실 | 켜짐 | 25°C |\n| 안방 | 꺼짐 | 24°C |\n| 작업실 | 확인 불가 | — |";
+const progress="연결된 기기를 확인할게요.\n\n";
+const turn=(n,content,extra={})=>({turn_id:id(n),status:"completed",created_at:"2026-12-21T03:52:00Z",
+ completed_at:"2026-12-21T03:52:02Z",input:{content:"질문 "+n},message:{content},...extra});
+async function check(b,width,height,instant) {
+ const mobile=width<900;
+ const p=await b.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile,ignoreHTTPSErrors:true,
+  serviceWorkers:"block",...(mobile?{userAgent:"Mozilla/5.0 (Linux; Android 15; wv) Chrome/144 Mobile MaruiAndroid/2.12 MaruiAndroidFileDownloads"}:{})});
+ p.setDefaultTimeout(6500);
+ const errors=[];p.on("pageerror",e=>errors.push(e.message));
+ const session={session_id:sid,name:"테스트",status:"active",backend:"codex",model:"test",instant};
+ const history=[turn(1,"네, 확인했습니다."),turn(2,"파일을 첨부했습니다.",{message:{content:"파일을 첨부했습니다.",attachments:[file]}}),
+   turn(3,"최종 요약",{plan:{phase:"done",step_statuses:["completed"],deliveries:[]}}),
+   turn(4,"예약 결과",{schedule_result:{source_session_id:sid}})];
+ const last=turn(5,"",{input:{content:"에어컨 상태를 다시 확인해줘"},message:{content:progress+summary,progress}});
+ if(!process.env.LIVE)await p.route(/\/(conversions|keys)(\/[^/?]+)?(\?.*)?$/,r=>{
+   const path=new URL(r.request().url()).pathname,name=path==="/conversions"?"index.html":path.split("/").pop();
+   return r.fulfill({path:"app/"+(path.startsWith("/keys/")?"key_web":"chat_web")+"/"+(name==="markdown-it.js"?"vendor/":"")+name});
+ });
+ let resume;
+ const done=new Promise(r=>resume=r);
+ await p.route("**/v1/**",async r=>{
+   const u=new URL(r.request().url()).pathname;
+   let json={data:[],sessions:[],next_offset:null,services:[],settings:{}};
+   if(u==="/v1/capabilities")json={agent_backends:["codex"]};
+   if(u==="/v1/sessions")json.data=[session];
+   if(u.endsWith(sid)||u.endsWith("/instant"))json=session;
+   if(u.endsWith("/history"))json.data=history;
+   if(u.endsWith("/events"))return r.fulfill({contentType:"text/event-stream",body:'id: 1\nevent: turn.started\ndata: {}\n\nid: 2\nevent: message.delta\ndata: '+JSON.stringify({delta:progress})+'\n\nid: 3\nevent: turn.completed\ndata: {}\n\n'});
+   if(u===path+id(5)){await done;json=last;}
+   return r.fulfill({json});
+ });
+ await p.goto("https://localhost:5447/conversions?session="+sid);
+ const article=n=>p.locator('article.assistant[data-turn-id="'+id(n)+'"]');
+ await article(3).locator(".answer-card").waitFor();
+ assert.equal(await p.locator(".answer-card").count(),3);
+ assert.equal(await p.locator(".message.user .answer-card,.schedule-result .answer-card").count(),0);
+ assert.equal(await article(4).locator(".schedule-result").count(),1);
+ const toggle=article(2).getByRole("button",{name:"첨부 파일",exact:true});
+ assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+ await toggle.click();await article(2).locator(".attachment-link").waitFor();await toggle.click();
+ await p.evaluate(([s,t])=>{void startBackgroundTurn(s,t,"running",{content:"에어컨 상태를 다시 확인해줘"});},[sid,id(5)]);
+ const a=article(5);
+ await a.getByText(progress.trim()).waitFor();
+ assert.equal(await a.locator(".answer-card").count(),0);
+ resume();history.push(last);
+ await a.locator(".answer-card .answer-table").waitFor();
+ assert.equal(await a.locator(".answer-progress").innerText(),progress.trim());
+ assert(!(await a.locator(".answer-card").innerText()).includes(progress.trim()));
+ assert.equal(await a.locator(".answer-card").count(),1);
+ assert.equal(await a.locator("tbody tr").count(),3);
+ assert.equal(await a.locator(".answer-card .content").evaluate(e=>messageSources.get(e)),summary);
+ await p.evaluate(()=>{const h=document.getElementById("history");h.scrollTop=h.scrollHeight;});
+ if(process.env.ANSWER_SCREENSHOT)await p.screenshot({path:process.env.ANSWER_SCREENSHOT+"-"+width+".png"});
+ await a.locator(".preview-expand").click();
+ await a.locator(".is-full").waitFor();
+ await a.getByRole("button",{name:"대화로 돌아가기"}).click();
+ await p.evaluate(()=>{for(const [key,value] of [["chat-card-width",40],["chat-card-font",24]]){
+   const slider=document.getElementById(key);slider.value=value;slider.dispatchEvent(new Event("input"));
+ }});
+ assert(await a.locator(".answer-card").evaluate(el=>Math.abs(el.clientWidth-el.parentNode.clientWidth*.4)<6 &&
+   getComputedStyle(el.querySelector(".content")).fontSize==="24px" &&
+   el.querySelector(".content").scrollWidth<=el.querySelector(".content").clientWidth+1));
+ await p.reload();await a.locator(".answer-card").waitFor();
+ assert.equal(await a.locator(".answer-card").count(),1);
+ assert.equal(await a.locator(".answer-progress").count(),1);
+ assert.equal(await a.locator(".answer-card .content").evaluate(el=>getComputedStyle(el).fontSize),"24px");
+ await p.evaluate(()=>{
+   const target=appendMessage("assistant","처리 중");
+   presentFinalAnswer(target,{status:"completed",plan:{phase:"approval"}});
+   if(target.closest(".answer-card"))throw Error("approval wrapped");
+   presentFinalAnswer(target,{status:"completed",service_forward:{status:"running"}});
+   if(target.closest(".answer-card"))throw Error("pending route wrapped");
+   presentFinalAnswer(target,{status:"completed",message:{clarification:{question:"선택"}}});
+   if(target.closest(".answer-card"))throw Error("clarification wrapped");
+   renderMessage(target,"서비스 결과");
+   presentFinalAnswer(target,{status:"completed",service_forward:{status:"completed"}});
+   if(!target.closest(".answer-card"))throw Error("missing service card");
+ });
+ assert.deepEqual(errors,[]);console.log("PASS",width,height,instant);await p.close();
+}
+(async()=>{const browser=await chromium.launch();try{
+ for(const args of [[390,844,true],[1280,850,false],[740,360,true],[320,640,false]])await check(browser,...args);
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

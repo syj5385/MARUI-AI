@@ -88,4 +88,4 @@ def test_settings_guidance_for_existing_sessions():
     from app import tool_development as dev
     for spec in [dev.SPEC, dev.SERVICE_SPEC]:
         for text in [spec["description"],dev.guidance([spec])]:
-            assert "설정 → 도구 관리 → 세션 도구" in text and "proposals and search" in text
+            assert "설정 → Tool 및 Secret → 스킬 라이브러리 → 세션 스킬" in text and "proposals and search" in text

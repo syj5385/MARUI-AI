@@ -151,7 +151,7 @@ async def test_repair_failed_and_concurrent(server,monkeypatch):
     monkeypatch.setattr(tool_testing,"verify",race)
     await checked(flow,"repair",item,"tool_binding_changed",**change)
     assert (await checked(flow,"source",item))["source"]==ARGS["source"]
-    assert (await flow.db.one("SELECT version FROM temporary_scripts"))["version"]==item["version"]
+    assert (await flow.db.one("SELECT version FROM local_scripts"))["version"]==item["version"]
 
 
 @pytest.mark.asyncio

@@ -258,14 +258,17 @@ class Dispatch:
             cfg=await self.live_policy()
             if not self.session_enabled(cfg):
                 return
-            rows=await self.db.all("""SELECT t.skill FROM session_tools t
+            rows=await self.db.all("""SELECT t.skill,t.name FROM session_sources t
                 JOIN session_tool_settings s USING(session_id,name)
                 WHERE t.session_id=? AND t.channel=? AND s.mode='always'""",
                 (self.authoring.turn["session_id"],self.channel))
             if not rows:
                 return
             from .tool_history import scripts
-            for item in scripts(self.owner,[json.loads(row["skill"]) for row in rows]):
+            for row in rows:
+                item=next((s for s in scripts(self.owner,[json.loads(row["skill"])]) if s.name==row["name"]),None)
+                if not item:
+                    continue
                 alias="session_"+item.tool_id[6:30]
                 if alias in self.bindings or mode(cfg,item.tool_id,self.channel)=="disabled":
                     continue
@@ -580,6 +583,7 @@ def linked_scripts(owner, raw, config, channel):
     """Only linked scripts with general-safe operations can enter a general conversation."""
     from . import tool_history
     from .service_tools import default_skills, tool_spec
+    from .reply_preferences import html_contract
     if not any(channel in r.get("links", []) for r in config["rules"].values()):
         return {}
     entries = {}
@@ -587,9 +591,14 @@ def linked_scripts(owner, raw, config, channel):
         if not set(script.entry.get("operations",[]))<=tool_capabilities.GENERAL or channel not in rule(config,script.tool_id)["links"]:
             continue
         alias = "library_" + script.tool_id[6:30]
-        spec = tool_spec(alias, script.skill["name"] + " · " + str(script.entry.get("description") or script.name)[:1000] + " First use follows declared SDKs. Vault permissions are separate.",
+        html_result = html_contract(script.entry.get("output_schema"))
+        hint = " Copy the decoded display_block or download_block verbatim for staged_html." if html_result else ""
+        spec = tool_spec(alias, script.skill["name"] + " · " + str(script.entry.get("description") or script.name)[:1000]
+                         + hint + " First use follows declared SDKs. Vault permissions are separate.",
                          script.entry["input_schema"])
-        entries[alias] = {"id":script.tool_id,"version":script.version,"spec":spec,"name":script.name,"packages":bool(script.entry.get("packages")),"operations":script.entry.get("operations",[])}
+        entries[alias] = {"id": script.tool_id, "version": script.version, "spec": spec, "name": script.name,
+                          "html_result": html_result, "packages": bool(script.entry.get("packages")),
+                          "operations": script.entry.get("operations", [])}
     return entries
 
 

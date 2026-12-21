@@ -136,11 +136,12 @@ async def start(db,owner,body,*,maintenance=False):
             if len(tools) != len(selected):
                 raise SheetsMcpError("tool_version_changed")
         if maintenance:
-            from .tool_optimization import references, settings
+            from .tool_optimization import references, settings, ai_entries
             config=report["configuration"]
             refs=await references(db,owner)
             policy,_=await settings(db,owner)
-            tools=[t for t in tools if policy.diagnostics and t["id"] not in refs
+            eligible=await ai_entries(db,owner,report)
+            tools=[t for t in tools if policy.diagnostics and t["id"] in eligible and t["id"] not in refs
                    and not tool_policy.rule(config,t["id"])["protected"]]
             if not tools:
                 return {"total":0}

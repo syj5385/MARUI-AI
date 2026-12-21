@@ -19,6 +19,7 @@ PATH=opt.PATH
 
 async def linked(server,**rule):
     path,tool,cfg=await setup(server)
+    await server.gateway.db.run("UPDATE skill_versions SET origin='tool' WHERE owner_id='first'")
     tid=tool["id"]
     response=await save(server,cfg,{tid:dict({"key":"on_demand","links":["general"]},**rule)})
     assert response.is_success,response.text
@@ -192,8 +193,8 @@ async def test_catalog_notice_and_no_install_on_reopen(server):
     for _ in range(2):
         results=(await server.get("/v1/sessions/automation/messages?sid="+sid,headers=KEY)).json()["data"]
         assert len(results)==2
-        assert "영구 도구 등록" in results[0]["message"]["content"]
-        assert "영구 도구 삭제" in results[1]["message"]["content"]
+        assert "스킬 라이브러리 실행 도구 등록" in results[0]["message"]["content"]
+        assert "스킬 라이브러리 실행 도구 삭제" in results[1]["message"]["content"]
     assert not await db.one("SELECT 1 FROM tool_jobs")
 
 
@@ -225,6 +226,7 @@ async def test_retry_and_low_space_same_card(server,monkeypatch):
 
 async def test_archive_review_only_and_reference_block(server):
     _,tool,config=await setup(server)
+    await server.gateway.db.run("UPDATE skill_versions SET origin='tool' WHERE owner_id='first'")
     db=server.gateway.db
     async with db.tx():
         await db.run("UPDATE tool_library_versions SET first_seen=first_seen-91*86400")
@@ -276,10 +278,10 @@ async def test_optional_diagnostics_respect_protection(server):
     assert "diagnostics" not in await run(server,"normal-run")
     assert (await server.put(PATH,headers=KEY,json={"diagnostics":True})).is_success
     result=await run(server,"diagnose-now")
-    assert result["diagnostics"]["total"]>0
+    assert result["diagnostics"]["total"]==0
     task=db.diagnostic_tasks.get("first")
     if task:
         await task
     assert not await db.one("SELECT * FROM tool_diagnostics WHERE tool_id=?",(tid,))
-    assert await db.one("SELECT * FROM tool_diagnostics WHERE owner_id='first'")
+    assert not await db.one("SELECT * FROM tool_diagnostics WHERE owner_id='first'")
     assert not await db.one("SELECT * FROM tool_diagnostics WHERE owner_id!='first'")

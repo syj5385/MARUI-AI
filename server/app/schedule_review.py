@@ -66,8 +66,7 @@ async def validate_steps(db,session,tool):
     grants=[]
     for step in tool.review.steps:
         item=direct.Direct(**step.model_dump(),delivery=tool.delivery,recipient=tool.recipient)
-        script,channel=await direct.resolve(db,session["owner_id"],session["session_id"],item,register=True)
-        auth=await direct.credential(db,session["owner_id"],script,item,channel)
+        script,channel,auth=await direct.resolve(db,session["owner_id"],session["session_id"],item,register=True)
         grants.append(digest(encoded([step.model_dump(),auth and auth["proof"]])))
     if session.get("managed_service_id") and tool.review.allow_search:
         raise ValueError("서비스 예약에는 일반 대화의 검색 도구를 연결할 수 없습니다.")
@@ -255,8 +254,7 @@ async def continuation(db,row,response,binding,steps,options):
         raise ValueError("duplicate")
     target=direct.Direct(**item.model_dump(),review=review,
                          delivery=current.delivery,recipient=current.recipient)
-    script,channel=await direct.resolve(db,row["owner_id"],row["session_id"],target,register=True)
-    auth=await direct.credential(db,row["owner_id"],script,target,channel)
+    script,channel,auth=await direct.resolve(db,row["owner_id"],row["session_id"],target,register=True)
     if action=="next" and digest(encoded([item.model_dump(),auth and auth["proof"]]))!=spec.follow_grants[pos-1]:
         raise ValueError("grant changed")
     spec.tool=target

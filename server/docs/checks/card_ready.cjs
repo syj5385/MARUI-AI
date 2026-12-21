@@ -62,6 +62,7 @@ const turn={turn_id:tid,session_id:sid,status:'completed',created_at:'2026-12-18
   await content.waitFor();
   await summary.waitFor();
   assert.equal(await content.innerText(),turn.message.content);
+  assert.equal(await article.locator(".answer-card").count(),0);
   assert.match(await summary.innerText(),/완료/);
   await article.frameLocator("iframe").locator("#entry").fill("유지");
   await article.locator(".card-files-toggle").click();

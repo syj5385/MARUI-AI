@@ -193,11 +193,12 @@ async def save(db, session, spec, key=None):
         if not relay and (not target or (session["managed_service_id"] and target["registration_id"] != session["managed_service_id"])):
             raise ValueError("활성화된 서비스를 선택하세요.")
     binding={}
+    auth=None
     if spec.tool:
         if spec.tool.review:
             from .schedule_review import validate_steps
             binding["follow_grants"]=await validate_steps(db,session,spec.tool)
-        name,channel,target=await scheduled_tools.register(db,session,spec.tool)
+        name,channel,target,auth=await scheduled_tools.register(db,session,spec.tool)
         binding.update(tool_name=name,execution_channel=channel,target=target)
         spec.content=name+" · "+spec.tool.version[:12]
     label = LABELS[spec.repeat]
@@ -218,7 +219,7 @@ async def save(db, session, spec, key=None):
         status='active',pause_until=NULL,retry_at=NULL,attempts=0 WHERE session_id=? AND schedule_id=?""",
         (StoredSpec(**spec.model_dump(), relay=relay,**binding).model_dump_json(), spec.content, label, due, spec.limit, sid, key)):
         raise ValueError("예약을 찾지 못했습니다.")
-    await scheduled_tools.bind_schedule(db,session,key,spec.tool)
+    await scheduled_tools.bind_schedule(db,session["owner_id"],key,spec.tool,auth)
     await scheduled_tools.cancel_pending(db,key)
     return key
 
@@ -1169,7 +1170,7 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
                 if source:
                     async with db.lock:
                         await session_row(owner,session_id)
-                        _,channel=await scheduled_tools.resolve(db,owner,session_id,body.tool,register=True)
+                        _,channel,_=await scheduled_tools.resolve(db,owner,session_id,body.tool,register=True)
                     if await scheduled_tools.selected_file(db,owner,channel,source)!=source.token:
                         raise ValueError("파일이 변경됐습니다. 다시 선택하세요.")
                 async with db.tx():

@@ -8,7 +8,7 @@ from fastapi.responses import Response
 from . import interactive_view
 
 GUIDANCE = """Choose the simplest useful presentation using the current request, prior results, user instructions
-and relevant memory. Plain text is enough for ordinary questions. Show a working preview when interacting,
+and relevant memory. Chat renders ordinary Markdown in the final answer card. Show a working preview when interacting,
 comparing or playing media helps. Before expensive generation (multiple screens, repeated builds, long rendering
 or high time/token cost), ask a gateway_clarification with concrete light/full options and stop BEFORE generating,
 calling tools or dispatching. Reuse an already approved scope. Tool authorization still applies.
@@ -16,7 +16,9 @@ For a YouTube video, return the direct watch or share URL. Chat provides the inl
 For an interactive UI make one self-contained responsive UTF-8 .html document with inline CSS/JS, sample data
 and accessible controls. Follow the current chat theme. Use var(--marui-surface), var(--marui-bg),
 var(--marui-text), var(--marui-muted), var(--marui-border), var(--marui-accent), var(--marui-accentSoft)
-and inherit fonts. Do not hard-code UI colors. For canvas charts redraw on window marui-theme-change.
+and inherit fonts. Use rem or em for card text. The host provides the user's card text size.
+Do not add a size slider inside the card. For canvas charts read the root font size and redraw
+on window marui-theme-change without resetting inputs. Do not hard-code UI colors.
 Use class="marui-fields" on the form or row with one wrapping label per field. Let fields reflow at the
 actual card width. Never force fixed columns, nowrap or input minimum widths. Use borderless text buttons with transparent backgrounds, no shadows, visible keyboard focus and adequate touch targets. Let the document grow with its content. Use wrapping responsive layouts and normal
 document flow; avoid nested scroll panels, viewport-relative heights, fixed-height lists and horizontal scrolling.
@@ -95,7 +97,7 @@ html[data-marui-mode] :is(input:not([type=checkbox],[type=radio],[type=range],[t
 }
 html[data-marui-mode] :is(button,input[type=submit],input[type=button],input[type=reset]) {
   background:transparent !important; border:0 !important; box-shadow:none !important;
-  color:var(--marui-text) !important; min-height:44px; cursor:pointer;
+  color:var(--marui-text) !important; min-height:44px; cursor:pointer; font-size:inherit;
 }
 html[data-marui-mode] :is(button,input[type=submit],input[type=button],input[type=reset]):hover { text-decoration:underline !important; }
 html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !important; outline-offset:2px; }
@@ -120,7 +122,22 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
   if (!body) return;
   let pending = false;
   let last = 0, lastReady = false;
+  // Only the sandbox copy changes. Keep relative type and existing author proportions.
+  let scaleFixed = false;
+  function scaleText(style) {
+    const size = style?.fontSize;
+    if (!size?.endsWith("px") || !Number.isFinite(Number(size.slice(0, -2)))) return;
+    style.setProperty("font-size", "calc(" + size + " * var(--marui-card-scale, 1))",
+                      style.getPropertyPriority("font-size"));
+  }
+  function scaleRules(rules) {
+    for (const rule of rules) {
+      if (rule.type === CSSRule.STYLE_RULE) scaleText(rule.style);
+      if (rule.cssRules) scaleRules(rule.cssRules);
+    }
+  }
   function expand(element) {
+    if (scaleFixed) scaleText(element.style);
     if (element.matches("input, textarea, select, svg, script, style, html")) return;
     const overflow = getComputedStyle(element).overflowY;
     if (overflow === "auto" || overflow === "scroll") element.setAttribute("data-marui-expand", "");
@@ -176,6 +193,14 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
     }
     root.style.setProperty("--marui-font", theme.font);
     root.style.setProperty("font-size", theme.size, "important");
+    root.style.setProperty("--marui-card-scale", theme.customSize ? String(parseFloat(theme.size) / 16) : "1");
+    if (theme.customSize && !scaleFixed) {
+      scaleFixed = true;
+      for (const sheet of document.styleSheets) {
+        try { scaleRules(sheet.cssRules); } catch { /* Ignore inaccessible sheets. */ }
+      }
+      for (const element of body.querySelectorAll("[style]")) scaleText(element.style);
+    }
     root.style.colorScheme = theme.mode;
     root.dataset.maruiMode = theme.mode;
     window.dispatchEvent(new Event("marui-theme-change"));

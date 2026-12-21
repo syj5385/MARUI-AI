@@ -46,7 +46,7 @@ async def session_rows(db, owner, sid=None):
     rows = await db.all("""
         SELECT t.*,s.name title,s.instant,s.backend,s.managed_service_id rid,
                m.service_id,p.display_name,p.skill_ids,p.revision profile_revision
-        FROM session_tools t JOIN sessions s USING(session_id)
+        FROM session_sources t JOIN sessions s USING(session_id)
         LEFT JOIN managed_services m ON m.registration_id=s.managed_service_id AND m.owner_id=s.owner_id
             AND m.session_id=s.session_id AND m.enabled AND m.ubuntu_runner
         LEFT JOIN managed_service_profiles p ON p.registration_id=m.registration_id
@@ -67,9 +67,9 @@ async def session_rows(db, owner, sid=None):
         if tool_policy.mode(config, "gateway.tool_develop", channel) == "disabled":
             continue
         scripts = list(tool_history.scripts(owner, [json.loads(row["skill"])]))
-        if len(scripts) != 1 or scripts[0].name != row["name"]:
+        item=next((script for script in scripts if script.name==row["name"]),None)
+        if not item:
             continue
-        item = scripts[0]
         if tool_policy.mode(config, item.tool_id, channel) == "disabled":
             continue
         settings = await session_tools.settings(db, row["session_id"], item.name)
@@ -85,10 +85,10 @@ async def list_sessions(db, owner):
     async for row, item, state, _ in session_rows(db, owner):
         last = counts.get(item.tool_id)
         result.append(dict(session_id=row["session_id"], channel=row["channel"],
-                           title=row["display_name"] or row["service_id"] or row["title"] or row["session_id"],
+                           skill_id=item.skill["id"],skill_name=item.skill["name"],title=row["display_name"] or row["service_id"] or row["title"] or row["session_id"],
                            tool_id=item.tool_id, version=item.version, name=item.name, mode=state["mode"],
                            description=item.entry.get("description",""), last=utc(last) if last else None,
-                           duplicates=[s.skill["name"] for s in saved if s.version == item.version]))
+                           duplicates=sorted({s.skill["name"] for s in saved if s.version == item.version})))
     return {"items": result}
 
 
@@ -113,7 +113,7 @@ async def source(db, owner, sid, tid, version):
         extra = dict(state=state, channel=row["channel"], direct=caps.direct(operations), operations=operations,
                      dependencies=[kind+" · "+name for kind,names in packages.items() for name in names],
                      secrets=bool(vault.fields(item)), collision=any(
-                         s["name"].casefold() == item.name.casefold() for s in catalog["skills"]))
+                         s["name"].casefold() == item.skill["name"].casefold() for s in catalog["skills"]))
     else:
         item = tool_history.target(owner, await skill_files.load(db, owner), tid)
         if not item or item.version != version:
@@ -121,6 +121,15 @@ async def source(db, owner, sid, tid, version):
     paths = tool_history.sources(item.entry)
     files = [{"path":p, "content":item.files[p]} for p in paths]
     files.append({"path":"scripts.json", "content":json.dumps({item.name:item.entry}, ensure_ascii=False, indent=2)})
+    if sid is not None and len(item.manifest)>1:
+        files=[{"path":"SKILL.md","content":item.skill["content"]},*item.skill["files"]]
+        extra["entries"]=list(item.manifest)
+        entries=list(tool_history.scripts(owner,[item.skill]))
+        extra["operations"]=sorted({op for t in entries for op in t.entry.get("operations",[])})
+        extra["direct"]=any(caps.direct(t.entry.get("operations",[])) for t in entries)
+        extra["secrets"]=any(vault.fields(t) for t in entries)
+        extra["dependencies"]=sorted({kind+" · "+name for t in entries
+                                      for kind,names in t.entry.get("packages",{}).items() for name in names})
     return dict(files=files, tool_id=tid, version=version, **extra)
 
 
@@ -134,7 +143,7 @@ async def promote(gateway, owner, body):
         item, row, config, catalog, state = await target(db, owner, sid, body.tool_id, body.version)
         if state != body.state:
             raise SheetsMcpError("tool_binding_changed")
-        if any(s["id"] == item.skill["id"] or s["name"].casefold() == (body.name or item.name).casefold()
+        if any(s["id"] == item.skill["id"] or s["name"].casefold() == (body.name or item.skill["name"]).casefold()
                for s in catalog["skills"]):
             raise SheetsMcpError("duplicate_skill_tool")
         operations = item.entry.get("operations", [])
@@ -150,7 +159,8 @@ async def promote(gateway, owner, body):
     rid = uid("install")
     channel = row["channel"]
     try:
-        await dev.validate_candidate(gateway, turn, item, 0)
+        for entry in tool_history.scripts(owner,[item.skill]):
+            await dev.validate_candidate(gateway, turn, entry, 0)
         async with db.tx():
             saved, row, config, catalog = await read()
             if saved.skill != item.skill:

@@ -31,7 +31,6 @@ REASONS={
 REASONS.update({
     "skill_service_linked": ("서비스와 공유하는 원본입니다.","일반·Instant에서 원본을 변경하지 마세요. 필요하면 별도 사본을 제안하세요."),
     "skill_edit_denied": ("스킬 수정이 거절되었거나 만료되었습니다.","같은 요청에서 다시 묻거나 교체로 우회하지 마세요."),
-    "skill_tool_set_changed": ("기존 도구 ID를 유지해야 합니다.","호출 이름을 보존하고 새 도구는 별도로 등록하세요."),
 })
 def explain(code,detail=None):
     reason,fix=REASONS.get(code,("요청한 작업을 완료하지 못했습니다.","오류 코드와 현재 버전·실행 조건을 확인하세요."))

@@ -77,7 +77,7 @@ async function check(browser,width,height) {
   const shot=async name=>{if(process.env.SHOTS && [390,1280,320,740,641,820].includes(width))await page.screenshot({path:process.env.SHOTS+"/"+name+width+".png"})};
   const menu=async()=>{if(narrow)await press("#chat-settings-back")};
   await page.goto("https://localhost:5447/conversions");
-  await press("#show-sessions");await press("#show-chat-settings");await press("#library-settings-nav");
+  await press("#show-sessions");await press("#show-chat-settings");await press("#library-settings-nav");await press("[data-library=list]");
   await page.locator("#library-search").waitFor();
   await fit("#library-settings-panel");
   await shot("library");

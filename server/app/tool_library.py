@@ -32,7 +32,7 @@ COMMON_SPECS = [
                "required": ["tool_id"], "additionalProperties": False}),
     tool_spec("tool_call", "For same_turn library handles choose either tool_develop run or tool_call once. Call an on-demand library or same-session tool under its existing permissions. Check results and respect separate vault and execution approvals. "
               "Pass {tool_id: d.tool_id, version: d.version, arguments: inputs} from decoded tool_describe. "
-              "For background jobs in general or Instant chat, point to the job card below the originating reply. A receipt alone does not confirm success. "
+              "In general and Instant, tools declaring a string html output return inline. For staged_html copy the decoded display_block (card) or download_block (file only) verbatim on two lines. Do not rerun or duplicate it. For background jobs in general or Instant chat, point to the job card below the originating reply. A receipt alone does not confirm success. "
               "Only inputs follow input_schema. For public research honor USER.md tool priorities, browsing restrictions and quota. Never replay uncertain effects. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}, "version": {"type": "string"},
                "arguments": {"type": "object"}}, "required": ["tool_id", "version", "arguments"],

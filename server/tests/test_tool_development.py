@@ -122,7 +122,7 @@ async def test_develop_is_scoped_and_verified(server,monkeypatch,channel):
     assert not (await flow.call(ARGS))[0]
     await flow.handle({"action":"search"})
     test=await flow.handle(ARGS|{"reusable":False})
-    assert test["scope"]=="turn" and (await skill_files.load(db,"first"))["revision"]==0
+    assert test["scope"]==("turn" if channel=="service" else "session") and (await skill_files.load(db,"first"))["revision"]==0
     check=await flow.handle(ARGS)
     assert check["verified"] and check["scope"]=="library"
     assert (await db.one("SELECT origin FROM tool_checks"))["origin"]=="ai"

@@ -271,6 +271,11 @@ async def test_separate_codex_messages_keep_markdown_heading_on_its_own_line(ser
 
     history = await server.get(path + "/history", headers=KEY)
     assert history.json()["data"][0]["message"]["content"] == expected
+    assert turn["message"]["progress"] == expected.split("##")[0]
+    assert history.json()["data"][0]["message"] == turn["message"]
+    fork = (await server.post(path + "/fork", headers=KEY, json={})).json()
+    copied = await server.get("/v1/sessions/" + fork["session_id"] + "/history", headers=KEY)
+    assert copied.json()["data"][0]["message"] == turn["message"]
 
 
 @pytest.mark.asyncio

@@ -7,7 +7,7 @@ import time
 from .tool_feedback import explain
 
 from . import skill_edits, skill_history, tool_optimization
-from . import service_library, session_tools, tool_capabilities, tool_management, tool_library, tool_packages
+from . import service_library, session_skills, session_tools, tool_capabilities, tool_management, tool_library, tool_packages
 from . import instant, key_runner, skill_files, tool_history, tool_policy, tool_testing, tool_schema
 from .backend import BackendError
 from .service_tools import script_tools, tool_spec
@@ -16,7 +16,7 @@ from .store import encoded, uid, utc
 
 # Shared by the callable description and the per-turn reminder for existing threads.
 SDK_BOUNDARY = (
-    "For a requested live action after install, check installed and linked_channels. When next=run, use tool_develop run once with returned tool_id, version and arguments. Same-turn library search, describe and tool_call share that handle. Never call both routes. Respect grants. On tool_catalog_stale wait for a fresh turn. Stop on disabled, unlinked, unapproved or uncertain actions. Service library history is version metadata only. Check management_actions and keep reporting progress. "
+    "In general and Instant, tools declaring a string html output return inline. For staged_html copy the decoded display_block (card) or download_block (file only) verbatim on two lines. Do not rerun or duplicate it. For a requested live action after install, check installed and linked_channels. When next=run, use tool_develop run once with returned tool_id, version and arguments. Same-turn library search, describe and tool_call share that handle. Never call both routes. Respect grants. On tool_catalog_stale wait for a fresh turn. Stop on disabled, unlinked, unapproved or uncertain actions. Service library history is version metadata only. Check management_actions and keep reporting progress. "
     "Library tools installed or auto-registered from general or Instant link to BOTH chats on that key, "
     "on demand by default. Check linked_channels and current search results before reuse. Use tool_search, "
     "tool_describe and tool_call when deferred. Do not reinstall for the other chat. Respect disabled links, "
@@ -66,7 +66,7 @@ SOURCE_GUIDANCE = (
     "account in 설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리 before use. Users can edit the target, scope, account and approval mode together there or batch change grants for valid links. Moving a link holds its old schedules. Only the user can map differently named fields of the same kind. Never infer a link from a saved account. Use tool_call or run with the new version for requested live work. "
     "diagnose/diagnosis are offline. On failure keep the prior version. For requested library conversion check proposals and search, then "
     "action=promote with only top-level tool_id and version. Never rebuild or submit a session tool. "
-    "Users can also review and confirm registration in 설정 → 도구 관리 → 세션 도구. "
+    "Users can also review and confirm registration in 설정 → Tool 및 Secret → 스킬 라이브러리 → 세션 스킬. "
     "After a settings change recheck proposals and search in this conversation. Never repeat an installed promotion. "
     "Offline tests only. Verify status=installed and linked_channels. Service approval required. "
     "Check vault_review_required and execution approvals before later use. For a name collision await the user’s library name or cancellation. Check library_name. Stop on denial. "
@@ -93,8 +93,12 @@ SKILL_GUIDE = (
     "arguments={changes:[{path,content}|{path,delete:true}|{path,move:newPath}]}. Include encoding and sha256 for binary assets. "
     "For several packages use arguments={edits:[{skill_id,version,purpose,transfer,changes}]}. "
     "Use skill_restore with purpose and arguments={revision} from history. Preserve entry IDs and keys. "
-    "For non-tool packages including imported, manual or unknown, Gateway asks once per original request, skill, "
-    "purpose and affected scope including repair and restore. Keep purpose stable on retries. No extra chat question. "
+    "Choose whether to develop or extend a skill after checking existing skills. Tell the user in plain chat text BEFORE development, expansion, repair, restore or registration. Gateway also posts a status line. "
+    "Start new skills with build scope=session, instructions=SKILL.md text including usage and verification. "
+    "After checking reuse value decide whether to promote the existing skill as a whole using proposals, search, promote. "
+    "For an explicit permanent install submit directly. Respect session-only requests. Only library entries can be directly scheduled. "
+    "Read relevant instructions before use. For skill_apply add or remove entries via scripts.json and their source files together. Preserve unchanged names. Check affected_versions. "
+    "Only imported and built-in skills need source consent, once per skill for this session including later requests. Never request separate file permission. "
     "Never retry denied, expired or service-bound edits. Check saved/unchanged, results and affected_versions. "
     "Search again before use. Offline verification does not execute the requested work. Never repeat uncertain effects."
 )
@@ -155,7 +159,7 @@ object input_schema, output_schema, and synthetic tests with input and expected 
 When creating files, return _attachments entries with name, content, optional encoding and purpose.
 Classify each file by user intent: temporary, cache, delivery, reusable, permanent, or unknown if uncertain.
 Purpose is advisory only. Never claim that an attachment is permanently stored based on a label.
-Choose reusable=true only for general-purpose code. Use scope=session for same-session reuse (new service SDK tools require service approval), turn for a temporary handle.
+General and Instant default to scope=session. Use promote after validation for reusable skills, submit for explicit new installations. In managed services session SDK creation requires approval and turn is a temporary handle.
 Use run with the returned tool_id, version and arguments in this same turn. Use repair with tool_id, version,
 source and a new regression test for code defects. Never repeat external effects. Use offline mocks for build and the separate verify_live action only for safe synthetic probes.""",
     {"type":"object","required":["action"],"additionalProperties":False,"properties":{
@@ -177,6 +181,8 @@ SERVICE_SPEC=copy.deepcopy(SPEC)
 SPEC["description"]+="\n"+SKILL_GUIDE
 _fields=SPEC["inputSchema"]["properties"]
 _fields["action"]["enum"].extend(skill_edits.ACTIONS)
+_fields["scope"]["enum"]=["session","library"]
+_fields["instructions"]={"type":"string","minLength":1,"maxLength":12000,"description":"SKILL.md usage, prerequisites, workflow and result checks for build/submit."}
 _fields.update({k:{"type":"string"} for k in ("purpose","transfer","skill_id")})
 
 
@@ -236,7 +242,10 @@ def make(owner,args):
     if (not isinstance(entry["output_schema"],dict) or entry["output_schema"].get("type")!="object"
             or not all(tool_assertions.asserted(t) for t in args["tests"])):
         raise SheetsMcpError("invalid_candidate")
-    skill={"id":uid("skill"),"name":name,"content":desc,"files":[
+    instructions=args.get("instructions",desc)
+    if not isinstance(instructions,str) or not instructions.strip() or len(instructions)>12000:
+        raise SheetsMcpError("invalid_candidate")
+    skill={"id":uid("skill"),"name":name,"content":instructions,"files":[
         {"path":"scripts.json","content":encoded({name:entry})},{"path":entry["path"],"content":args["source"]}]}
     script_tools([skill])
     tool_testing.verification_cases(entry)
@@ -287,15 +296,21 @@ async def access(db,turn,*,config=None):
 
 async def move_session(db, owner, sid, channel, item, library_name):
     """Caller has checked the session, version and approvals in this transaction."""
-    await session_tools.check_idle(db,owner,item.tool_id)
+    config=await tool_policy.settings(db,owner)
+    vault_review=False
+    for entry in tool_history.scripts(owner,[item.skill]):
+        await session_tools.check_idle(db,owner,entry.tool_id)
+        if (tool_policy.mode(config,entry.tool_id,channel)=="disabled" or
+                (await session_tools.settings(db,sid,entry.name))["mode"]=="disabled"):
+            raise SheetsMcpError("tool_disabled")
+        vault_review |= bool(await db.one("SELECT 1 FROM vault_links WHERE owner_id=? AND tool_id=?",
+                                           (owner,entry.tool_id)))
+        await db.run("DELETE FROM session_tools WHERE session_id=? AND channel=? AND name=?",
+                     (sid,channel,entry.name))
+        await db.run("DELETE FROM temporary_scripts WHERE session_id=? AND tool_id=? AND version=?",
+                     (sid,entry.tool_id,entry.version))
     if library_name:
         item.skill["name"]=library_name
-    vault_review=bool(await db.one("SELECT 1 FROM vault_links WHERE owner_id=? AND tool_id=?",
-                                    (owner,item.tool_id)))
-    await db.run("DELETE FROM session_tools WHERE session_id=? AND channel=? AND name=?",
-                 (sid,channel,item.name))
-    await db.run("DELETE FROM temporary_scripts WHERE session_id=? AND tool_id=? AND version=?",
-                 (sid,item.tool_id,item.version))
     return vault_review
 
 
@@ -305,7 +320,8 @@ async def link_install(db, owner, catalog, current, channel, linked, item):
         await db.run("""UPDATE managed_service_profiles SET skill_ids=?,revision=revision+1
             WHERE registration_id=?""",(encoded([*linked,item.skill["id"]]),channel[8:]))
     else:
-        current["rules"][item.tool_id]=tool_policy.chat_install_rule()
+        for entry in tool_history.scripts(owner,[item.skill]):
+            current["rules"][entry.tool_id]=tool_policy.chat_install_rule()
         await db.run("INSERT OR REPLACE INTO tool_rules VALUES(?,?,?)",
                      (owner,current["revision"]+1,encoded(current["rules"])))
 
@@ -316,7 +332,11 @@ async def publish(db, owner, catalog, item, reason, origin="ai"):
     await skill_files.save(db,owner,revision,skills,reason=reason,
                            origins={item.skill["id"]:"tool"} if reason=="ai_build" else None)
     await tool_history.record(db,owner,revision,skills,reason)
-    await tool_testing.mark(db,owner,item,origin,"verified")
+    if reason=="ai_build":
+        for entry in tool_history.scripts(owner,[item.skill]):
+            await tool_testing.mark(db,owner,entry,origin,"verified")
+    else:
+        await tool_testing.mark(db,owner,item,origin,"verified")
 
 
 
@@ -441,9 +461,8 @@ class Development:
                 if (await session_tools.settings(self.db,self.turn["session_id"],s.name))["mode"]!="disabled"]
 
     async def _stored_scripts(self, channel):
-        rows = await self.db.all("SELECT skill FROM session_tools WHERE session_id=? AND channel=?",
-                                 (self.turn["session_id"], channel))
-        scripts=list(tool_history.scripts(self.owner, [json.loads(row["skill"]) for row in rows]))
+        skills=await session_skills.load(self.db,self.turn["session_id"],channel)
+        scripts=list(tool_history.scripts(self.owner,skills))
         self.session_ids.update(s.tool_id for s in scripts)
         return scripts
 
@@ -480,7 +499,11 @@ class Development:
                 if detail := tool_library.reference_error(args, fields=fields, exact=action=="promote",
                                                          handle=action in ("run","verify_live")):
                     return False, encoded({"error": "invalid_candidate", "detail": detail})
-            if not tool_schema.matches(args,SPEC["inputSchema"]):
+            contract=SERVICE_SPEC if self.turn.get("managed_service_id") else SPEC
+            # Requests from older clients keep their explicit one-request lifetime.
+            if args.get("scope")=="turn" and action=="build":
+                contract=SERVICE_SPEC
+            if not tool_schema.matches(args,contract["inputSchema"]):
                 raise SheetsMcpError("invalid_candidate")
             if action in ("submit","promote"):
                 rid=uid("install")
@@ -544,7 +567,12 @@ class Development:
         if action in ("repair","restore"):
             async with db.lock:
                 cfg,ch,service=await access(db,self.turn)
-                editing=bool(await self.session_target(args,cfg,ch))
+                local_item=await self.session_target(args,cfg,ch)
+                editing=bool(local_item)
+            if editing and service is None:
+                if len(local_item.manifest)>1:
+                    return await skill_edits.handle(self,args)
+                await tool_management.skill_notice(self,local_item.skill["name"],"복원" if action=="restore" else "수정")
             if action=="repair" and not editing and service is None:
                 return await skill_edits.handle(self,args)
         if action in tool_management.ACTIONS and not editing:
@@ -606,6 +634,24 @@ class Development:
                 prior=await skill_files.load(db,owner)
                 if self.searched!=(prior["revision"],policy["revision"],ch,service):
                     raise SheetsMcpError("search_required_or_limit")
+                if promote:
+                    saved=await self.session_target(args,policy,ch)
+                    if not saved:
+                        raise SheetsMcpError("session_tool_not_found")
+                    name=saved.skill["name"]
+                else:
+                    name=args.get("name","")
+            if service is None:
+                if args.get("scope")=="library":
+                    args=dict(args,reusable=True)
+                if not install and "scope" not in args and not args.get("reusable"):
+                    args=dict(args,scope="session")
+                if not promote:
+                    if not isinstance(name,str) or not re.fullmatch("[a-z][a-z0-9_]{0,47}",name):
+                        raise SheetsMcpError("invalid_candidate")
+                    await tool_management.skill_notice(self,name,"개발")
+                if install or args.get("scope","library")=="library" and args.get("reusable"):
+                    await tool_management.skill_notice(self,name,"등록")
             if not promote:
                 candidate=await fix_fixtures(self,args,policy["retries"] if service is None else 0)
         async with db.lock:
@@ -613,7 +659,7 @@ class Development:
             catalog=await skill_files.load(db,owner)
             stamp=(catalog["revision"],config["revision"],channel,linked)
             if action=="search":
-                tools=[{"name":s.name,"scope":"library","library_name":s.skill["name"],"description":str(s.entry.get("description",""))[:180],
+                tools=[{"name":s.name,"skill_id":s.skill["id"],"scope":"library","library_name":s.skill["name"],"description":str(s.entry.get("description",""))[:180],
                         "tool_id":s.tool_id,"version":s.version,"operations":s.entry.get("operations",[]),
                         **({"management_actions":["source","history","repair","diagnose","diagnosis"]} if linked is not None else {}),
                         "linked":linked is not None or channel in tool_policy.rule(config,s.tool_id)["links"],
@@ -629,7 +675,7 @@ class Development:
                         self.handles[script.tool_id]=(script,False)
                         if linked is None:
                             actions.append("verify_live")
-                    tools.append({"name":script.name,"tool_id":script.tool_id,"version":script.version,
+                    tools.append({"name":script.name,"skill_id":script.skill["id"],"tool_id":script.tool_id,"version":script.version,
                                   "scope":"session","mode":state["mode"],"actions":actions,"description":script.entry["description"][:180]})
                 archived=[]
                 if linked is None:
@@ -701,7 +747,7 @@ class Development:
                             raise SheetsMcpError("duplicate_skill_tool")
                     else:
                         item=candidate
-                    collision=next((s for s in catalog["skills"] if s["name"].casefold()==item.name.casefold()),None)
+                    collision=next((s for s in catalog["skills"] if s["name"].casefold()==item.skill["name"].casefold()),None)
                     if not promote and args.get("scope")=="session":
                         collision=None
                     if collision and linked is not None and not promote:
@@ -730,7 +776,7 @@ class Development:
                 refs=await tool_optimization.references(db,owner)
                 refs.update(t for t,_ in await tool_optimization.card_versions(db,owner))
                 _,_,request_root,_=await skill_edits.context(self)
-                denied=await db.one("SELECT 1 FROM skill_decisions WHERE root=? AND skill_id=? AND NOT allowed",
+                denied=await db.one("SELECT 1 FROM skill_denials WHERE root=? AND skill_id=?",
                                     (request_root,collision["id"]))
                 bound=await db.one("""SELECT 1 FROM managed_services m JOIN managed_service_profiles p USING(registration_id),
                     json_each(p.skill_ids) s WHERE m.owner_id=? AND s.value=?""",(owner,collision["id"]))
@@ -772,6 +818,11 @@ class Development:
                 request["title"] += " · 연결 시 도구와 패키지가 승인된 계정 원문을 받습니다"
             if not await self.gateway.approvals.request(self.turn,self.signal,request,scope="general_other"):
                 raise SheetsMcpError("tool_not_allowed")
+        if promote and linked is None:
+            for sibling in tool_history.scripts(owner,[item.skill]):
+                if sibling.tool_id!=item.tool_id:
+                    await tool_packages.install(self,sibling)
+                    await validate_candidate(self.gateway,self.turn,sibling,0)
         await tool_packages.install(self,item)
         retries=config["retries"] if linked is None or editing or (origin=="ai" and not operations and not install) else 0
         await validate_candidate(self.gateway,self.turn,item,0 if promote or action=="restore" else retries,
@@ -795,10 +846,12 @@ class Development:
                         "hint":"Offline mocks only. For requested installation check proposals and search, then submit the same candidate with scope=library. Wait for approval and verify the receipt before run."}
             if editing:
                 vault_review=await session_tools.replace(self,item,args,current,scope,revision)
+            elif local and linked is None:
+                await session_skills.save(db,owner,self.turn["session_id"],channel,item.skill,"build")
             elif not permanent and (linked is None or local):
                 await db.run("INSERT OR IGNORE INTO temporary_scripts VALUES(?,?,?,?)",
                     (self.turn["session_id"],item.tool_id,item.version,encoded(item.skill)))
-            if local and not editing:
+            if local and not editing and linked is not None:
                 sid=self.turn["session_id"]
                 if await db.one("SELECT 1 FROM session_tools WHERE session_id=? AND name=?",(sid,item.name)):
                     raise SheetsMcpError("session_tool_conflict")
@@ -810,7 +863,7 @@ class Development:
                         _,_,latest_root,_=await skill_edits.context(self)
                         if (latest_root!=request_root or (replacing.tool_id,replacing.version) in
                                 await tool_optimization.card_versions(db,owner) or await db.one(
-                                    "SELECT 1 FROM skill_decisions WHERE root=? AND skill_id=? AND NOT allowed",
+                                    "SELECT 1 FROM skill_denials WHERE root=? AND skill_id=?",
                                     (request_root,collision["id"]))):
                             raise SheetsMcpError("tool_not_allowed")
                         if replacing.tool_id in await tool_optimization.references(db,owner) or await db.one(
@@ -829,6 +882,10 @@ class Development:
                     self.repair_stamp=self.bindings[item.tool_id]
         if local:
             self.session_ids.add(item.tool_id)
+        if promote and linked is None:
+            for entry in tool_history.scripts(owner,[item.skill]):
+                self.session_ids.discard(entry.tool_id)
+                self.handles[entry.tool_id]=(entry,True)
         self.handles[item.tool_id]=(item,permanent)
         links = []
         if permanent:
@@ -836,7 +893,7 @@ class Development:
         promotion={"promoted":True,"library_name":item.skill["name"],"executed":False,"vault_review_required":vault_review} if promote else {}
         if editing:
             promotion=dict(status="saved",executed=False,vault_review_required=vault_review)
-        return {**promotion,"linked_channels":links, **({"proposal_id":install,"status":"installed","channel":channel} if install else {}),"verified":True,"tool_id":item.tool_id,"version":item.version,
+        return {**promotion,"skill_id":item.skill["id"],"linked_channels":links, **({"proposal_id":install,"status":"installed","channel":channel} if install else {}),"verified":True,"tool_id":item.tool_id,"version":item.version,
                 "scope":"library" if permanent else "session" if local else "turn","verification":"synthetic_only",
                 "next":"review_vault" if vault_review else "done" if promote else "run"}
 
@@ -873,7 +930,13 @@ class Development:
                 uid("tool"),turn=turn["turn_id"],backend=turn["backend"],background=False,
                 secret_proof=proof,operations=tool_capabilities.GeneralOperations(gateway,turn,item.entry["operations"]) if item.entry.get("operations") else None)
             try:
-                return await runtime.wait(job["job_id"],self.owner,self.signal,detach=not item.entry.get("operations"))
+                from .reply_preferences import html_contract, stage_html
+                export = turn.get("artifact_output")
+                html_result = bool(channel in tool_policy.CHAT_CHANNELS and export and export.catalog is not None
+                                   and html_contract(item.entry.get("output_schema")))
+                result = await runtime.wait(job["job_id"],self.owner,self.signal,
+                                            detach=not (item.entry.get("operations") or html_result))
+                return stage_html(turn, item.name, result) if html_result else result
             except SheetsMcpError as exc:
                 if resumed or exc.code not in {"tool_repair_ready","tool_rollback_ready"}:
                     raise
@@ -968,6 +1031,12 @@ async def recover(runtime,job,arguments,error):
     except SheetsMcpError as exc:
         if exc.code!="tool_test_failed":
             raise
+    if personal and job.get("turn_id") and getattr(runtime,"gateway",None):
+        turn=dict(owner_id=owner,session_id=job["session_id"],turn_id=job["turn_id"])
+        try:
+            await tool_management.skill_notice(Development(runtime.gateway,turn,asyncio.Event()),original.skill["name"],"자동 복구")
+        except SheetsMcpError:
+            return None
     for attempt in range(len(previous)+config["retries"]):
         async with db.lock:
             await guard()

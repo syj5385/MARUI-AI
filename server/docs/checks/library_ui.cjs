@@ -67,7 +67,7 @@ async function check(browser,width,height) {
   const cam='[data-id="t"] ';
   page.on("dialog",d=>d.accept());
   await page.goto("https://localhost:5447/conversions");
-  await press("#show-sessions");await press("#show-chat-settings");await press("#library-settings-nav");
+  await press("#show-sessions");await press("#show-chat-settings");await press("#library-settings-nav");await press("[data-library=list]");
   await page.locator("#library-search").waitFor();
   await shot("list");await fit();
   await press("#library-options summary");

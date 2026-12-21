@@ -58,17 +58,15 @@ async def test_scope_history_replay_and_restore(server,channel):
     assert result["skills"][0]["content"]=="third" and result["skill_info"][s["skill_id"]]["origin"]=="import"
     assert (await server.put("/v1/skills",headers=KEY,json=req)).status_code==409
     r,=(await flow.handle(dict(action="skill_list")))["skills"]
-    task=asyncio.create_task(flow.call(apply(r,purpose="새 목적")))
-    card=await wait_card(flow)
-    assert (await decide(server,flow,card,"deny")).is_success
-    assert not (await task)[0]
-    assert not (await asyncio.wait_for(flow.call(apply(r,"again")),1))[0]
-    assert len(await flow.db.all("SELECT * FROM skill_decisions"))==2
+    assert not r["approval"]
+    assert (await asyncio.wait_for(flow.call(apply(r,purpose="새 목적")),2))[0]
+    assert len(await flow.db.all("SELECT * FROM skill_session_grants"))==1
 
 
 async def test_batch_partial_approval(server):
     flow=await context(server,"general")
     entries=await packages(server,flow,2)
+    await flow.db.run("UPDATE skill_versions SET origin='import' WHERE origin='manual'")
     edits=[dict(skill_id=s["skill_id"],version=s["version"],purpose="오류 수정",changes=apply(s)["arguments"]["changes"]) for s in entries]
     task=asyncio.create_task(flow.call(dict(action="skill_apply",arguments=dict(edits=edits))))
     card=await wait_card(flow)
@@ -187,7 +185,7 @@ async def test_scope_and_service_visibility(server,monkeypatch):
             VALUES('turn_new',?,'running',0,'r2')""",(flow.turn["session_id"],))
     flow.turn["turn_id"]="turn_new"
     await flow.handle(apply(saved,"new"))
-    assert len(calls)==2
+    assert len(calls)==1
     for tag in ("read_only_plan","automation_kind"):
         flow.turn[tag]=True
         assert not (await flow.call(dict(action="skill_list")))[0]

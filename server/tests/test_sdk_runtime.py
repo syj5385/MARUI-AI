@@ -17,7 +17,9 @@ async def test_prune_references(server):
             await db.run("INSERT INTO tool_activations VALUES('first','s',?,?,0,'edit',?)",(i,v,i))
         await db.run("INSERT INTO tool_source_files VALUES('first','shared','keep')")
         await db.run("INSERT INTO tool_checks VALUES('first','s','0','ai','verified',NULL,0)")
-        cat={"issues":[],"tools":[{"kind":"script","id":"s","version":"8"}]}
+        cat={"issues":[],"tools":[{"kind":"script","id":"s","skill_id":"demo","version":"8"}]}
+        assert await opt.prune_versions(db,"first",cat,time.time())==0
+        await db.run("""INSERT INTO skill_versions VALUES('first','demo',1,'tool','stamp','{}',0,'ai_build')""")
         assert await opt.prune_versions(db,"first",cat,time.time())==2
         assert await db.one("SELECT 1 FROM tool_source_files WHERE sha='shared'")
         assert await db.one("SELECT 1 FROM tool_snapshots WHERE version='0'")

@@ -187,7 +187,7 @@
       pick.setAttribute("aria-pressed",String(tool===t));
       groups.get(t.category).append(pick);
     }
-    if(!groups.size) root.textContent=term?"검색 결과가 없습니다.":"실행 가능한 도구가 없습니다. 도구 관리에서 이 채널에 스크립트를 연결하세요.";
+    if(!groups.size) root.textContent=term?"검색 결과가 없습니다.":"스킬 라이브러리에서 실행 도구를 이 채널에 연결하고 활성화·검증 상태를 확인하세요. 지침만 있는 스킬은 AI 작업을 이용하세요.";
   }
   function showTool() {
     el("direct-name").textContent=tool ? tool.name+" · "+tool.version.slice(0,12) : "도구 한 개를 선택하세요.";

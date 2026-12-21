@@ -11,10 +11,9 @@ CREATE TABLE IF NOT EXISTS skill_versions(
  skill_id TEXT NOT NULL, revision INTEGER NOT NULL, origin TEXT NOT NULL,
  stamp TEXT NOT NULL, body TEXT NOT NULL, changed REAL NOT NULL, reason TEXT NOT NULL,
  PRIMARY KEY(owner_id,skill_id,revision));
-CREATE TABLE IF NOT EXISTS skill_decisions(
+CREATE TABLE IF NOT EXISTS skill_denials(
  root TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE, skill_id TEXT NOT NULL,
- scope TEXT NOT NULL, allowed INTEGER NOT NULL, epoch TEXT NOT NULL,
- PRIMARY KEY(root,skill_id,scope));
+ PRIMARY KEY(root,skill_id));
 CREATE TABLE IF NOT EXISTS skill_receipts(
  root TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE, request TEXT NOT NULL,
  result TEXT NOT NULL, PRIMARY KEY(root,request));
@@ -67,6 +66,9 @@ async def record(db, owner, revision, skills, reason, origins=None):
         source = (origins or {}).get(sid) or (last["origin"] if last else initial(sid))
         if last and stamp == last["stamp"] and source == last["origin"]:
             continue
+        if last and source!=last["origin"]:
+            await db.run("""DELETE FROM skill_session_grants WHERE skill_id=? AND session_id IN
+                            (SELECT session_id FROM sessions WHERE owner_id=?)""",(sid,owner))
         await db.run("INSERT INTO skill_versions VALUES(?,?,?,?,?,?,?,?)",
                      (owner,sid,revision,source,stamp,encoded(skill),time.time(),reason))
 

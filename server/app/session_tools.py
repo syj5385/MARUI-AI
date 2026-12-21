@@ -3,7 +3,7 @@ import base64
 import json
 import time
 
-from . import skill_import, tool_history, tool_testing
+from . import session_skills, skill_import, tool_history, tool_testing
 from .sheets_mcp_client import SheetsMcpError
 from .store import encoded, utc
 
@@ -31,8 +31,10 @@ async def record(db, sid, item, reason):
 async def previous(db, owner, sid, item, version):
     if version == item.version:
         raise SheetsMcpError("tool_restore_current")
-    row = await db.one("""SELECT skill FROM session_tool_history
-        WHERE session_id=? AND name=? AND version=? ORDER BY sequence DESC LIMIT 1""",
+    row = await db.one("""SELECT coalesce(v.body,h.skill) skill FROM session_tool_history h
+        LEFT JOIN session_skill_versions v ON v.session_id=h.session_id AND v.skill_id=json_extract(h.skill,'$.id')
+        AND v.revision=json_extract(h.skill,'$.revision')
+        WHERE h.session_id=? AND h.name=? AND h.version=? ORDER BY h.sequence DESC LIMIT 1""",
         (sid,item.name,version))
     old = row and tool_history.target(owner, {"skills":[json.loads(row["skill"])]}, item.tool_id)
     if not old or old.version != version:
@@ -49,15 +51,18 @@ async def replace(flow, item, args, config, channel, revision):
         raise SheetsMcpError("tool_binding_changed")
     await check_idle(db, flow.owner, item.tool_id)
     if saved.version != item.version:
-        if not await db.one("SELECT 1 FROM session_tool_history WHERE session_id=? AND name=?", (sid,item.name)):
-            await record(db,sid,saved,"baseline")
-        await record(db,sid,item,args["action"])
-        await db.run("UPDATE session_tools SET skill=? WHERE session_id=? AND channel=? AND name=?",
-                     (encoded(item.skill),sid,channel,item.name))
-        await db.run("""INSERT INTO session_tool_settings(session_id,name,revision) VALUES(?,?,1)
-            ON CONFLICT(session_id,name) DO UPDATE SET revision=revision+1,diagnosis=NULL""",(sid,item.name))
-        await db.run("DELETE FROM temporary_scripts WHERE session_id=? AND tool_id=?", (sid,item.tool_id))
-        await db.run("INSERT INTO temporary_scripts VALUES(?,?,?,?)",(sid,item.tool_id,item.version,encoded(item.skill)))
+        if channel in ("general","instant"):
+            await session_skills.save(db,flow.owner,sid,channel,item.skill,args["action"],previous=saved.skill)
+        else:
+            if not await db.one("SELECT 1 FROM session_tool_history WHERE session_id=? AND name=?", (sid,item.name)):
+                await record(db,sid,saved,"baseline")
+            await record(db,sid,item,args["action"])
+            await db.run("UPDATE session_tools SET skill=? WHERE session_id=? AND channel=? AND name=?",
+                         (encoded(item.skill),sid,channel,item.name))
+            await db.run("""INSERT INTO session_tool_settings(session_id,name,revision) VALUES(?,?,1)
+                ON CONFLICT(session_id,name) DO UPDATE SET revision=revision+1,diagnosis=NULL""",(sid,item.name))
+            await db.run("DELETE FROM temporary_scripts WHERE session_id=? AND tool_id=?", (sid,item.tool_id))
+            await db.run("INSERT INTO temporary_scripts VALUES(?,?,?,?)",(sid,item.tool_id,item.version,encoded(item.skill)))
         # A different program must never silently gain access to the old grant, even on rollback.
         await db.run("UPDATE vault_links SET stamp='' WHERE owner_id=? AND tool_id=?", (flow.owner,item.tool_id))
         await db.run("DELETE FROM service_response_cache WHERE owner_id=?", (flow.owner,))

@@ -72,7 +72,7 @@ def attachments(result):
 
 
 async def temporary_target(db,owner,sid,tid,version):
-    row=await db.one("""SELECT skill FROM temporary_scripts JOIN sessions USING(session_id)
+    row=await db.one("""SELECT skill FROM local_scripts JOIN sessions USING(session_id)
         WHERE owner_id=? AND session_id=? AND tool_id=? AND version=?""",(owner,sid,tid,version))
     return tool_history.target(owner,{"skills":[json.loads(row["skill"])]},tid) if row else None
 
@@ -270,10 +270,10 @@ class Runtime:
                 item=await temporary_target(db,owner,j["session_id"],tid,j["version"])
             temporary=bool(item)
             if item:
-                local=await db.one("""SELECT t.channel,s.mode FROM session_tools t
+                local=await db.one("""SELECT t.channel,s.mode FROM session_sources t
                     LEFT JOIN session_tool_settings s USING(session_id,name)
-                    WHERE t.session_id=? AND json_extract(t.skill,'$.id')=?""",
-                    (j["session_id"],item.skill["id"]))
+                    WHERE t.session_id=? AND json_extract(t.skill,'$.id')=? AND t.name=?""",
+                    (j["session_id"],item.skill["id"],item.name))
                 if local and (local["channel"]!=channel or local["mode"]=="disabled"
                               or tool_policy.mode(config,"gateway.tool_develop",channel)=="disabled"):
                     raise SheetsMcpError("tool_not_allowed")

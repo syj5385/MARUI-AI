@@ -10,7 +10,7 @@ const sid="sess_"+"1".repeat(32), tid="turn_"+"2".repeat(32);
 const base="/v1/sessions/"+sid+"/turns/"+tid+"/artifacts/";
 const session={session_id:sid,name:'카드 확인',status:'active',model:'test',backend:'codex'};
 const card=(w,i)=>({name:"날씨 정보 "+i+".html",preview_width:w,kind:"file",preview:"ui",url:base+i});
-const pageContent='<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:16px}input{width:100%}section{padding:1rem 0;border-bottom:1px solid #8883}</style><strong>이번 주 사용 내역</strong><div style="overflow:auto;max-height:30px"><div style="height:100px">목록</div></div><svg viewBox="0 0 600 300" width="600" height="300"></svg><p><label>항목 <input id="entry"></label></p>'+Array.from({length:16},(_,i)=>'<section>확인 항목 '+(i+1)+'</section>').join('')+'<button onclick="this.textContent=String(+this.textContent+1)" id="last">0</button>'+layout;
+const pageContent='<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:16px}input{width:100%}#legacy{font-size:14px}section{padding:1rem 0;border-bottom:1px solid #8883}</style><strong>이번 주 사용 내역</strong><span id="legacy">항목</span><span id="note" style="font-size:12px">설명</span><div style="overflow:auto;max-height:30px"><div style="height:100px">목록</div></div><svg viewBox="0 0 600 300" width="600" height="300"></svg><p><label>항목 <input id="entry"></label></p>'+Array.from({length:16},(_,i)=>'<section>확인 항목 '+(i+1)+'</section>').join('')+'<button onclick="this.textContent=String(+this.textContent+1)" id="last">0</button>'+layout;
 (async()=>{
 const b=await chromium.launch();
 try{
@@ -95,6 +95,33 @@ for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,fal
    assert(ok, "sample or card width mismatch");
  }
  await checkRatio(80);
+ const cardFont=page.getByRole("slider",{name:"카드 글자 크기",exact:true});
+ const reset=page.locator("#chat-card-font-reset");
+ assert.equal(await cardFont.inputValue(),"16");
+ assert(await reset.isDisabled());
+ async function checkFont(px, screen) {
+   await frame.locator('html[style*="font-size: '+px+'px"]').waitFor({state:'attached'});
+   assert.equal(await page.locator("#chat-card-font-value").textContent(),px+" px");
+   assert.equal(await page.locator(".card-width-sample span").evaluate(n=>getComputedStyle(n).fontSize),px+"px");
+   assert.equal(await page.locator("html").evaluate(n=>getComputedStyle(n).fontSize),screen+"px");
+   assert.equal(await frame.locator("body").evaluate(n=>getComputedStyle(n).fontSize),px+"px");
+   assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ }
+ await cardFont.scrollIntoViewIfNeeded();
+ if(android) {
+   const area=await cardFont.boundingBox();
+   await page.touchscreen.tap(area.x+area.width*.82,area.y+area.height/2);
+   assert(+await cardFont.inputValue()>16);
+ }
+ await cardFont.press("End");await checkFont(24,16);
+ assert.deepEqual(await frame.locator("#legacy,#note").evaluateAll(ns=>ns.map(n=>getComputedStyle(n).fontSize)),["21px","18px"]);
+ assert.equal(await frame.locator("#entry").inputValue(),"보존할 입력");
+ assert.equal(loads,1);
+ await cardFont.press("Home");await checkFont(12,16);
+ await cardFont.press("ArrowRight");await checkFont(13,16);
+ await reset.click();await checkFont(16,16);
+ assert.equal(await page.evaluate(()=>localStorage.getItem("marui-chat-card-font")),null);
+ await slider.scrollIntoViewIfNeeded();
  if(process.env.CARD_SCREENSHOT)await page.screenshot({path:process.env.CARD_SCREENSHOT+"-"+width+".png"});
  if(android){
    const track=await slider.boundingBox();
@@ -228,6 +255,28 @@ for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,fal
  assert.equal(await page.locator('html').evaluate(el=>el.style.fontSize),'21px');
  assert.equal(await page.locator('#chat-card-width').inputValue(),'81');
  assert(await article.locator('.preview-body').evaluate(el=>Math.abs(el.clientWidth-el.closest('ul').clientWidth*.81)<=1));
+ assert.equal(await page.locator("#chat-card-font").inputValue(),"21");
+ await frame.locator("#entry").fill("크기 유지");
+ await page.locator("#show-sessions").click();
+ await openSettingsMenu();
+ await nav.click();
+ await cardFont.fill("18");await checkFont(18,21);
+ assert.equal(await page.evaluate(()=>localStorage.getItem("marui-chat-card-font")),"18");
+ await page.locator("#close-chat-settings").click();
+ await page.waitForFunction(()=>!history.state?.modal);
+ await expand.click();
+ await article.locator(".preview-viewer.is-full").waitFor();
+ assert.equal(await frame.locator("#entry").inputValue(),"크기 유지");
+ assert.equal(await frame.locator("body").evaluate(n=>getComputedStyle(n).fontSize),"18px");
+ await page.goBack();
+ await page.reload();
+ await expand.waitFor();
+ await checkFont(18,21);
+ await page.locator("#show-sessions").click();await openSettingsMenu();
+ await display.click();await font.press("ArrowLeft");await checkFont(18,20);
+ if(width<=640)await page.locator("#chat-settings-back").click();
+ await nav.click();await reset.click();await checkFont(20,20);
+ assert.equal(await frame.locator("#legacy").evaluate(n=>getComputedStyle(n).fontSize),"14px");
  assert.deepEqual(errors,[]);console.log('PASS',width,android);await page.close();
 }
 }finally{await b.close();}

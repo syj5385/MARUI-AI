@@ -71,7 +71,7 @@ async def save(db, owner, revision, skills, *, notify=True, reason="edit", origi
         current={s.tool_id for s in tool_history.scripts(owner,skills) if vault.fields(s)}
         # A library save must not unlink other conversations' temporary tools.
         current.update(row["tool_id"] for row in await db.all(
-            "SELECT tool_id FROM temporary_scripts JOIN sessions USING(session_id) WHERE owner_id=?", (owner,)))
+            "SELECT tool_id FROM local_scripts JOIN sessions USING(session_id) WHERE owner_id=?", (owner,)))
         removed=[link for link in links if link["tool_id"] not in current]
         await vault.invalidate(db,owner,removed,permanent=True)
         for link in removed:
@@ -81,6 +81,9 @@ async def save(db, owner, revision, skills, *, notify=True, reason="edit", origi
         before = await load(db,owner)
         if not before["revision"]:
             await skill_history.record(db,owner,0,before["skills"],"baseline")
+        for removed_id in {s["id"] for s in before["skills"]}-ids:
+            await db.run("""DELETE FROM skill_session_grants WHERE skill_id=? AND session_id IN
+                            (SELECT session_id FROM sessions WHERE owner_id=?)""",(removed_id,owner))
         await skill_history.record(db,owner,revision,skills,reason,origins)
         await catalog_changed(db,owner,before["skills"],skills)
         await db.run("DELETE FROM service_response_cache WHERE owner_id=?", (owner,))

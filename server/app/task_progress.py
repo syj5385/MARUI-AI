@@ -16,7 +16,7 @@ GUIDANCE = (
     "action or verified result, and optionally the next step and measured counts. Never guess progress, "
     "claim final success, repeat unchanged reports, wait just to report, or include reasoning, private "
     "instructions, credentials, raw records, commands or tool output. Only describe this request. "
-    "Reports are separate from the final answer. The Gateway relays delegated work automatically; "
+    "Reports remain text, separate from the final answer card in general and Instant chat. The Gateway relays delegated work automatically; "
     "do not poll, repeat the request or invent service updates."
 )
 
@@ -41,7 +41,7 @@ class Report(BaseModel):
         return self
 
 
-SPEC = {"type": "function", "name": NAME, "description": "Publish a brief, user-visible progress update for this task. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan or grant approval.",
+SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general and Instant chat. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan or grant approval.",
         "inputSchema": Report.model_json_schema()}
 
 

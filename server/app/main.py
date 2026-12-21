@@ -28,7 +28,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
-from . import skill_edits, skill_history
+from . import skill_edits, skill_history, session_skills
 from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
@@ -1327,6 +1327,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if skills == current["skills"]:
             return current
         revision = current["revision"] + 1
+        if reason=="restore":
+            old={t.tool_id:t for t in tool_history.scripts(owner_id,current["skills"])}
+            new={t.tool_id:t for t in tool_history.scripts(owner_id,skills)}
+            changed={tid for tid in old if tid not in new or old[tid].version!=new[tid].version}
+            try:
+                await skill_edits.check_references(db,owner_id,old,changed)
+            except SheetsMcpError as exc:
+                raise ApiError(exc.code,409) from exc
         await tool_history.record(db, owner_id, current["revision"], current["skills"], "baseline")
         await tool_testing.pending(db,owner_id,current["skills"],skills)
         await packages.save(db, owner_id, revision, skills, reason=reason, origins=origins)
@@ -1364,9 +1372,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 old=await skill_history.previous(db,owner_id,sid,body.restore_revision)
                 if not old:
                     raise ApiError("skill_version_missing",404)
-                affected=set(skill_edits.scripts(owner_id,by_id[sid]))|set(skill_edits.scripts(owner_id,old))
-                if affected & await tool_optimization.references(db,owner_id):
-                    raise ApiError("tool_in_use",409)
                 restored=[old if s["id"]==sid else s for s in current["skills"]]
                 if len({s["name"].casefold() for s in restored})!=len(restored):
                     raise ApiError("duplicate_skill_tool",409)
@@ -1415,6 +1420,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             for skill in result["skills"]:
                 sid=skill["id"]
                 metadata[sid]=dict(origin=await skill_history.origin(db,owner,sid),
+                    tools=[dict(id=t.tool_id,name=t.name) for t in skill_edits.scripts(owner,skill).values()],
                     channels=skill_edits.channels(cfg,skill_edits.scripts(owner,skill)),
                     service_linked=await skill_edits.shared(db,owner,sid),
                     history=await skill_history.history(db,owner,sid))
@@ -2817,8 +2823,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return result
 
     async def current_turn(result):
-        metric = await db.one("SELECT timings FROM metrics WHERE turn_id=?", (result["turn_id"],))
-        item = view_turn(result, json.loads(metric["timings"]) if metric else None)
+        metric = await db.one("""SELECT (SELECT timings FROM metrics WHERE turn_id=?) AS timings,
+            (SELECT answer_start FROM reply_boundaries WHERE turn_id=?) AS answer_start""",
+            (result["turn_id"], result["turn_id"]))
+        item = view_turn(result, json.loads(metric["timings"]) if metric["timings"] else None)
+        start = metric["answer_start"]
+        if start and item["message"] and item["message"]["content"] == result["output"] and start < len(result["output"]):
+            item["message"]["progress"] = result["output"][:start]
         # Resolve only same-owner origins. Original artifact routes retain their
         # channel checks and interactive state, without copying executable data.
         media_sid, media_tid = result["session_id"], result["turn_id"]
@@ -2962,19 +2973,19 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         message = item["message"] or {}
         if item["status"] == "completed" and not (message.get("content") or "").strip() and not (message.get("images") or message.get("attachments")):
             item.update(status="failed", error="empty_response", message=None)
-        notices = await db.all("SELECT code FROM turn_notices WHERE turn_id=? ORDER BY code", (media_tid,))
+        notices = await db.all("SELECT code FROM turn_notices WHERE turn_id=? ORDER BY rowid", (media_tid,))
         if plan:
             # The original turn can finish before its children. Project verified memory
             # receipts on reload without replaying writes or appending events after completion.
             notices += await db.all("""
                 SELECT COALESCE(n.code, t.error) AS code FROM service_batch_parts b
                 JOIN turns t ON t.turn_id=b.part_turn_id AND t.session_id=?
-                LEFT JOIN turn_notices n ON n.turn_id=t.turn_id AND n.code GLOB 'general_*'
+                LEFT JOIN turn_notices n ON n.turn_id=t.turn_id AND (n.code GLOB 'general_*' OR n.code GLOB 'library_edit:*')
                 WHERE b.batch_turn_id=? AND b.service_id IN ('general','summary')
                   AND (n.code IS NOT NULL OR t.error='general_memory_write_failed')
             """, (result["session_id"], result["turn_id"]))
         if notices:
-            item["notices"] = sorted({notice["code"] for notice in notices})
+            item["notices"] = list(dict.fromkeys(notice["code"] for notice in notices))
         if result.get("superseded_by_turn_id"):
             item["superseded_by_turn_id"] = result["superseded_by_turn_id"]
         cards=await db.all("""WITH source(id) AS (
@@ -3937,6 +3948,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 await codex.unload(thread)
             async with db.tx():
                 if operation == "delete":
+                    await session_skills.clear(db,owner,session_id)
                     await db.run("""
                         DELETE FROM idempotency WHERE result_reference=? OR result_reference IN
                         (SELECT turn_id FROM turns WHERE session_id=?)""", (session_id, session_id))
@@ -3948,9 +3960,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 await db.run("UPDATE sessions SET status=?, updated_at=?, last_used_at=? WHERE session_id=?",
                              (status, now, now, session_id))
                 if operation=="close" and not session["managed_service_id"] and not session["service_connection_id"]:
-                    await db.run("DELETE FROM vault_links WHERE owner_id=? AND tool_id IN (SELECT tool_id FROM temporary_scripts WHERE session_id=?)",(owner,session_id))
-                    await db.run("DELETE FROM temporary_scripts WHERE session_id=?",(session_id,))
-                    await db.run("DELETE FROM session_tools WHERE session_id=?",(session_id,))
+                    await session_skills.clear(db,owner,session_id)
                     await db.run("DELETE FROM reply_artifacts WHERE turn_id IN (SELECT turn_id FROM turns WHERE session_id=?)",(session_id,))
                     await db.run("UPDATE tool_jobs SET result=NULL WHERE session_id=?",(session_id,))
                 return view_session(await session_row(owner, session_id))
@@ -4016,6 +4026,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     await db.run("""INSERT INTO reply_images (turn_id, position, mime, data)
                                     SELECT ?, position, mime, data FROM reply_images WHERE turn_id=?""",
                                  (turn_id, row["turn_id"]))
+                    if not batch:
+                        await db.run("""INSERT INTO reply_boundaries SELECT ?,answer_start
+                            FROM reply_boundaries WHERE turn_id=?""", (turn_id, row["turn_id"]))
                     await chat_uploads.copy_uploads(db, row["turn_id"], turn_id)
                     await copy_artifacts(db, row["turn_id"], turn_id)
                     if batch:
@@ -4077,13 +4090,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("session_busy", 409)
             await db.run("""DELETE FROM idempotency WHERE owner_id=? AND result_reference IN
                            (SELECT turn_id FROM turns WHERE session_id=?)""", (who["owner_id"], sid))
-            await db.run("DELETE FROM session_tools WHERE session_id=?", (sid,))
+            await session_skills.clear(db,who["owner_id"],sid)
             for pending in await db.all("""SELECT * FROM scheduled_tool_runs WHERE session_id=?
                     AND state IN ('waiting','checking','ready','queued')""",(sid,)):
                 await scheduled_tools.transition(db,pending,"cancelled","Instant 기록을 삭제해 취소했습니다.")
             await db.run("DELETE FROM tool_jobs WHERE session_id=?", (sid,))
-            await db.run("DELETE FROM vault_links WHERE owner_id=? AND tool_id IN (SELECT tool_id FROM temporary_scripts WHERE session_id=?)",(who["owner_id"],sid))
-            await db.run("DELETE FROM temporary_scripts WHERE session_id=?",(sid,))
             await db.run("DELETE FROM turns WHERE session_id=?", (sid,))
             await db.run("UPDATE automation_settings SET checked=0,sent=0 WHERE owner_id=?", (who["owner_id"],))
             await db.run("DELETE FROM terminal_projects WHERE session_id=?", (sid,))
