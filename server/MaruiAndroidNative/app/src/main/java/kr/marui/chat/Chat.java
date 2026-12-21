@@ -601,7 +601,7 @@ final class Chat {
                     if (d.firstRequest) payload.put("auto_title", true);
                     if (files.length() > 0) payload.put("attachments", files);
                     if (previous != null) payload.put("reply_to_clarification", previous);
-                    JSONObject turn = api.request(p + "/chat", "POST", payload, request);
+                    JSONObject turn = api.request(p + "/chat", "POST", Media.Upload.prepare(a.getContentResolver(), payload, files), request);
                     turn.put("input", obj("content", sent, "attachments", files));
                     return obj("session", target, "turn", turn);
                 },

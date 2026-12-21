@@ -1,7 +1,7 @@
 import asyncio, json, tempfile, uuid
 import pytest
 from aiohttp import web
-from app.runner_controller import Controller, command, IMAGE
+from app.runner_controller import Controller, command
 from app.tool_controller import Pool
 from app.tool_runtime import Runtime
 from app import skill_files,tool_history,tool_development
@@ -14,7 +14,8 @@ from test_upload_formats import file,locked_book
 from test_tool_execution import save
 
 @pytest.mark.asyncio
-async def test_runner(server,tmp_path,monkeypatch):
+@pytest.mark.parametrize("mode",["network","local","javascript"])
+async def test_runner(server,tmp_path,monkeypatch,mode):
     db=server.gateway.db
     async def wait_slow(client,path,status):
         for _ in range(100):
@@ -25,7 +26,7 @@ async def test_runner(server,tmp_path,monkeypatch):
     monkeypatch.setattr("test_temporary_secrets.wait_status",wait_slow)
     ctl=Controller(tmp_path,"tempcheck"+uuid.uuid4().hex[:8])
     ctl.allowed={digest("first")}
-    pool=Pool(ctl,command,IMAGE)
+    pool=Pool(ctl,command,"llm-gateway-tool-runtime:dev51")
     app=web.Application()
     pool.register(app)
     controller=web.AppRunner(app)
@@ -48,7 +49,40 @@ async def test_runner(server,tmp_path,monkeypatch):
     info=operation("gateway.file.input",name="synthetic.xlsx")
     return {"ok":bool(info.get("encrypted") and len(credential)==37)}
 """
+            if mode!="network":
+                spec["operations"].remove("gateway.network")
+                del spec["mocks"]["gateway.network"]
+                spec["source"]="""def run(job,operation):
+    import socket
+    credential=operation("gateway.secret",field="password")["value"]
+    info=operation("gateway.file.input",name="synthetic.xlsx")
+    if credential=="synthetic-fixture":
+        return {"ok":bool(info.get("encrypted"))}
+    part=operation("gateway.file.input",name="synthetic.xlsx",offset=0)
+    if not part.get("content") or part["offset"]!=0:
+        return {"ok":False}
+    try:
+        socket.socket()
+    except PermissionError:
+        return {"ok":bool(not operation("gateway.network")["live"] and info.get("encrypted") and len(credential)==37)}
+    return {"ok":False}
+"""
+                if mode=="javascript":
+                    spec.update(language="javascript",source="""async function run(job,op){
+ const {value}=await op("gateway.secret",{field:"password"});
+ const info=await op("gateway.file.input",{name:"synthetic.xlsx"});
+ return {ok:!!info.encrypted && (value==="synthetic-fixture" ||
+  (value.length===37 && !(await op("gateway.network")).live))};
+}""")
             script=tool_development.make("first",spec)
+            from app import tool_testing, skill_outcomes
+            trace=await tool_testing.verify(runtime,"first",script)
+            audit=skill_outcomes.summary(script,trace)
+            assert trace["observed"] and "synthetic-fixture" not in str(audit)
+            if mode=="network":
+                assert set(audit["review"])=={"operations.gateway.file.input","fields.password"}
+            else:
+                assert trace["fields"]=={"password":[0]} and not audit["review"]
             async with db.tx():
                 await skill_files.save(db,"first",1,[script.skill],notify=False)
                 await tool_history.record(db,"first",1,[script.skill],"test")
@@ -64,6 +98,7 @@ async def test_runner(server,tmp_path,monkeypatch):
             login=await server.post("/v1/browser/login",headers=headers|KEY)
             headers["Cookie"]=f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"
             info=(await server.post(url+"/secure/challenge",headers=headers)).json()
+            assert info["tool"]["local_file"]==(mode!="network")
             marker="mock-"+uuid.uuid4().hex
             body=dict(args,nonce=info["nonce"],revision=info["revision"],action="temporary",values={"password":marker},confirm=True)
             receipt=await server.post(url+"/secure/deliver",headers=headers,json=body)

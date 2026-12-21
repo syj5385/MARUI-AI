@@ -3402,7 +3402,7 @@ async def test_attach_existing_runner_files_reports_partial_errors(monkeypatch):
                                                 asyncio.Event(), files)
     result = await attach("build/archive.zip", "/workspace/large.zip")
     assert result["attached_files"] == ["archive.zip"]
-    assert result["attachment_errors"] == {"/workspace/large.zip":"file_too_large"}
+    assert result["attachment_errors"] == {"/workspace/large.zip":"file_unreadable"}
     assert files.files == {"archive.zip":b"PK\x03\x00"}
     assert "stdout" not in result
     assert await attach("../outside") == {"error":"invalid_output_files"}
@@ -3979,7 +3979,7 @@ async def test_large_chat_uploads(server):
     r = await server.post(other+"/chat", headers=KEY, json={"message": "hi"})
     otherturn = dict(session_id=other.split("/")[-1], owner_id="first", turn_id=r.json()["turn_id"])
     assert (await chat_uploads.read(db, otherturn, {"upload_id":uid}))["error"] == "attachment_unavailable"
-    bad = dict(item, data=base64.b64encode(data+b"x").decode())
+    bad = dict(item, data=base64.b64encode(b"x"*(chat_uploads.FILE_LIMIT+1)).decode())
     r = await server.post(path+"/chat", headers=KEY, json={"message":"bad", "attachments":[bad]})
     assert r.status_code == 422 and r.json()["error"]["code"] == "chat_file_too_large"
     assert (await server.post(path+"/chat", json={"message":"bad", "attachments":[item]})).status_code == 401
@@ -4045,7 +4045,7 @@ def test_chat_zip_boundaries():
         up.prepare([archive(stored(b"x"*(n+1)))])
     unsafe=io.BytesIO()
     with zipfile.ZipFile(unsafe,"w",zipfile.ZIP_DEFLATED) as z:
-        for i in range(65):
+        for i in range(up.UNPACKED_LIMIT//1024**2+1):
             z.writestr(str(i),b"x"*1024**2)
     with pytest.raises(up.UploadError,match="chat_zip_limit"):
         up.zip_summary(unsafe.getvalue())

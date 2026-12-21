@@ -180,7 +180,7 @@ async def test_encrypted_excel_upload_and_tool_input(server, instant, monkeypatc
     assert last["next_offset"] is None
     assert base64.b64decode(first["content"]) + base64.b64decode(last["content"]) == data
     args = {"name": name, "offset": 0}
-    for bad in ({"name":"없는.xlsx"}, {"name":"문서.hwpx"}, {"offset":-1}, {"offset":len(data)},
+    for bad in ({"name":"없는.xlsx"}, {"name":"누락.hwpx"}, {"offset":-1}, {"offset":len(data)},
                 {"offset":True}, {"upload_id":info["upload_id"]}, {"password":"invalid"}):
         with pytest.raises(SheetsMcpError):
             await read(args | bad)

@@ -112,7 +112,7 @@ public final class MainActivity extends Activity {
     private void configureWebView() {
         cookies.setAcceptThirdPartyCookies(webView, false);
         WebSettings settings = webView.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " MaruiAndroid/2.12 MaruiAndroidRunnerFiles MaruiAndroidArtifactImages MaruiAndroidYouTube MaruiAndroidSkillImport MaruiAndroidFileDownloads MaruiAndroidNotifications MaruiAndroidThemeBars");
+        settings.setUserAgentString(settings.getUserAgentString() + " MaruiAndroid/2.13 MaruiAndroidRunnerFiles MaruiAndroidArtifactImages MaruiAndroidYouTube MaruiAndroidSkillImport MaruiAndroidFileDownloads MaruiAndroidNotifications MaruiAndroidThemeBars");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -550,7 +550,7 @@ public final class MainActivity extends Activity {
         loadingArtifact = true;
         network.execute(() -> {
             try {
-                GatewayClient.ChatArtifact file = GatewayClient.fetchArtifact(path, cookie);
+                GatewayClient.fetchArtifact(path, cookie, false, file -> {
                 String name = file.name();
                 int dot = name.lastIndexOf('.');
                 String extension = dot > 0 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
@@ -558,6 +558,7 @@ public final class MainActivity extends Activity {
                 if (mime == null) mime = "application/octet-stream";
                 if (Build.VERSION.SDK_INT >= 29) saveToDownloads(file, mime);
                 else saveToLegacyDownloads(file, mime);
+                });
                 imageStatus("다운로드 폴더에 저장했습니다.");
             } catch (IOException | RuntimeException error) {
                 imageStatus("파일을 다운로드하지 못했습니다. 다시 시도하세요.");
@@ -580,7 +581,7 @@ public final class MainActivity extends Activity {
         try {
             try (OutputStream output = getContentResolver().openOutputStream(destination)) {
                 if (output == null) throw new IOException("Cannot open download");
-                output.write(file.data());
+                file.save(output);
             }
             values.clear();
             values.put(MediaStore.Downloads.IS_PENDING, 0);
@@ -603,7 +604,7 @@ public final class MainActivity extends Activity {
             destination = new File(folder, stem + " (" + n + ")" + extension);
         }
         try (FileOutputStream output = new FileOutputStream(destination)) {
-            output.write(file.data());
+            file.save(output);
         } catch (IOException error) {
             destination.delete();
             throw error;

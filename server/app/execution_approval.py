@@ -37,7 +37,7 @@ def describe(spec, default, saved, sequence, checks=None):
     selected=saved["mode"] if saved and saved["stamp"] else "inherit"
     inherited="ask" if matches(spec["operations"],checks) else "auto"
     mode=selected if selected!="inherit" else inherited
-    return dict(mode=mode,inherited=inherited,direct=True,selected=selected,default=default,review=False,
+    return dict(mode=mode,inherited=inherited,direct=not spec.get("local_file",False),selected=selected,default=default,review=False,
                 revision=saved["revision"] if saved else "", activation=sequence,stamp=stamp)
 
 

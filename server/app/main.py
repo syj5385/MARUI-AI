@@ -3,6 +3,8 @@ import asyncio
 import base64
 import csv
 import hmac
+import hashlib
+import tempfile
 import io
 import json
 import logging
@@ -33,7 +35,7 @@ from . import service_documents, service_workspace, media_preview, web_research,
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
-from .attachments import ATTACHMENT_BODY_LIMIT, Attachment, image_reference, reply_reference
+from .attachments import CHAT_MEDIA_TYPE, CHAT_METADATA_LIMIT, ATTACHMENT_BODY_LIMIT, Attachment, image_reference, reply_reference
 from .backend import BackendError, CODEX_VERSION, Codex
 from .general_instructions import InstructionText
 from .keys import can_approve_general_tools, can_approve_service_terminal, copy_token, issue, revoke
@@ -49,6 +51,7 @@ from .marui import (
 from .routing_skill import (
     INSTALL_POLICY, ServiceId,
 )
+from . import plan_lookup
 from .service import Gateway, MAX_QUEUE, MAX_TURNS, RETENTION
 from . import library_ui, execution_approval, tool_access, tool_diagnostics, tool_optimization, tool_testing, chat_plan, scheduled_tools, schedules, task_progress, tool_library, tool_history, tool_policy, tool_runtime, tool_files, skill_files as packages
 from .service_batch import batch_view
@@ -510,7 +513,7 @@ class Chat(Strict):
     auto_title: bool = False
     plan_mode: bool = False
     message: Text
-    attachments: list[Attachment] = Field(default_factory=list, max_length=4)
+    attachments: list[Attachment] = Field(default_factory=list, max_length=chat_uploads.FILE_COUNT)
     stream: bool = False
     asynchronous: bool = Field(False, alias="async")
     marui_auto_route: bool | None = None
@@ -560,6 +563,34 @@ def error_reply(exc, request_id=None):
     return JSONResponse(error_data(exc), exc.status, headers=headers)
 
 
+async def receive_chat_files(receive, stream, state):
+    # UTF-8 JSON line followed by binary_size bytes for each file in selection order.
+    header = bytearray()
+    started = False
+    checksum = hashlib.sha256()
+    while True:
+        event = await receive()
+        if event["type"] == "http.disconnect":
+            return None
+        chunk = event.get("body", b"")
+        if not started:
+            line, sep, chunk = chunk.partition(b"\n")
+            if len(header) + len(line) > CHAT_METADATA_LIMIT:
+                raise ApiError("body_too_large", 413)
+            header.extend(line)
+            started = bool(sep)
+        if chunk:
+            if stream.tell() + len(chunk) > chat_uploads.FILE_COUNT * chat_uploads.FILE_LIMIT:
+                raise ApiError("body_too_large", 413)
+            checksum.update(chunk)
+            await asyncio.to_thread(stream.write, chunk)
+        if not event.get("more_body"):
+            if not started or not stream.tell():
+                raise ApiError("chat_file_invalid", 422)
+            state["binary_digest"] = checksum.hexdigest()
+            return bytes(header)
+
+
 class RequestBoundary:
     def __init__(self, app, *, scheme, check_upload):
         self.check_upload = check_upload
@@ -585,6 +616,35 @@ class RequestBoundary:
             allowed_origins.add(same_origin)
         if origin and origin not in allowed_origins:
             await error_reply(ApiError("origin_forbidden", 403), request_id)(scope, receive, send)
+            return
+        if (scope["method"] == "POST" and re.fullmatch(r"/v1/sessions/[^/]+/chat", path)
+                and headers.get(b"content-type", b"").split(b";")[0].lower() == CHAT_MEDIA_TYPE):
+            # One authenticated request. Keep file bytes out of the JSON parser and model history.
+            try:
+                directory = await self.check_upload(Request(scope))
+            except ApiError as exc:
+                await error_reply(exc, request_id)(scope, receive, send)
+                return
+            with tempfile.TemporaryFile(dir=directory) as stream:
+                try:
+                    meta = await receive_chat_files(receive, stream, state)
+                except ApiError as exc:
+                    await error_reply(exc, request_id)(scope, receive, send)
+                    return
+                if meta is None:
+                    return
+                scope["headers"] = [(k,v) for k,v in scope["headers"] if k not in
+                    (b"content-type",b"content-length")] + [(b"content-type",b"application/json"),
+                                                             (b"content-length",str(len(meta)).encode())]
+                state["binary_upload"] = stream
+                original_receive = receive
+                async def metadata():
+                    nonlocal meta
+                    if meta is None:
+                        return await original_receive()
+                    value, meta = meta, None
+                    return {"type":"http.request","body":value,"more_body":False}
+                await self.app(scope, metadata, send)
             return
         if scope["method"] in {"POST", "PATCH", "PUT"}:
             limit = BODY_LIMIT
@@ -763,9 +823,17 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     )
     async def check_upload(request):
         if "authorization" in request.headers:
-            await bearer_client(await Bearer(request))
+            client = await bearer_client(await Bearer(request))
         else:
-            await browser_client(request, "chat")
+            client = await browser_client(request, "chat")
+        if request.headers.get("content-type","").split(";")[0].lower()==CHAT_MEDIA_TYPE.decode():
+            async with db.lock:
+                target = await session_row(client["owner_id"],request.url.path.split("/")[3])
+                if target["managed_service_id"] or target["service_connection_id"] or request.headers.get("x-marui-claim"):
+                    raise ApiError("service_channel_execution_only",403)
+                if target["status"] not in ("active","idle"):
+                    raise ApiError("session_requires_resume",409)
+        return db.path
 
     app.add_middleware(RequestBoundary, scheme=scheme, check_upload=check_upload)
     app.state.gateway = service
@@ -1283,6 +1351,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 UPDATE clients SET purpose=?, codex_access=?, antigravity_access=?, shell_access=COALESCE(?,shell_access)
                 WHERE owner_id=?
             """, (body.purpose, int(body.codex), int(body.antigravity), shell, owner_id))
+            if not body.codex:
+                service.classifiers.discard_owner(owner_id)
             await update_legacy_marui_execution(
                 owner_id, row, body.marui_execution if "marui_execution" in body.model_fields_set else None,
             )
@@ -1638,12 +1708,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     item["waiting"]="실행 자리 대기"
                 if j["result"]:
                     item["result"] = json.loads(db.key_cipher.decrypt(j["result"]))
-                    files = tool_runtime.attachments(item["result"])
-                    attachments=item["result"].pop("_attachments",[])
+                    files = tool_runtime.delivery(item["result"],chat=j["channel"] in tool_policy.CHAT_CHANNELS)
+                    item["result"].pop("_attachments",None)
                     item["files"] = [{"kind":"file","name":name,"size":len(content),
-                        "purpose":attachments[i].get("purpose","unknown"),
+                        "purpose":purpose,
                         "url":f"/v1/sessions/{session_id}/turns/turn_{j['job_id']}/artifacts/{i}"}
-                        for i,(name,content) in enumerate(files)]
+                        for i,(name,content,purpose) in enumerate(files)]
                 data.append(item)
         return JSONResponse({"jobs":data},headers={"Cache-Control":"no-store"})
 
@@ -2227,6 +2297,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("key_edit_forbidden", 409)
             if not await revoke(db, owner_id):
                 raise ApiError("key_sessions_busy", 409)
+            service.classifiers.discard_owner(owner_id)
             service.memory.purge_owner(owner_id)
             return {"owner_id": owner_id, "status": "deleted", "enabled": False}
 
@@ -3070,6 +3141,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 fields.pop("plan_mode", None)
             if not body.attachments:
                 fields.pop("attachments")
+            else:
+                for item in fields["attachments"]:
+                    if item.get("binary_size") is None:
+                        item.pop("binary_size",None)
+                if getattr(request.state,"binary_digest",None):
+                    fields["binary_digest"] = request.state.binary_digest
             if body.marui_auto_route is None:
                 fields.pop("marui_auto_route")
         if isinstance(body, Create) and body.backend == "codex":
@@ -3800,9 +3877,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         title_fallback = None
         message = body.message
         payloads = []
-        if body.attachments:
+        binary = getattr(request.state, "binary_upload", None)
+        if body.attachments or binary:
+            async with db.lock:
+                target = await session_row(owner,session_id)
+            service_input = bool(target["managed_service_id"] or target["service_connection_id"] or request.headers.get("x-marui-claim"))
             try:
-                files, payloads = await asyncio.to_thread(chat_uploads.prepare, body.attachments)
+                files, payloads = await asyncio.to_thread(chat_uploads.prepare, body.attachments, binary, service_input)
             except chat_uploads.UploadError as exc:
                 raise ApiError(str(exc), 422) from exc
             message = {"message": message, "attachments": files}
@@ -3898,6 +3979,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                                 "intents": {"dispatch": "현재 요청에 이 서비스의 기능이 필요할 때"},
                                 "ignore": "인용, 가정, 단순한 기능 설명, 실행 의도가 불분명한 요청",
                                 "pending_task_id": pending.get(svc_row["service_id"]),
+                                "read_lookup": plan_lookup.eligible_service(svc_row,skills),
                             })
                             if defn and defn.intents and who["ledger_execution"]:
                                 route_entries.append({
@@ -3941,7 +4023,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         policy_snapshot, service_route_snapshot,
                     )
                     for upload_id, kind, data in payloads:
+                        if isinstance(data,tuple):
+                            offset, size = data
+                            binary.seek(offset)
+                            data = await asyncio.to_thread(binary.read,size)
+                            if len(data)!=size:
+                                raise ApiError("chat_file_invalid",422)
                         await db.run("INSERT INTO chat_uploads VALUES(?,?,?,?)", (tid, upload_id, kind, data))
+                        del data
                     payloads.clear()
                     if not relay and session["marui_seen_at"] is None:
                         await db.run("UPDATE turns SET plan_mode=? WHERE turn_id=?", (int(body.plan_mode),tid))
@@ -4006,7 +4095,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                              (status, now, now, session_id))
                 if operation=="close" and not session["managed_service_id"] and not session["service_connection_id"]:
                     await session_skills.clear(db,owner,session_id)
-                    await db.run("DELETE FROM reply_artifacts WHERE turn_id IN (SELECT turn_id FROM turns WHERE session_id=?)",(session_id,))
+                    # Explicit close only. Keep user messages, remove inline media/text and stored originals.
+                    await db.run("""UPDATE turns SET input=json_set(input,'$.attachments',json('[]'))
+                        WHERE session_id=? AND json_type(input,'$.attachments')='array'""",(session_id,))
+                    for table in ("chat_uploads","reply_images","reply_artifacts"):
+                        await db.run(f"DELETE FROM {table} WHERE turn_id IN (SELECT turn_id FROM turns WHERE session_id=?)",(session_id,))
                     await db.run("UPDATE tool_jobs SET result=NULL WHERE session_id=?",(session_id,))
                 return view_session(await session_row(owner, session_id))
 
@@ -4243,6 +4336,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     for part in await chat_plan.results(db,turn_id,time.time()):
                         await chat_plan.copy_artifacts(db,part["part_turn_id"],turn_id,append=True,
                             general_plan_step=part["service_id"]=="general" and part["status"]=="completed")
+                    await chat_plan.finalize_plan(db,turn_id)
                 await db.run("UPDATE turns SET output=? WHERE turn_id=?",
                              ("남은 계획을 취소했습니다. 이미 실행한 작업은 유지됩니다." if amendment else "계획을 취소했습니다.",turn_id))
             else:
@@ -4643,7 +4737,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 if job:
                     try:
                         await db.tool_runtime.check(job,for_result=True)
-                        files = tool_runtime.attachments(json.loads(db.key_cipher.decrypt(job["result"])))
+                        files = tool_runtime.attachments(json.loads(db.key_cipher.decrypt(job["result"])),chat=job["channel"] in tool_policy.CHAT_CHANNELS)
                         if preview or not 0<=position<len(files):
                             raise ApiError("artifact_not_found",404)
                         name,data = files[position]
@@ -4652,6 +4746,25 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     except SheetsMcpError:
                         raise ApiError("artifact_not_found",404)
             await turn_row(session_id, turn_id)
+            if not preview and not original_image:
+                info = await db.one("SELECT name,length(data) AS size FROM reply_artifacts WHERE turn_id=? AND position=?",
+                                    (turn_id,position))
+                if info and info["size"] > 1024**2:
+                    async def chunks():
+                        for offset in range(0,info["size"],1024**2):
+                            async with db.lock:
+                                part = await db.one("""SELECT substr(a.data,?,1048576) AS data FROM reply_artifacts a
+                                    JOIN turns t USING(turn_id) JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
+                                    WHERE a.turn_id=? AND a.position=? AND t.session_id=? AND c.owner_id=? AND c.enabled=1
+                                      AND a.name=? AND length(a.data)=?""",
+                                    (offset+1,turn_id,position,session_id,who["owner_id"],info["name"],info["size"]))
+                            if not part:
+                                return
+                            yield part["data"]
+                    return StreamingResponse(chunks(),media_type="application/octet-stream",headers={
+                        "Content-Length":str(info["size"]),"Content-Disposition":artifact_disposition(info["name"]),
+                        "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",
+                        "Cross-Origin-Resource-Policy":"same-origin"})
             artifact = await db.one(
                 "SELECT name, data, mime FROM reply_artifacts LEFT JOIN reply_views USING(turn_id,position) WHERE turn_id=? AND position=?", (turn_id, position),
             )

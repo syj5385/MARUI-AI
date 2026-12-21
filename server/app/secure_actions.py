@@ -14,7 +14,7 @@ For attachment passwords use binding=attachment with those three arguments and t
 from gateway attachments list (optional for a single current upload). Also supported for legacy file input tools
 with only password fields. Never assume a stored password applies to a new file. For binding=session use the
 declared target without a file. Only this chat can reuse temporary inputs. They never go into the permanent vault.
-Temporary inputs require approval every run including after tool edits. For mixed tools configure permanent
+Local attachment-only password tools need gateway.file.input without gateway.network. Temporary inputs require approval every run including after tool edits. For mixed tools configure permanent
 fields in settings first. A replacement card for the same target replaces only its temporary input.
 For persistent fields the user selects an account or registers it permanently. Never ask for values in chat, HTML or code.
 Existing permanent values can only be edited/deleted by the user in 설정 → Tool 및 Secret → Secret 및 Key → 비밀값 목록.

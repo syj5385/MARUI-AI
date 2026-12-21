@@ -490,7 +490,7 @@ body.updates-page {
 .retry-turn:active:not(:disabled) { color: var(--ink); background: var(--hover); }
 .retry-turn:disabled { opacity: .5; cursor: wait; }
 .send-failure-text { color: var(--red); font-size: .84rem; }
-.turn-notices { margin: .35rem 0; }
+.turn-notices { margin: .35rem 0; overflow-wrap: anywhere; }
 .turn-notices p + p { margin-top: .2rem; }
 .turn-elapsed { font-variant-numeric: tabular-nums; font-size: .85em; }
 .turn-error { margin-block: .4rem; }

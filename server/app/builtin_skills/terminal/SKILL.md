@@ -33,7 +33,7 @@ description: 키 전용 Ubuntu에서 프로젝트 파일을 수정·빌드·시�
 ## 결과와 오류
 
 - 셸의 `exit_code` 또는 단일 프로그램의 `run.exit_code`와 실제 출력을 확인한다. `runner_denied`면 승인 거절을 알리고 중단한다. 컴파일 실패와 실행 중 오류를 구분하고 첫 실패 지점부터 수정한다.
-- `attached_files`에서 이름을 확인하고 `attachment_errors`와 `preview_errors`가 있으면 누락된 파일이나 표시 오류를 설명한다. 첨부 실패만으로 원래 작업을 다시 실행하지 않는다.
+- `attached_files`에서 이름을 확인하고 `attachment_errors`와 `preview_errors`가 있으면 누락된 파일이나 표시 오류를 설명한다. 첨부 실패만으로 원래 작업을 다시 실행하지 않는다. 일반·Instant의 output_files는 /workspace 안의 일반 파일을 지정한다. 앞에 점이 없는 180자 이내의 파일명을 쓰고 동명 파일의 최종 번호를 확인한다. 표시할 미리보기 외 다운로드는 6개부터 ZIP으로 전달한다.
 - 연결이나 권한이 없으면 필요한 환경과 중단된 단계를 알린다.
 
 독립 코드 실행은 [실행 스크립트](scripts/run_code.py)가 Gateway의 `terminal.run`에 위임한다.

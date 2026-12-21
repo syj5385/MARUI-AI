@@ -252,7 +252,7 @@ class Approvals:
                     # A version-specific grant may not substitute for an explicit denial.
                     requested = {**requested, "execution":{
                         "mode":mode, "library":execution["library"], "review":state["review"],
-                        "operations":execution["operations"], **({"direct":True} if state.get("direct") else {})}}
+                        "operations":execution["operations"], "direct":bool(state.get("direct"))}}
                 elif read_scope:
                     binding = (turn_id,turn["owner_id"],"read",read_scope)
                     mode = self.modes.get(binding,"ask")

@@ -22,18 +22,23 @@ async function main(){
    run=api.run||api;
  }
  let queue=Promise.resolve();
+ const ops=new Set(), fields=new Set();
  const operation=(name,args={})=>{
    const answer=queue.then(async()=>{
      if(name==="gateway.secret"){
-       if(test?.fields.includes(args.field))return {value:"synthetic-fixture"};
+       if(test?.fields.includes(args.field)){
+         fields.add(args.field);
+         return {value:"synthetic-fixture"};
+       }
        if(!Object.hasOwn(secrets,args.field))throw Error("credential_required");
        return {value:secrets[args.field]};
      }
      if(test){
        if(!Object.hasOwn(test.mocks,name))throw Error("mock_unavailable");
+       ops.add(name);
        return test.mocks[name];
      }
-     if(name==="gateway.network")return {live:true};
+     if(name==="gateway.network")return {live:!payload.local_private};
      emit({operation:name,arguments:args});
      const reply=await read();
      if(!reply.ok)throw Error(reply.error);
@@ -44,10 +49,16 @@ async function main(){
  };
  let result;
  if(test){
-   const values=[];
-   for(const arg of test.inputs)values.push(await (test.permissions.length?
-     run({entry:test.name,arguments:arg},operation):run(arg)));
-   result={values};
+   const values=[], trace=[];
+   for(const arg of test.inputs){
+     values.push(await (test.permissions.length?
+       run({entry:test.name,arguments:arg},operation):run(arg)));
+     await queue;
+     trace.push({operations:[...ops],fields:[...fields]});
+     ops.clear();
+     fields.clear();
+   }
+   result={values,trace};
  }else result=await (payload.bridge?run(payload.input,operation):run(payload.input));
  await queue;
  if(!result||typeof result!=="object"||Array.isArray(result))throw Error("invalid_skill_response");

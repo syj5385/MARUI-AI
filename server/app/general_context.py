@@ -48,6 +48,8 @@ RETIRED_SDK_RULES += ('f553f694fb215b97e365aa75ebd9f6b61700ab171156f7261bf918b2e
 # Retire only exact pre-library defaults, preserving customized lines.
 RETIRED_SDK_RULES += ('0b3f1dc155d180aefee201a553d60526862c81c58dba07afe73c1b3d6f495a8d', '20aa17867136c864f3724251a92a71b277cab0e2aae1e3a04037f28900a76bf4', '364b6d514a12960a2df358d946e3f8d323ae56bd69c3dc98025b34507649cd07', '7e2ca73768f74946e84d151c7ac150621a848936651615ebb23ed330c6a91264', '9ca113688b7fc014b305ec6466483ad0120c9b6a2169bf43dfca7d0042699ddf', 'f4044dd83d03bab3730a92a2f9a36d33d45f5ce157102797007ea94e8b0c31c5')
 RETIRED_SDK_RULES += ('07deb9d10c0273a9d66ecead43b93756470222fce3f11cc1007ee79f19777490', '4fe950be08b498152e5649243ba8a040f8379a43c186f5f3aaa6eb15f72681e8')
+# Replace only exact pre-section-10 defaults.
+RETIRED_SDK_RULES += ('b818b8d3a21d1a285ea235f895343f901e158bc0ad98c62fda16c32e95bf28bc', '145d39a4ff1c1c8a64a1e8991ec1631083f4d38adf266889b419ad7d07dcf12d', '3eb682e49eeb0758eca8dae413874f7ce1575a8650c7d2c4a8a9cea1a3962686')
 SHARED_RULES = tuple(line for line in _shared_section.splitlines() if line.startswith("- "))
 SHARED_REVISIONS = {hashlib.sha256(("workspace-v1:" + rule).encode()).hexdigest(): rule for rule in SHARED_RULES}
 READ_WINDOW = 16_000

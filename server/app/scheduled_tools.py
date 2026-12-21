@@ -607,8 +607,8 @@ async def deliver(db,row,now,target=None,*,explanation=None):
     reviewed=evaluated and evaluated["summary"]
     if row["state"]=="completed":
         result=await completed_result(db,row)
-        files=tool_runtime.attachments(result)
-        attachments=result.pop("_attachments",[])
+        files=tool_runtime.delivery(result,chat=row["channel"] in ("general","instant"))
+        result.pop("_attachments",None)
         if not result and files and not reviewed:
             text=row["title"]+"\n결과 파일을 첨부했습니다. 아래 첨부 파일에서 확인해 주세요."
         else:
@@ -626,7 +626,7 @@ async def deliver(db,row,now,target=None,*,explanation=None):
     else:
         tid=await note(db,sid,kind,text,now)
     await db.run("INSERT INTO schedule_results(turn_id,source_session_id) VALUES(?,?)", (tid,row["session_id"]))
-    for pos,(name,data) in enumerate(files):
+    for pos,(name,data,purpose) in enumerate(files):
         await db.run("INSERT INTO reply_artifacts(turn_id,position,name,data) VALUES(?,?,?,?)",(tid,pos,name,data))
         if name.endswith(".marui.json"):
             from . import interactive_view
@@ -634,7 +634,7 @@ async def deliver(db,row,now,target=None,*,explanation=None):
                 await db.run("INSERT INTO reply_views(turn_id,position,mime,width) VALUES(?,?,?,?)",
                              (tid,pos,interactive_view.MIME,"medium"))
         await db.run("INSERT INTO tool_attachment_purposes VALUES(?,?,?)",
-                     (tid,pos,attachments[pos].get("purpose","unknown")))
+                     (tid,pos,purpose))
     await db.run("UPDATE scheduled_tool_runs SET delivery='sent',delivery_turn=?,target=? WHERE id=?",(tid,sid,row["id"]))
     await db.run("UPDATE automation_runs SET detail=? WHERE id=?",(row["detail"]+" · 전달 완료",row["history_id"]))
 

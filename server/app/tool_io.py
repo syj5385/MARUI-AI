@@ -8,8 +8,8 @@ from .store import encoded
 
 OPS={"gateway.file."+op for op in ("list","read","write","copy","move","delete","info","attach","input")}
 CARD="gateway.card"
-# 256 KiB after Base64, at most 54 requests for a 10 MiB workbook.
-INPUT_CHUNK = 192 * 1024
+# A 50 MiB input takes 100 reads, within the isolated password worker’s 128 calls.
+INPUT_CHUNK = 512 * 1024
 
 
 def require(value):
@@ -62,19 +62,23 @@ async def publish(runtime,j,callback,args):
     return {"file":file,"attached":True}
 
 
-def unique_attachment(source, name):
+def unique_attachment(source, name, index=None):
     data = json.loads(source) if source else None
-    files = [f for f in data.get("attachments", []) if f["name"] == name] if isinstance(data, dict) else []
+    items = data.get("attachments", []) if isinstance(data,dict) else []
+    if index is not None:
+        require(type(index) is int and 0 <= index < len(items) and items[index]["name"] == name)
+        return items[index]
+    files = [f for f in items if f["name"] == name]
     require(len(files) == 1)
     return files[0]
 
 
-async def attachment_input(db, job, turn, name, offset, retry):
+async def attachment_input(db, job, turn, name, offset, retry, index=None):
     """Resolve a card from the admitted job. Never search history by filename."""
     from . import secure_actions
 
     if offset is None and not (retry or turn.get("secure_resume")):
-        return unique_attachment(turn.get("input"), name)
+        return unique_attachment(turn.get("input"), name, index)
     require(job.get("turn_id") and job["turn_id"] == turn.get("turn_id")
             and not turn.get("automation_kind") and not job.get("cancel"))
     async with db.lock:
@@ -88,35 +92,50 @@ async def attachment_input(db, job, turn, name, offset, retry):
             src = await document_context.origin(db, turn)
             require(src and src["session_id"] == job["session_id"]
                     and src["ordinal"] >= await document_context.boundary(db, src))
-        item = unique_attachment(src["input"], name)
+        item = unique_attachment(src["input"], name, index)
         if retry:
             require(item.get("encrypted") and item.get("upload_id") == retry["upload_id"])
         if offset is None:
             return item
-        return await encrypted_input(db,job,src,item,offset)
+        if retry or turn.get("secure_resume"):
+            require(item.get("encrypted") is True and index is None)
+        return await original_input(db,job,src,item,offset)
 
 
-async def encrypted_input(db, job, src, item, offset):
+async def original_input(db, job, src, item, offset):
     """Only an explicit byte read by a tool on the originating chat request."""
     from . import chat_uploads
 
     require(type(offset) is int and 0 <= offset < chat_uploads.FILE_LIMIT)
-    require(item.get("encrypted") is True and item.get("upload_id")
-            and chat_uploads.extension(item["name"]) in ("xls", "xlsx"))
+    require(item["kind"] in {"document","text","zip","archive","audio"})
+    if item.get("encrypted"):
+        require(item["kind"]=="document" and chat_uploads.extension(item["name"]) in ("xls","xlsx"))
+    if not item.get("upload_id"):
+        require(item["kind"]=="text" and isinstance(item.get("text"),str))
+        require(await db.one("""SELECT 1 FROM turns t JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
+            WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled=1 AND t.status IN ('running','completed')
+            AND t.cancel_requested=0 AND t.superseded_by_turn_id IS NULL""",(src["turn_id"],job["session_id"],job["owner_id"])))
+        raw=item["text"].encode()
+        return input_slice(raw[offset:offset+INPUT_CHUNK],len(raw),offset)
     row = await db.one("""
         SELECT length(u.data) AS size, substr(u.data, ?, ?) AS part
         FROM chat_uploads u JOIN turns t USING(turn_id)
         JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
-        WHERE u.turn_id=? AND u.upload_id=? AND u.kind='document'
+        WHERE u.turn_id=? AND u.upload_id=? AND u.kind=?
           AND s.session_id=? AND s.owner_id=? AND c.enabled=1
           AND t.status IN ('running','completed') AND t.cancel_requested=0
           AND t.superseded_by_turn_id IS NULL
     """, (offset + 1, INPUT_CHUNK, src["turn_id"], item["upload_id"],
-          job["session_id"], job["owner_id"]))
-    require(row and offset < row["size"] <= chat_uploads.FILE_LIMIT)
-    stop = offset + len(row["part"])
-    return {"content": base64.b64encode(row["part"]).decode("ascii"), "encoding": "base64",
-            "offset": offset, "bytes": row["size"], "next_offset": stop if stop < row["size"] else None}
+          item["kind"],job["session_id"], job["owner_id"]))
+    require(row and row["size"] <= chat_uploads.FILE_LIMIT)
+    return input_slice(row["part"],row["size"],offset)
+
+
+def input_slice(part, size, offset):
+    require(offset < size and part)
+    stop = offset + len(part)
+    return {"content": base64.b64encode(part).decode("ascii"), "encoding": "base64",
+            "offset": offset, "bytes": size, "next_offset": stop if stop < size else None}
 
 
 async def operate(runtime,j,callback,op,args):
@@ -126,10 +145,13 @@ async def operate(runtime,j,callback,op,args):
         raise SheetsMcpError("skill_operation_denied")
     action=op.rsplit(".",1)[1]
     if action=="input":
-        require(set(args) in ({"name"}, {"name","offset"}) and isinstance(args["name"],str))
+        require(set(args) <= {"name","offset","index"} and isinstance(args.get("name"),str))
+        require("index" not in args or type(args["index"]) is int)
         turn=context(j,callback)
         require("offset" not in args or type(args["offset"]) is int)
         cid=getattr(callback,"temporary_card",None)
+        if "index" in args:
+            require(not cid and not turn.get("secure_resume") and not getattr(callback,"approved_attachment",None))
         if cid:
             from . import temporary_secrets as temporary
             async with db.lock:
@@ -145,9 +167,10 @@ async def operate(runtime,j,callback,op,args):
                 require(item["upload_id"]==meta["upload_id"])
                 if "offset" not in args:
                     return item
-                return await encrypted_input(db,j,src,item,args["offset"])
+                require(item.get("encrypted") is True)
+                return await original_input(db,j,src,item,args["offset"])
         return await attachment_input(db,j,turn,args["name"],args.get("offset"),
-                                      getattr(callback,"approved_attachment",None))
+                                      getattr(callback,"approved_attachment",None),args.get("index"))
     path=args.get("path","")
     require(isinstance(path,str) and len(path)<=1200 and (not path or path.isprintable()))
     if action=="list":
@@ -188,6 +211,8 @@ async def operate(runtime,j,callback,op,args):
     if action=="attach":
         out=context(j,callback).get("artifact_output")
         name=path.rsplit("/",1)[-1]
+        if out:
+            name=out.available_name(name)
         if not out or name.endswith(".marui.json") or not out.add(name,data,"base64"):
             raise SheetsMcpError("invalid_output_files")
         return {"file":name,"attached":True}

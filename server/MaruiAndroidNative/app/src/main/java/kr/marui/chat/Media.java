@@ -27,7 +27,62 @@ final class Media {
     final MainActivity a;
     Chat.Draft destination;
     Chat target;
-    byte[] saving;
+    String saving;
+    static final int MAX_BYTES = 50 * 1024 * 1024;
+
+    // The local URI is never serialized. Each draft owns its selected file.
+    static final class Selected extends JSONObject {
+        final Uri uri;
+        final long length;
+        Selected(Uri uri, long length, String name, String kind) throws JSONException {
+            this.uri = uri;
+            this.length = length;
+            put("name", name);
+            put("kind", kind);
+            put("binary_size", length);
+        }
+    }
+
+    static long copy(InputStream source, OutputStream destination, long limit) throws IOException {
+        if (source == null) throw new IOException("파일을 읽을 수 없습니다.");
+        byte[] buf = new byte[65536];
+        long total = 0;
+        int count;
+        while ((count = source.read(buf)) != -1) {
+            total += count;
+            if (total > limit) throw new IOException("파일 크기를 확인하세요.");
+            if (destination != null) destination.write(buf, 0, count);
+        }
+        return total;
+    }
+
+    record Upload(ContentResolver resolver, JSONObject body, List<Selected> parts) {
+        static Object prepare(ContentResolver resolver, JSONObject body, JSONArray files) {
+            List<Selected> parts = new ArrayList<>();
+            for (int i = 0; i < files.length(); i++)
+                if (files.opt(i) instanceof Selected selected) parts.add(selected);
+            return parts.isEmpty() ? body : new Upload(resolver,body,parts);
+        }
+
+        void send(javax.net.ssl.HttpsURLConnection connection) throws IOException {
+            byte[] header = (body.toString() + "\n").getBytes(StandardCharsets.UTF_8);
+            long size = header.length;
+            for (Selected file : parts) size += file.length;
+            connection.setRequestProperty("Content-Type", "application/vnd.marui.chat");
+            connection.setReadTimeout(150000);
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(size);
+            try (OutputStream dest = connection.getOutputStream()) {
+                dest.write(header);
+                for (Selected file : parts) {
+                    try (InputStream src = resolver.openInputStream(file.uri)) {
+                        if (copy(src,dest,file.length) != file.length)
+                            throw new IOException("파일이 변경됐습니다. 다시 선택하세요.");
+                    }
+                }
+            }
+        }
+    }
     private java.util.function.Consumer<Uri> picked;
 
     void selectFile(boolean folder, java.util.function.Consumer<Uri> callback) {
@@ -123,14 +178,16 @@ final class Media {
             return;
         }
         if (code == SAVE) {
-            byte[] bytes = saving;
+            String path = saving;
+            Gateway client = a.api;
             saving = null;
-            if (bytes == null || data.getData() == null) return;
+            if (path == null || data.getData() == null) return;
             a.run(
                     () -> {
                         try (OutputStream out =
                                 a.getContentResolver().openOutputStream(data.getData(), "w")) {
-                            out.write(bytes);
+                            if (out == null) throw new IOException("저장할 수 없습니다.");
+                            client.save(path, out);
                         }
                         return true;
                     },
@@ -146,8 +203,8 @@ final class Media {
         if (clip != null)
             for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
         else if (data.getData() != null) uris.add(data.getData());
-        if (uris.size() + draft.files.size() > 4) {
-            a.notice("한 메시지에 최대 4개 파일을 첨부할 수 있습니다.");
+        if (uris.size() + draft.files.size() > 10) {
+            a.notice("한 메시지에 최대 10개 파일을 첨부할 수 있습니다.");
             return;
         }
         a.notice("첨부를 준비하는 중…");
@@ -161,8 +218,8 @@ final class Media {
                     int frames = 0;
                     for (JSONObject f : draft.files) frames += arr(f, "frames").length();
                     for (JSONObject f : files) frames += arr(f, "frames").length();
-                    if (frames > 4 || draft.files.size() + files.size() > 4) {
-                        a.notice("메시지당 파일 4개, 이미지 프레임 4장까지 가능합니다.");
+                    if (frames > 4 || draft.files.size() + files.size() > 10) {
+                        a.notice("메시지당 파일 10개, 이미지 프레임 4장까지 가능합니다.");
                         return;
                     }
                     draft.files.addAll(files);
@@ -196,7 +253,7 @@ final class Media {
             }
         }
         name = name.replaceAll("[\\p{Cntrl}/\\\\]", "_");
-        if (name.length() > 180) name = name.substring(0, 180);
+        if (name.codePointCount(0,name.length()) > 180) name = name.substring(0, name.offsetByCodePoints(0,180));
         String lower = name.toLowerCase(Locale.ROOT);
         if (photo) {
             String mime = resolver.getType(uri);
@@ -257,17 +314,14 @@ final class Media {
                                                         ? "text"
                                                         : "";
         if (kind.isEmpty()) throw new IOException("지원하지 않는 파일 형식입니다.");
-        byte[] bytes = Gateway.read(resolver.openInputStream(uri), 10 * 1024 * 1024);
-        if (bytes.length == 0) throw new IOException("빈 파일입니다.");
-        if (kind.equals("text")) {
-            String text =
-                    StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            if (text.trim().isEmpty() || text.indexOf(0) >= 0)
-                throw new IOException("내용이 있는 UTF-8 파일을 선택하세요.");
-            if (text.length() <= 32000) return obj("kind", kind, "name", name, "text", text);
+        if (size < 0) {
+            try (InputStream src = resolver.openInputStream(uri)) {
+                size = copy(src,null,MAX_BYTES);
+            }
         }
-        return obj(
-                "kind", kind, "name", name, "data", Base64.encodeToString(bytes, Base64.NO_WRAP));
+        if (size == 0 || size > MAX_BYTES)
+            throw new IOException("내용이 있는 50 MiB 이하 파일을 선택하세요.");
+        return new Selected(uri,size,name,kind);
     }
 
     static Bitmap decode(byte[] bytes, int edge) throws IOException {
@@ -346,33 +400,27 @@ final class Media {
             a.notice("파일 이름을 확인하세요.");
             return;
         }
-        a.run(
-                () -> a.api.download(path, 16 * 1024 * 1024),
-                data -> {
-                    try {
-                        if (share) {
-                            Uri uri = ChatImageProvider.stage(a, name, data);
-                            a.startActivity(
-                                    Intent.createChooser(
-                                            new Intent(Intent.ACTION_SEND)
-                                                    .setType("image/*")
-                                                    .putExtra(Intent.EXTRA_STREAM, uri)
-                                                    .addFlags(
-                                                            Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                            "공유"));
-                        } else {
-                            saving = data;
-                            a.startActivityForResult(
-                                    new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                                            .addCategory(Intent.CATEGORY_OPENABLE)
-                                            .setType("application/octet-stream")
-                                            .putExtra(Intent.EXTRA_TITLE, name),
-                                    SAVE);
-                        }
-                    } catch (Exception e) {
-                        saving = null;
-                        a.notice("저장 또는 공유할 수 없습니다.");
-                    }
-                });
+        if (!share) {
+            saving = path;
+            try {
+                a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_TITLE, name), SAVE);
+            } catch (ActivityNotFoundException e) {
+                saving = null;
+                a.notice("저장 위치를 열지 못했습니다.");
+            }
+            return;
+        }
+        a.run(() -> a.api.download(path, 16 * 1024 * 1024), data -> {
+            try {
+                Uri uri = ChatImageProvider.stage(a, name, data);
+                a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                        .setType("image/*").putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "공유"));
+            } catch (Exception e) {
+                a.notice("사진을 공유할 수 없습니다.");
+            }
+        });
     }
 }

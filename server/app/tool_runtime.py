@@ -13,7 +13,7 @@ import aiohttp
 from . import skill_versions, tool_capabilities, tool_testing, artifacts, skill_files, tool_history, tool_policy, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, utc
-from . import vault, private_output
+from . import vault, private_output, secret_contract
 from .tool_controller import CAP, FINISHED, canonical, checksum
 
 log = logging.getLogger(__name__)
@@ -37,6 +37,17 @@ def authorization(j, args):
 
 def job_payload(j,script,args):
     files=tool_testing.sources(script)
+    if j["bridge"] and not script.entry["path"].endswith(".js"):
+        # Keep OperationError, transport failures and credentials out of code recovery.
+        files.append({"path":"_marui_sdk_result.py","source":"""
+_marui_sdk_run = run
+def run(job, operation):
+    try:
+        result = _marui_sdk_run(job, operation)
+    except (TypeError, ValueError, LookupError, ArithmeticError, AttributeError, NameError, AssertionError):
+        return {"error":"script_exception"}
+    return result if isinstance(result,dict) else {"error":"invalid_skill_response"}
+"""})
     if not j["bridge"] and not script.entry["path"].endswith(".js"):
         # Distinguish a definite Python exception from a timeout, lost reply or Docker failure.
         files.append({"path":"_marui_result.py","source":"""
@@ -47,7 +58,8 @@ def run(args):
     except (TypeError, ValueError, LookupError, ArithmeticError, AttributeError, NameError):
         return {"error":"script_exception"}
 """})
-    return {"files":files,"bridge":bool(j["bridge"]),**({"private_input":True} if vault.fields(script) else {}),
+    return {**({"local_private":True} if secret_contract.local_file(script.entry) else {}),
+            "files":files,"bridge":bool(j["bridge"]),**({"private_input":True} if vault.fields(script) else {}),
             "input":{"entry":script.name,"arguments":args, **({"preview_card":True} if
                 j.get("request_id","").startswith("live:") else {})} if j["bridge"] else args}
 
@@ -55,20 +67,35 @@ def run(args):
 FILE_PURPOSES=("temporary","cache","delivery","reusable","permanent","unknown")
 
 
-def attachments(result):
+def unpack_attachments(result, *, chat=True):
     files = result.get("_attachments", [])
     if not isinstance(files, list):
         raise SheetsMcpError("invalid_output_files")
     outputs = []
+    used = set()
     for file in files:
         if (not isinstance(file,dict) or set(file)-{"name","content","encoding","purpose"}
                 or file.get("purpose","unknown") not in FILE_PURPOSES):
             raise SheetsMcpError("invalid_output_files")
         data = artifacts.artifact_bytes(file.get("name"),file.get("content"),file.get("encoding","text"))
-        if data is None:
+        if data is None or not artifacts.valid_name(file["name"],chat=chat):
             raise SheetsMcpError("invalid_output_files")
-        outputs.append((file["name"],data))
-    return artifacts.collect(outputs)
+        name = file["name"]
+        if chat:
+            if name.endswith(".marui.json") and name.casefold() in used:
+                raise SheetsMcpError("invalid_output_files")
+            name = artifacts.unique_name(name,used)
+            used.add(name.casefold())
+        outputs.append((name,data,file.get("purpose","unknown")))
+    return outputs
+
+
+def delivery(result, *, chat=True):
+    return artifacts.package(unpack_attachments(result,chat=chat),chat=chat)
+
+
+def attachments(result, *, chat=True):
+    return [(n,b) for n,b,_ in delivery(result,chat=chat)]
 
 
 async def temporary_target(db,owner,sid,tid,version):
@@ -170,6 +197,10 @@ class Runtime:
                                (session,owner))
             if not row:
                 raise SheetsMcpError("tool_not_allowed")
+            if operations is not None and turn and await db.one("""SELECT 1 FROM tool_jobs
+                    WHERE owner_id=? AND session_id=? AND turn_id=? AND tool_id=? AND bridge=1
+                    AND error='tool_sdk_repair_ready'""",(owner,session,turn,tid)):
+                raise SheetsMcpError("tool_sdk_repair_ready")
             rid = row["managed_service_id"]
             channel = "service:"+rid if rid else "instant" if row["instant"] else "general"
             binding = await tool_policy.service_stamp(db,owner,rid) if rid else None
@@ -226,7 +257,7 @@ class Runtime:
                 await db.run("INSERT INTO vault_jobs VALUES(?,?)",(job["job_id"],auth["proof"]))
                 if auth.get("temporary"):
                     await db.run("INSERT INTO temporary_secret_jobs VALUES(?,?)",(job["job_id"],auth["temporary"]))
-            if channel in tool_policy.CHAT_CHANNELS or tool_capabilities.direct(script.entry.get("operations",[])):
+            if not secret_contract.local_file(script.entry) and (channel in tool_policy.CHAT_CHANNELS or tool_capabilities.direct(script.entry.get("operations",[]))):
                 await db.run("INSERT INTO tool_network_jobs VALUES(?)",(job["job_id"],))
             if file_input:
                 if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND (role='operator' OR runner_file_access)",(owner,)):
@@ -305,7 +336,7 @@ class Runtime:
             except ValueError as exc:
                 raise SheetsMcpError("tool_version_changed") from exc
         if not item or (item.version!=j["version"] and not (for_result and j["error"] in
-                {"tool_repair_ready","tool_rollback_ready"} and not j["result"])):
+                {"tool_repair_ready","tool_rollback_ready","tool_sdk_repair_ready"} and not j["result"])):
             raise SheetsMcpError("tool_version_changed")
         if args is not None and not tool_schema.matches(args,item.entry["input_schema"]):
             raise SheetsMcpError("invalid_skill_arguments")
@@ -434,6 +465,9 @@ class Runtime:
             changed=await self.db.run("""UPDATE tool_jobs SET status=?,finished=?,result=?,error=?,payload=NULL
                 WHERE job_id=? AND finished IS NULL""",(status,time.time(),blob,error,jid))
             if changed:
+                if status=="completed":
+                    from .skill_outcomes import mark_negative
+                    await mark_negative(self.db, j, result)
                 now=time.time()
                 await tool_policy.account(self.db,j["owner_id"],j["tool_id"],j["version"],j["channel"],
                     status=="completed",max(0,now-(j["started"] or j["created"])),now,j.get("turn_id") or jid)
@@ -442,6 +476,7 @@ class Runtime:
         path="/jobs/"+jid
         j=None
         sent=False
+        sdk_blocked=False
         check_output=private_output.guard(None)
         sequence=0
         try:
@@ -482,7 +517,9 @@ class Runtime:
                           "payload_hash":checksum(canonical(payload)),"wheels":script.entry.get("wheels",[])}
                     async with self.db.tx():
                         await self.db.run("UPDATE tool_jobs SET status='preparing' WHERE job_id=?",(jid,))
-                    if j["channel"] in tool_policy.CHAT_CHANNELS or tool_capabilities.direct(script.entry.get("operations",[])):
+                    if secret_contract.local_file(script.entry):
+                        spec["network"]="local_private"
+                    elif j["channel"] in tool_policy.CHAT_CHANNELS or tool_capabilities.direct(script.entry.get("operations",[])):
                         spec["network"]="direct"
                         if "gateway.ai.infer" in script.entry.get("operations",[]):
                             spec["inference"]=True
@@ -501,22 +538,30 @@ class Runtime:
                     data=state.get("data")
                     check_output(data)
                     if status=="completed" and isinstance(data,dict):
-                        files=attachments(data)
+                        files=unpack_attachments(data,chat=j["channel"] in tool_policy.CHAT_CHANNELS)
                         out=getattr(self.callbacks.get(jid),"turn",{}).get("artifact_output")
                         if out and isinstance(self.callbacks.get(jid),tool_capabilities.GeneralOperations):
-                            for file_name,raw in files:
-                                if file_name in out.files:
+                            for file_name,raw,purpose in files:
+                                name = out.available_name(file_name)
+                                if name in out.files:
                                     raise SheetsMcpError("invalid_output_files")
-                                out.files[file_name]=raw
+                                out.files[name]=raw
+                                out.purposes[name]=purpose
                     if status=="completed" and (not isinstance(data,dict) or not tool_schema.matches(data,script.entry.get("output_schema",{}))):
                         status,data="failed",{"error":"invalid_skill_response"}
                     error=None if status=="completed" else (data or {}).get("error",status)
                     if not isinstance(error,str) or len(error)>100 or not error.replace("_","").isalnum():
                         error=None if status=="completed" else "skill_execution_failed"
-                    if (error in {"script_exception","invalid_skill_response"} and not j["bridge"]
+                    if (error in {"script_exception","invalid_skill_response"} and not sdk_blocked
                             and not j["request_id"].startswith("scheduled:")):
                         from .tool_development import recover
-                        reason=await recover(self,j,args,error)
+                        try:
+                            reason=await recover(self,j,args,error)
+                        except (SheetsMcpError,TimeoutError) as failure:
+                            if not j["bridge"] or getattr(failure,"code",None)=="cancelled":
+                                raise
+                            # Keep the original failure when repair eligibility or verification changes.
+                            reason=None
                         if reason:
                             error="tool_"+reason+"_ready"
                     if status=="completed" and j["bridge"]:
@@ -548,6 +593,7 @@ class Runtime:
                         message={"sequence":0,"value":job_payload(j,script,args)}
                         if vault.fields(script):
                             vault.require(state.get("private_input")==1,"vault_runner_upgrade_required")
+                            vault.require(bool(state.get("local_private"))==secret_contract.local_file(script.entry),"vault_runner_upgrade_required")
                             message["private"]=await vault.supply(self.db,fresh,script,args)
                             check_output=private_output.guard(message["private"])
                     try:
@@ -575,7 +621,7 @@ class Runtime:
                             if (j["channel"] in tool_policy.CHAT_CHANNELS and op["operation"] in
                                 {"gateway.confirm","gateway.progress","gateway.runtime","gateway.attachment","gateway.ai.infer"}):
                                 from .job_operations import dispatch
-                                value=await dispatch(self,dict(fresh,operations=active_script.entry["operations"]),op["operation"],op["arguments"])
+                                value=await dispatch(self,dict(fresh,operations=active_script.entry["operations"],local_file=secret_contract.local_file(active_script.entry)),op["operation"],op["arguments"])
                             elif op["operation"] in tool_capabilities.SQLITE:
                                 from . import tool_sqlite
                                 value=await tool_sqlite.apply(self.db,fresh,op["operation"],op["arguments"])
@@ -593,8 +639,12 @@ class Runtime:
                                 value=publish(self,fresh,op["arguments"])
                             else:
                                 value=await self.callbacks[jid](op["operation"],op["arguments"])
+                        if (isinstance(value,dict) and (value.get("approved") is False or "error" in value
+                                or value.get("status") in ("denied","rejected","cancelled","timeout"))):
+                            sdk_blocked=True
                         reply={"ok":True,"value":value}
                     except SheetsMcpError as exc:
+                        sdk_blocked=True
                         reply={"ok":False,"error":exc.code}
                     await self.api("POST",path+"/send",{"sequence":sequence,"value":reply})
                 await asyncio.sleep(.02 if state.get("operation") else .12 if j["bridge"] else .3)

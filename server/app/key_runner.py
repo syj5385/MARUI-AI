@@ -39,7 +39,7 @@ SPEC = {
     **SERVICE_SPEC,
     "description": ("Run Bash as root in the connected Ubuntu Runner at /workspace without shell or file "
                     "approval in general and Instant chat, including Plan. Disk changes persist. "
-                    "Use output_files for workspace attachments. Omit script to attach existing files." + ATTACHMENT_NOTE),
+                    "Use output_files for regular files inside /workspace. Use printable basenames up to 180 characters without leading dot, colon or outer spaces. Duplicate downloads get numbered. Check attachment_errors. Omit script to attach existing files." + ATTACHMENT_NOTE),
 }
 
 
@@ -142,7 +142,7 @@ async def shell_with_files(db, owner, channel, arguments, cancel, export):
     if run_script and not isinstance(arguments.get("script"), str):
         return {"error": "invalid_runner_script"}
     if any(
-        not isinstance(path, str) or not path.isprintable() or not valid_name(Path(path).name)
+        not isinstance(path, str) or not path.isprintable() or not valid_name(Path(path).name,chat=not channel.startswith("service:"))
         or ".." in Path(path).parts or (Path(path).is_absolute() and not path.startswith("/workspace/"))
         for path in paths
     ):
@@ -158,11 +158,11 @@ async def shell_with_files(db, owner, channel, arguments, cancel, export):
 
     attached, errors = [], {}
     for path in paths:
-        name = Path(path).name
+        name = export.available_name(Path(path).name)
         read_script = shlex.join(["python3", "-I", "-c", _READ_ATTACHMENT, path])
         read = await execute(db, owner, channel, {"script": read_script}, cancel)
         if read.get("exit_code") != 0:
-            errors[path] = read.get("error") or ("file_too_large" if read.get("exit_code") == 3 else "file_unreadable")
+            errors[path] = read.get("error") or "file_unreadable"
         elif export.add_runner_file(name, read["stdout"]):
             attached.append(name)
         else:

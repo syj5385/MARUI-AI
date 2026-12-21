@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 import shlex
 
-from . import key_runner, skill_files, tool_history
+from . import chat_uploads, key_runner, skill_files, tool_history
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest
 from .tool_controller import canonical,checksum
@@ -38,7 +38,8 @@ async def exchange(db,owner,channel,args):
                 raw=await proc.stdout.read()
             else:
                 try:
-                    await proc.stdout.readexactly(23*1024**2 if args["action"]=="read" else 1024**2)
+                    limit = chat_uploads.ENCODED_LIMIT + 1024 if args.get("_chat_limit") else 23*1024**2
+                    await proc.stdout.readexactly(limit if args["action"]=="read" else 1024**2)
                     raise SheetsMcpError("runner_size_limit")
                 except asyncio.IncompleteReadError as exc:
                     raw=exc.partial
@@ -130,6 +131,7 @@ async def action(db,owner,channel,args):
                 (s.backend='codex' AND c.codex_access OR s.backend='antigravity' AND c.antigravity_access)""",
                 (owner,args["session"])):
                 raise SheetsMcpError("runner_attachment_denied")
+        args=dict(args,_chat_limit=chat_uploads.FILE_LIMIT)
     if op=="trash" and path.split("/")[0]!="projects":
         async with db.lock:
             policy=await db.one("SELECT policy FROM tool_optimization_settings WHERE owner_id=?",(owner,))

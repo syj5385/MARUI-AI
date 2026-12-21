@@ -124,7 +124,7 @@ async def catalog(db,owner,*,secure=False):
                       if s.skill["id"] in json.loads(r["skill_ids"]) or
                       (managed.get(s.skill["id"])==r["registration_id"] and sessions.get(s.skill["id"])==r["session_id"]))
         tools.append(dict(id=s.tool_id,name=s.name,version=s.version,fields=fields(s) if secure else permanent,
-                          **(dict(binding=secret_contract.binding(s.entry),file_input="gateway.file.input" in s.entry["operations"],
+                          **(dict(local_file=secret_contract.local_file(s.entry),binding=secret_contract.binding(s.entry),file_input="gateway.file.input" in s.entry["operations"],
                                   target_schema=s.entry["input_schema"]["properties"][s.entry["target_field"]]) if secure else {}),
                           **({"session":sessions[s.skill["id"]]} if s.skill["id"] in sessions else {}),
                           target=s.entry["target_field"],stamp=await stamp(db,owner,s),scopes=scopes))
@@ -411,7 +411,11 @@ async def approve(gateway,turn,signal,request,spec,args,*,operations=None):
         if auth:
             request["details"]+="\n"+encoded({"대상":auth["target"],**({"계정 별칭":auth["alias"]} if auth["alias"] else {}),
                 "허용 필드":[f["label"] for f in fields(script)]})
-            request["details"]+="\n도구와 패키지가 허용 필드 원문을 받아 외부·LAN으로 전송할 수 있습니다."
+            if secret_contract.local_file(script.entry):
+                spec=dict(spec,local_file=True)
+                request["details"]+="\n도구와 패키지가 허용 필드 원문을 받습니다. 실행 중 외부·LAN 통신은 차단됩니다."
+            else:
+                request["details"]+="\n도구와 패키지가 허용 필드 원문을 받아 외부·LAN으로 전송할 수 있습니다."
             if auth["ask"] and auth.get("temporary"):
                 request["vault_confirmation"]=True
             elif auth["ask"]:

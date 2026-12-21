@@ -308,7 +308,7 @@ for line in sys.stdin:
                 plan_turns[thread] = instruction.split("Current turn: ",1)[1].split()[0]
                 if "Previous plan validation failed" in instruction:
                     repairing.add(plan_turns[thread])
-            elif instruction.startswith(("Execute this approved", "Write the final answer", "Gateway terminal service workspace")):
+            elif instruction.strip().startswith(("This delegation permits only fresh", "Execute this approved", "Write the final answer", "Gateway terminal service workspace")):
                 pass
             elif instruction.startswith("Use markdown_document"):
                 if "Service workspaces: " in instruction:
@@ -322,6 +322,19 @@ for line in sys.stdin:
     elif method == "turn/start":
         turn = uuid.uuid4().hex
         text = params["input"][0]["text"]
+        if text in ("fixture-cell","fixture-denied","fixture-mismatch"):
+            send(id=rid,result={"turn":{"id":turn}})
+            assert "mcp_1_sheets_batch_update" not in dynamic_tool_names[thread]
+            name="mcp_1_sheets_batch_update" if text=="fixture-denied" else "mcp_1_sheets_read_range"
+            if text=="fixture-denied":
+                send(id=turn+"-forbidden",method="item/tool/call",params={"threadId":thread,"turnId":turn,
+                    "tool":name,"arguments":{}})
+                event("item/completed",threadId=thread,turnId=turn,item={"id":"a","type":"agentMessage","text":"권한 없음"})
+                event("turn/completed", threadId=thread, turn={"id":turn,"status":"completed"})
+            else:
+                memory_call(thread,turn,name,dict(spreadsheet_id="test",range="Stock!B2"),
+                            reply="11개" if text=="fixture-mismatch" else "12개")
+            continue
         if text == "check-schedule-body":
             assert any("예약 실행 중입니다." in block.get("text","") and "결과 본문만" in block["text"]
                        for block in params["input"][1:])
@@ -457,11 +470,20 @@ for line in sys.stdin:
         memories = recent_memories.pop(thread, [])
         lookup = requested_memories.pop(thread, None)
         cache = cache_payload.pop(thread, [])
-        if text.startswith("test-card-order-") or text in {"test-download", "test-invalid-upload-card", "test-inline-ui", "test-interactive-runner", "test-inline-wav"} or text.startswith("test-reuse "):
+        if text.startswith(("test-card-order-","test-bundle-")) or text in {"test-download", "test-invalid-upload-card", "test-inline-ui", "test-interactive-runner", "test-inline-wav"} or text.startswith("test-reuse "):
             assert artifact_token
             start = "<<<MARUI_FILE " + artifact_token + " "
             end = "<<<END_MARUI_FILE " + artifact_token + ">>>"
             payload = start + '{"name":"자료.csv","encoding":"text"}\nname,count\n예시,1\n\n' + end
+            if text.startswith("test-bundle-"):
+                def block(name,data,**options):
+                    return start+json.dumps(dict(name=name,encoding="text",**options))+"\n"+data+"\n"+end
+                if text=="test-bundle-duplicate":
+                    payload="\n".join([block("a.txt","a"),block("a.txt","b"),block(".hidden","c")])
+                else:
+                    n=int(text.rsplit("-",1)[1])
+                    payload="\n".join([block("view.html","<p>ok</p>",preview=True)]+
+                        [block(str(i)+".txt","x") for i in range(n)])
             if text == "test-invalid-upload-card":
                 spec = {"type": "card", "title": "공동생활비", "html": "<form></form>", "runner": {}}
                 payload = (start + '{"name":"upload.marui.json","encoding":"text"}\n' + json.dumps(spec)
@@ -803,7 +825,14 @@ for line in sys.stdin:
                 svc_intent = ("household-ledger", "ledger_query") if (svc_marker and ("household-ledger", "ledger_query") in svc_marker) else ("household-ledger", "dispatch")
             elif text == "앞으로 주유비는 공동생활비로 넣어줘" or text.startswith("지출 기록:") or text.startswith("초안 승인:"):
                 svc_intent = ("household-ledger", "ledger_record") if (svc_marker and ("household-ledger", "ledger_record") in svc_marker) else ("household-ledger", "dispatch")
-            if text.startswith("시험 기관의 공식 주소를 검색"):
+            if text.startswith("fixture-lookup:"):
+                answer=json.dumps(dict(execution_plan=plan_turns.pop(thread),single_lookup=dict(
+                    service_id="stock",intent="dispatch",source=text,request=text.split(":")[1],cache_tier="none")))
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant",delta=answer)
+            elif text.startswith('{"original"') and "fixture-lookup:" in text:
+                answer="종합 완료"
+                event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="assistant",delta=answer)
+            elif text.startswith("시험 기관의 공식 주소를 검색"):
                 assert not {"general_web_open", "general_web_search"} & dynamic_tool_names[thread]
                 assert ("web-search", "dispatch") in svc_marker
                 answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["공식 주소"],

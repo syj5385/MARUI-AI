@@ -368,6 +368,7 @@ class Dispatch:
             if direct and not pinned:
                 return denied("tool_version_changed")
             if name == "tool_describe":
+                from . import secret_contract
                 entry = script.entry
                 chat = self.channel in CHAT_CHANNELS
                 ops = entry.get("operations", [])
@@ -379,7 +380,7 @@ class Dispatch:
                     output_schema=entry["output_schema"], operations=ops,
                     secret_fields=entry.get("secret_fields", []), target_field=entry.get("target_field"),
                     validation={"status":"synthetic_only"},
-                    constraints=dict(direct_schedule=False, requires_runner=requires_runner, network=chat or tool_capabilities.direct(ops),
+                    constraints=dict(direct_schedule=False, requires_runner=requires_runner, network=(chat and not secret_contract.local_file(entry)) or tool_capabilities.direct(ops),
                         timeout=rule(current, tid)["timeout"],
                         approval=("configured SDK first use and separate vault grants. For temporary fields use tool_secure_input and approve each invocation" if chat else "service policy. No temporary credentials"))))
             if args["version"] != script.version:
@@ -390,6 +391,9 @@ class Dispatch:
 
     async def call(self, name, args, invoke):
         ok, raw = await self._call(name,args,invoke)
+        if ok:
+            from .skill_outcomes import feedback
+            raw = await feedback(self, name, args, raw)
         if not ok and isinstance(raw,str) and len(raw)<8192:
             try:
                 result=json.loads(raw)
@@ -517,7 +521,7 @@ class Dispatch:
                     if "gateway.preview" in details["operations"] and self.channel in CHAT_CHANNELS:
                         details["constraints"]["stream_card"]={"max_seconds":rule(cfg,tid)["timeout"],
                             "format":"preview:true .marui.json with stream {label, tool_id, version, arguments}. Public inputs only. User confirms playback on the card."}
-                    details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=self.channel in CHAT_CHANNELS or tool_capabilities.direct(details["operations"]),
+                    details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=(self.channel in CHAT_CHANNELS and not secret_contract.local_file(script.entry)) or tool_capabilities.direct(details["operations"]),
                         requires_runner=self.channel.startswith("service:") or any(op.startswith("gateway.file.") and op!="gateway.file.input" for op in details["operations"]), direct_schedule=not temporary and permitted(details["operations"],service=self.channel.startswith("service:")) and not (details["secret_fields"] and self.channel.startswith("service:")), memory_mib=256,
                         schedule_delivery="instant", schedule_approval="automatic")
                 elif tid.startswith("gateway."):

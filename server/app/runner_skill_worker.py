@@ -35,7 +35,7 @@ def bind_sdk(credentials=None):
     def invoke(name, /, **arguments):
         if name == "gateway.secret":
             field=arguments.get("field")
-            if not live or not credentials or field not in credentials:
+            if not credentials or field not in credentials:
                 raise OperationError("credential_required")
             return {"value":credentials[field]}
         if name == "gateway.network" and not arguments:
@@ -46,7 +46,7 @@ def bind_sdk(credentials=None):
 
 def main():
     job = json.loads(sys.stdin.readline())
-    private = json.loads(sys.stdin.readline()) if job.get("private_input") and globals().get("DIRECT", False) else {}
+    private = json.loads(sys.stdin.readline()) if job.get("private_input") and (globals().get("DIRECT", False) or globals().get("LOCAL_PRIVATE", False)) else {}
     namespace = {"__name__": "skill", "OperationError": OperationError}
     with contextlib.redirect_stdout(sys.stderr):
         for file in job["files"]:

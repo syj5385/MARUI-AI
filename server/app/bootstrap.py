@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import instant
+from . import instant, preflight
 from .backend import BackendError
 from .general_context import AGENTS, BOOTSTRAP, IDENTITY, SOUL, PROFILE, PERSONA, KST, insert_entry
 from .general_instructions import general_session_message, memory_veto, visible_request, QUOTED_TEXT
@@ -138,9 +138,19 @@ async def handle(service, turn):
             data = {"request": message, "active": active}
             if active:
                 data.update(documents=docs, confirmed=sorted(filled(docs)), previous_question=last, pending=pending)
+            instructions = PROMPT if active else (
+                'Return {"action":"resume","evidence":"exact current words"} only for explicit resumption of first meeting setup, else {"action":"none"}.')
+            deferred = (row["state"] == "deferred" and turn.get("backend") == "codex"
+                        and turn.get("plan_mode") == 0 and message.strip())
+            if deferred:
+                from .schedules import start_preview
+                turn["_classifier_epoch"] = await service.classifiers.identity(turn)
+                start_preview(service, turn, message, row["revision"])
             async with asyncio.timeout(60):
-                response = await instant.auxiliary(service, turn, encoded(data), instructions=PROMPT if active else
-                    'Return {"action":"resume","evidence":"exact current words"} only for explicit resumption of first meeting setup, else {"action":"none"}.')
+                if deferred:
+                    response = await preflight.classify(service, turn, "setup", encoded(data), instructions)
+                else:
+                    response = await instant.auxiliary(service, turn, encoded(data), instructions=instructions)
             decision = Decision.model_validate_json(response)
             if not active and decision.action != "resume":
                 return False

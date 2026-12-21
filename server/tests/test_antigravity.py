@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from app.antigravity import PRODUCT_GUIDE, Antigravity, marui_terminal_bridge, read_product_guide
+from app.attachments import IMAGE_RPC_LIMIT
 from app.approvals import instruction_decision
 from app.main import create_app
 from app.store import Store, digest
@@ -297,7 +298,8 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
             writer.close()
             await writer.wait_closed()
 
-    async with await asyncio.start_unix_server(acp, path=socket), await asyncio.start_unix_server(
+    # The fake ACP reader consumes an entire prompt line, unlike the streaming relay.
+    async with await asyncio.start_unix_server(acp, path=socket, limit=IMAGE_RPC_LIMIT), await asyncio.start_unix_server(
         cleanup, path="control.sock",
     ):
         store = Store(tmp_path / "db")

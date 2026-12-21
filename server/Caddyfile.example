@@ -13,7 +13,7 @@ https://localhost {
     max_size 23MiB
   }
   request_body @chat_upload {
-    max_size 56MiB
+    max_size 504MiB
   }
   request_body @large_request {
     max_size 2MiB

@@ -341,7 +341,7 @@ def operate(args):
         st=checked(fd,key,token)
         check(("trash" in item)==(action in ("restore","purge")) or action=="inspect")
         if action=="read":
-            return {"content":base64.b64encode(read(fd,key,token)).decode()}
+            return {"content":base64.b64encode(read(fd,key,token,args.get("_chat_limit",LIMIT))).decode()}
         if action=="inspect":
             return inspect(fd,key,token)
         if action=="protect":

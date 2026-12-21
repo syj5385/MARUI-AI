@@ -36,7 +36,7 @@ async def status(db, owner):
     return {"running":owner in db.diagnostic_tasks, "items":rows}
 
 
-async def inspect_tool(db, owner, tool):
+async def inspect_tool(db, owner, tool, reports=None):
     tid, name = tool["id"], tool["name"]
     async with db.lock:
         c = await db.one("""SELECT runner_enabled,role,service_development_access,shell_access FROM clients
@@ -87,7 +87,10 @@ async def inspect_tool(db, owner, tool):
         if not result.get("valid"):
             return "failed","invalid_tool_source"
         return "unchecked","test_example_required"
-    await tool_testing.verify(db.tool_runtime,owner,item)
+    baseline = await tool_testing.verify(db.tool_runtime,owner,item)
+    if reports is not None:
+        from . import skill_outcomes
+        reports[tid] = skill_outcomes.summary(item, baseline)
     return "passed","synthetic_only"
 
 
@@ -99,17 +102,22 @@ def run(case):
 """
 
 
-async def run(db,owner,rid,tools):
+async def run(db,owner,rid,tools,turn=None):
     try:
         for tool in tools:
             try:
-                state,reason=await inspect_tool(db,owner,tool)
+                reports = {}
+                state,reason=await inspect_tool(db,owner,tool,reports)
             except SheetsMcpError as exc:
                 reason=exc.code
                 state="blocked" if reason in {"package_not_approved","environment_budget","isolation_unavailable"} else "failed"
             except Exception:
                 state,reason="failed","diagnostic_error"
             async with db.tx():
+                if turn and reports and state=="passed" and await db.one(
+                    "SELECT 1 FROM turns WHERE turn_id=? AND session_id=?", (turn["turn_id"],turn["session_id"])):
+                    from . import skill_outcomes
+                    await skill_outcomes.record(db,turn,reports)
                 await db.run("""UPDATE tool_diagnostics SET status=?,reason=?,checked=?
                     WHERE owner_id=? AND tool_id=? AND version=? AND run_id=?""",
                     (state,reason,time.time(),owner,tool["id"],tool["version"],rid))
@@ -122,7 +130,7 @@ async def run(db,owner,rid,tools):
             db.diagnostic_tasks.pop(owner,None)
 
 
-async def start(db,owner,body,*,maintenance=False):
+async def start(db,owner,body,*,maintenance=False,turn=None):
     report=await tool_library.inventory(db,owner)
     if not report:
         raise SheetsMcpError("tool_not_allowed")
@@ -154,6 +162,6 @@ async def start(db,owner,body,*,maintenance=False):
             await db.run("INSERT OR REPLACE INTO tool_diagnostics VALUES(?,?,?,?,'running',NULL,NULL)",
                          (owner,t["id"],t["version"],rid))
         # One gateway worker. Reserve this key before yielding the transaction.
-        db.diagnostic_tasks[owner]=asyncio.create_task(run(db,owner,rid,tools))
+        db.diagnostic_tasks[owner]=asyncio.create_task(run(db,owner,rid,tools,turn))
     return {"run_id":rid,"total":len(tools)}
 

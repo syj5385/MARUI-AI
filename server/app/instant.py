@@ -22,9 +22,11 @@ details. Omit repetition, secrets and tool logs. No preamble. Stay under 1200 ch
 async def release(conn, sid):
     conn.general_context.pop(sid, None)
     try:
-        await conn.call("thread/unsubscribe", {"threadId": sid})
+        result = await conn.call("thread/unsubscribe", {"threadId": sid})
+        return isinstance(result, dict) and result.get("status") == "unsubscribed"
     except BackendError:
         log.warning("Could not release ephemeral Instant thread")
+        return False
 
 
 async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
@@ -54,7 +56,10 @@ async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
             return answer
         finally:
             await discard_agent(service, sid)
-    # A separate, short-lived app server keeps auxiliary turns independent of active chats.
+    if role := turn.get("_classifier"):
+        async with service.classifiers.lease(turn, role, signal) as backend:
+            return await codex_auxiliary(backend, signal, turn, text, instructions)
+    # All other auxiliary turns still use disposable processes.
     backend = Codex(service.codex.command if service.codex.test else None)
     try:
         return await codex_auxiliary(backend, signal, turn, text, instructions)
@@ -106,7 +111,9 @@ async def codex_auxiliary(backend, signal, turn, text, instructions):
     finally:
         conn.listeners.pop(sid, None)
         conn.tool_handlers.pop(sid, None)
-        await release(conn, sid)
+        # Never pool a process after an unconfirmed release.
+        if not await release(conn, sid) and turn.get("_classifier"):
+            await backend.stop()
 
 
 async def discard_agent(service, sid):

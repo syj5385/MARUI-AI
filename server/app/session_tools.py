@@ -42,7 +42,7 @@ async def previous(db, owner, sid, item, version):
     return old
 
 
-async def replace(flow, item, args, config, channel, revision):
+async def replace(flow, item, args, config, channel, revision, *, completed_job=None):
     """Compare again after approvals and tests. Change both lookup and execution in one transaction."""
     db, sid = flow.db, flow.turn["session_id"]
     saved = await flow.session_target(args, config, channel)
@@ -52,7 +52,11 @@ async def replace(flow, item, args, config, channel, revision):
     # General and Instant use the package editor even for a single entry.
     if not channel.startswith("service:"):
         raise SheetsMcpError("tool_session_mismatch")
-    await check_idle(db, flow.owner, item.tool_id)
+    if completed_job is None:
+        await check_idle(db, flow.owner, item.tool_id)
+    elif await db.one("""SELECT 1 FROM tool_jobs WHERE owner_id=? AND tool_id=? AND finished IS NULL
+            AND job_id<>?""",(flow.owner,item.tool_id,completed_job)):
+        raise SheetsMcpError("tool_in_use")
     if saved.version != item.version:
         if not await db.one("SELECT 1 FROM session_tool_history WHERE session_id=? AND name=?", (sid,item.name)):
             await record(db,sid,saved,"baseline")
@@ -71,6 +75,7 @@ async def replace(flow, item, args, config, channel, revision):
 
 async def manage(flow, args):
     from .tool_development import access
+    from . import skill_outcomes
     db, owner, sid = flow.db, flow.owner, flow.turn["session_id"]
     action = args["action"]
     async with db.tx():
@@ -111,11 +116,17 @@ async def manage(flow, args):
                 (sid,item.name,mode))
             return dict(result,mode=mode,channel=ch)
         if action=="diagnosis":
-            return result | json.loads(state["diagnosis"] or '{"status":"unchecked"}')
+            diagnosis = json.loads(state["diagnosis"] or '{"status":"unchecked"}')
+            if diagnosis["status"] == "passed":
+                report = await skill_outcomes.previous(db,sid,tid,item.version)
+                if report:
+                    diagnosis["test_coverage"] = {tid:report}
+            return result | diagnosis
         assert action=="diagnose"
     diagnosis = dict(status="passed",reason="synthetic_only")
     try:
-        await tool_testing.verify(db.tool_runtime,owner,item)
+        baseline = await tool_testing.verify(db.tool_runtime,owner,item)
+        diagnosis["test_coverage"] = {tid: skill_outcomes.summary(item, baseline)}
     except SheetsMcpError as exc:
         diagnosis = dict(status="failed",reason=exc.code)
     diagnosis["checked"] = time.time()
@@ -126,5 +137,7 @@ async def manage(flow, args):
             raise SheetsMcpError("tool_binding_changed")
         await db.run("""INSERT INTO session_tool_settings(session_id,name,diagnosis) VALUES(?,?,?)
             ON CONFLICT(session_id,name) DO UPDATE SET diagnosis=excluded.diagnosis""",
-            (sid,item.name,encoded(diagnosis)))
+            (sid,item.name,encoded({k:v for k,v in diagnosis.items() if k!="test_coverage"})))
+        if "test_coverage" in diagnosis:
+            await skill_outcomes.record(db,flow.turn,diagnosis["test_coverage"])
     return result | diagnosis

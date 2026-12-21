@@ -163,12 +163,12 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
   }
   function measure(force = false) {
     const box = body.getBoundingClientRect();
-    const margin = Math.max(0, parseFloat(getComputedStyle(body).marginBottom) || 0);
     const root = document.documentElement;
-    // scrollHeight includes overflowing charts and positioned content. Only use the root
-    // extent when it exceeds the viewport so a shorter layout can also shrink the card.
+    // The auto-height flow root includes margins collapsed through body. Its box,
+    // unlike scrollHeight, also shrinks below the current iframe height.
+    const content = Math.ceil(root.getBoundingClientRect().bottom);
     const overflow = root.scrollHeight > window.innerHeight ? root.scrollHeight : 0;
-    const height = Math.max(1, Math.ceil(box.bottom + margin), overflow);
+    const height = Math.max(1, content, Math.ceil(box.bottom), overflow);
     const ready = document.readyState === "complete" && (box.height > 0 || overflow > 0 ||
       Array.from(body.children).some(element => element.getBoundingClientRect().height > 0));
     if (force || height !== last || ready !== lastReady) {
@@ -208,7 +208,9 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
     schedule();
   });
   scan(body);
-  new ResizeObserver(schedule).observe(body);
+  const resize = new ResizeObserver(schedule);
+  resize.observe(body);
+  resize.observe(document.documentElement);
   new MutationObserver(records => {
     for (const record of records) {
       if (record.type === "attributes") expand(record.target);

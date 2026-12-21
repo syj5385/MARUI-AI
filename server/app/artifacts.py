@@ -1,4 +1,5 @@
 """Turn-scoped downloadable files from generated content."""
+import asyncio
 import base64
 import binascii
 import io
@@ -10,8 +11,8 @@ from urllib.parse import quote
 MAX_FILES = 5
 
 
-def valid_name(name):
-    return (isinstance(name, str) and 0 < len(name) <= 160 and name == name.strip()
+def valid_name(name, *, chat=True):
+    return (isinstance(name, str) and 0 < len(name) <= (180 if chat else 160) and name == name.strip()
             and not name.startswith(".") and name.isprintable()
             and not any(char in name for char in '/\\:'))
 
@@ -31,25 +32,90 @@ def artifact_bytes(name, content, encoding):
     return data
 
 
-def collect(files):
-    """Cards are controls, never hide them inside the download archive."""
-    regular=[(n,b) for n,b in files if not n.endswith(".marui.json")]
+def unique_name(name, used):
+    """Match the final name on case-insensitive filesystems as well."""
+    if name.casefold() not in used:
+        return name
+    stem, dot, ext = name.rpartition(".")
+    if not dot or len(ext)>40:
+        stem, dot, ext = name, "", ""
+    number = 2
+    while True:
+        suffix = f" ({number}){dot}{ext}"
+        candidate = stem[:180-len(suffix)] + suffix
+        if candidate.casefold() not in used:
+            return candidate
+        number += 1
+
+
+def package(files, previews=(), *, chat=True):
+    """Keep purpose paired with its bytes throughout sorting and bundling."""
+    separate, regular = [], []
+    for name,data,purpose in files:
+        group = separate if name.endswith(".marui.json") or (chat and name in previews) else regular
+        group.append((name,data,purpose))
     if len(regular)<=MAX_FILES:
         return files
-    stream=io.BytesIO()
+    stream = io.BytesIO()
     with zipfile.ZipFile(stream,"w",zipfile.ZIP_DEFLATED,allowZip64=True) as bundle:
         used=set()
-        for name,data in regular:
-            if not valid_name(name):
+        for name,data,_ in regular:
+            if not valid_name(name,chat=chat):
                 raise ValueError("invalid_output_files")
-            unique=name
-            i=1
-            while unique.casefold() in used:
-                i+=1
-                unique=f"{i}-{name}"
+            if chat:
+                unique = unique_name(name,used)
+            else:
+                unique = name
+                number = 1
+                while unique.casefold() in used:
+                    number += 1
+                    unique = f"{number}-{name}"
             used.add(unique.casefold())
             bundle.writestr(unique,data)
-    return [(n,b) for n,b in files if n.endswith(".marui.json")]+[("attachments.zip",stream.getvalue())]
+    purposes = {purpose for _,_,purpose in regular}
+    label = purposes.pop() if len(purposes)==1 else "unknown"
+    filename = unique_name("attachments.zip",{n.casefold() for n,_,_ in separate})
+    return separate+[(filename,stream.getvalue(),label)]
+
+
+def collect(files, previews=(), *, chat=True):
+    return [(name,data) for name,data,_ in package([(n,b,None) for n,b in files],previews,chat=chat)]
+
+
+async def finalize_plan(db, tid):
+    """Only consolidate the parent copy. Child references and view positions stay valid."""
+    rows = await db.all("""SELECT a.position,a.name,v.mime,p.purpose FROM reply_artifacts a
+        LEFT JOIN reply_views v USING(turn_id,position)
+        LEFT JOIN tool_attachment_purposes p USING(turn_id,position)
+        WHERE turn_id=? ORDER BY position""",(tid,))
+    used = {r["name"].casefold() for r in rows if r["mime"] or r["name"].endswith(".marui.json")}
+    downloads = []
+    for row in rows:
+        if row["mime"] or row["name"].endswith(".marui.json"):
+            continue
+        name = unique_name(row["name"], used)
+        used.add(name.casefold())
+        if name != row["name"]:
+            await db.run("UPDATE reply_artifacts SET name=? WHERE turn_id=? AND position=?",(name,tid,row["position"]))
+        downloads.append(row)
+    if len(downloads)<=MAX_FILES:
+        return
+    # Fetch one file at a time. Do not expand user-provided archives.
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED,allowZip64=True) as archive:
+        for row in downloads:
+            args = (tid,row["position"])
+            file = await db.one("SELECT name,data FROM reply_artifacts WHERE turn_id=? AND position=?",args)
+            if not valid_name(file["name"]):
+                raise ValueError("invalid_output_files")
+            await asyncio.to_thread(archive.writestr,file["name"],file["data"])
+            await db.run("DELETE FROM reply_artifacts WHERE turn_id=? AND position=?",args)
+    pos = downloads[0]["position"]
+    keep = {r["name"].casefold() for r in rows if r["mime"] or r["name"].endswith(".marui.json")}
+    await db.run("INSERT INTO reply_artifacts VALUES(?,?,?,?)",(tid,pos,unique_name("attachments.zip",keep),buffer.getvalue()))
+    purposes = {r["purpose"] for r in downloads}
+    if any(purposes):
+        await db.run("INSERT INTO tool_attachment_purposes VALUES(?,?,?)",(tid,pos,purposes.pop() if len(purposes)==1 else "unknown"))
 
 
 def reference(session_id, turn_id, row):
@@ -113,6 +179,11 @@ async def copy_artifacts(db, source, destination, *, append=False, general_plan_
     """, (destination, offset, source, general_plan_step))
 
 
+    await db.run("""INSERT INTO tool_attachment_purposes(turn_id,position,purpose)
+        SELECT ?,position+?,purpose FROM tool_attachment_purposes WHERE turn_id=?
+        ON CONFLICT(turn_id,position) DO NOTHING""",(destination,offset,source))
+
+
 class OutputTail:
     def __init__(self, start):
         self.start = start
@@ -141,7 +212,10 @@ class OutputTail:
 
 
 class ArtifactOutput:
-    def __init__(self):
+    def __init__(self, *, chat=True):
+        self.chat = chat
+        self.errors = []
+        self.purposes = {}
         self.token = token_urlsafe(18)
         self.start = f"<<<MARUI_FILE {self.token} "
         self.end = f"<<<END_MARUI_FILE {self.token}>>>"
@@ -216,6 +290,11 @@ class ArtifactOutput:
             "send only the routing marker and let the service return the requested files. "
             "For files on the Ubuntu runner use ubuntu_runner_shell with output_files, including for a previously created file. Omit script to attach an existing file directly. Never print runner file bytes into the conversation. For terminal_run_code, request the filenames in output_files; "
             "the Gateway attaches those files automatically."
+            + (" In general/Instant the full response is limited to 2,000,000 characters including base64. "
+               "Prefer a connected runner or tool for large outputs. Use printable names of 1-180 characters, "
+               "no leading dot, outer spaces, slash, backslash or colon. Duplicate downloads get numbered. "
+               "Cards and displayed previews stay separate from the final ZIP. Check attachment_errors, "
+               "retry only missing files without repeating writes." if self.chat else "")
         )
 
     def visible(self, delta):
@@ -235,8 +314,13 @@ class ArtifactOutput:
             text, self.intro, self.streaming = self.intro, "", True
         return text
 
+    def available_name(self, name):
+        if not self.chat or not valid_name(name) or name.endswith(".marui.json"):
+            return name
+        return unique_name(name,{n.casefold() for n in self.files})
+
     def add(self, name, content, encoding):
-        if not valid_name(name) or name in self.files:
+        if not valid_name(name,chat=self.chat) or name in self.files:
             return False
         data = artifact_bytes(name, content, encoding)
         if data is None:
@@ -267,7 +351,7 @@ class ArtifactOutput:
         if not marker:
             return output
         caption = ""
-        for block in remainder.split(self.start):
+        for index, block in enumerate(remainder.split(self.start), 1):
             header, newline, rest = block.partition("\n")
             contents, end, after = rest.partition("\n" + self.end)
             if rest.startswith(self.end):
@@ -324,7 +408,10 @@ class ArtifactOutput:
                     self.invalid_preview = True
                     continue
             if set(metadata) == {"name", "encoding"}:
-                self.add(metadata["name"], contents, metadata["encoding"])
+                name = self.available_name(metadata["name"])
+                if not self.add(name, contents, metadata["encoding"]) and self.chat:
+                    reason = "파일명" if not valid_name(name) else "카드 이름 중복" if name in self.files else "인코딩"
+                    self.errors.append(f"{index}번째 파일 · {reason} 확인")
             elif self.catalog is not None:
                 self.invalid_preview = True
         return "\n\n".join(part for part in (visible.rstrip(), caption) if part)

@@ -2,6 +2,8 @@
 from .store import encoded
 
 REASONS={
+    "tool_sdk_repair_ready": ("SDK 도구 수정본을 모의 시험으로 검증하고 저장했습니다.","실제 작업은 재실행하지 않았습니다. 이전 실행 결과를 확인하고 새 요청에서 버전과 승인을 확인하세요."),
+    "invalid_secret_contract": ("보안 입력 규격이 맞지 않습니다.","detail.path와 hint를 확인하세요. 로컬 첨부 암호는 requests.attachment_contract를 사용하세요."),
     "temporary_secret_required": ("이 대화와 대상에 맞는 임시 입력이 없습니다.","필드와 대상을 확인하고 tool_secure_input으로 임시 입력을 요청하세요."),
     "temporary_secret_expired": ("임시 입력이 교체됐거나 원래 요청이 만료됐습니다.","원래 첨부와 대화 맥락을 확인하세요. 실행을 자동 반복하지 마세요."),
     "temporary_secret_unavailable": ("현재 채널에서 임시 입력을 사용할 수 없습니다.","원래 일반 대화나 Instant에서 요청하세요."),
@@ -49,4 +51,6 @@ def explain(code,detail=None):
             "exhausted":"수정본도 검증을 통과하지 못했습니다.",
         }.get(status,"자동 수정을 마치지 못했습니다.")
         fix="detail의 최초 실패와 latest_failure, repair를 구분하세요. 합성 입력과 모의 응답을 점검하고 실제 요청은 다시 실행하지 마세요."
+    if isinstance(detail,dict) and detail.get("stage")=="definition" and detail.get("hint"):
+        fix=detail["hint"]
     return dict(error=code,detail=detail,reason=reason,next=fix)

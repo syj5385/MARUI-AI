@@ -11,8 +11,8 @@ android {
         applicationId = "local.llmgateway.marui"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "2.12"
+        versionCode = 24
+        versionName = "2.13"
     }
 
     compileOptions {

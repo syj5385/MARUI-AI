@@ -421,7 +421,7 @@ window.runnerFiles=(()=>{
         const target=await targetPath("ZIP으로 압축",join(path,"archive.zip"));
         if (target) await commit("zip",{items:items.map(ref),target});
       }},
-      {label:"대화에 첨부",icon:"chat",enabled:any && items.length<=4 && items.every(r=>!r.directory),run:()=>attach(items)},
+      {label:"대화에 첨부",icon:"chat",enabled:any && items.length<=chatFileCount && items.every(r=>!r.directory),run:()=>attach(items)},
       {label:"이름 변경",icon:"rename",enabled:only,menuOnly:true,run:()=>batch("rename",items)},
       {label:"ZIP 압축 풀기",icon:"unpack",enabled:zip,menuOnly:true,run:async()=>{
         const target=await targetPath("압축 풀기",only.path.slice(0,-4));
@@ -581,7 +581,7 @@ window.runnerFiles=(()=>{
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   }
   async function attach(items) {
-    if (items.length>4) throw Error("한 번에 파일 4개까지 첨부할 수 있습니다.");
+    checkChatDraft(items);
     const list=node("div","settings-group");
     const all=[...sessions];
     let next=nextOffset;
@@ -602,15 +602,10 @@ window.runnerFiles=(()=>{
     const prepared=[];
     for (const item of items) {
       const media=/\.(png|jpe?g|gif|webp|heic|heif|avif|mp4|mov|m4v|webm)$/i.test(item.name);
-      if (item.size>(media?16777216:chatFileLimit)) throw Error("대화 첨부 용량 한도를 초과했습니다.");
+      if (item.size>chatFileLimit) throw Error("대화에 첨부할 파일은 50 MiB까지 선택하세요.");
       prepared.push(await prepareAttachment(new File([await bytes(item,sid)],item.name),media?"media":"text"));
     }
-    const check=files=>{
-      const pending=files.concat(prepared);
-      if (pending.length>4 || pending.reduce((n,f)=>n+(f.frames?.length||0),0)>4)
-        throw Error("기존 초안을 포함한 첨부 한도를 초과했습니다.");
-      return pending;
-    };
+    const check=files=>checkChatDraft(files.concat(prepared));
     check(sid===selected?.session_id?attachments:sessionDrafts.get(sid)?.files||[]);
     if (currentSettingsPanel==="skill" && !window.chatSkillsPanel.canLeave()) return;
     if (sid!==selected?.session_id) await openSession(sid);

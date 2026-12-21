@@ -18,6 +18,7 @@ const levels = { none: "없음", minimal: "최소", low: "낮음", medium: "보�
 const effortNames = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra High", max: "Max", ultra: "Ultra" };
 const errors = {
   preview_generation_failed: "시각화 카드 생성 실패",
+  invalid_output_files: "첨부파일을 만들지 못했습니다. 파일명과 인코딩을 확인하세요.",
   invalid_tool_rule:"현재 연결에 적용할 수 없는 설정입니다.",
   unsupported_tool_schema:"지원하지 않는 입력 또는 출력 규격이 있습니다.",
   vault_changed:"연결이나 예약이 변경됐습니다. 보관함을 다시 열고 확인하세요.",
@@ -36,6 +37,7 @@ const errors = {
   retired_transport:"이전 중계 방식입니다. 직접 통신 도구로 전환하세요.",
   private_output:"도구 출력에서 비밀값이 감지되어 전달을 중단했습니다.",
   skill_export_blocked:"보안상 제외할 파일, 인증정보 또는 패키지 크기를 확인하세요.",
+  tool_sdk_repair_ready:"SDK 도구 수정본 검증 완료 · 실제 작업은 재실행하지 않았습니다.",
   tool_repair_ready:"수정본 검증 완료 · 새 버전으로 실행해 주세요.",
   tool_rollback_ready:"정상 버전으로 복구했습니다. 새 버전으로 실행해 주세요.",
   gateway_capability_pending:"Gateway 기능 추가가 필요해 실행을 보류했습니다.",
@@ -102,7 +104,7 @@ const errors = {
   antigravity_option_unavailable: "이 모델이 지원하는 설정을 다시 선택하세요.",
   model_image_input_unsupported: "사진이나 동영상을 보내려면 이미지 입력을 지원하는 모델을 선택하세요.",
   body_too_large: "전송 용량을 초과했습니다. 첨부 파일을 나누어 보내세요.",
-  chat_file_too_large: "문서·코드·오디오·압축 파일은 파일당 10MB까지 첨부할 수 있습니다.",
+  chat_file_too_large: "문서·코드·오디오·압축 파일은 파일당 50MiB까지 첨부할 수 있습니다.",
   chat_file_invalid: "첨부 파일을 읽지 못했습니다. 다시 선택하세요.",
   chat_text_invalid: "내용이 있는 UTF-8 텍스트 파일을 선택하세요.",
   chat_audio_invalid: "MP3, WAV 또는 M4A 형식과 파일 손상 여부를 확인하세요.",
@@ -110,7 +112,7 @@ const errors = {
   chat_archive_invalid: "압축 파일을 읽지 못했습니다. 손상 여부를 확인하고 암호나 분할 압축을 해제하세요.",
   chat_reader_limit: "파일 처리 한도를 초과했습니다. 파일을 작게 나눠 다시 보내세요.",
   chat_zip_invalid: "ZIP 파일을 읽지 못했습니다. 손상 여부를 확인하세요.",
-  chat_zip_limit: "압축 파일은 항목 1,024개, 압축 해제 후 합계 64MB까지 지원합니다.",
+  chat_zip_limit: "압축 파일은 항목 4,096개, 압축 해제 후 합계 256MiB까지 지원합니다.",
   chat_zip_unsafe: "압축 파일 내부에 허용되지 않는 경로나 링크가 있습니다.",
   chat_zip_unsupported: "암호가 없는 일반 ZIP(저장 또는 Deflate)을 선택하세요.",
   too_many_attachment_images: "한 메시지에 사진과 동영상 프레임을 합쳐 4장까지 보낼 수 있습니다.",
@@ -715,7 +717,7 @@ function describe(error) {
 async function request(path, options = {}) {
   const headers = new Headers(options.headers);
   headers.set("X-Chat-Client", "web");
-  if (options.body) headers.set("Content-Type", "application/json");
+  if (options.body) headers.set("Content-Type", options.body instanceof Blob ? options.body.type : "application/json");
   const response = await fetch(path, {
     ...options, headers, cache: "no-store", credentials: "same-origin", redirect: "error",
   });
@@ -735,7 +737,7 @@ async function request(path, options = {}) {
 }
 
 async function api(path, method = "GET", body, headers) {
-  const payload=body===undefined?undefined:JSON.stringify(body);
+  const payload=body===undefined || body instanceof Blob ? body : JSON.stringify(body);
   try {
     return await (await request(path,{method,body:payload,headers})).json();
   } catch(error) {
@@ -3087,7 +3089,9 @@ function showTurnOutcome(text, turn, input, userArticle = null) {
   if (turn.tool_schedule && !turn.schedule_result) window.scheduleUI?.occurrence(text.parentElement, turn.tool_schedule);
   if (turn.optimization) optimizationCard(text.parentElement,turn.optimization);
   const canRetry = retryable.has(turn.status);
-  const details = (turn.notices || []).map((code) => code.startsWith("library_edit:") ? code.slice(13) : toolNotices[code]).filter(Boolean);
+  const notices = (turn.notices || []).map((code) => code.startsWith("library_edit:") ? code.slice(13) : toolNotices[code]).filter(Boolean);
+  const finishedBuilds = new Set(notices.map(line => line.match(/^(‘[a-z][a-z0-9_]{0,47}’) 개발 제출 \d+ ·/)?.[1]).filter(Boolean));
+  const details = notices.filter(line => !finishedBuilds.has(line.match(/^(‘[a-z][a-z0-9_]{0,47}’) 스킬을 (?:개발|스킬 라이브러리에 등록)합니다\.$/)?.[1]));
   const assistantArticle = text.parentElement;
   if (details.length) {
     const noticeBox = node("div", "turn-notices");
@@ -3808,7 +3812,7 @@ function approvalCard(path, approval) {
   const execution = approval.execution;
   if (execution) {
     card.append(node("p","muted",(approval.temporary_secret?"이 실행에 임시 비밀값을 사용할까요?":"이 도구를 계속 사용할까요?")+" 사용 SDK · "+(execution.operations.join(", ")||"없음")+
-      " · 실행 중 외부·LAN 통신 가능"));
+      (execution.direct===false?" · 실행 중 외부·LAN 통신 차단":" · 실행 중 외부·LAN 통신 가능")));
     choices.length=0;
     if (!approval.temporary_secret && (!approval.vault_confirmation || execution.mode!=="auto")) choices.push(["tool_auto","자동 승인"]);
     choices.push(["deny","거절"],["allow","이번만 허용"]);
@@ -4378,7 +4382,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     if (clarificationTurn) payload.reply_to_clarification = clarificationTurn;
     if (autoTitle) payload.auto_title = true;
     if (files.length) payload.attachments = files;
-    const turn = await api(sessionPath(targetSession.session_id) + "/chat", "POST", payload, { "Idempotency-Key": newRequestId() });
+    const turn = await api(sessionPath(targetSession.session_id) + "/chat", "POST", chatPayload(payload), { "Idempotency-Key": newRequestId() });
     if (autoTitle) void watchTitle(targetSession.session_id);
     if (!clarificationTurn) {
       el("prompt").value = "";
@@ -4803,7 +4807,25 @@ function jpegFrame(media, width, height) {
   throw new Error("사진 또는 동영상 프레임을 처리할 수 없습니다.");
 }
 
-const chatFileLimit = 10 * 1024 * 1024;
+const chatFileLimit = 50 * 1024 * 1024;
+const chatFileCount = 10;
+function checkChatDraft(files) {
+  if (files.length > chatFileCount) throw new Error("한 메시지에 최대 10개 파일을 첨부할 수 있습니다.");
+  if (files.reduce((total,f)=>total+(f.frames?.length||0),0)>4) throw new Error(errors.too_many_attachment_images);
+  return files;
+}
+function chatPayload(payload) {
+  if (!payload.attachments?.some(f=>f.binary)) return payload;
+  const parts=[];
+  const attachments=payload.attachments.map(({binary,...meta})=>{
+    if (binary) {
+      parts.push(binary);
+      meta.binary_size=binary.size;
+    }
+    return meta;
+  });
+  return new Blob([JSON.stringify({...payload,attachments})+"\n",...parts],{type:"application/vnd.marui.chat"});
+}
 
 function chatFileData(file) {
   return new Promise((resolve, reject) => {
@@ -4824,19 +4846,21 @@ async function prepareAttachment(file, type) {
       : /\.(mp3|wav|m4a)$/i.test(name) ? "audio" : null;
     if (kind) {
       if (!file.size) throw new Error(errors.chat_file_invalid);
+      if (file.size > 128*1024) return {kind, name, binary:file};
       return { kind, name, data: await chatFileData(file) };
     }
     if (!/\.(txt|md|csv|tsv|json|log|ya?ml|xml|py|js|html|css|java|kt)$/i.test(name)) {
       throw new Error("지원하지 않는 파일 형식입니다. 사용 안내의 파일 첨부 항목을 확인하세요.");
     }
+    if (file.size > 128*1024) return {kind:"text",name,binary:file};
     let text;
     try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      text = new TextDecoder("utf-8", { fatal:true, ignoreBOM:true }).decode(await file.arrayBuffer());
     } catch {
       throw new Error(errors.chat_text_invalid);
     }
     if (!text.trim() || text.includes("\0")) throw new Error(errors.chat_text_invalid);
-    if (text.length > 32000) return { kind: "text", name, data: await chatFileData(file) };
+    if (text.length > 32000 || text.startsWith("\uFEFF")) return {kind:"text", name, binary:file};
     return { kind: "text", name, text };
   }
 
@@ -4899,14 +4923,10 @@ function bindAttachments() {
       el(input).value = "";
       if (!files.length) return;
       void run(async () => {
-        if (attachments.length + files.length > 4) throw new Error("한 메시지에 최대 4개 파일을 첨부할 수 있습니다.");
+        checkChatDraft(attachments.concat(files));
         const prepared = [];
         for (const file of files) prepared.push(await prepareAttachment(file, type));
-        const pending = attachments.concat(prepared);
-        if (pending.reduce((total, file) => total + (file.frames?.length || 0), 0) > 4) {
-          throw new Error(errors.too_many_attachment_images);
-        }
-        attachments = pending;
+        attachments = checkChatDraft(attachments.concat(prepared));
         setPromptCollapsed(false);
         drawAttachments();
         if (prepared.some((file) => file.kind === "audio")) showFeedback("오디오는 길이·형식 등 파일 정보만 확인합니다. 음성은 전사하지 않습니다.");
@@ -6874,7 +6894,7 @@ function executionSettings(group,tool,prefix,generation,status) {
   const refresh=()=>{
     const state=tool.execution;
     note.textContent="현재 "+executionLabels[state.mode]+" · 일반·Instant · "+tool.version.slice(0,8)+
-      (state.direct?" · 외부·LAN 직접 통신 가능, 목적지 제한과 개별 전송 확인 없음":tool.operations.length?" · 외부 작업은 별도 승인":"")+
+      (state.direct?" · 외부·LAN 직접 통신 가능, 목적지 제한과 개별 전송 확인 없음":tool.local_file?" · 실행 중 외부·LAN 통신 차단":tool.operations.length?" · 외부 작업은 별도 승인":"")+
       (state.mode==="conditional"?" · 권한 설정의 isolated_tool 규칙이 없으면 확인합니다.":"");
   };
   refresh();
@@ -7171,7 +7191,7 @@ function libraryBatch(report,generation) {
   };
   if(report.sdk_choices){
     const first=node("details","library-group");
-    first.append(node("summary","","도구 최초 실행 승인"),node("p","muted","선택한 SDK를 선언한 도구만 첫 실행에서 확인합니다. 모든 실행 슬롯에서 외부·LAN 통신이 가능합니다. 이미 자동 승인한 도구의 기록은 유지됩니다."));
+    first.append(node("summary","","도구 최초 실행 승인"),node("p","muted","선택한 SDK를 선언한 도구만 첫 실행에서 확인합니다. 로컬 첨부 암호 도구는 실행 중 외부·LAN 통신을 차단합니다. 다른 일반·Instant 도구는 통신이 가능합니다. 이미 자동 승인한 도구의 기록은 유지됩니다."));
     const inputs=report.sdk_choices.map(op=>[op,optionCheck(first,op,report.first_use.includes(op))]);
     for(const [,input] of inputs) input.onchange=async()=>{
       first.inert=true;
@@ -7941,7 +7961,7 @@ function temporaryBind(host,data,tool,save) {
   const form=node("form","vault-editor");
   form.autocomplete="off";
   form.append(node("strong","",tool.name+" · "+tool.version.slice(0,10)));
-  form.append(node("p","muted","현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 원문을 받아 외부·LAN으로 전송할 수 있습니다."));
+  form.append(node("p","muted",tool.local_file?"현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 암호를 받으며 실행 중 외부·LAN 통신은 차단됩니다.":"현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 원문을 받아 외부·LAN으로 전송할 수 있습니다."));
   const take=vaultValues(form,tool.fields);
   const status=node("p","muted");
   status.setAttribute("role","status");

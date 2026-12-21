@@ -3,6 +3,7 @@ package local.llmgateway.test;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.util.List;
@@ -25,7 +26,7 @@ final class GatewayClient {
     static final Pattern ARTIFACT_PATH = Pattern.compile(
             "/v1/sessions/sess_[0-9a-f]{32}/turns/turn_[0-9a-f]{32}/artifacts/[0-9]+|/v1/settings/general/runner/download/[0-9a-f]{32}");
     private static final int IMAGE_LIMIT = 8 * 1024 * 1024;
-    private static final int ARTIFACT_LIMIT = 16 * 1024 * 1024;
+    private static final int IMAGE_ATTACHMENT_LIMIT = 16 * 1024 * 1024;
 
     private GatewayClient() {}
 
@@ -55,13 +56,24 @@ final class GatewayClient {
     }
 
     record ChatImage(String name, String mime, byte[] data) {}
-    record ChatArtifact(String name, byte[] data) {}
-
-    static ChatArtifact fetchArtifact(String path, String cookie) throws IOException {
-        return fetchArtifact(path, cookie, false);
+    record ChatArtifact(String name, InputStream input, long expected) {
+        void save(OutputStream output) throws IOException {
+            byte[] buffer = new byte[65536];
+            long total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+                total += count;
+            }
+            if (expected >= 0 && total != expected) throw new IOException("Incomplete download");
+        }
     }
 
-    private static ChatArtifact fetchArtifact(String path, String cookie, boolean image) throws IOException {
+    interface ArtifactSink {
+        void save(ChatArtifact file) throws IOException;
+    }
+
+    static void fetchArtifact(String path, String cookie, boolean image, ArtifactSink sink) throws IOException {
         if (!ARTIFACT_PATH.matcher(path).matches() || cookie == null) throw new IOException("Invalid file request");
         HttpsURLConnection connection = (HttpsURLConnection) new URL(ORIGIN + path + (image ? "?original_image=true" : "")).openConnection();
         try {
@@ -76,18 +88,12 @@ final class GatewayClient {
             String prefix = "attachment; filename*=UTF-8''";
             if (disposition == null || !disposition.startsWith(prefix)) throw new IOException("Missing file name");
             String name = URLDecoder.decode(disposition.substring(prefix.length()), "UTF-8");
-            if (name.trim().isEmpty() || name.length() > 320 || name.startsWith(".") || name.contains("/")
+            if (name.trim().isEmpty() || name.codePointCount(0, name.length()) > 180 || name.startsWith(".") || name.contains("/")
                     || name.contains("\\") || name.contains(":") || name.chars().anyMatch(Character::isISOControl)) {
                 throw new IOException("Invalid file name");
             }
-            try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[16_384];
-                int size;
-                while ((size = input.read(buffer)) != -1) {
-                    if (output.size() + size > ARTIFACT_LIMIT) throw new IOException("File exceeds size limit");
-                    output.write(buffer, 0, size);
-                }
-                return new ChatArtifact(name, output.toByteArray());
+            try (InputStream input = connection.getInputStream()) {
+                sink.save(new ChatArtifact(name, input, connection.getContentLengthLong()));
             }
         } catch (IllegalArgumentException error) {
             throw new IOException("Invalid file name encoding", error);
@@ -98,10 +104,20 @@ final class GatewayClient {
 
     static ChatImage fetchImage(String path, String cookie) throws IOException {
         if (ARTIFACT_PATH.matcher(path).matches()) {
-            ChatArtifact artifact = fetchArtifact(path, cookie, true);
-            String mime = imageMime(artifact.name());
-            if (mime == null) throw new IOException("Unsupported image type");
-            return new ChatImage(artifact.name(), mime, artifact.data());
+            ChatImage[] result = new ChatImage[1];
+            fetchArtifact(path, cookie, true, artifact -> {
+                String mime = imageMime(artifact.name());
+                if (mime == null) throw new IOException("Unsupported image type");
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[16384];
+                int count;
+                while ((count = artifact.input().read(buffer)) != -1) {
+                    if (output.size() + count > IMAGE_ATTACHMENT_LIMIT) throw new IOException("Image too large");
+                    output.write(buffer, 0, count);
+                }
+                result[0] = new ChatImage(artifact.name(), mime, output.toByteArray());
+            });
+            return result[0];
         }
         var match = REPLY_IMAGE_PATH.matcher(path);
         if (!match.matches() || cookie == null) throw new IOException("Invalid image request");

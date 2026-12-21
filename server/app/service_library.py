@@ -113,6 +113,7 @@ async def repair(flow, catalog, stamp, plan):
     name, before, affected, checks, origins, retries, updated = plan
     db, owner = flow.db, flow.owner
     await tool_management.library_notice(db, flow.turn, ", ".join(affected))
+    reports = {}
     failures = []
     recoveries = {}
     for script in affected.values():
@@ -123,7 +124,7 @@ async def repair(flow, catalog, stamp, plan):
         await tool_packages.install(flow, script)
         spec = checks.get(script.name, {})
         try:
-            recovery = await validate_candidate(flow.gateway, flow.turn, script, retries, spec.get("tests"), spec.get("mocks"))
+            recovery = await validate_candidate(flow.gateway, flow.turn, script, retries, spec.get("tests"), spec.get("mocks"), reports=reports)
             if recovery:
                 recoveries[script.name] = recovery
         except SheetsMcpError as exc:
@@ -145,6 +146,8 @@ async def repair(flow, catalog, stamp, plan):
                 or tool_policy.mode(config, "gateway.tool_develop", channel) == "disabled"
                 or before != await binding(db,owner,channel,affected.values(),config)):
             raise SheetsMcpError("tool_binding_changed")
+        from . import skill_outcomes
+        await skill_outcomes.record(db,flow.turn,reports)
         await tool_history.record(db,owner,current["revision"],current["skills"],"baseline")
         await publish(db,owner,catalog,item,"repair",origins[name])
         review = False
@@ -157,7 +160,7 @@ async def repair(flow, catalog, stamp, plan):
     flow.handles[item.tool_id] = (item, True)
     flow.bindings[item.tool_id] = new_stamp
     flow.repair_stamp = new_stamp
-    return {**({"recoveries":recoveries} if recoveries else {}), "status":"saved", "verified":True, "verification":"synthetic_only", "executed":False,
+    return {"test_coverage":reports, **({"recoveries":recoveries} if recoveries else {}), "status":"saved", "verified":True, "verification":"synthetic_only", "executed":False,
             "scope":"library", "linked_channels":[channel], "tool_id":item.tool_id, "version":item.version,
             "updated_fixtures":updated, "affected_versions":{name:s.version for name,s in affected.items()},
             "vault_review_required":review, "next":"review_vault" if review else "done"}

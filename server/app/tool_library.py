@@ -31,7 +31,7 @@ COMMON_SPECS = [
     tool_spec("tool_describe", "Describe a callable tool, including a new library ID returned this turn, including a session tool after secure input. Get version, input/output contracts, required operations, validation and execution limits. Use direct_name when returned for an always-loaded tool. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}},
                "required": ["tool_id"], "additionalProperties": False}),
-    tool_spec("tool_call", "For same_turn library handles choose either tool_develop run or tool_call once. Call an on-demand library or same-session tool under its existing permissions. Check results and respect separate vault and execution approvals. "
+    tool_spec("tool_call", "For same_turn library handles choose either tool_develop run or tool_call once. Call an on-demand library or same-session tool under its existing permissions. Check the requested effect even after completed execution. On _gateway_review inspect reported failure and test_coverage before blaming input or retrying. Respect separate vault and execution approvals. "
               "Pass {tool_id: d.tool_id, version: d.version, arguments: inputs} from decoded tool_describe. "
               "In general and Instant, tools declaring a string html output return inline. For staged_html copy the decoded display_block (card) or download_block (file only) verbatim on two lines. Do not rerun or duplicate it. For background jobs in general or Instant chat, point to the job card below the originating reply. A receipt alone does not confirm success. "
               "Only inputs follow input_schema. For public research honor USER.md tool priorities, browsing restrictions and quota. Never replay uncertain effects. " + JSON_RESULTS,
@@ -102,6 +102,7 @@ def build(owner, snapshot, skills):
             manifest = declarations(skill)
             entries = []
             for name, entry in manifest.items():
+                from .secret_contract import local_file
                 operations = entry.get("operations", [])
                 if operations and set(operations)<={"memory.read","memory.write","memory.update"}:
                     continue
@@ -112,7 +113,7 @@ def build(owner, snapshot, skills):
                                 "name": name, "skill_id": sid, "source": skill["name"], "kind": "script",
                                 "description": str(entry.get("description") or name)[:600],
                                 "tokens": (len(encoded(tool_spec(name, *expected_specs[identity])).encode())+3)//4,
-                                "operations": operations, "bindings": [], "configurable": False})
+                                "operations": operations, "local_file":local_file(entry), "bindings": [], "configurable": False})
             by_skill[sid] = entries
             items.extend(entries)
         except (SheetsMcpError, ValueError, KeyError, TypeError, AttributeError, RecursionError):

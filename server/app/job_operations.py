@@ -101,7 +101,7 @@ async def infer(runtime,j,arguments):
 
 async def dispatch(runtime,j,op,args):
     if op=="gateway.runtime" and not args:
-        return {"network":True,"memory_mib":256,"tmp_mib":32,"operations":j["operations"]}
+        return {"network":not j.get("local_file"),"memory_mib":256,"tmp_mib":32,"operations":j["operations"]}
     if op=="gateway.confirm":
         return await ask(runtime,j,args)
     if op=="gateway.ai.infer":

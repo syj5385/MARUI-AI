@@ -39,7 +39,18 @@ async function check(browser, android) {
     if (path === "/v1/models") json.data = [{ id: "test", name: "test", default: true }];
     if (path === "/v1/sessions") json = route.request().method() === "POST" ? first : { data: sessions, next_offset: null };
     if (path.endsWith("/chat") || path.endsWith("/turns/turn_test")) {
-      if (path.endsWith("/chat")) sent.push(route.request().postDataJSON().attachments);
+      if (path.endsWith("/chat")) {
+        const req=route.request();
+        if(req.headers()["content-type"]==="application/vnd.marui.chat") {
+          const body=req.postDataBuffer();
+          const split=body.indexOf(10);
+          const files=JSON.parse(body.subarray(0,split).toString()).attachments;
+          assert.equal(files.length,10);
+          assert.equal(files[0].binary_size,160000);
+          assert.equal(body.length-split-1,160000);
+          sent.push(files);
+        } else sent.push(req.postDataJSON().attachments);
+      }
       json = { turn_id: "turn_test", status: "completed", message: { content: item.name + " 새 응답" } };
     }
     if (path === "/v1/sessions/instant") json = instant;
@@ -77,6 +88,13 @@ async function check(browser, android) {
     })));
   }
   assert.equal(sent.flat().length,21);
+  await page.locator("#file-input").setInputFiles(Array.from({length:10},(_,i)=>({
+    name:i+".txt",mimeType:"text/plain",buffer:Buffer.alloc(i?10:160000,97)
+  })));
+  await page.locator("#attachments li").nth(9).waitFor({state:"attached"});
+  await page.locator("#send").click();
+  await page.locator("#attachments li").first().waitFor({state:"detached"});
+  assert.equal(sent.at(-1).length,10);
   assert.deepEqual(errors, []);
   console.log("PASS", android ? "Android WebView UA" : "Desktop");
   await page.close();

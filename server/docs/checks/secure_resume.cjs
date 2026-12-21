@@ -25,11 +25,11 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
     if(path==="/v1/capabilities")json={agent_backends:["codex"]};
     if(path==="/v1/sessions")json={data:[session],next_offset:null};
     if(path===root)json=session;
-    if(path===root+"/history")json={data:[{turn_id:tid,status:"completed",input:{content:"기기 조회"},
+    if(path===root+"/history")json={data:[{turn_id:tid,status:"completed",notices:["library_edit:‘open_excel_attachment’ 실행 오류 · 자동 수정 1/3회 · 수정본 검증 및 저장 완료 · 실제 작업 재실행 없음","library_edit:‘open_excel_attachment’ 스킬을 개발합니다.","library_edit:‘open_excel_attachment’ 개발 제출 1 · 자동 수정 2/3회 · 설정 확인 필요 (invalid_secret_contract) · secret_fields[0].binding"],input:{content:"기기 조회"},
        message:{content:"계정 연결을 위해 보안 입력을 열어 주세요.",attachments:[file]}}],next_offset:null};
     if(path===source.replace(/0$/,"1")+"/controls")json={actions:[]};
     if(path===source+"/controls")json={actions:[],secure:{temporary,name:tool.name,target:"test",stored:!!saves,resume_turn:saves?child:null}};
-    if(path===source+"/secure/challenge")json={temporary,tool,target:"test",nonce:"nonce",revision:"rev",items:[]};
+    if(path===source+"/secure/challenge")json={temporary,tool:{...tool,local_file:!!temporary},target:"test",nonce:"nonce",revision:"rev",items:[]};
     if(path===source+"/secure/deliver"){
       const body=req.postDataJSON();
       assert.equal(body.values.password,"synthetic-only");
@@ -46,7 +46,7 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
     if(path===run){
       reads++;
       json=approvals?{status:"completed",message:{content:"모의 조회 완료"}}:
-       {status:"running",approvals:[{id:"once",scope:"general_other",title:"계정 사용 승인",details:"대상 test",single_use:true,...(temporary?{temporary_secret:true,vault_confirmation:true,execution:{mode:"ask",operations:["gateway.file.input"]}}:{})}]};
+       {status:"running",approvals:[{id:"once",scope:"general_other",title:"계정 사용 승인",details:"대상 test",single_use:true,...(temporary?{temporary_secret:true,vault_confirmation:true,execution:{mode:"ask",direct:false,operations:["gateway.file.input"]}}:{})}]};
     }
     if(path===run+"/approvals/once"){
      assert.equal(req.postDataJSON().decision,"allow");approvals++;json={ok:true};
@@ -58,6 +58,12 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
    const box=page.locator(".secure-delivery"), button=name=>box.getByRole("button",{name,exact:true});
    const title=page.locator(".secure-title");
    await title.waitFor();
+   const notice=page.locator(".turn-notices").filter({hasText:"자동 수정 2/3회"});
+   await notice.waitFor();
+   assert(!(await notice.innerText()).includes("개발합니다"));
+   assert((await notice.innerText()).includes("실제 작업 재실행 없음"));
+   assert(await notice.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+
    // Same computed frame for a native answer, controls, and all top-level chat cards.
    const verifyFrames=async()=>await page.evaluate(()=>{
      const root=document.getElementById("messages");
@@ -91,6 +97,8 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
    await fits();
    if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+"-form-"+width+".png"});
    if(temporary){
+     await box.locator("input[type=password]").waitFor();
+     assert((await box.innerText()).includes("외부·LAN 통신은 차단"),await box.innerText());
      assert((await box.innerText()).includes(temporary.name));
      assert(!(await box.innerText()).includes("영구 저장"));
      assert.equal(await box.getByLabel("계정 별칭").count(),0);
@@ -127,6 +135,9 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
    assert.equal(await box.locator("input[type=password]").count(),0);
    assert.equal(saves,1);
    await page.reload();
+   await notice.waitFor();
+   await button("이번만 허용").waitFor();
+   if(temporary)assert((await box.innerText()).includes("외부·LAN 통신 차단"));
    await button("이번만 허용").click();
    await box.getByText("모의 조회 완료").waitFor();
    await page.reload();

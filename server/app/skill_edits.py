@@ -413,7 +413,7 @@ async def authorize(flow,edits):
 
 
 async def commit(flow,edit):
-    from . import tool_development as dev
+    from . import tool_development as dev, skill_outcomes
     db,owner,args=flow.db,flow.owner,edit.args
     async with db.lock:
         await guard(flow,edit)
@@ -423,6 +423,7 @@ async def commit(flow,edit):
         await tool_packages.install(flow,items[tid])
     # Auto-fix only a main source already in scope. Shared includes may affect several
     # scripts, so run the complete affected suite again after any automatic changes.
+    reports={}
     verified={}
     recoveries={}
     check_only=edit.before==edit.after
@@ -434,7 +435,7 @@ async def commit(flow,edit):
         else:
             attempts=edit.config["retries"]
         recovery=await dev.validate_candidate(flow.gateway,flow.turn,item,attempts,regression,
-                                              args.get("mocks") if regression else None)
+                                              args.get("mocks") if regression else None,reports=reports)
         if recovery:
             recoveries[tid]=recovery
         verified[tid]=item.version
@@ -443,11 +444,12 @@ async def commit(flow,edit):
         if verified[tid]!=items[tid].version:
             regression=args.get("tests") if args.get("tool_id")==tid else None
             await dev.validate_candidate(flow.gateway,flow.turn,items[tid],0,regression,
-                                         args.get("mocks") if regression else None)
+                                         args.get("mocks") if regression else None,reports=reports)
     async with db.tx():
         catalog=await guard(flow,edit)
+        await skill_outcomes.record(db,flow.turn,reports)
         if check_only:
-            return dict(status="unchanged",skill_id=edit.sid,tool_id=args["tool_id"],version=args["version"],
+            return dict(test_coverage=reports,status="unchanged",skill_id=edit.sid,tool_id=args["tool_id"],version=args["version"],
                         verified=True,executed=False,verification="synthetic_only",
                         scope="session" if edit.local else "library")
         updated=[edit.after if s["id"]==edit.sid else s for s in catalog["skills"]]
@@ -481,7 +483,7 @@ async def commit(flow,edit):
                 from . import vault as credentials
                 await credentials.expire_reactivated(db,owner,items[tid])
             vault |= bool(await db.one("SELECT 1 FROM vault_links WHERE owner_id=? AND tool_id=?",(owner,tid)))
-        result=dict(status="saved",warnings=skill_review.warnings(edit.after),skill_id=edit.sid,version=fingerprint(edit.after),revision=revision,
+        result=dict(test_coverage=reports,status="saved",warnings=skill_review.warnings(edit.after),skill_id=edit.sid,version=fingerprint(edit.after),revision=revision,
                     verified=True,executed=False,scope="session" if edit.local else "library",removed_tools=sorted(old.keys()-items.keys()),verification="synthetic_only" if edit.affected else "structure",
                     vault_review_required=vault,affected_versions={tid:items[tid].version for tid in edit.affected})
         if recoveries:

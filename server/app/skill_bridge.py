@@ -209,7 +209,16 @@ class SkillOperations:
                 await lock.acquire()
                 self.lock = lock
                 self.document = document
-        return await connector.client.call_tool(self.scope[0], ref, tool, arguments)
+        from . import plan_lookup
+        observations = None
+        if (plan_lookup.REUSE and self.bridge.task and self.permissions <= plan_lookup.READ_OPERATIONS
+                and connector_name == "google-sheets"):
+            observations = self.bridge.turn.setdefault("_cell_reads", [])
+            observations.append(None)
+        result = await connector.client.call_tool(self.scope[0], ref, tool, arguments)
+        if observations is not None and len(observations)==1 and tool=="sheets_read_range":
+            observations[0] = plan_lookup.sheet_value(arguments,result)
+        return result
 
     async def remember(self, name, arguments):
         store = self.bridge.memory

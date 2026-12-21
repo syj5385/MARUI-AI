@@ -35,6 +35,7 @@ class ServiceTool:
     spec: dict
     handler: Callable[[dict], Awaitable[dict]]
     remote: tuple[str,str,str] | None = None
+    read_only: bool = False
 
     async def call(self, arguments):
         if not isinstance(arguments, dict):
@@ -217,7 +218,9 @@ def script_tools(skills, bridge=None, runner=None):
                 return result
 
             description = f"{skill['name']} · {entry.get('description') or name}"
-            result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke)
+            from .plan_lookup import READ_OPERATIONS
+            safe = bool(operations) and set(operations)<=READ_OPERATIONS
+            result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke, read_only=safe)
     return result
 
 
@@ -285,5 +288,7 @@ async def skill_tools(connectors, owner_id, service, skills, *, bridge=None, run
                 return await client.call_tool(owner_id, ref, tool_name, arguments)
 
             description = str(remote.get("description") or tool_name)[:600]
-            result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke, (name,tool_name,ref))
+            from .plan_lookup import READ_METHODS
+            safe = name=="google-sheets" and tool_name in READ_METHODS
+            result[alias] = ServiceTool(tool_spec(alias, description, schema), invoke, (name,tool_name,ref), safe)
     return result

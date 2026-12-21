@@ -279,14 +279,15 @@ class Pool:
         jid = request.match_info["jid"]
         spec = await request.json()
         network = spec.pop("network", False) if profile == TOOL and isinstance(spec, dict) else False
+        local_private = network == "local_private"
         direct = network == "direct"
         if direct:
             profile = NETWORK
-        elif network is not False:
+        elif network is not False and not local_private:
             raise web.HTTPBadRequest()
         inference=spec.pop("inference",False) if isinstance(spec,dict) else False
         from . import tool_packages
-        options={}
+        options={"local_private":True} if local_private else {}
         if isinstance(spec,dict):
             if spec.pop("javascript",False) is True:
                 options["javascript"]=True
@@ -317,7 +318,7 @@ class Pool:
             if name is None or self.db.execute("SELECT count(*) FROM jobs WHERE data IS NOT NULL").fetchone()[0]>=128:
                 raise web.HTTPTooManyRequests()
             self.db.execute("INSERT INTO jobs VALUES(?,?,?,'preparing',NULL,?)",(jid,stamp,spec["scope"],time.time()))
-            state = {"name":name,"profile":profile,"direct":direct,"spec":spec,"cancel":asyncio.Event(),"inbox":asyncio.Queue(1),"sequence":0}
+            state = {"name":name,"profile":profile,"direct":direct,"local_private":local_private,"spec":spec,"cancel":asyncio.Event(),"inbox":asyncio.Queue(1),"sequence":0}
             # Freeze this job's privilege at admission. Never promote a previously accepted job.
             state["guest_root"] = spec["scope"] in self.root_scopes
             self.active[jid] = state
@@ -366,13 +367,14 @@ class Pool:
         mount = ["-v",volume+":/env:ro"] if volume else []
         python = "/env/bin/python3" if volume else "/usr/bin/python3"
         direct = state.get("direct", False)
+        local_private = state.get("local_private", False)
         if direct:
             from .runner_controller import ensure_network
             async with self.network_lock:
                 await ensure_network(self.namespace+"-tool-egress", self.namespace, False)
         worker = ["-I","-B","-u","-c",WORKER]
-        if state["profile"] == NETWORK:
-            worker = ["-ISB","-u","-c",f"DIRECT={direct!r}\n"+NETWORK_GUARD+"\n"+WORKER]
+        if state["profile"] == NETWORK or state.get("local_private"):
+            worker = ["-ISB","-u","-c",f"DIRECT={direct!r}\nLOCAL_PRIVATE={local_private!r}\n"+NETWORK_GUARD+"\n"+WORKER]
         if spec.get("javascript"):
             js=Path(__file__).with_name("runner_skill_worker.js").read_text()
             worker=["-ISB","-u","-c","DIRECT="+repr(direct)+"\n"+NETWORK_GUARD+
@@ -396,7 +398,7 @@ class Pool:
         payload=state["payload"]
         if checksum(canonical(payload)) != spec["payload_hash"] or spec["scope"] not in self.ctl.allowed:
             raise ValueError("input_changed")
-        if bool(payload.get("private_input")) != (private is not None) or (private is not None and not direct):
+        if bool(payload.get("private_input")) != (private is not None) or (private is not None and not (direct or local_private)) or (local_private and private is None):
             raise ValueError("invalid_private_input")
         check_output=guard(private)
         proc = await asyncio.create_subprocess_exec("docker","start","-ai",name,stdin=asyncio.subprocess.PIPE,
@@ -470,7 +472,7 @@ class Pool:
         jid,(status,data,_) = self.get(request)
         state = self.active.get(jid,{})
         return web.json_response({"status":status,"data":json.loads(data) if data else None,
-            "private_input":int(bool(state.get("direct"))),"operation":state.get("operation"),"sequence":state.get("sequence"),"started":state.get("started")})
+            "private_input":int(bool(state.get("direct") or state.get("local_private"))),"local_private":bool(state.get("local_private")),"operation":state.get("operation"),"sequence":state.get("sequence"),"started":state.get("started")})
 
     async def send(self,request):
         jid,(status,_,_) = self.get(request)
@@ -482,7 +484,7 @@ class Pool:
             raise web.HTTPConflict()
         value=body["value"]
         if "private" in body:
-            if (not state.get("direct") or status!="ready" or state["sequence"]!=0 or
+            if (not (state.get("direct") or state.get("local_private")) or status!="ready" or state["sequence"]!=0 or
                     not value.get("private_input") or not isinstance(body["private"],dict)
                     or not all(isinstance(v,str) for v in body["private"].values())):
                 raise web.HTTPConflict()

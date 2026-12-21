@@ -128,11 +128,20 @@ class Gateway {
         return value instanceof JSONObject o ? o : obj("data", value);
     }
 
+    void save(String path, OutputStream out) throws Exception {
+        validateDownload(path);
+        call(path,"GET",null,null,null,0,null,0,null,null,out);
+    }
+
     byte[] download(String path, int max) throws Exception {
+        validateDownload(path);
+        return call(path, "GET", null, null, null, 0, null, max);
+    }
+
+    private void validateDownload(String path) throws IOException {
         if (!path.matches(
                 "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+)(\\?(preview|original_image)=true)?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update.md"))
             throw new IOException("올바른 첨부 주소가 아닙니다.");
-        return call(path, "GET", null, null, null, 0, null, max);
     }
 
     void events(String path, long cursor, EventStream.Sink sink) throws Exception {
@@ -184,6 +193,12 @@ class Gateway {
             String nonce,
             String choice)
             throws Exception {
+        return call(path,method,body,bearer,key,cursor,sink,max,nonce,choice,null);
+    }
+
+    private byte[] call(String path, String method, Object body, String bearer, String key,
+            long cursor, EventStream.Sink sink, int max, String nonce, String choice, OutputStream destination)
+            throws Exception {
         if (closed
                 || !path.startsWith("/")
                 || path.startsWith("//")
@@ -212,9 +227,11 @@ class Gateway {
             if (bearer != null) c.setRequestProperty("Authorization", "Bearer " + bearer);
             else if (cookie != null) c.setRequestProperty("Cookie", cookie);
             if (key != null) c.setRequestProperty("Idempotency-Key", key);
-            if (body != null) {
+            if (body instanceof Media.Upload upload) {
+                upload.send(c);
+            } else if (body != null) {
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-                if (bytes.length > 56 * 1024 * 1024) throw new IOException("첨부 파일을 나누어 보내세요.");
+                if (bytes.length > 72 * 1024 * 1024) throw new IOException("첨부 파일을 나누어 보내세요.");
                 c.setDoOutput(true);
                 c.setFixedLengthStreamingMode(bytes.length);
                 c.setRequestProperty("Content-Type", "application/json");
@@ -245,6 +262,14 @@ class Gateway {
                             if (value.startsWith("__Host-llm-chat="))
                                 cookie = value.split(";", 2)[0];
                 }
+            if (destination != null) {
+                try (InputStream source = c.getInputStream()) {
+                    long expected = c.getContentLengthLong();
+                    long written = Media.copy(source, destination, Long.MAX_VALUE);
+                    if (expected >= 0 && expected != written) throw new IOException("다운로드가 중단됐습니다.");
+                }
+                return null;
+            }
             if (sink != null) {
                 try (BufferedReader input =
                         new BufferedReader(

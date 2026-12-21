@@ -13,10 +13,13 @@ import zipfile
 import zlib
 from uuid import uuid4
 
-FILE_LIMIT = 10 * 1024**2
+FILE_LIMIT = 50 * 1024**2
+FILE_COUNT = 10
+SERVICE_FILE_LIMIT = 10 * 1024**2
+SERVICE_ARCHIVE = (1024,64 * 1024**2)
 ENCODED_LIMIT = 4 * ((FILE_LIMIT + 2) // 3)
-UNPACKED_LIMIT = 64 * 1024**2
-ENTRY_LIMIT = 1024
+UNPACKED_LIMIT = 256 * 1024**2
+ENTRY_LIMIT = 4096
 PAGE = 12000
 
 
@@ -66,9 +69,9 @@ def check_path(path):
         raise UploadError("chat_zip_unsafe")
 
 
-def archive_files(archive):
+def archive_files(archive, limits=(ENTRY_LIMIT, UNPACKED_LIMIT)):
     entries = archive.infolist()
-    if len(entries) > ENTRY_LIMIT or sum(f.file_size for f in entries) > UNPACKED_LIMIT:
+    if len(entries) > limits[0] or sum(f.file_size for f in entries) > limits[1]:
         raise UploadError("chat_zip_limit")
     files = []
     for f in entries:
@@ -82,13 +85,13 @@ def archive_files(archive):
     return files
 
 
-def zip_summary(raw):
+def zip_summary(raw, limits=(ENTRY_LIMIT, UNPACKED_LIMIT)):
     # Bound central-directory allocation before ZipFile creates one object per member.
-    if raw.count(b"PK\x01\x02") > ENTRY_LIMIT:
+    if raw.count(b"PK\x01\x02") > limits[0]:
         raise UploadError("chat_zip_limit")
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            files = archive_files(archive)
+            files = archive_files(archive,limits)
             if archive.testzip() is not None:
                 raise UploadError("chat_zip_invalid")
             return {"count": len(files), "entries": directory(files, 0, 8)}
@@ -103,18 +106,32 @@ def directory(files, offset, count):
             for i, f in enumerate(files[offset:offset+count], offset)]
 
 
-def prepare(items):
+def prepare(items, binary=None, service=False):
+    file_limit = SERVICE_FILE_LIMIT if service else FILE_LIMIT
+    limits = SERVICE_ARCHIVE if service else (ENTRY_LIMIT, UNPACKED_LIMIT)
+    if len(items) > (4 if service else FILE_COUNT):
+        raise UploadError("chat_attachment_count")
+    if binary:
+        binary.seek(0)
     descriptors, payloads = [], []
     for item in items:
-        meta = item.model_dump(exclude={"data"})
+        meta = item.model_dump(exclude={"data","binary_size"})
         descriptors.append(meta)
         if item.kind in ("image", "video"):
             continue
         try:
-            raw = base64.b64decode(item.data, validate=True) if item.data is not None else item.text.encode()
+            if item.binary_size is not None:
+                if binary is None or service:
+                    raise UploadError("chat_file_invalid")
+                position = binary.tell()
+                raw = binary.read(item.binary_size)
+                if len(raw) != item.binary_size:
+                    raise UploadError("chat_file_invalid")
+            else:
+                raw = base64.b64decode(item.data, validate=True) if item.data is not None else item.text.encode()
         except ValueError as exc:
             raise UploadError("chat_file_invalid") from exc
-        if len(raw) > FILE_LIMIT:
+        if len(raw) > file_limit:
             raise UploadError("chat_file_too_large")
         if item.kind == "text":
             try:
@@ -123,17 +140,21 @@ def prepare(items):
                 raise UploadError("chat_text_invalid") from exc
             if not text.strip() or "\x00" in text:
                 raise UploadError("chat_text_invalid")
-            if len(text) <= 32000:
+            if len(text) <= 32000 and (service or not raw.startswith(b"\xef\xbb\xbf")):
                 meta["text"] = text
                 continue
             meta.pop("text")
             meta.update(characters=len(text), start=text[:2048], end=text[-1024:])
+            del text
         elif item.kind == "zip":
-            meta.update(zip_summary(raw))
+            meta.update(zip_summary(raw, limits))
         else:
-            meta.update(inspect_file(item.kind, item.name, raw, preview=True))
+            meta.update(inspect_file(item.kind, item.name, raw, preview=True, service=service))
         meta.update(upload_id=uuid4().hex, bytes=len(raw))
-        payloads.append((meta["upload_id"], item.kind, raw))
+        payloads.append((meta["upload_id"], item.kind, (position,len(raw)) if item.binary_size is not None else raw))
+        del raw
+    if binary and binary.read(1):
+        raise UploadError("chat_file_invalid")
     return descriptors, payloads
 
 

@@ -25,9 +25,11 @@ def run(case):
         scope["__file__"]=file["path"]
         exec(compile(file["source"],file["path"],"exec"),scope)
     steps, tracked, cursor, failure = [], set(), 0, None
+    trace, ops, fields = [], set(), set()
     def mock(name,/,**kwargs):
         nonlocal cursor, failure
         if name=="gateway.secret" and kwargs.get("field") in case.get("fields",[]):
+            fields.add(kwargs["field"])
             return {"value":"synthetic-fixture"}
         if name not in case["permissions"]:
             raise PermissionError()
@@ -41,9 +43,11 @@ def run(case):
             if failure:
                 raise OperationError("mock_step_mismatch")
             cursor += 1
+            ops.add(name)
             return step["result"]
         if name not in case["mocks"]:
             raise OperationError("mock_unavailable")
+        ops.add(name)
         return case["mocks"][name]
     def invoke(arg):
         if case["permissions"]:
@@ -65,6 +69,9 @@ def run(case):
         if failure or cursor != len(steps):
             return {"case_failure":i,"issue":failure or "unused","step":cursor}
         values.append(value)
+        trace.append({"operations":sorted(ops),"fields":sorted(fields)})
+        ops.clear()
+        fields.clear()
     tracked = set()
     try:
         bad = invoke(None)
@@ -72,7 +79,7 @@ def run(case):
             return {"error":"invalid_response"}
     except (KeyError, TypeError, ValueError, AttributeError, OperationError, IndexError):
         pass
-    return {"values":values}
+    return {"values":values,"trace":trace}
 """
 
 
@@ -208,9 +215,14 @@ def sources(script):
     return [{"path":p,"source":script.files[p]} for p in tool_history.sources(script.entry)]
 
 
-async def verify(runtime, owner, script):
+async def verify(runtime, owner, script, *, probe=None):
     entry=script.entry
     tests=verification_cases(entry)
+    # A generated SDK probe supplements the entire declared suite and is never stored.
+    if probe is not None:
+        if not isinstance(probe,dict) or not tool_schema.matches(probe,entry["input_schema"]):
+            raise SheetsMcpError("test_example_required")
+        tests=[*tests,{"input":probe}]
     synthetic={"fields":[f["id"] for f in entry.get("secret_fields",[])],"files":sources(script),"permissions":entry.get("operations",[]),"name":script.name,
                "mocks":entry.get("mocks",{}),"inputs":[test["input"] for test in tests]}
     if any("steps" in t for t in tests):
@@ -258,6 +270,8 @@ async def verify(runtime, owner, script):
         if len(failures)>1:
             exc.detail["also_failed"]=[{"path":f["path"],"reason":f["reason"]} for f in failures[1:]]
         raise exc
+    from .skill_outcomes import coverage
+    return coverage(entry, tests, values, result.get("trace"))
 
 
 async def mark(db,owner,item,origin,status,error=None):

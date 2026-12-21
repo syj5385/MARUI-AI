@@ -5,13 +5,14 @@ import calendar
 import json
 import logging
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from . import instant, marui, scheduled_tools
+from . import instant, marui, preflight, scheduled_tools
 from .general_context import PERSONA, IDENTITY, SOUL, PROFILE
 from .store import encoded, uid, utc
 from .service_cache import CACHE_SELECTION, cache_candidates
@@ -715,7 +716,29 @@ async def scheduling_context(db, session, now):
             "topic_catalog": context.topic_catalog(owner)}
 
 
-async def command(service, session, text, turn=None):
+@dataclass
+class Classification:
+    now: datetime
+    existing: list
+    data: dict
+    instructions: str
+
+    async def decide(self, service, session, turn):
+        text = encoded(self.data)
+        if turn and turn.get("backend") == "codex" and "_preflight" in turn:
+            result = await preflight.classify(service, turn, "schedule", text, self.instructions)
+        else:
+            result = await instant.auxiliary(service, turn or session, text, instructions=self.instructions)
+        return Decision.model_validate_json(result.strip().removeprefix("```json").removesuffix("```").strip())
+
+    def matches(self, current):
+        # Never reuse a classification across a clock boundary, or after context changes.
+        return (self.now.replace(second=0, microsecond=0) == current.now.replace(second=0, microsecond=0)
+                and self.existing == current.existing and self.instructions == current.instructions
+                and self.data == dict(current.data, now=self.data["now"]))
+
+
+async def prepare_classification(service, session, text, turn):
     db, owner, sid = service.db, session["owner_id"], session["session_id"]
     async with db.lock:
         if not (await config(db, owner)).chat:
@@ -746,49 +769,105 @@ async def command(service, session, text, turn=None):
     if turn and session["instant"]:
         turn["reset_context"] = False
         instructions += "Include a reset_context boolean in the same JSON object. " + instant.RESET_GUIDANCE
-    try:
-        async with db.lock:
-            data.update(await scheduling_context(db, session, now))
-            if turn and turn.get("setup_pending"):
-                data["paused_request"] = turn["setup_pending"]
-                instructions += ("A paused request is history only. Use its original time only if the user now "
-                                 "explicitly confirms resumption. Do not resume after a reset or if overdue.\n")
-            from . import tool_policy, schedule_contract
-            cfg=await tool_policy.settings(db,owner)
-            blocked=not data["service_channel"] and tool_policy.mode(cfg,"gateway."+schedule_contract.NAME,
-                       "instant" if session["instant"] else "general")=="disabled"
-            direct=[] if blocked else await scheduled_tools.agent_choices(db,owner,sid)
-            if direct:
-                data["direct_tools"]=direct[:40]
-                while data["direct_tools"] and len(encoded(data["direct_tools"]))>24000:
-                    data["direct_tools"].pop()
-            if turn and not data["service_channel"]:
-                if data.get("topic_catalog"):
-                    instructions += ("For ordinary chat, include topics: up to five exact filenames from topic_catalog "
-                                     "whose contents could help, by meaning. Use [] for unrelated topics.\n")
-                candidates = await cache_candidates(db, owner, text, metadata_only=True)
-                if candidates:
-                    data["cache"] = candidates
-                    instructions += "For ordinary chat include cache_ids. " + CACHE_SELECTION + "\n"
-        catalog = {item["file"] for item in data.get("topic_catalog", [])}
-        if catalog:
-            instructions += ('If a schedule decision requires a stored detail, first return '
-                             '{"action":"read_memory","topics":["exact filename"]}. '
-                             'Choose up to five relevant files. Skip reading when the request is sufficient.\n')
+    async with db.lock:
+        data.update(await scheduling_context(db, session, now))
+        if turn and turn.get("setup_pending"):
+            data["paused_request"] = turn["setup_pending"]
+            instructions += ("A paused request is history only. Use its original time only if the user now "
+                             "explicitly confirms resumption. Do not resume after a reset or if overdue.\n")
+        from . import tool_policy, schedule_contract
+        cfg=await tool_policy.settings(db,owner)
+        blocked=not data["service_channel"] and tool_policy.mode(cfg,"gateway."+schedule_contract.NAME,
+                   "instant" if session["instant"] else "general")=="disabled"
+        direct=[] if blocked else await scheduled_tools.agent_choices(db,owner,sid)
+        if direct:
+            data["direct_tools"]=direct[:40]
+            while data["direct_tools"] and len(encoded(data["direct_tools"]))>24000:
+                data["direct_tools"].pop()
+        if turn and not data["service_channel"]:
+            if data.get("topic_catalog"):
+                instructions += ("For ordinary chat, include topics: up to five exact filenames from topic_catalog "
+                                 "whose contents could help, by meaning. Use [] for unrelated topics.\n")
+            candidates = await cache_candidates(db, owner, text, metadata_only=True)
+            if candidates:
+                data["cache"] = candidates
+                instructions += "For ordinary chat include cache_ids. " + CACHE_SELECTION + "\n"
+    catalog = {item["file"] for item in data.get("topic_catalog", [])}
+    if catalog:
+        instructions += ('If a schedule decision requires a stored detail, first return '
+                         '{"action":"read_memory","topics":["exact filename"]}. '
+                         'Choose up to five relevant files. Skip reading when the request is sufficient.\n')
 
-        async def classify():
-            result = await instant.auxiliary(service, turn or session, encoded(data), instructions=instructions)
-            return Decision.model_validate_json(result.strip().removeprefix("```json").removesuffix("```").strip())
+    return Classification(now, existing, data, instructions)
 
+
+def start_preview(service, turn, text, revision):
+    # Called only after setup has excluded new/active meetings and pending requests.
+    if (turn.get("repair_reason") or turn.get("automation_kind") or turn.get("plan_target")
+            or service.classifiers.active + 2 > service.classifiers.limit):
+        return
+    turn.setdefault("_preflight", {})
+    isolated = turn.copy()
+
+    async def predict():
         async with asyncio.timeout(60):
-            decision = await classify()
+            request = await prepare_classification(service, isolated, text, isolated)
+            if not isinstance(request, Classification):
+                return None
+            turn["_preflight"]["parallel"] = True
+            decision = await request.decide(service, isolated, isolated)
+            return request, decision, revision
+
+    turn["_schedule_preview"] = asyncio.create_task(predict())
+
+
+async def command(service, session, text, turn=None):
+    db, owner, sid = service.db, session["owner_id"], session["session_id"]
+    try:
+        task = turn.get("_schedule_preview") if turn else None
+        if task:
+            turn.pop("_schedule_preview")
+            try:
+                preview = await task
+            except Exception:
+                # Match the existing classifier failure defaults. Do not infer a
+                # second intent or load cached results after a failed decision.
+                turn["cache_selection"] = []
+                if session["instant"]:
+                    turn["reset_context"] = False
+                raise
+        else:
+            preview = None
+        if turn and service.cancel_signals[turn["turn_id"]].is_set():
+            return "예약 요청을 취소했습니다.", []
+        request = await prepare_classification(service, session, text, turn)
+        if not isinstance(request, Classification):
+            return request
+        now, existing, data = request.now, request.existing, request.data
+        targets = data["services"]
+        decision = None
+        if preview:
+            previous, candidate, revision = preview
+            async with db.lock:
+                valid = await db.one("""SELECT 1 FROM workspace_setup
+                    WHERE owner_id=? AND revision=? AND state='deferred'""", (owner, revision))
+            if turn["_classifier_epoch"] != await service.classifiers.identity(turn):
+                return "연결 정보가 변경되어 예약 요청을 중단했습니다.", []
+            if valid and previous.matches(request):
+                decision = candidate
+            else:
+                turn["_preflight"]["reclassified"] = True
+        async with asyncio.timeout(60):
+            if decision is None:
+                decision = await request.decide(service, session, turn)
             if decision.action == "read_memory":
+                catalog = {item["file"] for item in data.get("topic_catalog", [])}
                 names = list(dict.fromkeys(name for name in decision.topics if name in catalog))
                 if not names or decision.reset_context:
                     return "예약에 필요한 정보를 조금 더 알려주세요.", []
                 data["memory"] = db.general_context.lookup(owner, names, index=db.general_context.index(owner))
-                instructions += "Memory read completed. Return a final decision. If essential details are missing, clarify.\n"
-                decision = await classify()
+                request.instructions += "Memory read completed. Return a final decision. If essential details are missing, clarify.\n"
+                decision = await request.decide(service, session, turn)
                 if decision.action == "read_memory":
                     return "예약에 필요한 정보를 조금 더 알려주세요.", []
     except Exception as exc:

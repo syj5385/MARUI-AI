@@ -11,6 +11,7 @@ GUIDE = (
     "(purpose and when to use), then concise actionable Markdown in the user's language. "
     "Document channel, prerequisites, access and approvals, steps, real entry names, safe synthetic JSON "
     "matching input_schema, output checks, failures, recovery and relative links to existing files. "
+    "Map each core goal to a representative success test and observable evidence. Check test_coverage and explain untested paths. "
     "Test success and rejection separately. On tool_test_failed preserve the initial diagnosis and report automatic repair status separately. "
     "Separate mock results, acceptance and confirmed effects. Never retry uncertain writes. "
     "Keep secrets, personal records and real identifiers out of examples. "
@@ -52,7 +53,7 @@ description: 어떤 요청에 어떤 결과를 제공하는지 한 문장으로 
 실행 스킬은 입력 규격에 맞는 가상의 JSON과 예상 결과를 짝지어 쓴다. 입력 코드 블록 첫 줄의 json 뒤에 tool=실행항목명을 쓰면 그 항목의 규격과 대조한다. 지침 전용은 요청과 처리 예시로 설명한다.
 
 ## 결과 확인과 오류 대응
-실제 반환 필드와 성공 조건, 실패 원인별 다음 행동 및 재시도를 멈출 조건을 적는다.
+핵심 요구별 성공 조건과 이를 확인할 합성 시험을 짝짓는다. 실제 반환 필드, 미검증 경로, 실패 원인별 비교 방법과 재시도 중단 조건을 적는다.
 모의 시험, 명령 접수, 화면 표시, 외부 저장·적용을 구분한다.
 
 ## 관련 자료
@@ -80,12 +81,15 @@ def executable(name, entry):
     lines = [f"# {name}", "", "## 사용 조건", entry["description"],
              "현재 채널에서 연결과 실행 권한을 확인한다."]
     if entry.get("secret_fields"):
-        from .secret_contract import binding
+        from .secret_contract import binding, local_file
+        if local_file(entry):
+            lines.append("로컬 첨부 전용으로 외부·LAN 통신이 차단된다. 암호나 원본을 결과로 반환하지 않는다.")
         if scope:=binding(entry):
             lines.append(f"일반·Instant에서 tool_secure_input의 binding={scope} 보안 입력을 사용한다. 첨부는 정확한 사용자 파일 ref를 확인하고 실행마다 승인을 받는다. 예약과 서비스에서는 실행하지 않는다.")
         if any(f.get("binding","tool")=="tool" for f in entry["secret_fields"]):
             lines.append("대상에 연결된 계정을 확인하고 인증 정보는 Gateway의 계정 연결로만 전달한다.")
     if entry.get("operations"):
+        lines.append("tool_sdk_repair_ready는 모의 검증을 마친 상태다. 원래 작업을 반복하지 않고 실제 처리 여부를 먼저 확인한다.")
         lines.append("필요한 Gateway 작업은 " + ", ".join(entry["operations"]) + "이다.")
     lines.extend(["", "## 실행 절차", f"현재 버전의 `{name}` 입력 규격에서 필수 값과 형식을 확인한다."])
     if keys := _fields(schema):

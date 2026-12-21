@@ -58,6 +58,40 @@ for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,fal
  for(const [i,[w,h,scroll,parent]] of sizes.entries()){
   assert(Math.abs(w-parent*.8)<=1);assert(h>height/2);assert(scroll<=w+1);
  }
+ // A trailing list margin can collapse through section and body. Check successive
+ // frames since a single sample can catch the larger of two alternating heights.
+ const wide=page.locator('#wide iframe');
+ const chart=wide.contentFrame().locator('body');
+ await chart.evaluate(body=>{
+   body.style.padding="0";
+   for(const el of [...body.children])if(!el.matches('style,script'))el.remove();
+   body.insertAdjacentHTML('afterbegin','<section style="padding:0;border:0">'+
+     '<canvas width="450" height="300" style="display:block;width:100%"></canvas>'+
+     '<ul style="display:grid;margin:1em 0">'+ '<li>항목</li>'.repeat(11) +'</ul></section>'+
+     '<section hidden>상세</section>');
+ });
+ async function stableHeight(){
+   await wide.evaluate(f=>f.scrollIntoView());
+   const values=await wide.evaluate(async frame=>{
+     const heights=[];
+     for(let i=0;i<18;i++){
+       await new Promise(requestAnimationFrame);
+       if(i>=6)heights.push(frame.clientHeight);
+     }
+     return heights;
+   });
+   assert.equal(new Set(values).size,1,JSON.stringify(values));
+   const bottom=await chart.locator('ul').evaluate(list=>
+     list.getBoundingClientRect().bottom+parseFloat(getComputedStyle(list).marginBottom));
+   assert(values[0]>=bottom-1,JSON.stringify({values,bottom}));
+   return values[0];
+ }
+ const overview=await stableHeight();
+ const toggle=()=>chart.evaluate(body=>body.querySelectorAll('section').forEach(s=>s.hidden=!s.hidden));
+ await toggle();
+ assert(await stableHeight()<overview/2);
+ await toggle();
+ assert.equal(await stableHeight(),overview);
  async function openSettingsMenu(){
    await page.locator("#show-chat-settings").click();
    await page.locator("#common-settings-nav").waitFor();

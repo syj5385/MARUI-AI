@@ -8,7 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from . import chat_uploads
 
 IMAGE_LIMIT = 240_000
-ATTACHMENT_BODY_LIMIT = 56 * 1024 * 1024  # Four 10 MiB files in Base64 plus JSON.
+ATTACHMENT_BODY_LIMIT = 72 * 1024**2  # Legacy JSON, including one Base64 50 MiB file.
+CHAT_MEDIA_TYPE = b"application/vnd.marui.chat"
+CHAT_METADATA_LIMIT = 4 * 1024**2
 REPLY_IMAGE_LIMIT = 8 * 1024 * 1024
 IMAGE_RPC_LIMIT = 12 * 1024 * 1024
 IMAGE_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
@@ -22,6 +24,7 @@ class Attachment(BaseModel):
     name: Annotated[str, StringConstraints(min_length=1, max_length=180)]
     text: Annotated[str, StringConstraints(min_length=1, max_length=chat_uploads.FILE_LIMIT)] | None = None
     data: Annotated[str, StringConstraints(min_length=4, max_length=chat_uploads.ENCODED_LIMIT)] | None = None
+    binary_size: Annotated[int, Field(gt=0, le=chat_uploads.FILE_LIMIT)] | None = None
     frames: list[ImageData] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
@@ -29,13 +32,13 @@ class Attachment(BaseModel):
         if not self.name.isprintable():
             raise ValueError("Invalid attachment name")
         if self.kind not in ("image", "video"):
-            if self.frames or (self.data is None) == (self.text is None):
+            if self.frames or sum(v is not None for v in (self.data,self.text,self.binary_size)) != 1:
                 raise ValueError("Expected one attachment payload")
-            if self.kind != "text" and (self.data is None or
+            if self.kind != "text" and (self.text is not None or
                     chat_uploads.file_kind(self.name) != self.kind):
                 raise ValueError("Invalid file extension or payload")
             return self
-        if self.data is not None:
+        if self.data is not None or self.binary_size is not None:
             raise ValueError("Expected media frames")
         if self.text is not None or not self.frames or (self.kind == "image" and len(self.frames) != 1):
             raise ValueError("Expected JPEG attachment frames")

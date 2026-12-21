@@ -195,6 +195,12 @@ CREATE TABLE IF NOT EXISTS chat_plans (
     turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE, phase TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1, tasks TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS plan_read_proofs (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE, proof TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_direct_answers (
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS plan_recovery (
     turn_id TEXT PRIMARY KEY REFERENCES chat_plans(turn_id) ON DELETE CASCADE,
     provider TEXT NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0, history TEXT NOT NULL DEFAULT '[]'
@@ -487,6 +493,15 @@ CREATE TABLE IF NOT EXISTS tool_jobs (
     status TEXT NOT NULL, cancel INTEGER NOT NULL DEFAULT 0, binding TEXT, approval TEXT NOT NULL,
     payload BLOB, result BLOB, error TEXT, background INTEGER NOT NULL, bridge INTEGER NOT NULL,
     UNIQUE(owner_id,session_id,request_id)
+);
+CREATE TABLE IF NOT EXISTS skill_trial_coverage (
+    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    tool_id TEXT NOT NULL, version TEXT NOT NULL,
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    report TEXT NOT NULL, PRIMARY KEY(session_id,tool_id,version)
+);
+CREATE TABLE IF NOT EXISTS skill_negative_results (
+    job_id TEXT PRIMARY KEY REFERENCES tool_jobs ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS tool_network_jobs (
     job_id TEXT PRIMARY KEY REFERENCES tool_jobs ON DELETE CASCADE

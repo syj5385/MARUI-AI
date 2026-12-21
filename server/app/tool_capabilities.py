@@ -28,12 +28,12 @@ STATE = {
 }
 SDK.update({k:v+". Scope defaults to session. tool shares across sessions. In chat, key shares across all tools of the same key. No secrets." for k,v in STATE.items()})
 FILES = {
-    "gateway.file.input":"unique name -> current request attachment preview or metadata. Includes the original "
+    "gateway.file.input":"name (optional zero-based index among current attachments for duplicate names outside secure flows) -> current request attachment preview or metadata. Includes the original "
                          "request for the linked tool on secure resume, or one explicitly selected and approved "
-                         "upload on a later retry in this chat. Temporary attachment credentials restrict reads to that upload even on resume. For encrypted Excel only, "
-                         "name and byte offset=0 -> original encrypted content (base64), bytes, next_offset. "
+                         "upload on a later retry in this chat. Temporary attachment credentials restrict reads to that upload even on resume. For original text, code, archive, document (including encrypted Excel) or audio in this request, "
+                         "name and byte offset=0 -> original bytes (base64, still encrypted for protected workbooks), bytes, next_offset. "
                          "Decode each chunk and follow next_offset until null. No plaintext or password. "
-                         "Use secure input for a known password, never return file bytes or secrets to the model.",
+                         "For local passwords use binding=attachment without gateway.network. Use secure input for a known password, never return file bytes or secrets to the model.",
     "gateway.file.list":"path, offset -> files with path and token",
     "gateway.file.read":"path, token -> content in base64",
     "gateway.file.write":"path, text, token required for overwriting",
@@ -41,7 +41,7 @@ FILES = {
     "gateway.file.copy":"path, token, target -> copy without overwriting",
     "gateway.file.move":"path, token, target -> move without overwriting",
     "gateway.file.delete":"path, token -> move to trash only",
-    "gateway.file.attach":"path, token -> attach to current response",
+    "gateway.file.attach":"path, token -> stage regular workspace file (printable basename up to 180 characters, no leading dot or .marui.json). Check returned file for numbered duplicates.",
     "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python, tool_id+version, or service_id+message. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and handles full screen and back. Use natural height without internal scrolling. Chat draws the outer frame. Never imitate the credential card or collect passwords.",
 }
 SDK.update(FILES)
