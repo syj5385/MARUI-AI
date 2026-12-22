@@ -514,6 +514,8 @@ async def proactive(service, sid):
 async def tick(service, *, deliver_tools=True):
     db, now = service.db, time.time()
     async with db.tx():
+        from . import calendar_events
+        await calendar_events.alerts(service,now)
         await scheduled_tools.expire(db,now)
         await scheduled_tools.resume_legacy(db)
         await scheduled_tools.collect(db)
@@ -605,6 +607,7 @@ Return {"action":"none"} for ordinary chat, requests to do something now, exampl
 hypotheticals, negations, external bookings, or questions about how scheduling works.
 Return {"action":"none"} for changes to Markdown instructions or preferences about future scheduling
 unless the user is actually requesting a scheduled action now.
+For personal calendar entries, calendar queries or changes (even with advance reminders), return {"action":"none"} so the main agent uses calendar tools. Do not save their alerts separately.
 Explicitly asking the assistant to contact the user later is a schedule, even without the word reminder.
 Return {"action":"clarify"} for a scheduling request missing essential details or an ambiguous target.
 Return {"action":"list"} for a list, or {"action":"create|edit|delete|pause|resume","id":"...","spec":{...}}.

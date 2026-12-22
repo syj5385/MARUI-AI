@@ -3,6 +3,7 @@
 // Shared by the chat, key management and guide pages.
 window.actionIcon = (() => {
   const paths = {
+    calendar: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM8 3v4m8-4v4M3 10h18M8 14h.1M12 14h.1M16 14h.1M8 17.5h.1M12 17.5h.1",
     add: "M12 4v16M4 12h16",
     folderAdd: "M2 7V5a1 1 0 0 1 1-1h6l2 3h10a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7Zm10 3v7m-3.5-3.5h7",
     upload: "M12 15V3M7 8l5-5 5 5M4 16v5h16v-5",

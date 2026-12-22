@@ -91,6 +91,17 @@ CREATE TABLE IF NOT EXISTS claude_summaries (
     session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
     through_ordinal INTEGER NOT NULL, summary TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS calendar_events (
+    event_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    session_id TEXT REFERENCES sessions ON DELETE SET NULL, spec TEXT NOT NULL,
+    skip TEXT NOT NULL DEFAULT '[]', revision INTEGER NOT NULL DEFAULT 1, alert_at REAL
+);
+CREATE INDEX IF NOT EXISTS calendar_owner ON calendar_events(owner_id);
+CREATE INDEX IF NOT EXISTS calendar_alerts ON calendar_events(alert_at) WHERE alert_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS calendar_filters (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    personal INTEGER NOT NULL, tools INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schedules (
     schedule_id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,

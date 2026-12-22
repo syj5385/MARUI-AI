@@ -261,6 +261,10 @@ final class Automation {
     }
 
     void edit(String sid, JSONObject item, Page parent) {
+        edit(sid,item,parent,null,null);
+    }
+
+    void edit(String sid, JSONObject item, Page parent, String calendarAt, Runnable saved) {
         Page p = new Page(a, item == null ? "예약 추가" : "예약 수정");
         p.load(
                 () -> api.get(A + "/overview"),
@@ -283,7 +287,7 @@ final class Automation {
                                 i -> target[0] = ids.get(i));
                     p.text("예약은 별도 승인 없이 실행됩니다. 결과는 Instant에서 확인하세요.");
                     EditText name = p.input("예약 이름", str(item, "title"), 80);
-                    String[] kind = {str(item, "kind", "message")};
+                    String[] kind = {str(item, "kind", calendarAt==null?"message":"tool")};
                     List<String> types = Arrays.asList("message", "ai", "service", "tool");
                     p.select(
                             "실행 유형",
@@ -395,7 +399,7 @@ final class Automation {
                             str(
                                     item,
                                     "at",
-                                    LocalDateTime.now(ZoneId.of("Asia/Seoul"))
+                                    calendarAt!=null?calendarAt:LocalDateTime.now(ZoneId.of("Asia/Seoul"))
                                             .plusHours(1)
                                             .toString());
                     EditText date =
@@ -491,6 +495,7 @@ final class Automation {
                                                                     spec),
                                             r -> {
                                                 p.close();
+                                                if(saved!=null){saved.run();return;}
                                                 parent.close();
                                                 list(sid);
                                             });

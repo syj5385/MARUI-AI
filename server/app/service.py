@@ -11,7 +11,7 @@ from weakref import WeakValueDictionary
 
 import aiohttp
 
-from . import plan_lookup, preflight, schedule_contract, bootstrap, task_progress, instant, chat_plan, plan_review, markdown_edit, workspace_files, development
+from . import plan_lookup, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, instant, chat_plan, plan_review, markdown_edit, workspace_files, development
 from .antigravity import PRODUCT_GUIDE
 from .approvals import Approvals, proposal
 from . import key_runner, reply_views, interactive_view, reply_preferences
@@ -929,6 +929,11 @@ class Gateway:
                 (arguments.get("service"), arguments.get("connector"), arguments.get("tool")) ==
                 ("gateway", "progress", task_progress.NAME)):
             name, arguments = task_progress.NAME, arguments.get("arguments")
+        if name in calendar_contract.NAMES:
+            from . import calendar_events
+            if signal.is_set():
+                return tool_policy.denied()
+            return await calendar_events.agent_tool(self,turn,name,arguments)
         if name == schedule_contract.NAME:
             from . import schedules
             return await schedules.agent_tool(self,turn,arguments)
@@ -1462,7 +1467,7 @@ class Gateway:
                     if overrides:
                         runner_signature += ":" + tool_library.fingerprint([overrides, tool_library.COMMON_SIGNATURE])
                 if general_session_message(turn) is not None:
-                    runner_signature += ":memory-"+tool_library.fingerprint([GENERAL_MEMORY_TOOLS, markdown_edit.SPEC,schedule_contract.SPEC])
+                    runner_signature += ":memory-"+tool_library.fingerprint([GENERAL_MEMORY_TOOLS, markdown_edit.SPEC,schedule_contract.SPEC,*calendar_contract.SPECS])
                     runner_signature += ":sdk-v2:"+str(bool(can_approve_general_tools(client) and not turn.get("automation_kind")))
                 restore_history = (turn["service_tool_signature"] == REBUILD_THREAD
                                    and general_session_message(turn) is not None and not turn.get("instant"))
@@ -1546,7 +1551,7 @@ class Gateway:
                     dynamic_tools = [*memory_specs, *(v["spec"] for v in links.values()), markdown_edit.SPEC, *([TERMINAL_SPEC] if not turn["ephemeral"] else [])]
                 if (use_memory_tools and interactive and not turn["read_only_plan"] and not turn.get("automation_kind")
                         and can_approve_general_tools(client)):
-                    dynamic_tools.extend([secure_actions.SPEC,schedule_contract.SPEC])
+                    dynamic_tools.extend([secure_actions.SPEC,schedule_contract.SPEC,*calendar_contract.SPECS])
                 if runner_connected:
                     dynamic_tools.append(key_runner.SPEC)
                 if ((use_memory_tools and develop_here) or (service_runner_allowed and not turn.get("marui_request_id")
@@ -1989,7 +1994,7 @@ class Gateway:
                                 continue
                             if interactive and item_type == "dynamicToolCall" and item.get("tool") == TERMINAL_TOOL:
                                 continue
-                            if use_memory_tools and item_type == "dynamicToolCall" and item.get("tool") in (GENERAL_MEMORY_TOOL_NAMES | workspace_files.NAMES | {task_progress.NAME, schedule_contract.NAME, markdown_edit.NAME, "general_web_search", "general_web_open"}):
+                            if use_memory_tools and item_type == "dynamicToolCall" and item.get("tool") in (GENERAL_MEMORY_TOOL_NAMES | calendar_contract.NAMES | workspace_files.NAMES | {task_progress.NAME, schedule_contract.NAME, markdown_edit.NAME, "general_web_search", "general_web_open"}):
                                 continue
                             if (is_managed or connected) and item_type == "dynamicToolCall" and item.get("tool") in allowed_service_tools:
                                 continue
@@ -2230,7 +2235,7 @@ class Gateway:
                     if (general_tools and self.db.tool_runtime.loop is not None and not turn.get("marui_request_id")):
                         specs.append(tool_development.SPEC)
                     if general_tools and not turn.get("automation_kind") and not turn.get("marui_request_id"):
-                        specs.extend([secure_actions.SPEC,schedule_contract.SPEC])
+                        specs.extend([secure_actions.SPEC,schedule_contract.SPEC,*calendar_contract.SPECS])
                     specs.extend(v["spec"] for v in links.values())
                     if interactive:
                         specs.append(TERMINAL_SPEC)

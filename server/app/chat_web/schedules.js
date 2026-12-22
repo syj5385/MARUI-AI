@@ -45,6 +45,7 @@
   }
 
   async function changed(sid) {
+    window.calendarUI?.refresh();
     if (el("chat-settings").open && currentSettingsPanel === "schedule") await load();
     if (selected?.session_id !== sid) return;
     if (!el("session-schedules").hidden) await showSchedules();
@@ -320,7 +321,7 @@
     fields.until.parentElement.hidden = fields.limit.parentElement.hidden = once;
   }
   form.onchange = refreshFields;
-  async function edit(item,sid) {
+  async function edit(item,sid,calendarAt) {
     data = await api(base+"/overview");
     editing = item;
     toolSession=null;
@@ -331,12 +332,18 @@
     fields.session_id.replaceChildren(...data.sessions.filter(s=>s.status!=="closed").map(s=>new Option(name(s),s.session_id)));
     fields.session_id.disabled = !!item || el("details").open;
     if (item || sid) fields.session_id.value = item?.session_id || sid;
+    if (calendarAt && !data.sessions.some(x=>x.session_id===fields.session_id.value && !x.service_connection_id)) {
+      fields.session_id.value=data.sessions.find(x=>x.status!=="closed"&&!x.service_connection_id)?.session_id||"";
+      if (!fields.session_id.value) throw new Error("도구 예약을 지원하는 대화가 없습니다.");
+    }
+    const s = data.sessions.find(x=>x.session_id===fields.session_id.value);
     fields.model.replaceChildren(new Option("세션 기본 모델",""), ...models.filter(m=>m.backend===s?.backend).map(m=>new Option(m.id,m.id)));
     fields.model.value = item?.model || "";
     fields.service_id.replaceChildren(...data.services.map(s=>new Option(s.display_name || s.service_id,s.service_id)));
     for (const k of ["title","content","kind","service_id","repeat"]) if (item?.[k]) fields[k].value = item[k];
     if(item?.tool) fields.content.value="";
-    fields.at.value = local(item?.at || Date.now()+3600000);
+    if(calendarAt) fields.kind.value="tool";
+    fields.at.value = calendarAt || local(item?.at || Date.now()+3600000);
     fields.limit.value = item?.remaining ?? "";
     fields.until.value = item?.until ? local(item.until) : "";
     fields.interval_minutes.value=item?.interval_minutes ?? 60;
@@ -353,7 +360,15 @@
     });
     renderContentDraft();
     refreshFields();
+    if (calendarAt && el("calendar").inert) return;
     editor.showModal();
+    if (!el("calendar").inert) {
+      pushModalHistory("cal-tool-editor");
+      editor.addEventListener("close",()=>{
+        popModalHistoryFor(["cal-tool-editor"]);
+        window.calendarUI.refresh();
+      },{once:true});
+    }
   }
   function renderContentDraft() {
     renderMarkdownPreview(el("schedule-content-preview"), fields.content.value, "연필을 눌러 내용을 작성하세요.");
@@ -676,7 +691,7 @@
   });
   el("schedule-settings-nav").onclick=()=>void showChatSettingsPanel("schedule");
   dialog.addEventListener("close",reset);
-  window.scheduleUI={load,actions,card,occurrence,enter,back,syncHeader};
+  window.scheduleUI={edit,load,actions,card,occurrence,enter,back,syncHeader};
 
   let polling=false, pollAfter=0;
   const cursor=new Map();

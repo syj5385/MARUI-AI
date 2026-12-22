@@ -17,7 +17,7 @@ public final class SessionDrawer extends FrameLayout {
     Sessions menu;
     private ValueAnimator motion;
     private float reveal, x, y;
-    private boolean tracking;
+    private boolean tracking, right;
 
     public SessionDrawer(Context c, AttributeSet attrs) {
         super(c, attrs);
@@ -46,15 +46,32 @@ public final class SessionDrawer extends FrameLayout {
                         ? Math.round(
                                 Math.min(
                                         width * .8f,
-                                        Math.max(320 * dp, Math.min(width * .35f, 384 * dp))))
+                                        right
+                                                ? Math.max(
+                                                        420 * dp, Math.min(width * .45f, 520 * dp))
+                                                : Math.max(
+                                                        320 * dp,
+                                                        Math.min(width * .35f, 384 * dp))))
                         : width;
         super.onMeasure(w, h);
         position(reveal);
     }
 
+    // Session list is physically left, calendar physically right, matching the swipe directions.
+    @android.annotation.SuppressLint("RtlHardcoded")
     void open(Sessions owner) {
         MainActivity a = owner.a;
-        if (a.drawer != null && a.drawer != this) a.drawer.close(false);
+        if (a.drawer != null) a.drawer.close(false);
+        boolean previous = right;
+        right = owner.calendar != null;
+        if (right != previous) {
+            cancelMotion();
+            position(0);
+        }
+        ((LayoutParams) panel.getLayoutParams()).gravity = right ? Gravity.RIGHT : Gravity.LEFT;
+        panel.findViewById(R.id.bottom).setVisibility(right ? GONE : VISIBLE);
+        ViewCompat.setAccessibilityPaneTitle(panel, right ? "캘린더" : "대화 목록");
+        requestLayout();
         a.keyboard(false);
         a.drawer = this;
         menu = owner;
@@ -62,7 +79,8 @@ public final class SessionDrawer extends FrameLayout {
                 .view
                 .findViewById(R.id.chatContent)
                 .setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        ViewCompat.setStateDescription(owner.c.view.findViewById(R.id.menu), "펼침");
+        ViewCompat.setStateDescription(
+                owner.c.view.findViewById(right ? R.id.calendar : R.id.menu), "펼침");
         shade.setBackgroundColor(a.theme.text);
         setVisibility(VISIBLE);
         panel.findViewById(R.id.drawerScroll).scrollTo(0, 0);
@@ -76,7 +94,9 @@ public final class SessionDrawer extends FrameLayout {
                     .view
                     .findViewById(R.id.chatContent)
                     .setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-            ViewCompat.setStateDescription(menu.c.view.findViewById(R.id.menu), "접힘");
+            ViewCompat.setStateDescription(
+                    menu.c.view.findViewById(right ? R.id.calendar : R.id.menu), "접힘");
+            if (right) menu.calendar.stop();
             menu = null;
         }
         if (animate) animateTo(0);
@@ -89,7 +109,7 @@ public final class SessionDrawer extends FrameLayout {
 
     private void position(float value) {
         reveal = value;
-        panel.setTranslationX((reveal - 1) * panel.getMeasuredWidth());
+        panel.setTranslationX((right ? 1 - reveal : reveal - 1) * panel.getMeasuredWidth());
         shade.setAlpha(.31f * value);
     }
 
@@ -134,7 +154,7 @@ public final class SessionDrawer extends FrameLayout {
             }
             case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> tracking = false;
             case MotionEvent.ACTION_UP -> {
-                float dx = x - event.getX();
+                float dx = (x - event.getX()) * (right ? -1 : 1);
                 if (tracking
                         && dx >= menu.a.theme.dp(55)
                         && dx > 1.35f * Math.abs(y - event.getY())) {

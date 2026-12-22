@@ -17,7 +17,7 @@ class Request(BaseModel):
 
 SPEC = tool_spec(NAME,
     "General and Instant only. list returns current KST time, schedulable tools with schemas, target_field and public target aliases, and schedules. "
-    "For user-requested future work, resolve IDs via allowed read calls first. Never run a future command now. "
+    "Saved tool schedules appear in the calendar automatically. Personal events use calendar_create with optional reminder. For user-requested future work, resolve IDs via allowed read calls first. Never run a future command now. "
     "create saves 1-24 tool schedules together once per turn. specs entries: title, kind=tool, at (KST ISO) "
     "or delay_seconds, repeat=once/daily/weekdays/weekly/monthly/last/custom (days Mon=0)/interval "
     "(interval_minutes), optional limit, until. tool={tool_id,version,arguments,"

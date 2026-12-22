@@ -3569,7 +3569,7 @@ function dismissDrawer() {
   }
 }
 
-function dismissOnSwipe(panel, direction) {
+function dismissOnSwipe(panel, direction, dismiss = dismissDrawer) {
   let start;
   panel.addEventListener("touchstart", (event) => {
     start = event.touches.length === 1 ? event.touches[0] : null;
@@ -3582,7 +3582,7 @@ function dismissOnSwipe(panel, direction) {
       const vertical = Math.abs(end.clientY - start.clientY);
       if (horizontal >= 55 && horizontal > 1.35 * vertical) {
         if (event.cancelable) event.preventDefault();
-        dismissDrawer();
+        dismiss();
       }
     }
     start = null;
@@ -3819,6 +3819,7 @@ async function connect(splitSession) {
   renderDetails();
   el("app").removeAttribute("aria-busy");
   el("app").inert = Boolean(panes.modalOwner && panes.modalOwner !== window);
+  el("show-calendar").hidden = false;
   el("show-sessions").hidden = false;
   closeSidebar();
   const failures = outcomes.filter((item) => item.status === "rejected").map((item) => describe(item.reason));
@@ -6539,6 +6540,10 @@ function handleChatBack(state) {
   }
   if (modal === "card-preview") {
     activePreview?.restore(true);
+    return;
+  }
+  if (modal === "calendar" || modal === "cal-editor" || modal === "cal-tool-editor") {
+    window.calendarUI.back(modal);
     return;
   }
   if (modal === "sidebar") {

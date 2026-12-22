@@ -171,7 +171,9 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                         if "MARUI_MEMORY_TOKEN" in env:
                             names = {tool["name"] for tool in json.loads(env["MARUI_MEMORY_TOOLS"])}
                             assert ("schedule_tools" in names)==("tool_secure_input" in names)
-                            assert names - {"tool_secure_input","schedule_tools"} == {
+                            from app.calendar_contract import NAMES as calendar_names
+                            assert names.intersection(calendar_names) == (calendar_names if "schedule_tools" in names else set())
+                            assert names - calendar_names - {"tool_secure_input","schedule_tools"} == {
                                 "general_fact_lookup", "markdown_document", "report_progress",
                             }
                             memory_tokens[sid] = env["MARUI_MEMORY_TOKEN"]

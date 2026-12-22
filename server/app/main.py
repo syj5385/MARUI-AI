@@ -1147,6 +1147,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def chat_script():
         return FileResponse(CHAT_WEB / "app.js", media_type="application/javascript")
 
+    @app.get("/conversions/calendar.js", include_in_schema=False)
+    async def calendar_script():
+        return FileResponse(CHAT_WEB / "calendar.js", media_type="application/javascript")
+
     @app.get("/conversions/schedules.js", include_in_schema=False)
     async def schedule_script():
         return FileResponse(CHAT_WEB / "schedules.js", media_type="application/javascript")
@@ -3782,6 +3786,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         _, result = await wait_turn(sid, tid)
         return {"message": result["message"]["content"], "turn_id": tid}
 
+    from . import calendar_events
+    calendar_events.routes(app,db,Owner)
     schedules.routes(app, service, Owner, session_row, current_turn, ApiError, forward_schedule)
 
     @app.get("/v1/sessions/{session_id}")

@@ -5,7 +5,7 @@ from .skill_format import declarations
 import logging
 import time
 
-from . import schedule_contract, secure_actions, key_runner, markdown_edit, task_progress
+from . import calendar_contract, schedule_contract, secure_actions, key_runner, markdown_edit, task_progress
 from .backend import TERMINAL_SPEC
 from .general_memory_tools import GENERAL_MEMORY_TOOLS
 from .managed_services import normalize_mcp_bindings
@@ -18,7 +18,7 @@ from .tool_history import fingerprint
 
 log = logging.getLogger(__name__)
 
-NATIVE = [*GENERAL_MEMORY_TOOLS, schedule_contract.SPEC, secure_actions.SPEC, markdown_edit.SPEC, task_progress.SPEC, key_runner.SPEC, TERMINAL_SPEC]
+NATIVE = [*GENERAL_MEMORY_TOOLS, schedule_contract.SPEC, *calendar_contract.SPECS, secure_actions.SPEC, markdown_edit.SPEC, task_progress.SPEC, key_runner.SPEC, TERMINAL_SPEC]
 JSON_RESULTS = (
     "In JavaScript decode each Gateway JSON result before reading fields or storing it. "
     "`const d = typeof raw === 'string' ? JSON.parse(raw) : raw`. "

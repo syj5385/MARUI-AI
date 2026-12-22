@@ -166,6 +166,81 @@ public class DrawerSettingsTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(450, TimeUnit.MILLISECONDS);
     }
 
+    private void tapComposerGap() {
+        ViewGroup box = c.view.findViewById(R.id.box);
+        View plan = box.findViewById(R.id.plan), model = box.findViewById(R.id.model);
+        android.graphics.Rect rect = new android.graphics.Rect();
+        plan.getDrawingRect(rect);
+        box.offsetDescendantRectToMyCoords(plan, rect);
+        float x = rect.right + a.theme.dp(8), y = rect.exactCenterY();
+        model.getDrawingRect(rect);
+        box.offsetDescendantRectToMyCoords(model, rect);
+        assertTrue(x < rect.left);
+        long now = android.os.SystemClock.uptimeMillis();
+        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent tap = MotionEvent.obtain(now, now, action, x, y, 0);
+            try {
+                assertTrue(box.dispatchTouchEvent(tap));
+            } finally {
+                tap.recycle();
+            }
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test
+    public void collapsedComposerGapOpensWhileRunningAndKeepsDraft() throws Exception {
+        c.current = api.instant;
+        JSONObject turn = obj("turn_id", "t", "status", "running", "input", obj("content", "질문"));
+        c.update(turn);
+        c.collapse(true);
+        RenderTest.capture(root, "composer-collapsed");
+        assertEquals(View.GONE, c.prompt.getVisibility());
+        assertEquals("응답 중지", c.send.getContentDescription());
+        assertFalse(c.view.findViewById(R.id.model).isEnabled());
+        int height = c.view.findViewById(R.id.box).getHeight();
+        tapComposerGap();
+        RenderTest.capture(root, "composer-expanded");
+        assertTrue(c.view.findViewById(R.id.box).getHeight() > height);
+        assertTrue(c.prompt.isShown() && c.prompt.hasFocus());
+        assertSame(turn, c.active());
+        assertEquals("응답 중지", c.send.getContentDescription());
+
+        c.update(obj("turn_id", "t", "status", "completed", "message", obj("content", "완료")));
+        c.current = obj();
+        c.prompt.setText("작성 중인 메시지");
+        c.collapse(true);
+        RenderTest.capture(root, "composer-draft");
+        assertTrue(c.view.findViewById(R.id.model).isEnabled());
+        tapComposerGap();
+        assertTrue(c.prompt.isShown() && c.prompt.hasFocus());
+        assertEquals("작성 중인 메시지", c.prompt.getText().toString());
+        assertTrue(a.dialogs.isEmpty());
+        assertFalse(api.calls.stream().anyMatch(call -> call.endsWith("/cancel") || call.endsWith("/chat")));
+    }
+
+    @Test
+    public void generalTitlesStayOnOneLineWithoutTruncatingSavedNames() throws Exception {
+        Sessions drawer = new Sessions(c);
+        drawer.show();
+        await(() -> !a.sessions.isEmpty());
+        idle();
+        String title = "12월 가계부 지출 내역과 거래처별 결제 금액을 비교하고 다음 달 예산 계획 세우기";
+        JSONObject session = obj("session_id", second, "name", title);
+        a.sessions.clear();
+        a.sessions.add(session);
+        drawer.draw();
+        RenderTest.capture(root, "single-line-title");
+        TextView name = drawer.p.body.findViewById(R.id.sessionTitle);
+        assertEquals(1, name.getLineCount());
+        assertEquals(android.text.TextUtils.TruncateAt.END, name.getEllipsize());
+        assertTrue(name.getLayout().getEllipsisCount(0) > 0);
+        assertEquals(title, name.getText().toString());
+        assertEquals(title, str(session, "name"));
+        View service = drawer.item(obj("channel_type", "managed_service", "name", title));
+        assertEquals(2, service.<TextView>findViewById(R.id.sessionTitle).getMaxLines());
+    }
+
     @Test
     public void headerDrawerAndTags() throws Exception {
         a.account

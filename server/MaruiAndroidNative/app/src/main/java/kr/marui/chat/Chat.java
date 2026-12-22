@@ -70,7 +70,7 @@ final class Chat {
                 view,
                 R.id.menu,
                 () -> {
-                    if (a.drawer != null && a.drawer.menu.c == this) a.drawer.close(true);
+                    if (a.drawer != null && a.drawer.menu.c == this && a.drawer.menu.calendar == null) a.drawer.close(true);
                     else new Sessions(this).show();
                 });
         click(
@@ -80,6 +80,11 @@ final class Chat {
                     if (a.drawer != null) a.drawer.close(true);
                     open(isInstant() ? "" : session(a.instant));
                 });
+        click(view, R.id.calendar, () -> {
+            if (a.drawer != null && a.drawer.menu.c == this && a.drawer.menu.calendar != null)
+                a.drawer.close(true);
+            else new Sessions(this).showCalendar();
+        });
         click(view, R.id.closePane, () -> a.closePane(this));
         click(
                 view,
@@ -262,7 +267,7 @@ final class Chat {
         int width = a.getResources().getConfiguration().screenWidthDp;
         TextView speech = view.findViewById(R.id.speech);
         speech.setText(target);
-        speech.setVisibility(a.secondary == null && width >= 355 ? View.VISIBLE : View.GONE);
+        speech.setVisibility(a.secondary == null && width >= (service ? 480 : 370) ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.closePane)
                 .setVisibility(a.secondary == null ? View.GONE : View.VISIBLE);
         boolean command = commands.matches();

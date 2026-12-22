@@ -52,6 +52,14 @@
         <ImageButton
             android:layout_width="44dp"
             android:layout_height="44dp"
+            android:id="@+id/calendar"
+            android:padding="10dp"
+            android:contentDescription="@string/calendar_title"
+            android:background="@null"
+            android:src="@drawable/ic_calendar" />
+        <ImageButton
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:id="@+id/closePane"
             android:padding="10dp"
             android:contentDescription="@string/close_pane_contentdescription"

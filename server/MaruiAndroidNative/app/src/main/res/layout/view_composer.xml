@@ -70,18 +70,26 @@
                 android:id="@+id/plan"
                 android:tag="action" style="@style/Action"
                 android:text="@string/plan_text" />
-            <TextView
+            <!-- Keep the gap non-clickable so taps reach the composer's expand action. -->
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:id="@+id/model"
                 android:layout_weight="1"
-                android:tag="small"
-                android:text="@string/model_text"
-                android:gravity="center_vertical|end"
-                android:paddingEnd="10dp"
-                android:minHeight="44dp"
-                android:maxLines="2"
-                android:ellipsize="end" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical|end">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/model"
+                    android:tag="small"
+                    android:text="@string/model_text"
+                    android:gravity="center_vertical|end"
+                    android:paddingEnd="10dp"
+                    android:minWidth="44dp"
+                    android:minHeight="44dp"
+                    android:maxLines="2"
+                    android:ellipsize="end" />
+            </LinearLayout>
             <ImageButton
                 android:layout_width="42dp"
                 android:layout_height="42dp"

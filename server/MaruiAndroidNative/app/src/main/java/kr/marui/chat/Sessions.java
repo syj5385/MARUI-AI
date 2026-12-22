@@ -26,6 +26,16 @@ final class Sessions {
         api = a.api;
     }
 
+    CalendarPanel calendar;
+
+    void showCalendar() {
+        SessionDrawer drawer = c.view.findViewById(R.id.drawerOverlay);
+        p = new Page(a,drawer);
+        calendar = new CalendarPanel(this);
+        drawer.open(this);
+        calendar.start();
+    }
+
     void show() {
         SessionDrawer drawer = c.view.findViewById(R.id.drawerOverlay);
         p = new Page(a, drawer);
@@ -105,6 +115,7 @@ final class Sessions {
     final Set<String> expanded = new HashSet<>();
 
     void draw() {
+        if (calendar!=null) {calendar.draw();return;}
         p.body.removeAllViews();
         View shortcuts = p.add(R.layout.item_shortcuts);
         Button instant = shortcuts.findViewById(R.id.openInstant);
@@ -215,8 +226,9 @@ final class Sessions {
     View item(JSONObject s) {
         View row = p.add(R.layout.item_session);
         String id = session(s);
-        ((TextView) row.findViewById(R.id.sessionTitle))
-                .setText((s.isNull("pinned_at") ? "" : "📌 ") + title(s));
+        TextView name = row.findViewById(R.id.sessionTitle);
+        if (!service(s)) name.setSingleLine(true);
+        name.setText((s.isNull("pinned_at") ? "" : "📌 ") + title(s));
         if (id.equals(c.sid())) row.setBackground(a.theme.shape(a.theme.soft, 10, false));
         itemInfo(row.findViewById(R.id.age), s);
         LinearLayout dots = row.findViewById(R.id.tagDots);
