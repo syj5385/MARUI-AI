@@ -1,0 +1,13 @@
+<Switch xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/toggle"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="52dp"
+    android:gravity="center_vertical"
+    android:switchPadding="12dp"
+    android:switchMinWidth="42dp"
+    android:thumb="@drawable/switch_thumb"
+    android:track="@drawable/switch_track"
+    android:splitTrack="false"
+    android:showText="false"
+    android:saveEnabled="false" />

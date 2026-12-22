@@ -624,6 +624,7 @@ function parkChat() {
   savePromptDraft();
   selected = null;
   el("prompt").value = "";
+  hideCommands();
   attachments = [];
   clearTranscript();
   changeJobSession(null);
@@ -1261,8 +1262,6 @@ function updateControls() {
   const active = activeTurnFor();
   const busy = isCurrentBusy();
   el("attachments").hidden = serviceChannel || !attachments.length;
-  el("composer").hidden = serviceChannel;
-  el("composer").inert = serviceChannel;
   el("model-note").hidden = serviceChannel;
   el("service-channel-note").hidden = !serviceChannel;
   el("edit-service").hidden = !serviceChannel || selected.status === "closed";
@@ -1281,17 +1280,26 @@ function updateControls() {
   button.setAttribute("aria-label", "모델과 추론 수준 선택 · " + model + " · " + reasonLabel);
   const remote = useMaruiExecution();
   const hasDraft = Boolean(el("prompt").value.trim() || attachments.length);
-  const promptDisabled = serviceChannel || (closed && !remote) || (remote && busy);
+  const commandsOnly = serviceChannel || (closed && !remote);
+  const prompt = el("prompt");
+  if (el("composer").classList.contains("commands-only") !== commandsOnly) {
+    el("composer").classList.toggle("commands-only", commandsOnly);
+    prompt.setAttribute("aria-label", commandsOnly ? "대화 명령어" : "메시지");
+    if (!commandsOnly) refreshPromptPlaceholder();
+  }
+  if (commandsOnly) prompt.placeholder = "명령어 입력 (/)";
   el("marui-execution-enabled").disabled = busy;
   el("attach-picker").disabled = serviceChannel || sending || closed || !provider || remote;
   el("attach-media").disabled = !allowsImages();
   if (openPicker && el(openPicker + "-picker").disabled) closePicker();
-  el("send").disabled = promptDisabled || sending || selected?.status === "unavailable" || !provider;
-  el("prompt").disabled = promptDisabled;
-  el("prompt").readOnly = sending;
-  el("resume").hidden = !closed || !provider;
+  prompt.disabled = Boolean(remote && busy);
+  prompt.readOnly = sending;
+  const command = matchingCommands().length > 0;
+  el("send").disabled = prompt.disabled || sending ||
+    (!command && (commandsOnly || selected?.status === "unavailable" || !provider));
+  el("resume").hidden = serviceChannel || !closed || !provider;
   el("resume").disabled = busy;
-  const canStop = Boolean(active?.cancellable) && !hasDraft;
+  const canStop = !serviceChannel && Boolean(active?.cancellable) && !hasDraft;
   el("send").hidden = canStop;
   el("stop").hidden = !canStop;
   el("rename").disabled = false;
@@ -1702,10 +1710,9 @@ function renderDetails() {
   el("brand-home").title = action;
   el("brand-home").setAttribute("aria-label", action);
   el("brand-home").querySelector(".cat-speech").textContent = action;
-  el("instant-help").hidden = !instant;
   el("instant-clear").hidden = !instant;
   el("info-channel-type").textContent = instant ? "Instant 대화" : serviceChannel ? "서비스 채널" : "일반 대화";
-  el("marui-execution").hidden = !selected?.marui_execution;
+  el("marui-execution").hidden = serviceChannel || !selected?.marui_execution;
   el("info-status").textContent = serviceChannel ? (selected.service_online ? "서비스 온라인" : "서비스 오프라인")
     : (selected ? statuses[selected.status] || selected.status : "새 대화");
   el("info-backend").textContent = selected ? names[selected.backend] : "—";
@@ -3288,7 +3295,10 @@ function isPromptCollapsed() {
 
 function setPromptCollapsed(collapsed) {
   if (collapsed && !el("messages").firstElementChild) return;
-  if (collapsed) closePicker();
+  if (collapsed) {
+    closePicker();
+    hideCommands();
+  }
   el("composer").classList.toggle("is-collapsed", collapsed);
   el("prompt-wrap").inert = collapsed;
   const send = el("send");
@@ -3743,6 +3753,7 @@ async function connect(splitSession) {
   const requestedSession = splitSession || new URL(top.location.href).searchParams.get("session")
     || (nativeFileDownloads ? top.history.state?.session : null);
   const permitted = capability.agent_backends;
+  usageAllowed = permitted.length > 0;
   const catalogs = Promise.allSettled(permitted.map(async (backend) => {
     if (backend === "claude") {
       const catalog = await api("/v1/claude/models");
@@ -3804,8 +3815,6 @@ async function connect(splitSession) {
   el("app").removeAttribute("aria-busy");
   el("app").inert = Boolean(panes.modalOwner && panes.modalOwner !== window);
   el("show-sessions").hidden = false;
-  el("show-usage").hidden = !permitted.length;
-  el("show-details").hidden = false;
   closeSidebar();
   const failures = outcomes.filter((item) => item.status === "rejected").map((item) => describe(item.reason));
   if (failures.length) showFeedback(failures.join(" · "), true);
@@ -5328,9 +5337,83 @@ el("model").addEventListener("change", () => {
 });
 el("reasoning").addEventListener("change", updateControls);
 el("marui-execution-enabled").addEventListener("change", updateControls);
+// Commands belong to this pane. Never enqueue them or send draft attachments.
+let usageAllowed = false;
+const commandList = el("chat-commands");
+const chatCommands = [
+  { name: "/status", label: "세션 정보", open: openDetails },
+  { name: "/usage", label: "모델 사용량", open: bindUsageDialog(), allowed: () => usageAllowed },
+];
+let suggestions = [];
+let commandIndex = 0;
+
+function matchingCommands() {
+  const query = el("prompt").value.trim().toLowerCase();
+  return query.startsWith("/") ? chatCommands.filter(item => item.name.startsWith(query)) : [];
+}
+
+function hideCommands() {
+  suggestions = [];
+  commandList.hidden = true;
+  el("prompt").removeAttribute("aria-activedescendant");
+}
+
+function highlightCommand(index) {
+  commandIndex = (index + suggestions.length) % suggestions.length;
+  const current = commandList.children[commandIndex];
+  for (const option of commandList.children) {
+    option.setAttribute("aria-selected", String(option === current));
+  }
+  el("prompt").setAttribute("aria-activedescendant", current.id);
+  current.scrollIntoView({ block: "nearest" });
+}
+
+function suggestCommands() {
+  const prompt = el("prompt");
+  const matches = matchingCommands().filter(item => !item.allowed || item.allowed());
+  if (!matches.length || document.activeElement !== prompt || prompt.readOnly || isPromptCollapsed()) {
+    hideCommands();
+    return;
+  }
+  suggestions = matches;
+  commandList.replaceChildren();
+  for (const item of matches) {
+    const option = node("button", "dropdown-item");
+    option.type = "button";
+    option.tabIndex = -1;
+    option.id = "command-" + item.name.slice(1);
+    option.value = item.name;
+    option.setAttribute("role", "option");
+    option.append(node("strong", "", item.name), node("span", "", item.label));
+    option.addEventListener("click", () => runCommand(item));
+    commandList.append(option);
+  }
+  commandList.hidden = false;
+  highlightCommand(0);
+}
+
+function runCommand(item) {
+  const prompt = el("prompt");
+  if (prompt.disabled || prompt.readOnly || !matchingCommands().includes(item)) return;
+  if (item.allowed && !item.allowed()) {
+    showFeedback("현재 키로 모델 사용량을 조회할 수 없습니다.", true);
+    return;
+  }
+  prompt.value = "";
+  hideCommands();
+  updateControls();
+  item.open();
+}
+
 function submitComposer({ keepOpen = false } = {}) {
-  if (isServiceChannel() || el("send").disabled || el("send").hidden) return;
+  if (el("send").disabled || el("send").hidden) return;
   const message = el("prompt").value.trim();
+  const command = suggestions[commandIndex] || matchingCommands()[0];
+  if (command) {
+    runCommand(command);
+    return;
+  }
+  if (isServiceChannel() || el("composer").classList.contains("commands-only")) return;
   if (message || attachments.length) void run(() => sendMessage(message || "첨부한 내용을 설명해 주세요.", { keepOpen }));
 }
 el("send").addEventListener("click", (event) => {
@@ -5348,16 +5431,42 @@ el("composer").addEventListener("click", (event) => {
 });
 el("prompt").addEventListener("focus", () => {
   if (isPromptCollapsed()) setPromptCollapsed(false);
+  suggestCommands();
   requestAnimationFrame(syncVisualViewport);
   setTimeout(syncVisualViewport, 240);
 });
+// Keep focus on the textarea through pointer selection, including touch keyboards.
+commandList.addEventListener("pointerdown", event => event.preventDefault());
+el("send").addEventListener("pointerdown", event => {
+  if (suggestions.length) event.preventDefault();
+});
+el("prompt").addEventListener("blur", hideCommands);
 el("prompt").addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey
       || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+  if (suggestions.length && ["ArrowUp", "ArrowDown", "Escape", "Tab"].includes(event.key)) {
+    event.preventDefault();
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      hideCommands();
+    } else if (event.key === "Tab") {
+      event.target.value = suggestions[commandIndex].name;
+      hideCommands();
+      updateControls();
+    } else {
+      highlightCommand(commandIndex + (event.key === "ArrowDown" ? 1 : -1));
+    }
+    return;
+  }
+  if (event.key !== "Enter") return;
   event.preventDefault();
   if (!event.repeat) submitComposer({ keepOpen: true });
 });
-el("prompt").addEventListener("input", updateControls);
+el("prompt").addEventListener("input", event => {
+  updateControls();
+  if (event.isComposing) hideCommands();
+  else suggestCommands();
+});
 el("stop").addEventListener("click", async () => {
   const active = activeTurnFor();
   if (!active?.cancellable) return;
@@ -5434,7 +5543,6 @@ el("brand-home").addEventListener("click", () => {
     if (el(id).open) el(id).close();
   }
   showFeedback();
-  if (el("instant-guide").open) el("instant-guide").close();
   if (selected?.instant) newSession();
   else void run(openInstant);
   el("prompt").blur();
@@ -5497,7 +5605,7 @@ el("show-schedules").addEventListener("click", () => {
   if (el("session-schedules").hidden) void showSchedules();
   else hideSchedules();
 });
-{
+function bindUsageDialog() {
   const dialog = el("usage-dialog"), mode = el("usage-mode"), results = el("usage-results");
   const refresh = el("usage-refresh"), stamp = el("usage-time");
   let generation = 0, data = null;
@@ -5554,13 +5662,6 @@ el("show-schedules").addEventListener("click", () => {
       if (generation === requestId) refresh.disabled = false;
     }
   }
-  el("show-usage").addEventListener("click", () => {
-    if (dialog.open) return;
-    mode.setAttribute("aria-checked", "false");
-    dialog.showModal();
-    replaceSidebarOrPush("usage-dialog");
-    void loadUsage();
-  });
   mode.addEventListener("click", () => {
     mode.setAttribute("aria-checked", String(mode.getAttribute("aria-checked") !== "true"));
     renderUsage();
@@ -5573,14 +5674,21 @@ el("show-schedules").addEventListener("click", () => {
     results.replaceChildren();
     if (!closingFromPopstate) popModalHistoryFor(["usage-dialog"]);
   });
+  return function openUsage() {
+    if (dialog.open) return;
+    mode.setAttribute("aria-checked", "false");
+    dialog.showModal();
+    replaceSidebarOrPush("usage-dialog");
+    void loadUsage();
+  };
 }
 
-el("show-details").addEventListener("click", () => {
+function openDetails() {
   const dialog = el("details");
   if (dialog.open) return;
   dialog.showModal();
   replaceSidebarOrPush("details");
-});
+}
 el("close-details").addEventListener("click", () => el("details").close());
 el("details").addEventListener("click", (event) => {
   if (event.target === el("details")) el("details").close();
@@ -6592,19 +6700,6 @@ el("instant-clear").onclick = () => run(async () => {
 });
 el("open-instant").onclick = () => run(openInstant);
 el("open-general").onclick = () => newSession();
-el("instant-help").onclick = () => run(async () => {
-  instantConfig = await api(sessionsAPI + "/instant", "POST");
-  if (!selected?.instant) return;
-  renderInstantSettings();
-  el("instant-time-info").textContent = instantConfig.context_minutes
-    ? "마지막 응답 후 " + minutes.selectedOptions[0].text + " 경과 시 다음 질문부터 새 맥락으로 시작합니다."
-    : "시간에 따른 자동 초기화가 꺼져 있습니다.";
-  el("instant-limit-info").textContent = (instantConfig.context_limit
-    ? limitSelect.selectedOptions[0].text + " 토큰에 도달하면" : "자동 관리 중 맥락이 길어지면")
-    + " 다음 요청 전에 핵심 내용과 진행 중인 작업을 요약해 이어갑니다. 사용량 정보가 없으면 추정치를 사용합니다.";
-  el("instant-guide").showModal();
-});
-
 function renderInstantSettings() {
   if (!instantConfig) return;
   const config = instantConfig;

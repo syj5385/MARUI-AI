@@ -23,7 +23,8 @@ async function check(browser, android) {
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  let failNextInstant = false;
+  let failNextInstant = false, usageAllowed = true, usageCalls = 0;
+  const sent = [];
   await page.route(previous, route => route.fulfill({ contentType: "text/html", body: "<p>Previous</p>" }));
   if (!process.env.LIVE) {
     await page.route(/\/(conversions|keys)(\/[^/?]+)?(\?.*)?$/, route => {
@@ -35,14 +36,16 @@ async function check(browser, android) {
   }
   await page.route("**/v1/**", route => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/chat") || (path === "/v1/sessions" && route.request().method() === "POST")) sent.push(path);
     const item = [instant, ...sessions].find(s => path.split("/")[3] === s.session_id);
     let json = { data: [], next_offset: null, services: [], settings: {} };
+    if (path === "/v1/backend-usage") usageCalls++;
     if (path === "/v1/backend-usage") json = {data:[
       {provider:"codex", checked_at:1798000000, rows:[{group:"계정 공통", window:"주간", remaining:52, reset:1798381659}]},
       {provider:"antigravity", checked_at:1798000000, rows:["Gemini Models","Claude and GPT models"].flatMap(group =>
         ["주간","5시간"].map((window,i)=>({group,window,remaining:i?100:94.8,reset:i?null:1798381659})))}
     ]};
-    if (path === "/v1/capabilities") json = { agent_backends: ["codex"] };
+    if (path === "/v1/capabilities") json = { agent_backends: usageAllowed ? ["codex"] : [] };
     if (path === "/v1/models") json.data = [{ id: "test", name: "test", default: true }];
     if (path === "/v1/sessions") json = route.request().method() === "POST" ? first : { data: sessions, next_offset: null };
     if (path.endsWith("/chat") || path.endsWith("/turns/turn_test")) {
@@ -95,8 +98,51 @@ async function check(browser, android) {
     return failures;
   });
   assert.deepEqual(mismatches, []);
-  assert(await page.locator("#show-usage + #show-details").isVisible());
-  await click("#show-usage");
+  assert.equal(await page.locator('#show-usage,#show-details,#instant-help,#instant-guide,a[href="/guides"]').count(), 0);
+  const prompt = page.locator("#prompt");
+  const options = page.locator("#chat-commands:not([hidden]) [role=option]");
+  const command = async name => {
+    await prompt.fill(name);
+    await prompt.press("Enter");
+    assert.equal(await prompt.inputValue(), "");
+  };
+  await prompt.fill("/");
+  assert.deepEqual(await options.locator("strong").allTextContents(), ["/status", "/usage"]);
+  for (const [width,height] of android ? [[320,640],[844,390],[390,844]] : [[1280,720]]) {
+    await page.setViewportSize({width,height});
+    const box = await page.locator("#chat-commands").boundingBox();
+    assert(box.y >= 0 && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= (await prompt.boundingBox()).y);
+    if (process.env.CMD_SCREEN) await page.screenshot({path:process.env.CMD_SCREEN + width + ".png"});
+  }
+  await prompt.press("ArrowDown");
+  assert.equal(await prompt.getAttribute("aria-activedescendant"), "command-usage");
+  await prompt.press("Tab");
+  assert.equal(await prompt.inputValue(), "/usage");
+  await prompt.press("Backspace");
+  assert.equal(await options.count(), 1);
+  await prompt.press("Escape");
+  assert.equal(await options.count(), 0);
+  assert.equal(await prompt.inputValue(), "/usag");
+  await page.locator("#file-input").setInputFiles({name:"test.txt", mimeType:"text/plain", buffer:Buffer.from("draft")});
+  await page.waitForSelector("#attachments li");
+  await prompt.fill("/st");
+  assert.equal(await options.count(), 1);
+  await prompt.dispatchEvent("keydown", {key:"Enter", isComposing:true});
+  assert.equal(await prompt.inputValue(), "/st");
+  if (android) await options.first().tap();
+  else await options.first().click();
+  await page.waitForSelector("#details[open]");
+  assert.equal(await page.textContent("#info-id"), instant.session_id);
+  await click("#close-details");
+  await page.waitForFunction(()=>!history.state?.modal);
+  assert.equal(await page.locator("#attachments li").count(), 1);
+  await click('#attachments button[aria-label="test.txt 제거"]');
+  await prompt.fill("/usage 설명");
+  assert.equal(await options.count(), 0);
+  await prompt.fill("/");
+  await prompt.press("ArrowUp");
+  if (android) await page.locator("#send").tap();
+  else await click("#send");
   await page.waitForSelector("#usage-results progress");
   const values = () => page.locator("#usage-results progress").evaluateAll(bars => bars.map(bar=>bar.value));
   assert.deepEqual(await values(), [52,94.8,100,94.8,100]);
@@ -115,14 +161,15 @@ async function check(browser, android) {
   await page.fill("#prompt", "Instant 초안");
   await choose(first);
   await choose(second);
-  await page.fill("#prompt", "일반 초안");
-  for (const [button, open] of [["#show-sessions", "#sidebar.open"], ["#show-usage", "#usage-dialog[open]"], ["#show-details", "#details[open]"]]) {
-    await click(button);
+  for (const [action, open] of [["#show-sessions", "#sidebar.open"], ["/usage", "#usage-dialog[open]"], ["/status", "#details[open]"]]) {
+    if (action.startsWith("/")) await command(action);
+    else await click(action);
     await page.waitForSelector(open);
     await page.goBack();
     await page.waitForSelector(open, { state: "detached" });
     await expectSession(second);
   }
+  await page.fill("#prompt", "일반 초안");
   await page.goBack();
   await expectSession(instant);
   assert.equal(await page.inputValue("#prompt"), "Instant 초안");
@@ -137,7 +184,7 @@ async function check(browser, android) {
   await expectSession(first);
   await page.reload();
   await expectSession(first);
-  await click("#show-details");
+  await command("/status");
   await page.reload();
   await expectSession(first);
   await page.waitForFunction(() => !history.state?.modal);
@@ -153,6 +200,14 @@ async function check(browser, android) {
     await page.goto(chat);
     await expectSession(instant);
     await choose(service);
+    await prompt.fill("메시지 금지");
+    assert(await page.locator("#send").isDisabled());
+    await command("/status");
+    assert.equal(await page.textContent("#info-id"), service.session_id);
+    await click("#show-schedules");
+    await page.waitForSelector("#session-schedules");
+    await click("#close-details");
+    await page.waitForFunction(()=>!history.state?.modal);
     if (button === "#open-instant") await click("#show-sessions");
     await click(button);
     await expectSession(instant);
@@ -184,12 +239,31 @@ async function check(browser, android) {
   await page.goto(chat);
   await expectSession(instant);
   await click("#brand-home");
+  await command("/status");
+  assert.equal(await page.textContent("#info-status"), "새 대화");
+  await click("#close-details");
+  await page.waitForFunction(()=>!history.state?.modal);
+  assert.deepEqual(sent, []);
   await page.fill("#prompt", "첫 질문");
   await click("#send");
   await expectSession(first);
   await page.goBack();
   await expectSession(instant);
   await exit();
+  const calls = usageCalls;
+  const turns = sent.length;
+  usageAllowed = false;
+  await page.goto(chat);
+  await expectSession(instant);
+  await prompt.fill("/");
+  assert.deepEqual(await options.locator("strong").allTextContents(), ["/status"]);
+  await prompt.fill("/usage");
+  await prompt.press("Enter");
+  await page.getByText("현재 키로 모델 사용량을 조회할 수 없습니다.").waitFor();
+  await command("/status");
+  await page.waitForSelector("#details[open]");
+  assert.equal(usageCalls, calls);
+  assert.equal(sent.length, turns);
   assert.deepEqual(errors, []);
   console.log("PASS", android ? "Android WebView UA" : "Desktop");
   await page.close();

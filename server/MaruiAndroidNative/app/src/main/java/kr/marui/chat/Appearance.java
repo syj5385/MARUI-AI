@@ -37,6 +37,27 @@ final class Appearance {
             cardFont,
             percent;
     boolean dark;
+    Typeface face = Typeface.DEFAULT;
+    String family;
+    static final String[] FONTS = {"시스템 글꼴", "Pretendard", "Noto Sans KR", "나눔고딕"};
+    static final int[] RESOURCES = {
+        0, R.font.pretendard_family, R.font.noto_sans_kr_family, R.font.nanum_gothic_family
+    };
+
+    Typeface family(int index) {
+        if (index == 0) return Typeface.DEFAULT;
+        if (android.os.Build.VERSION.SDK_INT < 28 && (index == 1 || index == 2)) {
+            TypedValue file = new TypedValue();
+            app.getResources()
+                    .getValue(index == 1 ? R.font.pretendard : R.font.noto_sans_kr, file, true);
+            Typeface regular =
+                    new Typeface.Builder(app.getAssets(), file.string.toString())
+                            .setFontVariationSettings("'wght' 400")
+                            .build();
+            if (regular != null) return regular;
+        }
+        return app.getResources().getFont(RESOURCES[index]);
+    }
 
     Appearance(MainActivity a) {
         app = a;
@@ -54,6 +75,11 @@ final class Appearance {
     }
 
     void load() {
+        String next = prefs.getString("marui-font-family", FONTS[0]);
+        if (!next.equals(family)) {
+            family = next;
+            face = family(Math.max(0, java.util.Arrays.asList(FONTS).indexOf(next)));
+        }
         String id = prefs.getString("marui-chat-theme", "auto");
         boolean night =
                 (app.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
@@ -149,9 +175,24 @@ final class Appearance {
                         case "action" -> font * .93f;
                         default -> font;
                     });
-            if (tag.equals("heading") || tag.equals("title"))
-                t.setTypeface(Typeface.SERIF, Typeface.BOLD);
-            if (t instanceof CompoundButton cb)
+            if (!tag.equals("font-sample")
+                    && t.getTypeface() != Typeface.MONOSPACE
+                    && !(t.getTransformationMethod()
+                            instanceof android.text.method.PasswordTransformationMethod)) {
+                boolean heading = tag.equals("heading") || tag.equals("title");
+                int style =
+                        heading
+                                ? Typeface.BOLD
+                                : t.getTypeface() == null
+                                        ? Typeface.NORMAL
+                                        : t.getTypeface().getStyle();
+                t.setTypeface(heading && face == Typeface.DEFAULT ? Typeface.SERIF : face, style);
+            }
+            if (t instanceof Switch sw) {
+                int[][] states = {{android.R.attr.state_checked}, {}};
+                sw.setTrackTintList(new ColorStateList(states, new int[] {accent, border}));
+                sw.setThumbTintList(new ColorStateList(states, new int[] {onAccent, surface}));
+            } else if (t instanceof CompoundButton cb)
                 cb.setButtonTintList(ColorStateList.valueOf(accent));
             if (t instanceof Button && !(t instanceof CompoundButton)) {
                 t.setStateListAnimator(null);
@@ -160,6 +201,10 @@ final class Appearance {
         }
         if (v instanceof TextView label) {
             switch (tag) {
+                case "drawer-settings" -> {
+                    label.setTextColor(text);
+                    label.setCompoundDrawableTintList(ColorStateList.valueOf(text));
+                }
                 case "secondary" -> label.setTextColor(approvalSecondary);
                 case "decision" -> label.setTextColor(approvalAction);
                 case "effect", "shortcut" -> {
@@ -173,6 +218,7 @@ final class Appearance {
             bar.setProgressTintList(ColorStateList.valueOf(accent));
             bar.setThumbTintList(ColorStateList.valueOf(accent));
         }
+        if (v.getId() == R.id.chevron && v instanceof ImageView arrow) arrow.setColorFilter(muted);
         if (v instanceof ImageButton b) {
             b.setColorFilter(b.getId() == R.id.send ? onAccent : text);
             if (b.getId() == R.id.send) b.setBackground(shape(accent, 32, false));

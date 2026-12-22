@@ -68,14 +68,40 @@ final class Chat {
                         }
                     }
                 });
-        click(view, R.id.menu, () -> new Sessions(this).show());
-        click(view, R.id.brand, () -> open(isInstant() ? "" : session(a.instant)));
+        click(
+                view,
+                R.id.menu,
+                () -> {
+                    if (a.drawer != null && a.drawer.menu.c == this) a.drawer.close(true);
+                    else new Sessions(this).show();
+                });
+        click(
+                view,
+                R.id.brand,
+                () -> {
+                    if (a.drawer != null) a.drawer.close(true);
+                    open(isInstant() ? "" : session(a.instant));
+                });
+        click(
+                view,
+                R.id.usage,
+                () -> {
+                    if (a.drawer != null) a.drawer.close(true);
+                    new ModelUsage(a).show();
+                });
         click(view, R.id.closePane, () -> a.closePane(this));
-        click(view, R.id.keys, () -> new Sessions(this).details());
+        click(
+                view,
+                R.id.keys,
+                () -> {
+                    if (a.drawer != null) a.drawer.close(true);
+                    new Sessions(this).details();
+                });
         click(
                 view,
                 R.id.guide,
                 () -> {
+                    if (a.drawer != null) a.drawer.close(true);
                     if (isInstant()) new Sessions(this).guide();
                     else new Settings(this).editCurrentService();
                 });
@@ -168,6 +194,8 @@ final class Chat {
     }
 
     void detach() {
+        SessionDrawer overlay = view.findViewById(R.id.drawerOverlay);
+        if (overlay.menu != null || !a.connected || a.isFinishing()) overlay.close(false);
         transcript.previews.clear();
         generation++;
         for (RunWatcher watcher : new ArrayList<>(watchers.values())) watcher.stop();
@@ -249,10 +277,21 @@ final class Chat {
         guide.setContentDescription(instant ? "Instant 맥락 관리 안내" : "서비스 세션 편집");
         String target = instant ? "새 일반 대화" : "Instant로 이동";
         view.findViewById(R.id.brand).setContentDescription(target);
+        int width = a.getResources().getConfiguration().screenWidthDp;
+        view.findViewById(R.id.usage)
+                .setVisibility(
+                        a.models.isEmpty() || a.secondary != null && width < 760
+                                ? View.GONE
+                                : View.VISIBLE);
+        view.findViewById(R.id.brand)
+                .setTranslationX(
+                        a.secondary == null && width <= 420 && !a.models.isEmpty()
+                                ? -a.theme.dp(width * .08f)
+                                : 0);
         TextView speech = view.findViewById(R.id.speech);
         speech.setText(target);
         speech.setVisibility(
-                a.secondary == null && a.getResources().getConfiguration().screenWidthDp >= 355
+                a.secondary == null && width >= (a.models.isEmpty() ? 355 : 361)
                         ? View.VISIBLE
                         : View.GONE);
         view.findViewById(R.id.closePane)
@@ -267,7 +306,7 @@ final class Chat {
         plan.setSelected(draft.plan);
         plan.setEnabled(!external && !sending);
         TextView model = view.findViewById(R.id.model);
-        boolean locked = instant || str(current, "backend").equals("codex");
+        boolean locked = instant || str(current, "backend").matches("codex|claude");
         model.setEnabled(!locked && !busy && !closed() && !external);
         String level =
                 draft.reason.isEmpty()
@@ -279,7 +318,10 @@ final class Chat {
         note.setText(
                 instant
                         ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다."
-                        : locked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "");
+                        : locked
+                                ? backend(str(current, "backend"))
+                                        + " 모델과 추론 수준은 새 대화에서 선택할 수 있습니다."
+                                : "");
         note.setVisibility(note.length() > 0 ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.attach).setEnabled(!external && !sending && !closed());
         prompt.setEnabled(!sending && !loading && (!closed() || external) && (!external || !busy));

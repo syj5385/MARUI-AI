@@ -133,6 +133,22 @@ class Gateway {
         call(path, "GET", null, null, null, 0, null, 0, null, null, out);
     }
 
+    String updateNotes(java.util.concurrent.Callable<String> savedKey) throws Exception {
+        String path = "/conversions/update.md";
+        int limit = 8 * 1024 * 1024;
+        byte[] content;
+        try {
+            content = download(path, limit);
+        } catch (Failure e) {
+            if (e.status != 401 && e.status != 403) throw e;
+            String key = savedKey.call();
+            if (key == null || key.isEmpty()) throw e;
+            // This fixed route supports both the login cookie and the saved Gateway key.
+            content = call(path, "GET", null, key, null, 0, null, limit);
+        }
+        return new String(content, StandardCharsets.UTF_8);
+    }
+
     byte[] download(String path, int max) throws Exception {
         validateDownload(path);
         return call(path, "GET", null, null, null, 0, null, max);
@@ -140,7 +156,7 @@ class Gateway {
 
     private void validateDownload(String path) throws IOException {
         if (!path.matches(
-                "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+)(\\?(preview|original_image)=true)?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update.md"))
+                "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+)(\\?(preview|original_image)=true)?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update[.]md"))
             throw new IOException("올바른 첨부 주소가 아닙니다.");
     }
 
@@ -151,7 +167,7 @@ class Gateway {
     }
 
     // The renderer and the decoder never receive a Gateway cookie or choose a destination.
-    HttpsURLConnection openPreview(URL url) throws IOException {
+    HttpsURLConnection openConnection(URL url) throws IOException {
         return (HttpsURLConnection) url.openConnection();
     }
 
@@ -165,7 +181,7 @@ class Gateway {
                 throw new IOException("잘못된 미리보기 주소입니다.");
             boolean live = kind.equals("live"), html = kind.equals("html");
             HttpsURLConnection c =
-                    openPreview(new URL(ORIGIN + path + (live ? "/live" : "?preview=true")));
+                    openConnection(new URL(ORIGIN + path + (live ? "/live" : "?preview=true")));
             connections.add(c);
             connection = c;
             if (closed || cancelled) {
@@ -312,7 +328,7 @@ class Gateway {
                 || path.contains("..")
                 || path.contains("\\")) throw new IOException("요청이 만료됐습니다.");
         URL url = new URL(ORIGIN + path);
-        HttpsURLConnection c = (HttpsURLConnection) url.openConnection();
+        HttpsURLConnection c = openConnection(url);
         connections.add(c);
         try {
             if (closed) throw new InterruptedIOException();

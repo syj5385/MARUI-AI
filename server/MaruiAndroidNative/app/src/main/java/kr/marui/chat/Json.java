@@ -69,7 +69,11 @@ final class Json {
     }
 
     static String backend(String id) {
-        return "antigravity".equals(id) ? "Antigravity" : "Codex";
+        return switch (id) {
+            case "claude" -> "Claude Code";
+            case "antigravity" -> "Antigravity";
+            default -> "Codex";
+        };
     }
 
     static boolean service(JSONObject j) {

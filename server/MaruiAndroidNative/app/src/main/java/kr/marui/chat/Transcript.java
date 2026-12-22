@@ -204,7 +204,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         if (running(t)) previews.activeTurn(extra, c.turn(t));
         if (m.has("clarification") && pos == items.size() - 1 && !c.isService()) {
             JSONObject q = child(m, "clarification");
-            label(extra, str(q, "question")).setTypeface(Typeface.DEFAULT_BOLD);
+            label(extra, str(q, "question")).setTypeface(a.theme.face, Typeface.BOLD);
             c.button(extra, "답변하기", () -> clarify(tid, q));
         }
         if (state.matches("failed|cancelled|timed_out|unknown") && !question.isEmpty()) {

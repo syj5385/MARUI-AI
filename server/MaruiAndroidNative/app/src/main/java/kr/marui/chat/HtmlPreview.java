@@ -74,6 +74,11 @@ final class HtmlPreview extends Previews.Card {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
+            // Only four compiled font resources are visible to the isolated preview.
+            if (!request.isForMainFrame() && "GET".equals(request.getMethod())) {
+                WebResourceResponse font = card.localFont(request.getUrl().toString());
+                if (font != null) return font;
+            }
             return new WebResourceResponse(
                     "text/plain",
                     "UTF-8",
@@ -120,10 +125,45 @@ final class HtmlPreview extends Previews.Card {
 
     // Insert the untrusted document last, as a single escaped srcdoc attribute.
     // A large preview never has to cross a WebMessagePort to reach the first paint.
+    WebResourceResponse localFont(String url) {
+        int resource =
+                switch (url) {
+                    case ORIGIN + "/fonts/pretendard" -> R.font.pretendard;
+                    case ORIGIN + "/fonts/noto" -> R.font.noto_sans_kr;
+                    case ORIGIN + "/fonts/nanum" -> R.font.nanum_regular;
+                    case ORIGIN + "/fonts/nanum-bold" -> R.font.nanum_bold;
+                    default -> 0;
+                };
+        if (resource == 0) return null;
+        return new WebResourceResponse(
+                "font/ttf",
+                null,
+                200,
+                "OK",
+                Collections.singletonMap("Access-Control-Allow-Origin", "null"),
+                a.getResources().openRawResource(resource));
+    }
+
+    static final String FONT_CSS =
+            "<style>"
+                    + "@font-face{font-family:MaruiPretendard;src:url('"
+                    + ORIGIN
+                    + "/fonts/pretendard');font-weight:100 900;font-display:swap}"
+                    + "@font-face{font-family:MaruiNoto;src:url('"
+                    + ORIGIN
+                    + "/fonts/noto');font-weight:100 900;font-display:swap}"
+                    + "@font-face{font-family:MaruiNanum;src:url('"
+                    + ORIGIN
+                    + "/fonts/nanum');font-weight:400;font-display:swap}"
+                    + "@font-face{font-family:MaruiNanum;src:url('"
+                    + ORIGIN
+                    + "/fonts/nanum-bold');font-weight:700;font-display:swap}"
+                    + "</style>";
+
     static String document(String shell, String content, JSONObject theme, boolean inline) {
         return shell.replace("__INLINE__", Boolean.toString(inline))
                 .replace("__THEME__", TextUtils.htmlEncode(theme.toString()))
-                .replace("__DOCUMENT__", TextUtils.htmlEncode(content));
+                .replace("__DOCUMENT__", TextUtils.htmlEncode(content + FONT_CSS));
     }
 
     private void channelUnavailable() {
@@ -244,7 +284,12 @@ final class HtmlPreview extends Previews.Card {
                         "userBubble",
                         color(t.bubble)),
                 "font",
-                "sans-serif",
+                switch (t.family) {
+                    case "Pretendard" -> "MaruiPretendard, sans-serif";
+                    case "Noto Sans KR" -> "MaruiNoto, sans-serif";
+                    case "나눔고딕" -> "MaruiNanum, sans-serif";
+                    default -> "sans-serif";
+                },
                 "size",
                 t.cardFont + "px",
                 "customSize",

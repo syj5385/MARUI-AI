@@ -23,11 +23,13 @@
 |영역|XML 또는 데이터|Java (java/kr/marui/chat)|
 |---|---|---|
 |시작·로그인·상단|activity_main, view_login, view_header|MainActivity, Gateway, GatewayKeyStore|
-|대화 목록·태그|view_drawer, item_shortcuts, item_session|Sessions|
+|대화 목록·태그|view_drawer, item_shortcuts, item_session|Sessions, SessionDrawer|
 |기록·작성·대기|view_chat, view_composer, item_message, item_downloads|MessageLayout, Chat, Transcript, EventStream, RunWatcher|
-|테마·크기|assets/ui.json, values, item_theme, item_slider|Appearance|
-|설정 공통|view_page, view_choices, item_setting, item_choice, item_input, view_editor|Page, Settings|
+|테마·크기|assets/ui.json, values, item_theme, item_theme_sample, item_slider, item_card_sample, item_font, res/font|Appearance, DisplaySettings|
+|설정 공통|view_page, view_choices, item_setting, item_choice, item_dropdown, item_inline_input, item_input, view_editor|Page, Settings, ModelPreference, ModelUsage|
 |도구·예약·서비스|공통 페이지와 선택·입력 행|Tools, Automation, Settings|
+|스킬 라이브러리·비밀값|item_tab, item_panel_bar, item_vault_row|SkillLibrary, Tools, VaultSettings|
+|Runner 상태|view_runner_status, item_disk, item_slot_chart, item_metric|RunnerMonitor, SlotRing|
 |사진·첨부·알림|item_image, ic_message|Media, ChatImageProvider, SkillFolderReader, MessageService|
 |시각화 카드|item_preview, item_html, assets/preview.html|Previews, HtmlPreview|
 |동영상·오디오·실시간 영상|item_player, item_live_frame, item_preview|VideoPreview, LivePreview, Gateway|
@@ -37,7 +39,7 @@
 
 - 일반·Instant 대화, 서비스 기록, 모델과 추론 설정, 전송과 SSE 응답, 중지·대기·즉시 보내기·재전송, Plan과 승인, 추가 질문, 목록 고정·이름·분기·삭제·태그 및 두 창을 제공한다.
 - Markdown 답변과 표, 펼치기·복사, 사진·영상 프레임·문서 첨부, 원본 다운로드·사진 공유, 도구 질문과 일부 실행형 카드, 공동생활비 확인·저장과 보안 입력을 제공한다. 실행형 편집은 해당 응답에서 네이티브 상세 화면으로 연다.
-- 20개 테마와 시스템 자동 선택, 글자·카드 크기, 기본 모델과 캐시, 지침·장기기억, 예약·자율 발화·앱 알림, 서비스 세션, 스킬·도구·계정·SDK·Runner 등 설정의 12개 진입 메뉴를 제공한다.
+- 20개 테마와 시스템 자동 선택, 글자·카드 크기, 기본 모델과 캐시, 지침·장기기억, 예약·자율 발화·앱 알림, 서비스 세션, 스킬·도구·계정·SDK·Runner 등 설정 메뉴를 제공한다.
 - 서버의 기존 API와 권한·승인 규칙을 사용한다. 모델 요청을 앱이 키워드로 분류하지 않는다. 계정 연결과 외부 저장은 각각 서버의 결과로 확인한다. 시각화 카드 복원은 읽기부터 하고 외부 쓰기를 자동 재실행하지 않는다.
 
 ## 웹과 남아 있는 차이
@@ -49,6 +51,32 @@
 - 웹의 PWA 설치·웹 푸시와 기존 WebView 로컬 데이터 이전은 포함하지 않는다. 일반 설정·대화·예약은 같은 서버 계정의 데이터를 읽고 태그·표시 설정과 전송 전 초안은 기기에서 관리한다. 프로세스 종료 후 작성 중인 초안 복원은 지원하지 않는다.
 
 실기기 검증 범위와 주요 변경은 [작업 기록](CHANGELOG.md)을 참조한다.
+
+## 0.5.0 · 설정 화면
+
+- **설정 → 화면 → 글꼴**에서 시스템 글꼴과 Pretendard, Noto Sans KR, 나눔고딕의 예문을 비교하고 고른다. 이 기기에 저장하며 글꼴을 추가로 내려받지 않는다. 시각화 카드는 앱이 제공한 글꼴을 우선 요청한다. WebView 버전이나 문서 자체 스타일에 따라 대체 글꼴이 표시될 수 있다. 코드와 암호 입력은 전용 표시를 유지한다.
+- **테마**에서는 시스템 설정을 밝은 테마와 어두운 테마로 나눠 미리 보고, 라이트·다크 그룹에서 다른 색 조합을 선택한다. **채팅창**에서는 카드 너비와 글자 크기를 바꾸면 예시 본문과 그래프에 바로 적용된다.
+- **일반 & Instant 대화 세션**의 시간과 크기를 드롭다운으로 선택한다. **예약 및 자동 메시지 → AI 자율 발화**의 시간과 숫자는 오른쪽 칸에서 바꾸고 저장한다. 시간 필드를 누르면 시간 선택기가 열린다.
+- **스킬 라이브러리**는 웹과 같은 7개 탭으로 나눈다. 실행 도구에서 종류·연결 채널·상태·정렬·보기 방식을 선택한다. 키 기본값 변경과 전체 비활성화는 적용 범위를 확인하고 진행한다. 실행 도구 상세의 사용 설정, 실행, 버전 관리는 도구와 대화 종류에 맞춰 나타난다.
+- **Secret 및 Key → 비밀값 목록**에서 별칭이나 카테고리를 검색한다. 연필 아이콘은 수정 창, 휴지통은 삭제 확인 창을 연다. 기존 값은 가져오지 않으며 비워 둔 칸은 변경하지 않는다. 사용 현황에는 마지막 전달 시각과 예약별 계정·도구·대상·다음 실행 정보를 구분해 표시한다.
+- **Task Runner → 상태 보기**에는 사용률과 저장공간, 일반 대화·Instant 연결 상태가 표시된다. **Tool Runner**의 분할 원형 그래프는 전체 슬롯 중 사용 중인 슬롯 수를 표시한다. 실행 현황은 화면이 열려 있는 동안 10초마다 갱신한다.
+
+### 포함된 글꼴
+
+원본 글꼴과 각 SIL Open Font License 문서를 함께 배포한다. 앱의 글꼴 선택 화면에서 각 라이선스를 읽을 수 있다.
+
+|글꼴|배포처|앱에 포함된 문서|
+|---|---|---|
+|Pretendard|[공식 저장소](https://github.com/orioncactus/pretendard)|[라이선스](app/src/main/assets/licenses/pretendard.txt)|
+|Noto Sans KR|[Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosanskr)|[라이선스](app/src/main/assets/licenses/noto_sans_kr.txt)|
+|나눔고딕|[Google Fonts](https://github.com/google/fonts/tree/main/ofl/nanumgothic)|[라이선스](app/src/main/assets/licenses/nanum_gothic.txt)|
+
+## 0.4.0 · 대화 목록과 일반 설정
+
+- 상단의 메뉴를 누르면 헤더 아래에 [대화 목록](screens/chat-list.png)이 열린다. 메뉴를 다시 누르거나 왼쪽으로 밀거나 뒤로 가면 닫힌다. 넓은 창에서는 목록 바깥을 눌러도 닫힌다. 고양이 버튼으로 Instant와 새 일반 대화를 오갈 수 있다.
+- 왼쪽 아래의 **설정**에서 **일반 설정**을 선택한다. [일반 대화와 Instant](screens/general-settings.png)마다 드롭다운에서 모델을 고르고 추론 강도를 슬라이더나 단계 이름으로 선택한다. 모델 선택과 추론 강도 변경은 자동 저장한다. 일반 대화의 자동 기본값은 서버의 기본 선택을 따르고 Instant는 맥락 유지 시간과 토큰 한도를 유지한다.
+- 상단 그래프 아이콘의 **모델 한도** 화면에서 잔여량과 사용량을 전환한다. 캐시, Runner 연결, AI 자율 발화 허용은 스위치로 제어한다. 서비스별 캐시와 스킬 등 복수 선택은 체크박스를 사용한다.
+- 목록 하단의 별 모양 버튼을 누르면 로그인한 서버의 업데이트 내역을 조회한다. 새로고침과 오류 후 다시 시도가 가능하다.
 
 ## 0.3.1 · 대화창 카드 너비와 HTML 표시
 

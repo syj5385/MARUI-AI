@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:id="@+id/runnerNotice" android:tag="muted" android:accessibilityLiveRegion="polite"/>
+    <LinearLayout android:id="@+id/runnerChart" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginVertical="12dp" android:orientation="vertical"/>
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:tag="line"/>
+    <LinearLayout android:id="@+id/runnerPair" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="14dp" android:orientation="horizontal"/>
+    <TextView android:id="@+id/runnerNote" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" android:tag="small" android:visibility="gone"/>
+    <TextView android:id="@+id/runnerTime" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="24dp" android:tag="small"/>
+</LinearLayout>

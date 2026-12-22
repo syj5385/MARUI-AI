@@ -42,9 +42,9 @@ final class Automation {
                     String spec =
                             ai
                                     ? "proactive Instant에서 AI 자율 발화 허용|start 허용 시작|end 허용"
-                                          + " 종료|maximum 하루 최대 횟수|gap 최소 간격 (분)|interval 판단 주기"
-                                          + " (분)|recent 최근 대화 활용|memory 장기기억 활용|wait_reply 미응답 시"
-                                          + " 추가 발화 중지"
+                                            + " 종료|maximum 하루 최대 횟수|gap 최소 간격 (분)|interval 판단 주기"
+                                            + " (분)|recent 최근 대화 활용|memory 장기기억 활용|wait_reply 미응답 시"
+                                            + " 추가 발화 중지"
                                     : "enabled 예약 메시지 사용|chat 대화에서 예약 관리 허용|quiet 방해 금지"
                                           + " 사용|quiet_start 방해 금지 시작|quiet_end 방해 금지 종료|exception"
                                           + " 직접 예약한 알림은 예외|missed 놓친 예약 처리|retries 실행 전 오류 재시도"
@@ -52,7 +52,7 @@ final class Automation {
                                           + " 설정|sound 알림 소리|preview 내용 미리보기|skip_open 확인한 메시지 알림"
                                           + " 생략|failure 실패 알림";
                     Map<String, EditText> inputs = new LinkedHashMap<>();
-                    Map<String, CheckBox> flags = new LinkedHashMap<>();
+                    Map<String, CompoundButton> flags = new LinkedHashMap<>();
                     String[] missed = {str(settings, "missed")};
                     for (String entry : spec.split("\\|")) {
                         String key = entry.split(" ")[0], label = entry.substring(key.length() + 1);
@@ -83,8 +83,18 @@ final class Automation {
                                                 });
                                     });
                         else if (settings.opt(key) instanceof Boolean)
-                            flags.put(key, p.check(label, settings.optBoolean(key), null));
-                        else inputs.put(key, p.input(label, str(settings, key), 6));
+                            flags.put(
+                                    key,
+                                    key.equals("proactive")
+                                            ? p.toggle(label, settings.optBoolean(key), null)
+                                            : p.check(label, settings.optBoolean(key), null));
+                        else
+                            inputs.put(
+                                    key,
+                                    p.inline(
+                                            label,
+                                            str(settings, key),
+                                            settings.opt(key) instanceof Number));
                     }
                     if (ai) {
                         p.heading("자율 발화 지침");
@@ -337,7 +347,7 @@ final class Automation {
                                                             input.text(str(value, "schema"));
                                                             input.text(
                                                                     "연결된 계정으로 별도 승인 없이 실행됩니다. 비밀번호나"
-                                                                        + " 인증 키는 입력하지 마세요.");
+                                                                            + " 인증 키는 입력하지 마세요.");
                                                             EditText args =
                                                                     input.input(
                                                                             "입력값 (JSON)",

@@ -349,7 +349,7 @@ final class Approvals {
         Button b = chat.button(actions, text, run);
         b.setTag("decision");
         b.setEnabled(!state.busy);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTypeface(a.theme.face, Typeface.BOLD);
     }
 
     void decide(String path, JSONObject data, boolean expired, State s, String verb) {

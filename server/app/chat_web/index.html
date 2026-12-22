@@ -15,12 +15,12 @@
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
   <link rel="stylesheet" href="/keys/style.css?v=sdk-runtime-11">
-  <link rel="stylesheet" href="/conversions/style.css?v=usage-1">
+  <link rel="stylesheet" href="/conversions/style.css?v=chat-commands-1">
   <script src="/conversions/theme.js?v=approval-copy-1"></script>
   <script defer src="/keys/actions.js?v=runner-sort-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=agent-parity-1"></script>
+  <script defer src="/conversions/app.js?v=chat-commands-1"></script>
   <script defer src="/conversions/runner.js?v=attachments-50-1"></script>
   <script defer src="/conversions/schedules.js?v=agent-parity-1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
@@ -45,12 +45,8 @@
     </button>
     <div class="topbar-actions">
       <button id="edit-service" class="button quiet session-icon" type="button" aria-label="서비스 세션 편집" aria-haspopup="dialog" aria-controls="service-editor" title="서비스 세션 편집" hidden data-action-icon="edit"><span aria-hidden="true">✎</span></button>
-      <button id="show-usage" class="plain-icon" type="button" aria-label="모델 사용량" aria-haspopup="dialog" aria-controls="usage-dialog" title="모델 사용량" hidden><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 20h18M6 16V9m6 7V4m6 12v-5"/></svg></button>
-      <button id="show-details" class="plain-icon" type="button" aria-label="세션 정보" aria-haspopup="dialog" aria-controls="details" title="세션 정보" hidden><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.5h.01"/></svg></button>
       <button type="button" id="close-chat" class="plain-icon" aria-label="이 대화창 닫기" data-action-icon="close"></button>
-      <button type="button" id="instant-help" class="plain-icon" aria-label="Instant 맥락 관리 안내" aria-haspopup="dialog" hidden>?</button>
       <nav id="signed-out-nav" hidden class="icon-nav" aria-label="주요 메뉴">
-        <a class="plain-icon" href="/guides" aria-label="서버 안내" title="서버 안내"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.6-2.8 2.6M12 16.9h.01"/></svg></a>
         <a class="plain-icon" href="/keys" aria-label="키 관리" title="키 관리"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5l2.5 2.5M14 9l2 2"/></svg></a>
       </nav>
     </div>
@@ -120,7 +116,6 @@
           <span>설정</span>
         </button>
         <a id="show-updates" class="plain-icon" href="/conversions/updates" aria-label="업데이트 내역" title="업데이트 내역"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 14.2 8.8 20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z"/><path d="M19 3v4M17 5h4"/></svg></a>
-        <a class="plain-icon" href="/guides" aria-label="서버 안내" title="서버 안내"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.6-2.8 2.6M12 16.9h.01"/></svg></a>
         <a class="plain-icon" href="/keys" aria-label="키 관리" title="키 관리"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5l2.5 2.5M14 9l2 2"/></svg></a>
       </footer>
     </aside>
@@ -138,10 +133,11 @@
         <div id="queued-turns" class="queued-turns" aria-label="대기 중인 요청" hidden></div>
         <ul id="attachments" class="draft-files" aria-label="보낼 첨부 파일" hidden></ul>
         <div id="composer" role="region" aria-label="메시지 입력">
+          <div id="chat-commands" class="dropdown-list" role="listbox" aria-label="대화 명령어" hidden></div>
           <label id="marui-execution" class="muted" hidden><input id="marui-execution-enabled" type="checkbox"> 마루이에서 실행</label>
           <div id="prompt-wrap" class="prompt-wrap">
             <div class="prompt-inner">
-              <textarea id="prompt" rows="3" maxlength="32000" enterkeyhint="send" autocomplete="off" autocorrect="on" data-lpignore="true" data-1p-ignore aria-label="메시지" placeholder="무엇이든 편하게 물어보세요…"></textarea>
+              <textarea id="prompt" rows="3" maxlength="32000" enterkeyhint="send" autocomplete="off" autocorrect="on" data-lpignore="true" data-1p-ignore aria-label="메시지" aria-autocomplete="list" aria-controls="chat-commands" aria-description="/를 입력하면 명령어 목록이 열립니다." placeholder="무엇이든 편하게 물어보세요…"></textarea>
             </div>
           </div>
           <div class="composer-controls">
@@ -375,19 +371,6 @@
       <button type="button" id="tool-restore-cancel" autofocus>취소</button>
       <button type="button" id="tool-restore-apply" class="primary">복원</button>
     </footer>
-  </dialog>
-  <dialog id="instant-guide" aria-labelledby="instant-heading" class="decision-dialog">
-    <h2 id="instant-heading">Instant 대화 안내</h2>
-    <div class="decision-body">
-      <p>짧은 질문과 요청을 이어 가는 대화입니다. 일반 대화와 지침, 장기기억을 공유합니다.</p>
-      <h3>맥락 초기화</h3>
-      <p id="instant-time-info"></p>
-      <p>“새로운 주제로 시작하자”라고 요청하면 그때부터 이전 대화를 참고하지 않습니다. 대화 기록과 장기기억은 유지됩니다.</p>
-      <h3>맥락 압축</h3>
-      <p id="instant-limit-info"></p>
-      <p>압축 과정에서 세부 내용은 생략될 수 있습니다. 초기화와 압축 시점은 대화창에 표시됩니다.</p>
-    </div>
-    <form class="decision-actions" method="dialog"><button class="button primary">확인</button></form>
   </dialog>
   <dialog id="model-dialog" class="decision-dialog model-dialog" aria-labelledby="model-dialog-title">
     <header class="skill-panel-head settings-head">

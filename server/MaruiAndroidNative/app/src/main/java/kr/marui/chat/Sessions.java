@@ -5,12 +5,12 @@ import static kr.marui.chat.Json.*;
 import static kr.marui.chat.MainActivity.click;
 
 import android.graphics.*;
+import android.graphics.drawable.*;
 import android.view.*;
 import android.widget.*;
 
 import org.json.*;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Sessions {
@@ -27,8 +27,9 @@ final class Sessions {
     }
 
     void show() {
-        p = new Page(a, "대화 목록", true);
-        p.page.setTag(R.id.drawer, this);
+        SessionDrawer drawer = c.view.findViewById(R.id.drawerOverlay);
+        p = new Page(a, drawer);
+        drawer.open(this);
         click(
                 p.page,
                 R.id.settings,
@@ -36,39 +37,27 @@ final class Sessions {
                     p.close();
                     new Settings(c).show();
                 });
-        click(p.page, R.id.guide, () -> a.browse(ORIGIN + "/guides"));
-        click(p.page, R.id.keys, () -> a.browse(ORIGIN + "/keys"));
+        click(
+                p.page,
+                R.id.drawerGuide,
+                () -> {
+                    p.close();
+                    a.browse(ORIGIN + "/guides");
+                });
+        click(
+                p.page,
+                R.id.drawerKeys,
+                () -> {
+                    p.close();
+                    a.browse(ORIGIN + "/keys");
+                });
         click(
                 p.page,
                 R.id.updates,
                 () -> {
                     p.close();
-                    Page notes = new Page(a, "업데이트 내역");
-                    notes.load(
-                            () ->
-                                    new String(
-                                            api.download("/conversions/update.md", 8 * 1024 * 1024),
-                                            StandardCharsets.UTF_8),
-                            s -> notes.text(Markdown.display(s)).setTextIsSelectable(true));
+                    updates(new Page(a, "업데이트 내역"));
                 });
-        p.page.findViewById(R.id.scroll)
-                .setOnTouchListener(
-                        new View.OnTouchListener() {
-                            float x, y;
-
-                            public boolean onTouch(View v, MotionEvent e) {
-                                if (e.getAction() == 0) {
-                                    x = e.getX();
-                                    y = e.getY();
-                                }
-                                if (e.getAction() == 1
-                                        && x - e.getX()
-                                                > Math.max(
-                                                        a.theme.dp(55),
-                                                        1.35 * Math.abs(e.getY() - y))) p.close();
-                                return false;
-                            }
-                        });
         try {
             tags = new JSONObject(a.account.getString("tags", "{}"));
         } catch (Exception e) {
@@ -77,6 +66,50 @@ final class Sessions {
         draw();
         a.refresh();
     }
+
+    void updates(Page notes) {
+        notes.load(
+                () -> {
+                    String raw = api.updateNotes(a.keys::read);
+                    List<CharSequence> sections = new ArrayList<>();
+                    // Avoid one very tall selectable TextView for the entire history.
+                    StringBuilder part = new StringBuilder();
+                    for (String line : raw.split("\n", -1)) {
+                        if (part.length() > 0
+                                && (line.startsWith("## ")
+                                        || part.length() + line.length() > 2400)) {
+                            sections.add(Markdown.display(part.toString().trim()));
+                            part.setLength(0);
+                        }
+                        if (part.length() > 0) part.append('\n');
+                        part.append(line);
+                    }
+                    if (!part.toString().trim().isEmpty())
+                        sections.add(Markdown.display(part.toString().trim()));
+                    return sections;
+                },
+                sections -> {
+                    if (sections.isEmpty()) notes.text("등록된 업데이트 내역이 없습니다.");
+                    for (CharSequence part : sections) notes.text(part).setTextIsSelectable(true);
+                    notes.action("새로고침", () -> updates(notes));
+                    notes.page.<ScrollView>findViewById(R.id.scroll).scrollTo(0, 0);
+                });
+    }
+
+    void tagIcon(TextView label, int color, boolean filled) {
+        Drawable shape =
+                a.getDrawable(filled ? R.drawable.ic_tag_filled : R.drawable.ic_tag).mutate();
+        shape.setTint(color);
+        Drawable icon =
+                filled
+                        ? new LayerDrawable(
+                                new Drawable[] {shape, a.getDrawable(R.drawable.ic_tag_dot)})
+                        : shape;
+        label.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null);
+        label.setCompoundDrawablePadding(a.theme.dp(7));
+    }
+
+    final Set<String> expanded = new HashSet<>();
 
     void draw() {
         p.body.removeAllViews();
@@ -124,34 +157,45 @@ final class Sessions {
             List<JSONObject> members = new ArrayList<>();
             for (JSONObject s : a.sessions)
                 if (child(tag, "members").optBoolean(session(s))) members.add(s);
-            folder(
-                    "●  " + str(tag, "name"),
-                    members,
-                    Color.parseColor(str(tag, "color", "#556cd6")));
+            folder(id, str(tag, "name"), members, Color.parseColor(str(tag, "color", "#556cd6")));
         }
         p.heading("일반 세션");
         if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.muted);
         normal.forEach(this::item);
         if (a.nextOffset >= 0) p.row("더 보기", () -> a.loadSessions(a.nextOffset));
-        folder("서비스 세션", services, a.theme.text);
+        folder("", "서비스 세션", services, a.theme.text);
     }
 
-    void folder(String label, List<JSONObject> values, int color) {
+    void folder(String id, String label, List<JSONObject> values, int color) {
         List<View> group = new ArrayList<>();
-        View header =
-                p.row(
-                        label + "    " + values.size(),
-                        () -> {
-                            for (View v : group)
-                                v.setVisibility(
-                                        v.getVisibility() == View.VISIBLE
-                                                ? View.GONE
-                                                : View.VISIBLE);
-                        });
-        ((TextView) header.findViewById(R.id.label)).setTextColor(color);
-        for (JSONObject s : values) group.add(item(s));
+        View header = p.row(label, null);
+        ImageView arrow = header.findViewById(R.id.chevron);
+        arrow.setVisibility(View.VISIBLE);
+        TextView name = header.findViewById(R.id.label);
+        if (!id.isEmpty()) tagIcon(name, color, true);
+        TextView count =
+                (TextView)
+                        a.getLayoutInflater()
+                                .inflate(R.layout.item_text, (ViewGroup) header, false);
+        count.setText(String.valueOf(values.size()));
+        count.setTag("small");
+        ((LinearLayout) header).addView(count, 1, new LinearLayout.LayoutParams(-2, -2));
+        a.theme.paint(count);
+        for (JSONObject session : values) group.add(item(session));
         if (group.isEmpty()) group.add(p.text("포함된 대화가 없습니다."));
-        for (View v : group) v.setVisibility(View.GONE);
+        Runnable render =
+                () -> {
+                    boolean open = expanded.contains(id);
+                    for (View v : group) v.setVisibility(open ? View.VISIBLE : View.GONE);
+                    arrow.setRotation(open ? 90 : 0);
+                    androidx.core.view.ViewCompat.setStateDescription(header, open ? "펼침" : "접힘");
+                };
+        header.setOnClickListener(
+                v -> {
+                    if (!expanded.remove(id)) expanded.add(id);
+                    render.run();
+                });
+        render.run();
     }
 
     void itemInfo(TextView age, JSONObject s) {
@@ -182,6 +226,16 @@ final class Sessions {
                 .setText((s.isNull("pinned_at") ? "" : "📌 ") + title(s));
         if (id.equals(c.sid())) row.setBackground(a.theme.shape(a.theme.soft, 10, false));
         itemInfo(row.findViewById(R.id.age), s);
+        LinearLayout dots = row.findViewById(R.id.tagDots);
+        for (Iterator<String> it = tags.keys(); it.hasNext() && dots.getChildCount() < 3; ) {
+            JSONObject tag = child(tags, it.next());
+            if (!child(tag, "members").optBoolean(id)) continue;
+            View dot = a.getLayoutInflater().inflate(R.layout.item_tag_dot, dots, false);
+            dot.setBackground(
+                    a.theme.shape(Color.parseColor(str(tag, "color", "#556cd6")), 7, false));
+            dot.setContentDescription(str(tag, "name"));
+            dots.addView(dot);
+        }
         row.setOnClickListener(
                 v -> {
                     p.close();
@@ -216,12 +270,14 @@ final class Sessions {
                                                 menu.close();
                                                 a.refresh();
                                             }));
-                    menu.row(
-                            "태그",
-                            () -> {
-                                menu.close();
-                                editTags(id);
-                            });
+                    View tagRow =
+                            menu.row(
+                                    "태그",
+                                    () -> {
+                                        menu.close();
+                                        editTags(id);
+                                    });
+                    tagIcon(tagRow.findViewById(R.id.label), a.theme.text, false);
                     menu.row(
                             "이름 변경",
                             () -> {
@@ -265,7 +321,10 @@ final class Sessions {
             String id = it.next();
             JSONObject t = child(tags, id);
             CheckBox b = edit.check(str(t, "name"), child(t, "members").optBoolean(sid), null);
-            b.setTextColor(Color.parseColor(str(t, "color")));
+            tagIcon(
+                    ((View) b.getParent()).findViewById(R.id.choiceLabel),
+                    Color.parseColor(str(t, "color", "#556cd6")),
+                    true);
             selected.put(id, b);
             edit.action(edit.body, "편집", () -> editOne(edit, id, t, sid));
         }

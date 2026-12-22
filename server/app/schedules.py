@@ -1056,7 +1056,7 @@ async def handle_chat(service, turn):
         reply = ("예약을 저장하지 않았습니다. "+str(exc)[:200] if type(exc)==ValueError else
                  "예약 조건과 도구 입력을 확인해 주세요. 저장하지 않았습니다.")
     except Exception:
-        reply = "예약 요청을 처리하지 못했습니다. 세션 정보의 시계에서 예약을 확인해 주세요."
+        reply = "예약 요청을 처리하지 못했습니다. 웹 대화에서 /status를 입력한 뒤 세션 정보의 시계를 눌러 예약을 확인해 주세요."
     service.received.pop(turn["turn_id"], None)
     async with service.db.tx():
         if service.cancel_signals[turn["turn_id"]].is_set():

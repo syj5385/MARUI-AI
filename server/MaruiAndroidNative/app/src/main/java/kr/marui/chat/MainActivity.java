@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private View login, shell;
     LinearLayout panes;
     Chat primary, secondary;
+    SessionDrawer drawer;
     Media media;
     VideoPreview playing;
     LivePreview live;
@@ -216,7 +217,8 @@ public final class MainActivity extends Activity {
         run(
                 () -> client.post(S + "/instant", null),
                 data -> {
-                    instant = data;
+                    if (instant.length() == 0) instant = data;
+                    refreshPreferences();
                     if (initial.isEmpty()) openDefault.run();
                 });
         JSONObject original = general;
@@ -237,14 +239,18 @@ public final class MainActivity extends Activity {
                     for (int i = 0; i < backends.length(); i++) {
                         String b = backends.getString(i);
                         try {
-                            JSONObject data =
-                                    client.get(
-                                            "/v1/"
-                                                    + (b.equals("codex") ? "" : "antigravity/")
-                                                    + "models?details=true");
+                            String path =
+                                    switch (b) {
+                                        case "codex" -> "/v1/models?details=true";
+                                        case "claude" -> "/v1/claude/models";
+                                        case "antigravity" -> "/v1/antigravity/models?details=true";
+                                        default -> "";
+                                    };
+                            if (path.isEmpty()) continue;
+                            JSONObject data = client.get(path);
                             for (JSONObject m : rows(data, "data")) {
                                 m.put("backend", b);
-                                if (!b.equals("codex")) {
+                                if (b.equals("antigravity")) {
                                     m.put("id", str(m, "value"));
                                     m.put("default", str(m, "id").equals(str(data, "default")));
                                     m.put("image_input", data.optBoolean("image_input"));
@@ -252,6 +258,9 @@ public final class MainActivity extends Activity {
                                     for (JSONObject e : rows(child(data, "reasoning"), "choices"))
                                         levels.put(str(e, "value"));
                                     m.put("reasoning_efforts", levels);
+                                    m.put(
+                                            "effort_choices",
+                                            arr(child(data, "reasoning"), "choices"));
                                 }
                                 found.add(m);
                             }
@@ -276,6 +285,15 @@ public final class MainActivity extends Activity {
     private void catalogLoaded() {
         primary.catalogLoaded();
         if (secondary != null) secondary.catalogLoaded();
+        refreshPreferences();
+    }
+
+    private void refreshPreferences() {
+        for (Dialog d : dialogs) {
+            View view = d.findViewById(R.id.page);
+            if (view != null && view.getTag(R.id.modelDropdown) instanceof Runnable refresh)
+                refresh.run();
+        }
     }
 
     private void pollInbox(int ticket) {
@@ -306,12 +324,7 @@ public final class MainActivity extends Activity {
                 page -> {
                     if (request != sessionRequest) return;
                     merge(page, offset == 0);
-                    for (Dialog dialog : dialogs) {
-                        View drawer = dialog.findViewById(R.id.drawer);
-                        if (dialog.isShowing()
-                                && drawer != null
-                                && drawer.getTag(R.id.drawer) instanceof Sessions menu) menu.draw();
-                    }
+                    if (drawer != null) drawer.menu.draw();
                 });
     }
 
@@ -401,6 +414,7 @@ public final class MainActivity extends Activity {
     }
 
     void closePane(Chat which) {
+        if (drawer != null) drawer.close(false);
         if (secondary == null) return;
         which.detach();
         panes.removeView(which.view);
@@ -415,6 +429,10 @@ public final class MainActivity extends Activity {
         theme.paint(findViewById(R.id.root));
         findViewById(R.id.swap).setVisibility(secondary == null ? View.GONE : View.VISIBLE);
         primary.restyle();
+        if (drawer != null) {
+            drawer.shade.setBackgroundColor(theme.text);
+            drawer.menu.draw();
+        }
         if (secondary != null) secondary.restyle();
         for (Dialog dialog : dialogs) {
             theme.window(dialog.getWindow());
@@ -432,6 +450,10 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (drawer != null) {
+            drawer.close(true);
+            return;
+        }
         if (secondary != null) {
             closePane(secondary);
             return;
@@ -483,6 +505,7 @@ public final class MainActivity extends Activity {
     }
 
     void closePages() {
+        if (drawer != null) drawer.close(false);
         for (Dialog d : new ArrayList<>(dialogs)) d.dismiss();
         dialogs.clear();
     }

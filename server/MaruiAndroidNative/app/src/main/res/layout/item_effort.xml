@@ -1,0 +1,7 @@
+<Button xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Action" android:layout_width="0dp" android:layout_weight="1"
+    android:layout_height="wrap_content" android:paddingHorizontal="0dp"
+    android:tag="small" android:minWidth="0dp"
+    android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp"
+    android:autoSizeMaxTextSize="14sp" android:autoSizeStepGranularity="1sp"
+    android:maxLines="2" android:gravity="center_horizontal|top"/>

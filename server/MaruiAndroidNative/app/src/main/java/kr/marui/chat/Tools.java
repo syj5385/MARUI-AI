@@ -25,72 +25,50 @@ final class Tools {
 
     void library() {
         Page p = new Page(a, "스킬 라이브러리");
-        p.row("내 스킬", () -> skills(new Page(a, "내 스킬")));
-        p.row("실행 도구", this::tools);
-        p.row("세션 스킬", () -> catalog("세션 스킬", "/sessions", "items"));
-        p.row("공용 도구", () -> catalog("공용 도구", "/shares", "items"));
-        p.row(
-                "설치 관리",
-                () -> {
-                    Page info = new Page(a, "설치 관리");
-                    info.row("도구 설치 기록", () -> catalog("도구 설치 기록", "/proposals", "proposals"));
-                    info.row("승인된 패키지", () -> catalog("승인된 패키지", "/packages", "items"));
-                });
-        p.row(
-                "검증 및 최적화",
-                () -> {
-                    Page panel = new Page(a, "검증 및 최적화");
-                    panel.row("검증 결과", () -> catalog("검증 결과", "/diagnostics", "items"));
-                    panel.row("스킬 최적화", () -> optimization(new Page(a, "스킬 최적화")));
-                });
-        p.row(
-                "기본 설정",
-                () -> {
-                    Page options = new Page(a, "기본 설정");
-                    options.load(
-                            () -> api.get(L),
-                            report -> {
-                                JSONObject cfg = child(report, "configuration");
-                                options.select(
-                                        "자동 수정 횟수",
-                                        Arrays.asList("자동 수정 안 함", "1회", "2회", "3회", "4회", "5회"),
-                                        cfg.optInt("retries"),
-                                        i ->
-                                                options.save(
-                                                        () ->
-                                                                api.put(
-                                                                        L + "/rules",
-                                                                        obj(
-                                                                                "revision",
-                                                                                cfg.get("revision"),
-                                                                                "edits",
-                                                                                obj(),
-                                                                                "retries",
-                                                                                i)),
-                                                        r -> options.close()));
-                                options.heading("도구 최초 실행 승인");
-                                JSONArray choices = arr(report, "sdk_choices");
-                                Set<String> picked = new LinkedHashSet<>();
-                                JSONArray first = arr(report, "first_use");
-                                for (int i = 0; i < first.length(); i++)
-                                    picked.add(first.optString(i));
-                                for (int i = 0; i < choices.length(); i++) {
-                                    String key = choices.optString(i);
-                                    options.check(
-                                            key,
-                                            picked.contains(key),
-                                            on -> {
-                                                if (on) picked.add(key);
-                                                else picked.remove(key);
-                                                options.save(
-                                                        () ->
-                                                                api.put(
-                                                                        L + "/first-use",
-                                                                        new JSONArray(picked)),
-                                                        r -> a.notice("저장했습니다."));
-                                            });
-                                }
-                            });
+        new SkillLibrary(this, p).open();
+    }
+
+    void defaults(Page options) {
+        options.load(
+                () -> api.get(L),
+                report -> {
+                    options.bar("기본 설정", () -> defaults(options), null);
+                    JSONObject cfg = child(report, "configuration");
+                    options.select(
+                            "자동 수정 횟수",
+                            Arrays.asList("자동 수정 안 함", "1회", "2회", "3회", "4회", "5회"),
+                            cfg.optInt("retries"),
+                            i ->
+                                    options.save(
+                                            () ->
+                                                    api.put(
+                                                            L + "/rules",
+                                                            obj(
+                                                                    "revision",
+                                                                    cfg.get("revision"),
+                                                                    "edits",
+                                                                    obj(),
+                                                                    "retries",
+                                                                    i)),
+                                            r -> defaults(options)));
+                    options.heading("도구 최초 실행 승인");
+                    JSONArray choices = arr(report, "sdk_choices");
+                    Set<String> picked = new LinkedHashSet<>();
+                    JSONArray first = arr(report, "first_use");
+                    for (int i = 0; i < first.length(); i++) picked.add(first.optString(i));
+                    for (int i = 0; i < choices.length(); i++) {
+                        String key = choices.optString(i);
+                        options.check(
+                                key,
+                                picked.contains(key),
+                                on -> {
+                                    if (on) picked.add(key);
+                                    else picked.remove(key);
+                                    options.save(
+                                            () -> api.put(L + "/first-use", new JSONArray(picked)),
+                                            r -> a.notice("저장했습니다."));
+                                });
+                    }
                 });
     }
 
@@ -99,11 +77,18 @@ final class Tools {
                 () -> api.get(SK),
                 data -> {
                     JSONArray skills = arr(data, "skills");
-                    p.row("＋ 새 스킬 작성", () -> skill(p, data, -1));
-                    p.row(
-                            "파일에서 가져오기",
+                    p.bar(
+                            "스킬 목록",
+                            () -> skills(p),
                             () -> {
-                                Page pick = new Page(a, "스킬 가져오기");
+                                Page pick = new Page(a, "스킬 추가");
+                                pick.compact();
+                                pick.row(
+                                        "새 스킬 작성",
+                                        () -> {
+                                            pick.close();
+                                            skill(p, data, -1);
+                                        });
                                 for (boolean folder : new boolean[] {false, true})
                                     pick.row(
                                             folder ? "폴더 선택" : "ZIP 파일 선택",
@@ -153,13 +138,28 @@ final class Tools {
                                                                         });
                                                             }));
                             });
+                    if (skills.length() == 0) p.text("등록된 스킬이 없습니다.");
                     for (int i = 0; i < skills.length(); i++) {
                         int index = i;
                         JSONObject item = skills.optJSONObject(i);
-                        String name = str(item, "name");
+                        String name = str(item, "name", "새 스킬");
+                        JSONObject info = child(child(data, "skill_info"), str(item, "id"));
+                        String origin =
+                                switch (str(info, "origin")) {
+                                    case "builtin" -> "기본 제공";
+                                    case "import" -> "사용자 설치";
+                                    case "tool" -> "AI 개발";
+                                    case "unknown" -> "출처 미확인";
+                                    default -> "직접 작성";
+                                };
                         p.row(
                                 name,
-                                "파일 " + (1 + arr(item, "files").length()) + "개",
+                                origin
+                                        + " · 실행 도구 "
+                                        + arr(info, "tools").length()
+                                        + "개 · 파일 "
+                                        + (1 + arr(item, "files").length())
+                                        + "개",
                                 () -> skill(p, data, index));
                     }
                 });
@@ -363,167 +363,172 @@ final class Tools {
                 });
     }
 
-    void tools() {
-        Page p = new Page(a, "실행 도구");
-        p.load(
-                () -> api.get(L),
-                report -> {
-                    EditText input = p.input("도구 검색", "", 120);
-                    List<View> rows = new ArrayList<>();
-                    List<String> search = new ArrayList<>();
-                    for (JSONObject tool : rows(report, "tools")) {
-                        String name = str(tool, "name"),
-                                detail = str(tool, "description", str(tool, "source"));
-                        rows.add(p.row(name, detail, () -> tool(tool, report)));
-                        search.add((name + detail).toLowerCase(Locale.ROOT));
-                    }
-                    input.addTextChangedListener(
-                            new android.text.TextWatcher() {
-                                public void onTextChanged(
-                                        CharSequence s, int start, int before, int count) {
-                                    for (int i = 0; i < rows.size(); i++)
-                                        rows.get(i)
-                                                .setVisibility(
-                                                        search.get(i)
-                                                                        .contains(
-                                                                                s.toString()
-                                                                                        .toLowerCase(
-                                                                                                Locale
-                                                                                                        .ROOT))
-                                                                ? View.VISIBLE
-                                                                : View.GONE);
-                                }
-
-                                public void beforeTextChanged(
-                                        CharSequence s, int st, int count, int after) {}
-
-                                public void afterTextChanged(android.text.Editable s) {}
-                            });
-                });
-    }
-
     void tool(JSONObject tool, JSONObject report) {
         Page p = new Page(a, str(tool, "name"));
         String id = str(tool, "id"), version = str(tool, "version");
-        p.text(str(tool, "description"));
-        p.text("버전 · " + version);
-        p.text("사용 기능 · " + str(tool, "operations", "없음"));
-        if (tool.optBoolean("configurable")) {
-            JSONObject cfg = child(report, "configuration"), rule = child(child(cfg, "rules"), id);
-            List<String> modes = Arrays.asList("always", "on_demand", "disabled");
-            p.select(
-                    "키 기본값",
-                    Arrays.asList("항상 로드", "필요시 사용", "비활성화"),
-                    modes.indexOf(str(rule, "key")),
-                    i -> {
-                        p.save(
-                                () ->
-                                        api.put(
-                                                L + "/rules",
-                                                obj(
-                                                        "revision",
-                                                        cfg.get("revision"),
-                                                        "edits",
-                                                        obj(
-                                                                id,
-                                                                Settings.merge(
-                                                                        new JSONObject(
-                                                                                rule.toString()),
-                                                                        obj(
-                                                                                "key",
-                                                                                modes.get(i)))))),
-                                r -> {
-                                    p.close();
-                                    a.notice("저장했습니다.");
-                                });
-                    });
-        }
-        if (tool.has("execution") && tool.optJSONObject("execution") != null) {
-            JSONObject ex = child(tool, "execution");
-            List<String> codes = Arrays.asList("inherit", "auto", "conditional", "ask");
-            p.select(
-                    "도구 실행 승인",
-                    Arrays.asList("최초 확인 설정", "자동 승인", "조건부 승인", "수동 승인"),
-                    codes.indexOf(str(ex, "selected")),
-                    i ->
-                            Page.confirm(
-                                    a,
-                                    "일반·Instant의 실행 승인을 변경할까요? 외부·LAN 통신이 가능합니다.",
-                                    "변경",
-                                    () ->
-                                            p.save(
-                                                    () ->
-                                                            api.put(
-                                                                    L + "/approval",
-                                                                    Settings.merge(
-                                                                            pick(
-                                                                                    ex,
-                                                                                    "stamp revision"
-                                                                                        + " activation"
-                                                                                        + " default"),
-                                                                            obj(
-                                                                                    "tool_id",
-                                                                                    id,
-                                                                                    "mode",
-                                                                                    codes.get(i)))),
-                                                    r -> p.close())));
-        }
+        List<String> tabs = new ArrayList<>();
+        tabs.add("기본 정보");
+        if (tool.optBoolean("configurable") || tool.optJSONObject("execution") != null)
+            tabs.add("사용 설정");
         if ("script".equals(str(tool, "kind"))
                 && tool.optBoolean("general_allowed")
                 && !c.isService()
-                && !c.sid().isEmpty()) {
-            p.heading("현재 대화에서 실행");
-            EditText arguments = p.input("입력값 (JSON)", "{}", 32000);
-            String[] pending = {"", ""};
-            String path = c.path() + "/tool-jobs";
-            p.action(
-                    p.body,
-                    "실행",
-                    () -> {
-                        String raw = arguments.getText().toString();
-                        if (!raw.equals(pending[0])) {
-                            pending[0] = raw;
-                            pending[1] = uid();
+                && !c.sid().isEmpty()) tabs.add("실행");
+        if ("script".equals(str(tool, "kind"))) tabs.add("버전 관리");
+        p.tabs(
+                tabs,
+                tabIndex -> {
+                    String tab = tabs.get(tabIndex);
+                    if (tab.equals("기본 정보")) {
+                        p.heading(str(tool, "name"));
+                        p.text(str(tool, "description"));
+                        p.text("출처 · " + str(tool, "source", str(tool, "kind")));
+                        if (!version.isEmpty()) p.text("버전 · " + version);
+                        p.text(
+                                "사용 기능 · "
+                                        + Approvals.permissions(
+                                                a.theme, arr(tool, "operations"), false));
+                        for (JSONObject binding : rows(tool, "bindings"))
+                            p.text(str(binding, "name") + " · " + str(binding, "alias"));
+                        return;
+                    }
+                    if (tab.equals("버전 관리")) {
+                        catalog(p, "버전 관리", "/history?tool_id=" + Uri.encode(id), "items");
+                        return;
+                    }
+                    if (tab.equals("사용 설정")) {
+                        if (tool.optBoolean("configurable")) {
+                            JSONObject cfg = child(report, "configuration"),
+                                    rule = child(child(cfg, "rules"), id);
+                            List<String> modes = Arrays.asList("always", "on_demand", "disabled");
+                            p.select(
+                                    "키 기본값",
+                                    Arrays.asList("항상 로드", "필요시 사용", "비활성화"),
+                                    modes.indexOf(str(rule, "key")),
+                                    i -> {
+                                        p.save(
+                                                () ->
+                                                        api.put(
+                                                                L + "/rules",
+                                                                obj(
+                                                                        "revision",
+                                                                        cfg.get("revision"),
+                                                                        "edits",
+                                                                        obj(
+                                                                                id,
+                                                                                Settings.merge(
+                                                                                        new JSONObject(
+                                                                                                rule
+                                                                                                        .toString()),
+                                                                                        obj(
+                                                                                                "key",
+                                                                                                modes
+                                                                                                        .get(
+                                                                                                                i)))))),
+                                                r -> {
+                                                    p.close();
+                                                    a.notice("저장했습니다.");
+                                                });
+                                    });
                         }
-                        try {
-                            JSONObject body =
-                                    obj(
-                                            "tool_id",
-                                            id,
-                                            "version",
-                                            version,
-                                            "arguments",
-                                            new JSONObject(raw),
-                                            "request_id",
-                                            pending[1]);
-                            Page.confirm(
-                                    a,
-                                    "현재 대화에서 이 도구를 실행할까요?\n" + str(tool, "name") + "\n" + raw,
-                                    "실행",
-                                    () ->
-                                            p.invoke(
-                                                    path,
-                                                    body,
-                                                    r -> {
-                                                        a.closePages();
-                                                        a.notice("실행 요청을 접수했습니다.");
-                                                        c.inbox();
-                                                    },
-                                                    e -> a.notice(a.error(e))));
-                        } catch (JSONException e) {
-                            a.notice("JSON 객체를 입력하세요.");
+                        if (tool.has("execution") && tool.optJSONObject("execution") != null) {
+                            JSONObject ex = child(tool, "execution");
+                            List<String> codes =
+                                    Arrays.asList("inherit", "auto", "conditional", "ask");
+                            p.select(
+                                    "도구 실행 승인",
+                                    Arrays.asList("최초 확인 설정", "자동 승인", "조건부 승인", "수동 승인"),
+                                    codes.indexOf(str(ex, "selected")),
+                                    i ->
+                                            Page.confirm(
+                                                    a,
+                                                    "일반·Instant의 실행 승인을 변경할까요? 외부·LAN 통신이 가능합니다.",
+                                                    "변경",
+                                                    () ->
+                                                            p.save(
+                                                                    () ->
+                                                                            api.put(
+                                                                                    L + "/approval",
+                                                                                    Settings.merge(
+                                                                                            pick(
+                                                                                                    ex,
+                                                                                                    "stamp"
+                                                                                                        + " revision"
+                                                                                                        + " activation"
+                                                                                                        + " default"),
+                                                                                            obj(
+                                                                                                    "tool_id",
+                                                                                                    id,
+                                                                                                    "mode",
+                                                                                                    codes
+                                                                                                            .get(
+                                                                                                                    i)))),
+                                                                    r -> p.close())));
                         }
-                    });
-        }
-        if ("script".equals(str(tool, "kind")))
-            p.row("버전 관리", () -> catalog("버전 관리", "/history?tool_id=" + Uri.encode(id), "items"));
+                        return;
+                    }
+                    if ("script".equals(str(tool, "kind"))
+                            && tool.optBoolean("general_allowed")
+                            && !c.isService()
+                            && !c.sid().isEmpty()) {
+                        p.heading("현재 대화에서 실행");
+                        EditText arguments = p.input("입력값 (JSON)", "{}", 32000);
+                        String[] pending = {"", ""};
+                        String path = c.path() + "/tool-jobs";
+                        p.action(
+                                p.body,
+                                "실행",
+                                () -> {
+                                    String raw = arguments.getText().toString();
+                                    if (!raw.equals(pending[0])) {
+                                        pending[0] = raw;
+                                        pending[1] = uid();
+                                    }
+                                    try {
+                                        JSONObject body =
+                                                obj(
+                                                        "tool_id",
+                                                        id,
+                                                        "version",
+                                                        version,
+                                                        "arguments",
+                                                        new JSONObject(raw),
+                                                        "request_id",
+                                                        pending[1]);
+                                        Page.confirm(
+                                                a,
+                                                "현재 대화에서 이 도구를 실행할까요?\n"
+                                                        + str(tool, "name")
+                                                        + "\n"
+                                                        + raw,
+                                                "실행",
+                                                () ->
+                                                        p.invoke(
+                                                                path,
+                                                                body,
+                                                                r -> {
+                                                                    a.closePages();
+                                                                    a.notice("실행 요청을 접수했습니다.");
+                                                                    c.inbox();
+                                                                },
+                                                                e -> a.notice(a.error(e))));
+                                    } catch (JSONException e) {
+                                        a.notice("JSON 객체를 입력하세요.");
+                                    }
+                                });
+                    }
+                });
     }
 
     void catalog(String name, String path, String key) {
-        Page p = new Page(a, name);
+        catalog(new Page(a, name), name, path, key);
+    }
+
+    void catalog(Page p, String name, String path, String key) {
         p.load(
                 () -> api.get(L + path),
                 r -> {
+                    p.bar(name, () -> catalog(p, name, path, key), null);
                     if (arr(r, key).length() == 0) p.text("항목이 없습니다.");
                     for (JSONObject item : rows(r, key)) {
                         String label =
@@ -645,6 +650,10 @@ final class Tools {
             p.row(
                     title,
                     () -> {
+                        if (!title.equals("도구 연결 관리")) {
+                            new VaultSettings(a, title.equals("사용 현황")).load();
+                            return;
+                        }
                         Page sub = new Page(a, title);
                         sub.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                         sub.load(
@@ -659,7 +668,7 @@ final class Tools {
                                                             Page.confirm(
                                                                     a,
                                                                     "이 연결을 해제하면 연결된 예약이 보류될 수"
-                                                                        + " 있습니다.",
+                                                                            + " 있습니다.",
                                                                     "연결 해제",
                                                                     () ->
                                                                             sub.save(
@@ -687,108 +696,14 @@ final class Tools {
                                         }
                                         if (arr(r, "links").length() == 0)
                                             sub.text("연결된 도구가 없습니다.");
-                                    } else {
-                                        boolean usage = title.equals("사용 현황");
-                                        if (usage)
-                                            sub.text(
-                                                    "마지막 사용은 도구에 전달된 시각입니다. 인증 성공은 도구 결과에서 확인하세요.");
-                                        else sub.row("＋ 비밀값 신규 등록", () -> account(sub, r, null));
-                                        for (JSONObject item : rows(r, "items")) {
-                                            String last =
-                                                    item.optLong("last_use") == 0
-                                                            ? "사용 기록 없음"
-                                                            : new Date(
-                                                                            item.optLong("last_use")
-                                                                                    * 1000L)
-                                                                    .toString();
-                                            sub.row(
-                                                    str(item, "label"),
-                                                    usage ? last : str(item, "category"),
-                                                    usage ? null : () -> account(sub, r, item));
-                                        }
-                                        if (usage)
-                                            for (JSONObject s : rows(r, "schedules"))
-                                                sub.text(
-                                                        str(s, "title") + " · " + str(s, "status"));
                                     }
                                 });
                     });
     }
 
-    void account(Page parent, JSONObject data, JSONObject item) {
-        Page p = new Page(a, "비밀값");
-        p.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        EditText name = p.input("계정 별칭", str(item, "label"), 80);
-        EditText category = p.input("카테고리", str(item, "category", "일반"), 48);
-        JSONArray defs =
-                item == null
-                        ? new JSONArray()
-                                .put(obj("id", "username", "kind", "username", "label", "사용자 이름"))
-                                .put(obj("id", "password", "kind", "password", "label", "비밀번호"))
-                        : arr(item, "fields");
-        Map<String, EditText> values = Cards.fields(p, defs, true);
-        p.text("기존 값은 표시하지 않습니다. 변경하면 연결을 다시 확인해야 하며 예약이 보류될 수 있습니다.");
-        if (item != null)
-            p.action(
-                    "삭제",
-                    () ->
-                            Page.confirm(
-                                    a,
-                                    "연결된 도구와 예약에 영향을 줍니다. 계정을 삭제할까요?",
-                                    "삭제",
-                                    () ->
-                                            p.save(
-                                                    () ->
-                                                            api.post(
-                                                                    L + "/vault",
-                                                                    obj(
-                                                                            "revision",
-                                                                            data.get("revision"),
-                                                                            "action",
-                                                                            "delete",
-                                                                            "item",
-                                                                            item.get("id"),
-                                                                            "confirm",
-                                                                            true)),
-                                                    r -> {
-                                                        p.close();
-                                                        parent.close();
-                                                    })));
-        p.action(
-                "저장",
-                () -> {
-                    JSONObject body =
-                            obj(
-                                    "action",
-                                    item == null ? "create" : "replace",
-                                    "label",
-                                    name.getText().toString(),
-                                    "category",
-                                    category.getText().toString(),
-                                    "values",
-                                    Cards.values(values, true),
-                                    "revision",
-                                    data.opt("revision"));
-                    p.save(
-                            () -> {
-                                if (item == null) {
-                                    JSONArray fields = new JSONArray();
-                                    for (JSONObject f : rows(defs)) fields.put(pick(f, "id kind"));
-                                    body.put("fields", fields);
-                                } else body.put("item", item.get("id")).put("confirm", true);
-                                return api.post(L + "/vault", body);
-                            },
-                            r -> {
-                                p.close();
-                                parent.close();
-                                a.notice("저장했습니다.");
-                            });
-                });
-    }
-
     void runner() {
         Page p = new Page(a, "Task Runner");
-        p.row("상태 보기", () -> runnerStatus(new Page(a, "Ubuntu Runner 저장공간")));
+        p.row("상태 보기", () -> runnerStatus(new Page(a, "상태 보기")));
         for (boolean usage : new boolean[] {false, true})
             p.row(
                     usage ? "폴더별 용량" : "파일 탐색기",
@@ -825,40 +740,7 @@ final class Tools {
     }
 
     void runnerStatus(Page p) {
-        p.load(
-                () -> api.get(RPATH + "channels"),
-                r -> {
-                    p.text("연결하면 Plan 승인 전에도 셸 명령과 파일 변경을 별도 확인 없이 실행할 수 있습니다.");
-                    for (String channel : new String[] {"general", "instant"}) {
-                        p.check(
-                                        channel.equals("general") ? "일반 대화" : "Instant",
-                                        child(r, "channels").optBoolean(channel),
-                                        on ->
-                                                p.save(
-                                                        () ->
-                                                                api.put(
-                                                                        RPATH + channel,
-                                                                        obj("connected", on)),
-                                                        x -> runnerStatus(p)))
-                                .setEnabled(r.optBoolean("enabled"));
-                    }
-                    if (!r.optBoolean("enabled")) p.text("키 설정에서 Runner 사용을 허용하세요.");
-                    else if (child(r, "channels").optBoolean("general")
-                            || child(r, "channels").optBoolean("instant"))
-                        a.run(
-                                () -> api.get(RPATH + "storage"),
-                                s -> {
-                                    if (p.open()) {
-                                        JSONObject cap = child(s, "capacity");
-                                        p.text(
-                                                "사용 중 "
-                                                        + cap.optLong("used") / 1048576
-                                                        + " MiB · 사용 가능 "
-                                                        + cap.optLong("free") / 1048576
-                                                        + " MiB");
-                                    }
-                                });
-                });
+        new RunnerMonitor(p, false);
     }
 
     void files(String channel, String path, int offset) {
@@ -994,44 +876,6 @@ final class Tools {
     }
 
     void slots() {
-        Page p = new Page(a, "Tool Runner");
-        Runnable tick =
-                new Runnable() {
-                    public void run() {
-                        if (!p.open()) return;
-                        if (!a.foreground) {
-                            a.ui.postDelayed(this, 10000);
-                            return;
-                        }
-                        a.run(
-                                () -> api.get(RPATH + "execution"),
-                                r -> {
-                                    if (!p.open()) return;
-                                    p.clear();
-                                    p.heading("공용 실행 슬롯");
-                                    p.text(
-                                            "사용 중 "
-                                                    + r.optInt("occupied")
-                                                    + " / "
-                                                    + r.optInt("slots"));
-                                    p.text(
-                                            "내 대기 작업 "
-                                                    + r.optInt("waiting")
-                                                    + "건 · 최장 대기 "
-                                                    + r.optLong("oldest_seconds")
-                                                    + "초");
-                                    p.text("10초마다 갱신");
-                                    a.ui.postDelayed(this, 10000);
-                                },
-                                e -> {
-                                    if (p.open()) {
-                                        p.clear();
-                                        p.text(a.error(e));
-                                        p.row("다시 시도", this);
-                                    }
-                                });
-                    }
-                };
-        tick.run();
+        new RunnerMonitor(new Page(a, "Tool Runner"), true);
     }
 }

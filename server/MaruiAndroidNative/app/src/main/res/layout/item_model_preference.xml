@@ -1,0 +1,18 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingVertical="10dp">
+    <TextView android:id="@+id/modelChannel"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textStyle="bold" android:paddingBottom="8dp"/>
+    <Spinner android:id="@+id/modelDropdown"
+        android:layout_width="match_parent" android:layout_height="48dp"
+        android:spinnerMode="dropdown" android:saveEnabled="false"/>
+    <SeekBar android:id="@+id/reasoning"
+        android:layout_width="match_parent" android:layout_height="44dp"
+        android:saveEnabled="false"/>
+    <LinearLayout android:id="@+id/effortTicks"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal"/>
+</LinearLayout>

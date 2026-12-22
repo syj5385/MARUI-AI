@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginVertical="14dp" android:orientation="horizontal" android:baselineAligned="false" android:weightSum="100">
+    <LinearLayout android:id="@+id/sampleCard" android:layout_width="0dp" android:layout_weight="80"
+        android:layout_height="wrap_content" android:orientation="vertical" android:tag="card" android:padding="16dp">
+        <TextView android:id="@+id/sampleTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/card_preview_title" android:textStyle="bold"/>
+        <TextView android:id="@+id/sampleBody" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:lineSpacingMultiplier="1.15" android:text="@string/card_preview_text"/>
+        <ImageView android:id="@+id/samplePlot" android:layout_width="match_parent" android:layout_height="32dp"
+            android:layout_marginTop="8dp" android:scaleType="fitXY" android:src="@drawable/ic_card_graph"
+            android:importantForAccessibility="no"/>
+    </LinearLayout>
+</LinearLayout>

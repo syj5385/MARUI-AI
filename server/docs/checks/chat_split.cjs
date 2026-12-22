@@ -124,14 +124,16 @@ async function check(browser, android) {
   assert.equal(await page.inputValue("#prompt"), "기존 초안");
   assert.equal(await guest.locator("#prompt").inputValue(), "추가 초안");
   for (const view of [guest, page]) {
-    const info = await view.locator("#show-details").boundingBox();
-    const close = await view.locator("#close-chat").boundingBox();
-    assert.ok(close.x >= info.x + info.width - 1);
     assert.ok(await view.locator("#app").evaluate(node => node.scrollWidth <= node.clientWidth));
   }
-  await guest.locator("#show-details").click();
+  await guest.locator("#prompt").fill("/status");
+  await guest.locator("#prompt").press("Enter");
+  await guest.locator("#details[open]").waitFor();
+  assert.equal(await guest.locator("#info-id").textContent(), first.session_id);
+  assert.equal(await page.locator("#details").isVisible(), false);
   await page.goBack();
   await guest.locator("#details").waitFor({state:"hidden"});
+  await guest.locator("#prompt").fill("추가 초안");
   await guest.locator("#close-chat").click();
   await single();
   await expectSession(instant);

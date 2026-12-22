@@ -40,7 +40,7 @@ public class PreviewTest {
     Previews cards;
     FakeMedia api;
 
-    static final class Connection extends HttpsURLConnection {
+    static class Connection extends HttpsURLConnection {
         byte[] bytes = new byte[0];
         String mime = "text/html; charset=utf-8";
         boolean disconnected;
@@ -101,7 +101,7 @@ public class PreviewTest {
         boolean stall;
 
         @Override
-        HttpsURLConnection openPreview(URL url) {
+        HttpsURLConnection openConnection(URL url) {
             assertEquals(url, conn.getURL());
             return conn;
         }
@@ -336,8 +336,19 @@ public class PreviewTest {
         HtmlPreview card = (HtmlPreview) cards.cache.get("html:" + path);
         String document = Shadows.shadowOf(card.web).getLastLoadDataWithBaseURL().data;
         assertTrue(document.contains("sandbox=\"allow-scripts\""));
-        assertTrue(document.contains("srcdoc=\"" + android.text.TextUtils.htmlEncode(body) + "\""));
+        assertTrue(
+                document.contains(
+                        "srcdoc=\""
+                                + android.text.TextUtils.htmlEncode(body + HtmlPreview.FONT_CSS)
+                                + "\""));
         assertFalse(document.contains("<h1>"));
+        assertNull(card.localFont("https://example.invalid/fonts/pretendard"));
+        assertNull(card.localFont(HtmlPreview.ORIGIN + "/fonts/../file"));
+        try (InputStream input =
+                card.localFont(HtmlPreview.ORIGIN + "/fonts/pretendard").getData()) {
+            assertEquals(0, input.read());
+            assertEquals(1, input.read());
+        }
         assertTrue(card.web.isAttachedToWindow());
         assertNull(card.channel);
         assertTrue(api.writes.isEmpty());

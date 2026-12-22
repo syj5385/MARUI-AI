@@ -309,7 +309,7 @@ public class ServerUpdateTest {
         drawer.p.body.findViewById(R.id.openInstant).performClick();
         await(chat::isInstant);
         new Sessions(chat).show();
-        a.dialogs.get(0).findViewById(R.id.openGeneral).performClick();
+        a.drawer.findViewById(R.id.openGeneral).performClick();
         assertEquals("작성 중", chat.prompt.getText().toString());
     }
 

@@ -50,6 +50,7 @@ final class Settings {
                             value -> saveSize("marui-font", value));
                     panel.text("손을 떼면 글자 크기가 적용되고 이 기기에 저장됩니다.");
                 });
+        p.row("글꼴", () -> new DisplaySettings(a).fonts(new Page(a, "글꼴")));
         p.row("테마", () -> themes(new Page(a, "테마")));
         p.row("채팅창", () -> cards(new Page(a, "채팅창")));
         Tools tools = new Tools(c);
@@ -73,68 +74,11 @@ final class Settings {
     }
 
     void cards(Page p) {
-        p.clear();
-        p.slider(
-                "대화창 카드 가로 최대 크기 비율",
-                40,
-                100,
-                t.percent,
-                "%",
-                true,
-                v -> saveSize("marui-chat-card-width", v));
-        p.text("메시지 영역 기준입니다. 전체 화면에서는 너비 제한이 해제됩니다.");
-        p.slider(
-                "카드 글자 크기",
-                12,
-                24,
-                t.cardFont,
-                " px",
-                true,
-                v -> saveSize("marui-chat-card-font", v));
-        p.action(
-                p.body,
-                "화면 글자 크기 따르기",
-                () -> {
-                    t.prefs.edit().remove("marui-chat-card-font").apply();
-                    a.applyTheme();
-                    cards(p);
-                });
+        new DisplaySettings(a).cards(p);
     }
 
     void themes(Page p) {
-        p.clear();
-        p.text("시스템 설정은 밝을 때 모노 스톤, 어두울 때 로즈우드 엠버를 적용합니다.");
-        String selected = t.prefs.getString("marui-chat-theme", "auto");
-        List<JSONObject> list = rows(t.labels, "themes");
-        list.add(
-                0,
-                obj(
-                        "id", "auto", "name", "시스템 설정", "mode", "auto", "accent", "#808088", "bg",
-                        "#f4f4f5", "text", "#18181b"));
-        String group = "auto";
-        for (JSONObject item : list) {
-            String mode = str(item, "mode"), id = str(item, "id");
-            if (!mode.equals(group)) {
-                p.heading(mode.equals("light") ? "라이트" : "다크");
-                group = mode;
-            }
-            View v = p.add(R.layout.item_theme);
-            TextView label = v.findViewById(R.id.label);
-            label.setText(str(item, "name"));
-            v.setBackground(t.shape(t.color(item, "bg"), 10, true));
-            label.setTextColor(t.color(item, "text"));
-            v.findViewById(R.id.swatch).setBackground(t.shape(t.color(item, "accent"), 18, false));
-            TextView mark = v.findViewById(R.id.selected);
-            mark.setText(selected.equals(id) ? "✓   " : "");
-            mark.setTextColor(t.color(item, "accent"));
-            v.setSelected(selected.equals(id));
-            v.setOnClickListener(
-                    x -> {
-                        t.prefs.edit().putString("marui-chat-theme", id).apply();
-                        a.applyTheme();
-                        themes(p);
-                    });
-        }
+        new DisplaySettings(a).themes(p);
     }
 
     void modelPicker() {
@@ -231,131 +175,126 @@ final class Settings {
 
     void common(Page p) {
         p.load(
-                () -> api.get(G),
-                g -> {
-                    a.general = g;
-                    p.heading("기본 모델");
-                    for (boolean instant : new boolean[] {false, true}) {
-                        JSONObject s = instant ? a.instant : g;
-                        String prefix = instant ? "" : "default_";
-                        JSONObject initial =
-                                c.findModel(str(s, prefix + "backend"), str(s, prefix + "model"));
-                        String reason = str(s, prefix + "reasoning_effort");
-                        p.row(
-                                instant ? "Instant 대화" : "일반 대화",
-                                str(initial, "name", "자동")
-                                        + " · "
-                                        + (reason.isEmpty() ? "자동" : reason),
-                                () -> {
-                                    Page choose = new Page(a, "기본 모델");
-                                    modelFields(
-                                            choose,
-                                            initial,
-                                            reason,
-                                            true,
-                                            (model, level) -> {
-                                                JSONObject change =
-                                                        obj(
-                                                                prefix + "backend",
-                                                                str(model, "backend"),
-                                                                prefix + "model",
-                                                                str(model, "id"),
-                                                                prefix + "reasoning_effort",
-                                                                level.isEmpty() ? null : level);
-                                                if (instant)
-                                                    saveInstant(
-                                                            choose,
-                                                            change,
-                                                            () -> {
-                                                                choose.close();
-                                                                common(p);
-                                                            });
-                                                else
-                                                    saveGeneral(
-                                                            choose,
-                                                            change,
-                                                            () -> {
-                                                                choose.close();
-                                                                common(p);
-                                                            });
-                                            });
-                                });
+                () -> {
+                    JSONObject data = api.get(G);
+                    JSONObject ins;
+                    try {
+                        ins = api.post(S + "/instant", null);
+                    } catch (Exception e) {
+                        if (e instanceof Gateway.Failure f && f.status == 401) throw e;
+                        ins = null;
                     }
-                    p.heading("대화 지식 임시 캐시");
-                    boolean master = g.optBoolean("service_cache_enabled", true),
-                            svc = g.optBoolean("service_session_cache_enabled", true);
-                    p.check(
-                            "일반 세션 내 임시 캐시",
-                            master,
-                            v -> saveGeneral(p, obj("service_cache_enabled", v), () -> common(p)));
-                    p.check(
-                                    "서비스 세션 내 임시 캐시",
-                                    svc,
-                                    v ->
-                                            saveGeneral(
-                                                    p,
-                                                    obj("service_session_cache_enabled", v),
-                                                    () -> common(p)))
-                            .setEnabled(master);
-                    for (JSONObject s : rows(g, "services")) {
-                        String id = str(s, "service_id");
-                        p.check(
-                                        str(s, "display_name", id)
-                                                + " · "
-                                                + s.optInt("cached_count")
-                                                + "건",
-                                        s.optBoolean("cache_enabled", true),
-                                        on -> {
-                                            JSONArray ids = arr(g, "disabled_service_ids");
-                                            Set<String> set = new HashSet<>();
-                                            for (int i = 0; i < ids.length(); i++)
-                                                set.add(ids.optString(i));
-                                            if (on) set.remove(id);
-                                            else set.add(id);
-                                            saveGeneral(
-                                                    p,
-                                                    obj("disabled_service_ids", new JSONArray(set)),
-                                                    () -> common(p));
-                                        })
-                                .setEnabled(master && svc);
-                    }
-                    int n = g.optInt("total_cached_count");
-                    p.action(
-                                    p.body,
-                                    "캐시 비우기 · " + n + "건",
-                                    () -> p.save(() -> api.delete(G + "/cache"), r -> common(p)))
-                            .setEnabled(n > 0);
+                    return new JSONObject[] {data, ins};
+                },
+                result -> {
+                    a.general = result[0];
+                    if (result[1] != null) a.instant = result[1];
+                    renderCommon(p);
                 });
+    }
+
+    private void renderCommon(Page p) {
+        p.clear();
+        JSONObject g = a.general;
+        p.heading("기본 모델");
+        ModelPreference generalModel = new ModelPreference(p, this, false);
+        ModelPreference instantModel = new ModelPreference(p, this, true);
+        p.page.setTag(
+                R.id.modelDropdown,
+                (Runnable)
+                        () -> {
+                            if (!p.saving) {
+                                generalModel.refresh();
+                                instantModel.refresh();
+                            }
+                        });
+        if (a.instant.length() == 0) p.row("Instant 설정 다시 불러오기", () -> common(p));
+        p.heading("대화 지식 임시 캐시");
+        boolean master = g.optBoolean("service_cache_enabled", true),
+                svc = g.optBoolean("service_session_cache_enabled", true);
+        p.toggle(
+                "일반 세션 내 임시 캐시",
+                master,
+                v -> saveGeneral(p, obj("service_cache_enabled", v), () -> renderCommon(p)));
+        p.toggle(
+                        "서비스 세션 내 임시 캐시",
+                        svc,
+                        v ->
+                                saveGeneral(
+                                        p,
+                                        obj("service_session_cache_enabled", v),
+                                        () -> renderCommon(p)))
+                .setEnabled(master);
+        for (JSONObject s : rows(g, "services")) {
+            String id = str(s, "service_id");
+            p.check(
+                            str(s, "display_name", id) + " · " + s.optInt("cached_count") + "건",
+                            s.optBoolean("cache_enabled", true),
+                            on -> {
+                                JSONArray ids = arr(g, "disabled_service_ids");
+                                Set<String> set = new HashSet<>();
+                                for (int i = 0; i < ids.length(); i++) set.add(ids.optString(i));
+                                if (on) set.remove(id);
+                                else set.add(id);
+                                saveGeneral(
+                                        p,
+                                        obj("disabled_service_ids", new JSONArray(set)),
+                                        () -> renderCommon(p));
+                            })
+                    .setEnabled(master && svc);
+        }
+        int n = g.optInt("total_cached_count");
+        p.action(
+                        p.body,
+                        "캐시 비우기 · " + n + "건",
+                        () ->
+                                p.save(
+                                        () -> api.delete(G + "/cache"),
+                                        r -> {
+                                            a.general = r;
+                                            renderCommon(p);
+                                        }))
+                .setEnabled(n > 0);
     }
 
     void saveGeneral(Page p, JSONObject changes, Runnable next) {
-        JSONObject body =
-                pick(
-                        a.general,
-                        "service_cache_enabled service_session_cache_enabled disabled_service_ids"
-                                + " default_backend default_model default_reasoning_effort");
-        p.save(
-                () -> api.put(G, merge(body, changes)),
-                g -> {
-                    a.general = g;
-                    next.run();
-                });
+        savePreferences(p, false, changes, next, () -> renderCommon(p));
     }
 
-    void saveInstant(Page p, JSONObject changes, Runnable next) {
+    void savePreferences(
+            Page p, boolean instant, JSONObject changes, Runnable next, Runnable restore) {
+        if (p.saving) return;
         JSONObject body =
-                pick(a.instant, "backend model reasoning_effort context_minutes context_limit");
-        p.save(
-                () -> api.put(S + "/instant", merge(body, changes)),
-                s -> {
-                    a.instant = s;
-                    if (c.isInstant()) {
-                        c.current = s;
-                        c.draft.model = c.findModel(str(s, "backend"), str(s, "model"));
-                        c.draft.reason = str(s, "reasoning_effort");
-                        c.controls();
+                instant
+                        ? pick(
+                                a.instant,
+                                "backend model reasoning_effort context_minutes context_limit")
+                        : pick(
+                                a.general,
+                                "service_cache_enabled service_session_cache_enabled"
+                                        + " disabled_service_ids default_backend default_model"
+                                        + " default_reasoning_effort");
+        p.lock(true);
+        a.run(
+                () -> api.put(instant ? S + "/instant" : G, merge(body, changes)),
+                data -> {
+                    p.lock(false);
+                    if (instant) a.instant = data;
+                    else a.general = data;
+                    for (Chat chat : new Chat[] {a.primary, a.secondary}) {
+                        if (chat == null) continue;
+                        if (instant && chat.isInstant()) {
+                            chat.current = data;
+                            chat.draft.selectedModel = false;
+                            chat.catalogLoaded();
+                        } else if (!instant && chat.sid().isEmpty()) chat.catalogLoaded();
                     }
-                    next.run();
+                    if (p.open()) next.run();
+                },
+                e -> {
+                    p.lock(false);
+                    if (p.open()) restore.run();
+                    a.notice(a.error(e));
                 });
     }
 
@@ -369,6 +308,17 @@ final class Settings {
 
     void memory() {
         Page p = new Page(a, "일반 & Instant 대화 세션");
+        if (a.instant.length() == 0)
+            p.load(
+                    () -> api.post(S + "/instant", null),
+                    data -> {
+                        a.instant = data;
+                        memoryContent(p);
+                    });
+        else memoryContent(p);
+    }
+
+    void memoryContent(Page p) {
         p.row("대화 지침 및 장기기억", () -> documents("/v1/settings/memory"));
         p.row(
                 "도구 승인과 외부 기억 권한",
@@ -398,7 +348,16 @@ final class Settings {
                 title,
                 labels,
                 index,
-                i -> saveInstant(p, obj(key, choices[i]), () -> a.notice("저장했습니다.")));
+                i ->
+                        savePreferences(
+                                p,
+                                true,
+                                obj(key, choices[i]),
+                                () -> a.notice("저장했습니다."),
+                                () -> {
+                                    p.clear();
+                                    memoryContent(p);
+                                }));
     }
 
     void documents(String root) {
@@ -521,7 +480,7 @@ final class Settings {
                 models,
                 models.indexOf(model[0]),
                 index -> model[0] = models.get(index));
-        CheckBox runner = p.check("ubuntu-runner 연결", item.optBoolean("ubuntu_runner"), null);
+        Switch runner = p.toggle("ubuntu-runner 연결", item.optBoolean("ubuntu_runner"), null);
         p.heading("사용 스킬");
         Map<String, CheckBox> skills = new LinkedHashMap<>();
         JSONArray prev = arr(item, "skill_ids");
