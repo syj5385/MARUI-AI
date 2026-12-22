@@ -38,6 +38,7 @@ async def test_claude_chat(server):
     assert (await server.get("/v1/capabilities", headers=browser)).json()["agent_backends"] == ["claude"]
     assert (await server.get("/v1/backend-usage", headers=browser)).json()["data"] == []
     assert (await server.get("/v1/claude/models", headers=browser)).json()["ready"]
+    mock.status.assert_awaited_once_with(key["owner_id"])
     assert (await server.post("/v1/sessions", headers=token, json={})).status_code == 403
     invalid = await server.post("/v1/sessions", headers=token, json={"backend":"claude","model":"--help"})
     assert invalid.status_code == 404
@@ -68,14 +69,14 @@ async def test_claude_chat(server):
 async def test_claude_missing_key_and_cancel(server):
     gateway = server.gateway
     mock = AsyncMock()
-    mock.prompt.side_effect = BackendError("claude_api_key_required")
+    mock.prompt.side_effect = BackendError("claude_login_required")
     gateway.backends.register("claude", "default", mock)
     async with gateway.db.tx():
         await gateway.db.run("UPDATE clients SET claude_access=1 WHERE owner_id='first'")
     result = await server.post("/v1/sessions",headers=KEY,json={"backend":"claude"})
     path = "/v1/sessions/"+result.json()["session_id"]
     reply = await server.post(path+"/chat", headers=KEY, json={"message":"hello"})
-    assert "claude_api_key_required" in reply.text
+    assert "claude_login_required" in reply.text
     started, cancelled = asyncio.Event(), asyncio.Event()
     async def wait(**kwargs):
         started.set()

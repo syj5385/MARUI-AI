@@ -13,12 +13,12 @@
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
-  <link rel="stylesheet" href="/keys/style.css?v=sdk-runtime-11">
+  <link rel="stylesheet" href="/keys/style.css?v=claude-login-1">
   <script src="/conversions/theme.js?v=palettes-1"></script>
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/keys/app.js?v=claude-1"></script>
+  <script defer src="/keys/app.js?v=claude-login-1"></script>
 </head>
 <body>
   <header class="topbar key-topbar">
@@ -173,6 +173,12 @@
 
     <div id="issued" hidden class="decision-form">
       <div class="decision-body fields">
+        <div id="issued-claude-login" hidden>
+          <strong>Claude Code 로그인</strong>
+          <p class="option-help">본인이 사용할 키에만 연결하세요. 서버의 LLMServer/server 폴더에서 아래 명령을 실행하고 공식 CLI 안내에 따라 로그인하세요.</p>
+          <code id="issued-claude-command" class="key-id"></code>
+          <small class="option-help">마지막 login을 status 또는 logout으로 바꾸면 상태 확인이나 로그아웃이 가능합니다. 로그인 후 채팅을 새로고침하세요.</small>
+        </div>
         <p>키 복사를 누르면 새 키가 클립보드에 저장됩니다. 키 관리 목록에서도 다시 복사할 수 있습니다.</p>
       </div>
       <div class="dialog-actions decision-actions"><button id="copy-token" type="button" class="button primary">키 복사</button></div>
@@ -191,6 +197,13 @@
               <label class="model-chip"><input id="edit-access-claude" name="edit_access_backend" type="checkbox" value="claude"> Claude Code</label>
             </div>
           </fieldset>
+        <div id="edit-claude-login" hidden>
+          <strong>Claude Code 로그인</strong>
+          <p class="option-help">본인이 사용할 키에만 연결하세요. 서버의 LLMServer/server 폴더에서 아래 명령을 실행하고 공식 CLI 안내에 따라 로그인하세요.</p>
+          <code id="edit-claude-command" class="key-id"></code>
+          <small class="option-help">마지막 login을 status 또는 logout으로 바꾸면 상태 확인이나 로그아웃이 가능합니다. 로그인 후 채팅을 새로고침하세요.</small>
+        </div>
+
 
         </div>
         <fieldset>

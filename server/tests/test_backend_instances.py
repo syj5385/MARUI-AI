@@ -53,7 +53,7 @@ async def test_claude_private_transport(tmp_path, monkeypatch):
         assert not (await client.status())["ready"]
         with pytest.raises(backend.BackendError) as exc:
             await client.prompt(**req)
-        assert exc.value.code == "claude_api_key_required"
+        assert exc.value.code == "claude_login_required"
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
         program = tmp_path / "claude"
         program.write_text("""#!/usr/bin/env python3
@@ -76,3 +76,49 @@ def test_claude_session_scope():
     assert sid != claude_worker.identity(dict(req, kind="service"))
     assert "--resume" in claude_worker.arguments(dict(req, resume=True), sid, "path")
     assert "--no-session-persistence" in claude_worker.arguments(dict(req, kind="instant"), sid, "path")
+
+
+@pytest.mark.asyncio
+async def test_scoped_claude_login(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(claude_worker, "ACCOUNTS", tmp_path / "accounts")
+    monkeypatch.setenv("PATH", str(tmp_path)+":/usr/bin:/bin")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "must-not-leak")
+    program = tmp_path / "claude"
+    program.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import os, sys, json
+home = Path(os.environ['HOME'])
+assert os.environ.get('ANTHROPIC_API_KEY') is None
+assert os.environ['CLAUDE_CONFIG_DIR'] == str(home / '.claude')
+if sys.argv[1:] == ['auth','status']:
+    print(json.dumps({'loggedIn':(home / 'signed').exists(), 'email':'private'}))
+else:
+    assert '--bare' not in sys.argv
+    assert '--disable-slash-commands' in sys.argv
+    assert sys.argv[sys.argv.index('--tools')+1] == ''
+    print(json.dumps({'result':home.name+' '+sys.stdin.read()}))
+""")
+    program.chmod(0o700)
+    for name in ('first','second'):
+        home = claude_worker.account_home(name)
+        home.mkdir(parents=True)
+        (home / 'signed').touch()
+    async with await asyncio.start_unix_server(claude_worker.handle, 'rpc'):
+        client = Claude('rpc')
+        req = dict(session='same',kind='general',instructions='demo',text='question')
+        for owner in ('first','second'):
+            assert await client.status(owner) == {'ready':True,'auth_method':'cli','reason':None}
+            assert await client.prompt(owner=owner,**req) == {'text':owner+' question'}
+        (claude_worker.account_home('first')/'signed').unlink()
+        assert not (await client.status('first'))['ready']
+        with pytest.raises(backend.BackendError) as exc:
+            await client.prompt(owner='first',**req)
+        assert exc.value.code == 'claude_login_required'
+        assert (await client.status('second'))['ready']
+        assert (await client.status('other'))['auth_method'] == 'api_key'
+        monkeypatch.delenv("ANTHROPIC_API_KEY")
+        assert (await client.status('second'))['ready']
+        assert not (await client.status('other'))['ready']
+    with pytest.raises(ValueError):
+        claude_worker.account_home('../other')

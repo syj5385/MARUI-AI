@@ -1,13 +1,84 @@
-"""Private Claude Code text adapter. No tools, shared project settings or interactive login."""
+#!/usr/local/bin/python
+"""Private chat adapter and owner-scoped launcher for the official CLI login."""
 import asyncio
 import json
 import os
+import re
+import sys
 import tempfile
 import uuid
 from pathlib import Path
 
 SOCKET = "/run/marui-claude/rpc.sock"
 ACTIVE = set()
+
+
+ACCOUNTS = Path("/state/claude/accounts")
+
+
+def account_home(owner):
+    if not isinstance(owner, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,127}", owner):
+        raise ValueError("Invalid Gateway owner ID")
+    return ACCOUNTS / owner
+
+
+def login_env(home):
+    env = os.environ.copy()
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+                 "CLAUDE_CODE_SIMPLE", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"):
+        env.pop(name, None)
+    env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"),
+               XDG_CONFIG_HOME=str(home / ".config"), XDG_CACHE_HOME=str(home / ".cache"),
+               CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    return env
+
+
+def auth_command(args):
+    import argparse
+    parser = argparse.ArgumentParser(prog="marui-claude")
+    parser.add_argument("owner", help="Gateway owner ID, never a Gateway token")
+    parser.add_argument("action", choices=("login", "status", "logout"))
+    parser.add_argument("--console", action="store_true")
+    options = parser.parse_args(args)
+    if not re.fullmatch(r"owner_[0-9a-f]{32}", options.owner):
+        parser.error("Use the owner_... ID shown in key management")
+    if options.console and options.action != "login":
+        parser.error("--console applies only to login")
+    home = account_home(options.owner)
+    if options.action == "login":
+        os.umask(0o077)
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    elif not home.is_dir():
+        parser.error("No CLI profile for this Gateway owner")
+    command = ["claude", "auth", options.action]
+    if options.console:
+        command.append("--console")
+    os.execvpe("claude", command, login_env(home))
+
+
+async def auth_state(owner):
+    home = account_home(owner)
+    if not home.is_dir():
+        if os.getenv("ANTHROPIC_API_KEY"):
+            return "api_key", None, None
+        return None, None, "claude_login_required"
+    # A login profile stays bound even after logout. Never fall back to API billing.
+    env = login_env(home)
+    proc = await asyncio.create_subprocess_exec(
+        "claude", "auth", "status", env=env, stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        raw, _ = await asyncio.wait_for(proc.communicate(), 4)
+        info = json.loads(raw)
+        if proc.returncode == 0 and info.get("loggedIn") is True:
+            return "cli", env, None
+        return None, None, "claude_login_required"
+    except (ValueError, AttributeError, TimeoutError):
+        return None, None, "claude_unavailable"
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
 
 
 def identity(req):
@@ -22,11 +93,12 @@ def identity(req):
         ["marui", req["owner"], req["kind"], req["session"]])))
 
 
-def arguments(req, sid, prompt):
+def arguments(req, sid, prompt, *, login=False):
     model = req.get("model", "sonnet")
     if model not in ("sonnet", "opus", "haiku"):
         raise ValueError
-    args = ["claude", "-p", "--bare", "--model", model, "--output-format", "stream-json",
+    isolation = ["--setting-sources", "", "--disable-slash-commands"] if login else ["--bare"]
+    args = ["claude", "-p", *isolation, "--model", model, "--output-format", "stream-json",
             "--verbose", "--include-partial-messages", "--tools", "",
             "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
             "--append-system-prompt-file", prompt, "--system-prompt-snapshot", "off"]
@@ -65,12 +137,13 @@ async def consume(proc, text, writer):
     return response
 
 
-async def run(req, sid, reader, writer):
+async def run(req, sid, reader, writer, env):
     with tempfile.NamedTemporaryFile(mode="w") as instructions:
         instructions.write(req["instructions"])
         instructions.flush()
         proc = await asyncio.create_subprocess_exec(
-            *arguments(req, sid, instructions.name), stdin=asyncio.subprocess.PIPE,
+            *arguments(req, sid, instructions.name, login=env is not None), env=env,
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=8 << 20)
         reply = asyncio.create_task(consume(proc, req["text"], writer))
         disconnect = asyncio.create_task(reader.read(1))
@@ -92,19 +165,22 @@ async def run(req, sid, reader, writer):
 
 
 async def dispatch(req, reader, writer):
-    configured = bool(os.getenv("ANTHROPIC_API_KEY"))
     if req.get("op") == "status":
-        return {"ready": configured, "reason": None if configured else "claude_api_key_required"}
+        if not req.get("owner"):
+            return {"ready": False, "reason": "claude_owner_required"}
+        method, _, error = await auth_state(req["owner"])
+        return {"ready": not error, "reason": error, "auth_method": method}
     if req.get("op") != "prompt":
         raise ValueError
     sid = identity(req)
-    if not configured:
-        return {"error": "claude_api_key_required"}
+    _, env, error = await auth_state(req["owner"])
+    if error:
+        return {"error": error}
     if sid in ACTIVE or len(ACTIVE) >= 4:
         return {"error": "claude_busy"}
     ACTIVE.add(sid)
     try:
-        return await run(req, sid, reader, writer)
+        return await run(req, sid, reader, writer, env)
     finally:
         ACTIVE.remove(sid)
 
@@ -132,4 +208,7 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if sys.argv[1:] or Path(sys.argv[0]).name == "marui-claude":
+        auth_command(sys.argv[1:])
+    else:
+        asyncio.run(main())

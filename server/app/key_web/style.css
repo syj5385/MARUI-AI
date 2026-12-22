@@ -324,3 +324,9 @@ button.plain-icon > svg { flex: none; pointer-events: none; }
 
 #sdk-admin { overflow-wrap:anywhere; min-width:0; }
 #sdk-admin p { white-space:pre-wrap; }
+
+#issued-claude-command, #edit-claude-command {
+  display: block; margin: .45rem 0; padding: .65rem; background: var(--canvas);
+  color: var(--ink); border-radius: .5rem; white-space: normal; overflow-wrap: anywhere;
+  user-select: all; -webkit-user-select: all; font-size: .84rem;
+}

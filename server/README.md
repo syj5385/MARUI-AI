@@ -561,7 +561,7 @@ ask isolated_tool /example
 ## Gateway 키로 시작하기
 
 1. 키 관리 페이지에서 운영자가 설정한 웹 관리 비밀번호로 로그인합니다.
-2. 키의 사용처와 허용할 백엔드(Codex, Antigravity, Claude Code 중 하나 이상)를 선택해 키를 발급합니다. 마루이 앱으로 기기를 제어하려면 외부 실행도 허용합니다.
+2. 키의 사용처와 허용할 백엔드(Codex, Antigravity, Claude Code 중 하나 이상)를 선택해 키를 발급합니다. Claude Code를 선택했다면 [계정 로그인](#claude-code-로그인)을 진행하세요. 마루이 앱으로 기기를 제어하려면 외부 실행도 허용합니다.
 3. **복사**를 눌러 키를 가져옵니다. 웹 대화에서는 이 키로 연결하고, API에서는 `Authorization: Bearer <Gateway 키>` 헤더로 보냅니다.
 
 ### 첫 API 요청
@@ -733,13 +733,43 @@ Gateway는 활성 상태인 온라인 대화를 우선 선택합니다. 활성 �
 
 Gateway의 BackendManager는 제공자와 인스턴스 이름으로 연결을 선택합니다. 현재 기본 인스턴스만 등록합니다. 기존 설치는 compose.example.yaml의 codex, claude 서비스와 소켓, 네트워크, Gateway 마운트를 운영 compose.yaml에 반영하고 `docker compose up -d --build --wait codex claude gateway`로 시작합니다. 기존 codex-data는 유지하며 Gateway에는 생성 이미지 하위 경로만 읽기 전용으로 연결합니다. 이전 버전으로 복구할 때는 이전 Compose 파일과 Gateway 이미지를 함께 복원하고 볼륨은 유지하세요.
 
-관리자 키 관리에서 키를 발급하거나 수정할 때 모델 접근의 Claude Code를 선택하세요. 기존 키는 직접 허용해야 합니다. 채팅을 새로고침한 뒤 새 일반 대화의 모델 선택 또는 일반 설정의 Instant 모델에서 Sonnet, Opus, Haiku를 선택할 수 있습니다. Claude는 텍스트 대화 전용이며 첨부, Plan, 스킬·도구 실행은 지원하지 않습니다.
+## Claude Code 로그인
 
-서버 .env에 ANTHROPIC_API_KEY를 설정하고 `docker compose up -d claude`로 반영합니다. Claude API 사용료는 해당 계정에 청구됩니다. GET /v1/claude/models는 키 설정 여부와 모델 별칭을 반환합니다. 인증과 모델 접근은 실제 요청 시 확인합니다. 일반 대화는 Gateway에 저장된 최근 최대 60회(12만 자)의 대화를 전달하고 Instant는 해당 맥락 설정을 따릅니다. CLI에는 별도 대화 기록을 남기지 않습니다.
+본인의 Claude 계정으로 로그인하면 `ANTHROPIC_API_KEY`를 설정하지 않아도 됩니다. 로그인은 서버 터미널에서 한 번 진행하며, 각 Gateway 키의 인증 정보는 `claude-data` 볼륨에 따로 보관됩니다.
+
+1. **관리자 키 관리**(`/keys`)에서 새 키를 발급하거나 기존 키의 **수정**을 엽니다. **모델 접근 → Claude Code**를 선택하고 발급 또는 저장합니다.
+2. 발급 결과 또는 키 수정 화면의 **Claude Code 로그인**에서 명령을 복사합니다. 저장 후 창이 닫혔다면 같은 키의 **수정**을 다시 열면 됩니다.
+3. 서버 터미널에서 `LLMServer/server` 폴더로 이동한 뒤 복사한 명령을 실행합니다. 아래 예시의 `OWNER_ID`는 화면에 표시된 `owner_`로 시작하는 식별자입니다. `gw_`로 시작하는 비밀 키를 넣지 마세요.
+
+   ```sh
+   cd ~/Desktop/LLMServer/server
+   docker compose exec claude marui-claude OWNER_ID login
+   ```
+
+4. 터미널에 표시된 인증 링크를 브라우저에서 열고 본인 계정으로 승인합니다. 인증 코드를 요청받으면 명령을 실행한 터미널에 입력합니다. 채팅에는 인증 링크나 코드를 공유하지 마세요.
+5. 같은 식별자로 다음 명령을 실행해 `"loggedIn": true`인지 확인합니다.
+
+   ```sh
+   docker compose exec claude marui-claude OWNER_ID status
+   ```
+
+6. 같은 Gateway 키로 채팅 웹(`/conversions`)을 새로고침합니다. **새 일반 대화 → 모델 선택** 또는 **일반 설정 → Instant 모델**에서 Claude Code의 Sonnet, Opus, Haiku 중 하나를 선택해 메시지를 보냅니다.
+
+### 로그아웃과 계정 변경
+
+계정을 바꾸거나 키를 폐기하기 전에 아래 명령으로 로그아웃합니다. 계정을 바꿀 때는 같은 식별자로 위의 로그인 절차를 다시 진행합니다.
+
+```sh
+docker compose exec claude marui-claude OWNER_ID logout
+```
+
+- **로그인 후에도 인증 안내가 뜨면** 채팅에 연결한 키의 식별자와 로그인 명령에 사용한 식별자가 같은지 확인합니다. 인증이 만료됐으면 `login`을 다시 실행합니다. 호스트에서 직접 실행한 `claude auth login`은 컨테이너의 키별 프로필에 적용되지 않습니다.
+- **인증과 과금**은 본인 계정에 연결됩니다. 구독 계정으로 다른 사람의 요청을 중계하지 마세요. 기존 서버 API 키는 로그인 프로필을 만들기 전까지만 사용됩니다. 프로필을 만든 뒤에는 로그아웃해도 서버 API 키로 자동 전환되지 않습니다.
+- **지원 범위**는 텍스트 대화입니다. 첨부, Plan, 스킬·도구 실행은 지원하지 않습니다. 일반 대화는 Gateway에 저장된 최근 최대 60회(12만 자)를 전달하고 Instant는 해당 맥락 설정을 따릅니다. CLI에는 별도 대화 기록을 남기지 않습니다. `GET /v1/claude/models`에서 키의 준비 상태와 모델 별칭을 확인할 수 있습니다.
 
 ## CLI 다시 로그인하기
 
-계정을 바꾸거나 인증이 만료되면 Mac의 `LLMServer` 폴더에서 해당 백엔드의 명령을 실행합니다. 각 컨테이너는 호스트와 별도로 인증 정보를 보관합니다.
+Claude Code는 [Claude Code 로그인](#claude-code-로그인) 절차를 따릅니다. Codex와 Antigravity는 서버의 `LLMServer/server` 폴더에서 아래 명령을 실행합니다. 각 컨테이너는 호스트와 별도로 인증 정보를 보관합니다.
 
 **Codex**는 기기 코드 인증을 허용한 계정으로 로그인합니다. 인증 정보는 `codex-data` 볼륨에 저장됩니다.
 

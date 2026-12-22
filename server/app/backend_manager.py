@@ -29,14 +29,14 @@ class BackendManager:
             raise BackendError("unknown_backend_instance", 404)
         return instance.adapter
 
-    async def status(self, provider, name="default"):
+    async def status(self, provider, name="default", *, owner=None):
         adapter = self.resolve(provider, name)
         try:
             async with asyncio.timeout(25):
                 if provider == "codex":
                     await adapter.ready()
                 elif provider == "claude":
-                    return await adapter.status()
+                    return await adapter.status(owner)
                 else:
                     return {"configured": bool(adapter.socket)}
         except (BackendError, OSError, TimeoutError) as exc:
@@ -75,8 +75,8 @@ class Claude:
                 writer.close()
                 await writer.wait_closed()
 
-    async def status(self):
-        return await self.request({"op": "status"}, 5)
+    async def status(self, owner=None):
+        return await self.request({"op": "status", "owner": owner}, 6)
 
     async def prompt(self, *, owner, session, kind, instructions, text, resume=False,
                      model="sonnet", transient=False, on_delta=None):

@@ -243,6 +243,17 @@ function showIssue() {
   el("purpose").focus();
 }
 
+function claudeLoginHint(section, owner, enabled) {
+  const valid = /^owner_[0-9a-f]{32}$/.test(owner);
+  el(section + "-claude-login").hidden = !enabled || !valid;
+  el(section + "-claude-command").textContent = enabled && valid
+    ? "docker compose exec claude marui-claude " + owner + " login" : "";
+}
+
+el("edit-access-claude").addEventListener("change", event => {
+  if (editingKey) claudeLoginHint("edit", editingKey.owner_id, event.target.checked);
+});
+
 function showEdit(key) {
   if (!showDialog("키 설정 수정", edit)) return;
   editingKey = key;
@@ -251,6 +262,7 @@ function showEdit(key) {
   el("edit-purpose").disabled = key.protected;
   el("edit-access-codex").checked = key.backends.includes("codex");
   el("edit-access-claude").checked = key.backends.includes("claude");
+  claudeLoginHint("edit", key.owner_id, el("edit-access-claude").checked);
   el("edit-access-antigravity").checked = key.backends.includes("antigravity");
   el("edit-runner-enabled").checked = key.runner_enabled;
   el("edit-file-access").checked = key.runner_file_access;
@@ -353,6 +365,7 @@ issue.addEventListener("submit", (event) => {
     syncInstructionPreview(el("default-instructions"));
     showDialog("새 키를 발급했습니다", el("issued"), { replace: true });
     issuedKeyId = created.owner_id;
+    claudeLoginHint("issued", created.owner_id, created.backends.includes("claude"));
     el("copy-token").focus();
     await refresh();
   });

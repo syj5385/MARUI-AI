@@ -3293,7 +3293,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if who["codex_access"]:
             await codex.ready()
         elif who["claude_access"] and not antigravity.allowed(who["owner_id"], who["antigravity_access"]):
-            status = await service.backends.status("claude")
+            status = await service.backends.status("claude", owner=who["owner_id"])
             if not status["ready"]:
                 raise ApiError(status["reason"], 503)
         else:
@@ -3387,7 +3387,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get("/v1/claude/models")
     async def claude_catalog(who=Owner):
         require_backend(who, "claude")
-        status = await service.backends.status("claude")
+        status = await service.backends.status("claude", owner=who["owner_id"])
         return {"data": [{"id": key, "name": name, "default": key == "sonnet"}
                          for key, name in claude_models.items()], **status}
 
