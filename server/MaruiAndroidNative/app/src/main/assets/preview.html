@@ -1,0 +1,68 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'">
+<style>html,body{margin:0;padding:0;overflow:hidden}iframe{display:block;border:0;width:100%;height:100vh}</style>
+</head><body>
+<iframe title="시각화 카드" sandbox="allow-scripts" referrerpolicy="no-referrer"
+ allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; clipboard-read 'none'; clipboard-write 'none'"></iframe>
+<script>
+(() => {
+  "use strict";
+  const frame = document.querySelector("iframe");
+  let channel, theme, reply, interactive = false, sequence = 0;
+  function paint() {
+    if (!theme) return;
+    frame.contentWindow.postMessage(theme, "*");
+    frame.contentWindow.postMessage("marui-measure-preview", "*");
+  }
+  frame.addEventListener("load", () => {
+    paint();
+    if (channel && frame.hasAttribute("srcdoc")) channel.postMessage('{"method":"ready"}');
+  });
+  window.addEventListener("message", event => {
+    if (!channel && event.data === "connect" && event.ports[0] && event.source !== frame.contentWindow) {
+      channel = event.ports[0];
+      channel.onmessage = ({data}) => {
+        const msg = JSON.parse(data);
+        if (msg.type === "init" && !frame.hasAttribute("srcdoc")) {
+          interactive = msg.inline === true;
+          theme = msg.theme;
+          frame.srcdoc = msg.html;
+        } else if (msg.type === "marui-card-theme") {
+          theme = msg;
+          paint();
+        } else if (msg.type === "marui-action-result") {
+          frame.contentWindow.postMessage(msg, "*");
+        } else if (reply && msg.sequence === sequence) {
+          reply.postMessage(msg.result);
+          reply.close();
+          reply = null;
+        }
+      };
+      channel.postMessage('{"method":"connected"}');
+      return;
+    }
+    if (!channel || event.source !== frame.contentWindow || event.origin !== "null") return;
+    const d = event.data;
+    if (d?.type === "marui-preview-height" && Number.isSafeInteger(d.height) && d.height > 0) {
+      channel.postMessage(JSON.stringify({method:"height",height:Math.min(d.height,1800)}));
+      return;
+    }
+    if (d?.type !== "marui-card" || !event.ports[0]) return;
+    const port = event.ports[0];
+    if (!interactive || !["load","save","invoke"].includes(d.method)) return port.postMessage({error:"invalid_preview_action"});
+    if (reply) return port.postMessage({error:"preview_busy"});
+    try {
+      const request = JSON.stringify({method:d.method,payload:d.payload,sequence:++sequence});
+      if (request.length > 65536) throw Error();
+      channel.postMessage(request);
+      reply = port;
+    } catch {
+      port.postMessage({error:"invalid_preview_action"});
+    }
+  });
+})();
+</script></body></html>

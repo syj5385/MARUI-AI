@@ -1169,6 +1169,9 @@ class Gateway:
         from .schedules import handle_chat, recent_notifications
         turn_id = turn["turn_id"]
         try:
+            if turn["backend"] == "claude":
+                from . import claude_chat
+                return await claude_chat.execute(self, turn, TURN_TIMEOUT, MAX_OUTPUT)
             if turn.get("parent_tasks"):
                 position = turn["plan_position"]
                 if position < 0:

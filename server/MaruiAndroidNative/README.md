@@ -18,7 +18,7 @@
 
 ## 화면 수정 위치
 
-기준 경로는 `app/src/main`이다. 화면 뼈대와 동적 행 모두 XML에서 inflate한다. LinearLayout이 기본이고 목록에는 RecyclerView, 겹치는 상단·빈 화면·분할 버튼에는 FrameLayout을 사용한다. 웹 페이지를 표시하는 WebView나 Compose는 사용하지 않는다.
+기준 경로는 `app/src/main`이다. 화면 뼈대와 동적 행 모두 XML에서 inflate한다. LinearLayout이 기본이고 목록에는 RecyclerView, 겹치는 상단·빈 화면·분할 버튼에는 FrameLayout을 사용한다. 시각화 카드의 HTML 본문만 별도의 WebView에서 표시한다. 채팅·설정·재생·승인은 Android View를 사용한다.
 
 |영역|XML 또는 데이터|Java (java/kr/marui/chat)|
 |---|---|---|
@@ -29,6 +29,8 @@
 |설정 공통|view_page, view_choices, item_setting, item_choice, item_input, view_editor|Page, Settings|
 |도구·예약·서비스|공통 페이지와 선택·입력 행|Tools, Automation, Settings|
 |사진·첨부·알림|item_image, ic_message|Media, ChatImageProvider, SkillFolderReader, MessageService|
+|시각화 카드|item_preview, item_html, assets/preview.html|Previews, HtmlPreview|
+|동영상·오디오·실시간 영상|item_player, item_live_frame, item_preview|VideoPreview, LivePreview, Gateway|
 |실행 승인·보안 입력·공동생활비|item_approval, item_action, item_input, view_page|Approvals, ApprovalActions, Cards, Expense|
 
 ## 구현 범위
@@ -40,12 +42,21 @@
 
 ## 웹과 남아 있는 차이
 
-- 임의 HTML/JavaScript, YouTube 내장 플레이어, 라이브 영상과 인라인 오디오·영상 재생은 미구현이다. 해당 콘텐츠는 일반 링크·원본 첨부 또는 기존 웹 채팅으로 확인한다.
+- YouTube 내장 플레이어와 외부 웹사이트 삽입은 지원하지 않는다. 일반 링크는 외부 앱으로 연다. 카드에서는 자체 포함된 HTML과 인라인 CSS·스크립트를 사용한다. 외부 라이브러리나 원격 이미지를 직접 불러올 수 없다.
+- 기기에서 지원하지 않는 코덱, 서버 변환 실패, 4 MiB를 넘는 HTML 미리보기는 원본 첨부로 확인한다. 실시간 카메라와 Runner는 무음 JPEG 프레임을 이용하며 임의 RTSP 주소나 HLS 재생 목록을 앱에 직접 입력하는 기능은 없다.
 - 설정은 좁은 화면의 단계별 탐색을 중심으로 구현했다. 넓은 화면의 설정 2열, 모든 모션, 일부 카드의 인라인 편집·복원과 웹의 모든 키보드·제스처 동작까지 동일하지는 않다.
 - 예약의 후속 도구 검토·재계획과 Runner 입력, 서비스 생성 전 문서 초안, 스킬 버전 복원·공유 승인, 도구 일괄 작업과 상세 정책, 기존 비밀값의 복잡한 필드 대응과 연결 편집, Runner의 다중 파일 관리·휴지통 등은 일부만 제공하거나 웹에서만 지원한다.
 - 웹의 PWA 설치·웹 푸시와 기존 WebView 로컬 데이터 이전은 포함하지 않는다. 일반 설정·대화·예약은 같은 서버 계정의 데이터를 읽고 태그·표시 설정과 전송 전 초안은 기기에서 관리한다. 프로세스 종료 후 작성 중인 초안 복원은 지원하지 않는다.
 
 실기기 검증 범위와 주요 변경은 [작업 기록](CHANGELOG.md)을 참조한다.
+
+## 0.3.0 · 시각화 카드와 영상
+
+- 일반·Instant 대화 등에서 서버가 제공한 HTML 미리보기를 답변 안에서 확인한다. **펼치기**로 더 넓게 보고 돌아올 수 있다. 테마를 바꾸거나 첨부 파일 목록을 열어도 입력 중인 화면을 다시 로드하지 않는다. 화면 밖의 카드가 메모리에서 해제되거나 대화가 바뀌면 카드가 서버에 저장한 상태만 복원할 수 있다.
+- HTML 문서는 네트워크와 기기 파일 접근을 끈 WebView의 sandbox iframe에 표시한다. 로그인 쿠키는 네이티브 통신에서만 사용한다. 카드별로 허용된 상태 읽기와 저장, 도구 실행 요청을 구분한다. 실행 요청은 원래 첨부의 controls에서 입력 정의를 조회하고 Android 확인 화면을 거친다. 보안 입력과 기존 계정 승인은 네이티브 화면을 사용한다.
+- **동영상 재생** 또는 **오디오 재생**을 누르면 Media3로 서버 미리보기를 재생한다. 원하는 구간으로 이동하거나 닫고 같은 카드에서 이어 볼 수 있다. MP4·WebM·MP3·WAV·OGG 등은 단말 코덱에 따라 재생한다. MOV·MKV는 서버가 변환한 MP4를 사용한다.
+- 카메라 카드의 **실시간 보기**를 누르면 서버가 도구·계정·대상을 확인한다. 승인이 필요하면 90초 안에 결정한다. **자동 승인**은 이후 같은 도구에 적용되므로 사용 전에 범위를 확인한다. Runner 영상은 **실행 및 실시간 보기**에서도 열 수 있다.
+- **영상 닫기**, 대화 전환, 앱 백그라운드 이동 시 시청을 중단한다. 영상 카드에서 시작한 작업은 서버에 취소를 요청한다. 이미 실행 중인 다른 도구의 영상만 보고 있었다면 해당 도구는 계속 실행된다. 앱에 돌아와도 영상을 자동 재생하지 않는다.
 
 ## 0.2.0 · 대화 복귀와 승인
 

@@ -1,0 +1,195 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.Json.*;
+
+import android.view.*;
+import android.widget.*;
+
+import org.json.*;
+
+import java.util.*;
+
+/** Per-pane ownership. Keep a card alive through row rebinding and theme changes. */
+final class Previews {
+    final Chat chat;
+    final Map<String, Card> cache = new LinkedHashMap<>(12, .75f, true);
+
+    Previews(Chat chat) {
+        this.chat = chat;
+    }
+
+    void mount(LinearLayout parent, JSONObject file) {
+        String path = str(file, "url"), kind = str(file, "preview");
+        if (!Gateway.artifact(path) || file.optBoolean("preview_unavailable")) return;
+        switch (kind) {
+            case "audio", "video" -> attach(parent, file, "media");
+            case "ui" -> attach(parent, file, "html");
+            case "interactive" -> {
+                if (file.optBoolean("preview_has_html", file.optBoolean("inline")))
+                    attach(parent, file, "html");
+                if (file.optBoolean("tool_stream") || file.optBoolean("has_stream"))
+                    attach(parent, file, "live");
+            }
+        }
+    }
+
+    void attach(LinearLayout parent, JSONObject file, String kind) {
+        String key = kind + ":" + str(file, "url");
+        Card card =
+                cache.computeIfAbsent(
+                        key,
+                        k ->
+                                switch (kind) {
+                                    case "media" -> new VideoPreview(this, file);
+                                    case "html" -> new HtmlPreview(this, file);
+                                    default -> new LivePreview(this, file);
+                                });
+        card.mount(parent);
+    }
+
+    void activeTurn(LinearLayout parent, String path) {
+        Card card = cache.get("live:" + path);
+        if (card != null) card.mount(parent);
+    }
+
+    void finishTurn(String path) {
+        Card card = cache.remove("live:" + path);
+        if (card != null) card.dispose();
+    }
+
+    void pause() {
+        for (Card card : cache.values()) card.pause();
+    }
+
+    void resume() {
+        for (Card card : cache.values()) if (card.visible()) card.resume();
+    }
+
+    void clear() {
+        for (Card card : new ArrayList<>(cache.values())) card.dispose();
+        cache.clear();
+    }
+
+    void trim() {
+        int cached = 0;
+        List<Card> cards = new ArrayList<>(cache.values());
+        Collections.reverse(cards);
+        for (Card card : cards)
+            if (!card.visible() && ++cached > 3) {
+                cache.values().remove(card);
+                card.dispose();
+            }
+    }
+
+    abstract static class Card {
+        final Previews owner;
+        final MainActivity a;
+        final Gateway api;
+        final JSONObject file;
+        final String path;
+        final LinearLayout root, body;
+        final Button play;
+        final TextView status;
+        final String name;
+        Page expanded;
+        boolean disposed;
+
+        Card(Previews owner, JSONObject file) {
+            this.owner = owner;
+            this.file = file;
+            path = str(file, "url");
+            name = str(file, "name", "미리보기");
+            a = owner.chat.a;
+            api = a.api;
+            root =
+                    (LinearLayout)
+                            a.getLayoutInflater()
+                                    .inflate(
+                                            R.layout.item_preview,
+                                            owner.chat.view.findViewById(R.id.composer),
+                                            false);
+            root.setSaveFromParentEnabled(false);
+            body = root.findViewById(R.id.previewBody);
+            status = root.findViewById(R.id.previewStatus);
+            play = root.findViewById(R.id.previewPlay);
+            ((TextView) root.findViewById(R.id.previewTitle)).setText(name);
+            MainActivity.click(root, R.id.previewExpand, this::expand);
+            root.addOnAttachStateChangeListener(
+                    new View.OnAttachStateChangeListener() {
+                        public void onViewAttachedToWindow(View v) {
+                            if (!disposed && a.foreground) resume();
+                        }
+
+                        public void onViewDetachedFromWindow(View v) {
+                            a.ui.post(
+                                    () -> {
+                                        if (!disposed && !visible()) {
+                                            pause();
+                                            owner.trim();
+                                        }
+                                    });
+                        }
+                    });
+        }
+
+        void mount(LinearLayout parent) {
+            if (root.getParent() instanceof ViewGroup p) p.removeView(root);
+            parent.addView(root, new LinearLayout.LayoutParams(-1, -2));
+            a.theme.paint(root);
+            if (expanded != null) a.theme.paint(body);
+            theme();
+        }
+
+        void expand() {
+            if (disposed || expanded != null) return;
+            Page page = expanded = new Page(a, name);
+            root.removeView(body);
+            page.body.addView(body);
+            root.removeView(status);
+            page.body.addView(status);
+            root.removeView(play);
+            page.body.addView(play);
+            page.dialog.setOnDismissListener(
+                    d -> {
+                        a.dialogs.remove(page.dialog);
+                        page.body.removeView(body);
+                        page.body.removeView(status);
+                        page.body.removeView(play);
+                        expanded = null;
+                        if (!disposed) {
+                            root.addView(body);
+                            root.addView(status);
+                            root.addView(play);
+                            if (!visible()) pause();
+                        }
+                    });
+        }
+
+        boolean visible() {
+            return !disposed && (root.isAttachedToWindow() || expanded != null && expanded.open());
+        }
+
+        void status(String text) {
+            if (!text.contentEquals(status.getText())) status.setText(text);
+            status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+
+        void button(String label, Runnable action) {
+            play.setText(label);
+            play.setVisibility(View.VISIBLE);
+            play.setOnClickListener(v -> action.run());
+        }
+
+        void theme() {}
+
+        void resume() {}
+
+        void pause() {}
+
+        void dispose() {
+            disposed = true;
+            pause();
+            if (expanded != null) expanded.close();
+        }
+    }
+}

@@ -352,7 +352,7 @@ python3 scripts/gateway_apparmor.py --apply
 
 설정 → 테마에서 라이트 13종과 다크 7종을 선택할 수 있습니다. 기본값인 시스템 설정은 라이트 모드에서 모노 스톤, 다크 모드에서 로즈우드 엠버를 적용합니다. 직접 선택한 테마는 다음 실행에도 유지됩니다. 모든 테마에서 AI 답변은 대화 배경 위에 바로 표시됩니다.
 
-Codex와 Antigravity를 하나의 HTTPS Gateway로 사용하는 LLM 서버입니다. Codex는 OpenAI 호환 채팅 API를 제공하고, Antigravity는 로그인한 Google 계정에서 사용할 수 있는 모델과 추론 강도를 대화별로 선택할 수 있습니다. 두 백엔드 모두 세션을 만들어 대화를 이어가거나 응답을 스트리밍하고 진행 중인 요청을 취소할 수 있습니다.
+Codex, Antigravity, Claude Code를 하나의 HTTPS Gateway로 사용하는 LLM 서버입니다. Codex는 OpenAI 호환 채팅 API를 제공하고, Antigravity는 로그인한 Google 계정에서 사용할 수 있는 모델과 추론 강도를 대화별로 선택할 수 있습니다. 두 백엔드 모두 세션을 만들어 대화를 이어가거나 응답을 스트리밍하고 진행 중인 요청을 취소할 수 있습니다.
 
 로컬 서버 바로가기 · [서버 안내](https://localhost:5447/guides) · [웹 대화](https://localhost:5447/conversions) · [키 관리](https://localhost:5447/keys)
 
@@ -561,7 +561,7 @@ ask isolated_tool /example
 ## Gateway 키로 시작하기
 
 1. 키 관리 페이지에서 운영자가 설정한 웹 관리 비밀번호로 로그인합니다.
-2. 키의 사용처와 허용할 백엔드(Codex, Antigravity 또는 둘 다)를 선택해 키를 발급합니다. 마루이 앱으로 기기를 제어하려면 외부 실행도 허용합니다.
+2. 키의 사용처와 허용할 백엔드(Codex, Antigravity, Claude Code 중 하나 이상)를 선택해 키를 발급합니다. 마루이 앱으로 기기를 제어하려면 외부 실행도 허용합니다.
 3. **복사**를 눌러 키를 가져옵니다. 웹 대화에서는 이 키로 연결하고, API에서는 `Authorization: Bearer <Gateway 키>` 헤더로 보냅니다.
 
 ### 첫 API 요청
@@ -733,7 +733,9 @@ Gateway는 활성 상태인 온라인 대화를 우선 선택합니다. 활성 �
 
 Gateway의 BackendManager는 제공자와 인스턴스 이름으로 연결을 선택합니다. 현재 기본 인스턴스만 등록합니다. 기존 설치는 compose.example.yaml의 codex, claude 서비스와 소켓, 네트워크, Gateway 마운트를 운영 compose.yaml에 반영하고 `docker compose up -d --build --wait codex claude gateway`로 시작합니다. 기존 codex-data는 유지하며 Gateway에는 생성 이미지 하위 경로만 읽기 전용으로 연결합니다. 이전 버전으로 복구할 때는 이전 Compose 파일과 Gateway 이미지를 함께 복원하고 볼륨은 유지하세요.
 
-Claude Code는 내부 텍스트 어댑터 단계입니다. 서버 .env의 ANTHROPIC_API_KEY를 설정하고 `docker compose up -d claude`로 적용합니다. 컨테이너 상태는 소켓 응답만 확인하며 키의 유효성은 실제 요청 시 확인합니다. 일반 및 서비스 대화는 소유자·유형·세션 ID로 구분하며 Instant는 저장하지 않습니다. 채팅 모델 선택과 도구 연결은 아직 제공하지 않습니다.
+관리자 키 관리에서 키를 발급하거나 수정할 때 모델 접근의 Claude Code를 선택하세요. 기존 키는 직접 허용해야 합니다. 채팅을 새로고침한 뒤 새 일반 대화의 모델 선택 또는 일반 설정의 Instant 모델에서 Sonnet, Opus, Haiku를 선택할 수 있습니다. Claude는 텍스트 대화 전용이며 첨부, Plan, 스킬·도구 실행은 지원하지 않습니다.
+
+서버 .env에 ANTHROPIC_API_KEY를 설정하고 `docker compose up -d claude`로 반영합니다. Claude API 사용료는 해당 계정에 청구됩니다. GET /v1/claude/models는 키 설정 여부와 모델 별칭을 반환합니다. 인증과 모델 접근은 실제 요청 시 확인합니다. 일반 대화는 Gateway에 저장된 최근 최대 60회(12만 자)의 대화를 전달하고 Instant는 해당 맥락 설정을 따릅니다. CLI에는 별도 대화 기록을 남기지 않습니다.
 
 ## CLI 다시 로그인하기
 

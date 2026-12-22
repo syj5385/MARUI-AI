@@ -1,0 +1,431 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.Json.*;
+
+import android.annotation.SuppressLint;
+import android.net.Uri;
+import android.view.*;
+import android.webkit.*;
+
+import org.json.*;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+final class HtmlPreview extends Previews.Card {
+    static final String ORIGIN = "https://preview.marui.invalid";
+    WebView web;
+    WebMessagePort channel;
+    boolean loading, failed, busy;
+    long revision, sequence;
+    Page confirm;
+    final Map<String, String> retries = new HashMap<>();
+
+    HtmlPreview(Previews previews, JSONObject file) {
+        super(previews, file);
+        status("미리보기 준비 중…");
+    }
+
+    @Override
+    void resume() {
+        if (web != null) {
+            web.onResume();
+            return;
+        }
+        if (loading || failed || disposed) return;
+        loading = true;
+        a.run(
+                () -> {
+                    String shell =
+                            new String(
+                                    Gateway.read(a.getAssets().open("preview.html"), 32768),
+                                    StandardCharsets.UTF_8);
+                    String html = new String(api.html(path), StandardCharsets.UTF_8);
+                    return new String[] {shell, html};
+                },
+                result -> {
+                    loading = false;
+                    if (!visible() || !a.foreground) return;
+                    try {
+                        show(result[0], result[1]);
+                    } catch (RuntimeException e) {
+                        failure("Android System WebView를 확인하세요.");
+                    }
+                },
+                e -> {
+                    loading = false;
+                    if (!disposed) failure(a.error(e));
+                });
+    }
+
+    static final class Client extends WebViewClient {
+        final HtmlPreview card;
+
+        Client(HtmlPreview c) {
+            card = c;
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+            return true;
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
+            return new WebResourceResponse(
+                    "text/plain",
+                    "UTF-8",
+                    403,
+                    "Blocked",
+                    Collections.emptyMap(),
+                    new ByteArrayInputStream(new byte[0]));
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (card.web == view) card.failure("미리보기가 종료되었습니다.");
+            return true;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            if (view != card.web || card.channel != null || !url.equals(ORIGIN + "/")) return;
+            WebMessagePort[] pair = view.createWebMessageChannel();
+            card.channel = pair[0];
+            pair[0].setWebMessageCallback(
+                    new WebMessagePort.WebMessageCallback() {
+                        @Override
+                        public void onMessage(WebMessagePort port, WebMessage m) {
+                            if (port == card.channel && !card.disposed) card.message(m.getData());
+                        }
+                    });
+            view.postWebMessage(
+                    new WebMessage("connect", new WebMessagePort[] {pair[1]}), Uri.parse(ORIGIN));
+        }
+    }
+
+    String html;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    void show(String shell, String content) {
+        html = content;
+        web = (WebView) a.getLayoutInflater().inflate(R.layout.item_html, body, false);
+        WebSettings s = web.getSettings();
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setBlockNetworkLoads(true);
+        s.setDomStorageEnabled(false);
+        s.setDatabaseEnabled(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setSupportMultipleWindows(false);
+        s.setGeolocationEnabled(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setJavaScriptEnabled(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.setOnLongClickListener(v -> true);
+        web.setDownloadListener((url, ua, disposition, mime, size) -> {});
+        web.setWebViewClient(new Client(this));
+        web.setWebChromeClient(
+                new WebChromeClient() {
+                    @Override
+                    public void onPermissionRequest(PermissionRequest r) {
+                        r.deny();
+                    }
+
+                    @Override
+                    public boolean onShowFileChooser(
+                            WebView v, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                        callback.onReceiveValue(null);
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onJsAlert(WebView v, String url, String msg, JsResult r) {
+                        r.cancel();
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onJsConfirm(WebView v, String url, String msg, JsResult r) {
+                        r.cancel();
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onJsPrompt(
+                            WebView v, String url, String msg, String d, JsPromptResult r) {
+                        r.cancel();
+                        return true;
+                    }
+                });
+        body.addView(web);
+        web.setBackgroundColor(a.theme.surface);
+        web.loadDataWithBaseURL(ORIGIN + "/", shell, "text/html", "UTF-8", ORIGIN + "/");
+        WebView expected = web;
+        a.ui.postDelayed(
+                () -> {
+                    if (web == expected && html != null) failure("미리보기를 불러오지 못했습니다.");
+                },
+                15000);
+    }
+
+    static String color(int value) {
+        return String.format(Locale.US, "#%06x", value & 0xffffff);
+    }
+
+    JSONObject palette() {
+        Appearance t = a.theme;
+        return obj(
+                "type",
+                "marui-card-theme",
+                "mode",
+                t.dark ? "dark" : "light",
+                "colors",
+                obj(
+                        "bg",
+                        color(t.bg),
+                        "surface",
+                        color(t.surface),
+                        "text",
+                        color(t.text),
+                        "border",
+                        color(t.border),
+                        "muted",
+                        color(t.muted),
+                        "accent",
+                        color(t.accent),
+                        "accentFg",
+                        color(t.onAccent),
+                        "accentSoft",
+                        color(t.soft),
+                        "userBubble",
+                        color(t.bubble)),
+                "font",
+                "sans-serif",
+                "size",
+                t.cardFont + "px",
+                "customSize",
+                t.prefs.contains("marui-chat-card-font"));
+    }
+
+    @Override
+    void theme() {
+        if (web != null) {
+            web.setBackgroundColor(a.theme.surface);
+            post(palette());
+        }
+    }
+
+    void post(JSONObject msg) {
+        if (channel != null) channel.postMessage(new WebMessage(msg.toString()));
+    }
+
+    void message(String raw) {
+        if (raw == null || raw.length() > 65536 || disposed) return;
+        JSONObject msg = Approvals.parse(raw);
+        if (msg == null) return;
+        String method = str(msg, "method");
+        switch (method) {
+            case "connected" -> {
+                if (html != null)
+                    post(
+                            obj(
+                                    "type",
+                                    "init",
+                                    "html",
+                                    html,
+                                    "inline",
+                                    file.optBoolean("inline"),
+                                    "theme",
+                                    palette()));
+            }
+            case "ready" -> {
+                html = null;
+                status("");
+            }
+            case "height" -> {
+                if (web == null) return;
+                int height = a.theme.dp(Math.min(1800, Math.max(48, msg.optInt("height"))));
+                if (web.getLayoutParams().height != height) {
+                    web.getLayoutParams().height = height;
+                    web.requestLayout();
+                }
+            }
+            case "load", "save", "invoke" -> {
+                if (!file.optBoolean("inline") || busy) return;
+                busy = true;
+                sequence = msg.optLong("sequence");
+                JSONObject data = msg.optJSONObject("payload");
+                if (method.equals("load")) {
+                    a.run(
+                            () -> api.get(path + "/state"),
+                            r -> {
+                                revision = r.optLong("revision");
+                                reply(obj("value", child(r, "state")));
+                            },
+                            this::error);
+                } else if (!visible() || !a.foreground || data == null) {
+                    reply(obj("error", "cancelled"));
+                } else if (method.equals("save")) {
+                    if (data.toString().getBytes(StandardCharsets.UTF_8).length > 16384) {
+                        reply(obj("error", "invalid_card_state"));
+                        return;
+                    }
+                    JSONObject payload = obj("state", data, "revision", revision);
+                    a.run(
+                            () -> api.put(path + "/state", payload),
+                            r -> {
+                                revision = r.optLong("revision");
+                                reply(obj("value", true));
+                            },
+                            this::error);
+                } else invoke(data);
+            }
+        }
+    }
+
+    static boolean valid(JSONObject action, JSONObject inputs) {
+        if (inputs == null
+                || !str(action, "id").matches("[a-z][a-z0-9_]{0,47}")
+                || inputs.length() != arr(action, "inputs").length()
+                || inputs.length() > 12
+                || !action.isNull("connection")) return false;
+        for (JSONObject field : rows(action, "inputs")) {
+            Object v = inputs.opt(str(field, "id"));
+            if (!(v instanceof String text) || text.length() > 4096) return false;
+        }
+        return true;
+    }
+
+    void invoke(JSONObject payload) {
+        String id = str(payload, "id");
+        JSONObject inputs = payload.optJSONObject("inputs");
+        a.run(
+                () -> api.get(path + "/controls"),
+                response -> {
+                    if (!visible() || !a.foreground) {
+                        reply(obj("error", "cancelled"));
+                        return;
+                    }
+                    for (JSONObject action : rows(response, "actions")) {
+                        if (!id.equals(str(action, "id")) || !valid(action, inputs)) continue;
+                        review(action, inputs);
+                        return;
+                    }
+                    reply(obj("error", "invalid_preview_action"));
+                },
+                this::error);
+    }
+
+    void review(JSONObject action, JSONObject inputs) {
+        String id = str(action, "id");
+        Page p = confirm = new Page(a, "시각화 카드 실행 확인");
+        p.heading(str(action, "label"));
+        p.text(
+                action.has("service_id")
+                        ? "서비스 요청"
+                        : action.has("tool_id") ? "도구 실행" : "Runner에서 Python 실행");
+        JSONArray values = new JSONArray();
+        for (JSONObject f : rows(action, "inputs")) {
+            String v = str(inputs, str(f, "id"));
+            values.put(v);
+            p.text(str(f, "label") + " · " + v);
+        }
+        String key = id + "\n" + values;
+        boolean[] sent = {false};
+        long activeRequest = sequence;
+        p.dialog.setOnDismissListener(
+                d -> {
+                    a.dialogs.remove(p.dialog);
+                    if (confirm == p) confirm = null;
+                    if (busy && sequence == activeRequest) reply(obj("error", "cancelled"));
+                });
+        p.action("취소", p::close);
+        p.action(
+                "실행 확인",
+                () -> {
+                    if (sent[0] || !visible() || !a.foreground || !p.open()) return;
+                    sent[0] = true;
+                    status("실행 중…");
+                    JSONObject body =
+                            obj(
+                                    "request_id",
+                                    retries.computeIfAbsent(key, k -> uid()),
+                                    "inputs",
+                                    inputs);
+                    p.invoke(
+                            path + "/actions/" + id,
+                            body,
+                            result -> {
+                                retries.remove(key);
+                                status("");
+                                reply(obj("value", result));
+                                p.close();
+                            },
+                            error -> {
+                                error(error);
+                                p.close();
+                            });
+                });
+        a.ui.postDelayed(
+                () -> {
+                    if (p.open() && !sent[0]) p.close();
+                },
+                60000);
+    }
+
+    void reply(JSONObject result) {
+        busy = false;
+        post(obj("sequence", sequence, "result", result));
+    }
+
+    void error(Exception e) {
+        status(a.error(e));
+        reply(obj("error", e instanceof Gateway.Failure f ? f.code : "preview_result_unknown"));
+    }
+
+    void failure(String message) {
+        failed = true;
+        destroy();
+        status(message);
+        button(
+                "다시 시도",
+                () -> {
+                    failed = false;
+                    play.setVisibility(View.GONE);
+                    status("불러오는 중…");
+                    resume();
+                });
+    }
+
+    void destroy() {
+        html = null;
+        busy = false;
+        if (channel != null) {
+            channel.close();
+            channel = null;
+        }
+        if (web != null) {
+            body.removeView(web);
+            web.destroy();
+            web = null;
+        }
+        if (confirm != null) confirm.close();
+    }
+
+    @Override
+    void pause() {
+        if (web != null) web.onPause();
+    }
+
+    @Override
+    void dispose() {
+        super.dispose();
+        destroy();
+        retries.clear();
+    }
+}

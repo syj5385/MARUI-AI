@@ -95,7 +95,7 @@ SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {library_ui.SESSIONS, library_ui.SOURCE, "/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
                      CHAT_MEMORY_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
-                     "/v1/backend-usage", "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
+                     "/v1/backend-usage", "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/claude/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
 TTS_VOICES = {TTS_DEFAULT_VOICE, "ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural"}
 TTS_RATE = re.compile(r"[+-][0-9]{1,3}%")
@@ -204,7 +204,8 @@ class InstructionUpload(Strict):
 
 class KeySpec(RunnerSettings):
     purpose: Name
-    access: Literal["codex", "antigravity", "both"]
+    access: Literal["codex", "antigravity", "both", "claude"] | Annotated[
+        list[Literal["codex", "antigravity", "claude"]], Field(min_length=1, max_length=3)]
     shell_access: bool = False
     marui_execution: bool = False
     default_instructions: KeyInstructions | InstructionUpload | None = None
@@ -220,11 +221,15 @@ class KeySpec(RunnerSettings):
 
     @property
     def codex(self):
-        return self.access != "antigravity"
+        return self.access == "both" or "codex" in self.access
 
     @property
     def antigravity(self):
-        return self.access != "codex"
+        return self.access == "both" or "antigravity" in self.access
+
+    @property
+    def claude(self):
+        return "claude" in self.access
 
 
 class MaruiRequest(Strict):
@@ -276,7 +281,7 @@ class GeneralSettingsEdit(Strict):
     service_cache_enabled: bool
     service_session_cache_enabled: bool | None = None
     disabled_service_ids: Annotated[list[ServiceId], Field(max_length=100)] = Field(default_factory=list)
-    default_backend: Literal["codex", "antigravity"] | None = None
+    default_backend: Literal["codex", "antigravity", "claude"] | None = None
     default_model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
     default_reasoning_effort: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
 
@@ -376,7 +381,7 @@ class SkillImport(Strict):
 
 
 class InstantSettings(Strict):
-    backend: Literal["codex", "antigravity"]
+    backend: Literal["codex", "antigravity", "claude"]
     model: Model
     reasoning_effort: Model | None
     context_minutes: Literal[0, 5, 10, 15, 30, 60, 180, 360, 720, 1440]
@@ -384,7 +389,7 @@ class InstantSettings(Strict):
 
 
 class Create(Strict):
-    backend: Literal["codex", "antigravity"] = "codex"
+    backend: Literal["codex", "antigravity", "claude"] = "codex"
     name: Name | None = None
     model: Model = "codex"
     instructions: Text | None = None
@@ -398,6 +403,7 @@ class ServiceSessionSpec(Create):
 
 
 class ServiceStart(Create):
+    backend: Literal["codex", "antigravity"] = "codex"
     restart_session_id: Annotated[str, StringConstraints(pattern=r"^sess_[a-f0-9]{32}$")] | None = None
     legacy_session_id: Annotated[str, StringConstraints(pattern=r"^sess_[a-f0-9]{32}$")] | None = None
 
@@ -882,7 +888,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         candidate = digest(credentials.credentials)
         async with db.lock:
             clients = await db.all("""
-                SELECT owner_id, role, token_hash, codex_access, antigravity_access, shell_access,
+                SELECT owner_id, role, token_hash, codex_access, antigravity_access, claude_access, shell_access,
                        service_development_access, marui_execution, ledger_execution
                 FROM clients WHERE enabled=1
             """)
@@ -942,7 +948,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             require_browser_origin(request)
         async with db.lock:
             match = await db.one("""
-                SELECT l.session_hash AS login, c.owner_id, c.role, c.codex_access, c.antigravity_access, c.shell_access,
+                SELECT l.session_hash AS login, c.owner_id, c.role, c.codex_access, c.antigravity_access, c.claude_access, c.shell_access,
                        c.service_development_access, c.marui_execution, c.ledger_execution
                 FROM chat_logins l JOIN clients c ON c.owner_id=l.owner_id
                 WHERE l.session_hash=? AND l.expires_at>? AND c.enabled=1 AND c.token_hash=l.key_hash
@@ -971,7 +977,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     ConsoleAdmin = Depends(console_admin)
 
     def require_backend(who, backend):
-        if backend == "antigravity":
+        if backend == "claude":
+            if not who["claude_access"]:
+                raise ApiError("claude_access_required", 403)
+        elif backend == "antigravity":
             antigravity.require_owner(who["owner_id"], who["antigravity_access"])
         elif not who["codex_access"]:
             raise ApiError("codex_access_required", 403)
@@ -980,6 +989,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         backends = ["codex"] if row["codex_access"] else []
         if row["antigravity_access"] or row["owner_id"] == antigravity.owner:
             backends.append("antigravity")
+        if row["claude_access"]:
+            backends.append("claude")
         return {
             "owner_id": row["owner_id"], "purpose": row["purpose"], "role": row["role"],
             "enabled": bool(row["enabled"]), "created_at": utc(row["created_at"]), "backends": backends,
@@ -1033,7 +1044,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def key_row(owner_id):
         row = await db.one("""
-            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
+            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, claude_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                    service_development_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
             FROM clients WHERE owner_id=?
         """, (owner_id,))
@@ -1252,7 +1263,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def list_keys(_=ConsoleAdmin):
         async with db.lock:
             rows = await db.all("""
-                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
+                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, claude_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                        service_development_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
                 FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
             """)
@@ -1321,7 +1332,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.post("/v1/admin/keys", status_code=201)
     async def create_key(request: Request, body: KeySpec, _=ConsoleAdmin):
         async with db.tx():
-            owner_id, token = await issue(db, body.purpose, codex=body.codex, antigravity=body.antigravity,
+            owner_id, token = await issue(db, body.purpose, codex=body.codex, antigravity=body.antigravity, claude=body.claude,
                                           shell=body.shell_access,
                                           default_instructions=resolve_instructions(body.default_instructions),
                                           marui_execution=body.marui_execution)
@@ -1369,9 +1380,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             await save_runner_settings(owner_id, body)
             shell = int(body.shell_access) if "shell_access" in body.model_fields_set else None
             await db.run("""
-                UPDATE clients SET purpose=?, codex_access=?, antigravity_access=?, shell_access=COALESCE(?,shell_access)
+                UPDATE clients SET purpose=?, codex_access=?, antigravity_access=?, claude_access=?, shell_access=COALESCE(?,shell_access)
                 WHERE owner_id=?
-            """, (body.purpose, int(body.codex), int(body.antigravity), shell, owner_id))
+            """, (body.purpose, int(body.codex), int(body.antigravity), int(body.claude), shell, owner_id))
             if not body.codex:
                 service.classifiers.discard_owner(owner_id)
             await update_legacy_marui_execution(
@@ -2324,7 +2335,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def target_client_row(owner_id: str):
         row = await db.one("""
-            SELECT owner_id, role, enabled, codex_access, antigravity_access, shell_access
+            SELECT owner_id, role, enabled, codex_access, antigravity_access, claude_access, shell_access
             FROM clients WHERE owner_id=?
         """, (owner_id,))
         if row is None:
@@ -3281,6 +3292,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             await db.one("SELECT 1")
         if who["codex_access"]:
             await codex.ready()
+        elif who["claude_access"] and not antigravity.allowed(who["owner_id"], who["antigravity_access"]):
+            status = await service.backends.status("claude")
+            if not status["ready"]:
+                raise ApiError(status["reason"], 503)
         else:
             require_backend(who, "antigravity")
             await antigravity.connect()
@@ -3291,11 +3306,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     def allowed_providers(who):
         return (["codex"] if who["codex_access"] else []) + (
-            ["antigravity"] if antigravity.allowed(who["owner_id"], who["antigravity_access"]) else [])
+            ["antigravity"] if antigravity.allowed(who["owner_id"], who["antigravity_access"]) else []) + (
+            ["claude"] if who["claude_access"] else [])
 
     @app.get("/v1/backend-usage")
     async def backend_usage(who=Owner):
-        results = await asyncio.gather(*(usage.read(key) for key in allowed_providers(who)))
+        results = await asyncio.gather(*(usage.read(key) for key in allowed_providers(who) if key in ("codex", "antigravity")))
         return {"data": results}
 
     @app.get("/v1/capabilities")
@@ -3366,6 +3382,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("tts_empty_audio", 502, "TTS returned empty audio")
         return Response(bytes(audio), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
+    claude_models = {"sonnet": "Sonnet", "opus": "Opus", "haiku": "Haiku"}
+
+    @app.get("/v1/claude/models")
+    async def claude_catalog(who=Owner):
+        require_backend(who, "claude")
+        status = await service.backends.status("claude")
+        return {"data": [{"id": key, "name": name, "default": key == "sonnet"}
+                         for key, name in claude_models.items()], **status}
+
     @app.get("/v1/antigravity/models")
     async def antigravity_models(details: bool = False, who=Owner):
         antigravity.require_owner(who["owner_id"], who["antigravity_access"])
@@ -3385,6 +3410,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @asynccontextmanager
     async def allocate_session(who, body, *, default_medium=False):
         require_backend(who, body.backend)
+        if body.backend == "claude":
+            model = "sonnet" if body.model in ("claude", "codex") else body.model
+            if model not in claude_models:
+                raise ApiError("model_not_available", 404)
+            if body.reasoning_effort:
+                raise ApiError("unsupported_reasoning_effort", 422)
+            yield model, None, None
+            return
         if body.backend == "codex":
             resolved = await codex.model(body.model, body.reasoning_effort)
             effort = body.reasoning_effort
@@ -3444,7 +3477,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 model = next((m["id"] for m in catalog if "gpt-6.2-sol" in (m["id"], m.get("model"))), "codex")
                 spec = Create(name="Instant", model=model)
             else:
-                spec = Create(name="Instant", backend="antigravity")
+                provider = "antigravity" if antigravity.allowed(owner, who["antigravity_access"]) else "claude"
+                spec = Create(name="Instant", backend=provider)
             async with allocate_session(who, spec, default_medium=True) as (model, agent, effort):
                 if agent:
                     await antigravity.delete(agent)
@@ -3641,7 +3675,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         }
 
     @app.get("/v1/sessions")
-    async def sessions(status: SessionStatus | None = None, backend: Literal["codex", "antigravity"] | None = None,
+    async def sessions(status: SessionStatus | None = None, backend: Literal["codex", "antigravity", "claude"] | None = None,
                        limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
                        marui_only: bool = False, who=Owner):
         if marui_only and not who["marui_execution"]:
@@ -3929,6 +3963,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             async with db.tx():
                 session = await session_row(owner, session_id)
                 require_backend(who, session["backend"])
+                if session["backend"] == "claude" and (body.attachments or binary or body.plan_mode):
+                    raise ApiError("claude_text_only", 422)
                 claim = request.headers.get("x-marui-claim")
                 connection_id = session["service_connection_id"]
                 if session["managed_service_id"]:
@@ -3968,13 +4004,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     if session["status"] not in {"active", "idle"}:
                         raise ApiError("session_requires_resume", 409)
                     policy_snapshot = None
-                    if (who["marui_execution"] and not relay and session["marui_seen_at"] is None
+                    if (session["backend"] != "claude" and who["marui_execution"] and not relay and session["marui_seen_at"] is None
                             and not body.attachments and len(body.message) <= MARUI_TEXT_LIMIT
                             and body.marui_auto_route is not False and
                             (body.marui_auto_route or "authorization" not in request.headers)):
                         policy_snapshot = INSTALL_POLICY.model_dump_json()
                     service_route_snapshot = None
-                    if not relay and session["marui_seen_at"] is None:
+                    if session["backend"] != "claude" and not relay and session["marui_seen_at"] is None:
                         svc_rows = await db.all("""
                             SELECT m.*, s.status AS session_status, p.display_name, p.mcp_bindings, p.skill_ids
                             FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
@@ -4075,7 +4111,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     await remember(owner, idem, tid)
                     service.received[tid] = request.state.received
                     service.wake.set()
-            if title_fallback:
+            if title_fallback and session["backend"] != "claude":
                 service.title_tasks[session_id] = asyncio.create_task(
                     service.generate_title(session, body.message, title_fallback)
                 )

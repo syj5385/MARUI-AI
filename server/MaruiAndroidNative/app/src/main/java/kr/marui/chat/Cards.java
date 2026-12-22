@@ -258,6 +258,18 @@ final class Cards {
                                                         r -> {
                                                             request[0] = "";
                                                             output.setText(r.toString());
+                                                            Previews.Card preview =
+                                                                    c.transcript.previews.cache.get(
+                                                                            "html:" + path);
+                                                            if (preview instanceof HtmlPreview html)
+                                                                html.post(
+                                                                        obj(
+                                                                                "type",
+                                                                                "marui-action-result",
+                                                                                "id",
+                                                                                str(action, "id"),
+                                                                                "result",
+                                                                                r));
                                                         },
                                                         e -> {
                                                             output.setText(
@@ -269,7 +281,23 @@ final class Cards {
                                             });
                                 });
                     }
-                    if (!info.isNull("stream")) page.text("실시간 영상은 웹 채팅에서 열 수 있습니다.");
+                    if (info.has("stream")
+                            && child(info, "stream").has("tool_id")
+                            && arr(info, "actions").length() == 0)
+                        page.text("이 카드는 대화창의 실시간 보기에서 재생할 수 있습니다.");
+                    if (!info.isNull("stream") && !child(info, "stream").has("tool_id")) {
+                        JSONObject stream = child(info, "stream");
+                        c.transcript.previews.attach(
+                                page.body,
+                                obj(
+                                        "url",
+                                        path,
+                                        "name",
+                                        str(stream, "label", "실시간 영상"),
+                                        "tool_stream",
+                                        false),
+                                "live");
+                    }
                 });
     }
 

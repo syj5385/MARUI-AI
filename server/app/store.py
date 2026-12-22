@@ -1061,6 +1061,8 @@ class Store:
             if version < 55:
                 await skill_storage.migrate(self)
                 await self.run("PRAGMA user_version=55")
+            if not any(row["name"] == "claude_access" for row in await self.all("PRAGMA table_info(clients)")):
+                await self.run("ALTER TABLE clients ADD COLUMN claude_access INTEGER NOT NULL DEFAULT 0 CHECK(claude_access IN (0,1))")
             from .document_files import recover
             await recover(self)
             self.rollback_actions = ExitStack()

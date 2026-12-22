@@ -1,0 +1,4 @@
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:contentDescription="@string/live_preview" android:adjustViewBounds="true" android:scaleType="fitCenter"
+    android:maxHeight="520dp" android:saveEnabled="false" android:visibility="gone" />

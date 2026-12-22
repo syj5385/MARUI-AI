@@ -20,7 +20,39 @@ final class RunWatcher {
     final StringBuilder partial = new StringBuilder();
     final AtomicLong cursor = new AtomicLong();
     final Runnable refresh = this::probe;
-    long rendered, approvalSequence;
+    long rendered, approvalSequence, checkUntil;
+    boolean checking;
+    final Runnable checkFrame = this::checkFrame;
+
+    void lookForVideo() {
+        if (!live() || !a.foreground || !path.matches(Gateway.TURN) || chat.isService()) return;
+        checkUntil = android.os.SystemClock.elapsedRealtime() + 4500;
+        checkFrame();
+    }
+
+    void checkFrame() {
+        Previews previews = chat.transcript.previews;
+        if (checking || !live() || !a.foreground || previews.cache.containsKey("live:" + path))
+            return;
+        checking = true;
+        a.run(
+                () -> api.get(path + "/live-frame"),
+                data -> {
+                    checking = false;
+                    if (!live() || !a.foreground) return;
+                    if (data.optBoolean("active") && str(data, "job").matches("[a-f0-9]{32}")) {
+                        int index = chat.transcript.find(id);
+                        if (index < 0 || !running(chat.transcript.items.get(index))) return;
+                        JSONObject file =
+                                obj("url", path, "job", str(data, "job"), "name", "도구 미리보기");
+                        previews.cache.put("live:" + path, new LivePreview(previews, file));
+                        chat.transcript.notifyItemChanged(index);
+                    } else if (android.os.SystemClock.elapsedRealtime() < checkUntil)
+                        a.ui.postDelayed(checkFrame, 650);
+                },
+                error -> checking = false);
+    }
+
     volatile boolean stopped;
     boolean streamOpen, probeOpen, probeAgain, eventsAvailable = true;
     int delay = 3000;
@@ -52,6 +84,8 @@ final class RunWatcher {
 
     void stop() {
         stopped = true;
+        a.ui.removeCallbacks(checkFrame);
+        chat.transcript.previews.finishTurn(path);
         a.ui.removeCallbacks(refresh);
         finish.run();
     }
@@ -90,6 +124,12 @@ final class RunWatcher {
                                             });
                                     return true;
                                 }
+                                if (type.equals("turn.progress")
+                                                && str(payload, "stage").equals("tool")
+                                        || type.equals("turn.report")
+                                                && str(child(payload, "report"), "stage")
+                                                        .equals("tool"))
+                                    a.ui.post(this::lookForVideo);
                                 String progress = "";
                                 if (type.equals("message.delta")) {
                                     partial.append(str(payload, "delta"));

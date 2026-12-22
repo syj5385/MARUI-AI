@@ -12,7 +12,7 @@ function newRequestId() {
 
 const el = (id) => document.getElementById(id);
 const sessionsAPI = "/v1/sessions";
-const names = { codex: "Codex", antigravity: "Antigravity" };
+const names = { codex: "Codex", antigravity: "Antigravity", claude: "Claude Code" };
 const statuses = { active: "활성", idle: "대기", closed: "닫힘", expired: "만료", unavailable: "사용 불가" };
 const levels = { none: "없음", minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대" };
 const effortNames = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra High", max: "Max", ultra: "Ultra" };
@@ -77,6 +77,13 @@ const errors = {
   tool_restore_current: "이미 사용 중인 버전입니다.",
   clarification_outdated: "이미 이어진 대화입니다. 최신 메시지를 확인해 주세요.",
   invalid_api_key: "Gateway 키를 확인하세요.",
+  claude_access_required: "이 키에 Claude Code 권한이 없습니다.",
+  claude_api_key_required: "서버 관리자가 Claude Code의 Anthropic API 키를 설정해야 합니다.",
+  claude_request_failed: "Claude 요청에 실패했습니다. API 키, 결제 잔액과 모델 접근 권한을 확인하세요.",
+  claude_unavailable: "Claude Code 컨테이너에 연결할 수 없습니다.",
+  claude_timeout: "Claude 응답 시간이 초과되었습니다.",
+  claude_busy: "Claude가 다른 요청을 처리 중입니다. 잠시 후 다시 시도하세요.",
+  claude_text_only: "Claude Code 대화에서는 텍스트만 보낼 수 있습니다. 첨부와 Plan을 해제하세요.",
   codex_access_required: "이 키에 Codex 권한이 없습니다.",
   antigravity_owner_required: "이 키에 Antigravity 권한이 없습니다.",
   isolation_policy_unavailable: "Gateway 격리 검사에 실패했습니다. 서버 안내의 Ubuntu 설치 항목에서 AppArmor 설정과 Gateway 로그를 확인하세요.",
@@ -1231,7 +1238,12 @@ function bindSettingsPicker() {
 }
 
 let draftPlan = false;
+function claudeSelected() {
+  return (selected?.backend || selectedModel()?.backend) === "claude";
+}
+
 function planEnabled() {
+  if (claudeSelected()) return false;
   return selected ? localStorage.getItem("plan-mode:" + selected.session_id) === "1" : draftPlan;
 }
 el("plan-toggle").addEventListener("click", () => {
@@ -1244,7 +1256,7 @@ el("plan-toggle").addEventListener("click", () => {
 function updateControls() {
   const plan = planEnabled();
   el("plan-toggle").setAttribute("aria-pressed", String(plan));
-  el("plan-toggle").disabled = sending || useMaruiExecution();
+  el("plan-toggle").disabled = claudeSelected() || sending || useMaruiExecution();
   const serviceChannel = isServiceChannel();
   const active = activeTurnFor();
   const busy = isCurrentBusy();
@@ -1254,7 +1266,7 @@ function updateControls() {
   el("model-note").hidden = serviceChannel;
   el("service-channel-note").hidden = !serviceChannel;
   el("edit-service").hidden = !serviceChannel || selected.status === "closed";
-  const locked = selected?.instant || selected?.backend === "codex";
+  const locked = selected?.instant || selected?.backend === "codex" || selected?.backend === "claude";
   const closed = ["closed", "expired"].includes(selected?.status);
   const provider = selected ? models.some((entry) => entry.backend === selected.backend) || agentOptions.length > 0 : !!selectedModel();
   el("model").disabled = serviceChannel || busy || locked || closed || !provider;
@@ -1271,7 +1283,7 @@ function updateControls() {
   const hasDraft = Boolean(el("prompt").value.trim() || attachments.length);
   const promptDisabled = serviceChannel || (closed && !remote) || (remote && busy);
   el("marui-execution-enabled").disabled = busy;
-  el("attach-picker").disabled = serviceChannel || sending || closed || !provider || remote;
+  el("attach-picker").disabled = claudeSelected() || serviceChannel || sending || closed || !provider || remote;
   el("attach-media").disabled = !allowsImages();
   if (openPicker && el(openPicker + "-picker").disabled) closePicker();
   el("send").disabled = promptDisabled || sending || selected?.status === "unavailable" || !provider;
@@ -1284,7 +1296,9 @@ function updateControls() {
   el("stop").hidden = !canStop;
   el("rename").disabled = false;
   el("fork").disabled = busy || closed || !provider;
-  el("model-note").textContent = selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : locked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
+  el("model-note").textContent = claudeSelected()
+    ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "Claude Code · 텍스트 전용 · 모델 변경은 일반 설정에서 가능합니다." : "Claude Code · 텍스트 전용"))
+    : selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : locked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
   for (const retryBtn of el("messages").querySelectorAll(".retry-turn")) retryBtn.disabled = busy;
 }
 
@@ -3730,6 +3744,11 @@ async function connect(splitSession) {
     || (nativeFileDownloads ? top.history.state?.session : null);
   const permitted = capability.agent_backends;
   const catalogs = Promise.allSettled(permitted.map(async (backend) => {
+    if (backend === "claude") {
+      const catalog = await api("/v1/claude/models");
+      return catalog.data.map(entry => ({...entry, backend, reasoning: [], imageInput: false,
+        unavailable: catalog.ready ? null : catalog.reason}));
+    }
     if (backend === "codex") {
       const catalog = (await api("/v1/models?details=true")).data;
       return catalog.map((entry) => ({
@@ -3785,7 +3804,7 @@ async function connect(splitSession) {
   el("app").removeAttribute("aria-busy");
   el("app").inert = Boolean(panes.modalOwner && panes.modalOwner !== window);
   el("show-sessions").hidden = false;
-  el("show-usage").hidden = !permitted.length;
+  el("show-usage").hidden = !permitted.some(name => name === "codex" || name === "antigravity");
   el("show-details").hidden = false;
   closeSidebar();
   const failures = outcomes.filter((item) => item.status === "rejected").map((item) => describe(item.reason));
@@ -4656,6 +4675,7 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
 async function sendMessage(message, { keepOpen = false, clarificationTurn = null } = {}) {
   if (sending) return;
   const files = clarificationTurn ? [] : attachments;
+  if (claudeSelected() && files.length) throw new Error(errors.claude_text_only);
   const planMode = planEnabled();
   if (!clarificationTurn && useMaruiExecution()) {
     if (isCurrentBusy()) return;

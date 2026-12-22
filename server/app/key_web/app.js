@@ -7,7 +7,7 @@ const edit = el("edit-form");
 const revoke = el("revoke-form");
 const dialog = el("key-dialog");
 const endpoint = "/v1/admin";
-const backendNames = { codex: "Codex", antigravity: "Antigravity" };
+const backendNames = { codex: "Codex", antigravity: "Antigravity", claude: "Claude Code" };
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
 const INSTRUCTIONS_PLACEHOLDER = "일반 대화와 Instant에 적용할 지침을 작성하세요.";
 
@@ -58,6 +58,7 @@ function syncInstructionPreview(textarea) {
 
 function selectedAccess(container, name) {
   const checked = [...container.querySelectorAll(`input[name="${name}"]:checked`)].map((input) => input.value);
+  if (checked.includes("claude")) return checked;
   const hasCodex = checked.includes("codex");
   const hasAntigravity = checked.includes("antigravity");
   if (hasCodex && hasAntigravity) return "both";
@@ -249,6 +250,7 @@ function showEdit(key) {
   el("edit-purpose").value = key.purpose || "";
   el("edit-purpose").disabled = key.protected;
   el("edit-access-codex").checked = key.backends.includes("codex");
+  el("edit-access-claude").checked = key.backends.includes("claude");
   el("edit-access-antigravity").checked = key.backends.includes("antigravity");
   el("edit-runner-enabled").checked = key.runner_enabled;
   el("edit-file-access").checked = key.runner_file_access;

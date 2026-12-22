@@ -1,5 +1,20 @@
 # 개발 기록
 
+## 0.3.0 · 2026-12-22 (KST)
+
+- 답변의 HTML과 실행형 시각화 카드는 네이티브 행 안의 전용 WebView에서 연다. 로컬 호스트 문서가 스크립트만 허용한 iframe을 관리한다. WebView의 파일·콘텐츠·네트워크 접근, 창 열기, 기기 권한 요청과 파일 선택을 차단한다. 쿠키를 포함한 Gateway 통신은 Android에서만 수행한다. [Android WebView 통신 지침](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)을 참고했다.
+- 카드별 메시지 채널은 웹의 테마·크기, 상태 읽기와 리비전이 있는 저장, 등록 동작 호출을 처리한다. HTML에서 요청한 실행은 서버가 알려준 필드와 비교하고 네이티브 화면에서 별도 확인을 받는다. 승인 전에는 작업을 제출하지 않는다.
+- 영상 및 오디오 첨부는 [Media3 미디어 소스](https://developer.android.com/media/media3/exoplayer/media-sources)를 사용한다. 주소는 현재 서버의 첨부 경로로 제한하고 바이트 범위 응답을 검사한다. 재생을 닫거나 백그라운드로 전환하면 재생 자원을 해제한다.
+- [실시간 보기](screens/camera.png)는 도구 계정·대상 확인, 90초 [승인 화면](screens/camera-review.png), 작업별 프레임 수신, 닫기와 취소를 처리한다. 늦게 도착한 작업 번호도 취소 대상이다. Runner의 줄 단위 JPEG 스트림과 이미 실행 중인 도구가 게시하는 미리보기를 지원한다. 화면 복원 자체는 재생을 시작하지 않는다.
+- 기존 Gateway API, 승인 및 도구의 실행 범위를 유지했다. 서버 기본·키별·세션별 AGENT.md와 BOOTSTRAP.md, 도구 정의 및 모델 안내에는 변경이 없으며 운영 키의 실제 지침 전달은 별도로 시험하지 않았다.
+
+### 검증
+
+- JDK 17·SDK 35에서 디버그 빌드와 테스트 25건을 통과했다. Lint 오류 0건, 경고 31건이다. APK의 v2 서명과 정렬, 0.2.0과의 인증서 일치, 카드 호스트와 XML 리소스 포함 여부를 확인했다.
+
+- 기존 웹의 서버 스크립트와 로컬 호스트 문서를 결합한 Chromium 검사에서 부모 문서 접근과 외부 fetch 차단, 높이 전달, 테마 전환 시 입력 유지, 모의 상태 저장·복원을 확인했다. 프로젝트에서 `python3 app/src/test/browser/preview_check.py <Chromium 실행 파일>`로 다시 실행할 수 있다.
+- Android 테스트는 모의 Gateway와 JPEG, 미디어 구간 응답을 사용했다. 실기기가 연결되지 않아 실제 Android WebView 렌더링, 기기 코덱의 영상·음성 출력, 운영 카메라와 Runner의 장시간 연결, 네트워크 전환과 발열은 검증하지 않았다. YouTube 내장 재생은 이번 범위에서 제외했다.
+
 ## 0.2.0 · 2026-12-22 (KST)
 
 - 서버 웹 채팅의 12월 21~22일 변경을 Android View와 XML로 반영했다. 기존 앱 이름과 고양이 아이콘, 패키지, 첨부 한도는 유지했다. [대화 목록](screens/shortcuts.png) 맨 위에서 Instant와 일반대화를 선택한다.

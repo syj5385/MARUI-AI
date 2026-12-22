@@ -39,6 +39,8 @@ public final class MainActivity extends Activity {
     LinearLayout panes;
     Chat primary, secondary;
     Media media;
+    VideoPreview playing;
+    LivePreview live;
     volatile int epoch;
     boolean foreground, connected;
     io.noties.markwon.Markwon markdown;
@@ -452,6 +454,8 @@ public final class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         if (connected) {
+            primary.transcript.previews.resume();
+            if (secondary != null) secondary.transcript.previews.resume();
             primary.returned();
             if (secondary != null) secondary.returned();
             refresh();
@@ -461,11 +465,15 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         foreground = false;
+        primary.transcript.previews.pause();
+        if (secondary != null) secondary.transcript.previews.pause();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        primary.detach();
+        if (secondary != null) secondary.detach();
         ++epoch;
         closePages();
         ui.removeCallbacksAndMessages(null);

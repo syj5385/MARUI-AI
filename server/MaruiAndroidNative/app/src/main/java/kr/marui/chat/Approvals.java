@@ -384,6 +384,10 @@ final class Approvals {
                                                 ? "재승인했습니다. 작업을 이어갑니다."
                                                 : "실행 결정을 전달했습니다.",
                                 true);
+                        if (!verb.equals("deny")
+                                && arr(child(data, "execution"), "operations")
+                                        .toString()
+                                        .contains("\"gateway.preview\"")) chat.watchPreview(path);
                         chat.syncActive();
                     } else if (verb.equals("open")
                             && !str(result, "nonce").isEmpty()

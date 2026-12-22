@@ -176,6 +176,7 @@ final class Chat {
     }
 
     void detach() {
+        transcript.previews.clear();
         generation++;
         for (RunWatcher watcher : new ArrayList<>(watchers.values())) watcher.stop();
         polling = false;
@@ -748,6 +749,11 @@ final class Chat {
         RunWatcher watcher = new RunWatcher(this, id, generation, () -> watchers.remove(id));
         watchers.put(id, watcher);
         watcher.start();
+    }
+
+    void watchPreview(String url) {
+        for (RunWatcher watcher : watchers.values())
+            if (url.startsWith(watcher.path + "/approvals/")) watcher.lookForVideo();
     }
 
     void syncActive() {

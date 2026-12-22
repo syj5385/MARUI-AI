@@ -27,11 +27,13 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     private final Map<String, List<JSONObject>> jobs = new HashMap<>();
     private final Set<String> expanded = new HashSet<>();
     final Approvals reviews;
+    final Previews previews;
     final Chat c;
     final MainActivity a;
 
     Transcript(Chat chat) {
         reviews = new Approvals(chat);
+        previews = new Previews(chat);
         c = chat;
         a = c.a;
     }
@@ -195,6 +197,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         if (plan.length() > 0) plan(extra, t, plan);
         approvals(extra, t, c.turn(t));
         reviews.notices(extra, t);
+        if (running(t)) previews.activeTurn(extra, c.turn(t));
         if (m.has("clarification") && pos == items.size() - 1 && !c.isService()) {
             JSONObject q = child(m, "clarification");
             label(extra, str(q, "question")).setTypeface(Typeface.DEFAULT_BOLD);
@@ -225,11 +228,17 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             }
             String type = str(f, "preview");
             if (type.equals("image")) a.media.thumbnail(extra, f);
-            if (type.equals("interactive"))
-                c.button(extra, "실행 및 실시간 보기", () -> new Cards(c).controls(f));
+            previews.mount(extra, f);
+            if (type.equals("interactive")
+                    && !f.optBoolean("inline")
+                    && !f.optBoolean("tool_stream")) {
+                c.button(
+                        extra,
+                        str(f, "name").equals("secure-input.marui.json") ? "보안 입력" : "실행 및 실시간 보기",
+                        () -> new Cards(c).controls(f));
+            }
             if (f.optBoolean("preview_unavailable"))
                 label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
-            if (type.equals("ui")) label(extra, "HTML 미리보기는 웹 채팅에서 지원합니다.");
         }
         downloads(actions, files, tid);
         View footer = root.findViewById(R.id.footer);

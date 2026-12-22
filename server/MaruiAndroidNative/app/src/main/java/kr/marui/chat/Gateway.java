@@ -130,7 +130,7 @@ class Gateway {
 
     void save(String path, OutputStream out) throws Exception {
         validateDownload(path);
-        call(path,"GET",null,null,null,0,null,0,null,null,out);
+        call(path, "GET", null, null, null, 0, null, 0, null, null, out);
     }
 
     byte[] download(String path, int max) throws Exception {
@@ -142,6 +142,103 @@ class Gateway {
         if (!path.matches(
                 "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+)(\\?(preview|original_image)=true)?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update.md"))
             throw new IOException("올바른 첨부 주소가 아닙니다.");
+    }
+
+    static final String TURN = "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}";
+
+    static boolean artifact(String path) {
+        return path != null && path.matches(TURN + "/artifacts/[0-9]+");
+    }
+
+    // The renderer and the decoder never receive a Gateway cookie or choose a destination.
+    HttpsURLConnection openPreview(URL url) throws IOException {
+        return (HttpsURLConnection) url.openConnection();
+    }
+
+    final class Preview implements Closeable {
+        private volatile HttpsURLConnection connection;
+        private volatile boolean cancelled;
+        long length = -1;
+
+        InputStream open(String path, String kind, long start, long requested) throws IOException {
+            if (!artifact(path) || !kind.matches("html|live|video|audio") || start < 0)
+                throw new IOException("잘못된 미리보기 주소입니다.");
+            boolean live = kind.equals("live"), html = kind.equals("html");
+            HttpsURLConnection c =
+                    openPreview(new URL(ORIGIN + path + (live ? "/live" : "?preview=true")));
+            connections.add(c);
+            connection = c;
+            if (closed || cancelled) {
+                close();
+                throw new InterruptedIOException();
+            }
+            c.setInstanceFollowRedirects(false);
+            c.setUseCaches(false);
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(live ? 16000 : 45000);
+            c.setRequestMethod(live ? "POST" : "GET");
+            c.setRequestProperty("Origin", ORIGIN);
+            c.setRequestProperty("X-Chat-Client", "web");
+            if (cookie != null) c.setRequestProperty("Cookie", cookie);
+            if (html) c.setRequestProperty("Sec-Fetch-Dest", "iframe");
+            if (!live && !html) {
+                c.setRequestProperty("Accept-Encoding", "identity");
+                c.setRequestProperty(
+                        "Range",
+                        "bytes="
+                                + start
+                                + "-"
+                                + (requested > 0
+                                        ? Long.toString(Math.addExact(start, requested - 1))
+                                        : ""));
+            }
+            int status = c.getResponseCode();
+            if (status != 200 && status != 206) {
+                JSONObject err = obj();
+                try {
+                    err =
+                            child(
+                                    new JSONObject(
+                                            new String(
+                                                    read(c.getErrorStream(), 65536),
+                                                    StandardCharsets.UTF_8)),
+                                    "error");
+                } catch (Exception ignored) {
+                }
+                throw new Failure(status, err, 0);
+            }
+            String mime =
+                    String.valueOf(c.getContentType())
+                            .split(";")[0]
+                            .trim()
+                            .toLowerCase(Locale.ROOT);
+            if (!(html
+                    ? mime.equals("text/html")
+                    : live
+                            ? mime.equals("text/plain")
+                            : mime.startsWith(kind + "/")
+                                    || kind.equals("audio") && mime.equals("application/ogg")))
+                throw new IOException("지원하지 않는 미리보기 형식입니다.");
+            if (start > 0 && status != 206
+                    || status == 206
+                            && !String.valueOf(c.getHeaderField("Content-Range"))
+                                    .startsWith("bytes " + start + "-"))
+                throw new IOException("요청한 재생 구간을 확인할 수 없습니다.");
+            length = c.getContentLengthLong();
+            return c.getInputStream();
+        }
+
+        public void close() {
+            cancelled = true;
+            HttpsURLConnection c = connection;
+            if (c != null && connections.remove(c)) c.disconnect();
+        }
+    }
+
+    byte[] html(String path) throws IOException {
+        try (Preview p = new Preview()) {
+            return read(p.open(path, "html", 0, -1), 4 * 1024 * 1024);
+        }
     }
 
     void events(String path, long cursor, EventStream.Sink sink) throws Exception {
@@ -193,11 +290,21 @@ class Gateway {
             String nonce,
             String choice)
             throws Exception {
-        return call(path,method,body,bearer,key,cursor,sink,max,nonce,choice,null);
+        return call(path, method, body, bearer, key, cursor, sink, max, nonce, choice, null);
     }
 
-    private byte[] call(String path, String method, Object body, String bearer, String key,
-            long cursor, EventStream.Sink sink, int max, String nonce, String choice, OutputStream destination)
+    private byte[] call(
+            String path,
+            String method,
+            Object body,
+            String bearer,
+            String key,
+            long cursor,
+            EventStream.Sink sink,
+            int max,
+            String nonce,
+            String choice,
+            OutputStream destination)
             throws Exception {
         if (closed
                 || !path.startsWith("/")
@@ -266,7 +373,8 @@ class Gateway {
                 try (InputStream source = c.getInputStream()) {
                     long expected = c.getContentLengthLong();
                     long written = Media.copy(source, destination, Long.MAX_VALUE);
-                    if (expected >= 0 && expected != written) throw new IOException("다운로드가 중단됐습니다.");
+                    if (expected >= 0 && expected != written)
+                        throw new IOException("다운로드가 중단됐습니다.");
                 }
                 return null;
             }

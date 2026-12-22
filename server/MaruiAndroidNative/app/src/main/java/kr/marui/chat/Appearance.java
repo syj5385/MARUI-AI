@@ -114,6 +114,8 @@ final class Appearance {
     }
 
     void paint(View v) {
+        if (v instanceof android.webkit.WebView || v instanceof androidx.media3.ui.PlayerView)
+            return;
         String tag = String.valueOf(v.getTag());
         switch (tag) {
             case "bg" -> v.setBackgroundColor(bg);

@@ -48,19 +48,29 @@ class Claude:
     def __init__(self, path):
         self.path = path
 
-    async def request(self, data, timeout):
+    async def request(self, data, timeout, on_delta=None):
+        try:
+            return await self._exchange(data, timeout, on_delta)
+        except TimeoutError as exc:
+            raise BackendError("claude_timeout", 504) from exc
+        except (OSError, ValueError) as exc:
+            raise BackendError("claude_unavailable", 503) from exc
+
+    async def _exchange(self, data, timeout, on_delta):
         async with asyncio.timeout(timeout):
             reader, writer = await asyncio.open_unix_connection(self.path, limit=8 << 20)
             try:
                 writer.write(json.dumps(data, ensure_ascii=False).encode() + b"\n")
                 await writer.drain()
-                raw = await reader.readline()
-                if not raw:
-                    raise BackendError("backend_disconnected", 502)
-                result = json.loads(raw)
-                if "error" in result:
-                    raise BackendError(result["error"])
-                return result
+                while raw := await reader.readline():
+                    result = json.loads(raw)
+                    if "error" in result:
+                        raise BackendError(result["error"])
+                    if "delta" not in result:
+                        return result
+                    if on_delta:
+                        await on_delta(result["delta"])
+                raise BackendError("backend_disconnected", 502)
             finally:
                 writer.close()
                 await writer.wait_closed()
@@ -68,6 +78,8 @@ class Claude:
     async def status(self):
         return await self.request({"op": "status"}, 5)
 
-    async def prompt(self, *, owner, session, kind, instructions, text, resume=False):
+    async def prompt(self, *, owner, session, kind, instructions, text, resume=False,
+                     model="sonnet", transient=False, on_delta=None):
         return await self.request(dict(op="prompt", owner=owner, session=session, kind=kind,
-                                       instructions=instructions, text=text, resume=resume), 310)
+                                       instructions=instructions, text=text, resume=resume,
+                                       model=model, transient=transient), 310, on_delta)

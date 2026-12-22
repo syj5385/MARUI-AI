@@ -32,6 +32,9 @@ async def release(conn, sid):
 async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
     """Run isolated classification or summarization without access to general tools."""
     signal = service.cancel_signals[turn["turn_id"]] if "turn_id" in turn else turn.get("sdk_signal") or asyncio.Event()
+    if turn["backend"] == "claude":
+        from .claude_chat import prompt
+        return (await prompt(service, turn, text, instructions))["text"]
     if turn["backend"] == "antigravity":
         ag = service.antigravity
         sid, _ = await ag.open()
