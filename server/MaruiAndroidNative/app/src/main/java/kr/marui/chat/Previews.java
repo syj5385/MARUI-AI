@@ -25,7 +25,10 @@ final class Previews {
             case "audio", "video" -> attach(parent, file, "media");
             case "ui" -> attach(parent, file, "html");
             case "interactive" -> {
-                if (file.optBoolean("preview_has_html", file.optBoolean("inline")))
+                if (file.optBoolean(
+                        "preview_has_html",
+                        !file.optBoolean("tool_stream")
+                                && !str(file, "name").equals("secure-input.marui.json")))
                     attach(parent, file, "html");
                 if (file.optBoolean("tool_stream") || file.optBoolean("has_stream"))
                     attach(parent, file, "live");

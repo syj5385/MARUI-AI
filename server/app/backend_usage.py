@@ -60,7 +60,24 @@ class Usage:
         self.cache = {}
         self.locks = {key: asyncio.Lock() for key in ("codex", "antigravity")}
 
-    async def read(self, provider):
+    async def read(self, provider, owner=None):
+        if provider == "claude":
+            rows = []
+            checked = int(time.time())
+            try:
+                data = await self.manager.resolve(provider).request({"op":"usage", "owner":owner}, 5)
+                windows = data.get("windows", {})
+                for name, group in (("five_hour", "계정 공통"), ("seven_day", "계정 공통"),
+                                    ("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")):
+                    item = windows.get(name)
+                    if not isinstance(item, dict) or item["reset"] <= time.time():
+                        continue
+                    checked = min(checked, item["checked_at"])
+                    rows.append(dict(group=group, window="5시간" if name=="five_hour" else "주간",
+                                     reset=item["reset"], remaining=item["remaining"]))
+            except (BackendError, TimeoutError, ValueError, TypeError, KeyError, AttributeError, OSError):
+                rows = []
+            return dict(provider=provider, rows=rows, checked_at=checked)
         adapter = self.manager.resolve(provider)
         async with self.locks[provider]:
             cached = self.cache.get(provider)

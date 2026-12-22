@@ -510,7 +510,7 @@ async def commit(flow,edit):
 async def document_target(db,owner,sid,skill_id,version,channel=None):
     """Both UI and foreground promotion operate on one owner, session and exact revision."""
     from . import keys
-    row=await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.antigravity_access,
+    row=await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.claude_access,c.antigravity_access,
         s.backend,s.instant FROM sessions s JOIN clients c USING(owner_id)
         WHERE owner_id=? AND session_id=? AND c.enabled AND s.status IN ('active','idle')
         AND NOT s.ephemeral AND s.service_connection_id IS NULL AND s.managed_service_id IS NULL""",(owner,sid))

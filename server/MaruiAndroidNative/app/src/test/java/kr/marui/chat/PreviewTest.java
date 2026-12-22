@@ -315,6 +315,77 @@ public class PreviewTest {
     }
 
     @Test
+    public void transcriptShowsHtmlBeforeMessageChannel() throws Exception {
+        api.conn = new Connection(new URL(Gateway.ORIGIN + path + "?preview=true"));
+        String body = "<h1>이번 달 지출</h1><input value=\"입력 &amp; 값\"><p>__INLINE__</p>";
+        api.conn.bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        JSONObject attachment =
+                obj("name", "summary.html", "url", path, "kind", "file", "preview", "ui");
+        a.primary.update(
+                obj(
+                        "turn_id",
+                        "t1",
+                        "status",
+                        "completed",
+                        "input",
+                        obj("content", "표시해 줘"),
+                        "message",
+                        obj("content", "", "attachments", new JSONArray().put(attachment))));
+        RenderTest.capture(a.findViewById(R.id.root), "preview-loading");
+        await(() -> cards.cache.get("html:" + path) instanceof HtmlPreview h && h.web != null);
+        HtmlPreview card = (HtmlPreview) cards.cache.get("html:" + path);
+        String document = Shadows.shadowOf(card.web).getLastLoadDataWithBaseURL().data;
+        assertTrue(document.contains("sandbox=\"allow-scripts\""));
+        assertTrue(document.contains("srcdoc=\"" + android.text.TextUtils.htmlEncode(body) + "\""));
+        assertFalse(document.contains("<h1>"));
+        assertTrue(card.web.isAttachedToWindow());
+        assertNull(card.channel);
+        assertTrue(api.writes.isEmpty());
+        assertTrue(card.web.getSettings().getBlockNetworkLoads());
+        java.nio.file.Files.write(
+                new File("build/screens/android-card.html").toPath(),
+                document.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void messageWidthsMatchOnFirstLayoutResizeAndReuse() {
+        Chat chat = a.primary;
+        Transcript transcript = chat.transcript;
+        transcript.upsert(
+                obj(
+                        "turn_id",
+                        "t",
+                        "status",
+                        "completed",
+                        "created_at",
+                        "2026-12-22T01:30:00Z",
+                        "input",
+                        obj("content", "네"),
+                        "message",
+                        obj("content", "확인했습니다.")),
+                false);
+        Transcript.Cell holder = transcript.onCreateViewHolder(chat.list, 0);
+        View row = holder.itemView;
+        for (int percent : new int[] {80, 100, 40, 75}) {
+            a.theme.percent = percent;
+            transcript.onBindViewHolder(holder, 0);
+            for (int pixels : new int[] {362, 240, 480}) {
+                row.measure(
+                        View.MeasureSpec.makeMeasureSpec(pixels, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                row.layout(0, 0, pixels, row.getMeasuredHeight());
+                View sent = row.findViewById(R.id.user), answer = row.findViewById(R.id.contentBox);
+                assertEquals(Math.round(pixels * percent / 100f), answer.getWidth());
+                assertEquals(answer.getWidth(), sent.getWidth());
+                assertEquals(answer.getWidth(), row.findViewById(R.id.footer).getWidth());
+                assertEquals(pixels, sent.getRight());
+                assertEquals(0, answer.getLeft());
+                assertTrue(row.findViewById(R.id.copy).getRight() <= sent.getWidth());
+            }
+        }
+    }
+
+    @Test
     public void cardStateAndNativeConsent() throws Exception {
         api.conn = new Connection(new URL(Gateway.ORIGIN + path + "?preview=true"));
         api.conn.bytes = "<p>test</p>".getBytes();

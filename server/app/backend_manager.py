@@ -48,24 +48,34 @@ class Claude:
     def __init__(self, path):
         self.path = path
 
-    async def request(self, data, timeout, on_delta=None):
+    async def request(self, data, timeout, on_delta=None, on_tool=None):
         try:
-            return await self._exchange(data, timeout, on_delta)
+            return await self._exchange(data, timeout, on_delta, on_tool)
         except TimeoutError as exc:
             raise BackendError("claude_timeout", 504) from exc
         except (OSError, ValueError) as exc:
             raise BackendError("claude_unavailable", 503) from exc
 
-    async def _exchange(self, data, timeout, on_delta):
+    async def _exchange(self, data, timeout, on_delta, on_tool):
         async with asyncio.timeout(timeout):
             reader, writer = await asyncio.open_unix_connection(self.path, limit=8 << 20)
             try:
                 writer.write(json.dumps(data, ensure_ascii=False).encode() + b"\n")
                 await writer.drain()
+                sequence = 0
                 while raw := await reader.readline():
                     result = json.loads(raw)
                     if "error" in result:
                         raise BackendError(result["error"])
+                    if "call" in result:
+                        sequence += 1
+                        if result["call"] != sequence or on_tool is None:
+                            raise BackendError("unexpected_backend_tool", 502)
+                        ok, text = await on_tool(result["tool"], result["arguments"])
+                        out = {"call": sequence, "ok": bool(ok), "text": str(text)}
+                        writer.write(json.dumps(out, ensure_ascii=False).encode() + b"\n")
+                        await writer.drain()
+                        continue
                     if "delta" not in result:
                         return result
                     if on_delta:
@@ -79,7 +89,9 @@ class Claude:
         return await self.request({"op": "status", "owner": owner}, 6)
 
     async def prompt(self, *, owner, session, kind, instructions, text, resume=False,
-                     model="sonnet", transient=False, on_delta=None):
+                     model="sonnet", transient=False, on_delta=None, tools=None, on_tool=None,
+                     effort=None, images=None, auxiliary=False):
         return await self.request(dict(op="prompt", owner=owner, session=session, kind=kind,
                                        instructions=instructions, text=text, resume=resume,
-                                       model=model, transient=transient), 310, on_delta)
+                                       model=model, transient=transient, tools=tools, images=images,
+                                       effort=effort, auxiliary=auxiliary), 910, on_delta, on_tool)

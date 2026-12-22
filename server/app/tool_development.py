@@ -300,7 +300,7 @@ def replace_source(item, source):
 
 async def access(db,turn,*,config=None):
     owner=turn["owner_id"]
-    row=await db.one("""SELECT c.role,c.service_development_access,c.runner_enabled,c.codex_access,c.antigravity_access,
+    row=await db.one("""SELECT c.role,c.service_development_access,c.runner_enabled,c.codex_access,c.claude_access,c.antigravity_access,
         s.backend,s.instant,s.managed_service_id,s.service_connection_id FROM clients c JOIN sessions s USING(owner_id)
         JOIN turns t USING(session_id) WHERE c.owner_id=? AND s.session_id=? AND t.turn_id=? AND c.enabled
         AND t.status='running' AND NOT t.cancel_requested AND t.superseded_by_turn_id IS NULL
@@ -1223,7 +1223,7 @@ async def recover(runtime,job,arguments,error):
                 or tool_policy.rule(config,tid)["protected"] or not config["retries"]
                 or await author(db,owner,original)!="ai"):
             return None
-        row=await db.one("SELECT model,reasoning_effort,backend FROM sessions WHERE session_id=?",(job["session_id"],))
+        row=await db.one("SELECT owner_id,session_id,model,reasoning_effort,backend FROM sessions WHERE session_id=?",(job["session_id"],))
         prior=await db.all("""SELECT a.version FROM tool_activations a JOIN tool_checks c USING(owner_id,tool_id,version)
             WHERE a.owner_id=? AND a.tool_id=? AND a.version<>? AND c.origin='ai' AND c.status='verified'
             GROUP BY a.version ORDER BY max(a.sequence) DESC LIMIT 5""",(owner,tid,original.version))

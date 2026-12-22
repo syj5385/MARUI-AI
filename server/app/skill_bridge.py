@@ -71,7 +71,7 @@ class SkillOperations:
                 JOIN turns u ON u.session_id=s.session_id AND u.turn_id=?
                 LEFT JOIN service_tasks t ON t.task_id=u.service_task_id
                     AND t.registration_id=s.registration_id AND t.owner_id=s.owner_id
-                WHERE s.owner_id=? AND s.registration_id=? AND s.enabled=1 AND c.enabled=1 AND c.codex_access=1
+                WHERE s.owner_id=? AND s.registration_id=? AND s.enabled=1 AND c.enabled=1 AND ((s.backend='codex' AND c.codex_access=1) OR (s.backend='claude' AND c.claude_access=1))
                   AND u.status='running' AND u.cancel_requested=0
                   AND (u.service_task_id IS NULL OR t.status='running')
             """, (self.bridge.turn["turn_id"], *self.scope[:2]))

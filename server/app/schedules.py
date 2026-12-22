@@ -179,8 +179,12 @@ async def save(db, session, spec, key=None):
     due = spec.next_time(now)
     if not due:
         raise ValueError("미래의 실행 시간을 지정해 주세요.")
-    if spec.model and (spec.kind != "ai" or session["backend"] != "codex"):
-        raise ValueError("별도 모델 지정은 Codex AI 작업에서 지원합니다.")
+    if spec.model and (spec.kind != "ai" or session["backend"] not in ("codex", "claude")):
+        raise ValueError("별도 모델 지정은 Codex와 Claude AI 작업에서 지원합니다.")
+    if spec.model and session["backend"] == "claude":
+        from .claude_chat import EFFORTS
+        if spec.model not in EFFORTS:
+            raise ValueError("Claude 모델을 선택하세요.")
     if spec.kind == "ai" and (session["managed_service_id"] or session["service_connection_id"]):
         raise ValueError("서비스 채널에서는 서비스 실행 또는 메시지를 선택하세요.")
     relay = False
@@ -432,7 +436,7 @@ async def deliver_agent_results(db, now):
 
 
 async def eligible(db, sid, now, checking):
-    row = await db.one("""SELECT s.*,a.config,a.today,a.checked,a.sent,a.count,c.codex_access,c.antigravity_access
+    row = await db.one("""SELECT s.*,a.config,a.today,a.checked,a.sent,a.count,c.codex_access,c.claude_access,c.antigravity_access
         FROM sessions s JOIN automation_settings a USING(owner_id) JOIN clients c USING(owner_id)
         WHERE s.session_id=? AND s.instant=1 AND s.status IN ('active','idle') AND c.enabled=1""", (sid,))
     if not row:
@@ -754,7 +758,7 @@ async def prepare_classification(service, session, text, turn):
             targets.extend(item for item in await connected_services(db, owner)
                            if allowed is None or item["service_id"] in allowed)
         client = await db.one("SELECT * FROM clients WHERE owner_id=? AND enabled=1", (owner,))
-    if not client or (session["backend"] == "codex" and not client["codex_access"]):
+    if not client or (session["backend"] in ("codex", "claude") and not client[session["backend"]+"_access"]):
         return "모델 접근 권한을 확인하세요.", []
     if session["backend"] == "antigravity":
         service.antigravity.require_owner(owner, client["antigravity_access"])

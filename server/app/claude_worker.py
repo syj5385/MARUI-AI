@@ -6,11 +6,26 @@ import os
 import re
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
 SOCKET = "/run/marui-claude/rpc.sock"
 ACTIVE = set()
+QUOTAS = {}
+
+
+def remember_quota(owner, info):
+    kind = info.get("rateLimitType")
+    value = info.get("utilization")
+    reset = info.get("resetsAt")
+    if (kind not in ("five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet")
+            or type(value) not in (int, float) or not 0 <= value <= 1
+            or type(reset) not in (int, float) or not time.time() < reset < time.time() + 9 * 86400):
+        return
+    QUOTAS.setdefault(owner, {})[kind] = {
+        "remaining": round(100 * (1-value), 1), "reset": int(reset), "checked_at": int(time.time())}
+
 
 
 ACCOUNTS = Path("/state/claude/accounts")
@@ -50,6 +65,8 @@ def auth_command(args):
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
     elif not home.is_dir():
         parser.error("No CLI profile for this Gateway owner")
+    if options.action != "status":
+        (home / ".login-changed").touch()
     command = ["claude", "auth", options.action]
     if options.console:
         command.append("--console")
@@ -93,15 +110,26 @@ def identity(req):
         ["marui", req["owner"], req["kind"], req["session"]])))
 
 
-def arguments(req, sid, prompt, *, login=False):
+def arguments(req, sid, prompt, *, login=False, socket_path=None):
     model = req.get("model", "sonnet")
     if model not in ("sonnet", "opus", "haiku"):
         raise ValueError
     isolation = ["--setting-sources", "", "--disable-slash-commands"] if login else ["--bare"]
+    config = {}
+    if socket_path:
+        config["marui"] = {"command": sys.executable, "args": ["-I", "/app/claude_mcp.py", socket_path]}
     args = ["claude", "-p", *isolation, "--model", model, "--output-format", "stream-json",
             "--verbose", "--include-partial-messages", "--tools", "",
-            "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+            "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": config}),
             "--append-system-prompt-file", prompt, "--system-prompt-snapshot", "off"]
+    if socket_path:
+        args.extend(["--permission-mode", "dontAsk", "--allowedTools", "mcp__marui"])
+    if req.get("images"):
+        args.extend(["--input-format", "stream-json"])
+    if req.get("effort"):
+        if req["effort"] not in ("low", "medium", "high", "xhigh", "max"):
+            raise ValueError
+        args.extend(["--effort", req["effort"]])
     if req["kind"] == "instant" or req.get("transient"):
         args.append("--no-session-persistence")
     else:
@@ -109,13 +137,17 @@ def arguments(req, sid, prompt, *, login=False):
     return args
 
 
-async def consume(proc, text, writer):
+async def consume(proc, text, writer, owner):
     proc.stdin.write(text.encode())
     await proc.stdin.drain()
     proc.stdin.close()
     result = None
     async for line in proc.stdout:
         item = json.loads(line)
+        if item.get("type") == "rate_limit_event":
+            info = item.get("rate_limit_info") or item.get("rateLimitInfo")
+            if isinstance(info, dict):
+                remember_quota(owner, info)
         if item.get("type") == "stream_event":
             event = item.get("event", {})
             delta = event.get("delta", {})
@@ -137,34 +169,109 @@ async def consume(proc, text, writer):
     return response
 
 
-async def run(req, sid, reader, writer, env):
-    with tempfile.NamedTemporaryFile(mode="w") as instructions:
-        instructions.write(req["instructions"])
-        instructions.flush()
-        proc = await asyncio.create_subprocess_exec(
-            *arguments(req, sid, instructions.name, login=env is not None), env=env,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=8 << 20)
-        reply = asyncio.create_task(consume(proc, req["text"], writer))
-        disconnect = asyncio.create_task(reader.read(1))
+class ToolBridge:
+    """Route only this turn's tools through the originating gateway stream."""
+    def __init__(self, specs, writer):
+        self.specs = [{k: item[k] for k in ("name", "description", "inputSchema")} for item in specs]
+        self.writer = writer
+        self.pending = {}
+        self.clients = set()
+        self.calls = 0
+
+    async def client(self, reader, writer):
+        self.clients.add(writer)
         try:
-            done, _ = await asyncio.wait((reply, disconnect), timeout=300,
-                                         return_when=asyncio.FIRST_COMPLETED)
-            if reply not in done:
-                return {"error": "claude_interrupted" if disconnect in done else "claude_timeout"}
-            return reply.result()
-        finally:
-            disconnect.cancel()
-            if proc.returncode is None:
+            writer.write(json.dumps(self.specs, ensure_ascii=False).encode() + b"\n")
+            await writer.drain()
+            while line := await reader.readline():
+                req = json.loads(line)
+                if req.get("method") != "tools/call":
+                    return
+                params = req["params"]
+                self.calls += 1
+                n = self.calls
+                future = self.pending[n] = asyncio.get_running_loop().create_future()
                 try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            await asyncio.gather(disconnect, reply, return_exceptions=True)
-            await proc.wait()
+                    data = dict(call=n, tool=params["name"], arguments=params.get("arguments", {}))
+                    self.writer.write(json.dumps(data, ensure_ascii=False).encode() + b"\n")
+                    await self.writer.drain()
+                    result = await future
+                    writer.write(json.dumps(result, ensure_ascii=False).encode() + b"\n")
+                    await writer.drain()
+                finally:
+                    self.pending.pop(n, None)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        finally:
+            self.clients.discard(writer)
+            writer.close()
+
+    async def responses(self, reader):
+        while line := await reader.readline():
+            data = json.loads(line)
+            future = self.pending.get(data.get("call"))
+            if not future or future.done():
+                return
+            future.set_result(data)
+
+    def close(self):
+        for future in self.pending.values():
+            future.cancel()
+        for writer in self.clients:
+            writer.close()
+
+
+async def run(req, sid, reader, writer, env):
+    with tempfile.TemporaryDirectory() as directory:
+        instructions = Path(directory) / "instructions.md"
+        instructions.write_text(req["instructions"])
+        bridge = ToolBridge(req.get("tools") or [], writer)
+        path = str(Path(directory) / "mcp") if bridge.specs else None
+        server = await asyncio.start_unix_server(bridge.client, path, limit=2 << 20) if path else None
+        try:
+            text = req["text"]
+            if req.get("images"):
+                content = [{"type": "text", "text": text}]
+                for data in req["images"]:
+                    content.append({"type": "image", "source": {
+                        "type": "base64", "media_type": "image/jpeg", "data": data}})
+                text = json.dumps({"type": "user", "message": {
+                    "role": "user", "content": content}}, ensure_ascii=False) + "\n"
+            proc = await asyncio.create_subprocess_exec(
+                *arguments(req, sid, str(instructions), login=env is not None, socket_path=path),
+                env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL, limit=8 << 20, start_new_session=True)
+            reply = asyncio.create_task(consume(proc, text, writer, req["owner"]))
+            disconnect = asyncio.create_task(bridge.responses(reader))
+            try:
+                done, _ = await asyncio.wait((reply, disconnect), timeout=900,
+                                             return_when=asyncio.FIRST_COMPLETED)
+                if reply not in done:
+                    return {"error": "claude_interrupted" if disconnect in done else "claude_timeout"}
+                return reply.result()
+            finally:
+                disconnect.cancel()
+                if proc.returncode is None:
+                    try:
+                        os.killpg(proc.pid, 9)
+                    except ProcessLookupError:
+                        pass
+                await asyncio.gather(disconnect, reply, return_exceptions=True)
+                await proc.wait()
+        finally:
+            if server:
+                server.close()
+                await server.wait_closed()
+            bridge.close()
 
 
 async def dispatch(req, reader, writer):
+    if req.get("op") == "usage":
+        owner = req["owner"]
+        marker = account_home(owner) / ".login-changed"
+        since = marker.stat().st_mtime if marker.exists() else 0
+        return {"windows": {name: bucket for name, bucket in QUOTAS.get(owner, {}).items()
+                            if bucket["reset"] > time.time() and bucket["checked_at"] > since}}
     if req.get("op") == "status":
         if not req.get("owner"):
             return {"ready": False, "reason": "claude_owner_required"}
@@ -176,6 +283,8 @@ async def dispatch(req, reader, writer):
     _, env, error = await auth_state(req["owner"])
     if error:
         return {"error": error}
+    if req.get("auxiliary"):
+        sid = str(uuid.uuid4())
     if sid in ACTIVE or len(ACTIVE) >= 4:
         return {"error": "claude_busy"}
     ACTIVE.add(sid)
@@ -202,7 +311,7 @@ async def handle(reader, writer):
 
 async def main():
     os.umask(0o077)
-    server = await asyncio.start_unix_server(handle, SOCKET, limit=8 << 20)
+    server = await asyncio.start_unix_server(handle, SOCKET, limit=16 << 20)
     async with server:
         await server.serve_forever()
 

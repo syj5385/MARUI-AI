@@ -20,9 +20,9 @@
   <script defer src="/keys/actions.js?v=runner-sort-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=claude-login-1"></script>
+  <script defer src="/conversions/app.js?v=agent-parity-1"></script>
   <script defer src="/conversions/runner.js?v=attachments-50-1"></script>
-  <script defer src="/conversions/schedules.js?v=chat-return-1"></script>
+  <script defer src="/conversions/schedules.js?v=agent-parity-1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
 </head>
 <body>
@@ -828,7 +828,7 @@
           <span class="setting-caption"><label for="service-editor-id">서비스 ID</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="서비스 ID 도움말" data-setting-help="Gateway에서 이 서비스를 식별하는 값입니다.">?</button></span>
           <input id="service-editor-id" type="text" maxlength="48" pattern="[a-z][a-z0-9_\-]{0,47}" placeholder="예: household-notes">
         </div>
-        <span class="setting-caption"><label id="service-editor-model-label" for="service-editor-model">모델 (Codex)</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="모델 (Codex) 도움말" data-setting-help="이 서비스 세션의 요청을 처리하는 모델입니다.">?</button></span>
+        <span class="setting-caption"><label id="service-editor-model-label" for="service-editor-model">서비스 모델</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="서비스 모델 도움말" data-setting-help="이 서비스 세션의 요청을 처리하는 모델입니다.">?</button></span>
         <select id="service-editor-model" hidden></select>
         <p id="service-editor-model-note" class="muted" hidden>모델은 연결한 앱에서 관리합니다.</p>
         <section id="service-memory-section" class="memory-section" aria-labelledby="service-memory-heading">

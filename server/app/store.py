@@ -87,6 +87,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_used_at REAL NOT NULL, ttl_seconds INTEGER NOT NULL,
     ephemeral INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS claude_summaries (
+    session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+    through_ordinal INTEGER NOT NULL, summary TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schedules (
     schedule_id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,

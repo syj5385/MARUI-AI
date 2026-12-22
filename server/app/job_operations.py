@@ -72,7 +72,7 @@ async def infer(runtime,j,arguments):
         raise SheetsMcpError("inference_unavailable")
     runtime.inferences[jid]=count+1
     async with runtime.db.lock:
-        session=await runtime.db.one("""SELECT backend,model,reasoning_effort FROM sessions
+        session=await runtime.db.one("""SELECT owner_id,session_id,backend,model,reasoning_effort FROM sessions
             WHERE owner_id=? AND session_id=?""",(j["owner_id"],j["session_id"]))
     if not session:
         raise SheetsMcpError("operation_interrupted")

@@ -198,7 +198,7 @@ def primary_mcp_ref(bindings: list[dict], fallback_ref: str | None = None) -> st
 def service_readiness(row: dict, *, codex_access: bool, session_status: str | None) -> tuple[bool, str, str]:
     """Return (ready, readiness_state, readiness_reason) distinguishing registration/activation from execution readiness."""
     if not codex_access:
-        return False, "blocked", "codex_access_required"
+        return False, "blocked", row.get("backend", "codex") + "_access_required"
     if not row["enabled"]:
         return False, "paused", "service_paused"
     if not row["session_id"] or session_status == "closed":

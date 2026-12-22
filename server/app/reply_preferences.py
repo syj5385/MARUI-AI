@@ -130,7 +130,8 @@ async def resolve(service, turn, out):
                    "key": service.db.general_context.instructions(turn["owner_id"]),
                    "files": [{"name": n, "tool": out.staged_tools.get(n)} for n in candidates]}
         # The main Codex feed is closed by now. Use an isolated, tool-free decision.
-        decision = {"backend": turn["backend"], "model": turn["model"], "reasoning_effort": turn.get("reasoning_effort"),
+        decision = {"owner_id": turn["owner_id"], "session_id": turn["session_id"],
+                    "backend": turn["backend"], "model": turn["model"], "reasoning_effort": turn.get("reasoning_effort"),
                     "sdk_signal": asyncio.Event()}
         try:
             async with asyncio.timeout(15):

@@ -83,7 +83,8 @@ const errors = {
   claude_unavailable: "Claude Code 컨테이너에 연결할 수 없습니다.",
   claude_timeout: "Claude 응답 시간이 초과되었습니다.",
   claude_busy: "Claude가 다른 요청을 처리 중입니다. 잠시 후 다시 시도하세요.",
-  claude_text_only: "Claude Code 대화에서는 텍스트만 보낼 수 있습니다. 첨부와 Plan을 해제하세요.",
+  claude_interrupted: "Claude 요청이 중단되었습니다. 작업 기록을 확인하세요.",
+  claude_context_failed: "이전 대화를 요약할 수 없습니다. 잠시 후 다시 시도하세요.",
   codex_access_required: "이 키에 Codex 권한이 없습니다.",
   antigravity_owner_required: "이 키에 Antigravity 권한이 없습니다.",
   isolation_policy_unavailable: "Gateway 격리 검사에 실패했습니다. 서버 안내의 Ubuntu 설치 항목에서 AppArmor 설정과 Gateway 로그를 확인하세요.",
@@ -1243,7 +1244,6 @@ function claudeSelected() {
 }
 
 function planEnabled() {
-  if (claudeSelected()) return false;
   return selected ? localStorage.getItem("plan-mode:" + selected.session_id) === "1" : draftPlan;
 }
 el("plan-toggle").addEventListener("click", () => {
@@ -1256,7 +1256,7 @@ el("plan-toggle").addEventListener("click", () => {
 function updateControls() {
   const plan = planEnabled();
   el("plan-toggle").setAttribute("aria-pressed", String(plan));
-  el("plan-toggle").disabled = claudeSelected() || sending || useMaruiExecution();
+  el("plan-toggle").disabled = sending || useMaruiExecution();
   const serviceChannel = isServiceChannel();
   const active = activeTurnFor();
   const busy = isCurrentBusy();
@@ -1283,7 +1283,7 @@ function updateControls() {
   const hasDraft = Boolean(el("prompt").value.trim() || attachments.length);
   const promptDisabled = serviceChannel || (closed && !remote) || (remote && busy);
   el("marui-execution-enabled").disabled = busy;
-  el("attach-picker").disabled = claudeSelected() || serviceChannel || sending || closed || !provider || remote;
+  el("attach-picker").disabled = serviceChannel || sending || closed || !provider || remote;
   el("attach-media").disabled = !allowsImages();
   if (openPicker && el(openPicker + "-picker").disabled) closePicker();
   el("send").disabled = promptDisabled || sending || selected?.status === "unavailable" || !provider;
@@ -1297,7 +1297,7 @@ function updateControls() {
   el("rename").disabled = false;
   el("fork").disabled = busy || closed || !provider;
   el("model-note").textContent = claudeSelected()
-    ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "Claude Code · 텍스트 전용 · 모델 변경은 일반 설정에서 가능합니다." : "Claude Code · 텍스트 전용"))
+    ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "일반 설정에서 Instant 모델을 변경할 수 있습니다." : locked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
     : selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : locked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
   for (const retryBtn of el("messages").querySelectorAll(".retry-turn")) retryBtn.disabled = busy;
 }
@@ -3746,7 +3746,7 @@ async function connect(splitSession) {
   const catalogs = Promise.allSettled(permitted.map(async (backend) => {
     if (backend === "claude") {
       const catalog = await api("/v1/claude/models");
-      return catalog.data.map(entry => ({...entry, backend, reasoning: [], imageInput: false,
+      return catalog.data.map(entry => ({...entry, backend, reasoning: entry.reasoning_efforts || [], imageInput: entry.image_input === true,
         unavailable: catalog.ready ? null : catalog.reason}));
     }
     if (backend === "codex") {
@@ -3804,7 +3804,7 @@ async function connect(splitSession) {
   el("app").removeAttribute("aria-busy");
   el("app").inert = Boolean(panes.modalOwner && panes.modalOwner !== window);
   el("show-sessions").hidden = false;
-  el("show-usage").hidden = !permitted.some(name => name === "codex" || name === "antigravity");
+  el("show-usage").hidden = !permitted.length;
   el("show-details").hidden = false;
   closeSidebar();
   const failures = outcomes.filter((item) => item.status === "rejected").map((item) => describe(item.reason));
@@ -4675,7 +4675,6 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
 async function sendMessage(message, { keepOpen = false, clarificationTurn = null } = {}) {
   if (sending) return;
   const files = clarificationTurn ? [] : attachments;
-  if (claudeSelected() && files.length) throw new Error(errors.claude_text_only);
   const planMode = planEnabled();
   if (!clarificationTurn && useMaruiExecution()) {
     if (isCurrentBusy()) return;
@@ -5513,7 +5512,8 @@ el("show-schedules").addEventListener("click", () => {
     for (const provider of data) {
       const section = node("section", "usage-provider");
       section.append(node("h3", "", names[provider.provider] || provider.provider));
-      if (!provider.rows.length) section.append(node("p", "muted", "현재 한도를 조회할 수 없습니다."));
+      if (!provider.rows.length) section.append(node("p", "muted", provider.provider === "claude"
+        ? "Claude가 응답에 한도 정보를 제공하면 표시됩니다." : "현재 한도를 조회할 수 없습니다."));
       let group;
       for (const row of provider.rows) {
         if (group !== row.group) {
@@ -5735,6 +5735,7 @@ const serviceReadinessLabels = {
   ready: "실행 준비 완료",
   mcp_connection_unconfigured: "MCP 연결 미설정",
   codex_access_required: "Codex 권한 필요",
+  claude_access_required: "Claude Code 권한 필요",
   service_paused: "일시중지됨",
   session_missing: "세션 재생성 필요",
 };
@@ -5919,17 +5920,19 @@ async function showChatSettingsPanel(panel) {
   }
 }
 
-function populateServiceModels(currentModel) {
+function populateServiceModels(currentModel, backend) {
   const select = el("service-editor-model");
-  select.replaceChildren(new Option("기본 모델 (codex)", "codex"));
-  const codexModels = models.filter((entry) => entry.backend === "codex");
-  for (const item of codexModels) {
-    select.add(new Option(item.name || item.id, item.id));
+  select.replaceChildren();
+  if (models.some(m => m.backend === "codex") || backend === "codex") {
+    select.add(new Option("기본 모델 (Codex)", "codex"));
   }
-  const value = currentModel || "codex";
-  if (!Array.from(select.options).some((opt) => opt.value === value)) {
-    select.add(new Option(value, value));
+  for (const item of models.filter(m => ["codex", "claude"].includes(m.backend))) {
+    select.add(new Option(names[item.backend] + " · " + (item.name || item.id),
+      item.backend === "claude" ? "claude:" + item.id : item.id));
   }
+  if (!currentModel) return;
+  const value = backend === "claude" ? "claude:" + currentModel : currentModel;
+  if (!Array.from(select.options).some(opt => opt.value === value)) select.add(new Option(value, value));
   select.value = value;
 }
 
@@ -6039,9 +6042,9 @@ function applyServiceRecordToEditor(entry) {
     el("service-editor-name").value = "";
     el("service-editor-id").value = "";
   }
-  populateServiceModels(entry?.model || "codex");
+  populateServiceModels(entry?.model, entry?.backend);
   el("service-editor-model").disabled = connected;
-  el("service-editor-model-label").textContent = connected && entry.backend === "antigravity" ? "모델 (Antigravity)" : "모델 (Codex)";
+  el("service-editor-model-label").textContent = connected ? "모델 (" + names[entry.backend] + ")" : "서비스 모델";
   el("service-editor-model-note").hidden = !connected;
   el("service-editor-runner-row").hidden = connected;
   el("service-editor-runner").checked = Boolean(entry?.ubuntu_runner);
@@ -9379,8 +9382,10 @@ el("service-editor-form").addEventListener("submit", async (event) => {
       title: row.querySelector('[name="sheet-title"]').value.trim() || null,
     }))
     .filter((item) => item.spreadsheet_id);
+  const chosenModel = el("service-editor-model").value;
   const changes = {
-    model: el("service-editor-model").value || "codex",
+    backend: chosenModel.startsWith("claude:") ? "claude" : "codex",
+    model: chosenModel.replace(/^claude:/, "") || "codex",
     ubuntu_runner: el("service-editor-runner").checked,
     skill_ids: [...serviceEditorSkills],
     mcp_bindings: serviceEditorMcps.map((item) => ({

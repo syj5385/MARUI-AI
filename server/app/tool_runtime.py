@@ -273,7 +273,7 @@ class Runtime:
     async def check(self, j, args=None, *, for_result=False, bound_version=None):
         """Caller holds the store lock. Never trust a model-provided scope or environment."""
         db, owner, tid, channel = self.db, j["owner_id"], j["tool_id"], j["channel"]
-        row = await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.antigravity_access,c.shell_access,c.runner_enabled,c.runner_file_access,
+        row = await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.claude_access,c.antigravity_access,c.shell_access,c.runner_enabled,c.runner_file_access,
             s.instant,s.context_start,s.managed_service_id,s.service_connection_id,s.backend
             FROM clients c JOIN sessions s USING(owner_id) WHERE c.enabled=1
             AND s.session_id=? AND c.owner_id=? AND s.status IN ('active','idle')""", (j["session_id"],owner))

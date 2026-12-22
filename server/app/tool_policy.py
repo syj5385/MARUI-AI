@@ -282,7 +282,7 @@ class Dispatch:
             stamp = self.authoring.repair_stamp
         if stamp is not None and stamp!=await service_stamp(self.db,self.owner,self.channel[8:]):
             return None
-        client=await self.db.one("SELECT codex_access,antigravity_access FROM clients WHERE owner_id=? AND enabled=1",
+        client=await self.db.one("SELECT codex_access,claude_access,antigravity_access FROM clients WHERE owner_id=? AND enabled=1",
                                  (self.owner,))
         if not client or not (client[self.backend+"_access"] or
                               (self.backend=="antigravity" and self.owner==os.getenv("ANTIGRAVITY_OWNER_ID"))):
@@ -561,11 +561,11 @@ class Dispatch:
 
 
 async def service_stamp(db, owner, registration):
-    row = await db.one("""SELECT m.session_id,m.registration_id,m.ubuntu_runner,m.mcp_connection_ref,
+    row = await db.one("""SELECT m.session_id,m.registration_id,m.backend,m.model,m.ubuntu_runner,m.mcp_connection_ref,
         m.ledger_ref,m.service_id,p.skill_ids,p.mcp_bindings,p.revision,c.runner_enabled,c.shell_access,
         c.role,s.revision AS catalog_revision FROM managed_services m JOIN clients c USING(owner_id)
         LEFT JOIN managed_service_profiles p USING(registration_id) LEFT JOIN skill_catalogs s ON s.owner_id=c.owner_id
-        WHERE m.registration_id=? AND m.owner_id=? AND m.enabled=1 AND c.enabled=1 AND c.codex_access=1""",
+        WHERE m.registration_id=? AND m.owner_id=? AND m.enabled=1 AND c.enabled=1 AND ((m.backend='codex' AND c.codex_access=1) OR (m.backend='claude' AND c.claude_access=1))""",
                        (registration,owner))
     return fingerprint(row) if row else None
 

@@ -90,7 +90,7 @@ async def handle(service, turn):
     db, owner, sid = service.db, turn["owner_id"], turn["session_id"]
     context = db.general_context
     async with db.tx():
-        row = await db.one("""SELECT w.*,c.codex_access,c.antigravity_access FROM workspace_setup w
+        row = await db.one("""SELECT w.*,c.codex_access,c.claude_access,c.antigravity_access FROM workspace_setup w
             JOIN clients c USING(owner_id) WHERE owner_id=? AND c.enabled=1""", (owner,))
         if not row:
             return False
@@ -110,8 +110,8 @@ async def handle(service, turn):
             return False
         if turn["backend"] == "antigravity":
             service.antigravity.require_owner(owner, row["antigravity_access"])
-        elif not row["codex_access"]:
-            raise BackendError("codex_access_required", 403)
+        elif not row[turn["backend"]+"_access"]:
+            raise BackendError(turn["backend"]+"_access_required", 403)
         if row["state"] == "new":
             await db.run("UPDATE workspace_setup SET state='active',session_id=? WHERE owner_id=?", (sid, owner))
             row.update(state="active", session_id=sid)
@@ -157,7 +157,9 @@ async def handle(service, turn):
             changes = accepted(decision, message, docs)
             for name, text in changes.items():
                 context.validate_model_document(name, docs[name], text)
-    except (ValueError, TimeoutError, BackendError, MemoryError):
+    except (ValueError, TimeoutError, BackendError, MemoryError) as exc:
+        if isinstance(exc, BackendError) and turn.get("backend") == "claude":
+            raise
         if not active:
             return False
         decision = Decision(action="ask")

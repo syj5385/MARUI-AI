@@ -297,7 +297,7 @@
     const managed = !!(s?.service_id || s?.service_connection_id);
     fields.kind.querySelector('[value="ai"]').disabled = managed;
     if (managed && fields.kind.value==="ai") fields.kind.value="message";
-    fields.model.parentElement.hidden = fields.kind.value!=="ai" || s?.backend!=="codex";
+    fields.model.parentElement.hidden = fields.kind.value!=="ai" || !["codex","claude"].includes(s?.backend);
     fields.kind.querySelector('[value="tool"]').disabled=!!s?.service_connection_id;
     if(s?.service_connection_id && fields.kind.value==="tool") fields.kind.value="message";
     const direct=fields.kind.value==="tool";
@@ -331,7 +331,7 @@
     fields.session_id.replaceChildren(...data.sessions.filter(s=>s.status!=="closed").map(s=>new Option(name(s),s.session_id)));
     fields.session_id.disabled = !!item || el("details").open;
     if (item || sid) fields.session_id.value = item?.session_id || sid;
-    fields.model.replaceChildren(new Option("세션 기본 모델",""), ...models.filter(m=>m.backend==="codex").map(m=>new Option(m.id,m.id)));
+    fields.model.replaceChildren(new Option("세션 기본 모델",""), ...models.filter(m=>m.backend===s?.backend).map(m=>new Option(m.id,m.id)));
     fields.model.value = item?.model || "";
     fields.service_id.replaceChildren(...data.services.map(s=>new Option(s.display_name || s.service_id,s.service_id)));
     for (const k of ["title","content","kind","service_id","repeat"]) if (item?.[k]) fields[k].value = item[k];

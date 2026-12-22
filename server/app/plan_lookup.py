@@ -149,7 +149,7 @@ async def certified(db,parent,tasks,rows):
 
 async def _certified(db,parent,tasks,rows):
     if (not REUSE or parent.get("superseded_by_turn_id") or len(tasks)!=1 or len(rows)!=1 or parent.get("note") or
-            parent.get("cancel_requested") or parent.get("backend","codex")!="codex"):
+            parent.get("cancel_requested") or parent.get("backend","codex") not in ("codex","claude")):
         return None
     task=tasks[0]
     part=rows.get(0,{})
@@ -171,8 +171,8 @@ async def _certified(db,parent,tasks,rows):
         WHERE p.turn_id=? AND m.task_id=? AND m.owner_id=? AND s.owner_id=? AND m.source_session_id=?
         AND m.source_turn_id=? AND m.service_id=? AND m.service_session_id=i.session_id
         AND m.status='completed' AND i.status='completed' AND i.cancel_requested=0
-        AND s.status IN ('active','idle') AND c.enabled=1 AND c.codex_access=1
-        AND s.backend='codex' AND p.revision=1 AND p.phase='executing'""",
+        AND s.status IN ('active','idle') AND c.enabled=1 AND ((c.codex_access=1 AND s.backend='codex') OR (c.claude_access=1 AND s.backend='claude'))
+        AND p.revision=1 AND p.phase='executing'""",
         (parent["turn_id"],part["task_id"],owner,owner,parent["session_id"],part["part_turn_id"],task["service_id"]))
     if not row or row["message"]!=task["request"] or row["reply"]!=part["output"]:
         return None

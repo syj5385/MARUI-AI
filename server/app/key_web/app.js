@@ -97,7 +97,8 @@ async function api(path, method = "GET", data) {
     }
     if (details.error?.code === "key_copy_unavailable") error.message = "키를 복사할 수 없습니다.";
     if (details.error?.code === "service_already_registered") error.message = "이 키에 이미 같은 서비스가 등록되어 있습니다.";
-    if (details.error?.code === "codex_access_required") error.message = "Codex 접근 권한이 있는 키에서만 서비스를 사용할 수 있습니다.";
+    if (details.error?.code === "claude_access_required") error.message = "선택한 서비스에 Claude Code 권한이 필요합니다.";
+    if (details.error?.code === "codex_access_required") error.message = "선택한 서비스에 Codex 권한이 필요합니다.";
     if (details.error?.code === "service_channel_busy") error.message = "진행 중인 서비스 작업이 끝난 뒤 다시 시도하세요.";
     if (details.error?.code === "memory_version_conflict") error.message = "장기기억이 다른 곳에서 변경됐습니다. 다시 불러오세요.";
     error.status = response.status;

@@ -117,7 +117,7 @@ def result_view(row, now):
 async def forward_target(db, turn, now, *, antigravity_allowed, allow_resume=False, receiver_id=None):
     policy = turn["routing_policy"]
     client = await db.one("""
-        SELECT marui_execution, codex_access, antigravity_access, role, shell_access
+        SELECT marui_execution, codex_access, claude_access, antigravity_access, role, shell_access
         FROM clients
         WHERE owner_id=? AND enabled=1
     """, (turn["owner_id"],))
@@ -132,7 +132,7 @@ async def forward_target(db, turn, now, *, antigravity_allowed, allow_resume=Fal
     """, (turn["turn_id"], turn["owner_id"], turn["session_id"]))
     scheduled = turn.get("automation_kind") == "service"
     if scheduled and source:
-        if source["backend"] == "codex" and not client["codex_access"]:
+        if source["backend"] in ("codex","claude") and not client[source["backend"]+"_access"]:
             return None, None
         if source["backend"] == "antigravity" and not antigravity_allowed(turn["owner_id"], client["antigravity_access"]):
             return None, None
@@ -153,7 +153,7 @@ async def forward_target(db, turn, now, *, antigravity_allowed, allow_resume=Fal
           AND s.status IN ('active','idle','expired')
           AND (? IS NULL OR s.session_id=?)
           AND s.marui_seen_at>?
-          AND ((s.backend='codex' AND ?) OR (s.backend='antigravity' AND ?))
+          AND ((s.backend='codex' AND ?) OR (s.backend='claude' AND ?) OR (s.backend='antigravity' AND ?))
           AND NOT EXISTS (
               SELECT 1 FROM turns t WHERE t.session_id=s.session_id AND t.status IN ('queued','running')
           )
@@ -163,7 +163,7 @@ async def forward_target(db, turn, now, *, antigravity_allowed, allow_resume=Fal
               )
           )
     """, (now, turn["owner_id"], turn["session_id"], policy.service_id, "" if configured else policy.service_id, receiver_id, receiver_id,
-          now - policy.online_within_seconds, client["codex_access"],
+          now - policy.online_within_seconds, client["codex_access"], client["claude_access"],
           antigravity_allowed(turn["owner_id"], client["antigravity_access"]),
           now - MARUI_QUEUE_SECONDS, now - MARUI_RUN_SECONDS))
     session_order = {value: position for position, value in enumerate(policy.preferred_session_ids)}

@@ -39,7 +39,7 @@ async def decorate(db, owner, report):
 
 
 async def session_rows(db, owner, sid=None):
-    client = await db.one("SELECT role,runner_enabled,service_development_access,codex_access,antigravity_access FROM clients WHERE owner_id=? AND enabled", (owner,))
+    client = await db.one("SELECT role,runner_enabled,service_development_access,codex_access,claude_access,antigravity_access FROM clients WHERE owner_id=? AND enabled", (owner,))
     if not client:
         return
     config = await tool_policy.settings(db, owner)

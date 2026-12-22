@@ -403,7 +403,6 @@ class ServiceSessionSpec(Create):
 
 
 class ServiceStart(Create):
-    backend: Literal["codex", "antigravity"] = "codex"
     restart_session_id: Annotated[str, StringConstraints(pattern=r"^sess_[a-f0-9]{32}$")] | None = None
     legacy_session_id: Annotated[str, StringConstraints(pattern=r"^sess_[a-f0-9]{32}$")] | None = None
 
@@ -451,6 +450,7 @@ class ServiceRunnerChoice(RunnerModes):
 
 
 class ManagedServiceCreate(ServiceBindings):
+    backend: Literal["codex", "claude"] = "codex"
     workspace: dict[str, str] = Field(default_factory=dict)
     service_id: ServiceId = HOUSEHOLD_LEDGER_SERVICE_ID
     display_name: Name | None = None
@@ -462,6 +462,7 @@ class ManagedServiceCreate(ServiceBindings):
 
 
 class ManagedServiceUpdate(ServiceBindings):
+    backend: Literal["codex", "claude"] | None = None
     display_name: Name | None = None
     expected_revision: Annotated[int, Field(ge=0)] | None = None
     model: Model | None = None
@@ -1033,14 +1034,17 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                   body.runner_ram_gib if "runner_ram_gib" in fields else None,
                   int(body.runner_external_network) if "runner_external_network" in fields else None, owner_id))
 
-    async def owner_managed_services(owner_id, codex_access):
+    def service_access(client, row):
+        return bool(client[row["backend"] + "_access"])
+
+    async def owner_managed_services(owner_id, client):
         rows = await db.all("""
             SELECT m.*, s.status AS session_status, p.display_name, p.skill_ids, p.mcp_bindings, p.revision
             FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
             LEFT JOIN managed_service_profiles p USING (registration_id)
             WHERE m.owner_id=? ORDER BY m.created_at, m.registration_id
         """, (owner_id,))
-        return [service_view(r, codex_access=bool(codex_access), session_status=r.get("session_status")) for r in rows]
+        return [service_view(r, codex_access=service_access(client, r), session_status=r.get("session_status")) for r in rows]
 
     async def key_row(owner_id):
         row = await db.one("""
@@ -1050,7 +1054,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         """, (owner_id,))
         if row is None:
             raise ApiError("key_not_found", 404)
-        services_list = await owner_managed_services(owner_id, row["codex_access"])
+        services_list = await owner_managed_services(owner_id, row)
         return key_summary(row, services_list)
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
@@ -1274,11 +1278,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 ORDER BY m.created_at, m.registration_id
             """)
         by_owner = defaultdict(list)
-        codex_by_owner = {row["owner_id"]: bool(row["codex_access"]) for row in rows}
+        clients_by_owner = {row["owner_id"]: row for row in rows}
         for svc in svc_rows:
-            if svc["owner_id"] in codex_by_owner:
+            if svc["owner_id"] in clients_by_owner:
                 by_owner[svc["owner_id"]].append(
-                    service_view(svc, codex_access=codex_by_owner[svc["owner_id"]], session_status=svc.get("session_status"))
+                    service_view(svc, codex_access=service_access(clients_by_owner[svc["owner_id"]], svc), session_status=svc.get("session_status"))
                 )
         return {"data": [key_summary(row, by_owner.get(row["owner_id"], ())) for row in rows]}
 
@@ -2362,7 +2366,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             SELECT 1 FROM service_tasks WHERE registration_id=? AND status IN ('queued','running') LIMIT 1
         """, (registration_id,)))
 
-    async def resolve_managed_model(requested_model: str):
+    async def resolve_managed_model(requested_model: str, provider: str):
+        if provider == "claude":
+            if requested_model in ("codex", "claude"):
+                return "sonnet"
+            if requested_model not in claude_models:
+                raise ApiError("model_not_available", 404)
+            return requested_model
         try:
             return await codex.model(requested_model)
         except BackendError as exc:
@@ -2413,7 +2423,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def list_managed_services(owner_id: str, _=ConsoleAdmin):
         async with db.lock:
             client = await target_client_row(owner_id)
-            return {"data": await owner_managed_services(owner_id, client["codex_access"])}
+            return {"data": await owner_managed_services(owner_id, client)}
 
     @app.post("/v1/admin/keys/{owner_id}/services", status_code=201)
     async def create_managed_service(owner_id: str, body: ManagedServiceCreate, _=ConsoleAdmin):
@@ -2439,8 +2449,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with service.session_lock("managed-service:" + owner_id + ":" + body.service_id):
             async with db.lock:
                 client = await target_client_row(owner_id)
-                if not client["codex_access"]:
-                    raise ApiError("codex_access_required", 403)
+                require_backend(client, body.backend)
                 existing = await db.one(
                     "SELECT registration_id FROM managed_services WHERE owner_id=? AND service_id=?",
                     (owner_id, body.service_id),
@@ -2449,7 +2458,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     raise ApiError("service_already_registered", 409)
                 profile = (await packages.ledger_profile(db, owner_id)
                            if body.service_id == HOUSEHOLD_LEDGER_SERVICE_ID else {})
-            model = await resolve_managed_model(body.model)
+            model = await resolve_managed_model(body.model, body.backend)
             instructions = body.workspace.get("AGENTS.md", body.instructions)
             if instructions is None and definition:
                 instructions = profile.get("default_instructions", definition.default_instructions)
@@ -2457,15 +2466,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 body.ledger_ref.model_dump() if isinstance(body.ledger_ref, LedgerRefInput) else body.ledger_ref
             )
             spec = ServiceSessionSpec(
-                backend="codex", name=f"{display_name} 서비스",
+                backend=body.backend, name=f"{display_name} 서비스",
                 model=model, instructions=instructions, ttl_seconds=604800,
             )
             now = time.time()
             reg_id = uid("svc")
             async with db.tx():
                 client = await target_client_row(owner_id)
-                if not client["codex_access"]:
-                    raise ApiError("codex_access_required", 403)
+                require_backend(client, body.backend)
                 if await db.one(
                     "SELECT 1 FROM managed_services WHERE owner_id=? AND service_id=?",
                     (owner_id, body.service_id),
@@ -2483,7 +2491,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         registration_id, owner_id, service_id, enabled, ubuntu_runner, backend, model,
                         instructions,mcp_connection_ref,ledger_ref,session_id,created_at,updated_at,runner_file_mode,runner_shell_mode
                     ) VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)
-                """, (reg_id, owner_id, body.service_id, int(body.enabled), int(body.ubuntu_runner), "codex", model,
+                """, (reg_id, owner_id, body.service_id, int(body.enabled), int(body.ubuntu_runner), body.backend, model,
                       instructions, mcp_ref, ledger_serialized, now, now,
                       body.runner_file_mode, body.runner_shell_mode))
                 sid = await new_session(owner_id, spec, model, managed_service_id=reg_id)
@@ -2494,7 +2502,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 row = await managed_service_row(owner_id, reg_id)
                 service_workspace.ensure(db, owner_id, reg_id, display_name, instructions,
                                          creating=True, drafts=body.workspace)
-                return service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
+                return service_view(row, codex_access=service_access(client, row), session_status=row["session_status"])
 
     @app.patch("/v1/admin/keys/{owner_id}/services/{registration_id}")
     async def update_managed_service(owner_id: str, registration_id: str, body: ManagedServiceUpdate, _=ConsoleAdmin):
@@ -2502,9 +2510,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             async with db.lock:
                 client = await target_client_row(owner_id)
                 current = await managed_service_row(owner_id, registration_id)
+            provider = body.backend or current["backend"]
+            switching = provider != current["backend"]
+            if switching or body.model is not None:
+                require_backend(client, provider)
             model = current["model"]
             if "model" in body.model_fields_set and body.model is not None:
-                model = await resolve_managed_model(body.model)
+                model = await resolve_managed_model(body.model, provider)
+            elif switching:
+                model = await resolve_managed_model(provider, provider)
             instructions = body.instructions if "instructions" in body.model_fields_set else current["instructions"]
             mcp_ref = ((body.mcp_connection_ref or "").strip() or None) if "mcp_connection_ref" in body.model_fields_set else current["mcp_connection_ref"]
             if "ledger_ref" in body.model_fields_set:
@@ -2514,12 +2528,20 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             else:
                 ledger_serialized = current["ledger_ref"]
             enabled = int(body.enabled) if "enabled" in body.model_fields_set and body.enabled is not None else current["enabled"]
-            if enabled and not client["codex_access"]:
-                raise ApiError("codex_access_required", 403)
+            if enabled:
+                require_backend(client, provider)
             now = time.time()
             async with db.tx():
                 client = await target_client_row(owner_id)
                 current = await managed_service_row(owner_id, registration_id)
+                if enabled or switching or body.model is not None:
+                    require_backend(client, provider)
+                if switching or (model != current["model"] and "model" in body.model_fields_set):
+                    if await managed_service_busy(registration_id, current["session_id"]):
+                        raise ApiError("service_channel_busy", 409)
+                    await db.run("""UPDATE sessions SET backend=?,model=?,codex_thread_id=NULL,
+                        service_tool_signature=NULL,service_config_revision=0 WHERE session_id=? AND owner_id=?""",
+                        (provider,model,current["session_id"],owner_id))
                 if body.expected_revision is not None and body.expected_revision != (current["revision"] or 0):
                     raise ApiError("service_config_changed", 409)
                 if "instructions" not in body.model_fields_set:
@@ -2527,7 +2549,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 runner = body.ubuntu_runner if "ubuntu_runner" in body.model_fields_set else current["ubuntu_runner"]
                 if runner != current["ubuntu_runner"] and await managed_service_busy(registration_id, current["session_id"]):
                     raise ApiError("service_channel_busy", 409)
-                profile_fields = {"runner_file_mode", "runner_shell_mode", "ubuntu_runner", "instructions", "skill_ids", "mcp_bindings", "display_name", "model",
+                profile_fields = {"backend", "runner_file_mode", "runner_shell_mode", "ubuntu_runner", "instructions", "skill_ids", "mcp_bindings", "display_name", "model",
                                   "mcp_connection_ref", "ledger_ref"}
                 if body.model_fields_set & profile_fields:
                     skill_ids = body.skill_ids if "skill_ids" in body.model_fields_set else json.loads(current["skill_ids"] or "[]")
@@ -2548,10 +2570,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     await save_service_profile(registration_id, body.display_name or current["display_name"], skill_ids, mcp_bindings)
                 await db.run("""
                     UPDATE managed_services
-                    SET model=?, instructions=?, mcp_connection_ref=?, ledger_ref=?, enabled=?, ubuntu_runner=?, updated_at=?,
+                    SET backend=?, model=?, instructions=?, mcp_connection_ref=?, ledger_ref=?, enabled=?, ubuntu_runner=?, updated_at=?,
                         runner_file_mode=?,runner_shell_mode=?
                     WHERE registration_id=? AND owner_id=?
-                """, (model, instructions, mcp_ref, ledger_serialized, enabled, int(runner), now,
+                """, (provider, model, instructions, mcp_ref, ledger_serialized, enabled, int(runner), now,
                       *body.modes_for(current),
                       registration_id, owner_id))
                 await service_documents.record_history(db,owner_id,registration_id,(current["revision"] or 0)+1,
@@ -2563,7 +2585,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     """, (now, "서비스가 일시중지되어 대기 중인 요청을 취소했습니다.", registration_id))
                 await invalidate_service_cache(db, owner_id, current["service_id"])
                 row = await managed_service_row(owner_id, registration_id)
-                return service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
+                return service_view(row, codex_access=service_access(client, row), session_status=row["session_status"])
 
     @app.get(CHAT_SERVICES_PATH)
     async def chat_managed_services(who=Owner):
@@ -2579,7 +2601,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             """, (who["owner_id"],))
             now = time.time()
             return {
-                "data": await owner_managed_services(who["owner_id"], who["codex_access"]),
+                "data": await owner_managed_services(who["owner_id"], who),
                 "connected_services": [
                     connected_service_view(row, who, now)
                     for row in connected
@@ -2762,22 +2784,20 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with service.session_lock("managed-service-reg:" + registration_id):
             async with db.lock:
                 client = await target_client_row(owner_id)
-                if not client["codex_access"]:
-                    raise ApiError("codex_access_required", 403)
                 current = await managed_service_row(owner_id, registration_id)
+                require_backend(client, current["backend"])
             definition = get_service_definition(current["service_id"])
             now = time.time()
             async with db.tx():
                 client = await target_client_row(owner_id)
-                if not client["codex_access"]:
-                    raise ApiError("codex_access_required", 403)
                 current = await managed_service_row(owner_id, registration_id)
+                require_backend(client, current["backend"])
                 await apply_runner_choice(current, body)
                 sid = current["session_id"]
                 if not sid or current["session_status"] == "closed":
                     label = current.get("display_name") or (definition.display_name if definition else current["service_id"])
                     spec = ServiceSessionSpec(
-                        backend="codex",
+                        backend=current["backend"],
                         name=f"{label} 서비스",
                         model=current["model"], instructions=current["instructions"], ttl_seconds=604800,
                     )
@@ -2787,25 +2807,24 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     WHERE registration_id=? AND owner_id=?
                 """, (sid, now, registration_id, owner_id))
                 row = await managed_service_row(owner_id, registration_id)
-                return service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
+                return service_view(row, codex_access=service_access(client, row), session_status=row["session_status"])
 
     @app.post("/v1/admin/keys/{owner_id}/services/{registration_id}/restart")
     async def restart_managed_service(owner_id: str, registration_id: str, body: ServiceRunnerChoice | None = None, _=ConsoleAdmin):
         async with service.session_lock("managed-service-reg:" + registration_id):
             async with db.lock:
                 client = await target_client_row(owner_id)
-                if not client["codex_access"]:
-                    raise ApiError("codex_access_required", 403)
                 current = await managed_service_row(owner_id, registration_id)
+                require_backend(client, current["backend"])
                 old_id = current["session_id"]
                 if await managed_service_busy(registration_id, old_id):
                     raise ApiError("service_channel_busy", 409)
                 old_session = await db.one("SELECT * FROM sessions WHERE session_id=?", (old_id,)) if old_id else None
             definition = get_service_definition(current["service_id"])
-            model = await resolve_managed_model(current["model"])
+            model = await resolve_managed_model(current["model"], current["backend"])
             label = current.get("display_name") or (definition.display_name if definition else current["service_id"])
             spec = ServiceSessionSpec(
-                backend="codex",
+                backend=current["backend"],
                 name=f"{label} 서비스",
                 model=model, instructions=current["instructions"], ttl_seconds=604800,
             )
@@ -2813,6 +2832,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             async with db.tx():
                 client = await target_client_row(owner_id)
                 current = await managed_service_row(owner_id, registration_id)
+                require_backend(client, current["backend"])
                 old_id = current["session_id"]
                 if await managed_service_busy(registration_id, old_id):
                     raise ApiError("service_channel_busy", 409)
@@ -2825,7 +2845,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     (new_id, model, now, registration_id, owner_id),
                 )
                 row = await managed_service_row(owner_id, registration_id)
-                result = service_view(row, codex_access=bool(client["codex_access"]), session_status=row["session_status"])
+                result = service_view(row, codex_access=service_access(client, row), session_status=row["session_status"])
             if old_session:
                 await dispose_replaced_session(old_session, client, delete=False)
             return result
@@ -3311,7 +3331,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.get("/v1/backend-usage")
     async def backend_usage(who=Owner):
-        results = await asyncio.gather(*(usage.read(key) for key in allowed_providers(who) if key in ("codex", "antigravity")))
+        results = await asyncio.gather(*(usage.read(key, who["owner_id"]) for key in allowed_providers(who)))
         return {"data": results}
 
     @app.get("/v1/capabilities")
@@ -3347,6 +3367,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     image_input="image" in model.get("inputModalities", ["text", "image"]),
                 )
             catalog.append(item)
+        if who["claude_access"] and not details:
+            catalog.extend({"id": "claude-"+name, "object": "model", "created": 0, "owned_by": "anthropic"}
+                           for name in claude_models)
         return {"object": "list", "data": catalog}
 
     @app.post("/v1/tts", response_class=Response, responses={200: {"content": {"audio/mpeg": {
@@ -3382,13 +3405,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("tts_empty_audio", 502, "TTS returned empty audio")
         return Response(bytes(audio), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
+    from .claude_chat import EFFORTS
     claude_models = {"sonnet": "Sonnet", "opus": "Opus", "haiku": "Haiku"}
 
     @app.get("/v1/claude/models")
     async def claude_catalog(who=Owner):
         require_backend(who, "claude")
         status = await service.backends.status("claude", owner=who["owner_id"])
-        return {"data": [{"id": key, "name": name, "default": key == "sonnet"}
+        return {"data": [{"id": key, "name": name, "default": key == "sonnet",
+                          "reasoning_efforts": EFFORTS[key], "image_input": True}
                          for key, name in claude_models.items()], **status}
 
     @app.get("/v1/antigravity/models")
@@ -3414,9 +3439,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             model = "sonnet" if body.model in ("claude", "codex") else body.model
             if model not in claude_models:
                 raise ApiError("model_not_available", 404)
-            if body.reasoning_effort:
+            if body.reasoning_effort and body.reasoning_effort not in EFFORTS[model]:
                 raise ApiError("unsupported_reasoning_effort", 422)
-            yield model, None, None
+            yield model, None, body.reasoning_effort
             return
         if body.backend == "codex":
             resolved = await codex.model(body.model, body.reasoning_effort)
@@ -3660,7 +3685,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     "ledger_ref": session.get("managed_ledger_ref"),
                     "mcp_bindings": session.get("managed_mcp_bindings"),
                 },
-                codex_access=bool(who["codex_access"]),
+                codex_access=service_access(who, session),
                 session_status=session["status"],
             )
             service_online = ready
@@ -3963,8 +3988,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             async with db.tx():
                 session = await session_row(owner, session_id)
                 require_backend(who, session["backend"])
-                if session["backend"] == "claude" and (body.attachments or binary or body.plan_mode):
-                    raise ApiError("claude_text_only", 422)
                 claim = request.headers.get("x-marui-claim")
                 connection_id = session["service_connection_id"]
                 if session["managed_service_id"]:
@@ -4004,13 +4027,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     if session["status"] not in {"active", "idle"}:
                         raise ApiError("session_requires_resume", 409)
                     policy_snapshot = None
-                    if (session["backend"] != "claude" and who["marui_execution"] and not relay and session["marui_seen_at"] is None
+                    if (who["marui_execution"] and not relay and session["marui_seen_at"] is None
                             and not body.attachments and len(body.message) <= MARUI_TEXT_LIMIT
                             and body.marui_auto_route is not False and
                             (body.marui_auto_route or "authorization" not in request.headers)):
                         policy_snapshot = INSTALL_POLICY.model_dump_json()
                     service_route_snapshot = None
-                    if session["backend"] != "claude" and not relay and session["marui_seen_at"] is None:
+                    if not relay and session["marui_seen_at"] is None:
                         svc_rows = await db.all("""
                             SELECT m.*, s.status AS session_status, p.display_name, p.mcp_bindings, p.skill_ids
                             FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
@@ -4032,7 +4055,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         route_entries = []
                         for svc_row in svc_rows:
                             ready, _, _ = service_readiness(
-                                svc_row, codex_access=bool(who["codex_access"]),
+                                svc_row, codex_access=service_access(who, svc_row),
                                 session_status=svc_row.get("session_status"),
                             )
                             defn = get_service_definition(svc_row["service_id"])
@@ -4111,7 +4134,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     await remember(owner, idem, tid)
                     service.received[tid] = request.state.received
                     service.wake.set()
-            if title_fallback and session["backend"] != "claude":
+            if title_fallback:
                 service.title_tasks[session_id] = asyncio.create_task(
                     service.generate_title(session, body.message, title_fallback)
                 )
@@ -4136,7 +4159,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     raise ApiError("session_busy", 409)
             thread = session["codex_thread_id"]
             is_antigravity = session["backend"] == "antigravity"
-            upstream_deleted = False
+            upstream_deleted = session["backend"] == "claude"  # No separate CLI transcript.
             if operation == "resume":
                 require_backend(who, session["backend"])
                 try:
@@ -4161,7 +4184,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         DELETE FROM idempotency WHERE result_reference=? OR result_reference IN
                         (SELECT turn_id FROM turns WHERE session_id=?)""", (session_id, session_id))
                     await db.run("DELETE FROM sessions WHERE session_id=?", (session_id,))
-                    field = "antigravity_history_deleted" if is_antigravity else "codex_history_deleted"
+                    field = session["backend"] + "_history_deleted"
                     return {"session_id": session_id, "status": "deleted", field: upstream_deleted}
                 status = "active" if operation == "resume" else "closed"
                 now = time.time()
@@ -4214,7 +4237,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 _, thread = await codex.thread(original["model"], original["instructions"], old=thread, fork=True,
                                                 tools=True)
             spec = Create(name=body.name, backend=original["backend"], model=original["model"],
-                          reasoning_effort=original["reasoning_effort"] if original["backend"] == "codex" else None,
+                          reasoning_effort=original["reasoning_effort"] if original["backend"] in ("codex", "claude") else None,
                           instructions=original["instructions"], ttl_seconds=original["ttl_seconds"])
             async with db.tx():
                 ref = await new_session(owner, spec, spec.model, parent=session_id, thread=thread,
@@ -5119,7 +5142,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.post("/v1/chat/completions")
     async def completion(request: Request, body: Completion, who=Owner):
-        require_backend(who, "codex")
+        provider = "claude" if body.model in {"claude-"+alias for alias in claude_models} else "codex"
+        require_backend(who, provider)
         roles = [message.role for message in body.messages]
         if roles not in (["user"], ["system", "user"], ["developer", "user"]):
             raise ApiError("unsupported_message_roles", 501, param="messages")
@@ -5129,8 +5153,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             tid = await previous(owner, idem)
         if not tid:
-            model = await codex.model(body.model)
-            spec = Create(model=model, instructions=body.messages[0].content if len(roles) == 2 else None)
+            model = body.model.removeprefix("claude-") if provider == "claude" else await codex.model(body.model)
+            spec = Create(backend=provider, model=model, instructions=body.messages[0].content if len(roles) == 2 else None)
             async with db.tx():
                 tid = await previous(owner, idem)
                 if not tid:

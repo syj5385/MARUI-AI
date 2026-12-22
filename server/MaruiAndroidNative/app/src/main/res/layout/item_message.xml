@@ -1,50 +1,53 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<kr.marui.chat.MessageLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:id="@+id/article"
     android:orientation="vertical"
     android:layout_marginBottom="12dp">
     <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
         android:id="@+id/user"
-        android:orientation="vertical"
-        android:layout_gravity="end"
-        android:paddingHorizontal="12dp"
-        android:paddingBottom="10dp"
-        android:layout_marginStart="22dp"
-        android:layout_marginBottom="14dp">
-    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:id="@+id/meta"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-        <TextView
-            android:layout_width="wrap_content"
+        android:layout_gravity="end"
+        android:layout_marginBottom="14dp"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingBottom="10dp">
+        <LinearLayout
+            android:id="@+id/meta"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:id="@+id/author"
-            android:layout_marginEnd="12dp"
-            android:tag="small"
-            android:text=""
-            android:textStyle="bold" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <TextView
+                android:id="@+id/author"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:tag="small"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/time"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="start"
+                android:tag="small" />
+            <ImageButton
+                android:id="@+id/copy"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:padding="10dp"
+                android:contentDescription="@string/copy_contentdescription"
+                android:background="@null"
+                android:src="@drawable/ic_copy" />
+        </LinearLayout>
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/requestText"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:id="@+id/time"
-            android:tag="small"
-            android:text="" />
-        <ImageButton
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:id="@+id/copy"
-            android:padding="10dp"
-            android:contentDescription="@string/copy_contentdescription"
-            android:background="@null"
-            android:src="@drawable/ic_copy" />
-    </LinearLayout>
-        <TextView android:id="@+id/requestText" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:textIsSelectable="true" />
+            android:textIsSelectable="true" />
     </LinearLayout>
     <TextView android:id="@+id/sender" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:tag="small"
@@ -84,6 +87,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:id="@+id/answerTime"
+            android:maxLines="1"
+            android:ellipsize="start"
             android:layout_weight="1"
             android:tag="small"
             android:text=""
@@ -102,4 +107,4 @@
         android:layout_height="wrap_content"
         android:id="@+id/actions"
         android:orientation="vertical" />
-</LinearLayout>
+</kr.marui.chat.MessageLayout>

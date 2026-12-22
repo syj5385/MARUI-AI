@@ -218,8 +218,8 @@ docker compose up -d --wait gateway
 
     <section id="instant-guide" class="doc-section" aria-labelledby="instant-title">
       <h2 id="instant-title">Instant로 짧은 대화 이어가기</h2>
-      <p class="section-note"><strong>모델 한도</strong> 채팅 오른쪽 위 세션 정보 왼쪽의 그래프를 누르면 현재 키에 허용된 Codex와 Antigravity의 계정 한도가 표시됩니다. 오른쪽 위에서 잔여량과 사용량을 전환하세요. 같은 모델 그룹이나 계정을 쓰는 다른 키의 사용분도 포함됩니다. 새로고침 시 최대 15초 전 조회 결과를 표시할 수 있습니다.</p>
-      <p class="section-note"><strong>Claude Code</strong> 관리자 키 관리에서 키를 발급하거나 수정할 때 모델 접근의 Claude Code를 선택하세요. 기존 키는 직접 허용해야 합니다. 채팅을 새로고침한 뒤 새 일반 대화의 모델 선택 또는 일반 설정의 Instant 모델에서 Sonnet, Opus, Haiku를 선택할 수 있습니다. Claude는 텍스트 대화 전용이며 첨부, Plan, 스킬·도구 실행은 지원하지 않습니다. 키 발급 결과 또는 키 수정에 표시된 명령을 서버에서 실행하고 본인 계정으로 Claude Code에 로그인하세요. 인증 코드와 비밀번호는 채팅에 입력하지 마세요.</p>
+      <p class="section-note"><strong>모델 한도</strong> 채팅 오른쪽 위 세션 정보 왼쪽의 그래프를 누르면 현재 키에 허용된 백엔드의 한도가 표시됩니다. Claude는 계정별 CLI가 응답 중 제공한 최근 한도만 표시합니다. 오른쪽 위에서 잔여량과 사용량을 전환하세요. 같은 모델 그룹이나 계정을 쓰는 다른 키의 사용분도 포함됩니다. 새로고침 시 최대 15초 전 조회 결과를 표시할 수 있습니다.</p>
+      <p class="section-note"><strong>Claude Code</strong> 관리자 키 관리에서 키를 발급하거나 수정할 때 모델 접근의 Claude Code를 선택하세요. 기존 키는 직접 허용해야 합니다. 채팅을 새로고침한 뒤 새 일반 대화의 모델 선택 또는 일반 설정의 Instant 모델에서 Sonnet, Opus, Haiku를 선택할 수 있습니다. 첨부와 Plan을 사용할 수 있고, 키에 허용된 스킬과 도구는 기존 승인 절차를 따릅니다. 관리형 서비스는 서비스 모델에서 Claude를 선택하세요. Codex 자체 이미지 생성은 지원하지 않습니다. 키 발급 결과 또는 키 수정에 표시된 명령을 서버에서 실행하고 본인 계정으로 Claude Code에 로그인하세요. 인증 코드와 비밀번호는 채팅에 입력하지 마세요.</p>
       <p class="section-note">웹 대화를 열면 같은 Gateway 키로 사용하던 Instant가 열립니다. 상단 고양이는 테마에 따라 색이 바뀝니다. 고양이를 누르면 새 일반 대화로 이동하고 다시 누르면 Instant로 돌아옵니다. 대화 목록에서 <strong>일반 세션</strong> 위에 <strong>태그</strong>가 표시됩니다. 태그 이름을 누르면 해당 대화를 볼 수 있습니다. 대화 목록 상단에서 <strong>Instant</strong>를 누르면 이 키의 Instant 대화로 돌아가고, <strong>일반대화</strong>를 누르면 새 일반 대화가 열립니다. 대화 목록은 세로로 긴 화면에서는 전체 화면으로, 가로 화면과 펼친 폴드폰에서는 왼쪽 메뉴로 열립니다.</p>
       <p class="section-note">대화의 프롬프트·코드·Markdown 블록은 오른쪽 위 <strong>복사하기</strong>를 눌러 해당 블록의 내용만 복사합니다.</p>
       <p class="section-note"><strong>두 대화 나란히 보기</strong> 대화 목록이 왼쪽에만 열릴 때 다른 일반 대화나 서비스 세션의 <strong>⋯ → 화면 분할</strong>을 누르세요. 선택한 대화는 왼쪽에, 보고 있던 대화는 오른쪽에 열립니다. 어느 쪽 창에서든 대화 목록 바깥을 누르면 목록만 닫힙니다. 가운데 <strong>↔</strong>를 누르면 두 창의 위치가 바뀝니다. 세션 정보 옆 <strong>×</strong>를 누르면 그 창만 닫히고 남은 대화가 화면을 채웁니다. 기록은 삭제되지 않습니다. 목록이나 대화상자를 닫은 뒤 뒤로 가기를 누르거나 화면이 좁아지면 추가한 창이 닫힙니다.</p>
@@ -440,7 +440,7 @@ curl -sS --cacert "$GATEWAY_CA" \
 
       <details class="card expandable">
         <summary>스트리밍과 비동기 응답</summary>
-        <p>질문 본문에 <code>"stream":true</code>를 추가하고 <code>curl -N</code>으로 호출하면 생성되는 답변을 SSE로 받을 수 있습니다. Codex 호환 API에서는 청크의 <code>choices[0].delta.content</code>를 이어 붙입니다. 세션 API에서는 <code>message.delta</code> 이벤트를 읽습니다.</p>
+        <p>질문 본문에 <code>"stream":true</code>를 추가하고 <code>curl -N</code>으로 호출하면 생성되는 답변을 SSE로 받을 수 있습니다. OpenAI 호환 API에서는 청크의 <code>choices[0].delta.content</code>를 이어 붙입니다. 세션 API에서는 <code>message.delta</code> 이벤트를 읽습니다.</p>
         <p>세션 질문에 <code>"async":true</code>를 주면 <code>202 Accepted</code>와 <code>turn_id</code>를 먼저 받습니다. 이후 상태를 조회하거나 이벤트 스트림에 연결합니다. 한 요청에는 <code>stream</code>과 <code>async</code> 중 하나만 활성화할 수 있습니다.</p>
       </details>
     </section>
@@ -464,7 +464,7 @@ curl -sS --cacert "$GATEWAY_CA" \
             <tr><th scope="row">서버 상태</th><td><code>GET /health</code></td><td>키 없이 Gateway 응답 상태를 확인합니다.</td></tr>
             <tr><th scope="row">준비 상태</th><td><code>GET /ready</code></td><td>백엔드가 요청을 받을 준비가 됐는지 확인합니다.</td></tr>
             <tr><th scope="row">권한과 기능</th><td><code>GET /v1/capabilities</code></td><td>현재 키의 백엔드 권한과 서버 기능, 제한을 확인합니다.</td></tr>
-            <tr><th scope="row">Codex 모델</th><td><code>GET /v1/models</code></td><td>OpenAI 호환 형식으로 Codex 모델 목록을 조회합니다.</td></tr>
+            <tr><th scope="row">모델 목록</th><td><code>GET /v1/models</code></td><td>키에 허용된 Codex와 Claude Code 모델 ID를 조회합니다.</td></tr>
             <tr><th scope="row">한국어 음성 합성</th><td><code>POST /v1/tts</code></td><td>Gateway 키로 텍스트를 보내고 MP3를 받습니다. 음성 합성에는 Microsoft Edge 온라인 서비스를 사용합니다.</td></tr>
             <tr><th scope="row">Antigravity 모델</th><td><code>GET /v1/antigravity/models</code></td><td>계정에서 사용할 수 있는 모델과 기본값을 조회합니다.</td></tr>
             <tr><th scope="row">내 키의 스킬</th><td><code>GET /v1/skills</code></td><td>연결된 키의 내장·Markdown 스킬과 하위 파일을 조회합니다.</td></tr>
@@ -479,7 +479,7 @@ curl -sS --cacert "$GATEWAY_CA" \
         <table aria-labelledby="session-title">
           <thead><tr><th scope="col">기능</th><th scope="col">HTTP 요청</th><th scope="col">설명</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Codex에 바로 질문</th><td><code>POST /v1/chat/completions</code></td><td>OpenAI 호환 요청으로 JSON 또는 스트리밍 응답을 받습니다.</td></tr>
+            <tr><th scope="row">모델에 바로 질문</th><td><code>POST /v1/chat/completions</code></td><td>OpenAI 호환 요청으로 JSON 또는 스트리밍 응답을 받습니다.</td></tr>
             <tr><th scope="row">새 대화 만들기</th><td><code>POST /v1/sessions</code></td><td>백엔드와 모델을 선택해 세션을 만듭니다. <code>ttl_seconds</code>로 만료 시간을 정할 수 있습니다.</td></tr>
             <tr><th scope="row">대화 목록</th><td><code>GET /v1/sessions</code></td><td>내 대화를 조회합니다. 백엔드와 상태로 필터링하거나 <code>marui_only=true</code>로 마루이 대화만 조회할 수 있습니다.</td></tr>
             <tr><th scope="row">대화 상세</th><td><code>GET /v1/sessions/{session_id}</code></td><td>대화 상태, 모델, 현재 처리 중인 요청을 확인합니다.</td></tr>

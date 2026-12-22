@@ -4,6 +4,7 @@ import static kr.marui.chat.Json.*;
 
 import android.annotation.SuppressLint;
 import android.net.Uri;
+import android.text.TextUtils;
 import android.view.*;
 import android.webkit.*;
 
@@ -68,7 +69,7 @@ final class HtmlPreview extends Previews.Card {
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
-            return true;
+            return request.isForMainFrame() || !"about:srcdoc".equals(request.getUrl().toString());
         }
 
         @Override
@@ -90,7 +91,17 @@ final class HtmlPreview extends Previews.Card {
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            if (view != card.web || card.channel != null || !url.equals(ORIGIN + "/")) return;
+            if (view != card.web || card.channel != null || card.disposed) return;
+            card.status("");
+            // Only the fixed local host can receive the port. The iframe has an opaque origin.
+            try {
+                connect(view);
+            } catch (RuntimeException unavailable) {
+                card.channelUnavailable();
+            }
+        }
+
+        private void connect(WebView view) {
             WebMessagePort[] pair = view.createWebMessageChannel();
             card.channel = pair[0];
             pair[0].setWebMessageCallback(
@@ -105,11 +116,34 @@ final class HtmlPreview extends Previews.Card {
         }
     }
 
-    String html;
+    boolean connected;
+
+    // Insert the untrusted document last, as a single escaped srcdoc attribute.
+    // A large preview never has to cross a WebMessagePort to reach the first paint.
+    static String document(String shell, String content, JSONObject theme, boolean inline) {
+        return shell.replace("__INLINE__", Boolean.toString(inline))
+                .replace("__THEME__", TextUtils.htmlEncode(theme.toString()))
+                .replace("__DOCUMENT__", TextUtils.htmlEncode(content));
+    }
+
+    private void channelUnavailable() {
+        if (disposed || connected || web == null) return;
+        if (file.optBoolean("inline")) {
+            status("카드 연결이 지연되고 있습니다. 실행하려면 다시 연결하세요.");
+            button(
+                    "다시 연결",
+                    () -> {
+                        destroy();
+                        play.setVisibility(View.GONE);
+                        status("불러오는 중…");
+                        resume();
+                    });
+        } else status("");
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     void show(String shell, String content) {
-        html = content;
+        connected = false;
         web = (WebView) a.getLayoutInflater().inflate(R.layout.item_html, body, false);
         WebSettings s = web.getSettings();
         s.setAllowFileAccess(false);
@@ -164,11 +198,16 @@ final class HtmlPreview extends Previews.Card {
                 });
         body.addView(web);
         web.setBackgroundColor(a.theme.surface);
-        web.loadDataWithBaseURL(ORIGIN + "/", shell, "text/html", "UTF-8", ORIGIN + "/");
+        web.loadDataWithBaseURL(
+                ORIGIN + "/",
+                document(shell, content, palette(), file.optBoolean("inline")),
+                "text/html",
+                "UTF-8",
+                ORIGIN + "/");
         WebView expected = web;
         a.ui.postDelayed(
                 () -> {
-                    if (web == expected && html != null) failure("미리보기를 불러오지 못했습니다.");
+                    if (web == expected && !connected) channelUnavailable();
                 },
                 15000);
     }
@@ -230,22 +269,11 @@ final class HtmlPreview extends Previews.Card {
         if (msg == null) return;
         String method = str(msg, "method");
         switch (method) {
-            case "connected" -> {
-                if (html != null)
-                    post(
-                            obj(
-                                    "type",
-                                    "init",
-                                    "html",
-                                    html,
-                                    "inline",
-                                    file.optBoolean("inline"),
-                                    "theme",
-                                    palette()));
-            }
             case "ready" -> {
-                html = null;
+                connected = true;
                 status("");
+                play.setVisibility(View.GONE);
+                theme();
             }
             case "height" -> {
                 if (web == null) return;
@@ -403,7 +431,7 @@ final class HtmlPreview extends Previews.Card {
     }
 
     void destroy() {
-        html = null;
+        connected = false;
         busy = false;
         if (channel != null) {
             channel.close();

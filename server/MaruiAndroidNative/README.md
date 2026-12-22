@@ -24,7 +24,7 @@
 |---|---|---|
 |시작·로그인·상단|activity_main, view_login, view_header|MainActivity, Gateway, GatewayKeyStore|
 |대화 목록·태그|view_drawer, item_shortcuts, item_session|Sessions|
-|기록·작성·대기|view_chat, view_composer, item_message, item_downloads|Chat, Transcript, EventStream, RunWatcher|
+|기록·작성·대기|view_chat, view_composer, item_message, item_downloads|MessageLayout, Chat, Transcript, EventStream, RunWatcher|
 |테마·크기|assets/ui.json, values, item_theme, item_slider|Appearance|
 |설정 공통|view_page, view_choices, item_setting, item_choice, item_input, view_editor|Page, Settings|
 |도구·예약·서비스|공통 페이지와 선택·입력 행|Tools, Automation, Settings|
@@ -49,6 +49,10 @@
 - 웹의 PWA 설치·웹 푸시와 기존 WebView 로컬 데이터 이전은 포함하지 않는다. 일반 설정·대화·예약은 같은 서버 계정의 데이터를 읽고 태그·표시 설정과 전송 전 초안은 기기에서 관리한다. 프로세스 종료 후 작성 중인 초안 복원은 지원하지 않는다.
 
 실기기 검증 범위와 주요 변경은 [작업 기록](CHANGELOG.md)을 참조한다.
+
+## 0.3.1 · 대화창 카드 너비와 HTML 표시
+
+카드 가로 크기 비율은 현재 대화창 안에서 보낸 메시지와 AI 답변에 함께 적용한다. 보낸 메시지는 오른쪽, 답변은 왼쪽에 붙는다. HTML 본문은 앱과의 메시지 연결을 기다리지 않고 표시한다. 실행형 카드에서 연결이 지연되면 **다시 연결**로 미리보기를 새로 불러올 수 있다. 서버에 저장하지 않은 입력은 초기화될 수 있다.
 
 ## 0.3.0 · 시각화 카드와 영상
 

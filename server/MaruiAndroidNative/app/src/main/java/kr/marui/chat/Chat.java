@@ -40,7 +40,6 @@ final class Chat {
     private long before;
     private double cursor;
     private int tick;
-    private int lastWidth;
     private String slot;
 
     Chat(MainActivity a, View view) {
@@ -59,13 +58,6 @@ final class Chat {
         list.setItemAnimator(null);
         transcript = new Transcript(this);
         list.setAdapter(transcript);
-        list.addOnLayoutChangeListener(
-                (v, l, t, r, b, ol, ot, or, ob) -> {
-                    if (lastWidth != r - l) {
-                        lastWidth = r - l;
-                        list.post(transcript::notifyDataSetChanged);
-                    }
-                });
         list.addOnScrollListener(
                 new RecyclerView.OnScrollListener() {
                     @Override

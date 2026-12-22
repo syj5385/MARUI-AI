@@ -122,3 +122,70 @@ else:
         assert not (await client.status('other'))['ready']
     with pytest.raises(ValueError):
         claude_worker.account_home('../other')
+
+
+@pytest.mark.asyncio
+async def test_mcp_stdio_gateway_roundtrip(tmp_path, monkeypatch):
+    import json
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "mock")
+    owner = "test-owner"
+    spec = {"type":"function", "name":"echo", "description":"test",
+            "inputSchema":{"type":"object","properties":{"message":{"type":"string"}}}}
+    calls = []
+
+    async def fake_cli(proc, text, writer, account):
+        assert account == owner
+        reader, sink = await asyncio.open_unix_connection("mcp")
+        assert json.loads(await reader.readline())[0]["name"] == "echo"
+        sink.write(b'{"method":"tools/call","params":{"name":"echo","arguments":{"message":"hello"}}}\n')
+        await sink.drain()
+        result = json.loads(await reader.readline())
+        sink.close()
+        assert result["ok"] is True
+        return {"text":result["text"]}
+
+    async def run(req, sid, reader, writer, env):
+        bridge = claude_worker.ToolBridge(req["tools"], writer)
+        async with await asyncio.start_unix_server(bridge.client, "mcp"):
+            dispatch = asyncio.create_task(bridge.responses(reader))
+            try:
+                return await fake_cli(None, req["text"], writer, req["owner"])
+            finally:
+                dispatch.cancel()
+                await asyncio.gather(dispatch, return_exceptions=True)
+                bridge.close()
+
+    async def echo(name, values):
+        calls.append(name)
+        return True, values["message"]
+
+    monkeypatch.setattr(claude_worker, "run", run)
+    async with await asyncio.start_unix_server(claude_worker.handle, "rpc"):
+        client = Claude("rpc")
+        async with asyncio.timeout(5):
+            result = await client.prompt(owner=owner, session="s", kind="general", instructions="",
+                                         text="echo", tools=[spec], on_tool=echo)
+        assert result["text"] == "hello" and calls == ["echo"]
+
+
+@pytest.mark.asyncio
+async def test_claude_quota_is_owner_scoped(tmp_path, monkeypatch):
+    import time
+    from app.backend_usage import Usage
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(claude_worker, "ACCOUNTS", tmp_path)
+    monkeypatch.setattr(claude_worker, "QUOTAS", {})
+    now = int(time.time())
+    for value, reset in [(1.3,now+600),(.9,now-100),(.25,now+400)]:
+        claude_worker.remember_quota("first", {"rateLimitType":"five_hour","utilization":value,"resetsAt":reset})
+    async with await asyncio.start_unix_server(claude_worker.handle, "rpc"):
+        manager = BackendManager()
+        manager.register("claude","default",Claude("rpc"))
+        usage = Usage(manager)
+        assert not (await usage.read("claude","other"))["rows"]
+        assert (await usage.read("claude","first"))["rows"][0]["remaining"] == 75
+        home = tmp_path/"first"
+        home.mkdir()
+        (home/".login-changed").touch()
+        assert not (await usage.read("claude","first"))["rows"]

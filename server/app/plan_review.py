@@ -216,13 +216,13 @@ async def execute(service, turn, task=None):
     provider = None
     try:
         async with db.lock:
-            client = await db.one("SELECT codex_access,antigravity_access FROM clients WHERE enabled=1 AND owner_id=?",
+            client = await db.one("SELECT codex_access,claude_access,antigravity_access FROM clients WHERE enabled=1 AND owner_id=?",
                                   (turn["owner_id"],))
             if not client or signal.is_set():
                 raise ValueError("inactive")
             if turn["backend"] == "antigravity":
                 service.antigravity.require_owner(turn["owner_id"], client["antigravity_access"])
-            elif not client["codex_access"]:
+            elif not client[turn["backend"]+"_access"]:
                 raise ValueError("disabled")
             preferences = guidance(db, turn)
             if not task:

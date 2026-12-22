@@ -142,13 +142,19 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         root.setVisibility(queued ? View.GONE : View.VISIBLE);
         root.getLayoutParams().height = queued ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
         LinearLayout user = root.findViewById(R.id.user), box = root.findViewById(R.id.contentBox);
-        user.setVisibility(question.isEmpty() ? View.GONE : View.VISIBLE);
+        user.setVisibility(
+                question.isEmpty() && arr(in, "attachments").length() == 0
+                        ? View.GONE
+                        : View.VISIBLE);
         user.setBackground(theme.shape(theme.bubble, 13, true));
         ((TextView) root.findViewById(R.id.author)).setText("나");
         ((TextView) root.findViewById(R.id.time)).setText(time(str(t, "created_at")));
         TextView sent = root.findViewById(R.id.requestText);
         StringBuilder names = new StringBuilder();
-        for (JSONObject f : rows(in, "attachments")) names.append("\n📎 ").append(str(f, "name"));
+        for (JSONObject f : rows(in, "attachments")) {
+            if (!question.isEmpty() || names.length() > 0) names.append("\n");
+            names.append("📎 ").append(str(f, "name"));
+        }
         sent.setText(question + names);
         click(root, R.id.copy, () -> a.copy(question));
         String source = backend(str(c.current, "backend"));
@@ -157,9 +163,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         else if (t.has("context_event")) source += " · " + str(t, "context_event");
         ((TextView) root.findViewById(R.id.sender)).setText(source);
         box.setBackground(theme.shape(theme.surface, 14, true));
-        int available = c.list.getWidth() - c.list.getPaddingLeft() - c.list.getPaddingRight();
-        int width = available > 0 ? Math.round(available * theme.percent / 100f) : -1;
-        box.getLayoutParams().width = width;
+        ((MessageLayout) root).setCardPercent(theme.percent);
         TextView content = root.findViewById(R.id.content);
         content.setTextSize(theme.cardFont);
         content.setLineSpacing(0, 1.18f);
@@ -242,7 +246,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         downloads(actions, files, tid);
         View footer = root.findViewById(R.id.footer);
-        footer.getLayoutParams().width = width;
         footer.setVisibility(copy.isEmpty() ? View.GONE : View.VISIBLE);
         ((TextView) root.findViewById(R.id.answerTime)).setText(time(str(t, "completed_at")));
         click(root, R.id.copyAnswer, () -> a.copy(copy));
