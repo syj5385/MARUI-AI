@@ -13,7 +13,7 @@ import aiohttp
 from . import skill_versions, tool_capabilities, tool_testing, artifacts, skill_files, tool_history, tool_policy, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, utc
-from . import vault, private_output, secret_contract
+from . import vault, private_output, secret_contract, task_progress
 from .tool_controller import CAP, FINISHED, canonical, checksum
 
 log = logging.getLogger(__name__)
@@ -265,6 +265,7 @@ class Runtime:
                 await db.run("INSERT INTO tool_file_inputs VALUES(?)",(job["job_id"],))
             if request_id.startswith("live:"):
                 self.viewers[job["job_id"]] = time.monotonic()+10
+            await task_progress.job_stage(db, job, "tool")
             if not background or operations is not None:
                 self.callbacks[job["job_id"]] = operations
         self.wake.set()
@@ -465,6 +466,7 @@ class Runtime:
             changed=await self.db.run("""UPDATE tool_jobs SET status=?,finished=?,result=?,error=?,payload=NULL
                 WHERE job_id=? AND finished IS NULL""",(status,time.time(),blob,error,jid))
             if changed:
+                await task_progress.job_stage(self.db, j, "tool_returned")
                 if status=="completed":
                     from .skill_outcomes import mark_negative
                     await mark_negative(self.db, j, result)

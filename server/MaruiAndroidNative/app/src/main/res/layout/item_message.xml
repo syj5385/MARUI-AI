@@ -6,7 +6,7 @@
     android:layout_marginBottom="12dp">
     <LinearLayout
         android:id="@+id/user"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="end"
         android:layout_marginBottom="14dp"
@@ -52,6 +52,12 @@
     <TextView android:id="@+id/sender" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:tag="small"
         android:textStyle="bold" android:paddingVertical="8dp"/>
+    <include layout="@layout/view_work_progress" />
+    <LinearLayout android:id="@+id/workText" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="10dp">
+        <TextView android:id="@+id/workNote" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textIsSelectable="true" />
+    </LinearLayout>
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -59,18 +65,15 @@
         android:orientation="vertical"
         android:paddingVertical="13dp"
         android:paddingHorizontal="16dp">
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:id="@+id/content"
-            android:text=""
-            android:textIsSelectable="true" />
+        <include layout="@layout/view_markdown" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:id="@+id/extras"
+            android:id="@+id/finalMedia"
             android:orientation="vertical" />
     </LinearLayout>
+    <LinearLayout android:id="@+id/extras" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" />
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

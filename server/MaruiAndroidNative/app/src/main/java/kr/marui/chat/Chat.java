@@ -27,6 +27,7 @@ final class Chat {
     final MainActivity a;
     final View view;
     final EditText prompt;
+    final ChatCommands commands;
     final RecyclerView list;
     final Transcript transcript;
     final ImageButton send;
@@ -46,14 +47,11 @@ final class Chat {
         this.a = a;
         this.view = view;
         slot = "new." + uid();
-        ViewGroup actions = view.findViewById(R.id.header);
-        View help = actions.findViewById(R.id.guide);
-        actions.removeView(help);
-        actions.addView(help, actions.getChildCount() - 1);
         list = view.findViewById(R.id.history);
         send = view.findViewById(R.id.send);
         prompt = view.findViewById(R.id.prompt);
         remote = view.findViewById(R.id.remote);
+        commands = new ChatCommands(this);
         list.setLayoutManager(new LinearLayoutManager(a));
         list.setItemAnimator(null);
         transcript = new Transcript(this);
@@ -82,28 +80,13 @@ final class Chat {
                     if (a.drawer != null) a.drawer.close(true);
                     open(isInstant() ? "" : session(a.instant));
                 });
-        click(
-                view,
-                R.id.usage,
-                () -> {
-                    if (a.drawer != null) a.drawer.close(true);
-                    new ModelUsage(a).show();
-                });
         click(view, R.id.closePane, () -> a.closePane(this));
         click(
                 view,
-                R.id.keys,
+                R.id.editService,
                 () -> {
                     if (a.drawer != null) a.drawer.close(true);
-                    new Sessions(this).details();
-                });
-        click(
-                view,
-                R.id.guide,
-                () -> {
-                    if (a.drawer != null) a.drawer.close(true);
-                    if (isInstant()) new Sessions(this).guide();
-                    else new Settings(this).editCurrentService();
+                    new Settings(this).editCurrentService();
                 });
         click(view, R.id.attach, () -> a.media.choose(this));
         click(view, R.id.model, () -> new Settings(this).modelPicker());
@@ -126,7 +109,7 @@ final class Chat {
         send.setOnClickListener(
                 v -> {
                     JSONObject active = active();
-                    if (stopMode(active)) command(active, "cancel");
+                    if (!isService() && stopMode(active)) command(active, "cancel");
                     else if (collapsed) expand();
                     else submit(false, null, null);
                 });
@@ -140,6 +123,7 @@ final class Chat {
                     public void afterTextChanged(Editable s) {
                         draft.text = s.toString();
                         controls();
+                        commands.suggest();
                     }
                 });
         prompt.setOnEditorActionListener(
@@ -189,6 +173,7 @@ final class Chat {
 
     void restyle() {
         controls();
+        commands.restyle();
         transcript.notifyDataSetChanged();
         if (a.connected) files();
     }
@@ -196,6 +181,7 @@ final class Chat {
     void detach() {
         SessionDrawer overlay = view.findViewById(R.id.drawerOverlay);
         if (overlay.menu != null || !a.connected || a.isFinishing()) overlay.close(false);
+        commands.dismiss();
         transcript.previews.clear();
         generation++;
         for (RunWatcher watcher : new ArrayList<>(watchers.values())) watcher.stop();
@@ -226,6 +212,7 @@ final class Chat {
         if (value == collapsed) return;
         collapsed = value;
         if (value) {
+            commands.dismiss();
             a.keyboard(false);
             prompt.clearFocus();
         }
@@ -268,37 +255,39 @@ final class Chat {
                 external = current.optBoolean("marui_execution") && remote.isChecked();
         JSONObject active = active();
         boolean busy = active != null || sending || loading;
-        View keys = view.findViewById(R.id.keys);
-        ((ImageButton) keys).setImageResource(R.drawable.ic_info);
-        keys.setContentDescription("세션 정보");
-        ImageButton guide = view.findViewById(R.id.guide);
-        guide.setVisibility(instant || service && !closed() ? View.VISIBLE : View.GONE);
-        guide.setImageResource(instant ? R.drawable.ic_help : R.drawable.ic_edit);
-        guide.setContentDescription(instant ? "Instant 맥락 관리 안내" : "서비스 세션 편집");
+        view.findViewById(R.id.editService)
+                .setVisibility(service && !closed() ? View.VISIBLE : View.GONE);
         String target = instant ? "새 일반 대화" : "Instant로 이동";
         view.findViewById(R.id.brand).setContentDescription(target);
         int width = a.getResources().getConfiguration().screenWidthDp;
-        view.findViewById(R.id.usage)
-                .setVisibility(
-                        a.models.isEmpty() || a.secondary != null && width < 760
-                                ? View.GONE
-                                : View.VISIBLE);
-        view.findViewById(R.id.brand)
-                .setTranslationX(
-                        a.secondary == null && width <= 420 && !a.models.isEmpty()
-                                ? -a.theme.dp(width * .08f)
-                                : 0);
         TextView speech = view.findViewById(R.id.speech);
         speech.setText(target);
-        speech.setVisibility(
-                a.secondary == null && width >= (a.models.isEmpty() ? 355 : 361)
-                        ? View.VISIBLE
-                        : View.GONE);
+        speech.setVisibility(a.secondary == null && width >= 355 ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.closePane)
                 .setVisibility(a.secondary == null ? View.GONE : View.VISIBLE);
-        view.findViewById(R.id.serviceNotice).setVisibility(service ? View.VISIBLE : View.GONE);
-        view.findViewById(R.id.composer).setVisibility(service ? View.GONE : View.VISIBLE);
-        remote.setVisibility(current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
+        boolean command = commands.matches();
+        view.findViewById(R.id.serviceNotice)
+                .setVisibility(service && !command ? View.VISIBLE : View.GONE);
+        boolean commandsOnly = service || (closed() && !external);
+        int actions = commandsOnly ? View.GONE : View.VISIBLE;
+        view.findViewById(R.id.attach).setVisibility(actions);
+        view.findViewById(R.id.plan).setVisibility(actions);
+        view.findViewById(R.id.model).setVisibility(commandsOnly ? View.INVISIBLE : View.VISIBLE);
+        int lines =
+                commandsOnly
+                                || command
+                                        && width
+                                                > a.getResources().getConfiguration().screenHeightDp
+                        ? 1
+                        : 2;
+        if (prompt.getMinLines() != lines) prompt.setMinLines(lines);
+        if (commandsOnly != a.getString(R.string.command_hint).contentEquals(prompt.getHint()))
+            prompt.setHint(
+                    commandsOnly
+                            ? a.getString(R.string.command_hint)
+                            : sample("promptPlaceholders"));
+        remote.setVisibility(
+                !service && current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
         remote.setEnabled(!busy);
         Button plan = view.findViewById(R.id.plan);
         plan.setTextColor(draft.plan ? a.theme.accent : a.theme.muted);
@@ -322,21 +311,25 @@ final class Chat {
                                 ? backend(str(current, "backend"))
                                         + " 모델과 추론 수준은 새 대화에서 선택할 수 있습니다."
                                 : "");
-        note.setVisibility(note.length() > 0 ? View.VISIBLE : View.GONE);
+        note.setVisibility(
+                !commandsOnly && lines > 1 && note.length() > 0 ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.attach).setEnabled(!external && !sending && !closed());
-        prompt.setEnabled(!sending && !loading && (!closed() || external) && (!external || !busy));
-        boolean stop = stopMode(active);
+        prompt.setEnabled(!sending && !loading && (!external || !busy));
+        boolean stop = !service && stopMode(active);
+        boolean resume = !service && closed() && !external && draft.text.trim().isEmpty();
         send.setImageResource(
-                stop
-                        ? R.drawable.ic_stop
-                        : closed() && !external ? R.drawable.ic_resume : R.drawable.ic_send);
+                stop ? R.drawable.ic_stop : resume ? R.drawable.ic_resume : R.drawable.ic_send);
         send.setContentDescription(
-                stop ? "응답 중지" : closed() && !external ? "대화 재개" : collapsed ? "입력창 열기" : "보내기");
+                stop
+                        ? "응답 중지"
+                        : collapsed ? "입력창 열기" : resume ? "대화 재개" : command ? "명령어 실행" : "보내기");
         send.setEnabled(
-                !loading
-                        && !sending
-                        && !str(current, "status").equals("unavailable")
-                        && (!external || !busy));
+                prompt.isEnabled()
+                        && (command
+                                || collapsed
+                                || resume
+                                || stop
+                                || !commandsOnly && !str(current, "status").equals("unavailable")));
         send.setAlpha(send.isEnabled() ? 1f : .5f);
         view.findViewById(R.id.empty)
                 .setVisibility(
@@ -524,8 +517,11 @@ final class Chat {
     }
 
     void submit(boolean keep, String reply, String previous) {
-        if (sending || loading || isService() || !send.isEnabled()) return;
+        if (sending || loading || !send.isEnabled()) return;
+        if (reply == null && commands.execute()) return;
+        if (isService() || str(current, "status").equals("unavailable")) return;
         if (closed() && !remote.isChecked()) {
+            if (!draft.text.trim().isEmpty()) return;
             String p = path();
             int stamp = generation;
             a.run(
@@ -834,6 +830,7 @@ final class Chat {
     }
 
     void catalogLoaded() {
+        commands.suggest();
         if (!draft.selectedModel && !sending) applyModel();
         controls();
     }
@@ -875,12 +872,21 @@ final class Chat {
                 e -> {
                     if (alive(stamp)) polling = false;
                 });
-        if (tick++ % 3 == 0 && !isService())
-            a.run(
-                    () -> client.get(S + "/" + id + "/tool-jobs"),
-                    j -> {
-                        if (alive(stamp)) transcript.jobs(rows(j, "jobs"));
-                    },
-                    e -> {});
+        if (tick++ % 3 == 0 || transcript.hasActiveJobs()) refreshJobs();
+    }
+
+    private int jobsVersion;
+
+    void refreshJobs() {
+        if (isService() || sid().isEmpty() || !a.foreground) return;
+        int stamp = generation, version = ++jobsVersion;
+        String url = path() + "/tool-jobs";
+        Gateway client = a.api;
+        a.run(
+                () -> client.get(url),
+                j -> {
+                    if (alive(stamp) && jobsVersion == version) transcript.jobs(rows(j, "jobs"));
+                },
+                e -> {});
     }
 }

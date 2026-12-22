@@ -1736,6 +1736,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     continue
                 item = tool_runtime.receipt(j)
                 item["turn_id"] = j["turn_id"]
+                item["background"] = bool(j["background"])
                 if j["job_id"] in db.tool_runtime.questions:
                     item["question"]=db.tool_runtime.questions[j["job_id"]][0]
                 item["progress"]=db.tool_runtime.progress.get(j["job_id"])
@@ -3260,7 +3261,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         await db.event(result, "turn.queued", request_id=result["request_id"])
         return tid
 
-    async def events(sid, tid, cursor=0):
+    async def events(sid, tid, cursor=0, work=None):
         heartbeat = time.monotonic() + SSE_HEARTBEAT
         while True:
             async with db.lock:
@@ -3270,9 +3271,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 rows = await db.all(
                     "SELECT * FROM events WHERE turn_id=? AND sequence>? ORDER BY sequence LIMIT 64", (tid, cursor),
                 )
+                jobs = None
+                if work and turn["status"] not in TERMINAL and len(rows) < 64:
+                    jobs = await work.changed(db, sid, tid)
             for row in rows:
                 cursor = row["sequence"]
                 yield row
+            if jobs is not None:
+                yield {"event_type": "work.jobs", "payload": encoded({"jobs": jobs})}
             if not rows and turn["status"] in TERMINAL:
                 return
             if time.monotonic() >= heartbeat:
@@ -3281,9 +3287,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not rows:
                 await asyncio.sleep(0.12)
 
-    async def session_stream(sid, tid, cursor=0):
-        async for row in events(sid, tid, cursor):
-            if row:
+    async def session_stream(sid, tid, cursor=0, work=None):
+        async for row in events(sid, tid, cursor, work):
+            if row and row["event_type"] == "work.jobs":
+                yield f"event: work.jobs\ndata: {row['payload']}\n\n"
+            elif row:
                 yield f"id: {row['sequence']}\nevent: {row['event_type']}\ndata: {row['payload']}\n\n"
             else:
                 yield ": heartbeat\n\n"
@@ -5128,7 +5136,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return streaming(follow(), turn_id)
 
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/events")
-    async def replay_events(session_id: str, turn_id: str,
+    async def replay_events(session_id: str, turn_id: str, work: bool = False,
                             last_event_id: Annotated[int, Header(ge=0, alias="Last-Event-ID")] = 0, who=Owner):
         async with db.lock:
             await session_row(who["owner_id"], session_id)
@@ -5138,7 +5146,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("events_expired", 410, "Events unavailable. Retrieve the turn status endpoint.")
             if last_event_id > (cursor["seq"] or 0):
                 raise ApiError("invalid_event_cursor", 400)
-        return streaming(session_stream(session_id, turn_id, last_event_id), turn_id)
+        return streaming(session_stream(session_id, turn_id, last_event_id,
+                          task_progress.LiveJobs(who["owner_id"]) if work else None), turn_id)
 
     @app.post("/v1/chat/completions")
     async def completion(request: Request, body: Completion, who=Owner):

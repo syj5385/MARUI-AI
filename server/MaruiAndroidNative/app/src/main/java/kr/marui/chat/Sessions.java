@@ -39,13 +39,6 @@ final class Sessions {
                 });
         click(
                 p.page,
-                R.id.drawerGuide,
-                () -> {
-                    p.close();
-                    a.browse(ORIGIN + "/guides");
-                });
-        click(
-                p.page,
                 R.id.drawerKeys,
                 () -> {
                     p.close();
@@ -419,18 +412,6 @@ final class Sessions {
                                 a.refresh();
                             });
                 });
-    }
-
-    void guide() {
-        Page info = new Page(a, "Instant 대화 안내");
-        info.text("짧은 질문과 요청을 이어 가는 대화입니다. 일반 대화와 지침, 장기기억을 공유합니다.");
-        info.heading("맥락 초기화");
-        int min = a.instant.optInt("context_minutes"), limit = a.instant.optInt("context_limit");
-        info.text(min > 0 ? "마지막 응답 후 " + min + "분이 지나면 새 맥락으로 시작합니다." : "시간에 따른 자동 초기화가 꺼져 있습니다.");
-        info.text("‘새로운 주제로 시작하자’라고 요청할 수 있습니다. 대화 기록과 장기기억은 유지됩니다.");
-        info.heading("맥락 압축");
-        info.text((limit > 0 ? limit / 1024 + "K 토큰에 도달하면" : "맥락이 길어지면") + " 다음 요청 전에 요약합니다.");
-        info.action("확인", info::close);
     }
 
     void details() {

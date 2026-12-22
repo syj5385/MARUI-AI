@@ -17,15 +17,27 @@ final class VaultSettings {
     final MainActivity a;
     final Gateway api;
     final Page p;
-    final boolean usage;
+
+    enum Section {
+        ITEMS("비밀값 목록"),
+        LINKS("도구 연결 관리"),
+        USAGE("사용 현황");
+        final String title;
+
+        Section(String title) {
+            this.title = title;
+        }
+    }
+
+    final Section section;
     JSONObject data;
     final Map<String, String> accounts = new HashMap<>(), tools = new HashMap<>();
 
-    VaultSettings(MainActivity a, boolean usage) {
+    VaultSettings(MainActivity a, Section section) {
         this.a = a;
         this.api = a.api;
-        this.usage = usage;
-        p = secure(usage ? "사용 현황" : "비밀값 목록", false);
+        this.section = section;
+        p = secure(section.title, false);
     }
 
     Page secure(String title, boolean compact) {
@@ -46,8 +58,11 @@ final class VaultSettings {
                         accounts.put(str(item, "id"), str(item, "label"));
                     for (JSONObject tool : rows(data, "tools"))
                         tools.put(str(tool, "id"), str(tool, "name"));
-                    if (usage) usage();
-                    else items();
+                    switch (section) {
+                        case ITEMS -> items();
+                        case USAGE -> usage();
+                        case LINKS -> new VaultLinks(this).render();
+                    }
                 });
     }
 
@@ -202,6 +217,34 @@ final class VaultSettings {
                 .setTextColor(p.t.red);
     }
 
+    static Map<String, EditText> secretFields(Page dialog, JSONArray defs, boolean required) {
+        Map<String, EditText> inputs = new LinkedHashMap<>();
+        for (JSONObject field : rows(defs)) {
+            String id = str(field, "id"),
+                    type = str(field, "kind"),
+                    title = str(field, "label", kind(type));
+            boolean multi = type.matches("certificate|custom|ssh_key");
+            String purpose = str(field, "purpose");
+            EditText input =
+                    dialog.input(
+                            title
+                                    + (required && field.optBoolean("required", true)
+                                            ? " (필수)"
+                                            : "")
+                                    + (purpose.isEmpty() ? "" : " · " + purpose),
+                            "",
+                            multi || required ? 65536 : 4096);
+            input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            input.setInputType(
+                    InputType.TYPE_CLASS_TEXT
+                            | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                            | (multi ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
+            if (multi) input.setMinLines(3);
+            inputs.put(id, input);
+        }
+        return inputs;
+    }
+
     void edit(JSONObject item) {
         boolean fresh = item == null;
         Page dialog = secure(fresh ? "비밀값 신규 등록" : "상세 정보 및 수정", true);
@@ -219,26 +262,7 @@ final class VaultSettings {
                                 .put(obj("id", "username", "kind", "username"))
                                 .put(obj("id", "password", "kind", "password"))
                         : arr(item, "fields");
-        Map<String, EditText> inputs = new LinkedHashMap<>();
-        for (JSONObject field : rows(defs)) {
-            String id = str(field, "id"),
-                    type = str(field, "kind"),
-                    title = str(field, "label", kind(type));
-            boolean multi = type.matches("certificate|custom|ssh_key");
-            String purpose = str(field, "purpose");
-            EditText input =
-                    dialog.input(
-                            title + (purpose.isEmpty() ? "" : " · " + purpose),
-                            "",
-                            multi ? 65536 : 4096);
-            input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-            input.setInputType(
-                    InputType.TYPE_CLASS_TEXT
-                            | InputType.TYPE_TEXT_VARIATION_PASSWORD
-                            | (multi ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
-            if (multi) input.setMinLines(3);
-            inputs.put(id, input);
-        }
+        Map<String, EditText> inputs = secretFields(dialog, defs, false);
         if (!fresh) {
             TextView affected = dialog.text(impact(item));
             affected.setVisibility(View.GONE);
@@ -309,7 +333,10 @@ final class VaultSettings {
         a.run(
                 () -> {
                     try {
-                        return api.post(PATH, body);
+                        JSONObject result = api.post(PATH, body);
+                        if (!result.optBoolean("ok"))
+                            throw new java.io.IOException("저장 결과를 확인하지 못했습니다. 목록을 새로고침하세요.");
+                        return result;
                     } finally {
                         body.remove("values");
                     }
@@ -323,7 +350,10 @@ final class VaultSettings {
                 e -> {
                     dialog.lock(false);
                     if (!dialog.open()) return;
-                    if (e instanceof Gateway.Failure f && "vault_changed".equals(f.code)) {
+                    if (e instanceof Gateway.Failure f
+                            && ("vault_changed".equals(f.code)
+                                    || "tool_version_changed".equals(f.code)
+                                    || "vault_review_required".equals(f.code))) {
                         dialog.footer.removeAllViews();
                         dialog.action(
                                 "목록 새로고침",

@@ -322,6 +322,32 @@ public class DrawerSettingsTest {
     }
 
     @Test
+    public void lastFieldScrollsUpToRevealMenuBelowAndDismissesWithoutSaving() throws Exception {
+        Page page = new Page(a, "목록");
+        for (int i = 0; i < 22; i++) page.text("설정 항목");
+        List<String> values = new ArrayList<>();
+        for (int i = 0; i < 16; i++) values.add("항목 " + i);
+        Dropdown select = page.select("선택", values, 10, i -> fail("닫기로 선택이 바뀌었습니다."));
+        await(select::isAttachedToWindow);
+        RenderTest.capture(page.page, "dropdown-bottom");
+        ScrollView scroll = page.page.findViewById(R.id.scroll);
+        scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+        select.performClick();
+        assertTrue(select.popup.isShowing());
+        assertFalse(select.popup.isAboveAnchor());
+        android.graphics.Rect anchor = new android.graphics.Rect();
+        select.getDrawingRect(anchor);
+        scroll.offsetDescendantRectToMyCoords(select, anchor);
+        assertTrue(
+                anchor.bottom - scroll.getScrollY() + select.popup.getHeight() + a.theme.dp(4)
+                        <= scroll.getHeight());
+        select.popup.dismiss();
+        assertEquals(0, scroll.getPaddingBottom());
+        assertEquals(10, select.getSelectedItemPosition());
+        page.close();
+    }
+
+    @Test
     public void modelAndCachePreferences() throws Exception {
         Page p = new Page(a, "일반 설정");
         new Settings(c).common(p);
@@ -329,13 +355,23 @@ public class DrawerSettingsTest {
         RenderTest.capture(p.page, "general-settings");
         idle();
         View normal = p.body.getChildAt(1), instant = p.body.getChildAt(2);
-        Spinner list = normal.findViewById(R.id.modelDropdown);
-        Spinner quick = instant.findViewById(R.id.modelDropdown);
+        Dropdown list = normal.findViewById(R.id.modelDropdown);
+        Dropdown quick = instant.findViewById(R.id.modelDropdown);
         assertEquals(3, list.getCount());
         assertEquals(2, quick.getCount());
         assertEquals(1, list.getSelectedItemPosition());
         assertTrue(api.puts.isEmpty());
-        list.setSelection(2);
+        assertTrue(list.performClick());
+        assertNotNull(list.popup);
+        assertEquals(list.getWidth(), list.popup.getWidth());
+        assertTrue(list.popup.isShowing());
+        ScrollView menu = (ScrollView) list.popup.getContentView();
+        assertTrue(menu.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+        LinearLayout entries = (LinearLayout) menu.getChildAt(0);
+        assertTrue(entries.getChildAt(1).isSelected());
+        RenderTest.capture(p.page, "dropdown-open", list);
+        entries.getChildAt(2).performClick();
+        assertNull(list.popup);
         RenderTest.capture(p.page, "model-change");
         await(() -> "claude".equals(str(api.general, "default_backend")) && !p.saving);
         assertTrue(api.general.isNull("default_reasoning_effort"));

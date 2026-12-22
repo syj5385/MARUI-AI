@@ -6,9 +6,11 @@
     <TextView android:id="@+id/modelChannel"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:textStyle="bold" android:paddingBottom="8dp"/>
-    <Spinner android:id="@+id/modelDropdown"
-        android:layout_width="match_parent" android:layout_height="48dp"
-        android:spinnerMode="dropdown" android:saveEnabled="false"/>
+    <kr.marui.chat.Dropdown android:id="@+id/modelDropdown"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:drawableEnd="@drawable/ic_dropdown" android:drawablePadding="8dp"
+        android:paddingHorizontal="12dp" android:paddingVertical="8dp" android:gravity="center_vertical"
+        android:minHeight="48dp" android:layout_marginTop="4dp" android:saveEnabled="false"/>
     <SeekBar android:id="@+id/reasoning"
         android:layout_width="match_parent" android:layout_height="44dp"
         android:saveEnabled="false"/>

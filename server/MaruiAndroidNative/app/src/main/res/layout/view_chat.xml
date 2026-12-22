@@ -20,6 +20,14 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="vertical">
+            <Button
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/older"
+                android:tag="action" style="@style/Action"
+                android:text="@string/older_text"
+                android:visibility="gone"
+                android:layout_gravity="center_horizontal" />
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -55,14 +63,14 @@
                         android:gravity="center"
                         android:paddingTop="8dp" />
                 </LinearLayout>
-                <Button
-                    android:layout_width="wrap_content"
+                <include
+                    android:id="@+id/chatCommands"
+                    layout="@layout/dropdown_list"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:id="@+id/older"
-                    android:tag="action" style="@style/Action"
-                    android:text="@string/older_text"
-                    android:visibility="gone"
-                    android:layout_gravity="top|center_horizontal" />
+                    android:layout_gravity="bottom"
+                    android:layout_marginHorizontal="10dp"
+                    android:visibility="gone" />
             </FrameLayout>
             <TextView
                 android:layout_width="match_parent"

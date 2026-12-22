@@ -4,7 +4,6 @@ import static kr.marui.chat.Json.*;
 import static kr.marui.chat.MainActivity.click;
 
 import android.graphics.Typeface;
-import android.text.method.LinkMovementMethod;
 import android.view.*;
 import android.widget.*;
 
@@ -56,6 +55,15 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         String id = str(item, "turn_id");
         if (item.has("superseded_by_turn_id") && !item.isNull("superseded_by_turn_id")) return;
         int index = id.isEmpty() ? -1 : find(id);
+        if (RunWatcher.pending(item) && !item.has("_received"))
+            set(
+                    item,
+                    "_received",
+                    index < 0
+                            ? System.currentTimeMillis()
+                            : items.get(index).optLong("_received", System.currentTimeMillis()));
+        if (!running(item) && jobs.containsKey(id))
+            jobs.get(id).removeIf(j -> j.has("background") && !j.optBoolean("background"));
         if (index < 0) {
             items.add(item);
             notifyItemInserted(items.size() - 1);
@@ -71,28 +79,111 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
     }
 
+    static boolean finished(JSONObject job) {
+        return !job.isNull("finished") && !Boolean.FALSE.equals(job.opt("finished"))
+                || str(job, "status")
+                        .matches("completed|failed|cancelled|interrupted|timeout|timed_out");
+    }
+
+    boolean hasActiveJobs() {
+        for (List<JSONObject> group : jobs.values())
+            for (JSONObject job : group) if (!finished(job)) return true;
+        for (JSONObject t : items) if (t.has("job") && !finished(child(t, "job"))) return true;
+        return false;
+    }
+
     void jobs(List<JSONObject> result) {
+        Map<String, List<JSONObject>> next = new LinkedHashMap<>();
+        Set<String> standalone = new HashSet<>();
         for (JSONObject job : result) {
             String id = str(job, "turn_id");
             if (id.isEmpty()) {
-                upsert(
-                        obj(
-                                "turn_id",
-                                "job:" + str(job, "job_id"),
-                                "job",
-                                job,
-                                "created_at",
-                                str(job, "created")),
-                        true);
+                String key = "job:" + str(job, "job_id");
+                standalone.add(key);
+                int i = find(key);
+                if (i < 0 || !child(items.get(i), "job").toString().equals(job.toString()))
+                    upsert(
+                            obj("turn_id", key, "job", job, "created_at", str(job, "created")),
+                            true);
             } else {
-                List<JSONObject> group = jobs.computeIfAbsent(id, k -> new ArrayList<>());
-                group.removeIf(j -> str(j, "job_id").equals(str(job, "job_id")));
-                group.add(job);
                 int i = find(id);
-                if (i >= 0) notifyItemChanged(i);
+                if (i >= 0
+                        && !running(items.get(i))
+                        && job.has("background")
+                        && !job.optBoolean("background")
+                        && !finished(job)) continue;
+                next.computeIfAbsent(id, k -> new ArrayList<>()).add(job);
             }
         }
+        for (int i = items.size() - 1; i >= 0; i--) {
+            JSONObject t = items.get(i);
+            String key = str(t, "turn_id");
+            if (t.has("job") && key.startsWith("job:") && !standalone.contains(key)) {
+                items.remove(i);
+                notifyItemRemoved(i);
+            }
+        }
+        Set<String> changed = new HashSet<>(jobs.keySet());
+        changed.addAll(next.keySet());
+        for (String id : changed) {
+            int i = find(id);
+            if (i >= 0 && !String.valueOf(jobs.get(id)).equals(String.valueOf(next.get(id))))
+                notifyItemChanged(i);
+        }
+        jobs.clear();
+        jobs.putAll(next);
         c.controls();
+    }
+
+    // Keep streaming updates away from interactive cards, approval inputs and media.
+    void updateWork(int index) {
+        boolean follow = !c.list.canScrollVertically(1);
+        notifyItemChanged(index, "work");
+        if (follow) c.bottom();
+    }
+
+    @Override
+    public void onBindViewHolder(Cell h, int pos, List<Object> payloads) {
+        JSONObject t = items.get(pos);
+        if (!payloads.isEmpty() && RunWatcher.pending(t)) {
+            work(h.itemView, t);
+        } else onBindViewHolder(h, pos);
+    }
+
+    static String finalText(JSONObject t) {
+        if (RunWatcher.pending(t) || !"completed".equals(str(t, "status"))) return "";
+        JSONObject m = child(t, "message");
+        String text = str(m, "content"), prefix = str(m, "progress");
+        if (!prefix.isEmpty()
+                && text.startsWith(prefix)
+                && !text.substring(prefix.length()).trim().isEmpty())
+            return text.substring(prefix.length()).trim();
+        return text;
+    }
+
+    private void work(View root, JSONObject t) {
+        root.<WorkProgress>findViewById(R.id.workProgress).bind(a.theme, t);
+        JSONObject m = child(t, "message");
+        String raw = str(m, "content");
+        String note =
+                RunWatcher.pending(t) || !"completed".equals(str(t, "status"))
+                        ? raw
+                        : raw.equals(finalText(t)) ? "" : str(m, "progress").trim();
+        LinearLayout prose = root.findViewById(R.id.workText);
+        prose.setVisibility(note.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!note.equals(prose.getTag(R.id.workText))) {
+            MarkdownBlocks.bind(a, prose, note, a.theme.cardFont);
+            prose.setTag(R.id.workText, note);
+        }
+        LinearLayout controls = root.findViewById(R.id.workJobs);
+        String key = arr(t, "_workJobs").toString();
+        if (!key.equals(controls.getTag(R.id.workJobs))) {
+            controls.removeAllViews();
+            for (JSONObject j : rows(t, "_workJobs"))
+                if (!j.optBoolean("question_pending") && !j.optBoolean("background"))
+                    job(controls, j);
+            controls.setTag(R.id.workJobs, key);
+        }
     }
 
     @Override
@@ -129,12 +220,13 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         JSONObject t = items.get(pos), m = child(t, "message"), in = child(t, "input");
         View root = h.itemView;
         Appearance theme = a.theme;
-        String tid = str(t, "turn_id"),
-                question = str(in, "content"),
-                answer = str(m, "content"),
-                state = str(t, "status");
+        String tid = str(t, "turn_id"), question = str(in, "content"), state = str(t, "status");
         LinearLayout actions = root.findViewById(R.id.actions),
                 extra = root.findViewById(R.id.extras);
+        LinearLayout media = root.findViewById(R.id.finalMedia);
+        media.removeAllViews();
+        root.findViewById(R.id.workText).setTag(R.id.workText, null);
+        root.findViewById(R.id.workJobs).setTag(R.id.workJobs, null);
         actions.removeAllViews();
         extra.removeAllViews();
         theme.paint(root);
@@ -164,27 +256,25 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         ((TextView) root.findViewById(R.id.sender)).setText(source);
         box.setBackground(theme.shape(theme.surface, 14, true));
         ((MessageLayout) root).setCardPercent(theme.percent);
-        TextView content = root.findViewById(R.id.content);
-        content.setTextSize(theme.cardFont);
-        content.setLineSpacing(0, 1.18f);
-        content.setMovementMethod(LinkMovementMethod.getInstance());
-        String copy = answer;
-        if (answer.isEmpty() && running(t) && arr(t, "approvals").length() == 0) {
-            answer = str(t, "progressText");
-            if (answer.isEmpty()) answer = state.equals("queued") ? "대기열에서 기다리는 중…" : "응답을 준비하는 중…";
-        }
-        a.render(content, answer);
-        content.setVisibility(answer.isEmpty() ? View.GONE : View.VISIBLE);
+        work(root, t);
+        String copy = finalText(t);
+        MarkdownBlocks.bind(a, root.findViewById(R.id.answerBlocks), copy, theme.cardFont);
         if (!str(t, "error").isEmpty())
             label(extra, str(child(theme.labels, "errors"), str(t, "error"), str(t, "error")))
                     .setTextColor(theme.red);
         if (!str(t, "backend_message").isEmpty()) label(extra, str(t, "backend_message"));
-        for (JSONObject report : rows(t, "reports")) {
-            String s = str(report, "message", str(report, "text"));
-            if (!s.isEmpty()) label(extra, s);
-        }
         if (t.has("job")) job(extra, child(t, "job"));
-        if (jobs.containsKey(tid)) for (JSONObject job : jobs.get(tid)) job(extra, job);
+        if (jobs.containsKey(tid))
+            for (JSONObject job : jobs.get(tid)) {
+                if (t.has("_workJobs") && !job.optBoolean("background") && !finished(job)) {
+                    boolean asked = false;
+                    for (JSONObject live : rows(t, "_workJobs"))
+                        if (str(live, "job_id").equals(str(job, "job_id"))
+                                && live.optBoolean("question_pending")) asked = true;
+                    if (!asked) continue;
+                }
+                job(extra, job);
+            }
         if (t.has("schedule_result")) {
             String id = str(child(t, "schedule_result"), "source_session_id");
             if (!id.isEmpty()) c.button(extra, "대화창으로 이동", () -> c.open(id));
@@ -219,7 +309,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                                     () -> c.command(t, "retry")));
         }
         List<JSONObject> files = rows(m, "attachments");
-        for (JSONObject f : rows(m, "images")) a.media.thumbnail(extra, f);
+        for (JSONObject f : rows(m, "images")) a.media.thumbnail(media, f);
         for (JSONObject f : rows(in, "attachments"))
             if (str(f, "kind").equals("image") && f.has("url")) a.media.thumbnail(extra, f);
         boolean expense = false;
@@ -231,8 +321,8 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                 continue;
             }
             String type = str(f, "preview");
-            if (type.equals("image")) a.media.thumbnail(extra, f);
-            previews.mount(extra, f);
+            if (type.equals("image")) a.media.thumbnail(media, f);
+            previews.mount(media, f);
             if (type.equals("interactive")
                     && !f.optBoolean("inline")
                     && !f.optBoolean("tool_stream")) {
@@ -244,6 +334,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             if (f.optBoolean("preview_unavailable"))
                 label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
         }
+        box.setVisibility(copy.isEmpty() && media.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         downloads(actions, files, tid);
         View footer = root.findViewById(R.id.footer);
         footer.setVisibility(copy.isEmpty() ? View.GONE : View.VISIBLE);
@@ -254,11 +345,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                 R.id.expand,
                 () -> {
                     Page page = new Page(a, "답변");
-                    TextView full = page.text("");
-                    a.render(full, copy);
-                    full.setTextSize(a.theme.cardFont);
-                    full.setTextIsSelectable(true);
-                    full.setMovementMethod(LinkMovementMethod.getInstance());
+                    MarkdownBlocks.add(a, page.body, copy, a.theme.cardFont);
                     for (JSONObject f : rows(m, "images")) a.media.thumbnail(page.body, f);
                     page.action("답변 복사", () -> a.copy(copy));
                 });
@@ -372,7 +459,50 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
 
     void job(LinearLayout p, JSONObject job) {
         String url = c.path() + "/tool-jobs/" + str(job, "job_id");
-        label(p, str(job, "name") + " · " + str(job, "waiting", str(job, "status")));
+        boolean done = finished(job),
+                cancel = job.optBoolean("cancel") || job.optInt("cancel") != 0;
+        String state =
+                switch (str(job, "status")) {
+                    case "queued" -> "실행 자리 대기";
+                    case "preparing", "ready" -> "실행 준비 중";
+                    case "completed" -> "완료";
+                    case "failed" -> "실패";
+                    case "cancelled" -> "취소됨";
+                    case "interrupted" -> "중단됨";
+                    case "timeout", "timed_out" -> "시간 초과";
+                    default -> done ? "종료" : "실행 중";
+                };
+        String report = WorkProgress.report(child(job, "progress"), true);
+        if (!done)
+            state =
+                    cancel
+                            ? "취소 요청 중"
+                            : job.optJSONObject("question") != null
+                                    ? "입력 대기 중"
+                                    : report.isEmpty() ? str(job, "waiting", state) : report;
+        Runnable stop =
+                () ->
+                        a.run(
+                                () -> a.api.post(url + "/cancel", null),
+                                r -> {
+                                    a.notice("취소를 요청했습니다.");
+                                    c.refreshJobs();
+                                });
+        String caption = str(job, "name") + " · " + state;
+        if (p.getId() == R.id.workJobs) {
+            View row = a.getLayoutInflater().inflate(R.layout.item_work_job, p, false);
+            a.theme.paint(row);
+            TextView info = row.findViewById(R.id.workJobLabel);
+            info.setText(caption);
+            info.setTextSize(a.theme.cardFont * .9f);
+            Button button = row.findViewById(R.id.cancelJob);
+            button.setVisibility(done || cancel ? View.GONE : View.VISIBLE);
+            button.setContentDescription(str(job, "name") + " 실행 취소");
+            button.setOnClickListener(v -> stop.run());
+            p.addView(row);
+            return;
+        }
+        label(p, caption).setTextColor(a.theme.muted);
         if (job.optJSONObject("question") != null)
             c.button(p, "추가 정보 입력", () -> new Cards(c).question(url, child(job, "question")));
         if (job.has("result") && !job.isNull("result"))
@@ -380,14 +510,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                     p,
                     "결과 보기",
                     () -> new Page(a, "실행 결과").text(str(job, "result")).setTextIsSelectable(true));
-        if (!job.optBoolean("finished"))
-            c.button(
-                    p,
-                    "실행 취소",
-                    () ->
-                            a.run(
-                                    () -> a.api.post(url + "/cancel", null),
-                                    r -> a.notice("취소를 요청했습니다.")));
+        if (!done && !cancel) c.button(p, a.getString(R.string.work_cancel), stop);
         downloads(p, rows(job, "files"), "files:" + str(job, "job_id"));
     }
 

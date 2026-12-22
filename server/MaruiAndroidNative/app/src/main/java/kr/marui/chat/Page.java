@@ -307,52 +307,23 @@ final class Page {
                 });
     }
 
-    Spinner select(String title, List<String> values, int position, IntConsumer onSelect) {
-        View row = add(R.layout.item_dropdown);
+    Dropdown select(String title, List<String> values, int position, IntConsumer onSelect) {
+        return select(body, title, values, position, onSelect);
+    }
+
+    Dropdown select(
+            LinearLayout parent,
+            String title,
+            List<String> values,
+            int position,
+            IntConsumer onSelect) {
+        View row = a.getLayoutInflater().inflate(R.layout.item_dropdown, parent, false);
+        parent.addView(row);
+        t.paint(row);
         ((TextView) row.findViewById(R.id.label)).setText(title);
-        Spinner box = row.findViewById(R.id.dropdown);
+        Dropdown box = row.findViewById(R.id.dropdown);
         box.setContentDescription(title);
-        box.setPopupBackgroundDrawable(t.shape(t.surface, 10, true));
-        box.setBackgroundTintList(android.content.res.ColorStateList.valueOf(t.muted));
-        ArrayAdapter<String> adapter =
-                new ArrayAdapter<>(a, R.layout.item_model_option, values) {
-                    public View getView(int i, View v, ViewGroup g) {
-                        View item = super.getView(i, v, g);
-                        t.paint(item);
-                        return item;
-                    }
-
-                    public View getDropDownView(int i, View v, ViewGroup g) {
-                        View item = super.getDropDownView(i, v, g);
-                        t.paint(item);
-                        item.setBackgroundColor(
-                                i == box.getSelectedItemPosition() ? t.soft : t.surface);
-                        return item;
-                    }
-                };
-        box.setAdapter(adapter);
-        if (values.isEmpty()) {
-            box.setEnabled(false);
-            return box;
-        }
-        int initial = Math.min(values.size() - 1, Math.max(0, position));
-        box.setSelection(initial, false);
-        box.setOnItemSelectedListener(
-                new AdapterView.OnItemSelectedListener() {
-                    int selected = initial;
-
-                    public void onNothingSelected(AdapterView<?> v) {}
-
-                    public void onItemSelected(AdapterView<?> parent, View view, int i, long id) {
-                        if (i == selected
-                                || i < 0
-                                || saving
-                                || !open()
-                                || !box.isAttachedToWindow()) return;
-                        selected = i;
-                        onSelect.accept(i);
-                    }
-                });
+        box.bind(this, values, position, onSelect);
         return box;
     }
 

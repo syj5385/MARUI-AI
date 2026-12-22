@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
     VideoPreview playing;
     LivePreview live;
     volatile int epoch;
-    boolean foreground, connected;
+    boolean foreground, connected, usageAllowed;
     io.noties.markwon.Markwon markdown;
     private String pendingSession = "";
     int nextOffset = -1;
@@ -70,7 +70,7 @@ public final class MainActivity extends Activity {
                 });
         markdown =
                 io.noties.markwon.Markwon.builder(this)
-                        .usePlugin(io.noties.markwon.ext.tables.TablePlugin.create(this))
+                        .usePlugin(new MarkdownBlocks())
                         .usePlugin(io.noties.markwon.ext.strikethrough.StrikethroughPlugin.create())
                         .usePlugin(io.noties.markwon.SoftBreakAddsNewLinePlugin.create())
                         .usePlugin(
@@ -91,6 +91,8 @@ public final class MainActivity extends Activity {
         primary = new Chat(this, panes.getChildAt(0));
         media = new Media(this);
         login.findViewById(R.id.menu).setVisibility(View.INVISIBLE);
+        login.findViewById(R.id.guide).setVisibility(View.VISIBLE);
+        login.findViewById(R.id.keys).setVisibility(View.VISIBLE);
         click(login, R.id.guide, () -> browse(ORIGIN + "/guides"));
         click(login, R.id.keys, () -> browse(ORIGIN + "/keys"));
         click(login, R.id.issue, () -> browse(ORIGIN + "/keys"));
@@ -208,6 +210,7 @@ public final class MainActivity extends Activity {
         connected = true;
         account = getSharedPreferences("account_" + scope, MODE_PRIVATE);
         models.clear();
+        usageAllowed = false;
         login.setVisibility(View.GONE);
         shell.setVisibility(View.VISIBLE);
         String initial = pendingSession;
@@ -270,10 +273,11 @@ public final class MainActivity extends Activity {
                         }
                     }
 
-                    return found;
+                    return android.util.Pair.create(found, backends.length() > 0);
                 },
-                found -> {
-                    models.addAll(found);
+                catalog -> {
+                    usageAllowed = catalog.second;
+                    models.addAll(catalog.first);
                     catalogLoaded();
                     if (!warnings.isEmpty()) notice(String.join("\n", warnings));
                 });
@@ -341,6 +345,7 @@ public final class MainActivity extends Activity {
         unread.clear();
         sessions.clear();
         models.clear();
+        usageAllowed = false;
         if (secondary != null) closePane(secondary);
         primary.reset();
         media = new Media(this);
@@ -454,6 +459,7 @@ public final class MainActivity extends Activity {
             drawer.close(true);
             return;
         }
+        if (primary.commands.dismiss() || secondary != null && secondary.commands.dismiss()) return;
         if (secondary != null) {
             closePane(secondary);
             return;
@@ -516,18 +522,6 @@ public final class MainActivity extends Activity {
         InputMethodManager m = getSystemService(InputMethodManager.class);
         if (show) m.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT);
         else m.hideSoftInputFromWindow(v.getWindowToken(), 0);
-    }
-
-    void render(TextView view, String raw) {
-        if (raw.length() > 65536) {
-            view.setText(raw);
-            return;
-        }
-        try {
-            markdown.setMarkdown(view, raw);
-        } catch (RuntimeException e) {
-            view.setText(raw);
-        }
     }
 
     void browse(String url) {

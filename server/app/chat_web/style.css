@@ -505,7 +505,12 @@ body.chat-viewport-lock:has(.pwa-update-banner:not([hidden])) > #app {
 .turn-progress { margin-block: .25rem .55rem; }
 .turn-progress strong { color: var(--ink); font-weight: 600; }
 .work-lines { flex-basis: 100%; min-width: 0; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  max-width: 100%; }
+.work-jobs { flex-basis: 100%; min-width: 0; }
+.work-job { display: flex; align-items: center; gap: .6rem; line-height: 1.45; }
+.work-job span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.work-job button { flex: none; color: var(--accent); background: transparent; border: 0; box-shadow: none; padding: .45rem .2rem; }
+.work-job button:hover { text-decoration: underline; }
 .work-result { min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   color: var(--muted); font-size: .9rem; line-height: 1.7; }
 .work-result.work-failed { color: var(--red); }

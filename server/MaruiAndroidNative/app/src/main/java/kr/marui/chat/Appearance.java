@@ -199,6 +199,7 @@ final class Appearance {
                 if (!tag.equals("primary")) t.setBackground(null);
             }
         }
+        if (v instanceof Dropdown menu) menu.decorate(this);
         if (v instanceof TextView label) {
             switch (tag) {
                 case "drawer-settings" -> {
@@ -225,14 +226,15 @@ final class Appearance {
             if (b.getId() == R.id.swap) b.setBackground(shape(surface, 24, true));
         }
         if (v instanceof ImageView i && v.getId() == R.id.cat) i.setImageBitmap(cat());
-        if (v.isClickable() && !(v instanceof EditText)) {
+        // Selectable text and Markdown links are clickable too. Only buttons get a ripple.
+        if (v.isClickable() && (v instanceof Button || v instanceof ImageButton)) {
             v.setForeground(
                     new RippleDrawable(
                             ColorStateList.valueOf((accent & 0xffffff) | 0x24000000),
                             null,
                             shape(Color.WHITE, 10, false)));
-            v.setFocusable(true);
         }
+        if (v.isClickable() && !(v instanceof EditText)) v.setFocusable(true);
         if (v instanceof ViewGroup g)
             for (int i = 0; i < g.getChildCount(); i++) paint(g.getChildAt(i));
     }

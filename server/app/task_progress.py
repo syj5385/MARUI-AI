@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .backend import backend_message
 from .store import encoded
+from .sheets_mcp_client import SheetsMcpError
 
 NAME = "report_progress"
 GUIDANCE = (
@@ -16,7 +17,7 @@ GUIDANCE = (
     "action or verified result, and optionally the next step and measured counts. Never guess progress, "
     "claim final success, repeat unchanged reports, wait just to report, or include reasoning, private "
     "instructions, credentials, raw records, commands or tool output. Only describe this request. "
-    "Reports remain text, separate from the final answer card in general and Instant chat. The Gateway relays delegated work automatically; "
+    "Reports appear as live text above the final answer card in general and Instant chat. The UI already shows elapsed time and job stages. Report new facts, not timer updates; send completed and total together only for measured units. If a report is rejected, omit sensitive details and continue the task. The Gateway relays delegated work automatically; "
     "do not poll, repeat the request or invent service updates."
 )
 
@@ -41,7 +42,7 @@ class Report(BaseModel):
         return self
 
 
-SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general and Instant chat. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan or grant approval.",
+SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general and Instant chat. Use current and optional next. Pair completed with total only for measured work. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan or grant approval.",
         "inputSchema": Report.model_json_schema()}
 
 
@@ -97,3 +98,58 @@ async def snapshot(db, root):
     return [{**json.loads(r["payload"]), "label": r["label"], "updated_at": r["updated_at"],
              "task_id": r["task_id"], "active": r["status"] == "running" and
              (not r["task_id"] or r["service_status"] == "running")} for r in rows]
+
+
+async def job_stage(db, job, stage):
+    """Persist only a generic stage. Never store job inputs or output in the event log."""
+    if not job["turn_id"] or job["background"] or job["request_id"].startswith(("live:", "scheduled:")):
+        return
+    if await db.one("""SELECT 1 FROM turns t JOIN sessions s USING(session_id)
+            WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND t.status='running'
+              AND t.cancel_requested=0 AND t.superseded_by_turn_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM tool_jobs j WHERE j.owner_id=s.owner_id
+                  AND j.session_id=s.session_id AND j.turn_id=t.turn_id AND j.job_id!=?
+                  AND j.finished IS NULL AND NOT j.background
+                  AND j.request_id NOT LIKE 'live:%' AND j.request_id NOT LIKE 'scheduled:%')""",
+            (job["turn_id"], job["session_id"], job["owner_id"], job["job_id"])):
+        await db.event(job, "turn.progress", stage=stage, source="job")
+
+
+class LiveJobs:
+    """Transient per-stream snapshots. Caller holds db.lock. Never advance the replay cursor."""
+    def __init__(self, owner):
+        self.owner = owner
+        self.next_check = self.revalidate = 0
+        self.signature = self.previous = None
+
+    async def changed(self, db, sid, tid):
+        now = time.monotonic()
+        if now < self.next_check:
+            return None
+        self.next_check = now + .25
+        runtime = db.tool_runtime
+        rows = await db.all("""SELECT job_id,name,status,cancel,turn_id,session_id,owner_id,tool_id,
+                channel,backend,approval,version,error,request_id,binding,bridge,background
+            FROM tool_jobs WHERE owner_id=? AND session_id=? AND turn_id=? AND finished IS NULL
+            AND request_id NOT LIKE 'live:%' AND request_id NOT LIKE 'scheduled:%'
+            ORDER BY created LIMIT 100""", (self.owner, sid, tid))
+        signature = [(j["job_id"], j["status"], j["cancel"], j["background"],
+                      runtime.progress.get(j["job_id"]), j["job_id"] in runtime.questions) for j in rows]
+        if signature == self.signature and now < self.revalidate:
+            return None
+        jobs = []
+        for job in rows:
+            try:
+                await runtime.check(job, for_result=True)
+            except SheetsMcpError:
+                continue
+            jid = job["job_id"]
+            jobs.append(dict(job_id=jid, name=job["name"], status=job["status"],
+                             cancel=bool(job["cancel"]), background=bool(job["background"]),
+                             question_pending=jid in runtime.questions, progress=runtime.progress.get(jid)))
+        self.signature = signature
+        self.revalidate = now + 3
+        if jobs == self.previous:
+            return None
+        self.previous = jobs
+        return jobs

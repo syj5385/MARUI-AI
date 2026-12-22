@@ -258,7 +258,11 @@ class Gateway {
     }
 
     void events(String path, long cursor, EventStream.Sink sink) throws Exception {
-        call(path + "/events", "GET", null, null, null, cursor, sink, 0);
+        call(path + "/events?work=true", "GET", null, null, null, cursor, sink, 0);
+    }
+
+    void reports(String path, EventStream.Sink sink) throws Exception {
+        call(path + "/progress", "GET", null, null, null, 0, sink, 0);
     }
 
     static byte[] read(InputStream in, int max) throws IOException {

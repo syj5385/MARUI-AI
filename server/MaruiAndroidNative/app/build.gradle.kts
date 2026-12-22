@@ -10,8 +10,8 @@ android {
         applicationId = "kr.marui.chat.nativeapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 12
+        versionName = "0.7.0"
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
@@ -30,7 +30,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("io.noties.markwon:core:4.6.2")
-    implementation("io.noties.markwon:ext-tables:4.6.2")
+    implementation("com.atlassian.commonmark:commonmark-ext-gfm-tables:0.13.0")
     implementation("io.noties.markwon:ext-strikethrough:4.6.2")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     testImplementation("junit:junit:4.13.2")

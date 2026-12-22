@@ -387,8 +387,11 @@ async function refreshToolJobs(scrollJobId=null) {
   clearTimeout(jobTimer);
   let wait=30000;
   try {
-    const {jobs} = await api(sessionPath(sid)+"/tool-jobs");
+    const snapshot = await api(sessionPath(sid)+"/tool-jobs");
     if (epoch!==jobEpoch || selected?.session_id!==sid) return;
+    // Live foreground work belongs to the turn. Keep questions and independent jobs actionable.
+    const live = new Set((activeTurns.get(sid) || []).filter(t => t.liveJobs).map(t => t.turnId));
+    const jobs = snapshot.jobs.filter(j => j.background !== false || j.question || !live.has(j.turn_id));
     const keep=new Set(jobs.map(j=>j.job_id));
     for (const [id, {card}] of jobCards) {
       if (keep.has(id)) continue;
@@ -420,7 +423,7 @@ async function refreshToolJobs(scrollJobId=null) {
       jobCards.set(job.job_id, {card, turnId:job.turn_id, time:Date.parse(job.created), finished:job.finished});
       const [label,state,body,cancel]=card.children;
       const current=job.cancel && !job.finished?"취소 요청 중":job.waiting||
-        (job.progress?.current || jobLabels[job.status] || job.status);
+        (job.progress?.current ? workText(job.progress) : jobLabels[job.status] || job.status);
       let prompt=card.querySelector(".sdk-question");
       if(prompt && prompt.dataset.id!==job.question?.id) {prompt.remove();prompt=null;}
       if(job.question && !prompt) {
@@ -4213,9 +4216,14 @@ const progressStages = {
   error: "모델 오류 발생",
 };
 
+function workText(report) {
+  return report.current + (report.total ? " (" + report.completed + "/" + report.total + ")" : "")
+    + (report.next ? "\n" + report.next : "");
+}
+
 function reportLines(reports, fallback) {
   const active = reports.filter(report => report.active);
-  if ([progressStages.preview, progressStages.attachment].includes(fallback) || !active.length || /승인 대기|중지 중|재시도|오류 발생/.test(fallback)) return fallback;
+  if ([progressStages.preview, progressStages.attachment].includes(fallback) || !active.length || /승인 대기|중지 중|재시도|오류 발생|연결을 다시/.test(fallback)) return fallback;
   const lines = active.slice(0, 2).map(report => {
     const count = report.total ? " (" + report.completed + "/" + report.total + ")" : "";
     return (report.label ? report.label + " · " : "") + report.current + count;
@@ -4225,7 +4233,10 @@ function reportLines(reports, fallback) {
     if (stale && fallback) {
       lines[0] = "최근 보고 · " + lines[0];
       lines.push(fallback.split("\n")[0]);
-    } else if (active[0].next) lines.push(active[0].next);
+    } else {
+      if (active[0].next) lines.push(active[0].next);
+      if (fallback === progressStages.tool_returned) lines.push(fallback);
+    }
   }
   return lines.join("\n");
 }
@@ -4243,7 +4254,9 @@ function createProgress(textEl, startTime) {
   const detail = node("div", "provider-message", "");
   detail.hidden = true;
   const heading = node("strong", "", "실행 중");
-  progress.append(heading, dots, elapsed, lines, detail);
+  const jobs = node("div", "work-jobs");
+  jobs.hidden = true;
+  progress.append(heading, dots, elapsed, lines, detail, jobs);
   let fallback = "";
   let reports = [];
   let stream;
@@ -4268,6 +4281,30 @@ function createProgress(textEl, startTime) {
   }
   return {
     progress, detail, update, heading,
+    jobs(rows, sid) {
+      const visible = rows.filter(job => !job.background && !job.question_pending);
+      jobs.hidden = !visible.length;
+      const contents = [];
+      for (const job of visible) {
+        const line = node("div", "work-job");
+        const status = job.cancel ? "취소 요청 중" :
+          job.progress?.current ? workText(job.progress) : jobLabels[job.status] || "처리 중";
+        const label = node("span", "", job.name + " · " + status);
+        const cancel = cardButton("실행 취소", async () => {
+          cancel.disabled = true;
+          try {
+            await api(sessionPath(sid)+"/tool-jobs/"+encodeURIComponent(job.job_id)+"/cancel", "POST");
+          } catch (error) {
+            if (line.isConnected) { cancel.disabled = false; label.textContent = describe(error); }
+          }
+        });
+        cancel.disabled = !!job.cancel;
+        cancel.setAttribute("aria-label", job.name + " 실행 취소");
+        line.append(label, cancel);
+        contents.push(line);
+      }
+      jobs.replaceChildren(...contents);
+    },
     show(message) {
       progress.hidden = !message;
       fallback = message;
@@ -4371,6 +4408,7 @@ function attachTurn(state, textEl, userEl = null) {
   const { progress, detail } = indicator;
   state.indicator = indicator;
   if (state.report) indicator.update([state.report]);
+  if (state.liveJobs) indicator.jobs(state.liveJobs, state.sessionId);
   if (!state.hideProgress) indicator.show(state.updateStatus || state.progressLabel);
   detail.textContent = state.backendMessage;
   detail.hidden = !state.backendMessage;
@@ -4519,6 +4557,17 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
             }
             renderSessions();
           }
+          if (event === "work.jobs") {
+            const before = state.liveJobs || [];
+            state.liveJobs = payload.jobs;
+            if (isViewing()) {
+              state.indicator.jobs(state.liveJobs, sessionId);
+              const prompt = jobs => jobs.filter(j => j.question_pending || j.background).map(j => j.job_id).join(",");
+              if (prompt(before) !== prompt(state.liveJobs) ||
+                  state.liveJobs.some(j => !j.background && jobCards.has(j.job_id))) void refreshToolJobs();
+            }
+            return false;
+          }
           if (event === "turn.report") {
             state.report = { ...payload.report, active: true, updated_at: Date.parse(payload.timestamp) / 1000 };
             if (isViewing()) state.indicator.update([state.report]);
@@ -4593,14 +4642,16 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
           arrived = finished.has(event);
           return arrived;
         };
-        const events = request(path + "/events", { headers }).then(stream => readEvents(stream, onFrame));
+        const events = request(path + "/events?work=true", { headers }).then(stream => readEvents(stream, onFrame));
         result = await withResumeStatus(path, isViewing, events, syncApprovals);
         detached = true;
       } catch (error) {
         eventError = error;
+        if (isViewing() && !state.approvals.size) state.indicator.show("연결을 다시 확인하는 중…");
         result = null;
       }
       if (!result) result = await readChatStatus(path, isViewing);
+      if (isViewing() && forwardPending(result) && !state.approvals.size) state.indicator.show(state.progressLabel);
       if (forwardPending(result)) syncApprovals(result);
       if (isViewing() && forwardPending(result)) state.indicator.update(result.reports);
       if (result.superseded_by_turn_id) {

@@ -281,11 +281,17 @@ public class SettingsParityTest {
         RenderTest.capture(memory, "instant-context");
         assertTrue(memory.findViewById(R.id.chevron) instanceof ImageView);
         assertEquals(2, views(memory, R.id.dropdown).size());
-        Spinner time = (Spinner) views(memory, R.id.dropdown).get(0);
+        Dropdown time = (Dropdown) views(memory, R.id.dropdown).get(0);
         assertEquals(10, time.getCount());
         assertEquals("30분", time.getSelectedItem());
         assertTrue(server.saved.isEmpty());
-        time.setSelection(4);
+        await(time::isAttachedToWindow);
+        time.performClick();
+        assertNotNull(time.popup);
+        ScrollView menu = (ScrollView) time.popup.getContentView();
+        assertTrue(time.popup.getHeight() <= a.theme.dp(300));
+        assertTrue(((LinearLayout) menu.getChildAt(0)).getChildAt(4).performClick());
+        assertEquals("1시간", time.getSelectedItem());
         RenderTest.capture(memory, "context-change");
         await(() -> a.instant.optInt("context_minutes") == 60);
         assertEquals(16384, a.instant.getInt("context_limit"));
@@ -309,7 +315,7 @@ public class SettingsParityTest {
 
     @Test
     public void usageOrderedAndSecretsProtected() throws Exception {
-        VaultSettings usage = new VaultSettings(a, true);
+        VaultSettings usage = new VaultSettings(a, VaultSettings.Section.USAGE);
         usage.load();
         await(() -> text(usage.p.body).contains("계정 연결 필요"));
         RenderTest.capture(usage.p.page, "secret-usage");
@@ -317,7 +323,7 @@ public class SettingsParityTest {
         assertTrue(labels.indexOf("거실") < labels.indexOf("서재"));
         assertTrue(labels.contains("영상 조회"));
         assertTrue(labels.contains("다음 실행"));
-        VaultSettings vault = new VaultSettings(a, false);
+        VaultSettings vault = new VaultSettings(a, VaultSettings.Section.ITEMS);
         vault.load();
         await(() -> views(vault.p.body, R.id.editItem).size() == 2);
         RenderTest.capture(vault.p.page, "secret-items");
@@ -413,7 +419,7 @@ public class SettingsParityTest {
 
     @Test
     public void deleteIsScopedToConfirmedRow() throws Exception {
-        VaultSettings vault = new VaultSettings(a, false);
+        VaultSettings vault = new VaultSettings(a, VaultSettings.Section.ITEMS);
         vault.load();
         await(() -> views(vault.p.body, R.id.deleteItem).size() == 2);
         views(vault.p.body, R.id.deleteItem).get(1).performClick();

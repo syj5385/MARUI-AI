@@ -19,12 +19,31 @@ import java.io.*;
 @Config(sdk = 35, qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
 public class RenderTest {
     static void capture(View root, String name) throws Exception {
+        capture(root, name, null);
+    }
+
+    static void capture(View root, String name, Dropdown trigger) throws Exception {
         root.measure(
                 View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(844, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 390, 844);
         Bitmap image = Bitmap.createBitmap(390, 844, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(image));
+        Canvas canvas = new Canvas(image);
+        root.draw(canvas);
+        if (trigger != null) {
+            View menu = trigger.popup.getContentView();
+            int width = trigger.popup.getWidth(), height = trigger.popup.getHeight();
+            menu.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            menu.layout(0, 0, width, height);
+            Rect at = new Rect();
+            trigger.getDrawingRect(at);
+            ((ViewGroup) root).offsetDescendantRectToMyCoords(trigger, at);
+            canvas.translate(
+                    at.left, at.bottom + trigger.getResources().getDisplayMetrics().density * 4);
+            menu.draw(canvas);
+        }
         File dir = new File("build/screens");
         dir.mkdirs();
         try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
@@ -57,6 +76,14 @@ public class RenderTest {
                             "message",
                             obj("content", "이 책을 한 사람에게 선물한다면 누구에게, 어떤 말을 적어 건네고 싶나요?")));
             capture(root, "chat");
+            a.usageAllowed = true;
+            a.primary.prompt.requestFocus();
+            a.primary.prompt.setText("/");
+            capture(root, "chat-commands");
+            View commands = a.primary.view.findViewById(R.id.chatCommands);
+            assertTrue(commands.isShown());
+            assertTrue(commands.getHeight() > 0);
+            a.primary.prompt.setText("");
             a.theme.prefs.edit().putString("marui-chat-theme", "rosewood-amber").apply();
             a.applyTheme();
             capture(root, "dark");

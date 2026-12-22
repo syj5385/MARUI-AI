@@ -7,8 +7,8 @@ import org.json.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * UI-thread state machine. Only the SSE reader owns partial and cursor. Foreground probes never
- * cancel a stream and never submit a chat request.
+ * UI-thread state machine. Only the SSE reader advances the cursor. Foreground probes never cancel
+ * a stream and never submit a chat request.
  */
 final class RunWatcher {
     final Chat chat;
@@ -20,7 +20,7 @@ final class RunWatcher {
     final StringBuilder partial = new StringBuilder();
     final AtomicLong cursor = new AtomicLong();
     final Runnable refresh = this::probe;
-    long rendered, approvalSequence, checkUntil;
+    long approvalSequence, checkUntil;
     boolean checking;
     final Runnable checkFrame = this::checkFrame;
 
@@ -57,7 +57,8 @@ final class RunWatcher {
     boolean streamOpen, probeOpen, probeAgain, eventsAvailable = true;
     int delay = 3000;
     String text = "";
-    JSONArray approvals = new JSONArray();
+    boolean reportsOpen, scheduled;
+    private final Runnable flush = this::renderText;
 
     RunWatcher(Chat chat, String id, int stamp, Runnable finish) {
         this.chat = chat;
@@ -84,6 +85,7 @@ final class RunWatcher {
 
     void stop() {
         stopped = true;
+        a.ui.removeCallbacks(flush);
         a.ui.removeCallbacks(checkFrame);
         chat.transcript.previews.finishTurn(path);
         a.ui.removeCallbacks(refresh);
@@ -109,64 +111,18 @@ final class RunWatcher {
                             cursor.get(),
                             (seq, type, raw) -> {
                                 if (stopped) return false;
+                                if (type.equals("work.jobs")) {
+                                    JSONArray jobs = new JSONObject(raw).getJSONArray("jobs");
+                                    a.ui.post(() -> jobs(jobs));
+                                    return true;
+                                }
                                 if (seq <= cursor.get()) return true;
                                 JSONObject payload = new JSONObject(raw);
                                 cursor.set(seq);
                                 if (type.matches(
                                         "turn.completed|turn.failed|turn.cancelled|turn.timed_out"))
                                     return false;
-                                if (type.startsWith("approval.")) {
-                                    a.ui.post(
-                                            () -> {
-                                                if (!live() || seq <= approvalSequence) return;
-                                                approvalSequence = seq;
-                                                probe();
-                                            });
-                                    return true;
-                                }
-                                if (type.equals("turn.progress")
-                                                && str(payload, "stage").equals("tool")
-                                        || type.equals("turn.report")
-                                                && str(child(payload, "report"), "stage")
-                                                        .equals("tool"))
-                                    a.ui.post(this::lookForVideo);
-                                String progress = "";
-                                if (type.equals("message.delta")) {
-                                    partial.append(str(payload, "delta"));
-                                    if (System.currentTimeMillis() - rendered < 90) return true;
-                                    rendered = System.currentTimeMillis();
-                                } else if (type.equals("turn.progress"))
-                                    progress =
-                                            str(
-                                                    child(a.theme.labels, "progressStages"),
-                                                    str(payload, "stage"),
-                                                    "처리 중…");
-                                else if (type.equals("turn.report"))
-                                    progress = str(child(payload, "report"), "message");
-                                else if (type.equals("plan.preparing")) progress = "계획 중…";
-                                else if (!type.equals("turn.started")) return true;
-                                String current = partial.toString(), label = progress;
-                                a.ui.post(
-                                        () -> {
-                                            if (!live()) return;
-                                            int index = chat.transcript.find(id);
-                                            if (index < 0
-                                                    || !running(chat.transcript.items.get(index)))
-                                                return;
-                                            text = current;
-                                            chat.update(
-                                                    obj(
-                                                            "turn_id",
-                                                            id,
-                                                            "status",
-                                                            "running",
-                                                            "message",
-                                                            obj("content", text),
-                                                            "progressText",
-                                                            label,
-                                                            "approvals",
-                                                            approvals));
-                                        });
+                                a.ui.post(() -> frame(seq, type, payload));
                                 return true;
                             });
                     return true;
@@ -175,9 +131,169 @@ final class RunWatcher {
                 this::streamEnded);
     }
 
+    private int index() {
+        return live() ? chat.transcript.find(id) : -1;
+    }
+
+    private void jobs(JSONArray jobs) {
+        int i = index();
+        if (i < 0) return;
+        JSONObject t = chat.transcript.items.get(i);
+        if (!running(t)) return;
+        JSONArray old = arr(t, "_workJobs");
+        boolean refresh = !separateJobs(old).equals(separateJobs(jobs));
+        boolean first = !t.has("_workJobs");
+        if (old.length() > 0 && jobs.length() == 0 && "tool".equals(str(t, "_stage")))
+            stage(t, "tool_returned");
+        set(t, "_workJobs", jobs);
+        t.remove("_reconnecting");
+        if (refresh) chat.refreshJobs();
+        if (first || refresh) chat.transcript.notifyItemChanged(i);
+        else chat.transcript.updateWork(i);
+    }
+
+    private java.util.Set<String> separateJobs(JSONArray jobs) {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (JSONObject job : rows(jobs))
+            if (job.optBoolean("question_pending") || job.optBoolean("background"))
+                ids.add(str(job, "job_id") + ":" + job.optBoolean("question_pending"));
+        return ids;
+    }
+
+    private void stage(JSONObject t, String stage) {
+        set(t, "_stage", stage);
+        set(t, "progressText", str(child(a.theme.labels, "progressStages"), stage, "처리 중…"));
+    }
+
+    private void renderText() {
+        scheduled = false;
+        int i = index();
+        if (i < 0) return;
+        JSONObject t = chat.transcript.items.get(i);
+        if (!running(t)) return;
+        text = partial.toString();
+        set(t, "message", obj("content", text));
+        chat.transcript.updateWork(i);
+    }
+
+    private void frame(long seq, String type, JSONObject payload) {
+        int i = index();
+        if (i < 0) return;
+        JSONObject t = chat.transcript.items.get(i);
+        if (!running(t)) return;
+        t.remove("_reconnecting");
+        if (type.startsWith("approval.")) {
+            if (seq > approvalSequence) {
+                approvalSequence = seq;
+                probe();
+            }
+            return;
+        }
+        switch (type) {
+            case "turn.started" -> {
+                set(t, "status", "running");
+                set(t, "progressText", "서버에서 요청을 준비하는 중…");
+                chat.update(t);
+                return;
+            }
+            case "message.delta" -> {
+                partial.append(str(payload, "delta"));
+                stage(t, "writing");
+                t.remove("backend_message");
+                if (!scheduled) {
+                    scheduled = true;
+                    a.ui.postDelayed(flush, 90);
+                }
+                return;
+            }
+            case "turn.progress" -> {
+                String phase = str(payload, "stage");
+                if (phase.equals("tool") && !"job".equals(str(payload, "source"))) lookForVideo();
+                stage(t, phase);
+                set(t, "backend_message", str(payload, "backend_message"));
+                if (phase.equals("preview") || phase.equals("attachment")) {
+                    a.ui.removeCallbacks(flush);
+                    scheduled = false;
+                    partial.setLength(0);
+                    text = "";
+                    set(t, "message", obj("content", ""));
+                }
+            }
+            case "turn.report" -> {
+                JSONObject report = child(payload, "report");
+                set(report, "active", true);
+                long at = WorkProgress.timestamp(str(payload, "timestamp"));
+                set(report, "updated_at", (at > 0 ? at : System.currentTimeMillis()) / 1000.0);
+                mergeReports(t, new JSONArray().put(report));
+            }
+            case "settings.instructions_updated",
+                            "settings.memory_updated",
+                            "settings.memory_deleted",
+                            "markdown.updated" ->
+                    stage(t, "model_wait");
+            case "plan.preparing" -> set(t, "progressText", "계획 중…");
+            case "settings.instructions_updating" -> set(t, "progressText", "대화 지침 업데이트 중…");
+            case "settings.memory_preparing" -> set(t, "progressText", "장기기억에 저장할 내용 확인 중…");
+            case "settings.memory_updating" -> set(t, "progressText", "장기기억 업데이트 중…");
+            default -> {
+                return;
+            }
+        }
+        chat.transcript.updateWork(i);
+    }
+
+    private static void mergeReports(JSONObject t, JSONArray reports) {
+        JSONArray old = arr(t, "reports");
+        if (old.length() > 0
+                && (reports.length() == 0
+                        || old.optJSONObject(0).optDouble("updated_at", 0)
+                                > reports.optJSONObject(0).optDouble("updated_at", 0))) return;
+        set(t, "reports", reports);
+    }
+
+    // The original event stream ends on handoff. Child reports have no replay id.
+    private void followReports() {
+        if (reportsOpen || !a.foreground || !path.matches(Gateway.TURN)) return;
+        reportsOpen = true;
+        a.run(
+                () -> {
+                    api.reports(
+                            path,
+                            (seq, type, raw) -> {
+                                if (stopped) return false;
+                                if (type.equals("work.reports")) {
+                                    JSONArray reports = new JSONArray(raw);
+                                    a.ui.post(
+                                            () -> {
+                                                int i = index();
+                                                if (i < 0) return;
+                                                JSONObject t = chat.transcript.items.get(i);
+                                                if (!pending(t)) return;
+                                                mergeReports(t, reports);
+                                                chat.transcript.updateWork(i);
+                                            });
+                                }
+                                return true;
+                            });
+                    return true;
+                },
+                x -> reportsOpen = false,
+                e -> reportsOpen = false);
+    }
+
+    private void reconnecting() {
+        int i = index();
+        if (i < 0) return;
+        JSONObject t = chat.transcript.items.get(i);
+        if (!pending(t)) return;
+        set(t, "_reconnecting", true);
+        chat.transcript.updateWork(i);
+    }
+
     private void streamEnded(Exception e) {
         if (!live()) return;
         streamOpen = false;
+        if (e != null) reconnecting();
         if (e instanceof Gateway.Failure f && f.status == 410) eventsAvailable = false;
         if (e instanceof Gateway.Failure f && f.status == 429) {
             failure(f);
@@ -212,16 +328,24 @@ final class RunWatcher {
 
                     if (result.has("approvals")) {
                         approvalSequence = Math.max(approvalSequence, seq);
-                        approvals = arr(result, "approvals");
                     }
-                    if (running(result)
-                            && !text.isEmpty()
-                            && str(child(result, "message"), "content").isEmpty()) {
-                        try {
-                            result.put("message", obj("content", text));
-                        } catch (JSONException ignored) {
-                        }
+                    int currentIndex = index();
+                    if (currentIndex < 0) {
+                        stop();
+                        return;
                     }
+                    JSONObject old = chat.transcript.items.get(currentIndex);
+                    if (running(result)) {
+                        for (String key : new String[] {"progressText", "_stage", "_workJobs"})
+                            if (old.has(key)) set(result, key, old.opt(key));
+                        if (!text.isEmpty() || str(old, "_stage").matches("preview|attachment"))
+                            set(result, "message", obj("content", text));
+                    }
+                    if (pending(result) && old.has("reports"))
+                        mergeReports(result, arr(old, "reports"));
+                    if (!running(result)
+                            && old.has("_workJobs")
+                            && arr(old, "_workJobs").length() > 0) chat.refreshJobs();
                     delay = 3000;
                     chat.update(result);
                     if (!pending(result)) {
@@ -229,10 +353,14 @@ final class RunWatcher {
                         a.refresh();
                         return;
                     }
+                    if (!running(result)
+                            && !"approval".equals(str(child(result, "plan"), "phase"))
+                            && !running(child(result, "marui_forward"))) followReports();
                     if (!streamOpen
                             && running(result)
                             && eventsAvailable
-                            && approvals.length() == 0) a.ui.postDelayed(this::start, 500);
+                            && arr(result, "approvals").length() == 0)
+                        a.ui.postDelayed(this::start, 500);
                     later(probeAgain ? 0 : 3000);
                 },
                 e -> {
@@ -282,6 +410,7 @@ final class RunWatcher {
             a.notice(a.error(e));
             return;
         }
+        reconnecting();
         if (delay == 3000) a.notice("연결을 다시 시도하는 중…");
         int wait = e instanceof Gateway.Failure f ? f.wait * 1000 : 0;
         later(Math.max(wait, delay));

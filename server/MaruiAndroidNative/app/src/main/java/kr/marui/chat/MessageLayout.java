@@ -33,7 +33,10 @@ public final class MessageLayout extends LinearLayout {
         int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
         int width =
                 available > 0 ? Math.round(available * percent / 100f) : LayoutParams.MATCH_PARENT;
-        sent.getLayoutParams().width = width;
+        // Constrain wrap_content to the same maximum as the answer. Measure the
+        // timestamp, copy button, attachment names and body together on every bind.
+        LayoutParams bubble = (LayoutParams) sent.getLayoutParams();
+        bubble.leftMargin = Math.max(0, available - Math.max(0, width));
         answer.getLayoutParams().width = width;
         footer.getLayoutParams().width = width;
         super.onMeasure(widthSpec, heightSpec);

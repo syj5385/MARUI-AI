@@ -6,9 +6,15 @@ import static kr.marui.chat.Json.*;
 
 import static org.junit.Assert.*;
 
+import android.content.Intent;
 import android.graphics.*;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.text.Selection;
+import android.text.Spannable;
+import android.text.style.ClickableSpan;
 import android.view.*;
+import android.webkit.WebResourceRequest;
 import android.widget.*;
 
 import androidx.media3.datasource.DataSpec;
@@ -314,6 +320,65 @@ public class PreviewTest {
         assertThrows(IOException.class, () -> api.html(path));
     }
 
+    private static WebResourceRequest request(String url, boolean main) {
+        return new WebResourceRequest() {
+            public Uri getUrl() {
+                return Uri.parse(url);
+            }
+
+            public String getMethod() {
+                return "GET";
+            }
+
+            public boolean isForMainFrame() {
+                return main;
+            }
+
+            public boolean isRedirect() {
+                return false;
+            }
+
+            public boolean hasGesture() {
+                return false;
+            }
+
+            public Map<String, String> getRequestHeaders() {
+                return Collections.emptyMap();
+            }
+        };
+    }
+
+    @Test
+    public void chromiumBootstrapIsLocalButNavigationAndRemoteResourcesStayBlocked() {
+        HtmlPreview.Client client =
+                new HtmlPreview.Client(new HtmlPreview(cards, obj("url", path)));
+        String bootstrap = "data:text/html;charset=utf-8;base64,";
+        assertNull(client.shouldInterceptRequest(null, request(bootstrap, true)));
+        assertNull(client.shouldInterceptRequest(null, request(bootstrap + "PGgxPg==", true)));
+        assertTrue(client.shouldOverrideUrlLoading(null, request(bootstrap, true)));
+        assertNull(client.shouldInterceptRequest(null, request("about:srcdoc", false)));
+        assertNull(
+                client.shouldInterceptRequest(null, request("data:image/png;base64,AA==", false)));
+        assertEquals(
+                403,
+                client.shouldInterceptRequest(null, request(bootstrap, false)).getStatusCode());
+        for (String url :
+                new String[] {
+                    "file:///private",
+                    "content://private",
+                    Gateway.ORIGIN + path,
+                    "https://example.org/",
+                    HtmlPreview.ORIGIN + "/fonts/unknown"
+                }) {
+            for (boolean main : new boolean[] {true, false}) {
+                assertEquals(
+                        403,
+                        client.shouldInterceptRequest(null, request(url, main)).getStatusCode());
+                assertTrue(client.shouldOverrideUrlLoading(null, request(url, main)));
+            }
+        }
+    }
+
     @Test
     public void transcriptShowsHtmlBeforeMessageChannel() throws Exception {
         api.conn = new Connection(new URL(Gateway.ORIGIN + path + "?preview=true"));
@@ -359,7 +424,179 @@ public class PreviewTest {
     }
 
     @Test
-    public void messageWidthsMatchOnFirstLayoutResizeAndReuse() {
+    public void markdownTextHasNoRippleButSupportsSelectionAndLinkTaps() throws Exception {
+        String url = "https://example.org/guide";
+        String answer =
+                "정산 결과를 확인했습니다.\n\n[안내 보기]("
+                        + url
+                        + ")\n\n"
+                        + "| 날짜 | 금액 |\n| --- | ---: |\n| 12/01 | 5,000원 |\n\n확인 완료";
+        a.primary.update(
+                obj(
+                        "turn_id",
+                        "feedback",
+                        "status",
+                        "completed",
+                        "message",
+                        obj("content", answer)));
+        View root = a.findViewById(R.id.root);
+        RenderTest.capture(root, "answer-default");
+        View article = root.findViewById(R.id.article);
+        LinearLayout blocks = article.findViewById(R.id.answerBlocks);
+        TextView text = blocks.findViewById(R.id.content);
+        LinearLayout grid = blocks.findViewById(R.id.markdownGrid);
+        TextView cell = (TextView) ((LinearLayout) grid.getChildAt(1)).getChildAt(1);
+        for (int i = 0; i < 2; i++) {
+            if (i == 1) a.theme.paint(article);
+            for (TextView part : new TextView[] {text, cell, (TextView) blocks.getChildAt(2)}) {
+                assertTrue(part.isTextSelectable());
+                part.setHovered(true);
+                part.setPressed(true);
+                assertNull(part.getForeground());
+                part.setPressed(false);
+                part.setHovered(false);
+            }
+            for (int id : new int[] {R.id.expand, R.id.copyAnswer})
+                assertTrue(article.findViewById(id).getForeground() instanceof RippleDrawable);
+        }
+        Spannable body = (Spannable) text.getText();
+        Selection.setSelection(body, 0, 2);
+        assertEquals(
+                "정산",
+                body.subSequence(text.getSelectionStart(), text.getSelectionEnd()).toString());
+        Selection.removeSelection(body);
+        ClickableSpan link = body.getSpans(0, body.length(), ClickableSpan.class)[0];
+        int offset = body.getSpanStart(link) + 1;
+        int line = text.getLayout().getLineForOffset(offset);
+        float x = text.getTotalPaddingLeft() + text.getLayout().getPrimaryHorizontal(offset);
+        float y = text.getTotalPaddingTop() + text.getLayout().getLineBaseline(line);
+        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent tap = MotionEvent.obtain(0, 10, action, x, y, 0);
+            try {
+                assertTrue(text.getMovementMethod().onTouchEvent(text, body, tap));
+            } finally {
+                tap.recycle();
+            }
+        }
+        Intent intent = Shadows.shadowOf(a).getNextStartedActivity();
+        assertEquals(Intent.ACTION_VIEW, intent.getAction());
+        assertEquals(url, intent.getDataString());
+        article.findViewById(R.id.expand).performClick();
+        TextView full = a.dialogs.get(a.dialogs.size() - 1).findViewById(R.id.content);
+        assertTrue(full.isTextSelectable());
+        assertNull(full.getForeground());
+    }
+
+    @Test
+    public void ledgerTablesStayAlignedAsCardWidthChanges() throws Exception {
+        String answer =
+                "회계기간은 **11월 21일~12월 20일**입니다.\n거래원장의 "
+                        + "`지출`"
+                        + " 항목을 확인했습니다.\n\n"
+                        + "3. **가계부 누락 의심 내역**\n\n"
+                        + "   | 날짜 | 거래처 | 금액 |\n"
+                        + "   | --- | :--- | ---: |\n"
+                        + "   | 11/22 | 케이알산업 | 13,000원 |\n"
+                        + "   | 11/28 | 이마트 동탄점 | 63,480원 |\n"
+                        + "   | 11/29 | CU | 6,400원 |\n"
+                        + "   | 12/04 | 쿠팡이츠 | 28,900원 |\n"
+                        + "   | 12/05 | 하이프라자 | 4,200원 |\n\n"
+                        + "금액을 확인해 주세요.";
+        a.primary.update(
+                obj("turn_id", "ledger", "status", "completed", "message", obj("content", answer)));
+        View root = a.findViewById(R.id.root);
+        RenderTest.capture(root, "ledger");
+        LinearLayout blocks = root.findViewById(R.id.answerBlocks);
+        assertEquals(
+                ((TextView) blocks.getChildAt(0)).getText().toString(), 3, blocks.getChildCount());
+        assertTrue(((TextView) blocks.getChildAt(2)).getText().toString().contains("금액을 확인"));
+        MarkdownTable table = (MarkdownTable) blocks.getChildAt(1);
+        LinearLayout grid = (LinearLayout) table.getChildAt(0);
+        assertEquals(6, grid.getChildCount());
+        for (int width : new int[] {170, 920, 265}) {
+            table.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            table.layout(0, 0, width, table.getMeasuredHeight());
+            assertEquals(width == 170, table.canScrollHorizontally(1));
+            int x = -1;
+            for (int j = 0; j < grid.getChildCount(); j++) {
+                LinearLayout row = (LinearLayout) grid.getChildAt(j);
+                assertNull(row.getBackground());
+                TextView amount = (TextView) row.getChildAt(2);
+                if (x == -1) x = amount.getLeft();
+                assertEquals(x, amount.getLeft());
+                assertEquals(grid.getWidth(), amount.getRight());
+                assertEquals(1, amount.getLineCount());
+                assertEquals(Gravity.RIGHT, amount.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
+                if (j == 2) assertEquals("63,480원", amount.getText().toString());
+            }
+        }
+        assertFalse(table.canScrollHorizontally(1));
+        MarkdownBlocks.bind(a, blocks, "~~~text\n| a | b |\n|---|---|\n| x | y |\n~~~", 16);
+        assertEquals(1, blocks.getChildCount());
+        assertTrue(((TextView) blocks.getChildAt(0)).getText().toString().contains("| x | y |"));
+    }
+
+    @Test
+    public void wideTableAtLargeCardSizeCanReachLastColumn() throws Exception {
+        String answer =
+                "**정산 내역**\n\n| 날짜 | 구분 | 거래처 | 항목 | 금액 |\n"
+                        + "|---|:---:|---|---|---:|\n"
+                        + "| 12/01 | 식비 | 동탄점 | 아주 긴 항목 이름입니다 | **1,280,450원** |\n"
+                        + "| 12/02 | 기타 | 매장 | 배송비 | 3,000원 |";
+        a.theme.cardFont = 22;
+        a.theme.face = a.theme.family(1);
+        a.primary.update(
+                obj("turn_id", "large", "status", "completed", "message", obj("content", answer)));
+        View root = a.findViewById(R.id.root);
+        root.findViewById(R.id.older).setVisibility(View.VISIBLE);
+        RenderTest.capture(root, "wide-table");
+        assertTrue(
+                root.findViewById(R.id.older).getBottom()
+                        <= root.findViewById(R.id.stage).getTop());
+        LinearLayout blocks = root.findViewById(R.id.answerBlocks);
+        MarkdownTable table = (MarkdownTable) blocks.getChildAt(1);
+        assertTrue(table.canScrollHorizontally(1));
+        LinearLayout grid = table.findViewById(R.id.markdownGrid);
+        table.scrollTo(grid.getWidth(), 0);
+        assertFalse(table.canScrollHorizontally(1));
+        assertEquals(grid.getWidth(), table.getScrollX() + table.getWidth());
+        LinearLayout row = (LinearLayout) grid.getChildAt(1);
+        TextView amount = (TextView) row.getChildAt(4);
+        assertEquals("1,280,450원", amount.getText().toString());
+        assertEquals(1, amount.getLineCount());
+        assertEquals(grid.getWidth(), amount.getRight());
+        assertTrue(row.getChildAt(3).getHeight() <= row.getHeight());
+        RenderTest.capture(root, "wide-table-end");
+    }
+
+    @Test
+    public void shortBubbleKeepsMetadataAndRightEdge() throws Exception {
+        a.primary.update(
+                obj(
+                        "turn_id",
+                        "short",
+                        "status",
+                        "completed",
+                        "created_at",
+                        "2026-12-22T01:30:00Z",
+                        "input",
+                        obj("content", "좋아"),
+                        "message",
+                        obj("content", "다음부터는 짧은 메시지에 맞춰 말풍선 너비를 줄일게요.")));
+        View root = a.findViewById(R.id.root);
+        RenderTest.capture(root, "short-bubble");
+        View user = root.findViewById(R.id.user), answer = root.findViewById(R.id.contentBox);
+        TextView time = root.findViewById(R.id.time);
+        assertTrue(user.getWidth() < answer.getWidth());
+        assertTrue(time.length() > 0);
+        assertEquals(0, time.getLayout().getEllipsisCount(0));
+        assertEquals(user.getRight(), ((View) user.getParent()).getWidth());
+    }
+
+    @Test
+    public void shortAndLongMessagesRespectCardLimitOnResizeAndReuse() {
         Chat chat = a.primary;
         Transcript transcript = chat.transcript;
         transcript.upsert(
@@ -377,21 +614,40 @@ public class PreviewTest {
                 false);
         Transcript.Cell holder = transcript.onCreateViewHolder(chat.list, 0);
         View row = holder.itemView;
-        for (int percent : new int[] {80, 100, 40, 75}) {
-            a.theme.percent = percent;
-            transcript.onBindViewHolder(holder, 0);
-            for (int pixels : new int[] {362, 240, 480}) {
-                row.measure(
-                        View.MeasureSpec.makeMeasureSpec(pixels, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                row.layout(0, 0, pixels, row.getMeasuredHeight());
-                View sent = row.findViewById(R.id.user), answer = row.findViewById(R.id.contentBox);
-                assertEquals(Math.round(pixels * percent / 100f), answer.getWidth());
-                assertEquals(answer.getWidth(), sent.getWidth());
-                assertEquals(answer.getWidth(), row.findViewById(R.id.footer).getWidth());
-                assertEquals(pixels, sent.getRight());
-                assertEquals(0, answer.getLeft());
-                assertTrue(row.findViewById(R.id.copy).getRight() <= sent.getWidth());
+        for (String prompt :
+                new String[] {"네", "긴 메시지의 너비는 답변 카드와 동일하게 맞춰집니다. ".repeat(12), "짧은 글"}) {
+            transcript.upsert(
+                    obj(
+                            "turn_id",
+                            "t",
+                            "status",
+                            "completed",
+                            "input",
+                            obj("content", prompt),
+                            "message",
+                            obj("content", "확인했습니다.")),
+                    false);
+            for (int percent : new int[] {80, 100, 40, 75}) {
+                a.theme.percent = percent;
+                transcript.onBindViewHolder(holder, 0);
+                for (int pixels : new int[] {362, 240, 480}) {
+                    row.measure(
+                            View.MeasureSpec.makeMeasureSpec(pixels, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                    row.layout(0, 0, pixels, row.getMeasuredHeight());
+                    View sent = row.findViewById(R.id.user),
+                            answer = row.findViewById(R.id.contentBox);
+                    assertEquals(Math.round(pixels * percent / 100f), answer.getWidth());
+                    assertTrue(sent.getWidth() <= answer.getWidth());
+                    if (prompt.length() > 50) assertEquals(answer.getWidth(), sent.getWidth());
+                    else if (answer.getWidth() >= 280)
+                        assertTrue(sent.getWidth() < answer.getWidth());
+                    assertTrue(sent.getWidth() >= row.findViewById(R.id.copy).getWidth());
+                    assertEquals(answer.getWidth(), row.findViewById(R.id.footer).getWidth());
+                    assertEquals(pixels, sent.getRight());
+                    assertEquals(0, answer.getLeft());
+                    assertTrue(row.findViewById(R.id.copy).getRight() <= sent.getWidth());
+                }
             }
         }
     }

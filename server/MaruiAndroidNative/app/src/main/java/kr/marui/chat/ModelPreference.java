@@ -16,7 +16,7 @@ final class ModelPreference {
     final Settings settings;
     final boolean instant;
     final String prefix, title;
-    final Spinner models;
+    final Dropdown models;
     final SeekBar slider;
     final LinearLayout ticks;
     final List<JSONObject> options = new ArrayList<>();
@@ -63,7 +63,6 @@ final class ModelPreference {
         JSONObject config = instant ? a.instant : a.general;
         String backend = str(config, prefix + "backend"), id = str(config, prefix + "model");
         effort = str(config, prefix + "reasoning_effort");
-        models.setOnItemSelectedListener(null);
         options.clear();
         index = 0;
         if (!instant) options.add(obj());
@@ -85,42 +84,17 @@ final class ModelPreference {
                     m.length() == 0
                             ? (instant ? "Instant 설정을 불러오지 못했습니다." : "자동 기본값")
                             : backend(str(m, "backend")) + " · " + str(m, "name", str(m, "id")));
-        ArrayAdapter<String> adapter =
-                new ArrayAdapter<>(a, R.layout.item_model_option, names) {
-                    @Override
-                    public View getView(int i, View view, ViewGroup parent) {
-                        View item = super.getView(i, view, parent);
-                        page.t.paint(item);
-                        return item;
-                    }
-
-                    @Override
-                    public View getDropDownView(int i, View view, ViewGroup parent) {
-                        View item = super.getDropDownView(i, view, parent);
-                        page.t.paint(item);
-                        item.setBackgroundColor(i == index ? page.t.soft : page.t.surface);
-                        return item;
-                    }
-                };
-        models.setAdapter(adapter);
-        models.setSelection(index, false);
-        models.setEnabled(!a.models.isEmpty() && (!instant || !id.isEmpty()));
-        models.setPopupBackgroundDrawable(page.t.shape(page.t.surface, 10, true));
-        models.setBackgroundTintList(android.content.res.ColorStateList.valueOf(page.t.muted));
-        renderSlider();
-        models.setOnItemSelectedListener(
-                new AdapterView.OnItemSelectedListener() {
-                    public void onNothingSelected(AdapterView<?> parent) {}
-
-                    public void onItemSelected(
-                            AdapterView<?> parent, View view, int position, long rowId) {
-                        if (position == index || position < 0 || page.saving || !page.open())
-                            return;
-                        index = position;
-                        renderSlider();
-                        save();
-                    }
+        models.bind(
+                page,
+                names,
+                index,
+                position -> {
+                    index = position;
+                    renderSlider();
+                    save();
                 });
+        models.setEnabled(!a.models.isEmpty() && (!instant || !id.isEmpty()));
+        renderSlider();
     }
 
     void renderSlider() {

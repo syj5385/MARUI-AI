@@ -646,59 +646,8 @@ final class Tools {
 
     void vault() {
         Page p = new Page(a, "Secret 및 Key");
-        for (String title : new String[] {"비밀값 목록", "도구 연결 관리", "사용 현황"})
-            p.row(
-                    title,
-                    () -> {
-                        if (!title.equals("도구 연결 관리")) {
-                            new VaultSettings(a, title.equals("사용 현황")).load();
-                            return;
-                        }
-                        Page sub = new Page(a, title);
-                        sub.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                        sub.load(
-                                () -> api.get(L + "/vault"),
-                                r -> {
-                                    if (title.equals("도구 연결 관리")) {
-                                        for (JSONObject link : rows(r, "links")) {
-                                            sub.row(
-                                                    str(link, "target"),
-                                                    str(link, "scope") + " · " + str(link, "mode"),
-                                                    () ->
-                                                            Page.confirm(
-                                                                    a,
-                                                                    "이 연결을 해제하면 연결된 예약이 보류될 수"
-                                                                            + " 있습니다.",
-                                                                    "연결 해제",
-                                                                    () ->
-                                                                            sub.save(
-                                                                                    () ->
-                                                                                            api
-                                                                                                    .post(
-                                                                                                            L
-                                                                                                                    + "/vault",
-                                                                                                            obj(
-                                                                                                                    "action",
-                                                                                                                    "detach",
-                                                                                                                    "links",
-                                                                                                                    new JSONArray()
-                                                                                                                            .put(
-                                                                                                                                    link
-                                                                                                                                            .get(
-                                                                                                                                                    "revision")),
-                                                                                                                    "revision",
-                                                                                                                    r
-                                                                                                                            .get(
-                                                                                                                                    "revision"))),
-                                                                                    x ->
-                                                                                            sub
-                                                                                                    .close())));
-                                        }
-                                        if (arr(r, "links").length() == 0)
-                                            sub.text("연결된 도구가 없습니다.");
-                                    }
-                                });
-                    });
+        for (VaultSettings.Section section : VaultSettings.Section.values())
+            p.row(section.title, () -> new VaultSettings(a, section).load());
     }
 
     void runner() {

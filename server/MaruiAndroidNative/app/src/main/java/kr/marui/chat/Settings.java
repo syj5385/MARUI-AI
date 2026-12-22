@@ -386,9 +386,7 @@ final class Settings {
         p.load(
                 () -> api.get(path),
                 file -> {
-                    TextView preview = p.text("");
-                    a.render(preview, str(file, "content"));
-                    preview.setTextIsSelectable(true);
+                    MarkdownBlocks.add(a, p.body, str(file, "content"), a.theme.font);
                     p.action(
                             "편집",
                             () ->

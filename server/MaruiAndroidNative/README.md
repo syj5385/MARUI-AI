@@ -4,6 +4,34 @@
 
 런처는 서버 앱 아이콘의 산타 모자 쓴 고양이 두 마리다. 채팅 상단은 서버의 중앙 고양이 SVG 도형을 테마 색으로 그린다. Instant에서 누르면 새 일반 대화가 열리고 다른 대화에서 누르면 Instant로 돌아간다.
 
+## 실시간 진행과 최종 카드 · 0.7.0
+
+- 일반·Instant 대화에서 [실행 중](screens/live-work.png)에는 경과 시간, 현재 단계, 작업이 보고한 다음 단계와 실측 건수를 표시한다. 중간 설명은 배경 없이 본문 너비로 표시한다. 도구가 동시에 실행되면 각 작업과 취소 동작을 따로 제공한다. 별도 입력이나 권한 승인은 기존 확인 절차를 유지한다.
+- [시각화 카드를 만드는 동안](screens/live-preview.png)에는 임시 본문 대신 생성 단계를 표시한다. 요청이 끝나면 서버가 구분한 중간 설명을 카드 위에 두고 [최종 답변](screens/live-result.png)을 카드에 표시한다. 짧은 일반 답변은 웹과 같이 완료 요약을 생략한다. 구분 정보가 없으면 최종 응답 원문을 보존한다.
+- 작업 상태를 받는 요청은 읽기 전용이다. 앱을 다시 열면 현재 상태를 조회한다. 개별 도구의 완료는 전체 요청 완료와 다르며, 확인할 수 없는 진행률은 표시하지 않는다.
+
+## 답변 본문 터치 효과 · 0.6.2
+
+답변 본문과 표에 마우스를 올리거나 눌러도 문단 전체에 색이 깔리지 않는다. 펼친 답변에서도 글자를 선택하고 링크를 열 수 있다. 앱의 공통 터치 효과는 펼치기와 복사 등 버튼에만 적용한다.
+
+## 도구 연결 관리와 말풍선 · 0.6.1
+
+- **설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리**에서 도구 이름, 파일명 등 대상 ID, 계정 별칭으로 [연결 목록](screens/vault-links.png)을 검색한다. 각 행에서 사용 범위와 수동·조건부·자동 승인, 재승인 필요 여부를 확인한다.
+- **+**를 누르고 도구를 고르면 새 계정을 등록하거나 보관함 계정을 연결할 수 있다. [연필 버튼](screens/vault-link-editor.png)으로 기존 연결의 대상, 사용 범위, 계정과 전달할 필드를 바꾼다. 종류가 같은 필드만 선택할 수 있다. 비밀값 원문은 다시 표시하지 않는다. 저장한 값 자체는 **비밀값 목록**에서 수정한다.
+- [사용 승인 정책](screens/vault-policy.png)의 조건부 승인은 입력 필드와 값, 허용 범위가 일치할 때만 자동 승인한다. 도구 실행 승인은 별개다. **재승인 필요**가 표시되면 변경된 도구와 필드를 확인하고 **저장 및 재승인**을 누른다. 연결 설정을 저장해도 도구를 즉시 실행하지 않는다.
+- 오른쪽 체크박스로 여러 연결을 선택해 승인 방식을 일괄 변경하거나 연결을 해제한다. 재승인이 필요하면 일괄 승인 변경이 제한되고, 사용할 수 없는 연결은 해제만 가능하다. 연결을 해제하면 보관함의 값은 남고 관련 예약이 보류된다.
+- 계정이 바뀌면 함께 변경할 예약을 선택하고 적용·제외 건수를 확인한다. 대상을 옮기면 이전 예약은 새 대상으로 이동하지 않는다. 저장 전에 서버에서 연결이나 도구가 바뀌면 목록을 새로고침한 뒤 다시 확인한다.
+- [짧은 메시지](screens/short-bubble.png)는 내용과 보낸 시각, 복사 버튼이 들어갈 만큼만 오른쪽에 표시한다. 긴 메시지와 첨부 파일명은 AI 카드 너비에서 줄바꿈한다.
+
+## 대화 명령어 · 0.6.0
+
+채팅 입력칸에 `/`를 쓰면 [명령어 목록](screens/chat-commands.png)이 바로 위에 열린다. 글자를 더 입력해 목록을 좁힌 뒤 항목을 누르거나 전송 버튼으로 실행한다. 외부 키보드에서는 ↑·↓로 선택하고 Tab으로 완성하거나 Enter로 실행한다. Esc나 뒤로 가기로 목록을 닫는다.
+
+- `/status`로 현재 창의 세션 정보와 사용량을 확인한다. 저장된 세션의 예약은 **이 세션의 예약**에서 연다.
+- `/usage`로 모델 한도를 확인한다. 허용된 백엔드가 있는 키에서만 목록에 나타난다. 조회에 실패하면 **다시 시도**를 누른다.
+
+일반·Instant 대화와 서비스 채널, 종료된 대화에서 사용할 수 있다. 명령어는 모델에 보내지 않고 입력칸에 첨부한 파일도 전송하지 않는다. 서비스 채널은 일반 메시지 전송을 지원하지 않는다. 종료된 대화에서 명령어를 실행해도 세션은 재개되지 않는다. 명령어 뒤에 설명을 붙인 문장은 일반 메시지로 처리한다.
+
 ## 빌드와 실행
 
 이 폴더를 Android Studio에서 연다. JDK 17, Android SDK 35, Build Tools 35.0.0을 사용한다. Android 8.0(API 26) 이상이 대상이다. 최초 빌드의 의존성 및 Robolectric 테스트 이미지 다운로드에는 인터넷 연결이 필요하다.
@@ -14,7 +42,7 @@
 
 디버그 APK는 `app/build/outputs/apk/debug/app-debug.apk`에 생성된다. 서명 키를 프로젝트에 포함하지 않는다. 배포용 서명과 업데이트 정책은 별도다.
 
-서버 주소는 기존 Android 앱과 같은 `Gateway.ORIGIN`이다. 서버 교체 시 `res/xml/network_security_config.xml`의 허용 호스트 및 `res/raw/caddy_root_ca.crt` 공개 CA도 함께 확인한다. 키 발급과 서버 안내는 외부 브라우저에서 연다. 로그인 성공 후 Android Keystore로 암호화한 키로 자동 연결한다. 앱 알림은 설정 → 예약 및 자동 메시지 → 알림 및 실행에서 별도로 켠다.
+서버 주소는 기존 Android 앱과 같은 `Gateway.ORIGIN`이다. 서버 교체 시 `res/xml/network_security_config.xml`의 허용 호스트 및 `res/raw/caddy_root_ca.crt` 공개 CA도 함께 확인한다. 로그인 화면에서 키 발급과 서버 안내를 누르면 외부 브라우저가 열린다. 로그인 성공 후 Android Keystore로 암호화한 키로 자동 연결한다. 앱 알림은 설정 → 예약 및 자동 메시지 → 알림 및 실행에서 별도로 켠다.
 
 ## 화면 수정 위치
 
@@ -24,11 +52,13 @@
 |---|---|---|
 |시작·로그인·상단|activity_main, view_login, view_header|MainActivity, Gateway, GatewayKeyStore|
 |대화 목록·태그|view_drawer, item_shortcuts, item_session|Sessions, SessionDrawer|
-|기록·작성·대기|view_chat, view_composer, item_message, item_downloads|MessageLayout, Chat, Transcript, EventStream, RunWatcher|
+|진행 상태|view_work_progress, item_work_job|WorkProgress, Transcript, RunWatcher, EventStream|
+|기록·작성·대기|view_chat, view_composer, dropdown_list, item_model_option, item_message, item_downloads|MessageLayout, Chat, ChatCommands, Transcript, EventStream, RunWatcher|
+|답변·표|view_markdown, markdown_table, markdown_row, markdown_cell|MarkdownBlocks, MarkdownTable|
 |테마·크기|assets/ui.json, values, item_theme, item_theme_sample, item_slider, item_card_sample, item_font, res/font|Appearance, DisplaySettings|
-|설정 공통|view_page, view_choices, item_setting, item_choice, item_dropdown, item_inline_input, item_input, view_editor|Page, Settings, ModelPreference, ModelUsage|
+|설정 공통|view_page, view_choices, item_setting, item_choice, item_dropdown, dropdown_list, item_model_option, item_inline_input, item_input, view_editor|Page, Dropdown, Settings, ModelPreference, ModelUsage|
 |도구·예약·서비스|공통 페이지와 선택·입력 행|Tools, Automation, Settings|
-|스킬 라이브러리·비밀값|item_tab, item_panel_bar, item_vault_row|SkillLibrary, Tools, VaultSettings|
+|스킬 라이브러리·비밀값|item_tab, item_panel_bar, item_vault_row, item_vault_link, vault_mapping|SkillLibrary, Tools, VaultSettings, VaultLinks, VaultLinkEditor|
 |Runner 상태|view_runner_status, item_disk, item_slot_chart, item_metric|RunnerMonitor, SlotRing|
 |사진·첨부·알림|item_image, ic_message|Media, ChatImageProvider, SkillFolderReader, MessageService|
 |시각화 카드|item_preview, item_html, assets/preview.html|Previews, HtmlPreview|
@@ -47,10 +77,16 @@
 - YouTube 내장 플레이어와 외부 웹사이트 삽입은 지원하지 않는다. 일반 링크는 외부 앱으로 연다. 카드에서는 자체 포함된 HTML과 인라인 CSS·스크립트를 사용한다. 외부 라이브러리나 원격 이미지를 직접 불러올 수 없다.
 - 기기에서 지원하지 않는 코덱, 서버 변환 실패, 4 MiB를 넘는 HTML 미리보기는 원본 첨부로 확인한다. 실시간 카메라와 Runner는 무음 JPEG 프레임을 이용하며 임의 RTSP 주소나 HLS 재생 목록을 앱에 직접 입력하는 기능은 없다.
 - 설정은 좁은 화면의 단계별 탐색을 중심으로 구현했다. 넓은 화면의 설정 2열, 모든 모션, 일부 카드의 인라인 편집·복원과 웹의 모든 키보드·제스처 동작까지 동일하지는 않다.
-- 예약의 후속 도구 검토·재계획과 Runner 입력, 서비스 생성 전 문서 초안, 스킬 버전 복원·공유 승인, 도구 일괄 작업과 상세 정책, 기존 비밀값의 복잡한 필드 대응과 연결 편집, Runner의 다중 파일 관리·휴지통 등은 일부만 제공하거나 웹에서만 지원한다.
+- 예약의 후속 도구 검토·재계획과 Runner 입력, 서비스 생성 전 문서 초안, 스킬 버전 복원·공유 승인, 도구 일괄 작업과 상세 정책, 도구 연결과 별개로 비밀값을 신규 등록할 때의 사용자 지정 필드 구성, Runner의 다중 파일 관리·휴지통 등은 일부만 제공하거나 웹에서만 지원한다.
 - 웹의 PWA 설치·웹 푸시와 기존 WebView 로컬 데이터 이전은 포함하지 않는다. 일반 설정·대화·예약은 같은 서버 계정의 데이터를 읽고 태그·표시 설정과 전송 전 초안은 기기에서 관리한다. 프로세스 종료 후 작성 중인 초안 복원은 지원하지 않는다.
 
 실기기 검증 범위와 주요 변경은 [작업 기록](CHANGELOG.md)을 참조한다.
+
+## 0.5.1 · 시각화 카드와 대화 가독성
+
+- 시각화 카드는 서버에서 인증한 HTML을 가져와 격리된 프레임에 표시한다. Android WebView의 초기 문서 요청은 내부에서 처리한다. 주 문서 로딩이 실패하면 카드 안에서 오류와 **다시 시도**를 표시한다. 다시 불러오면 저장 전 입력은 초기화될 수 있다.
+- [답변의 표](screens/ledger.png)는 모든 행에 같은 열 너비와 정렬을 사용한다. 행은 가는 선으로 구분한다. 표가 카드보다 넓으면 표 위에서 좌우로 스크롤한다. **펼치기**에서도 같은 방식으로 볼 수 있다. 원문 복사에는 Markdown 표 문법이 포함된다. 한 번에 65,536자를 넘는 문서 또는 표의 전체 칸 수가 1,500개를 넘는 문서는 원문으로 보여 준다.
+- [설정 드롭다운](screens/dropdown-open.png)은 선택칸 바로 아래에서 열린다. 선택한 항목에 체크를 표시한다. 목록 바깥을 누르거나 뒤로 가면 값을 바꾸지 않고 닫힌다. 긴 목록은 목록 안에서 스크롤한다.
 
 ## 0.5.0 · 설정 화면
 
@@ -75,12 +111,12 @@
 
 - 상단의 메뉴를 누르면 헤더 아래에 [대화 목록](screens/chat-list.png)이 열린다. 메뉴를 다시 누르거나 왼쪽으로 밀거나 뒤로 가면 닫힌다. 넓은 창에서는 목록 바깥을 눌러도 닫힌다. 고양이 버튼으로 Instant와 새 일반 대화를 오갈 수 있다.
 - 왼쪽 아래의 **설정**에서 **일반 설정**을 선택한다. [일반 대화와 Instant](screens/general-settings.png)마다 드롭다운에서 모델을 고르고 추론 강도를 슬라이더나 단계 이름으로 선택한다. 모델 선택과 추론 강도 변경은 자동 저장한다. 일반 대화의 자동 기본값은 서버의 기본 선택을 따르고 Instant는 맥락 유지 시간과 토큰 한도를 유지한다.
-- 상단 그래프 아이콘의 **모델 한도** 화면에서 잔여량과 사용량을 전환한다. 캐시, Runner 연결, AI 자율 발화 허용은 스위치로 제어한다. 서비스별 캐시와 스킬 등 복수 선택은 체크박스를 사용한다.
+- `/usage`로 연 **모델 한도** 화면에서 잔여량과 사용량을 전환한다. 캐시, Runner 연결, AI 자율 발화 허용은 스위치로 제어한다. 서비스별 캐시와 스킬 등 복수 선택은 체크박스를 사용한다.
 - 목록 하단의 별 모양 버튼을 누르면 로그인한 서버의 업데이트 내역을 조회한다. 새로고침과 오류 후 다시 시도가 가능하다.
 
 ## 0.3.1 · 대화창 카드 너비와 HTML 표시
 
-카드 가로 크기 비율은 현재 대화창 안에서 보낸 메시지와 AI 답변에 함께 적용한다. 보낸 메시지는 오른쪽, 답변은 왼쪽에 붙는다. HTML 본문은 앱과의 메시지 연결을 기다리지 않고 표시한다. 실행형 카드에서 연결이 지연되면 **다시 연결**로 미리보기를 새로 불러올 수 있다. 서버에 저장하지 않은 입력은 초기화될 수 있다.
+카드 가로 크기 비율은 AI 답변의 너비와 보낸 메시지의 최대 너비에 적용한다. 보낸 메시지는 오른쪽, 답변은 왼쪽에 붙는다. HTML 본문은 앱과의 메시지 연결을 기다리지 않고 표시한다. 실행형 카드에서 연결이 지연되면 **다시 연결**로 미리보기를 새로 불러올 수 있다. 서버에 저장하지 않은 입력은 초기화될 수 있다.
 
 ## 0.3.0 · 시각화 카드와 영상
 

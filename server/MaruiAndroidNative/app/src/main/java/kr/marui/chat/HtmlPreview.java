@@ -74,9 +74,22 @@ final class HtmlPreview extends Previews.Card {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
+            // loadDataWithBaseURL uses an internal data: main request even with an HTTPS
+            // base. A synthetic 403 here replaces the entire document with Chromium's
+            // ERR_HTTP_RESPONSE_CODE_FAILURE page. Leave local loads to WebView.
+            String url = request.getUrl().toString();
+            if ("GET".equals(request.getMethod())) {
+                if (request.isForMainFrame()) {
+                    String prefix = "data:text/html;charset=utf-8;base64,";
+                    if (url.regionMatches(true, 0, prefix, 0, prefix.length())
+                            || url.equals("data:text/html;base64,")) return null;
+                } else if (url.equals("about:srcdoc")
+                        || url.startsWith("data:image/")
+                        || url.startsWith("data:font/")) return null;
+            }
             // Only four compiled font resources are visible to the isolated preview.
             if (!request.isForMainFrame() && "GET".equals(request.getMethod())) {
-                WebResourceResponse font = card.localFont(request.getUrl().toString());
+                WebResourceResponse font = card.localFont(url);
                 if (font != null) return font;
             }
             return new WebResourceResponse(
@@ -86,6 +99,27 @@ final class HtmlPreview extends Previews.Card {
                     "Blocked",
                     Collections.emptyMap(),
                     new ByteArrayInputStream(new byte[0]));
+        }
+
+        private void loadFailed(WebView view, WebResourceRequest request, String reason) {
+            if (!request.isForMainFrame()) return;
+            view.post(
+                    () -> {
+                        if (view == card.web && !card.disposed)
+                            card.failure("카드를 표시할 수 없습니다. " + reason);
+                    });
+        }
+
+        @Override
+        public void onReceivedError(
+                WebView view, WebResourceRequest request, WebResourceError error) {
+            loadFailed(view, request, "WebView " + error.getErrorCode());
+        }
+
+        @Override
+        public void onReceivedHttpError(
+                WebView view, WebResourceRequest request, WebResourceResponse error) {
+            loadFailed(view, request, "HTTP " + error.getStatusCode());
         }
 
         @Override

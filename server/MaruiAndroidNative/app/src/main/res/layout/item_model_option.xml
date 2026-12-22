@@ -2,4 +2,4 @@
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:minHeight="46dp" android:gravity="center_vertical"
     android:paddingHorizontal="10dp" android:paddingVertical="6dp"
-    android:ellipsize="end" android:maxLines="2"/>
+    android:drawablePadding="8dp"/>

@@ -5,6 +5,14 @@ import org.json.*;
 import java.util.*;
 
 final class Json {
+    static void set(JSONObject data, String key, Object value) {
+        try {
+            data.put(key, value);
+        } catch (JSONException error) {
+            throw new IllegalArgumentException(error);
+        }
+    }
+
     static JSONObject obj(Object... pairs) {
         JSONObject j = new JSONObject();
         try {

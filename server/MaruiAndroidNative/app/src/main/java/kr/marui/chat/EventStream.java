@@ -14,7 +14,13 @@ final class EventStream {
         StringBuilder data = new StringBuilder();
         while ((line = input.readLine()) != null) {
             if (line.isEmpty()) {
-                if (data.length() > 0 && id > cursor) {
+                // Live snapshots are not replay events. They have no id and must never
+                // consume the next numbered delta, approval or completion.
+                if (data.length() > 0
+                        && id == 0
+                        && (type.equals("work.jobs") || type.equals("work.reports"))) {
+                    if (!sink.event(0, type, data.toString())) break;
+                } else if (data.length() > 0 && id > cursor) {
                     cursor = id;
                     if (!sink.event(id, type, data.toString())) break;
                 }
