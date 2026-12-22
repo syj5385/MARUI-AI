@@ -26,10 +26,12 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     final List<JSONObject> items = new ArrayList<>();
     private final Map<String, List<JSONObject>> jobs = new HashMap<>();
     private final Set<String> expanded = new HashSet<>();
+    final Approvals reviews;
     final Chat c;
     final MainActivity a;
 
     Transcript(Chat chat) {
+        reviews = new Approvals(chat);
         c = chat;
         a = c.a;
     }
@@ -42,6 +44,8 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
 
     void clear() {
         items.clear();
+        reviews.clear();
+        expanded.clear();
         jobs.clear();
         notifyDataSetChanged();
     }
@@ -159,7 +163,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         content.setLineSpacing(0, 1.18f);
         content.setMovementMethod(LinkMovementMethod.getInstance());
         String copy = answer;
-        if (answer.isEmpty() && running(t)) {
+        if (answer.isEmpty() && running(t) && arr(t, "approvals").length() == 0) {
             answer = str(t, "progressText");
             if (answer.isEmpty()) answer = state.equals("queued") ? "대기열에서 기다리는 중…" : "응답을 준비하는 중…";
         }
@@ -190,6 +194,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         JSONObject plan = child(t, "plan");
         if (plan.length() > 0) plan(extra, t, plan);
         approvals(extra, t, c.turn(t));
+        reviews.notices(extra, t);
         if (m.has("clarification") && pos == items.size() - 1 && !c.isService()) {
             JSONObject q = child(m, "clarification");
             label(extra, str(q, "question")).setTypeface(Typeface.DEFAULT_BOLD);
@@ -222,20 +227,11 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             if (type.equals("image")) a.media.thumbnail(extra, f);
             if (type.equals("interactive"))
                 c.button(extra, "실행 및 실시간 보기", () -> new Cards(c).controls(f));
+            if (f.optBoolean("preview_unavailable"))
+                label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
             if (type.equals("ui")) label(extra, "HTML 미리보기는 웹 채팅에서 지원합니다.");
         }
-        if (!files.isEmpty()) {
-            c.button(
-                    actions,
-                    expanded.contains(tid) ? "첨부 파일  ∧" : "첨부 파일  ∨",
-                    () -> {
-                        if (!expanded.remove(tid)) expanded.add(tid);
-                        int index = find(tid);
-                        if (index >= 0) notifyItemChanged(index);
-                    });
-            if (expanded.contains(tid))
-                for (JSONObject f : files) c.button(actions, str(f, "name"), () -> a.media.save(f));
-        }
+        downloads(actions, files, tid);
         View footer = root.findViewById(R.id.footer);
         footer.getLayoutParams().width = width;
         footer.setVisibility(copy.isEmpty() ? View.GONE : View.VISIBLE);
@@ -349,6 +345,12 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                         ? original
                         : Gateway.S + "/" + session(source) + "/turns/" + str(source, "turn_id");
         for (JSONObject approval : rows(t, "approvals")) {
+            if (approval.optJSONObject("vault_review") != null
+                    || approval.optJSONObject("execution") != null
+                    || approval.optBoolean("temporary_secret")) {
+                reviews.mount(p, path + "/approvals/" + str(approval, "id"), approval, false);
+                continue;
+            }
             c.button(
                     p,
                     "승인 대기 · " + str(approval, "title"),
@@ -374,6 +376,56 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                             a.run(
                                     () -> a.api.post(url + "/cancel", null),
                                     r -> a.notice("취소를 요청했습니다.")));
-        for (JSONObject f : rows(job, "files")) c.button(p, str(f, "name"), () -> a.media.save(f));
+        downloads(p, rows(job, "files"), "files:" + str(job, "job_id"));
+    }
+
+    void downloads(LinearLayout parent, List<JSONObject> files, String key) {
+        if (files.isEmpty()) return;
+        boolean open = expanded.contains(key);
+        Button toggle = c.button(parent, "첨부 파일", () -> {});
+        LinearLayout list =
+                (LinearLayout)
+                        a.getLayoutInflater().inflate(R.layout.item_downloads, parent, false);
+        parent.addView(list);
+        list.setVisibility(open ? View.VISIBLE : View.GONE);
+        toggle.setSelected(open);
+        androidx.core.view.ViewCompat.setStateDescription(toggle, open ? "펼침" : "접힘");
+        toggle.setOnClickListener(
+                v -> {
+                    boolean visible = list.getVisibility() != View.VISIBLE;
+                    if (visible) expanded.add(key);
+                    else expanded.remove(key);
+                    list.setVisibility(visible ? View.VISIBLE : View.GONE);
+                    toggle.setSelected(visible);
+                    androidx.core.view.ViewCompat.setStateDescription(
+                            toggle, visible ? "펼침" : "접힘");
+                });
+        Map<String, Integer> totals = new HashMap<>(), seen = new HashMap<>();
+        for (JSONObject f : files) totals.merge(str(f, "name"), 1, Integer::sum);
+        for (JSONObject f : files) {
+            String name = str(f, "name");
+            String label =
+                    name
+                            + (totals.get(name) > 1
+                                    ? " (" + seen.merge(name, 1, Integer::sum) + "번째 파일)"
+                                    : "");
+            String purpose =
+                    switch (str(f, "purpose")) {
+                        case "temporary" -> "임시";
+                        case "cache" -> "캐시";
+                        case "delivery" -> "전달용";
+                        case "reusable" -> "재사용";
+                        case "permanent" -> "장기 보관용";
+                        case "unknown" -> "미분류";
+                        default -> "";
+                    };
+            Button b =
+                    c.button(
+                            list,
+                            label + (purpose.isEmpty() ? "" : " · " + purpose),
+                            () -> a.media.save(f));
+            b.setContentDescription(label + " 다운로드");
+            if (!purpose.isEmpty()) b.setTooltipText("도구가 제안한 용도입니다. 저장 위치나 보관 기간은 바뀌지 않습니다.");
+        }
     }
 }

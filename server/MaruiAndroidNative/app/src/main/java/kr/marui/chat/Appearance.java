@@ -22,6 +22,7 @@ final class Appearance {
     final MainActivity app;
     final SharedPreferences prefs;
     final JSONObject labels;
+    int approvalAction, approvalSecondary, approvalEmphasis;
     int bg,
             surface,
             text,
@@ -71,9 +72,21 @@ final class Appearance {
         soft = color(t, "accentSoft");
         bubble = color(t, "userBubble");
         red = Color.parseColor(dark ? "#FFA1AA" : "#AD303F");
+        approvalAction = readable(accent, surface, text);
+        approvalSecondary = readable(muted, surface, text);
+        approvalEmphasis = readable(accent, soft, text);
         font = prefs.getInt("marui-font", 16);
         cardFont = prefs.getInt("marui-chat-card-font", font);
         percent = prefs.getInt("marui-chat-card-width", 80);
+    }
+
+    static int readable(int foreground, int background, int ink) {
+        for (int step = 0; step <= 100; step += 2) {
+            int color = androidx.core.graphics.ColorUtils.blendARGB(foreground, ink, step / 100f);
+            if (androidx.core.graphics.ColorUtils.calculateContrast(color, background) >= 4.55)
+                return color;
+        }
+        return ink;
     }
 
     int color(JSONObject o, String k) {
@@ -111,7 +124,7 @@ final class Appearance {
             case "card", "composer" -> v.setBackground(shape(surface, 14, true));
             case "field" ->
                     v.setBackground(v.getId() == R.id.prompt ? null : shape(surface, 9, true));
-            case "active" -> v.setBackground(shape(soft, 10, false));
+            case "effect", "shortcut", "active" -> v.setBackground(shape(soft, 10, false));
         }
         if (v instanceof TextView t) {
             boolean small = tag.equals("small") || tag.equals("speech");
@@ -141,6 +154,17 @@ final class Appearance {
             if (t instanceof Button && !(t instanceof CompoundButton)) {
                 t.setStateListAnimator(null);
                 if (!tag.equals("primary")) t.setBackground(null);
+            }
+        }
+        if (v instanceof TextView label) {
+            switch (tag) {
+                case "secondary" -> label.setTextColor(approvalSecondary);
+                case "decision" -> label.setTextColor(approvalAction);
+                case "effect", "shortcut" -> {
+                    label.setTextColor(approvalEmphasis);
+                    label.setBackground(shape(soft, 10, false));
+                    label.setCompoundDrawableTintList(ColorStateList.valueOf(approvalEmphasis));
+                }
             }
         }
         if (v instanceof SeekBar bar) {
@@ -197,7 +221,7 @@ final class Appearance {
         c.drawPath(
                 PathParser.createPathFromPathData(
                         "M29.6 41.8h4.8c.8 0 1.2.9.7 1.5l-2.4 2.3a1 1 0 0 1-1.4"
-                            + " 0l-2.4-2.3c-.5-.6-.1-1.5.7-1.5Z"),
+                                + " 0l-2.4-2.3c-.5-.6-.1-1.5.7-1.5Z"),
                 p);
         p.setStrokeWidth(1.6f);
         p.setStyle(Paint.Style.STROKE);

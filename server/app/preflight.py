@@ -12,6 +12,8 @@ from .store import digest
 def auth_revision():
     # File login is required by codex.toml. Never read or retain credential contents.
     try:
+        if path := os.getenv("CODEX_SOCKET"):
+            return Path(path + ".revision").read_bytes()
         stat = (Path(os.environ.get("CODEX_HOME", "/state/codex")) / "auth.json").stat()
     except FileNotFoundError:
         return None

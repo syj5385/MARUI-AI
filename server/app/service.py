@@ -171,8 +171,12 @@ def saved_codex_image(saved_path, thread_id):
 class Gateway:
     def __init__(self, db, codex, antigravity, sheets_mcp=None):
         self.db = db
-        self.codex = codex
-        self.antigravity = antigravity
+        from .backend_manager import BackendManager, Claude
+        self.backends = BackendManager()
+        self.backends.register("codex", "default", codex)
+        self.backends.register("antigravity", "default", antigravity)
+        if path := os.getenv("CLAUDE_SOCKET"):
+            self.backends.register("claude", "default", Claude(path))
         self.classifiers = preflight.Classifiers(self, 2 * MAX_TURNS)
         self.approvals = Approvals(db)
         self.memory = ServiceMemoryStore(db.path)
@@ -192,6 +196,14 @@ class Gateway:
         self.session_locks = WeakValueDictionary()
         self.worker = None
         self.service_workers = []
+
+    @property
+    def codex(self):
+        return self.backends.resolve("codex")
+
+    @property
+    def antigravity(self):
+        return self.backends.resolve("antigravity")
 
     def session_lock(self, session_id):
         lock = self.session_locks.get(session_id)

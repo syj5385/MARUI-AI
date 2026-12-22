@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
     io.noties.markwon.Markwon markdown;
     private String pendingSession = "";
     int nextOffset = -1;
+    private int sessionRequest;
 
     @Override
     public void onCreate(Bundle state) {
@@ -91,6 +92,7 @@ public final class MainActivity extends Activity {
         click(login, R.id.keys, () -> browse(ORIGIN + "/keys"));
         click(login, R.id.issue, () -> browse(ORIGIN + "/keys"));
         click(login, R.id.connect, () -> connect(false));
+        click(login, R.id.retryLogin, () -> connect(true));
         EditText field = login.findViewById(R.id.gatewayKey);
         field.setOnEditorActionListener(
                 (v, id, e) -> {
@@ -140,7 +142,11 @@ public final class MainActivity extends Activity {
             return;
         }
         TextView status = login.findViewById(R.id.loginStatus);
-        status.setText(auto ? "자동 로그인 확인 중…" : "연결 중…");
+        login.findViewById(R.id.retryLogin).setVisibility(View.GONE);
+        login.findViewById(R.id.loginCard).setVisibility(auto ? View.GONE : View.VISIBLE);
+        TextView info = login.findViewById(R.id.signinInfo);
+        info.setText(auto ? "자동 로그인 확인 중…" : getString(R.string.signin_info_text));
+        status.setText(auto ? "" : "연결 중…");
         button.setEnabled(false);
         field.setEnabled(false);
         keyboard(false);
@@ -153,47 +159,6 @@ public final class MainActivity extends Activity {
                         String key = auto ? keys.read() : entered;
                         if (key == null) throw new IOException("키를 다시 입력하세요.");
                         client.login(key);
-                        JSONArray backends = arr(client.get("/v1/capabilities"), "agent_backends");
-                        List<JSONObject> found = new ArrayList<>();
-                        List<String> warnings = new ArrayList<>();
-                        for (int i = 0; i < backends.length(); i++) {
-                            String b = backends.getString(i);
-                            try {
-                                JSONObject data =
-                                        client.get(
-                                                "/v1/"
-                                                        + (b.equals("codex") ? "" : "antigravity/")
-                                                        + "models?details=true");
-                                for (JSONObject m : rows(data, "data")) {
-                                    m.put("backend", b);
-                                    if (!b.equals("codex")) {
-                                        m.put("id", str(m, "value"));
-                                        m.put("default", str(m, "id").equals(str(data, "default")));
-                                        m.put("image_input", data.optBoolean("image_input"));
-                                        JSONArray levels = new JSONArray();
-                                        for (JSONObject e :
-                                                rows(child(data, "reasoning"), "choices"))
-                                            levels.put(str(e, "value"));
-                                        m.put("reasoning_efforts", levels);
-                                    }
-                                    found.add(m);
-                                }
-                            } catch (Exception e) {
-                                warnings.add(backend(b) + " · " + error(e));
-                            }
-                        }
-                        JSONObject g = obj(), ins = obj();
-                        try {
-                            g = client.get(G);
-                        } catch (Exception e) {
-                            warnings.add(error(e));
-                        }
-                        try {
-                            ins = client.post(S + "/instant", null);
-                        } catch (Exception e) {
-                            warnings.add(error(e));
-                        }
-                        JSONObject page = client.get(S + "?limit=50&offset=0");
                         if (!auto) {
                             MessageService.disable(this);
                             keys.save(key);
@@ -203,33 +168,14 @@ public final class MainActivity extends Activity {
                                         MessageDigest.getInstance("SHA-256")
                                                 .digest(key.getBytes(StandardCharsets.UTF_8)),
                                         android.util.Base64.NO_WRAP | android.util.Base64.URL_SAFE);
-                        JSONObject generalResult = g, instantResult = ins;
                         onUi(
                                 ticket,
                                 () -> {
-                                    connected = true;
-                                    account =
-                                            getSharedPreferences("account_" + scope, MODE_PRIVATE);
-                                    models.clear();
-                                    models.addAll(found);
-                                    general = generalResult;
-                                    instant = instantResult;
-                                    merge(page, true);
                                     field.setText("");
                                     field.setEnabled(true);
                                     button.setEnabled(true);
                                     status.setText("");
-                                    login.setVisibility(View.GONE);
-                                    shell.setVisibility(View.VISIBLE);
-                                    String id =
-                                            pendingSession.isEmpty()
-                                                    ? session(instant)
-                                                    : pendingSession;
-                                    pendingSession = "";
-                                    primary.open(id);
-                                    if (MessageService.enabled(this)) alerts(true);
-                                    if (!warnings.isEmpty()) notice(String.join("\n", warnings));
-                                    pollInbox(ticket);
+                                    startChat(client, scope);
                                 });
                     } catch (Exception e) {
                         client.close();
@@ -242,10 +188,92 @@ public final class MainActivity extends Activity {
                                     }
                                     field.setEnabled(true);
                                     button.setEnabled(true);
+                                    login.findViewById(R.id.loginCard).setVisibility(View.VISIBLE);
+                                    info.setText(R.string.signin_info_text);
+                                    login.findViewById(R.id.retryLogin)
+                                            .setVisibility(
+                                                    auto && keys.hasKey()
+                                                            ? View.VISIBLE
+                                                            : View.GONE);
                                     status.setText(error(e));
                                 });
                     }
                 });
+    }
+
+    void startChat(Gateway client, String scope) {
+        connected = true;
+        account = getSharedPreferences("account_" + scope, MODE_PRIVATE);
+        models.clear();
+        login.setVisibility(View.GONE);
+        shell.setVisibility(View.VISIBLE);
+        String initial = pendingSession;
+        pendingSession = "";
+        primary.open(initial);
+        Runnable openDefault = primary.initialInstant();
+        run(
+                () -> client.post(S + "/instant", null),
+                data -> {
+                    instant = data;
+                    if (initial.isEmpty()) openDefault.run();
+                });
+        JSONObject original = general;
+        run(
+                () -> client.get(G),
+                data -> {
+                    if (general == original) {
+                        general = data;
+                        catalogLoaded();
+                    }
+                });
+        List<String> warnings = new ArrayList<>();
+        run(
+                () -> {
+                    JSONArray backends = arr(client.get("/v1/capabilities"), "agent_backends");
+                    List<JSONObject> found = new ArrayList<>();
+
+                    for (int i = 0; i < backends.length(); i++) {
+                        String b = backends.getString(i);
+                        try {
+                            JSONObject data =
+                                    client.get(
+                                            "/v1/"
+                                                    + (b.equals("codex") ? "" : "antigravity/")
+                                                    + "models?details=true");
+                            for (JSONObject m : rows(data, "data")) {
+                                m.put("backend", b);
+                                if (!b.equals("codex")) {
+                                    m.put("id", str(m, "value"));
+                                    m.put("default", str(m, "id").equals(str(data, "default")));
+                                    m.put("image_input", data.optBoolean("image_input"));
+                                    JSONArray levels = new JSONArray();
+                                    for (JSONObject e : rows(child(data, "reasoning"), "choices"))
+                                        levels.put(str(e, "value"));
+                                    m.put("reasoning_efforts", levels);
+                                }
+                                found.add(m);
+                            }
+                        } catch (Exception e) {
+                            if (e instanceof Failure f && f.status == 401) throw e;
+                            warnings.add(backend(b) + " · " + error(e));
+                        }
+                    }
+
+                    return found;
+                },
+                found -> {
+                    models.addAll(found);
+                    catalogLoaded();
+                    if (!warnings.isEmpty()) notice(String.join("\n", warnings));
+                });
+        refresh();
+        if (MessageService.enabled(this)) alerts(true);
+        pollInbox(epoch);
+    }
+
+    private void catalogLoaded() {
+        primary.catalogLoaded();
+        if (secondary != null) secondary.catalogLoaded();
     }
 
     private void pollInbox(int ticket) {
@@ -265,7 +293,24 @@ public final class MainActivity extends Activity {
     }
 
     void refresh() {
-        run(() -> api.get(S + "?limit=50&offset=0"), v -> merge(v, true));
+        loadSessions(0);
+    }
+
+    void loadSessions(int offset) {
+        int request = ++sessionRequest;
+        Gateway client = api;
+        run(
+                () -> client.get(S + "?limit=50&offset=" + offset),
+                page -> {
+                    if (request != sessionRequest) return;
+                    merge(page, offset == 0);
+                    for (Dialog dialog : dialogs) {
+                        View drawer = dialog.findViewById(R.id.drawer);
+                        if (dialog.isShowing()
+                                && drawer != null
+                                && drawer.getTag(R.id.drawer) instanceof Sessions menu) menu.draw();
+                    }
+                });
     }
 
     void logout() {
@@ -290,6 +335,9 @@ public final class MainActivity extends Activity {
         pendingSession = "";
         shell.setVisibility(View.GONE);
         login.setVisibility(View.VISIBLE);
+        login.findViewById(R.id.loginCard).setVisibility(View.VISIBLE);
+        login.findViewById(R.id.retryLogin).setVisibility(View.GONE);
+        ((TextView) login.findViewById(R.id.signinInfo)).setText(R.string.signin_info_text);
         ((TextView) login.findViewById(R.id.loginStatus)).setText("");
     }
 
@@ -404,8 +452,9 @@ public final class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         if (connected) {
-            primary.resume();
-            if (secondary != null) secondary.resume();
+            primary.returned();
+            if (secondary != null) secondary.returned();
+            refresh();
         }
     }
 

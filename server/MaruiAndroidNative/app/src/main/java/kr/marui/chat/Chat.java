@@ -18,7 +18,7 @@ import java.util.*;
 final class Chat {
     static final class Draft {
         String text = "", reason = "", idempotency, createKey, signature;
-        boolean firstRequest;
+        boolean firstRequest, selectedModel;
         JSONObject model;
         boolean plan;
         final ArrayList<JSONObject> files = new ArrayList<>();
@@ -33,7 +33,7 @@ final class Chat {
     final CheckBox remote;
     JSONObject current = obj();
     Draft draft = new Draft();
-    private final Set<String> watchers = new HashSet<>();
+    private final Map<String, RunWatcher> watchers = new HashMap<>();
     private final Set<String> hidden = new HashSet<>();
     private volatile int generation;
     private boolean sending, loading, collapsed, polling;
@@ -177,7 +177,7 @@ final class Chat {
 
     void detach() {
         generation++;
-        watchers.clear();
+        for (RunWatcher watcher : new ArrayList<>(watchers.values())) watcher.stop();
         polling = false;
         loading = false;
     }
@@ -310,9 +310,13 @@ final class Chat {
                                 : View.GONE);
     }
 
+    private boolean showFiles;
+
     void files() {
         LinearLayout parent = view.findViewById(R.id.files);
         parent.removeAllViews();
+        if (draft.files.size() <= 3) showFiles = false;
+        boolean compact = draft.files.size() > 3;
         for (JSONObject f : draft.files) {
             Button b =
                     button(
@@ -326,7 +330,16 @@ final class Chat {
                             });
             b.setMaxLines(1);
             b.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            if (compact && !showFiles) break;
         }
+        if (compact)
+            button(
+                    parent,
+                    showFiles ? "접기" : "+" + (draft.files.size() - 1),
+                    () -> {
+                        showFiles = !showFiles;
+                        files();
+                    });
         controls();
     }
 
@@ -420,23 +433,10 @@ final class Chat {
         a.unread.remove(id);
         String store = id.isEmpty() ? slot : id;
         draft = a.drafts.computeIfAbsent(store, k -> new Draft());
-        if (draft.model == null || !id.isEmpty()) {
-            boolean fresh = id.isEmpty();
-            draft.model =
-                    findModel(
-                            str(s, "backend", str(a.general, "default_backend")),
-                            str(s, "model", str(a.general, "default_model")));
-            draft.reason =
-                    fresh
-                            ? str(
-                                    a.general,
-                                    "default_reasoning_effort",
-                                    arr(draft.model, "reasoning_efforts")
-                                                    .toString()
-                                                    .contains("\"medium\"")
-                                            ? "medium"
-                                            : "")
-                            : str(s, "reasoning_effort");
+        showFiles = false;
+        if (!draft.selectedModel || !id.isEmpty()) {
+            draft.selectedModel = false;
+            applyModel();
         }
         if (!id.isEmpty()) draft.plan = a.account.getBoolean("plan-mode:" + id, false);
         transcript.clear();
@@ -461,8 +461,7 @@ final class Chat {
         files();
         queue();
         bottom();
-        resume();
-        if (!id.isEmpty()) inbox();
+        returned();
     }
 
     void older() {
@@ -601,7 +600,12 @@ final class Chat {
                     if (d.firstRequest) payload.put("auto_title", true);
                     if (files.length() > 0) payload.put("attachments", files);
                     if (previous != null) payload.put("reply_to_clarification", previous);
-                    JSONObject turn = api.request(p + "/chat", "POST", Media.Upload.prepare(a.getContentResolver(), payload, files), request);
+                    JSONObject turn =
+                            api.request(
+                                    p + "/chat",
+                                    "POST",
+                                    Media.Upload.prepare(a.getContentResolver(), payload, files),
+                                    request);
                     turn.put("input", obj("content", sent, "attachments", files));
                     return obj("session", target, "turn", turn);
                 },
@@ -740,9 +744,58 @@ final class Chat {
     }
 
     void watch(String id) {
-        if (id.isEmpty() || !watchers.add(id)) return;
+        if (id.isEmpty() || watchers.containsKey(id)) return;
+        RunWatcher watcher = new RunWatcher(this, id, generation, () -> watchers.remove(id));
+        watchers.put(id, watcher);
+        watcher.start();
+    }
+
+    void syncActive() {
+        if (!a.connected || loading || sid().isEmpty()) return;
+        for (RunWatcher watcher : new ArrayList<>(watchers.values())) watcher.probe();
+    }
+
+    void returned() {
+        resume();
+        syncActive();
+        inbox();
+    }
+
+    Runnable initialInstant() {
         int stamp = generation;
-        new RunWatcher(this, id, stamp, () -> watchers.remove(id)).start();
+        return () -> {
+            if (alive(stamp)
+                    && sid().isEmpty()
+                    && draft.text.isEmpty()
+                    && draft.files.isEmpty()
+                    && !draft.plan
+                    && !draft.selectedModel
+                    && !prompt.hasFocus()
+                    && !session(a.instant).isEmpty()) open(session(a.instant));
+        };
+    }
+
+    void applyModel() {
+        draft.model =
+                findModel(
+                        str(current, "backend", str(a.general, "default_backend")),
+                        str(current, "model", str(a.general, "default_model")));
+        draft.reason =
+                sid().isEmpty()
+                        ? str(
+                                a.general,
+                                "default_reasoning_effort",
+                                arr(draft.model, "reasoning_efforts")
+                                                .toString()
+                                                .contains("\"medium\"")
+                                        ? "medium"
+                                        : "")
+                        : str(current, "reasoning_effort");
+    }
+
+    void catalogLoaded() {
+        if (!draft.selectedModel && !sending) applyModel();
+        controls();
     }
 
     void update(JSONObject turn) {

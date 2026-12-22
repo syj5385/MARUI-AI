@@ -28,6 +28,7 @@ final class Sessions {
 
     void show() {
         p = new Page(a, "대화 목록", true);
+        p.page.setTag(R.id.drawer, this);
         click(
                 p.page,
                 R.id.settings,
@@ -74,23 +75,24 @@ final class Sessions {
             tags = obj();
         }
         draw();
-        load(0);
-    }
-
-    void load(int offset) {
-        a.run(
-                () -> api.get(S + "?limit=50&offset=" + offset),
-                page -> {
-                    if (!p.open()) return;
-                    a.merge(page, offset == 0);
-                    draw();
-                });
+        a.refresh();
     }
 
     void draw() {
         p.body.removeAllViews();
-        p.row(
-                "⚡ Instant" + (a.unread.contains(session(a.instant)) ? "  •" : ""),
+        View shortcuts = p.add(R.layout.item_shortcuts);
+        Button instant = shortcuts.findViewById(R.id.openInstant);
+        if (a.unread.contains(session(a.instant))) instant.append("  •");
+        click(
+                shortcuts,
+                R.id.openGeneral,
+                () -> {
+                    p.close();
+                    c.open("");
+                });
+        click(
+                shortcuts,
+                R.id.openInstant,
                 () -> {
                     p.close();
                     if (a.instant.length() > 0) c.open(session(a.instant));
@@ -127,16 +129,10 @@ final class Sessions {
                     members,
                     Color.parseColor(str(tag, "color", "#556cd6")));
         }
-        p.row(
-                        "일반 세션     ＋",
-                        () -> {
-                            p.close();
-                            c.open("");
-                        })
-                .setContentDescription("새 일반 대화");
+        p.heading("일반 세션");
         if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.muted);
         normal.forEach(this::item);
-        if (a.nextOffset >= 0) p.row("더 보기", () -> load(a.nextOffset));
+        if (a.nextOffset >= 0) p.row("더 보기", () -> a.loadSessions(a.nextOffset));
         folder("서비스 세션", services, a.theme.text);
     }
 
@@ -218,7 +214,7 @@ final class Sessions {
                                             updated -> {
                                                 if (c.sid().equals(id)) c.current = updated;
                                                 menu.close();
-                                                load(0);
+                                                a.refresh();
                                             }));
                     menu.row(
                             "태그",
@@ -237,7 +233,9 @@ final class Sessions {
                             () ->
                                     Page.confirm(
                                             a,
-                                            title(s) + "의 대화 기록과 연결된 예약이 삭제됩니다.",
+                                            title(s)
+                                                    + "의 대화 기록, 첨부 원본과 생성 파일, 임시 비밀값, 연결된 예약이"
+                                                    + " 삭제됩니다.",
                                             "삭제",
                                             () ->
                                                     menu.save(
@@ -359,8 +357,7 @@ final class Sessions {
                             x -> {
                                 if (c.sid().equals(session(x))) c.current = x;
                                 edit.close();
-                                if (p != null && p.open()) load(0);
-                                else a.refresh();
+                                a.refresh();
                             });
                 });
     }
@@ -423,8 +420,8 @@ final class Sessions {
                             () ->
                                     Page.confirm(
                                             a,
-                                            "모든 기기에서 이 키의 Instant 대화 기록과 현재 맥락을 삭제할까요? 장기기억은 유지됩니다."
-                                                + " 되돌릴 수 없습니다.",
+                                            "모든 기기에서 이 키의 Instant 대화 기록과 현재 맥락, 첨부 원본과 생성 파일, 임시"
+                                                    + " 비밀값을 삭제할까요? 장기기억은 유지됩니다. 되돌릴 수 없습니다.",
                                             "삭제",
                                             () ->
                                                     info.save(
@@ -453,7 +450,8 @@ final class Sessions {
                                                                                                     .min(
                                                                                                             109,
                                                                                                             title(
-                                                                                                                            s).length()))
+                                                                                                                            s)
+                                                                                                                    .length()))
                                                                             + " (분기)")),
                                             x -> {
                                                 info.close();

@@ -10,7 +10,10 @@
   let deferredPrompt = null;
   let waitingWorker = null;
   let swRegistration = null;
-  let reloadingForUpdate = false;
+  let applyingUpdate = false;
+  let checkingBuild = false;
+  let dismissedBuild = "";
+  const pageBuild = document.querySelector('meta[name="marui-chat-build"]')?.content;
 
   function isStandalone() {
     return standaloneQuery.matches || window.navigator.standalone === true;
@@ -59,19 +62,21 @@
     }
   }
 
-  function showUpdateBanner(worker) {
+  function showUpdateBanner(worker, build = "") {
+    if (build && build === dismissedBuild) return;
     waitingWorker = worker;
     if (!document.body) return;
     const banner = ensureBanner("pwa-update-banner", "pwa-banner pwa-update-banner");
     banner.replaceChildren();
     const label = document.createElement("span");
-    label.textContent = "새 버전이 준비되었습니다.";
+    label.textContent = "새 버전이 준비되었습니다. 작성 중인 내용을 저장한 뒤 새로고침하세요.";
     const applyBtn = document.createElement("button");
     applyBtn.type = "button";
     applyBtn.className = "button primary pwa-banner-btn";
     applyBtn.textContent = "새로고침";
     applyBtn.addEventListener("click", () => {
-      if (waitingWorker) {
+      if (waitingWorker?.state === "installed") {
+        applyingUpdate = true;
         waitingWorker.postMessage({ type: "SKIP_WAITING" });
       } else {
         window.location.reload();
@@ -82,11 +87,37 @@
     dismissBtn.className = "button quiet pwa-banner-btn";
     dismissBtn.textContent = "나중에";
     dismissBtn.addEventListener("click", () => {
+      dismissedBuild = build;
       banner.hidden = true;
     });
     banner.append(label, applyBtn, dismissBtn);
     banner.hidden = false;
     emit("marui-pwa-update", { ready: true });
+  }
+
+  // Also works in WebViews where service workers are unavailable. Never replace a
+  // running chat, approval, draft or file selection without a local user action.
+  async function checkChatBuild(worker = null) {
+    if (!pageBuild) {
+      if (worker) showUpdateBanner(worker);
+      return;
+    }
+    if (checkingBuild || document.hidden || navigator.onLine === false) return;
+    checkingBuild = true;
+    try {
+      const response = await fetch("/conversions", { method:"HEAD", cache:"no-store", redirect:"error",
+        signal:AbortSignal.timeout(10000) });
+      const build = response.headers.get("X-Marui-Chat-Build");
+      if (!response.ok || !build || build === pageBuild) return;
+      const pending = swRegistration?.waiting || worker;
+      if (document.getElementById("pwa-update-banner")?.hidden === false) {
+        waitingWorker = pending;
+      } else showUpdateBanner(pending, build);
+    } catch {
+      // Offline or older server. Retry on return without interrupting chat.
+    } finally {
+      checkingBuild = false;
+    }
   }
 
   async function registerServiceWorker() {
@@ -95,28 +126,36 @@
       const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
       swRegistration = reg;
       if (reg.waiting && navigator.serviceWorker.controller) {
-        showUpdateBanner(reg.waiting);
+        void checkChatBuild(reg.waiting);
       }
       reg.addEventListener("updatefound", () => {
         const next = reg.installing;
         if (!next) return;
         next.addEventListener("statechange", () => {
           if (next.state === "installed" && navigator.serviceWorker.controller) {
-            showUpdateBanner(next);
+            void checkChatBuild(next);
           }
         });
       });
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (reloadingForUpdate) return;
-        reloadingForUpdate = true;
-        window.location.reload();
+        if (applyingUpdate) {
+          applyingUpdate = false;
+          window.location.reload();
+        } else {
+          // A different tab may have activated the worker. Preserve this tab's inputs.
+          waitingWorker = null;
+          void checkChatBuild();
+        }
       });
     } catch {
       // Service Worker registration can fail on untrusted certs or private browsing.
     }
   }
 
+  if (pageBuild) window.setInterval(checkChatBuild, 60000);
+
   function checkForUpdate() {
+    void checkChatBuild();
     if (swRegistration) {
       swRegistration.update().catch(() => undefined);
     }

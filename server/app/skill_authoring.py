@@ -87,7 +87,7 @@ def executable(name, entry):
         if scope:=binding(entry):
             lines.append(f"일반·Instant에서 tool_secure_input의 binding={scope} 보안 입력을 사용한다. 첨부는 정확한 사용자 파일 ref를 확인하고 실행마다 승인을 받는다. 예약과 서비스에서는 실행하지 않는다.")
         if any(f.get("binding","tool")=="tool" for f in entry["secret_fields"]):
-            lines.append("대상에 연결된 계정을 확인하고 인증 정보는 Gateway의 계정 연결로만 전달한다.")
+            lines.append("대상에 연결된 계정을 확인하고 인증 정보는 Gateway의 계정 연결로만 전달한다. 비밀값 재승인 후에는 승인된 남은 작업만 이어간다. vault_review_required가 남으면 중단한다. 만료 시 답변 아래 새 재승인 카드는 연결만 갱신하며 실행에는 별도 요청이 필요하다. 재승인 카드의 기술 정보에서 도구 버전과 필드 연결을 확인할 수 있다.")
     if entry.get("operations"):
         lines.append("tool_sdk_repair_ready는 모의 검증을 마친 상태다. 원래 작업을 반복하지 않고 실제 처리 여부를 먼저 확인한다.")
         lines.append("필요한 Gateway 작업은 " + ", ".join(entry["operations"]) + "이다.")

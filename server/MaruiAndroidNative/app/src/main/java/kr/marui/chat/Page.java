@@ -319,8 +319,9 @@ final class Page {
                         Page approve = new Page(a, "도구 최초 실행 확인");
                         approve.heading(info.getString("name"));
                         approve.text(
-                                "사용 SDK · "
-                                        + info.optString("operations")
+                                "사용 권한 · "
+                                        + Approvals.permissions(
+                                                t, Json.arr(info, "operations"), false)
                                         + "\n외부·LAN 통신이 가능합니다. "
                                         + info.optString("account", ""));
                         approve.text("자동 승인은 이후 실행에도 적용됩니다.");

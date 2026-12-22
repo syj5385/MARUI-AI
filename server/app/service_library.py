@@ -160,7 +160,9 @@ async def repair(flow, catalog, stamp, plan):
     flow.handles[item.tool_id] = (item, True)
     flow.bindings[item.tool_id] = new_stamp
     flow.repair_stamp = new_stamp
-    return {"test_coverage":reports, **({"recoveries":recoveries} if recoveries else {}), "status":"saved", "verified":True, "verification":"synthetic_only", "executed":False,
+    result = {"test_coverage":reports, **({"recoveries":recoveries} if recoveries else {}), "status":"saved", "verified":True, "verification":"synthetic_only", "executed":False,
             "scope":"library", "linked_channels":[channel], "tool_id":item.tool_id, "version":item.version,
             "updated_fixtures":updated, "affected_versions":{name:s.version for name,s in affected.items()},
             "vault_review_required":review, "next":"review_vault" if review else "done"}
+    from . import vault
+    return await vault.after_edit(flow,{s.tool_id:s.version for s in affected.values()},result)

@@ -6,8 +6,22 @@ from . import temporary_secrets as temporary, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid
 
+REVIEW_GUIDE = ("In live general, Instant and managed service requests the host pauses on 계정 재승인 (비밀값 재승인) "
+                "for eligible changed permanent links. 재승인하고 계속 resumes the SAME call. "
+                "Explain the target, permissions and effect first. 기술 정보 expands version, field mappings or "
+                "execution details in the host card. Expanding it never grants permission. "
+                "If an old card still shows raw JSON, advise saving drafts and using the 새로고침 update banner "
+                "or reopening the app. Never rerun a tool to refresh its approval UI. "
+                "vault_reapproved=true confirms the link only. Continue only requested unfinished work "
+                "with the returned version and separate execution grants. Never resubmit the original request, "
+                "repeat completed or uncertain effects, request credentials in chat or simulate a grant. "
+                "On denial, 90s expiry or vault_review_required, stop. Pending approvals can return on app resume. "
+                "For confirmed expiry (vault_review_expired=true), point to 새 재승인 카드 열기 then 연결만 재승인 "
+                "under the answer. This updates only the link. Execution requires a separate new user request. "
+                "Never retry a denial. Use 도구 연결 관리 for changes or unavailable cards. ")
+
 NAME="tool_secure_input"
-SPEC=tool_spec(NAME,"""For a linked or same-session chat tool with declared credential fields, open a native credential card in general or Instant.
+SPEC=tool_spec(NAME,REVIEW_GUIDE+"""For a linked or same-session chat tool with declared credential fields, open a native credential card in general or Instant.
 The host shows a lock and 보안 입력 heading after checking the secure controls. Never imitate this UI.
 Use tool_id, version and stable public target. Omit arguments to discover tools and field bindings.
 For attachment passwords use binding=attachment with those three arguments and the exact user attachment_ref
@@ -18,7 +32,7 @@ Local attachment-only password tools need gateway.file.input without gateway.net
 fields in settings first. A replacement card for the same target replaces only its temporary input.
 For persistent fields the user selects an account or registers it permanently. Never ask for values in chat, HTML or code.
 Existing permanent values can only be edited/deleted by the user in 설정 → Tool 및 Secret → Secret 및 Key → 비밀값 목록.
-Standalone storage does not link a tool. Use 도구 연결 관리 for accounts, target IDs, scope, same-type field mapping, reapproval and single or batch grants.
+Standalone storage does not link a tool. Use 도구 연결 관리 for accounts, target IDs, scope, same-type field mapping and single or batch grants.
 Use 사용 현황 for schedules and last use. Changing a target or scope holds the old target's schedules. Registration never tests authentication.
 Stop at awaiting_user. Chat confirms display separately. On successful save the Gateway automatically resumes the unfinished
 request once in this chat with the original attachments available to the linked tool. No follow-up message is needed.

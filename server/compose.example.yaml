@@ -5,6 +5,56 @@ x-log: &log
     max-size: "10m"
     max-file: "3"
 services:
+  codex:
+    build:
+      context: .
+      target: codex-worker
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./runtime/codex-security-seccomp.json
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+      - /state/gateway:rw,noexec,nosuid,nodev,size=1m,uid=10447,gid=10447,mode=0700
+    volumes:
+      - codex-data:/state/codex
+      - ./codex.toml:/state/codex/config.toml:ro
+      - codex-socket:/run/marui-codex
+    networks: [codex-egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/marui-codex/rpc.sock.check'); assert s.recv(16)==b'ok\\n'"]
+      interval: 60s
+      start_interval: 2s
+      start_period: 20s
+      timeout: 16s
+    logging: *log
+  claude:
+    build:
+      context: .
+      target: claude-worker
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    volumes:
+      - claude-data:/state/claude
+      - claude-socket:/run/marui-claude
+    networks: [claude-egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/marui-claude/rpc.sock'); s.sendall(b'{\"op\":\"status\"}\\n'); assert b'ready' in s.recv(256)"]
+      interval: 30s
+      start_interval: 2s
+      start_period: 15s
+      timeout: 5s
+    logging: *log
   gateway:
     build: .
     init: true
@@ -21,9 +71,23 @@ services:
       - search-keys:/run/web-search-keys:rw
       - gateway-data:/state/gateway
       - key-copy-data:/state/key-copy
-      - codex-data:/state/codex
-      - ./codex.toml:/state/codex/config.toml:ro
+      - type: volume
+        source: codex-data
+        target: /state/codex/generated_images
+        read_only: true
+        volume:
+          nocopy: true
+          subpath: generated_images
+      - codex-socket:/run/marui-codex:ro
+      - claude-socket:/run/marui-claude:ro
+    depends_on:
+      codex:
+        condition: service_healthy
+      claude:
+        condition: service_started
     environment:
+      CODEX_SOCKET: /run/marui-codex/rpc.sock
+      CLAUDE_SOCKET: /run/marui-claude/rpc.sock
       VAPID_SUBJECT: ${VAPID_SUBJECT:-https://localhost:5447}
       LEGACY_LEDGER_OWNER_ID: ${LEGACY_LEDGER_OWNER_ID:-}
       LIVE_INFERENCE: ${LIVE_INFERENCE:-0}
@@ -96,6 +160,9 @@ services:
       - caddy-data:/data
     logging: *log
 volumes:
+  codex-socket:
+  claude-socket:
+  claude-data:
   caddy-data:
   search-keys:
   key-runner-control:
@@ -104,5 +171,7 @@ volumes:
   codex-data:
 
 networks:
+  codex-egress:
+  claude-egress:
   llm_mcp_internal:
     internal: true

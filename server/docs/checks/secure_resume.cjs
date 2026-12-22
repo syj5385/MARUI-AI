@@ -137,7 +137,17 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
    await page.reload();
    await notice.waitFor();
    await button("이번만 허용").waitFor();
-   if(temporary)assert((await box.innerText()).includes("외부·LAN 통신 차단"));
+   if(temporary){
+     const prompt=box.locator(".tool-approval").filter({has:page.getByRole("button",{name:"이번만 허용"})});
+     const summary=await prompt.innerText();
+     assert(summary.includes("외부 및 내부 통신 차단"),summary);
+     assert(!summary.includes("직접 연결 가능") && !summary.includes("gateway.file.input"));
+     assert(summary.includes("임시 비밀값은 이번 실행에만 사용합니다."));
+     await button("기술 정보").click();
+     assert((await prompt.innerText()).includes("gateway.file.input"));
+     assert.equal(approvals,0);
+     await button("기술 정보").click();
+   }
    await button("이번만 허용").click();
    await box.getByText("모의 조회 완료").waitFor();
    await page.reload();

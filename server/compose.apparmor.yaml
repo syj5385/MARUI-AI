@@ -1,5 +1,8 @@
 # Added by setup.sh only on Docker Engine hosts running AppArmor.
 services:
+  codex:
+    security_opt:
+      - apparmor=marui-gateway
   gateway:
     security_opt:
       - apparmor=marui-gateway

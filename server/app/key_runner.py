@@ -203,14 +203,9 @@ class SkillRunner:
                 sid = self.channel.removeprefix("service:")
                 proof=None
                 if operations is not None and self.channel.startswith("service:"):
-                    from . import vault,skill_files,tool_history
-                    async with self.db.lock:
-                        script=tool_history.target(self.owner,await skill_files.load(self.db,self.owner),self.binding[0])
-                        if not script:
-                            from .tool_runtime import temporary_target
-                            script=await temporary_target(self.db,self.owner,sid,*self.binding)
-                        auth=await vault.resolve(self.db,self.owner,script,arguments["arguments"],
-                            "service:"+operations.bridge.registration_id) if script and vault.fields(script) else None
+                    from . import vault
+                    script,auth,_=await vault.resolve_for_call(runtime.gateway,operations.bridge.turn,self.cancel,
+                        self.owner,sid,*self.binding,arguments["arguments"],"service:"+operations.bridge.registration_id)
                     if auth:
                         if auth["ask"]:
                             req={"title":"서비스 계정 사용 승인 · "+script.name,"single_use":True,"vault_confirmation":True,

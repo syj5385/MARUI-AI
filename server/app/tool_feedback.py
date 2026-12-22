@@ -8,7 +8,7 @@ REASONS={
     "temporary_secret_expired": ("임시 입력이 교체됐거나 원래 요청이 만료됐습니다.","원래 첨부와 대화 맥락을 확인하세요. 실행을 자동 반복하지 마세요."),
     "temporary_secret_unavailable": ("현재 채널에서 임시 입력을 사용할 수 없습니다.","원래 일반 대화나 Instant에서 요청하세요."),
     "session_tool_conflict": ("같은 대화에 같은 이름의 도구가 있습니다.","search와 source로 기존 도구를 확인하고 수정은 repair로 진행하세요."),
-    "vault_review_required": ("변경된 도구의 계정 연결 확인이 필요합니다.","설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리에서 기존 계정을 확인한 다음 요청한 작업만 실행하세요."),
+    "vault_review_required": ("변경된 도구의 계정 연결 확인이 필요합니다.","채팅 재승인이 완료되지 않아 실행을 중지합니다. 거절·만료된 승인을 반복 요청하지 마세요. 만료가 확인되면 답변 아래 새 재승인 카드에서 연결만 갱신하고 실행은 별도 요청하도록 안내하세요. 연결 변경은 도구 연결 관리에서 합니다."),
     "session_tool_not_found": ("이 세션에서 전환할 도구를 찾을 수 없습니다.","원래 대화의 search와 proposals에서 이미 설치됐는지 확인하세요."),
     "search_required_or_limit": ("현재 설정으로 도구 검색이 필요하거나 새 도구 생성 한도에 도달했습니다.","search로 현재 버전을 확인하고 기존 도구는 repair로 수정하세요."),
     "tool_version_changed": ("도구 버전이 변경되었습니다.","search로 현재 ID와 버전을 다시 확인하세요."),

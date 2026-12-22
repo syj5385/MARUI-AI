@@ -200,7 +200,14 @@ public final class MainActivity extends Activity {
     private void connect(String entered) {
         if (connecting || !active()) return;
         connecting = true;
-        showWelcome(entered == null ? "자동 로그인 중…" : "Gateway에 연결하는 중…");
+        if (entered == null) {
+            welcome.setVisibility(View.GONE);
+            webView.setVisibility(View.GONE);
+            returnToLoginButton.setVisibility(View.GONE);
+            findViewById(R.id.chat_loading).setVisibility(View.VISIBLE);
+        } else {
+            showWelcome("Gateway에 연결하는 중…");
+        }
         String previous = cookies.getCookie(GatewayClient.ORIGIN);
         network.execute(() -> {
             try {
@@ -242,6 +249,7 @@ public final class MainActivity extends Activity {
             }
             network.execute(cookies::flush);
             keyField.setText("");
+            findViewById(R.id.chat_loading).setVisibility(View.GONE);
             welcome.setVisibility(View.GONE);
             webView.setVisibility(View.VISIBLE);
             openingChat = true;
@@ -318,6 +326,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showWelcome(String message) {
+        findViewById(R.id.chat_loading).setVisibility(View.GONE);
         applyBarTheme(getColor(R.color.marui_background), getResources().getBoolean(R.bool.marui_light));
         openingChat = false;
         webView.setVisibility(View.GONE);

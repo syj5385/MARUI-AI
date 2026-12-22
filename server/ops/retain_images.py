@@ -3,7 +3,8 @@ import argparse
 from collections import defaultdict
 import subprocess
 
-REPOS = {"gateway": "llm-gateway-gateway", "runner-controller": "llm-gateway-runner-controller",
+REPOS = {"codex": "llm-gateway-codex", "claude": "llm-gateway-claude",
+         "gateway": "llm-gateway-gateway", "runner-controller": "llm-gateway-runner-controller",
          "antigravity": "llm-gateway-antigravity"}
 
 

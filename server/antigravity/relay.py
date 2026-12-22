@@ -151,6 +151,22 @@ async def control(reader, writer):
                 if process.returncode is None:
                     process.kill()
                 await process.wait()
+        elif request == {"usage": True}:
+            process = await asyncio.create_subprocess_exec(
+                "agy", "usage", "--json", cwd="/workspace",
+                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            try:
+                output, _ = await asyncio.wait_for(process.communicate(), 14)
+                if process.returncode == 0:
+                    groups = json.loads(output).get("command", {}).get("data", {}).get("groups")
+                    if isinstance(groups, list):
+                        reply["groups"] = groups
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
         elif isinstance(request.get("image"), dict):
             image = request["image"]
             reply["data"] = await asyncio.to_thread(saved_image, image.get("session"), image.get("name"))

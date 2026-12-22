@@ -31,4 +31,8 @@
     <string name="back_contentdescription">뒤로</string>
     <string name="close_contentdescription">닫기</string>
     <string name="image_preview">사진 미리보기</string>
+    <string name="open_instant">⚡ Instant</string>
+    <string name="open_general">일반대화</string>
+    <string name="technical">기술 정보</string>
+    <string name="retry_login">다시 연결</string>
 </resources>

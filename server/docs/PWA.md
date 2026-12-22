@@ -54,9 +54,11 @@
 | --- | --- | --- |
 | `/v1/*`, `/health`, `/sw.js`, `/conversions/update.md` | **Network Only** | 인증, API Key, 대화 내용, SSE 스트리밍은 절대 캐시하지 않음 |
 | HTML 탐색 (`mode === "navigate"`) | **Network First** | 오프라인 시 `/offline.html` 표시, 인증 HTML은 캐시 미저장 |
-| 앱 JS/CSS (`/conversions/app.js`, `style.css` 등) | **Network First** | 배포 즉시 최신 코드 반영, 오프라인 시에만 캐시 폴백 |
+| 앱 JS/CSS (`/conversions/app.js`, `style.css` 등) | **Network First** | 페이지를 새로 불러올 때 최신 코드 반영, 오프라인 시에만 캐시 폴백 |
 | 아이콘·벤더·매니페스트 (`icon-*.png`, `markdown-it.js` 등) | **Cache First** | `install` 시 사전 캐시, `CACHE_VERSION` 변경 시 구 캐시 자동 정리 |
 
+- 서버는 시작할 때 채팅 HTML, JavaScript, CSS와 공통 화면 파일에서 버전 값을 계산한다. 화면 파일만 변경돼도 /sw.js 응답이 바뀌어 이전 클라이언트의 업데이트 검사에서 감지할 수 있다. 정적 캐시의 CACHE_VERSION은 별도로 관리한다.
+- 채팅 화면은 복귀·재연결 시와 화면이 보이는 동안 60초 간격으로 HEAD /conversions의 X-Marui-Chat-Build를 확인한다. 서비스 워커를 등록할 수 없는 브라우저도 이 경로를 사용한다. ‘나중에’를 누른 화면에는 같은 버전을 다시 안내하지 않는다. 다른 탭의 업데이트만으로 작성 중인 대화가 새로고침되지 않는다.
 - **업데이트 적용**: 새 SW가 대기(`waiting`) 상태가 되면 강제 새로고침 대신 상단에 비침습 배너(`새 버전이 준비되었습니다 · 새로고침 / 나중에`)를 띄워 입력 중인 내용을 보호합니다.
 
 ---

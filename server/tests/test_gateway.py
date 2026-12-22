@@ -4214,3 +4214,56 @@ def test_card_output_stream_and_staged_tool():
     reply.display["panel.marui.json"] = "medium"
     assert not reply.visible("카드 완료")
     assert reply.preview_stage() == "preview"
+
+
+@pytest.mark.asyncio
+async def test_backend_usage_respects_key_and_cookie(server, monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.backend_usage import codex_rows
+    gateway = server.gateway
+    gateway.antigravity.socket = "/test/acp.sock"
+    gateway.antigravity.owner = None
+    async with gateway.db.tx():
+        await gateway.db.run("UPDATE clients SET antigravity_access=1,codex_access=0 WHERE owner_id='second'")
+    connection = AsyncMock()
+    connection.call.return_value = {"rateLimits": {"primary": {"usedPercent": 48, "windowDurationMins": 10080}},
+                                    "private": "redacted"}
+    monkeypatch.setattr(gateway.codex, "ready", AsyncMock(return_value=connection))
+    control = AsyncMock(return_value={"groups": [{"name": "Gemini", "buckets": [
+        {"window": "5h", "remaining_fraction": .94781, "reset_time": "1970-01-01T00:00:00Z"},
+        {"window": "weekly", "remaining_fraction": 0}]}]})
+    monkeypatch.setattr(gateway.antigravity, "control", control)
+    path = "/v1/backend-usage"
+    assert (await server.get(path)).status_code == 401
+    reply = await server.get(path, headers=KEY)
+    assert reply.json()["data"][0]["rows"][0]["remaining"] == 52
+    assert "redacted" not in reply.text and len(reply.json()["data"]) == 1
+    control.assert_not_awaited()
+    origin = {"Origin": "https://test", "X-Chat-Client": "web"}
+    login = await server.post("/v1/browser/login", headers=origin | OTHER)
+    browser = origin | {"Cookie": f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"}
+    response = await server.get(path, headers=browser)
+    assert response.headers["cache-control"] == "no-store"
+    item, = response.json()["data"]
+    assert item["provider"] == "antigravity"
+    assert [row["remaining"] for row in item["rows"]] == [94.8, 0]
+    assert item["rows"][0]["reset"] is None
+    async with gateway.db.tx():
+        await gateway.db.run("UPDATE clients SET codex_access=1 WHERE owner_id='second'")
+    assert len((await server.get(path, headers=browser)).json()["data"]) == 2
+    connection.call.assert_awaited_once_with("account/rateLimits/read", {})
+    control.assert_awaited_once()
+    assert codex_rows({"rateLimitsByLimitId": {"other": {"secondary": {"usedPercent": 102}}}}) == []
+
+
+@pytest.mark.asyncio
+async def test_backend_usage_partial_failure(server, monkeypatch):
+    from unittest.mock import AsyncMock
+    gateway = server.gateway
+    gateway.antigravity.socket = "/test/acp.sock"
+    gateway.antigravity.owner = "first"
+    monkeypatch.setattr(gateway.codex, "ready", AsyncMock(side_effect=BackendError()))
+    monkeypatch.setattr(gateway.antigravity, "control", AsyncMock(return_value={"groups": [
+        {"name": "shared", "buckets": [{"window": "5h", "remaining_fraction": 1}]}]}))
+    codex, agy = (await server.get("/v1/backend-usage", headers=KEY)).json()["data"]
+    assert codex["rows"] == [] and agy["rows"][0]["remaining"] == 100

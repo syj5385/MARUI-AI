@@ -353,6 +353,27 @@ async def test_update_notes_endpoint_and_page_require_auth(server):
     assert bearer_resp.status_code == 200
 
 
+def test_chat_release_tracks_asset_bytes_only(tmp_path):
+    from app.main import chat_assets
+    chat, keys = tmp_path / "chat", tmp_path / "keys"
+    (chat / "vendor").mkdir(parents=True)
+    keys.mkdir()
+    (chat / "index.html").write_text("__CHAT_BUILD__")
+    for path in [chat/"sw.js", chat/"app.js", chat/"theme.js", chat/"style.css",
+                 chat/"vendor"/"markdown-it.js", keys/"style.css", keys/"actions.js"]:
+        path.write_text("initial")
+    first = chat_assets(chat, keys)
+    (chat/"app.js").touch()
+    assert chat_assets(chat, keys)==first
+    for path in (chat/"app.js",chat/"style.css",chat/"theme.js",keys/"style.css"):
+        original=path.read_bytes()
+        path.write_text("changed")
+        version, html, worker=chat_assets(chat, keys)
+        assert version!=first[0] and html==version.encode() and worker!=first[2]
+        path.write_bytes(original)
+        assert chat_assets(chat, keys)==first
+
+
 @pytest.mark.asyncio
 async def test_pwa_manifest_service_worker_icons_and_html_meta(server):
     manifest_resp = await server.get("/manifest.webmanifest")
@@ -376,6 +397,15 @@ async def test_pwa_manifest_service_worker_icons_and_html_meta(server):
     assert "worker-src 'self'" in sw_resp.headers["content-security-policy"]
     assert "manifest-src 'self'" in sw_resp.headers["content-security-policy"]
     assert 'pathname.startsWith("/v1/")' in sw_resp.text
+
+    build=(await server.head("/conversions")).headers["x-marui-chat-build"]
+    assert len(build)==20 and ("// chat-release "+build) in sw_resp.text
+    for url in ("/conversions","/marui"):
+        response=await server.get(url)
+        assert response.headers["x-marui-chat-build"]==build
+        assert 'name="marui-chat-build" content="'+build+'"' in response.text
+        assert "__CHAT_BUILD__" not in response.text and "no-store" in response.headers["cache-control"]
+    assert (await server.get("/sw.js")).content==sw_resp.content
 
     # Offline fallback, helper script, and PNG icons
     assert (await server.get("/offline.html")).status_code == 200

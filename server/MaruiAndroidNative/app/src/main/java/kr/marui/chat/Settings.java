@@ -145,6 +145,7 @@ final class Settings {
                 c.draft.reason,
                 false,
                 (model, reason) -> {
+                    c.draft.selectedModel = true;
                     c.draft.model = model;
                     c.draft.reason = reason;
                     c.controls();
@@ -332,7 +333,7 @@ final class Settings {
                 pick(
                         a.general,
                         "service_cache_enabled service_session_cache_enabled disabled_service_ids"
-                            + " default_backend default_model default_reasoning_effort");
+                                + " default_backend default_model default_reasoning_effort");
         p.save(
                 () -> api.put(G, merge(body, changes)),
                 g -> {

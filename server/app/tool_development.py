@@ -5,7 +5,7 @@ import json
 import re
 import time
 from .tool_feedback import explain
-from . import build_checks, draft_repair, skill_outcomes
+from . import build_checks, draft_repair, skill_outcomes, secure_actions
 
 from . import skill_review, skill_authoring, skill_format, skill_edits, skill_history, tool_optimization
 from . import service_library, session_skills, session_tools, tool_capabilities, tool_management, tool_library, tool_packages
@@ -68,8 +68,8 @@ SOURCE_GUIDANCE = (
     "With tool_develop in the original chat or managed service, use search for scope=session. "
     "Read its code with action=source. Repair session tools IN PLACE without promotion: search, source, "
     "repair with top-level tool_id, version, source and tests (synthetic input with expected or assertions). "
-    "Check verified, scope=session and returned version. If vault_review_required, have the user review the saved "
-    "account in 설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리 before use. Users can edit the target, scope, account and approval mode together there or batch change grants for valid links. Moving a link holds its old schedules. Only the user can map differently named fields of the same kind. Never infer a link from a saved account. Use tool_call or run with the new version for requested live work. "
+    "Check verified, scope=session and returned version. " + secure_actions.REVIEW_GUIDE +
+    "In 설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리 users can edit the target, scope, account and approval mode together there or batch change grants for valid links. Moving a link holds its old schedules. Only the user can map differently named fields of the same kind. Never infer a link from a saved account. Use tool_call or run with the new version for requested live work. "
     "diagnose/diagnosis are offline. On failure keep the prior version. For requested library conversion check proposals and search, then "
     "action=promote with only top-level tool_id and version. Never rebuild or submit a session tool. "
     "Users can also review and confirm registration in 설정 → Tool 및 Secret → 스킬 라이브러리 → 세션 스킬. "
@@ -122,8 +122,10 @@ def guidance(specs):
            "General/Instant ask once per tool declaring configured SDKs (default: file or network). Approval follows the key across chats. Vault consent remains separate. Batch synthetic cases. Do not retry denied or expired approvals. "
            "For queued work use the existing job/card. Never replay uncertain effects. On tool_sdk_repair_ready report the offline fix, stop and check outcomes before any new user-requested execution."]
     rules.append("Ubuntu runs as root in the persistent key guest. Tool jobs use ephemeral container root only when enabled for this key. Verify with os.geteuid() when needed. No host or other key access. Preserve approvals, network declarations and vault grants.")
+    if "tool_develop" not in names and names.intersection({"tool_secure_input","tool_call"}):
+        rules.append(secure_actions.REVIEW_GUIDE)
     if "tool_secure_input" in names:
-        rules.append("Use tool_secure_input with exact tool_id, version and stable target. Default tool fields persist without probing. In General/Instant request temporary file passwords with binding=attachment and the exact attachment_ref plus tool_id, version, target. This also works for existing password-only file input tools. Never silently reuse a permanent password on a new upload. For non-file temporary fields declared binding=session use that binding and public target. Only one temporary scope per tool. Configure any permanent fields of a mixed tool in settings. Require fresh approval every use, no schedules, no services and no transfer to forks. Temporary secrets expire with the file or chat history. For temporary_secret_required request secure input, never a vault link. For temporary_secret_expired check source availability and do not auto-retry. Stop at the card. On save, Gateway resumes the original pending request once, subject to existing approvals. The linked tool can use gateway.file.input on the original attachments. For a later user-requested retry of unfinished protected Excel work with no new upload, check outcomes and list user attachments. Pass only attachment_ref to tool_secure_input. For awaiting_user stop at the new card, even for earlier uploads. For attachment_binding_required confirm a candidate and retry with tool_id, version, target, binding=attachment and the same ref. On attachment_tool_required find a compatible tool. Never ask for re-upload merely for missing credentials. Only for selected describe and invoke the returned tool with its exact target and file, subject to fresh approval. Do not reinstall or repeat completed effects. For permanent account changes, direct the user to 설정 → Tool 및 Secret → Secret 및 Key → 비밀값 목록. Saving there alone never links or authenticates. Use 도구 연결 관리 for linking and approvals, including reapproval. An expired tool cannot be reapproved. Use 사용 현황 for last use and schedules. No secret in forms, shell, model inputs, files or logs. Never claim the user authenticated merely because a card exists.")
+        rules.append("Use tool_secure_input with exact tool_id, version and stable target. Default tool fields persist without probing. In General/Instant request temporary file passwords with binding=attachment and the exact attachment_ref plus tool_id, version, target. This also works for existing password-only file input tools. Never silently reuse a permanent password on a new upload. For non-file temporary fields declared binding=session use that binding and public target. Only one temporary scope per tool. Configure any permanent fields of a mixed tool in settings. Require fresh approval every use, no schedules, no services and no transfer to forks. Temporary secrets expire with the file or chat history. For temporary_secret_required request secure input, never a vault link. For temporary_secret_expired check source availability and do not auto-retry. Stop at the card. On save, Gateway resumes the original pending request once, subject to existing approvals. The linked tool can use gateway.file.input on the original attachments. For a later user-requested retry of unfinished protected Excel work with no new upload, check outcomes and list user attachments. Pass only attachment_ref to tool_secure_input. For awaiting_user stop at the new card, even for earlier uploads. For attachment_binding_required confirm a candidate and retry with tool_id, version, target, binding=attachment and the same ref. On attachment_tool_required find a compatible tool. Never ask for re-upload merely for missing credentials. Only for selected describe and invoke the returned tool with its exact target and file, subject to fresh approval. Do not reinstall or repeat completed effects. For permanent account changes, direct the user to 설정 → Tool 및 Secret → Secret 및 Key → 비밀값 목록. Saving there alone never links or authenticates. Use 도구 연결 관리 for new links or edits. An expired tool cannot be reapproved. Use 사용 현황 for last use and schedules. No secret in forms, shell, model inputs, files or logs. Never claim the user authenticated merely because a card exists.")
     if "tool_search" in names:
         rules.append(tool_library.JSON_RESULTS)
         rules.append("When offered, scope=session tools default to on_demand in this conversation, including after secure input. "
@@ -1130,9 +1132,13 @@ class Development:
             promotion=dict(status="saved",executed=False,vault_review_required=vault_review)
         if recovery:
             promotion["recovery"]=recovery
-        return {**promotion,"test_coverage":reports,"warnings":skill_review.warnings(item.skill),"skill_id":item.skill["id"],"linked_channels":links, **({"proposal_id":install,"status":"installed","channel":channel} if install else {}),"verified":True,"tool_id":item.tool_id,"version":item.version,
+        result = {**promotion,"test_coverage":reports,"warnings":skill_review.warnings(item.skill),"skill_id":item.skill["id"],"linked_channels":links, **({"proposal_id":install,"status":"installed","channel":channel} if install else {}),"verified":True,"tool_id":item.tool_id,"version":item.version,
                 "scope":"library" if permanent else "session" if local else "turn","verification":"synthetic_only",
                 "next":"review_vault" if vault_review else "done" if promote else "run"}
+        if vault_review:
+            from . import vault
+            return await vault.after_edit(self,{s.tool_id:s.version for s in tool_history.scripts(owner,[item.skill])},result)
+        return result
 
     async def run(self,item,permanent,arguments,channel,*,resumed=False):
         gateway,turn=self.gateway,self.turn

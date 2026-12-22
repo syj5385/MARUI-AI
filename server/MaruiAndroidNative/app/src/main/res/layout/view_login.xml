@@ -34,6 +34,14 @@
                 android:tag="muted"
                 android:text="@string/signin_info_text"
                 android:layout_marginVertical="14dp" />
+            <Button
+                android:id="@+id/retryLogin"
+                style="@style/Action"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                android:tag="action"
+                android:text="@string/retry_login"/>
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

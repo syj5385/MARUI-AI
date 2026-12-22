@@ -60,8 +60,45 @@ public class RenderTest {
             a.theme.prefs.edit().putString("marui-chat-theme", "rosewood-amber").apply();
             a.applyTheme();
             capture(root, "dark");
+            a.api = new ConversationTest.Fake();
+            Sessions drawer = new Sessions(a.primary);
+            drawer.show();
+            capture(drawer.p.page, "shortcuts");
+            drawer.p.close();
+            a.primary.update(
+                    obj(
+                            "turn_id",
+                            "t1",
+                            "status",
+                            "running",
+                            "input",
+                            obj("content", "자료실의 문서 목록을 보여줘."),
+                            "approvals",
+                            new org.json.JSONArray().put(ServerUpdateTest.sample())));
+            capture(root, "review");
+            a.primary.update(
+                    obj(
+                            "turn_id",
+                            "t1",
+                            "status",
+                            "completed",
+                            "expired_vault_reviews",
+                            new org.json.JSONArray()
+                                    .put(
+                                            obj(
+                                                    "session_id",
+                                                    ConversationTest.first,
+                                                    "turn_id",
+                                                    "t1",
+                                                    "id",
+                                                    "approval",
+                                                    "name",
+                                                    "문서 목록",
+                                                    "target",
+                                                    "자료실"))));
+            capture(root, "expired");
             new Settings(a.primary).show();
-            capture(a.dialogs.get(0).findViewById(R.id.page), "settings");
+            capture(a.dialogs.get(a.dialogs.size() - 1).findViewById(R.id.page), "settings");
             assertTrue(a.primary.list.getHeight() > 0);
         }
     }

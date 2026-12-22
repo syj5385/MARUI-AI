@@ -681,13 +681,13 @@
   let polling=false, pollAfter=0;
   const cursor=new Map();
   async function poll(){
-    if(polling || Date.now()<pollAfter || document.hidden || !el("signin").hidden)return;
+    if(polling || Date.now()<pollAfter || document.hidden || el("app").hidden || el("app").inert)return;
     polling=true;
     const sid=selected?.session_id || "", token=viewToken;
     const after=cursor.get(sid) || Date.now()/1000;
     try{
       const result=await api(base+"/messages?sid="+encodeURIComponent(sid)+"&after="+after);
-      if(token!==viewToken || document.hidden || !el("signin").hidden)return;
+      if(token!==viewToken || document.hidden || el("app").hidden || el("app").inert)return;
       let dirty=false;
       for(const id of result.unread) if(id!==sid&&!unreadSessions.has(id)){unreadSessions.add(id);dirty=true;}
       el("brand-home").classList.toggle("instant-unread",result.unread.some(id=>id!==sid && id===instantConfig?.session_id));

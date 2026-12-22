@@ -39,6 +39,29 @@ RUN install -d -m 0700 -o gateway -g gateway /run/key-runner
 USER gateway
 CMD ["python", "-m", "app.runner_controller", "--root", "/run/key-runner", "--namespace", "gateway"]
 
+FROM base AS codex-worker
+USER root
+RUN install -d -m 0700 -o gateway -g gateway /run/marui-codex
+USER gateway
+CMD ["python", "-m", "app.codex_worker"]
+
+FROM node:22-bookworm-slim AS claude-cli
+RUN npm install --global @anthropic-ai/claude-code@2.1.354 && claude --version
+
+FROM python:3.12-slim-bookworm AS claude-worker
+COPY --from=claude-cli /usr/local/bin/node /usr/local/bin/node
+COPY --from=claude-cli /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=claude-cli /usr/local/bin/claude /usr/local/bin/claude
+RUN groupadd --gid 10447 gateway && useradd --uid 10447 --gid gateway gateway \
+    && install -d -m 0700 -o gateway -g gateway /state/claude /run/marui-claude \
+    && install -d -m 0555 /workspace
+ENV HOME=/state/claude CLAUDE_CONFIG_DIR=/state/claude/.claude CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+COPY app/claude_worker.py /app/claude_worker.py
+WORKDIR /workspace
+USER gateway
+RUN claude --version
+CMD ["python", "-B", "/app/claude_worker.py"]
+
 FROM base AS gateway
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libheif-examples util-linux libarchive13 antiword && rm -rf /var/lib/apt/lists/*

@@ -413,7 +413,7 @@ async def authorize(flow,edits):
 
 
 async def commit(flow,edit):
-    from . import tool_development as dev, skill_outcomes
+    from . import tool_development as dev, skill_outcomes, vault as credentials
     db,owner,args=flow.db,flow.owner,edit.args
     async with db.lock:
         await guard(flow,edit)
@@ -480,7 +480,6 @@ async def commit(flow,edit):
             # Unchanged links may still authorize an existing pin. A new activation
             # must pass its own vault review, including a rollback to old source.
             if edit.local:
-                from . import vault as credentials
                 await credentials.expire_reactivated(db,owner,items[tid])
             vault |= bool(await db.one("SELECT 1 FROM vault_links WHERE owner_id=? AND tool_id=?",(owner,tid)))
         result=dict(test_coverage=reports,status="saved",warnings=skill_review.warnings(edit.after),skill_id=edit.sid,version=fingerprint(edit.after),revision=revision,
@@ -500,6 +499,11 @@ async def commit(flow,edit):
         flow.handles[tid]=(items[tid],not edit.local)
         if edit.local:
             flow.session_ids.add(tid)
+    await credentials.after_edit(flow,result["affected_versions"],result)
+    if result.get("vault_reapproved"):
+        async with db.tx():
+            await db.run("UPDATE skill_receipts SET result=? WHERE root=? AND request=?",
+                         (encoded(result),edit.root,edit.request))
     return result
 
 

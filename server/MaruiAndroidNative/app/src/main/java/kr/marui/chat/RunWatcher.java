@@ -6,7 +6,10 @@ import org.json.*;
 
 import java.util.concurrent.atomic.AtomicLong;
 
-// Subscribe once. Recovery reads the existing turn. It never repeats chat or tool calls.
+/**
+ * UI-thread state machine. Only the SSE reader owns partial and cursor. Foreground probes never
+ * cancel a stream and never submit a chat request.
+ */
 final class RunWatcher {
     final Chat chat;
     final MainActivity a;
@@ -16,18 +19,22 @@ final class RunWatcher {
     final Runnable finish;
     final StringBuilder partial = new StringBuilder();
     final AtomicLong cursor = new AtomicLong();
-    long rendered;
+    final Runnable refresh = this::probe;
+    long rendered, approvalSequence;
+    volatile boolean stopped;
+    boolean streamOpen, probeOpen, probeAgain, eventsAvailable = true;
     int delay = 3000;
-    boolean stream = true;
+    String text = "";
+    JSONArray approvals = new JSONArray();
 
-    RunWatcher(Chat c, String id, int stamp, Runnable finish) {
-        chat = c;
-        a = c.a;
+    RunWatcher(Chat chat, String id, int stamp, Runnable finish) {
+        this.chat = chat;
+        a = chat.a;
         api = a.api;
         this.id = id;
         this.stamp = stamp;
         this.finish = finish;
-        path = c.path() + "/turns/" + id;
+        path = chat.path() + "/turns/" + id;
     }
 
     static boolean pending(JSONObject t) {
@@ -39,102 +46,205 @@ final class RunWatcher {
                         .matches("planning|approval|executing|summarizing");
     }
 
+    boolean live() {
+        return !stopped && chat.alive(stamp);
+    }
+
+    void stop() {
+        stopped = true;
+        a.ui.removeCallbacks(refresh);
+        finish.run();
+    }
+
     void start() {
-        if (!chat.alive(stamp)) return;
-        if (!a.foreground) {
-            finish.run();
+        if (!live() || !a.foreground || streamOpen) return;
+        int i = chat.transcript.find(id);
+        if (i < 0) {
+            stop();
             return;
         }
+        if (!eventsAvailable || !running(chat.transcript.items.get(i))) {
+            probe();
+            return;
+        }
+        streamOpen = true;
         a.run(
                 () -> {
-                    if (stream)
-                        try {
-                            api.events(
-                                    path,
-                                    cursor.get(),
-                                    (seq, type, raw) -> {
-                                        if (!chat.alive(stamp)) return false;
-                                        JSONObject event = new JSONObject(raw);
-                                        cursor.set(seq);
-                                        if (type.matches(
-                                                "turn.completed|turn.failed|turn.cancelled|turn.timed_out|approval.requested|approval.resolved"))
-                                            return false;
-                                        String progress = "";
-                                        if (type.equals("message.delta")) {
-                                            partial.append(str(event, "delta"));
-                                            if (System.currentTimeMillis() - rendered < 90)
-                                                return true;
-                                            rendered = System.currentTimeMillis();
-                                        } else if (type.equals("turn.progress"))
-                                            progress =
-                                                    str(
-                                                            child(a.theme.labels, "progressStages"),
-                                                            str(event, "stage"),
-                                                            "처리 중…");
-                                        else if (type.equals("turn.report"))
-                                            progress = str(child(event, "report"), "message");
-                                        else if (type.equals("plan.preparing")) progress = "계획 중…";
-                                        else if (!type.equals("turn.started")) return true;
-                                        JSONObject update =
-                                                obj(
-                                                        "turn_id",
-                                                        id,
-                                                        "status",
-                                                        "running",
-                                                        "message",
-                                                        obj("content", partial.toString()),
-                                                        "progressText",
-                                                        progress);
-                                        a.ui.post(
-                                                () -> {
-                                                    if (chat.alive(stamp)) chat.update(update);
-                                                });
-                                        return true;
-                                    });
-                        } catch (Gateway.Failure f) {
-                            if (f.status == 401
-                                    || f.status == 403
-                                    || f.status == 404
-                                    || f.status == 429) throw f;
-                            if (f.status == 410) stream = false;
-                        } catch (java.io.IOException ignored) {
-                        }
-                    return api.get(path);
+                    api.events(
+                            path,
+                            cursor.get(),
+                            (seq, type, raw) -> {
+                                if (stopped) return false;
+                                if (seq <= cursor.get()) return true;
+                                JSONObject payload = new JSONObject(raw);
+                                cursor.set(seq);
+                                if (type.matches(
+                                        "turn.completed|turn.failed|turn.cancelled|turn.timed_out"))
+                                    return false;
+                                if (type.startsWith("approval.")) {
+                                    a.ui.post(
+                                            () -> {
+                                                if (!live() || seq <= approvalSequence) return;
+                                                approvalSequence = seq;
+                                                probe();
+                                            });
+                                    return true;
+                                }
+                                String progress = "";
+                                if (type.equals("message.delta")) {
+                                    partial.append(str(payload, "delta"));
+                                    if (System.currentTimeMillis() - rendered < 90) return true;
+                                    rendered = System.currentTimeMillis();
+                                } else if (type.equals("turn.progress"))
+                                    progress =
+                                            str(
+                                                    child(a.theme.labels, "progressStages"),
+                                                    str(payload, "stage"),
+                                                    "처리 중…");
+                                else if (type.equals("turn.report"))
+                                    progress = str(child(payload, "report"), "message");
+                                else if (type.equals("plan.preparing")) progress = "계획 중…";
+                                else if (!type.equals("turn.started")) return true;
+                                String current = partial.toString(), label = progress;
+                                a.ui.post(
+                                        () -> {
+                                            if (!live()) return;
+                                            int index = chat.transcript.find(id);
+                                            if (index < 0
+                                                    || !running(chat.transcript.items.get(index)))
+                                                return;
+                                            text = current;
+                                            chat.update(
+                                                    obj(
+                                                            "turn_id",
+                                                            id,
+                                                            "status",
+                                                            "running",
+                                                            "message",
+                                                            obj("content", text),
+                                                            "progressText",
+                                                            label,
+                                                            "approvals",
+                                                            approvals));
+                                        });
+                                return true;
+                            });
+                    return true;
                 },
-                t -> {
-                    if (!chat.alive(stamp)) return;
-                    delay = 3000;
-                    if (running(t)
-                            && str(child(t, "message"), "content").isEmpty()
-                            && partial.length() > 0)
-                        try {
-                            t.put("message", obj("content", partial.toString()));
-                        } catch (JSONException ignored) {
-                        }
-                    chat.update(t);
-                    if (pending(t)) {
-                        stream = running(t) && arr(t, "approvals").length() == 0;
-                        a.ui.postDelayed(this::start, stream ? 400 : 3000);
-                    } else {
-                        finish.run();
-                        a.refresh();
-                    }
-                },
-                e -> {
-                    if (!chat.alive(stamp)) return;
-                    if (e instanceof Gateway.Failure f
-                            && f.status < 500
-                            && f.status != 408
-                            && f.status != 429) {
-                        finish.run();
-                        a.notice(a.error(e));
+                ignored -> streamEnded(null),
+                this::streamEnded);
+    }
+
+    private void streamEnded(Exception e) {
+        if (!live()) return;
+        streamOpen = false;
+        if (e instanceof Gateway.Failure f && f.status == 410) eventsAvailable = false;
+        if (e instanceof Gateway.Failure f && f.status == 429) {
+            failure(f);
+            return;
+        }
+        probe();
+    }
+
+    void probe() {
+        if (!live() || !a.foreground) return;
+
+        if (probeOpen) {
+            probeAgain = true;
+            return;
+        }
+        probeAgain = false;
+        a.ui.removeCallbacks(refresh);
+        probeOpen = true;
+
+        a.run(
+                () -> snapshot(),
+                result -> {
+                    probeOpen = false;
+                    if (!live()) return;
+                    long seq = result.optLong("approval_sequence", 0);
+                    if (running(result)
+                            && result.has("approval_sequence")
+                            && seq < approvalSequence) {
+                        later(probeAgain ? 0 : 1000);
                         return;
                     }
-                    if (delay == 3000) a.notice("연결을 다시 시도하는 중…");
-                    stream = false;
-                    int wait = e instanceof Gateway.Failure f ? f.wait * 1000 : 0;
-                    a.ui.postDelayed(this::start, Math.max(wait, delay));
-                    delay = Math.min(delay * 2, 15000);
+
+                    if (result.has("approvals")) {
+                        approvalSequence = Math.max(approvalSequence, seq);
+                        approvals = arr(result, "approvals");
+                    }
+                    if (running(result)
+                            && !text.isEmpty()
+                            && str(child(result, "message"), "content").isEmpty()) {
+                        try {
+                            result.put("message", obj("content", text));
+                        } catch (JSONException ignored) {
+                        }
+                    }
+                    delay = 3000;
+                    chat.update(result);
+                    if (!pending(result)) {
+                        stop();
+                        a.refresh();
+                        return;
+                    }
+                    if (!streamOpen
+                            && running(result)
+                            && eventsAvailable
+                            && approvals.length() == 0) a.ui.postDelayed(this::start, 500);
+                    later(probeAgain ? 0 : 3000);
+                },
+                e -> {
+                    probeOpen = false;
+                    if (live()) failure(e);
                 });
+    }
+
+    private JSONObject snapshot() throws Exception {
+        JSONObject result = api.get(path);
+        // Service approvals carry an internal turn ID and belong to the service task.
+        JSONObject single = child(result, "service_forward");
+        if (running(single)) serviceApprovals(single, result);
+        for (JSONObject part : rows(child(result, "service_batch"), "parts"))
+            if (running(part)) serviceApprovals(part, result);
+        return result;
+    }
+
+    private void serviceApprovals(JSONObject item, JSONObject result) {
+        String task = str(item, "task_id");
+        if (!task.matches("[a-zA-Z0-9_-]+")) return;
+        try {
+            JSONObject data = api.get("/v1/services/tasks/" + task);
+            if (data.has("expired_vault_reviews")) {
+                JSONArray cards = arr(result, "expired_vault_reviews");
+                for (JSONObject card : rows(data, "expired_vault_reviews")) cards.put(card);
+                result.put("expired_vault_reviews", cards);
+            }
+            if (data.has("approval_turn")) item.put("approval_turn", data.get("approval_turn"));
+            if (data.has("approvals")) item.put("approvals", data.get("approvals"));
+        } catch (Exception ignored) {
+            /* A later read can recover the task. */
+        }
+    }
+
+    private void later(int ms) {
+        a.ui.removeCallbacks(refresh);
+        if (a.foreground) a.ui.postDelayed(refresh, ms);
+    }
+
+    private void failure(Exception e) {
+        if (e instanceof Gateway.Failure f
+                && f.status < 500
+                && f.status != 408
+                && f.status != 429) {
+            stop();
+            a.notice(a.error(e));
+            return;
+        }
+        if (delay == 3000) a.notice("연결을 다시 시도하는 중…");
+        int wait = e instanceof Gateway.Failure f ? f.wait * 1000 : 0;
+        later(Math.max(wait, delay));
+        delay = Math.min(delay * 2, 15000);
     }
 }

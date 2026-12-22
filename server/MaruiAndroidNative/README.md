@@ -23,13 +23,13 @@
 |영역|XML 또는 데이터|Java (java/kr/marui/chat)|
 |---|---|---|
 |시작·로그인·상단|activity_main, view_login, view_header|MainActivity, Gateway, GatewayKeyStore|
-|대화 목록·태그|view_drawer, item_session|Sessions|
-|기록·작성·대기|view_chat, view_composer, item_message|Chat, Transcript, EventStream, RunWatcher|
+|대화 목록·태그|view_drawer, item_shortcuts, item_session|Sessions|
+|기록·작성·대기|view_chat, view_composer, item_message, item_downloads|Chat, Transcript, EventStream, RunWatcher|
 |테마·크기|assets/ui.json, values, item_theme, item_slider|Appearance|
 |설정 공통|view_page, view_choices, item_setting, item_choice, item_input, view_editor|Page, Settings|
 |도구·예약·서비스|공통 페이지와 선택·입력 행|Tools, Automation, Settings|
 |사진·첨부·알림|item_image, ic_message|Media, ChatImageProvider, SkillFolderReader, MessageService|
-|실행 승인·보안 입력·공동생활비|item_action, item_input, view_page|Cards, Expense|
+|실행 승인·보안 입력·공동생활비|item_approval, item_action, item_input, view_page|Approvals, ApprovalActions, Cards, Expense|
 
 ## 구현 범위
 
@@ -46,6 +46,14 @@
 - 웹의 PWA 설치·웹 푸시와 기존 WebView 로컬 데이터 이전은 포함하지 않는다. 일반 설정·대화·예약은 같은 서버 계정의 데이터를 읽고 태그·표시 설정과 전송 전 초안은 기기에서 관리한다. 프로세스 종료 후 작성 중인 초안 복원은 지원하지 않는다.
 
 실기기 검증 범위와 주요 변경은 [작업 기록](CHANGELOG.md)을 참조한다.
+
+## 0.2.0 · 대화 복귀와 승인
+
+- 대화 목록의 **Instant**로 돌아가거나 **일반대화**로 새 대화를 시작한다. 저장된 키로 로그인하는 동안 입력 양식은 숨긴다. 일시적인 연결 오류가 발생하면 저장된 키로 다시 시도할 수 있다.
+- 승인 화면에서 계정·작업·대상·권한과 실행 결과 안내를 확인한다. **기술 정보**는 원문만 펼친다. 실행 중인 요청의 **재승인하고 계속**은 기존 계정을 변경된 도구에 다시 연결하고 남은 요청을 이어간다. 도구 실행 승인 설정은 유지한다.
+- 만료된 요청의 **새 재승인 카드 열기**를 선택하면 90초 동안 확인할 수 있다. **연결만 재승인**으로 갱신한 뒤 기기 제어 등은 따로 요청해야 한다. 대화를 다시 열거나 앱으로 복귀해도 실행 결정을 자동 전송하지 않는다.
+- 보안 입력에서 **임시 연결하고 계속**을 선택하면 대상별 임시 비밀값을 해당 대화에만 연결한다. 보관함에 계정을 만들지 않는다. 도구가 비밀값을 받을 때마다 확인한다. 원본이나 대화 기록을 삭제하면 임시 연결도 삭제된다.
+- 답변이나 도구 결과의 **첨부 파일**을 누르면 목록만 열리고 닫힌다. 같은 이름은 순번으로 구분한다. 파일 용도는 도구가 제안한 값이며 저장 위치와 보관 기간에는 영향을 주지 않는다.
 
 ## 0.1.1 · 대화 파일
 

@@ -81,6 +81,20 @@ for (const type of ["gesturestart", "gesturechange"]) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
 
+  // Keep the palette hue, moving only low-contrast text towards the theme's ink.
+  function readable(foreground, background, ink) {
+    const bg = luminance(background);
+    for (let n=0; n<=100; n+=2) {
+      const candidate = "#" + [1,3,5].map(i => {
+        const channel = hex => parseInt(hex.slice(i,i+2),16);
+        return Math.round((channel(foreground)*(100-n)+channel(ink)*n)/100).toString(16).padStart(2,"0");
+      }).join("");
+      const fg = luminance(candidate);
+      if ((Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05) >= 4.55) return candidate;
+    }
+    return ink;
+  }
+
   function paint(element, id) {
     const theme = byId.get(id);
     for (const token of tokens) element.style.setProperty("--" + token, theme[token]);
@@ -100,6 +114,9 @@ for (const type of ["gesturestart", "gesturechange"]) {
     }
     const root = document.documentElement;
     const theme = paint(root, resolve(choice));
+    root.style.setProperty("--approval-action", readable(theme.accent,theme.surface,theme.text));
+    root.style.setProperty("--approval-emphasis", readable(theme.accent,theme.accentSoft,theme.text));
+    root.style.setProperty("--approval-secondary", readable(theme.muted,theme.surface,theme.text));
     root.dataset.themeChoice = choice;
     document.querySelector('meta[name="theme-color"]').content = theme.bg;
     if (nativeTheme) top.prompt("marui-theme-bars", theme.mode + " " + theme.bg);

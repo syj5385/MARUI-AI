@@ -95,7 +95,7 @@ SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {library_ui.SESSIONS, library_ui.SOURCE, "/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
                      CHAT_MEMORY_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
-                     "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
+                     "/v1/backend-usage", "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
 TTS_VOICES = {TTS_DEFAULT_VOICE, "ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural"}
 TTS_RATE = re.compile(r"[+-][0-9]{1,3}%")
@@ -492,10 +492,15 @@ class AgentOptions(Strict):
     reasoning: Model | None = None
 
 
+class LinkReview(Strict):
+    action: Literal["open", "renew", "cancel"]
+    nonce: str | None = Field(None, max_length=128)
+
+
 class ToolDecision(Strict):
     skills: list[str] | None = None
     name: str | None = None
-    decision: Literal["skill_choices","rename","replace","allow", "allow_turn", "allow_service", "deny", "tool_turn", "tool_auto", "read_turn"]
+    decision: Literal["vault_renew","skill_choices","rename","replace","allow", "allow_turn", "allow_service", "deny", "tool_turn", "tool_auto", "read_turn"]
 
 
 class Fork(Strict):
@@ -766,6 +771,20 @@ def openai_usage(usage):
         "prompt_tokens": usage["input_tokens"], "completion_tokens": usage["output_tokens"],
         "total_tokens": usage["total_tokens"],
     } if usage else None
+
+
+def chat_assets(chat, keys):
+    """Give open clients a stable update signal whenever shipped chat assets change."""
+    assets = [chat / "index.html", *sorted(chat.glob("*.js")), *sorted(chat.glob("*.css")),
+              chat / "vendor" / "markdown-it.js", keys / "actions.js", keys / "style.css"]
+    revision = hashlib.sha256()
+    for asset in assets:
+        revision.update(asset.name.encode() + b"\0" + hashlib.sha256(asset.read_bytes()).digest())
+    build = revision.hexdigest()[:20]
+    page = (chat / "index.html").read_bytes().replace(b"__CHAT_BUILD__", build.encode(), 1)
+    # Existing WebViews already call registration.update() when returning to foreground.
+    worker = (chat / "sw.js").read_bytes() + f"\n// chat-release {build}\n".encode()
+    return build, page, worker
 
 
 def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
@@ -1047,10 +1066,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def home_script():
         return FileResponse(HOME_WEB / "app.js", media_type="application/javascript")
 
+    chat_build, chat_html, worker_js = chat_assets(CHAT_WEB, KEY_WEB)
+
     @app.api_route("/conversions", methods=["GET", "HEAD"], include_in_schema=False)
     @app.api_route("/marui", methods=["GET", "HEAD"], include_in_schema=False)
     async def chat_page():
-        return FileResponse(CHAT_WEB / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
+        return Response(chat_html, media_type="text/html", headers={"X-Marui-Chat-Build": chat_build})
 
     @app.api_route("/marui/", methods=["GET", "HEAD"], include_in_schema=False)
     async def marui_slash():
@@ -1083,8 +1104,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)
     async def pwa_service_worker():
-        return FileResponse(
-            CHAT_WEB / "sw.js",
+        return Response(
+            worker_js,
             media_type="application/javascript",
             headers={"Service-Worker-Allowed": "/"},
         )
@@ -2880,6 +2901,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             attachments = await artifact_references(db, row["source_session_id"], row["source_turn_id"]) if row else []
             if row:
                 approval_details["reports"] = await task_progress.snapshot(db, row["source_turn_id"])
+            if row and row["status"] == "completed":
+                approval_details["expired_vault_reviews"] = await vault.expired_cards(db,row["source_turn_id"])
             if row and row["status"] == "running":
                 approval_details["stage"] = await service_progress(task_id, row["source_session_id"])
                 internal = await db.one(
@@ -3102,6 +3125,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             """, (result["session_id"], result["turn_id"]))
         if notices:
             item["notices"] = list(dict.fromkeys(notice["code"] for notice in notices))
+        if ("schedule_result" not in item and item["status"]=="completed" and
+                ("approval_timed_out" in item.get("notices",[]) or svc_task or plan or item.get("service_batch"))):
+            if cards := await vault.expired_cards(db, result["turn_id"]):
+                item["expired_vault_reviews"] = cards
         if result.get("superseded_by_turn_id"):
             item["superseded_by_turn_id"] = result["superseded_by_turn_id"]
         cards=await db.all("""WITH source(id) AS (
@@ -3259,12 +3286,23 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             await antigravity.connect()
         return {"status": "ready"}
 
+    from .backend_usage import Usage
+    usage = Usage(service.backends)
+
+    def allowed_providers(who):
+        return (["codex"] if who["codex_access"] else []) + (
+            ["antigravity"] if antigravity.allowed(who["owner_id"], who["antigravity_access"]) else [])
+
+    @app.get("/v1/backend-usage")
+    async def backend_usage(who=Owner):
+        results = await asyncio.gather(*(usage.read(key) for key in allowed_providers(who)))
+        return {"data": results}
+
     @app.get("/v1/capabilities")
     async def capabilities(who=Owner):
         return {
             "version": VERSION, "codex_version": CODEX_VERSION,
-            "agent_backends": (["codex"] if who["codex_access"] else [])
-            + (["antigravity"] if antigravity.allowed(who["owner_id"], who["antigravity_access"]) else []),
+            "agent_backends": allowed_providers(who),
             "features": {"session_chat": True, "stream": True, "event_replay": True, "fork": True,
                          "include_usage": True, "tools": False, "images": False, "codex_exec": False,
                          "tool_approvals": True,
@@ -4308,11 +4346,19 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             await session_row(who["owner_id"], session_id)
             result = await current_turn(await turn_row(session_id, turn_id))
-            if result["status"]=="running" and await db.one("SELECT 1 FROM vault_resumes WHERE turn_id=?", (turn_id,)):
+            if result["status"] == "running" and (who.get("login") or await db.one(
+                    "SELECT 1 FROM vault_resumes WHERE turn_id=?", (turn_id,))):
                 scopes = ["general","general_other"] if can_approve_general_tools(who) else []
                 if who["role"]=="operator":
                     scopes.append("operator")
-                result["approvals"] = service.approvals.pending_for(turn_id,scopes=scopes)
+                if can_approve_service_terminal(who):
+                    scopes.append("service_terminal")
+                # A foregrounded WebView may still have an open but stalled event stream.
+                # Take both snapshots under the same lock as approval events.
+                result["approvals"] = service.approvals.pending_for(turn_id, scopes=scopes)
+                result["approval_sequence"] = (await db.one(
+                    "SELECT COALESCE(MAX(sequence),0) AS seq FROM events WHERE turn_id=?", (turn_id,)
+                ))["seq"]
             return result
 
     @app.post("/v1/sessions/{session_id}/turns/{turn_id}/plan")
@@ -4898,9 +4944,26 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     signal.set()
             return await current_turn(await turn_row(session_id, turn_id))
 
+    @app.post("/v1/sessions/{session_id}/turns/{turn_id}/vault-reviews/{approval_id}")
+    async def review_expired_link(session_id: str, turn_id: str, approval_id: str, body: LinkReview,
+                                  request: Request, who=Owner):
+        vault_transport(request)
+        require_browser_origin(request)
+        if not who.get("login") or not can_approve_general_tools(who):
+            raise ApiError("settings_login_required",403)
+        try:
+            async with db.tx():
+                session = await session_row(who["owner_id"],session_id)
+                require_backend(who,session["backend"])
+                turn = await turn_row(session_id,turn_id)
+                result = await vault.link_decision(db,session,turn,who["login"],approval_id,body.action,body.nonce)
+            return JSONResponse(result,headers={"Cache-Control":"no-store"})
+        except SheetsMcpError as exc:
+            raise ApiError(exc.code,409) from None
+
     @app.post("/v1/sessions/{session_id}/turns/{turn_id}/approvals/{approval_id}")
-    async def decide_tool(session_id: str, turn_id: str, approval_id: str, body: ToolDecision, who=Owner):
-        runner_future = None
+    async def decide_tool(session_id: str, turn_id: str, approval_id: str, body: ToolDecision, request: Request, who=Owner):
+        runner_future = renewal = None
         async with db.tx():
             grants = await db.one("SELECT role, shell_access, service_development_access FROM clients WHERE owner_id=? AND enabled=1",
                                   (who["owner_id"],))
@@ -4911,7 +4974,22 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             row = await turn_row(session_id, turn_id)
             if row["status"] != "running" or row["cancel_requested"]:
                 raise ApiError("approval_closed", 409)
-            if body.decision=="skill_choices":
+            if body.decision=="vault_renew":
+                vault_transport(request)
+                require_browser_origin(request)
+                if not who.get("login") or not can_approve_general_tools(grants):
+                    raise ApiError("settings_login_required",403)
+                pending = service.approvals.vault_request(turn_id,approval_id)
+                if not pending or row["superseded_by_turn_id"] or row["ordinal"] < session["context_start"]:
+                    raise ApiError("approval_closed",409)
+                renewal,review = pending
+                try:
+                    await vault.renew_link(db,session,review)
+                except SheetsMcpError as exc:
+                    if not renewal.done():
+                        renewal.set_result("deny")
+                    raise ApiError(exc.code,409) from None
+            elif body.decision=="skill_choices":
                 if not can_approve_general_tools(grants) or not service.approvals.choose_skills(turn_id,approval_id,body.skills):
                     raise ApiError("approval_closed",409)
             elif body.decision in ("rename","replace"):
@@ -4947,6 +5025,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                                               general_tools=can_approve_general_tools(grants),
                                               service_terminal=can_approve_service_terminal(grants)):
                 raise ApiError("approval_closed", 409)
+        if renewal is not None and not renewal.done():
+            renewal.set_result("vault_renew")
         if runner_future is not None:
             runner_future.set_result("allow_service")
         return {"decision": body.decision}

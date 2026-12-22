@@ -53,7 +53,9 @@ class BackendError(Exception):
 
 
 class Connection:
-    def __init__(self, command):
+    def __init__(self, command, socket_path=None):
+        self.socket_path = socket_path
+        self.stream = None
         self.command = command
         self.process = None
         self.tasks = []
@@ -66,12 +68,19 @@ class Connection:
         self.writer = asyncio.Lock()
 
     async def start(self):
-        self.process = await asyncio.create_subprocess_exec(
-            *self.command, cwd=WORKSPACE, stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            limit=IMAGE_RPC_LIMIT,
-        )
-        self.tasks = [asyncio.create_task(self.read()), asyncio.create_task(self.drain())]
+        if self.socket_path:
+            self.reader, self.stream = await asyncio.open_unix_connection(
+                self.socket_path, limit=IMAGE_RPC_LIMIT)
+            self.sink = self.stream
+            self.tasks = [asyncio.create_task(self.read())]
+        else:
+            self.process = await asyncio.create_subprocess_exec(
+                *self.command, cwd=WORKSPACE, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                limit=IMAGE_RPC_LIMIT,
+            )
+            self.reader, self.sink = self.process.stdout, self.process.stdin
+            self.tasks = [asyncio.create_task(self.read()), asyncio.create_task(self.drain())]
         await self.call("initialize", {
             "clientInfo": {"name": "llm_gateway", "version": "1.0.0"},
             "capabilities": {"experimentalApi": True},
@@ -80,13 +89,15 @@ class Connection:
 
     @property
     def alive(self):
+        if self.stream is not None:
+            return not self.stream.is_closing() and not self.tasks[0].done()
         return self.process is not None and self.process.returncode is None and not self.tasks[0].done()
 
     async def write(self, message):
         async with self.writer:
             try:
-                self.process.stdin.write(json.dumps(message).encode() + b"\n")
-                await asyncio.wait_for(self.process.stdin.drain(), RPC_TIMEOUT)
+                self.sink.write(json.dumps(message).encode() + b"\n")
+                await asyncio.wait_for(self.sink.drain(), RPC_TIMEOUT)
             except (OSError, TimeoutError) as exc:
                 raise BackendError("backend_disconnected", 502) from exc
 
@@ -111,7 +122,7 @@ class Connection:
 
     async def read(self):
         try:
-            while line := await self.process.stdout.readline():
+            while line := await self.reader.readline():
                 try:
                     message = json.loads(line)
                     if not isinstance(message, dict):
@@ -195,6 +206,8 @@ class Connection:
             pass
 
     async def stop(self):
+        if self.stream is not None:
+            self.stream.close()
         if self.process and self.process.returncode is None:
             try:
                 self.process.terminate()
@@ -247,6 +260,7 @@ class Codex:
     def __init__(self, command=None):
         self.live = os.getenv("LIVE_INFERENCE", "0") == "1" or command is not None
         self.test = command is not None
+        self.socket_path = None if self.test else os.getenv("CODEX_SOCKET")
         executable = os.getenv("CODEX_PATH", "codex")
         self.command = command or [executable, "app-server", "--listen", "stdio://", "--strict-config"]
         self.connection = None
@@ -261,6 +275,16 @@ class Codex:
     async def verify_isolation(self):
         if self.test:
             return True
+        if self.socket_path:
+            try:
+                async with asyncio.timeout(16):
+                    reader, writer = await asyncio.open_unix_connection(self.socket_path + ".check")
+                    try:
+                        return await reader.readline() == b"ok\n"
+                    finally:
+                        writer.close()
+            except (OSError, TimeoutError):
+                return False
         config = Path(os.getenv("CODEX_HOME", "/state/codex")) / "config.toml"
         policy = Path("/etc/gateway/codex.toml")
         try:
@@ -298,9 +322,11 @@ class Codex:
                     raise BackendError("isolation_policy_unavailable")
             self.loaded.clear()
             self.catalog_until = 0
-            self.connection = Connection(self.command)
+            self.connection = Connection(self.command, self.socket_path)
             try:
                 await self.connection.start()
+                self.restarts = 0
+                self.retry_at = 0
             except (OSError, BackendError):
                 await self.connection.stop()
                 self.connection = None

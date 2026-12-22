@@ -12,6 +12,7 @@ from .store import uid
 POLICY_BLOCK = re.compile(r"^```marui-approval[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.MULTILINE | re.DOTALL)
 POLICY_RULE = re.compile(r"(allow|deny|ask) ([a-z][a-z_]*)(?: (.+))?")
 PATH_KEYS = {"path", "paths", "filepath", "filepaths", "absolutepath", "filename", "targetfile"}
+APPROVAL_TIMEOUT = 90
 GENERAL_SCOPES = {"general", "general_other"}
 
 
@@ -119,7 +120,7 @@ class Approvals:
         permitted = {"service_terminal": service_terminal, "general": general_tools, "general_other": general_tools, "operator": operator}
         if future.done() or not permitted.get(scope) or ((scope in GENERAL_SCOPES or approval.get("single_use")) and decision == "allow_turn"):
             return False
-        if (approval.get("collision") or approval.get("skill_choices")) and decision!="deny":
+        if decision=="vault_renew" or ((approval.get("collision") or approval.get("skill_choices") or approval.get("vault_review")) and decision!="deny"):
             return False
         if decision in {*execution_policy.MODES, "tool_turn", "read_turn"}:
             return False  # Only decide_specific may accept a server-bound grant.
@@ -189,6 +190,13 @@ class Approvals:
         pending[0].set_result(decision)
         return True
 
+    def vault_request(self, turn_id, approval_id):
+        pending = self.pending.get((turn_id,approval_id))
+        if not pending or pending[0].done() or pending[1]!="general_other":
+            return None
+        review = pending[2].get("vault_review")
+        return (pending[0],review) if review else None
+
     def runner_settings_request(self, turn_id, approval_id):
         item = self.pending.get((turn_id, approval_id))
         if item is None:
@@ -199,8 +207,12 @@ class Approvals:
         return future, approval["runner_service"]
 
     def pending_for(self, turn_id, *, scopes=("service_terminal",)):
+        # Service handoffs forward credential decisions to the parent chat without
+        # exposing unrelated general_other management prompts.
         return [approval for (other_turn, _), (future, scope, approval) in self.pending.items()
-                if other_turn == turn_id and scope in scopes and not future.done()]
+                if other_turn == turn_id and not future.done() and
+                (scope in scopes or (scope=="general_other" and "general" in scopes
+                                     and (approval.get("vault_review") or approval.get("vault_confirmation"))))]
 
     def clear(self, turn_id):
         self.allowed_turns.pop(turn_id, None)
@@ -304,7 +316,7 @@ class Approvals:
             # Only execution prompts are covered. Do not grant administrative changes
             # (package installs, publishing, permissions) or remember an interactive grant.
             if await scheduled_turn(self.db,turn["owner_id"],turn_id):
-                if requested.get("temporary_secret"):
+                if requested.get("temporary_secret") or requested.get("vault_review"):
                     return False
                 allowed = bool(execution or read_scope or scope in ("general","service_terminal")
                                or requested.get("vault_confirmation") or requested.get("scheduled_operation")
@@ -325,7 +337,7 @@ class Approvals:
         stopped = asyncio.create_task(signal.wait())
         reason = "approval_cancelled"
         try:
-            await asyncio.wait({future, stopped}, timeout=90, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait({future, stopped}, timeout=APPROVAL_TIMEOUT, return_when=asyncio.FIRST_COMPLETED)
         finally:
             stopped.cancel()
             async with self.db.tx():
@@ -340,6 +352,8 @@ class Approvals:
                 await self.db.event(turn, "approval.resolved", approval_id=approval_id, decision=decision, reason=reason)
                 if reason and reason != "approval_cancelled":
                     await self.db.notice(turn, reason)
+        if requested.get("vault_review"):
+            return decision == "vault_renew"
         if requested.get("collision") or requested.get("skill_choices"):
             return decision
         return decision != "deny"

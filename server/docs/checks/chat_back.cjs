@@ -37,6 +37,11 @@ async function check(browser, android) {
     const path = new URL(route.request().url()).pathname;
     const item = [instant, ...sessions].find(s => path.split("/")[3] === s.session_id);
     let json = { data: [], next_offset: null, services: [], settings: {} };
+    if (path === "/v1/backend-usage") json = {data:[
+      {provider:"codex", checked_at:1798000000, rows:[{group:"계정 공통", window:"주간", remaining:52, reset:1798381659}]},
+      {provider:"antigravity", checked_at:1798000000, rows:["Gemini Models","Claude and GPT models"].flatMap(group =>
+        ["주간","5시간"].map((window,i)=>({group,window,remaining:i?100:94.8,reset:i?null:1798381659})))}
+    ]};
     if (path === "/v1/capabilities") json = { agent_backends: ["codex"] };
     if (path === "/v1/models") json.data = [{ id: "test", name: "test", default: true }];
     if (path === "/v1/sessions") json = route.request().method() === "POST" ? first : { data: sessions, next_offset: null };
@@ -90,11 +95,28 @@ async function check(browser, android) {
     return failures;
   });
   assert.deepEqual(mismatches, []);
+  assert(await page.locator("#show-usage + #show-details").isVisible());
+  await click("#show-usage");
+  await page.waitForSelector("#usage-results progress");
+  const values = () => page.locator("#usage-results progress").evaluateAll(bars => bars.map(bar=>bar.value));
+  assert.deepEqual(await values(), [52,94.8,100,94.8,100]);
+  if (android) {
+    for (const [width,height] of [[320,640],[844,390],[390,844]]) {
+      await page.setViewportSize({width,height});
+      assert(await page.locator("#usage-dialog .decision-body").evaluate(e => e.scrollWidth <= e.clientWidth));
+      assert(await page.locator("#usage-close").evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight));
+    }
+  }
+  if (process.env.USAGE_SCREEN) await page.screenshot({path:'/private/tmp/usage-'+android+'.png'});
+  await click("#usage-mode");
+  assert.deepEqual(await values(), [48,5.2,0,5.2,0]);
+  await click("#usage-close");
+  await page.waitForFunction(()=>!history.state?.modal);
   await page.fill("#prompt", "Instant 초안");
   await choose(first);
   await choose(second);
   await page.fill("#prompt", "일반 초안");
-  for (const [button, open] of [["#show-sessions", "#sidebar.open"], ["#show-details", "#details[open]"]]) {
+  for (const [button, open] of [["#show-sessions", "#sidebar.open"], ["#show-usage", "#usage-dialog[open]"], ["#show-details", "#details[open]"]]) {
     await click(button);
     await page.waitForSelector(open);
     await page.goBack();
@@ -139,7 +161,22 @@ async function check(browser, android) {
   await page.goto(chat);
   await expectSession(instant);
   await click("#show-sessions");
-  await click("#open-general");
+  const shortcuts = page.locator(".sidebar-scroll > :first-child button");
+  assert.deepEqual((await shortcuts.allTextContents()).map(s => s.trim()), ["⚡ Instant", "일반대화"]);
+  assert.equal(await page.locator("#sessions-title + button").count(), 0);
+  const instantButton = page.locator("#open-instant");
+  const generalButton = page.getByRole("button", { name: "일반대화", exact: true });
+  await generalButton.waitFor();
+  const [left, right] = await Promise.all([instantButton.boundingBox(), generalButton.boundingBox()]);
+  assert.equal(left.y, right.y);
+  assert.ok(left.x + left.width <= right.x);
+  if (android) await generalButton.tap();
+  else {
+    await instantButton.focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await generalButton.evaluate(button => button.matches(":focus-visible")));
+    await page.keyboard.press("Enter");
+  }
   await page.waitForFunction(() => history.state?.chatView === "session" && !history.state.session);
   await page.goBack();
   await expectSession(instant);

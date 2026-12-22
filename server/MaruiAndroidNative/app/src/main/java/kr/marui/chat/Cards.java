@@ -23,13 +23,58 @@ final class Cards {
 
     void approval(JSONObject approval, String path) {
         Page p = new Page(a, str(approval, "title", "실행 승인"));
+        if (!approval.isNull("vault_review")
+                || !approval.isNull("execution")
+                || approval.optBoolean("temporary_secret")) {
+            c.transcript.reviews.mount(
+                    p.body, path + "/approvals/" + str(approval, "id"), approval, false);
+            return;
+        }
         JSONObject preview = child(approval, "project_preview");
         if (preview.length() > 0) {
             p.heading(str(preview, "purpose"));
             p.text(str(preview, "expected_changes"));
             p.text(str(preview, "file_impact"));
         }
-        p.text(str(approval, "details")).setTextIsSelectable(true);
+        String raw = str(approval, "details");
+        JSONObject data = Approvals.parse(raw);
+        if (data != null) {
+            if (data.optJSONObject("entry") != null && data.has("source")) {
+                JSONObject entry = child(data, "entry");
+                p.text(str(entry, "description"));
+                p.text(
+                        "사용 권한 · "
+                                + Approvals.permissions(a.theme, arr(entry, "operations"), false));
+                for (JSONObject f : rows(entry, "secret_fields"))
+                    p.text("전달 정보 · " + str(f, "label"));
+            } else if (str(data, "action").equals("import")) {
+                p.text("설치할 패키지 · " + str(data, "package"));
+                p.text("가져올 파일 · " + str(data, "name"));
+                JSONArray files = arr(data, "files");
+                for (int i = 0; i < files.length(); i++) p.text(files.optString(i));
+            } else if (str(data, "action").equals("optimize")) {
+                p.text("요청 위치 · " + (str(data, "channel").equals("instant") ? "Instant" : "일반 대화"));
+                p.text("현재 키에 저장한 최적화 설정을 사용합니다. 적용할 조건은 기술 정보에서 확인하세요.");
+            } else if (data.has("source") && data.has("language")) {
+                p.text(
+                        "실행 환경 · "
+                                + str(data, "language")
+                                + "\n파일 변경 가능성이 있습니다. 승인 전에 기술 정보에서 실제 명령을 확인하세요.");
+            } else
+                c.transcript.reviews.inputs(
+                        p.body, data.has("rawInput") ? child(data, "rawInput") : data, null);
+            TextView technical = p.text(raw);
+            technical.setTextIsSelectable(true);
+            technical.setVisibility(View.GONE);
+            p.action(
+                    p.body,
+                    "기술 정보",
+                    () ->
+                            technical.setVisibility(
+                                    technical.getVisibility() == View.GONE
+                                            ? View.VISIBLE
+                                            : View.GONE));
+        } else p.text(raw).setTextIsSelectable(true);
         List<CheckBox> choices = new ArrayList<>();
         for (JSONObject s : rows(approval, "skill_choices"))
             choices.add(p.check(str(s, "name"), false, null));
@@ -41,6 +86,7 @@ final class Cards {
                                 r -> {
                                     p.close();
                                     a.notice("결정을 전달했습니다.");
+                                    c.syncActive();
                                 });
         p.action("거절", () -> decide.accept(obj("decision", "deny")));
         if (approval.has("collision")) {
@@ -77,19 +123,6 @@ final class Cards {
                             decide.accept(obj("decision", "skill_choices", "skills", ids));
                     });
             return;
-        }
-        if (approval.has("execution")) {
-            p.text("도구는 외부와 LAN에 연결할 수 있습니다. 자동 승인은 이 키의 일반 대화와 Instant에 공통 적용합니다. 계정 사용은 별도입니다.");
-            if (!approval.optBoolean("vault_confirmation")
-                    || !"auto".equals(str(child(approval, "execution"), "mode")))
-                p.row(
-                        "자동 승인",
-                        () ->
-                                Page.confirm(
-                                        a,
-                                        "같은 도구의 실행을 자동 승인할까요?",
-                                        "자동 승인",
-                                        () -> decide.accept(obj("decision", "tool_auto"))));
         }
         if (approval.optBoolean("repeat_read"))
             p.row("이번 요청에서 같은 조회 계속 허용", () -> decide.accept(obj("decision", "read_turn")));
@@ -184,6 +217,13 @@ final class Cards {
                     if (secure.length() > 0) {
                         page.heading("🔒 보안 입력");
                         page.text(str(secure, "name") + " · " + str(secure, "target"));
+                        if (!secure.isNull("temporary")) {
+                            String file = str(child(secure, "temporary"), "name");
+                            if (!file.isEmpty()) page.text("대상 파일 · " + file);
+                            page.text(
+                                    "이 대화의 대상에만 임시로 연결합니다. 보관함에 등록하지 않으며 파일이나 대화 기록을 삭제하면 함께"
+                                            + " 삭제됩니다.");
+                        }
                         if (secure.optBoolean("stored")) stored(page, path, secure);
                         else page.action(page.body, "보안 입력 열기", () -> challenge(page, path));
                     }
@@ -241,9 +281,13 @@ final class Cards {
                     JSONObject tool = child(data, "tool");
                     p.heading("🔒 보안 입력");
                     p.text(str(tool, "name") + " · " + str(data, "target"));
+                    if (!data.isNull("temporary")) {
+                        temporary(p, path, data, tool);
+                        return;
+                    }
                     p.text(
                             "보관함에 암호화해 저장합니다. 승인된 도구와 패키지는 원문을 외부·LAN으로 전송할 수 있습니다. 저장하면 남은 요청이"
-                                + " 이어집니다. 계정 사용과 실행은 별도로 승인합니다.");
+                                    + " 이어집니다. 계정 사용과 실행은 별도로 승인합니다.");
                     List<String> labels = new ArrayList<>();
                     labels.add("새 계정 등록");
                     for (JSONObject account : rows(data, "items"))
@@ -312,8 +356,78 @@ final class Cards {
                 });
     }
 
+    void temporary(Page p, String path, JSONObject data, JSONObject tool) {
+        String file = str(child(data, "temporary"), "name");
+        if (!file.isEmpty()) p.text("대상 파일 · " + file);
+        p.text("도구 버전 · " + str(tool, "version"));
+        p.text(
+                tool.optBoolean("local_file")
+                        ? "현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 암호를 받으며 실행 중 외부·LAN 통신은 차단됩니다."
+                        : "현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 원문을 받아 외부·LAN으로 전송할 수 있습니다.");
+        Map<String, EditText> inputs = fields(p, arr(tool, "fields"), true);
+        p.text("같은 대상의 기존 임시 입력을 교체하고 남은 요청을 이어갑니다. 실행할 때마다 사용 승인을 받습니다.");
+        p.action(
+                "취소",
+                () -> {
+                    values(inputs, true);
+                    load(p, path);
+                });
+        p.action(
+                "임시 연결하고 계속",
+                () -> {
+                    if (p.saving) return;
+                    for (JSONObject f : rows(tool, "fields")) {
+                        EditText input = inputs.get(str(f, "id"));
+                        if (f.optBoolean("required", true) && input.length() == 0) {
+                            input.setError("필수 입력입니다.");
+                            input.requestFocus();
+                            return;
+                        }
+                    }
+                    JSONObject body =
+                            obj(
+                                    "action",
+                                    "temporary",
+                                    "tool_id",
+                                    str(tool, "id"),
+                                    "version",
+                                    str(tool, "version"),
+                                    "target",
+                                    str(data, "target"),
+                                    "revision",
+                                    data.opt("revision"),
+                                    "nonce",
+                                    str(data, "nonce"),
+                                    "confirm",
+                                    true,
+                                    "values",
+                                    values(inputs, true));
+                    p.lock(true);
+                    a.run(
+                            () -> {
+                                try {
+                                    return api.post(path + "/secure/deliver", body);
+                                } finally {
+                                    body.remove("values");
+                                    body.remove("nonce");
+                                }
+                            },
+                            result -> {
+                                p.lock(false);
+                                p.clear();
+                                stored(p, path, result);
+                            },
+                            error -> {
+                                p.lock(false);
+                                if (!p.open()) return;
+                                a.notice(a.error(error));
+                                load(p, path);
+                            });
+                });
+    }
+
     void stored(Page p, String path, JSONObject receipt) {
-        p.text("계정을 저장하고 연결했습니다.");
+        p.text(!receipt.isNull("temporary") ? "이 대화에 임시 비밀값을 연결했습니다." : "계정을 저장하고 연결했습니다.");
         String id = str(receipt, "resume_turn");
         if (id.isEmpty()) {
             p.text("이어갈 요청이 없거나 맥락이 만료됐습니다.");
@@ -338,6 +452,7 @@ final class Cards {
                                     if (!p.open()) return;
                                     content.removeAllViews();
                                     c.transcript.approvals(content, r, turn);
+                                    c.transcript.reviews.notices(content, r);
                                     status.setText(
                                             str(
                                                     child(r, "message"),

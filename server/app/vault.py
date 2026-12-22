@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS vault_cards(
  sid TEXT REFERENCES sessions ON DELETE CASCADE, turn_id TEXT REFERENCES turns(turn_id) ON DELETE CASCADE,
  tool_id TEXT NOT NULL, version TEXT NOT NULL, target TEXT NOT NULL,
  revision TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS vault_link_reviews(
+ turn_id TEXT NOT NULL, sequence INTEGER NOT NULL, challenge TEXT, expires REAL, renewed REAL,
+ PRIMARY KEY(turn_id,sequence), FOREIGN KEY(turn_id,sequence) REFERENCES events ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS vault_resumes(
  card_id TEXT PRIMARY KEY REFERENCES vault_cards(id) ON DELETE CASCADE,
  turn_id TEXT NOT NULL UNIQUE REFERENCES turns(turn_id) ON DELETE CASCADE,
@@ -305,6 +308,224 @@ async def change(db,owner,body,*,card=None):
     return {"ok":True,"item":item}
 
 
+async def review_links(db,session,versions,target=None):
+    """Called under the store lock. Never include plaintext or stored field values."""
+    from . import tool_schema
+    owner,sid = session["owner_id"],session["session_id"]
+    service = session["managed_service_id"]
+    channel = "service:"+service if service else "instant" if session["instant"] else "general"
+    if session["service_connection_id"] or session["ephemeral"] or session["status"] not in ("active","idle"):
+        return []
+    if service and not await db.one("""SELECT 1 FROM managed_services WHERE owner_id=? AND registration_id=?
+            AND session_id=? AND enabled AND ubuntu_runner""",(owner,service,sid)):
+        return []
+    data = await catalog(db,owner,secure=True)
+    config = await tool_policy.settings(db,owner)
+    disabled = {r["name"] for r in await db.all(
+        "SELECT name FROM session_tool_settings WHERE session_id=? AND mode='disabled'", (sid,))}
+    tools = {t["id"]:t for t in data["tools"]}
+    accounts = {i["id"]:i for i in data["items"]}
+    reviews = []
+    for link in data["links"]:
+        if (link["scope"]!=scope(channel) or not link["review"]
+                or (target is not None and link["target"]!=target)):
+            continue
+        tool = tools.get(link["tool_id"])
+        if not tool or versions.get(tool["id"])!=tool["version"] or tool_policy.mode(config,tool["id"],channel)=="disabled":
+            continue
+        if tool.get("session"):
+            if (tool["session"]!=sid or tool["name"] in disabled
+                    or tool_policy.mode(config,"gateway.tool_develop",channel)=="disabled"):
+                continue
+        elif not service and channel not in tool_policy.rule(config,tool["id"])["links"]:
+            continue
+        audience = next((s["name"] for s in tool["scopes"] if s["id"]==link["scope"]),None)
+        fields,_ = temporary.partition(tool["fields"])
+        if not audience or not fields or not tool_schema.matches(link["target"],tool["target_schema"]):
+            continue
+        account = accounts[link["item"]]
+        mapping = link.get("mapping",{})
+        try:
+            mapped_values(fields,account["fields"],{f["id"]:True for f in account["fields"]},mapping)
+        except SheetsMcpError:
+            continue
+        public = dict(tool_id=tool["id"],name=tool["name"],version=tool["version"],
+                      scope="이 대화" if tool.get("session") and not service else audience,
+                      target=link["target"],target_field=tool["target"],alias=account["label"],
+                      mode=link["mode"],conditions=link["conditions"],
+                      fields=[dict(id=f["id"],label=f["label"],purpose=f["purpose"],
+                                   source=mapping.get(f["id"],f["id"])) for f in fields],
+                      snapshot=tool_history.fingerprint([owner,sid,tool,link,account["revision"]]))
+        reviews.append((public,link,tool,account))
+    return reviews
+
+
+async def current_link(db, session, review):
+    matches = await review_links(db, session, {review["tool_id"]:review["version"]}, review["target"])
+    require(len(matches)==1 and matches[0][0]==review,"vault_changed")
+    return matches[0]
+
+
+async def renew_link(db,session,review):
+    """Validate the exact grant again within the browser decision transaction."""
+    owner = session["owner_id"]
+    _,link,tool,account = await current_link(db,session,review)
+    record = await db.one("SELECT * FROM vault_items WHERE owner_id=? AND id=?",(owner,account["id"]))
+    fields,_ = temporary.partition(tool["fields"])
+    mapped_values(fields,account["fields"],open_values(db,record),link.get("mapping",{}))
+    await invalidate(db,owner,[link],permanent=False)
+    changed = await db.run("""UPDATE vault_links SET stamp=?,revision=?
+        WHERE owner_id=? AND tool_id=? AND scope=? AND target=? AND revision=?""",
+        (tool["stamp"],uid("link"),owner,tool["id"],link["scope"],link["target"],link["revision"]))
+    require(changed==1,"vault_changed")
+
+
+async def timed_out_reviews(db, tid):
+    # Read the host's paired events, including timeouts before this feature shipped.
+    # Never infer an approval from a model reply or a generic timeout notice.
+    return await db.all("""SELECT a.sequence, a.payload, r.challenge, r.expires, r.renewed
+        FROM events a JOIN events b ON b.turn_id=a.turn_id AND b.sequence>a.sequence
+        LEFT JOIN vault_link_reviews r ON r.turn_id=a.turn_id AND r.sequence=a.sequence
+        WHERE a.turn_id=? AND a.event_type='approval.requested' AND b.event_type='approval.resolved'
+        AND json_extract(a.payload,'$.approval.vault_review') IS NOT NULL
+        AND json_extract(a.payload,'$.approval.id')=json_extract(b.payload,'$.approval_id')
+        AND json_extract(b.payload,'$.decision')='deny'
+        AND json_extract(b.payload,'$.reason')='approval_timed_out'""", (tid,))
+
+
+async def expired_cards(db, tid):
+    # The visible chat may own a plan step or a managed service's internal turn.
+    sources = await db.all("""WITH roots(id) AS (
+            SELECT ? UNION SELECT part_turn_id FROM service_batch_parts WHERE batch_turn_id=?),
+        sources(id) AS (SELECT id FROM roots UNION SELECT t.turn_id FROM service_tasks j
+            JOIN turns t ON t.service_task_id=j.task_id AND t.session_id=j.service_session_id
+            WHERE j.source_turn_id IN roots)
+        SELECT t.turn_id, t.session_id FROM turns t JOIN sessions s USING(session_id)
+        JOIN turn_notices n USING(turn_id) WHERE t.turn_id IN sources AND n.code='approval_timed_out'
+            AND t.status='completed' AND NOT t.cancel_requested AND t.superseded_by_turn_id IS NULL
+            AND t.ordinal>=s.context_start AND s.status IN ('active','idle')
+            AND s.owner_id=(SELECT owner_id FROM turns JOIN sessions USING(session_id) WHERE turn_id=?)""",
+        (tid, tid, tid))
+    cards = []
+    for source in sources:
+        for row in await timed_out_reviews(db, source["turn_id"]):
+            approval = json.loads(row["payload"])["approval"]
+            review = approval["vault_review"]
+            cards.append(dict(source,id=approval["id"],name=review["name"],target=review["target"],
+                              renewed=bool(row["renewed"])))
+    return cards
+
+
+async def link_decision(db, session, turn, login, approval_id, action, nonce):
+    """Fresh link-only consent. No turn creation, resumption, execution or scheduling."""
+    from .approvals import scheduled_turn
+    tid = turn["turn_id"]
+    require(turn["status"]=="completed" and not turn["cancel_requested"] and not turn["superseded_by_turn_id"]
+            and turn["ordinal"]>=session["context_start"]
+            and not await scheduled_turn(db,session["owner_id"],tid), "approval_closed")
+    for row in await timed_out_reviews(db, tid):
+        approval = json.loads(row["payload"])["approval"]
+        if approval["id"]==approval_id:
+            break
+    else:
+        raise SheetsMcpError("approval_closed")
+    require(not row["renewed"], "approval_closed")
+    key = (tid, row["sequence"])
+    review = approval["vault_review"]
+    if action=="open":
+        require(nonce is None)
+        await current_link(db, session, review)
+        nonce = uid("review")
+        await db.run("""INSERT INTO vault_link_reviews(turn_id,sequence,challenge,expires)
+            VALUES(?,?,?,?) ON CONFLICT(turn_id,sequence) DO UPDATE SET
+            challenge=excluded.challenge,expires=excluded.expires""",
+            (*key, digest(login+nonce), time.time()+90))
+        return dict(vault_review=review, nonce=nonce)
+    require(nonce and row["challenge"]==digest(login+nonce) and row["expires"]>time.time(), "approval_closed")
+    if action=="cancel":
+        await db.run("DELETE FROM vault_link_reviews WHERE turn_id=? AND sequence=?", key)
+        return dict(cancelled=True)
+    require(action=="renew")
+    await renew_link(db,session,review)
+    await db.run("UPDATE vault_link_reviews SET renewed=?,challenge=NULL,expires=NULL WHERE turn_id=? AND sequence=?",
+                 (time.time(), *key))
+    return dict(renewed=True, executed=False)
+
+
+async def request_reviews(gateway,turn,signal,versions,target=None):
+    """Suspend the original call before execution. No new turn or replay on approval."""
+    from .approvals import scheduled_turn
+    if any(turn.get(k) for k in ("automation_kind","read_only_plan","marui_request_id","ephemeral")):
+        return False
+    db = gateway.db
+    async with db.lock:
+        if await scheduled_turn(db,turn["owner_id"],turn["turn_id"]):
+            return False
+        session = await db.one("""SELECT s.* FROM sessions s JOIN turns t USING(session_id)
+            WHERE s.owner_id=? AND s.session_id=? AND t.turn_id=? AND t.status='running'
+            AND NOT t.cancel_requested AND t.superseded_by_turn_id IS NULL AND t.ordinal>=s.context_start""",
+            (turn["owner_id"],turn["session_id"],turn["turn_id"]))
+        if not session:
+            return False
+        reviews = await review_links(db,session,versions,target)
+    if not reviews:
+        return False
+    for review,_,_,_ in reviews:
+        # Do not reprompt for the same binding after denial or expiry in this request.
+        asked = turn.setdefault("_vault_reviews",[])
+        key = tool_history.fingerprint([review["tool_id"],review["target"]])
+        if key in asked or signal.is_set():
+            return False
+        asked.append(key)
+        request = dict(title="비밀값 재승인",details=review["name"],single_use=True,vault_review=review)
+        if not await gateway.approvals.request(turn,signal,request,scope="general_other"):
+            return False
+        asked.remove(key)
+    return not signal.is_set()
+
+
+async def after_edit(flow,versions,result):
+    if not result.get("vault_review_required"):
+        return result
+    if await request_reviews(flow.gateway,flow.turn,flow.signal,versions):
+        result.update(vault_review_required=False,vault_reapproved=True)
+        if result.get("next")=="review_vault":
+            result["next"]="done" if result.get("promoted") else "run"
+    else:
+        async with flow.db.lock:
+            for row in await timed_out_reviews(flow.db, flow.turn["turn_id"]):
+                review = json.loads(row["payload"])["approval"]["vault_review"]
+                if versions.get(review["tool_id"])==review["version"]:
+                    result.update(vault_review_expired=True, next="stop")
+                    break
+    return result
+
+
+async def resolve_for_call(gateway,turn,signal,owner,sid,tid,version,args,channel,*,library=False):
+    """Only retry the credential lookup, never a job. Release the store lock while waiting."""
+    db = gateway.db
+    for attempt in range(2):
+        async with db.lock:
+            script = tool_history.target(owner,await skill_files.load(db,owner),tid)
+            if not script and not library:
+                from .tool_runtime import temporary_target
+                script = await temporary_target(db,owner,sid,tid,version)
+            if not script or not fields(script):
+                return script,None,None
+            require(script.version==version,"tool_version_changed")
+            target = device(script,args)
+            cid = await temporary.for_turn(db,turn,script,target) if channel in tool_policy.CHAT_CHANNELS else None
+            try:
+                auth = await resolve(db,owner,script,args,channel,session=sid,turn_id=turn["turn_id"],cid=cid)
+                return script,auth,cid
+            except SheetsMcpError as exc:
+                if (attempt or exc.code!="vault_review_required" or turn.get("secure_resume")
+                        or turn.get("selected_attachment") or turn.get("owner_id")!=owner
+                        or turn.get("session_id")!=sid):
+                    raise
+        require(await request_reviews(gateway,turn,signal,{tid:version},target),"vault_review_required")
+
+
 def policy(body):
     mode=body.get("mode","ask")
     rule=body.get("conditions",{})
@@ -371,16 +592,10 @@ async def approve(gateway,turn,signal,request,spec,args,*,operations=None):
     auth=retry=None
     if spec["operations"]:
         db,owner=gateway.db,turn["owner_id"]
-        async with db.lock:
-            script=tool_history.target(owner,await skill_files.load(db,owner),spec["id"])
-            if not script and not spec["library"]:
-                from .tool_runtime import temporary_target
-                script=await temporary_target(db,owner,turn["session_id"],spec["id"],spec["version"])
-            if script and fields(script):
-                require(script.version==spec["version"],"tool_version_changed")
-                cid=await temporary.for_turn(db,turn,script,device(script,args))
-                auth=await resolve(db,owner,script,args,"instant" if turn.get("instant") else "general",
-                    session=turn["session_id"],turn_id=turn["turn_id"],cid=cid)
+        script,auth,cid = await resolve_for_call(gateway,turn,signal,owner,turn["session_id"],
+            spec["id"],spec["version"],args,"instant" if turn.get("instant") else "general",library=spec["library"])
+        if auth:
+            async with db.lock:
                 # The model may spend time reasoning between resume and tool use.
                 # A replacement account must not inherit this particular submit.
                 selected = turn.get("selected_attachment") if "gateway.file.input" in spec["operations"] else None
@@ -408,7 +623,6 @@ async def approve(gateway,turn,signal,request,spec,args,*,operations=None):
                             request["title"]+=" · 이전 첨부 사용"
                             request["single_use"]=True
                             auth["ask"]=True
-        if auth:
             request["details"]+="\n"+encoded({"대상":auth["target"],**({"계정 별칭":auth["alias"]} if auth["alias"] else {}),
                 "허용 필드":[f["label"] for f in fields(script)]})
             if secret_contract.local_file(script.entry):

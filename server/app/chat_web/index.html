@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
+  <meta name="marui-chat-build" content="__CHAT_BUILD__">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#F4F4F5">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,14 +15,14 @@
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
   <link rel="stylesheet" href="/keys/style.css?v=sdk-runtime-11">
-  <link rel="stylesheet" href="/conversions/style.css?v=card-shell-1">
-  <script src="/conversions/theme.js?v=split-1"></script>
+  <link rel="stylesheet" href="/conversions/style.css?v=usage-1">
+  <script src="/conversions/theme.js?v=approval-copy-1"></script>
   <script defer src="/keys/actions.js?v=runner-sort-1"></script>
-  <script defer src="/conversions/pwa.js?v=split-1"></script>
+  <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=attachments-50-1"></script>
+  <script defer src="/conversions/app.js?v=usage-1"></script>
   <script defer src="/conversions/runner.js?v=attachments-50-1"></script>
-  <script defer src="/conversions/schedules.js?v=skills55"></script>
+  <script defer src="/conversions/schedules.js?v=chat-return-1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
 </head>
 <body>
@@ -44,10 +45,11 @@
     </button>
     <div class="topbar-actions">
       <button id="edit-service" class="button quiet session-icon" type="button" aria-label="서비스 세션 편집" aria-haspopup="dialog" aria-controls="service-editor" title="서비스 세션 편집" hidden data-action-icon="edit"><span aria-hidden="true">✎</span></button>
+      <button id="show-usage" class="plain-icon" type="button" aria-label="모델 사용량" aria-haspopup="dialog" aria-controls="usage-dialog" title="모델 사용량" hidden><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 20h18M6 16V9m6 7V4m6 12v-5"/></svg></button>
       <button id="show-details" class="plain-icon" type="button" aria-label="세션 정보" aria-haspopup="dialog" aria-controls="details" title="세션 정보" hidden><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.5h.01"/></svg></button>
       <button type="button" id="close-chat" class="plain-icon" aria-label="이 대화창 닫기" data-action-icon="close"></button>
       <button type="button" id="instant-help" class="plain-icon" aria-label="Instant 맥락 관리 안내" aria-haspopup="dialog" hidden>?</button>
-      <nav id="signed-out-nav" class="icon-nav" aria-label="주요 메뉴">
+      <nav id="signed-out-nav" hidden class="icon-nav" aria-label="주요 메뉴">
         <a class="plain-icon" href="/guides" aria-label="서버 안내" title="서버 안내"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.6-2.8 2.6M12 16.9h.01"/></svg></a>
         <a class="plain-icon" href="/keys" aria-label="키 관리" title="키 관리"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5l2.5 2.5M14 9l2 2"/></svg></a>
       </nav>
@@ -55,14 +57,18 @@
   </header>
 
   <button type="button" id="swap-chats" class="plain-icon" aria-label="좌우 대화창 바꾸기" data-action-icon="swap" hidden></button>
-  <main id="signin" class="access">
+  <div id="signin-loading" class="signin-loading" role="status" aria-live="polite">
+    <span class="signin-spinner" aria-hidden="true"></span>
+    <span id="signin-loading-text">대화 불러오는 중…</span>
+  </div>
+  <div id="connection-error" class="signin-loading" hidden>
+    <span id="connection-message" role="alert"></span>
+    <button id="retry-connect" type="button" class="button quiet">다시 시도</button>
+  </div>
+  <main id="signin" class="access" hidden>
     <h1>모델과 대화하기</h1>
     <p>Gateway 키를 한 번 연결하면 이 브라우저에서 30일 동안 키를 다시 입력하지 않아도 됩니다.</p>
     <section class="card">
-      <div id="signin-loading" class="signin-loading" role="status" aria-live="polite">
-        <span class="signin-spinner" aria-hidden="true"></span>
-        <span id="signin-loading-text">자동 로그인 확인 중…</span>
-      </div>
       <form id="login-form" hidden>
         <label for="gateway-key">Gateway 키</label>
         <input id="gateway-key" type="password" autocomplete="off" spellcheck="false" maxlength="256" placeholder="gw_…" required>
@@ -77,8 +83,12 @@
     <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
     <aside id="sidebar" class="sidebar" aria-labelledby="sessions-title">
       <div class="sidebar-scroll">
-      <div class="instant-links">
+      <div class="chat-shortcuts">
         <button type="button" id="open-instant" class="button quiet">⚡ Instant</button>
+        <button type="button" id="open-general" class="button quiet" title="새 일반 대화">
+          <svg aria-hidden="true" width="1.1em" height="1.1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 15a3 3 0 0 1-3 3H9l-6 4V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3z"/></svg>
+          일반대화
+        </button>
       </div>
       <section id="active-session-group" class="session-group active-session-group" aria-label="현재 대화" hidden>
         <ul id="active-session-list"></ul>
@@ -93,12 +103,7 @@
         <div id="tag-list" class="tag-folder-list"></div>
       </section>
       <section class="session-group" aria-labelledby="sessions-title">
-        <div class="session-list-heading">
-          <h2 id="sessions-title">일반 세션</h2>
-          <button type="button" id="open-general" class="plain-icon" aria-label="새 일반 대화" title="새 일반 대화">
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>
-          </button>
-        </div>
+        <h2 id="sessions-title">일반 세션</h2>
         <p id="no-sessions" class="muted">저장된 대화가 없습니다.</p>
         <ul id="session-list"></ul>
       </section>
@@ -177,6 +182,24 @@
     </main>
 
   </div>
+
+  <dialog id="usage-dialog" class="decision-dialog" aria-labelledby="usage-title">
+    <header class="skill-panel-head settings-head">
+      <h2 id="usage-title" tabindex="-1" autofocus>모델 한도</h2>
+      <button type="button" id="usage-mode" role="switch" aria-label="사용량 보기" aria-checked="false">
+        <span>잔여량</span><span>사용량</span>
+      </button>
+    </header>
+    <div class="decision-body">
+      <p class="usage-note">이 키로 연결한 계정의 한도입니다. 같은 그룹의 모델은 한도를 공유합니다.</p>
+      <div id="usage-results" aria-live="polite"></div>
+    </div>
+    <footer class="decision-actions">
+      <span id="usage-time" role="status"></span>
+      <button type="button" id="usage-refresh">새로고침</button>
+      <button type="button" id="usage-close">닫기</button>
+    </footer>
+  </dialog>
 
   <dialog id="details" class="decision-dialog details-dialog" aria-labelledby="details-title">
     <header class="skill-panel-head settings-head">
