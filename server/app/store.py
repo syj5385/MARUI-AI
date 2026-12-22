@@ -222,6 +222,10 @@ CREATE TABLE IF NOT EXISTS service_batch_parts (
     display_name TEXT NOT NULL,
     PRIMARY KEY (batch_turn_id, position)
 );
+CREATE TABLE IF NOT EXISTS chat_attachment_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients(owner_id) ON DELETE CASCADE,
+    limit_mib INTEGER NOT NULL CHECK(limit_mib BETWEEN 1 AND 500)
+);
 CREATE TABLE IF NOT EXISTS chat_uploads (
     turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
     upload_id TEXT NOT NULL, kind TEXT NOT NULL, data BLOB NOT NULL,

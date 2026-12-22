@@ -93,7 +93,7 @@ CHAT_MEMORY_PATH = "/v1/settings/memory"
 CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {library_ui.SESSIONS, library_ui.SOURCE, "/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/history", "/v1/tool-library/restore"}
-CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH,
+CHAT_COOKIE_PATHS = {*LIBRARY_PATHS, "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH, CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit",
                      CHAT_MEMORY_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
                      "/v1/backend-usage", "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/claude/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
@@ -275,6 +275,10 @@ class RunnerChannelEdit(Strict):
 class ChatSettingsEdit(Strict):
     expected_revision: Revision
     default_instructions: KeyInstructions | None
+
+
+class AttachmentLimitEdit(Strict):
+    attachment_limit_mib: int = Field(ge=1, le=500, strict=True)
 
 
 class GeneralSettingsEdit(Strict):
@@ -525,7 +529,8 @@ class Chat(Strict):
     auto_title: bool = False
     plan_mode: bool = False
     message: Text
-    attachments: list[Attachment] = Field(default_factory=list, max_length=chat_uploads.FILE_COUNT)
+    attachments: list[Attachment] = Field(default_factory=list)
+    keep_original: bool = False
     stream: bool = False
     asynchronous: bool = Field(False, alias="async")
     marui_auto_route: bool | None = None
@@ -592,12 +597,12 @@ async def receive_chat_files(receive, stream, state):
             header.extend(line)
             started = bool(sep)
         if chunk:
-            if stream.tell() + len(chunk) > chat_uploads.FILE_COUNT * chat_uploads.FILE_LIMIT:
-                raise ApiError("body_too_large", 413)
+            if stream.tell() + len(chunk) > state["attachment_limit"]:
+                raise ApiError("chat_attachment_total", 413)
             checksum.update(chunk)
             await asyncio.to_thread(stream.write, chunk)
         if not event.get("more_body"):
-            if not started or not stream.tell():
+            if not started:
                 raise ApiError("chat_file_invalid", 422)
             state["binary_digest"] = checksum.hexdigest()
             return bytes(header)
@@ -855,6 +860,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if request.headers.get("content-type","").split(";")[0].lower()==CHAT_MEDIA_TYPE.decode():
             async with db.lock:
                 target = await session_row(client["owner_id"],request.url.path.split("/")[3])
+                request.state.attachment_limit = (await chat_uploads.limit_mib(db, client["owner_id"])) << 20
                 if target["managed_service_id"] or target["service_connection_id"] or request.headers.get("x-marui-claim"):
                     raise ApiError("service_channel_execution_only",403)
                 if target["status"] not in ("active","idle"):
@@ -2059,6 +2065,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         settings = await get_cache_settings(db, owner_id)
         services = await list_cacheable_services(db, owner_id)
         return {
+            "attachment_limit_mib": await chat_uploads.limit_mib(db, owner_id),
             "service_cache_enabled": settings["enabled"],
             "service_session_cache_enabled": settings["service_session_cache_enabled"],
             "disabled_service_ids": settings["disabled_service_ids"],
@@ -2199,6 +2206,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 ON CONFLICT(owner_id,channel) DO UPDATE SET connected=excluded.connected""",
                 (owner, channel, int(body.connected)))
         return {"channel": channel, "connected": body.connected}
+
+    @app.put(CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit")
+    async def save_attachment_limit(body: AttachmentLimitEdit, who=Owner):
+        async with db.tx():
+            await db.run("""INSERT INTO chat_attachment_settings(owner_id,limit_mib) VALUES(?,?)
+                ON CONFLICT(owner_id) DO UPDATE SET limit_mib=excluded.limit_mib""",
+                (who["owner_id"], body.attachment_limit_mib))
+        return body
 
     @app.get(CHAT_GENERAL_SETTINGS_PATH)
     async def get_general_settings(who=Owner):
@@ -3198,10 +3213,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 fields.pop("reply_to_clarification")
             if not body.plan_mode:
                 fields.pop("plan_mode", None)
+            if not body.keep_original:
+                fields.pop("keep_original")
             if not body.attachments:
                 fields.pop("attachments")
             else:
                 for item in fields["attachments"]:
+                    if item.get("source_size") is None:
+                        item.pop("source_size", None)
+                    if not item.get("frame_sizes"):
+                        item.pop("frame_sizes", None)
                     if item.get("binary_size") is None:
                         item.pop("binary_size",None)
                 if getattr(request.state,"binary_digest",None):
@@ -3977,8 +3998,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if body.stream and body.asynchronous:
             raise ApiError("incompatible_stream_and_async", 400)
         owner, idem = who["owner_id"], idempotent(request, body)
-        if sum(len(item.frames) for item in body.attachments) > 4:
-            raise ApiError("too_many_attachment_images", 422)
         title_fallback = None
         message = body.message
         payloads = []
@@ -3986,9 +4005,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if body.attachments or binary:
             async with db.lock:
                 target = await session_row(owner,session_id)
+                limit = (await chat_uploads.limit_mib(db, owner)) << 20
             service_input = bool(target["managed_service_id"] or target["service_connection_id"] or request.headers.get("x-marui-claim"))
             try:
-                files, payloads = await asyncio.to_thread(chat_uploads.prepare, body.attachments, binary, service_input)
+                files, payloads = await asyncio.to_thread(chat_uploads.prepare, body.attachments, binary, service_input,
+                                                          chat_uploads.TOTAL_LIMIT if service_input else limit,
+                                                          keep_original=body.keep_original)
             except chat_uploads.UploadError as exc:
                 raise ApiError(str(exc), 422) from exc
             message = {"message": message, "attachments": files}
@@ -4128,14 +4150,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         policy_snapshot, service_route_snapshot,
                     )
                     for upload_id, kind, data in payloads:
-                        if isinstance(data,tuple):
-                            offset, size = data
-                            binary.seek(offset)
-                            data = await asyncio.to_thread(binary.read,size)
-                            if len(data)!=size:
-                                raise ApiError("chat_file_invalid",422)
-                        await db.run("INSERT INTO chat_uploads VALUES(?,?,?,?)", (tid, upload_id, kind, data))
-                        del data
+                        await chat_uploads.save_payload(db, tid, upload_id, kind, data, binary)
                     payloads.clear()
                     if not relay and session["marui_seen_at"] is None:
                         await db.run("UPDATE turns SET plan_mode=? WHERE turn_id=?", (int(body.plan_mode),tid))
@@ -4930,20 +4945,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             return {"message": queued_text, "attachments": queued_files} if queued_files else queued_text
         running_text, running_files = unpack(running_row["input"])
         combined_text = "\n\n".join(part for part in (running_text.strip(), queued_text.strip()) if part)
-        merged_files = []
-        frame_budget = 4
-        for item in queued_files:
-            frames = len(item.get("frames") or [])
-            if frames <= frame_budget:
-                merged_files.append(item)
-                frame_budget -= frames
-        prior_files = []
-        for item in running_files:
-            frames = len(item.get("frames") or [])
-            if frames <= frame_budget:
-                prior_files.append(item)
-                frame_budget -= frames
-        all_files = prior_files + merged_files
+        all_files = running_files + queued_files
         return {"message": combined_text, "attachments": all_files} if all_files else combined_text
 
     @app.post("/v1/sessions/{session_id}/turns/{turn_id}/send-now", status_code=202)
@@ -4966,6 +4968,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     ORDER BY ordinal LIMIT 1
                 """, (session_id,))
                 merged = merge_turn_inputs(running_row, queued_row)
+                if isinstance(merged, dict):
+                    limit = (await chat_uploads.limit_mib(db, owner)) << 20
+                    if sum(map(chat_uploads.stored_bytes, merged["attachments"])) > limit:
+                        raise ApiError("chat_attachment_total", 422)
                 await service.finish(queued_row, "cancelled", error="cancelled", http_status=409)
                 new_tid = await queue(
                     request, session_id, merged,

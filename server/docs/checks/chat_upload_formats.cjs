@@ -17,12 +17,13 @@ async function check(browser, android) {
   const page = await browser.newPage({
     ignoreHTTPSErrors: true, serviceWorkers: "block",
     ...(android ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
-      userAgent: "Mozilla/5.0 (Linux; Android 15; wv) Chrome/144 Mobile MaruiAndroid/2.12 MaruiAndroidFileDownloads" } : {}),
+      userAgent: "Mozilla/5.0 (Linux; Android 15; wv) Chrome/144 Mobile MaruiAndroid/2.13 MaruiAndroidFileDownloads" } : {}),
   });
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const sent = [];
+  let limit = 500, failSave = false;
   if (!process.env.LIVE) {
     await page.route(/\/(conversions|keys)(\/[^/?]+)?(\?.*)?$/, route => {
       const path = new URL(route.request().url()).pathname;
@@ -35,8 +36,14 @@ async function check(browser, android) {
     const path = new URL(route.request().url()).pathname;
     const item = [instant, ...sessions].find(s => path.split("/")[3] === s.session_id);
     let json = { data: [], next_offset: null, services: [], settings: {} };
+    if (path === "/v1/settings/general/attachment-limit") {
+      assert.equal(route.request().method(), "PUT");
+      if (failSave) return route.fulfill({status:503, json:{error:{code:"busy"}}});
+      limit = route.request().postDataJSON().attachment_limit_mib;
+    }
+    if (path.startsWith("/v1/settings/general")) json.attachment_limit_mib=limit;
     if (path === "/v1/capabilities") json = { agent_backends: ["codex"] };
-    if (path === "/v1/models") json.data = [{ id: "test", name: "test", default: true }];
+    if (path === "/v1/models") json.data = [{ id: "test", name: "test", default: true, image_input:true }];
     if (path === "/v1/sessions") json = route.request().method() === "POST" ? first : { data: sessions, next_offset: null };
     if (path.endsWith("/chat") || path.endsWith("/turns/turn_test")) {
       if (path.endsWith("/chat")) {
@@ -45,9 +52,8 @@ async function check(browser, android) {
           const body=req.postDataBuffer();
           const split=body.indexOf(10);
           const files=JSON.parse(body.subarray(0,split).toString()).attachments;
-          assert.equal(files.length,10);
-          assert.equal(files[0].binary_size,160000);
-          assert.equal(body.length-split-1,160000);
+          const bytes = files.flatMap(f=>f.frame_sizes || [f.binary_size || 0]).reduce((n,v)=>n+v,0);
+          assert.equal(body.length-split-1,bytes);
           sent.push(files);
         } else sent.push(req.postDataJSON().attachments);
       }
@@ -65,8 +71,59 @@ async function check(browser, android) {
   const all = Object.entries(groups).flatMap(([kind, extensions]) => extensions.map(ext => ({ext,kind})));
   await page.goto(chat);
   await page.getByText("Instant 답변", {exact:true}).waitFor();
-  const accept = (await page.locator("#file-input").getAttribute("accept")).split(",");
-  for (const {ext} of all) assert.ok(accept.includes("."+ext));
+  assert.equal(await page.locator("#file-input").getAttribute("accept"), null);
+  const click = selector => android ? page.tap(selector) : page.click(selector);
+  await click("#show-sessions");
+  await click("#show-chat-settings");
+  await click("#display-settings-nav");
+  const slider = page.locator("#attachment-limit");
+  await slider.waitFor();
+  assert.equal(await slider.inputValue(), "500");
+  await slider.press("Home");
+  await page.getByText("저장했습니다.", {exact:true}).waitFor();
+  assert.equal(limit,1);
+  if (process.env.SHOT) await page.screenshot({path:process.env.SHOT+(android?"-mobile":"-pc")+".png"});
+  failSave = true;
+  await slider.press("End");
+  await page.locator("#attachment-limit-status").filter({hasText:"저장하지 못했습니다"}).waitFor();
+  assert.equal(await slider.inputValue(), "1");
+  assert(await page.locator("#display-settings-panel").evaluate(p=>p.scrollWidth<=p.clientWidth+1));
+  await click("#close-chat-settings");
+  await page.reload();
+  await page.getByText("Instant 답변", {exact:true}).waitFor();
+  await page.locator("#file-input").setInputFiles([
+    {name:"README",mimeType:"application/octet-stream",buffer:Buffer.alloc(524288)},
+    {name:"data.bin",mimeType:"application/octet-stream",buffer:Buffer.alloc(524289)}
+  ]);
+  await page.getByText(/첨부 총용량은 메시지당 1 MB/).first().waitFor();
+  assert.equal(await page.locator("#attachments li").count(),0);
+  await page.locator("#file-input").setInputFiles([
+    {name:"README",mimeType:"application/octet-stream",buffer:Buffer.alloc(524288)},
+    {name:"data.bin",mimeType:"application/octet-stream",buffer:Buffer.alloc(524288)}
+  ]);
+  await page.locator("#attachments li").nth(1).waitFor({state:"attached"});
+  await click("#send");
+  await page.locator("#attachments li").first().waitFor({state:"detached"});
+  assert.deepEqual(sent.pop().map(f=>f.kind),["file","file"]);
+  const png = Buffer.from(await page.evaluate(()=>document.createElement("canvas").toDataURL().split(",")[1]),"base64");
+  await page.locator("#media-input").setInputFiles(Array.from({length:7},(_,i)=>({
+    name:i+".png", mimeType:"image/png", buffer:png
+  })));
+  await page.locator("#attachments li").nth(6).waitFor({state:"attached"});
+  await click("#send");
+  await page.locator("#attachments li").first().waitFor({state:"detached"});
+  const images = sent.pop();
+  assert.equal(images.length,7);
+  assert(images.every(f=>f.source_size===png.length && f.frame_sizes.length===1));
+  for (const media of [false,true]) {
+    const value = await page.evaluate(async ({media,png})=>{
+      applyAttachmentLimit({attachment_limit_mib:500});
+      const large = new File([new Uint8Array(png),new Uint8Array(51*1024*1024)],media?"a.png":"a.bin",{type:media?"image/png":"application/octet-stream"});
+      const item=await prepareAttachment(large,media?"media":"text");
+      return [item.kind,attachmentBytes([item])];
+    },{media,png:Array.from(png)});
+    assert.deepEqual(value,[media?"image":"file",png.length+51*1024*1024]);
+  }
   for (let i=0; i<all.length; i+=4) {
     if (android && i===12) await page.setViewportSize({width:740,height:360});
     const batch=all.slice(i,i+4);
@@ -88,13 +145,14 @@ async function check(browser, android) {
     })));
   }
   assert.equal(sent.flat().length,21);
-  await page.locator("#file-input").setInputFiles(Array.from({length:10},(_,i)=>({
+  await page.locator("#file-input").setInputFiles(Array.from({length:13},(_,i)=>({
     name:i+".txt",mimeType:"text/plain",buffer:Buffer.alloc(i?10:160000,97)
   })));
-  await page.locator("#attachments li").nth(9).waitFor({state:"attached"});
+  await page.locator("#attachments li").nth(12).waitFor({state:"attached"});
   await page.locator("#send").click();
   await page.locator("#attachments li").first().waitFor({state:"detached"});
-  assert.equal(sent.at(-1).length,10);
+  assert.equal(sent.at(-1).length,13);
+  assert.equal(sent.at(-1)[0].binary_size,160000);
   assert.deepEqual(errors, []);
   console.log("PASS", android ? "Android WebView UA" : "Desktop");
   await page.close();

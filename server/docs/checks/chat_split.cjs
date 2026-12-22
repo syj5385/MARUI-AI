@@ -17,7 +17,7 @@ async function check(browser, android) {
   const page = await browser.newPage({
     ignoreHTTPSErrors: true, serviceWorkers: "block",
     ...(android ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
-      userAgent: "Mozilla/5.0 (Linux; Android 15; wv) Chrome/144 Mobile MaruiAndroid/2.12 MaruiAndroidFileDownloads" } : {}),
+      userAgent: "Mozilla/5.0 (Linux; Android 15; wv) Chrome/144 Mobile MaruiAndroid/2.13 MaruiAndroidFileDownloads" } : {}),
   });
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -61,10 +61,27 @@ async function check(browser, android) {
     await page.getByText(item.name + " 답변", { exact: true }).first().waitFor();
     assert.equal(page.url(), android ? chat : chat + "?session=" + item.session_id);
   };
+  const checkWidth = async view => {
+    const widths = await view.locator(".chat-main").evaluate(main => {
+      const history = main.querySelector("#history");
+      const style = getComputedStyle(history);
+      return {
+        available: history.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        messages: main.querySelector("#messages").getBoundingClientRect().width,
+        composer: main.querySelector("#composer-area").clientWidth,
+        pane: main.clientWidth,
+        overflow: history.scrollWidth - history.clientWidth,
+      };
+    });
+    assert.ok(Math.abs(widths.messages - widths.available) < 1, JSON.stringify(widths));
+    assert.equal(widths.composer, widths.pane);
+    assert.equal(widths.overflow, 0);
+  };
   const click = selector => page.locator(selector).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(chat);
   await expectSession(instant);
+  await checkWidth(page);
   await click("#show-sessions");
   const firstRow = "#session-list .session-row:first-child ";
   await click(firstRow + "summary");
@@ -73,6 +90,7 @@ async function check(browser, android) {
   await page.locator(firstRow + ".split-action").waitFor();
   await click(firstRow + "summary");
   await click("#show-sessions");
+  await checkWidth(page);
   await page.fill("#prompt", "기존 초안");
   const guest = page.frameLocator("#split-chat");
   const split = async (view, row = firstRow) => {
@@ -98,6 +116,10 @@ async function check(browser, android) {
   await guest.getByText(first.name + " 답변", { exact: true }).waitFor();
   assert.ok(await position(guest) < await position(page));
   await guest.locator("#prompt").fill("추가 초안");
+  if (!android) await page.setViewportSize({ width: 2560, height: 1080 });
+  await checkWidth(page);
+  await checkWidth(guest);
+  if (!android) await page.setViewportSize({ width: 1280, height: 850 });
   const dismissOutside = async (owner, target, offset = .5) => {
     await owner.locator("#show-sessions").click();
     await owner.locator("#sessions-title").click();

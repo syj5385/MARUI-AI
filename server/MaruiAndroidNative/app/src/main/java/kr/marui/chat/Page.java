@@ -268,7 +268,7 @@ final class Page {
         return b;
     }
 
-    void slider(
+    SeekBar slider(
             String title,
             int min,
             int max,
@@ -305,6 +305,7 @@ final class Page {
                         if (!live) onChange.accept(min + b.getProgress());
                     }
                 });
+        return bar;
     }
 
     Dropdown select(String title, List<String> values, int position, IntConsumer onSelect) {

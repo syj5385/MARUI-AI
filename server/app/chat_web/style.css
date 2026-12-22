@@ -478,7 +478,7 @@ body.chat-viewport-lock:has(.pwa-update-banner:not([hidden])) > #app {
 }
 .history.follow-latest { overflow-anchor: none; }
 .history { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior-y: contain; padding: clamp(.85rem, 3vw, 2rem); }
-.welcome, #messages, .composer-area { width: min(100%, 49rem); margin: 0 auto; }
+.welcome, #messages, .composer-area { width: 100%; }
 .welcome { text-align: center; margin: auto; padding: 0; }
 .welcome h2 { font-size: clamp(1.6rem, 4vw, 2.5rem); white-space: pre-line; }
 .welcome p { margin-top: .5rem; }

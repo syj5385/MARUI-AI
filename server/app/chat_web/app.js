@@ -113,7 +113,7 @@ const errors = {
   antigravity_option_unavailable: "이 모델이 지원하는 설정을 다시 선택하세요.",
   model_image_input_unsupported: "사진이나 동영상을 보내려면 이미지 입력을 지원하는 모델을 선택하세요.",
   body_too_large: "전송 용량을 초과했습니다. 첨부 파일을 나누어 보내세요.",
-  chat_file_too_large: "문서·코드·오디오·압축 파일은 파일당 50MiB까지 첨부할 수 있습니다.",
+  chat_file_too_large: "이 파일은 미리보기 용량을 초과했습니다.",
   chat_file_invalid: "첨부 파일을 읽지 못했습니다. 다시 선택하세요.",
   chat_text_invalid: "내용이 있는 UTF-8 텍스트 파일을 선택하세요.",
   chat_audio_invalid: "MP3, WAV 또는 M4A 형식과 파일 손상 여부를 확인하세요.",
@@ -124,7 +124,7 @@ const errors = {
   chat_zip_limit: "압축 파일은 항목 4,096개, 압축 해제 후 합계 256MiB까지 지원합니다.",
   chat_zip_unsafe: "압축 파일 내부에 허용되지 않는 경로나 링크가 있습니다.",
   chat_zip_unsupported: "암호가 없는 일반 ZIP(저장 또는 Deflate)을 선택하세요.",
-  too_many_attachment_images: "한 메시지에 사진과 동영상 프레임을 합쳐 4장까지 보낼 수 있습니다.",
+  chat_attachment_total: "첨부 총용량을 초과했습니다. 첨부를 줄이거나 설정 → 일반 옵션에서 한도를 확인하세요.",
   rate_limit: "요청이 많습니다. 잠시 후 다시 시도하세요.",
   cancelled: "응답을 중지했습니다.",
   approval_closed: "이미 처리됐거나 만료된 권한 요청입니다.",
@@ -3777,7 +3777,9 @@ async function connect(splitSession) {
       backend, id: entry.value, name: entry.name, default: entry.value === catalog.default,
     }));
   }));
+  const initialRevision = limitRevision;
   const settings = api("/v1/settings/general").then(general => {
+    if (initialRevision === limitRevision && !limitSaving) applyAttachmentLimit(general);
     commonSettingsState = {
       service_cache_enabled: general.service_cache_enabled !== false,
       service_session_cache_enabled: general.service_session_cache_enabled !== false,
@@ -4742,6 +4744,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     await sendToMarui(message);
     return;
   }
+  checkChatDraft(files);
   if (files.some((file) => file.kind === "image" || file.kind === "video") && !allowsImages()) {
     throw new Error(errors.model_image_input_unsupported);
   }
@@ -5139,6 +5142,7 @@ async function pollMaruiResult(path, result, response, sid = selected?.session_i
 }
 
 function drawAttachments() {
+  showAttachmentUsage();
   const list = el("attachments");
   const compact = attachments.length > 3;
   list.replaceChildren();
@@ -5215,24 +5219,106 @@ function jpegFrame(media, width, height) {
   throw new Error("사진 또는 동영상 프레임을 처리할 수 없습니다.");
 }
 
-const chatFileLimit = 50 * 1024 * 1024;
-const chatFileCount = 10;
+const mib = 1024 * 1024;
+let attachmentLimit = 500;
+const limitSlider = el("attachment-limit");
+let limitSaving = false;
+let limitRevision = 0;
+
+function attachmentBytes(files) {
+  return files.reduce((sum, file) => sum + (file.size ?? file.binary?.size ?? file.source_size ?? 0), 0);
+}
+function showAttachmentUsage() {
+  const usage = el("attachment-usage");
+  usage.hidden = !attachments.length;
+  const bytes = attachmentBytes(attachments);
+  const over = bytes > attachmentLimit * mib;
+  const size = bytes && bytes < mib / 100 ? "0.01 MB 미만" : (bytes / mib).toFixed(2) + " MB";
+  usage.textContent = attachments.length + "개 · " + size + " / " + attachmentLimit + " MB" + (over ? " · 용량 초과" : "");
+  usage.classList.toggle("error", over);
+}
 function checkChatDraft(files) {
-  if (files.length > chatFileCount) throw new Error("한 메시지에 최대 10개 파일을 첨부할 수 있습니다.");
-  if (files.reduce((total,f)=>total+(f.frames?.length||0),0)>4) throw new Error(errors.too_many_attachment_images);
+  if (attachmentBytes(files) > attachmentLimit * mib)
+    throw new Error("첨부 총용량은 메시지당 " + attachmentLimit + " MB까지입니다. 설정 → 일반 옵션에서 변경할 수 있습니다.");
   return files;
 }
+function renderAttachmentLimit() {
+  el("attachment-limit-value").value = limitSlider.value + " MB";
+  limitSlider.setAttribute("aria-valuetext", limitSlider.value + " MB");
+}
+function applyAttachmentLimit(data) {
+  const value = data.attachment_limit_mib;
+  if (!Number.isInteger(value) || value < 1 || value > 500) return;
+  attachmentLimit = value;
+  limitSlider.value = value;
+  renderAttachmentLimit();
+  showAttachmentUsage();
+}
+async function refreshAttachmentLimit() {
+  if (limitSaving) return;
+  const revision = ++limitRevision;
+  try {
+    const data = await api("/v1/settings/general");
+    if (revision === limitRevision && !limitSlider.matches(":active")) {
+      applyAttachmentLimit(data);
+      notice("attachment-limit-status");
+    }
+  } catch {
+    if (revision === limitRevision) notice("attachment-limit-status", "한도를 불러오지 못했습니다. 일반 옵션을 다시 열어 주세요.", true);
+  }
+}
+limitSlider.addEventListener("input", renderAttachmentLimit);
+limitSlider.addEventListener("change", async () => {
+  ++limitRevision;
+  limitSaving = limitSlider.disabled = true;
+  try {
+    const data = await api("/v1/settings/general/attachment-limit", "PUT", {attachment_limit_mib: Number(limitSlider.value)});
+    if (data.attachment_limit_mib !== Number(limitSlider.value)) throw new Error();
+    applyAttachmentLimit(data);
+    notice("attachment-limit-status", "저장했습니다.");
+    try { localStorage.setItem("marui-attachment-refresh", String(Date.now())); } catch {}
+  } catch {
+    applyAttachmentLimit({attachment_limit_mib: attachmentLimit});
+    notice("attachment-limit-status", "저장하지 못했습니다. 다시 조절해 주세요.", true);
+  } finally {
+    limitSaving = limitSlider.disabled = false;
+  }
+});
+window.addEventListener("storage", event => {
+  if (event.key === "marui-attachment-refresh" && selected) void refreshAttachmentLimit();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && (selected || attachments.length)) void refreshAttachmentLimit();
+});
+
 function chatPayload(payload) {
-  if (!payload.attachments?.some(f=>f.binary)) return payload;
-  const parts=[];
-  const attachments=payload.attachments.map(({binary,...meta})=>{
-    if (binary) {
-      parts.push(binary);
-      meta.binary_size=binary.size;
+  if (!payload.attachments?.length) return payload;
+  const parts = [];
+  // Keep JPEGs and large batches of inline data out of the JSON header.
+  const streamSmall = attachmentBytes(payload.attachments) > mib;
+  const attachments = payload.attachments.map(({binary, size, ...meta}) => {
+    if (meta.frames) {
+      meta.frame_sizes = meta.frames.map(frame => {
+        const bytes = Uint8Array.from(atob(frame), c => c.charCodeAt(0));
+        parts.push(bytes);
+        return bytes.length;
+      });
+      delete meta.frames;
+    } else {
+      if (!binary && streamSmall) {
+        binary = meta.data ? new Blob([Uint8Array.from(atob(meta.data), c => c.charCodeAt(0))]) : new Blob([meta.text]);
+        delete meta.text;
+        delete meta.data;
+      }
+      if (binary) {
+        parts.push(binary);
+        meta.binary_size = binary.size;
+      }
     }
     return meta;
   });
-  return new Blob([JSON.stringify({...payload,attachments})+"\n",...parts],{type:"application/vnd.marui.chat"});
+  const body = {...payload, attachments, keep_original:true};
+  return parts.length ? new Blob([JSON.stringify(body)+"\n", ...parts], {type:"application/vnd.marui.chat"}) : body;
 }
 
 function chatFileData(file) {
@@ -5245,51 +5331,59 @@ function chatFileData(file) {
 }
 
 async function prepareAttachment(file, type) {
+  const prepared = await readAttachment(file, type);
+  const frameBytes = (prepared.frames || []).reduce((n, frame) =>
+    n + frame.length / 4 * 3 - (frame.endsWith("==") ? 2 : frame.endsWith("=") ? 1 : 0), 0);
+  prepared.size = Math.max(file.size, frameBytes);
+  return prepared;
+}
+
+async function readAttachment(file, type) {
   const name = Array.from(file.name.replace(/[\x00-\x1f\x7f]/g, "_")).slice(0, 180).join("") || "첨부";
   if (type === "text") {
-    if (file.size > chatFileLimit) throw new Error(errors.chat_file_too_large);
+    const original = {kind:"file", name, binary:file};
+    if (!file.size || file.size > 50 * mib) return original;
     const kind = /\.zip$/i.test(name) ? "zip"
       : /\.(7z|rar|tar\.gz)$/i.test(name) ? "archive"
       : /\.(pdf|docx?|hwpx?|xlsx?|pptx?)$/i.test(name) ? "document"
       : /\.(mp3|wav|m4a)$/i.test(name) ? "audio" : null;
     if (kind) {
-      if (!file.size) throw new Error(errors.chat_file_invalid);
       if (file.size > 128*1024) return {kind, name, binary:file};
       return { kind, name, data: await chatFileData(file) };
     }
     if (!/\.(txt|md|csv|tsv|json|log|ya?ml|xml|py|js|html|css|java|kt)$/i.test(name)) {
-      throw new Error("지원하지 않는 파일 형식입니다. 사용 안내의 파일 첨부 항목을 확인하세요.");
+      return original;
     }
     if (file.size > 128*1024) return {kind:"text",name,binary:file};
     let text;
     try {
       text = new TextDecoder("utf-8", { fatal:true, ignoreBOM:true }).decode(await file.arrayBuffer());
     } catch {
-      throw new Error(errors.chat_text_invalid);
+      return original;
     }
-    if (!text.trim() || text.includes("\0")) throw new Error(errors.chat_text_invalid);
+    if (!text.trim() || text.includes("\0")) return original;
     if (text.length > 32000 || text.startsWith("\uFEFF")) return {kind:"text", name, binary:file};
     return { kind: "text", name, text };
   }
 
   const video = file.type.startsWith("video/") || (!file.type && /\.(mp4|mov|m4v|webm)$/i.test(name));
   const image = file.type.startsWith("image/") || (!file.type && /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i.test(name));
-  if ((!video && !image) || file.size > (video ? 100 : 20) * 1024 * 1024) {
-    throw new Error("사진은 20MB, 동영상은 100MB 이하의 파일을 선택하세요.");
+  if (!video && !image) {
+    throw new Error("사진 또는 동영상을 선택하세요.");
   }
   const media = document.createElement(video ? "video" : "img");
   const href = URL.createObjectURL(file);
   try {
     if (!video) {
       await whenMediaLoads(media, "load", () => { media.src = href; });
-      return { kind: "image", name, frames: [jpegFrame(media, media.naturalWidth, media.naturalHeight)] };
+      return { kind: "image", name, source_size:file.size, frames: [jpegFrame(media, media.naturalWidth, media.naturalHeight)] };
     }
     media.muted = true;
     media.playsInline = true;
     media.preload = "auto";
     await whenMediaLoads(media, "loadeddata", () => { media.src = href; });
-    if (!Number.isFinite(media.duration) || media.duration <= 0 || media.duration > 120) {
-      throw new Error("재생할 수 있는 2분 이하의 동영상을 선택하세요.");
+    if (!Number.isFinite(media.duration) || media.duration <= 0) {
+      throw new Error("영상을 읽을 수 없습니다. 원본은 모든 파일에서 첨부하세요.");
     }
     const frames = [];
     for (const position of [0.1, 0.35, 0.65, 0.9]) {
@@ -5299,7 +5393,7 @@ async function prepareAttachment(file, type) {
       }
       frames.push(jpegFrame(media, media.videoWidth, media.videoHeight));
     }
-    return { kind: "video", name, frames };
+    return { kind: "video", name, source_size:file.size, frames };
   } finally {
     media.removeAttribute("src");
     if (video) media.load();
@@ -5331,12 +5425,18 @@ function bindAttachments() {
       el(input).value = "";
       if (!files.length) return;
       void run(async () => {
+        const draft = attachments;
+        const token = viewToken;
+        await refreshAttachmentLimit();
+        if (token !== viewToken || draft !== attachments) return;
         checkChatDraft(attachments.concat(files));
         const prepared = [];
         for (const file of files) prepared.push(await prepareAttachment(file, type));
+        if (token !== viewToken || draft !== attachments || sending) return;
         attachments = checkChatDraft(attachments.concat(prepared));
         setPromptCollapsed(false);
         drawAttachments();
+        if (prepared.some(file => file.kind === "file")) showFeedback("원본 파일을 첨부했습니다. 형식이나 크기에 따라 내용을 자동으로 읽지 못할 수 있습니다.");
         if (prepared.some((file) => file.kind === "audio")) showFeedback("오디오는 길이·형식 등 파일 정보만 확인합니다. 음성은 전사하지 않습니다.");
         if (prepared.some((file) => file.kind === "video")) showFeedback("동영상의 대표 장면 4장을 보냅니다. 소리는 포함되지 않습니다.");
       });
@@ -6032,7 +6132,8 @@ async function showChatSettingsPanel(panel) {
     await loadCommonSettings();
     return;
   }
-  if (panel === "display" || panel === "conversation") return;
+  if (panel === "display") return refreshAttachmentLimit();
+  if (panel === "conversation") return;
   if (panel === "theme") {
     renderThemeOptions();
     return;

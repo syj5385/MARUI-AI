@@ -88,8 +88,8 @@ public final class MainActivity extends Activity {
         login = findViewById(R.id.login);
         shell = findViewById(R.id.shell);
         panes = findViewById(R.id.panes);
-        primary = new Chat(this, panes.getChildAt(0));
         media = new Media(this);
+        primary = new Chat(this, panes.getChildAt(0));
         login.findViewById(R.id.menu).setVisibility(View.INVISIBLE);
         login.findViewById(R.id.guide).setVisibility(View.VISIBLE);
         login.findViewById(R.id.keys).setVisibility(View.VISIBLE);
@@ -482,6 +482,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         if (connected) {
+            media.refreshLimit();
             primary.transcript.previews.resume();
             if (secondary != null) secondary.transcript.previews.resume();
             primary.returned();

@@ -11,7 +11,12 @@ import uuid
 from pathlib import Path
 
 SOCKET = "/run/marui-claude/rpc.sock"
+MAX_CONCURRENT = int(os.getenv("CLAUDE_MAX_CONCURRENT", "8"))
+if MAX_CONCURRENT < 1:
+    raise ValueError("CLAUDE_MAX_CONCURRENT must be positive")
+QUEUE_TIMEOUT = 60
 ACTIVE = set()
+WAITING = {}  # Ordered by arrival. Each future reserves its session when resolved.
 QUOTAS = {}
 
 
@@ -265,6 +270,64 @@ async def run(req, sid, reader, writer, env):
             bridge.close()
 
 
+def admit_waiters():
+    # One event loop owns both collections. Reserve before waking a waiter so
+    # neither a new arrival nor another waiter can take the same slot.
+    for ready, sid in list(WAITING.items()):
+        if len(ACTIVE) >= MAX_CONCURRENT:
+            break
+        if sid not in ACTIVE:
+            del WAITING[ready]
+            ACTIVE.add(sid)
+            ready.set_result(None)
+
+
+async def queued_prompt(req, sid, reader, writer):
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    ready = loop.create_future()
+    WAITING[ready] = sid
+    admit_waiters()
+    try:
+        if not ready.done():
+            reason = "session" if sid in ACTIVE else "capacity"
+
+            def log_wait(event):
+                print(f"claude_queue event={event} reason={reason} active={len(ACTIVE)} "
+                      f"waiting={len(WAITING)} elapsed_ms={int((loop.time()-started)*1000)}",
+                      file=sys.stderr, flush=True)
+
+            log_wait("queued")
+            # The gateway sends no tool replies before the first tool call.
+            # Stop reading before handing the stream to ToolBridge.
+            disconnected = asyncio.create_task(reader.read(1))
+            try:
+                done, _ = await asyncio.wait((ready, disconnected), timeout=QUEUE_TIMEOUT,
+                                             return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                disconnected.cancel()
+                await asyncio.gather(disconnected, return_exceptions=True)
+            if disconnected in done or reader.at_eof() or writer.is_closing():
+                log_wait("disconnected")
+                return {"error": "claude_interrupted"}
+            if ready not in done or loop.time() - started >= QUEUE_TIMEOUT:
+                log_wait("timeout")
+                return {"error": "claude_busy"}
+            log_wait("admitted")
+        # Check the current login only after admission, including for queued work.
+        _, env, error = await auth_state(req["owner"])
+        if error:
+            return {"error": error}
+        if reader.at_eof() or writer.is_closing():
+            return {"error": "claude_interrupted"}
+        return await run(req, sid, reader, writer, env)
+    finally:
+        WAITING.pop(ready, None)
+        if ready.done():
+            ACTIVE.remove(sid)
+            admit_waiters()
+
+
 async def dispatch(req, reader, writer):
     if req.get("op") == "usage":
         owner = req["owner"]
@@ -280,18 +343,9 @@ async def dispatch(req, reader, writer):
     if req.get("op") != "prompt":
         raise ValueError
     sid = identity(req)
-    _, env, error = await auth_state(req["owner"])
-    if error:
-        return {"error": error}
     if req.get("auxiliary"):
         sid = str(uuid.uuid4())
-    if sid in ACTIVE or len(ACTIVE) >= 4:
-        return {"error": "claude_busy"}
-    ACTIVE.add(sid)
-    try:
-        return await run(req, sid, reader, writer, env)
-    finally:
-        ACTIVE.remove(sid)
+    return await queued_prompt(req, sid, reader, writer)
 
 
 async def handle(reader, writer):

@@ -89,6 +89,25 @@ public class ConversationTest {
         fail("화면 상태 변경 시간 초과");
     }
 
+    private static void checkPaneWidth(MainActivity a, int width) {
+        int height = a.theme.dp(720);
+        a.panes.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        a.panes.layout(0, 0, width, height);
+        int paneWidth = width / a.panes.getChildCount();
+        for (int i = 0; i < a.panes.getChildCount(); i++) {
+            View pane = a.panes.getChildAt(i);
+            assertEquals(paneWidth, pane.getWidth());
+            assertEquals(paneWidth, pane.findViewById(R.id.history).getWidth());
+            assertEquals(paneWidth, pane.findViewById(R.id.composer).getWidth());
+            View composer = pane.findViewById(R.id.composer);
+            assertEquals(
+                    paneWidth - composer.getPaddingLeft() - composer.getPaddingRight(),
+                    pane.findViewById(R.id.box).getWidth());
+        }
+    }
+
     @Test
     public void firstSendAndSplit() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
@@ -119,12 +138,15 @@ public class ConversationTest {
             assertEquals(1, Collections.frequency(f.calls, "POST " + Gateway.S));
             c.expand();
             c.prompt.setText("일반 초안");
+            checkPaneWidth(a, a.theme.dp(1920));
             a.split(first);
             await(() -> a.secondary != null && a.secondary.isInstant());
+            checkPaneWidth(a, a.theme.dp(1920));
             assertEquals("Instant 초안", a.secondary.prompt.getText().toString());
             a.findViewById(R.id.swap).performClick();
             a.onBackPressed();
             assertNull(a.secondary);
+            checkPaneWidth(a, a.theme.dp(1280));
             assertEquals("일반 초안", c.prompt.getText().toString());
             assertFalse(
                     f.calls.stream()

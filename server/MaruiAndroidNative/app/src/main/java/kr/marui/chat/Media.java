@@ -28,7 +28,39 @@ final class Media {
     Chat.Draft destination;
     Chat target;
     String saving;
-    static final int MAX_BYTES = 50 * 1024 * 1024;
+    static final int MAX_BYTES = 500 << 20;
+    static final String LIMIT = "attachment_limit_mib";
+
+    int limit() {
+        return a.general.optInt(LIMIT, 500);
+    }
+
+    static long bytes(List<JSONObject> files) {
+        long total = 0;
+        for (JSONObject file : files)
+            total += file.optLong("binary_size", file.optLong("source_size"));
+        return total;
+    }
+
+    boolean fits(long size) {
+        if (size <= ((long) limit() << 20)) return true;
+        a.notice("메시지당 첨부 총용량은 " + limit() + " MB입니다. 설정 → 일반 옵션에서 변경하세요.");
+        return false;
+    }
+
+    void refreshLimit() {
+        Gateway client = a.api;
+        int before = limit();
+        a.run(() -> client.get(Gateway.G), data -> {
+            if (before == limit()) applyLimit(data);
+        }, error -> {});
+    }
+
+    void applyLimit(JSONObject data) {
+        set(a.general, LIMIT, data.optInt(LIMIT, limit()));
+        a.primary.files();
+        if (a.secondary != null) a.secondary.files();
+    }
 
     // The local URI is never serialized. Each draft owns its selected file.
     static final class Selected extends JSONObject {
@@ -56,25 +88,46 @@ final class Media {
         return total;
     }
 
-    record Upload(ContentResolver resolver, JSONObject body, List<Selected> parts) {
-        static Object prepare(ContentResolver resolver, JSONObject body, JSONArray files) {
-            List<Selected> parts = new ArrayList<>();
-            for (int i = 0; i < files.length(); i++)
-                if (files.opt(i) instanceof Selected selected) parts.add(selected);
-            return parts.isEmpty() ? body : new Upload(resolver,body,parts);
+    record Upload(ContentResolver resolver, JSONObject body, List<Object> parts) {
+        static Object prepare(ContentResolver resolver, JSONObject body, JSONArray files) throws JSONException {
+            List<Object> parts = new ArrayList<>();
+            JSONArray header = new JSONArray();
+            for (JSONObject file : rows(files)) {
+                if (file instanceof Selected selected) {
+                    parts.add(selected);
+                } else if (file.has("frames")) {
+                    JSONArray sizes = new JSONArray();
+                    JSONArray frames = arr(file, "frames");
+                    for (int i = 0; i < frames.length(); i++) {
+                        byte[] jpeg = Base64.decode(frames.getString(i), Base64.NO_WRAP);
+                        parts.add(jpeg);
+                        sizes.put(jpeg.length);
+                    }
+                    file = Json.pick(file, "kind name source_size").put("frame_sizes", sizes);
+                }
+                header.put(file);
+            }
+            if (parts.isEmpty()) return body;
+            body.put("attachments", header).put("keep_original", true);
+            return new Upload(resolver, body, parts);
         }
 
         void send(javax.net.ssl.HttpsURLConnection connection) throws IOException {
             byte[] header = (body.toString() + "\n").getBytes(StandardCharsets.UTF_8);
             long size = header.length;
-            for (Selected file : parts) size += file.length;
+            for (Object part : parts) size += part instanceof Selected file ? file.length : ((byte[]) part).length;
             connection.setRequestProperty("Content-Type", "application/vnd.marui.chat");
             connection.setReadTimeout(150000);
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(size);
             try (OutputStream dest = connection.getOutputStream()) {
                 dest.write(header);
-                for (Selected file : parts) {
+                for (Object part : parts) {
+                    if (part instanceof byte[] frame) {
+                        dest.write(frame);
+                        continue;
+                    }
+                    Selected file = (Selected) part;
                     try (InputStream src = resolver.openInputStream(file.uri)) {
                         if (copy(src,dest,file.length) != file.length)
                             throw new IOException("파일이 변경됐습니다. 다시 선택하세요.");
@@ -135,7 +188,7 @@ final class Media {
                     });
         else p.text("사진과 동영상은 이미지 입력을 지원하는 모델에서 보낼 수 있습니다.");
         p.row(
-                "파일",
+                "모든 파일",
                 () -> {
                     p.close();
                     pick(c, false);
@@ -152,7 +205,7 @@ final class Media {
         if (photo) {
             if (Build.VERSION.SDK_INT >= 33) {
                 i = new Intent(MediaStore.ACTION_PICK_IMAGES);
-                i.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 4);
+                i.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit());
             } else i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
         }
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
@@ -203,31 +256,31 @@ final class Media {
         if (clip != null)
             for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
         else if (data.getData() != null) uris.add(data.getData());
-        if (uris.size() + draft.files.size() > 10) {
-            a.notice("한 메시지에 최대 10개 파일을 첨부할 수 있습니다.");
-            return;
-        }
+        final long available = ((long) limit() << 20) - bytes(draft.files);
         a.notice("첨부를 준비하는 중…");
         a.run(
                 () -> {
                     ArrayList<JSONObject> files = new ArrayList<>();
-                    for (Uri uri : uris) files.add(prepare(uri, code == PHOTO));
+                    long remaining = available;
+                    for (Uri uri : uris) {
+                        JSONObject file = prepare(uri, code == PHOTO, remaining);
+                        remaining -= file.optLong("binary_size", file.optLong("source_size"));
+                        files.add(file);
+                    }
                     return files;
                 },
                 files -> {
-                    int frames = 0;
-                    for (JSONObject f : draft.files) frames += arr(f, "frames").length();
-                    for (JSONObject f : files) frames += arr(f, "frames").length();
-                    if (frames > 4 || draft.files.size() + files.size() > 10) {
-                        a.notice("메시지당 파일 10개, 이미지 프레임 4장까지 가능합니다.");
-                        return;
-                    }
+                    if (!fits(bytes(draft.files) + bytes(files))) return;
                     draft.files.addAll(files);
                     if (chat.draft == draft) {
                         chat.collapse(false);
                         chat.files();
                     }
+                    Set<String> kinds = new HashSet<>();
                     for (JSONObject f : files) {
+                        if (!kinds.add(str(f, "kind"))) continue;
+                        if ("file".equals(str(f, "kind")))
+                            a.notice("원본 파일을 첨부했습니다. 형식이나 크기에 따라 자동으로 읽지 못할 수 있습니다.");
                         if ("audio".equals(str(f, "kind")))
                             a.notice("오디오는 파일 정보만 확인하며 음성을 전사하지 않습니다.");
                         if ("video".equals(str(f, "kind")))
@@ -236,7 +289,7 @@ final class Media {
                 });
     }
 
-    JSONObject prepare(Uri uri, boolean photo) throws Exception {
+    JSONObject prepare(Uri uri, boolean photo, long remaining) throws Exception {
         ContentResolver resolver = a.getContentResolver();
         String name = "첨부";
         long size = -1;
@@ -255,14 +308,18 @@ final class Media {
         name = name.replaceAll("[\\p{Cntrl}/\\\\]", "_");
         if (name.codePointCount(0,name.length()) > 180) name = name.substring(0, name.offsetByCodePoints(0,180));
         String lower = name.toLowerCase(Locale.ROOT);
+        if (size < 0) {
+            try (InputStream src = resolver.openInputStream(uri)) {
+                size = copy(src, null, MAX_BYTES);
+            }
+        }
+        if (size > remaining) throw new IOException("첨부 총용량을 초과했습니다. 설정 → 일반 옵션을 확인하세요.");
         if (photo) {
             String mime = resolver.getType(uri);
             boolean video =
                     mime != null
                             ? mime.startsWith("video/")
                             : lower.matches(".*\\.(mp4|mov|m4v|webm)");
-            if (size > (video ? 100 : 20) * 1024 * 1024)
-                throw new IOException("사진은 20MB, 동영상은 100MB 이하로 선택하세요.");
             JSONArray frames = new JSONArray();
             if (video) {
                 MediaMetadataRetriever reader = new MediaMetadataRetriever();
@@ -272,11 +329,12 @@ final class Media {
                             Long.parseLong(
                                     reader.extractMetadata(
                                             MediaMetadataRetriever.METADATA_KEY_DURATION));
-                    if (ms <= 0 || ms > 120000) throw new IOException("2분 이내의 영상을 선택하세요.");
+                    if (ms <= 0) throw new IOException("영상을 읽을 수 없습니다. 모든 파일에서 원본을 선택하세요.");
                     for (int pc : new int[] {10, 35, 65, 90}) {
                         Bitmap frame =
-                                reader.getFrameAtTime(
-                                        ms * 10 * pc, MediaMetadataRetriever.OPTION_CLOSEST);
+                                Build.VERSION.SDK_INT >= 27
+                                    ? reader.getScaledFrameAtTime(ms * 10 * pc, MediaMetadataRetriever.OPTION_CLOSEST, 1152, 1152)
+                                    : reader.getFrameAtTime(ms * 10 * pc, MediaMetadataRetriever.OPTION_CLOSEST);
                         frames.put(jpeg(frame));
                         frame.recycle();
                     }
@@ -284,10 +342,24 @@ final class Media {
                     reader.release();
                 }
             } else {
-                byte[] bytes = Gateway.read(resolver.openInputStream(uri), 20 * 1024 * 1024);
-                Bitmap bitmap = decode(bytes, 1400);
-                int rotation =
-                        new ExifInterface(new ByteArrayInputStream(bytes)).getRotationDegrees();
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                try (InputStream src = resolver.openInputStream(uri)) {
+                    BitmapFactory.decodeStream(src, null, options);
+                }
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 2304)
+                    options.inSampleSize *= 2;
+                options.inJustDecodeBounds = false;
+                Bitmap bitmap;
+                try (InputStream src = resolver.openInputStream(uri)) {
+                    bitmap = BitmapFactory.decodeStream(src, null, options);
+                }
+                if (bitmap == null) throw new IOException("사진을 읽을 수 없습니다. 모든 파일에서 원본을 선택하세요.");
+                int rotation;
+                try (InputStream src = resolver.openInputStream(uri)) {
+                    rotation = new ExifInterface(src).getRotationDegrees();
+                }
                 if (rotation != 0) {
                     Matrix m = new Matrix();
                     m.postRotate(rotation);
@@ -298,7 +370,13 @@ final class Media {
                 frames.put(jpeg(bitmap));
                 bitmap.recycle();
             }
-            return obj("kind", video ? "video" : "image", "name", name, "frames", frames);
+            long encodedBytes = 0;
+            for (int i = 0; i < frames.length(); i++) {
+                String data = frames.getString(i);
+                encodedBytes += data.length() / 4 * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+            }
+            return obj("kind", video ? "video" : "image", "name", name,
+                    "source_size", Math.max(size, encodedBytes), "frames", frames);
         }
         String kind =
                 lower.endsWith(".zip")
@@ -312,15 +390,8 @@ final class Media {
                                                 : lower.matches(
                                                                 ".*\\.(txt|md|csv|tsv|json|log|ya?ml|xml|py|js|html|css|java|kt)")
                                                         ? "text"
-                                                        : "";
-        if (kind.isEmpty()) throw new IOException("지원하지 않는 파일 형식입니다.");
-        if (size < 0) {
-            try (InputStream src = resolver.openInputStream(uri)) {
-                size = copy(src,null,MAX_BYTES);
-            }
-        }
-        if (size == 0 || size > MAX_BYTES)
-            throw new IOException("내용이 있는 50 MiB 이하 파일을 선택하세요.");
+                                                        : "file";
+        if (size == 0 || size > (50L << 20)) kind = "file";
         return new Selected(uri,size,name,kind);
     }
 

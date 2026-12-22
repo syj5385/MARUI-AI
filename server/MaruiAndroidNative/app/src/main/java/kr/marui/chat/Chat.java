@@ -343,8 +343,17 @@ final class Chat {
     void files() {
         LinearLayout parent = view.findViewById(R.id.files);
         parent.removeAllViews();
+        TextView usage = view.findViewById(R.id.attachmentUsage);
+        usage.setVisibility(draft.files.isEmpty() ? View.GONE : View.VISIBLE);
+        usage.setText(String.format(Locale.getDefault(), "%d개 · %.2f MB / %d MB",
+                draft.files.size(), Media.bytes(draft.files) / 1048576.0, a.media.limit()));
         if (draft.files.size() <= 3) showFiles = false;
         boolean compact = draft.files.size() > 3;
+        View scroll = view.findViewById(R.id.fileScroll);
+        scroll.getLayoutParams().height = compact && showFiles
+                ? a.theme.dp(Math.min(160, a.getResources().getConfiguration().screenHeightDp / 4))
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        scroll.requestLayout();
         for (JSONObject f : draft.files) {
             Button b =
                     button(
@@ -544,6 +553,7 @@ final class Chat {
             a.notice("마루이에서 실행하려면 첨부를 지워 주세요.");
             return;
         }
+        if (files.length() > 0 && !a.media.fits(Media.bytes(d.files))) return;
         for (JSONObject f : rows(files))
             if (f.has("frames") && !external && !d.model.optBoolean("image_input")) {
                 a.notice("이미지 입력을 지원하는 모델을 선택하세요.");

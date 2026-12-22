@@ -95,9 +95,9 @@ async def test_fifty_mib_recall_and_limits(server):
     value=await chat_uploads.read(db,turn,{"ref":turn["turn_id"]+"/upload/0","offset":(50<<20)-3})
     assert value["text"]=="xxx"
     eleven=[dict(kind="text",name="x.txt",text="a")]*11
-    assert (await server.post(path+"/chat",headers=KEY,json=dict(message="x",attachments=eleven))).status_code==422
+    assert (await server.post(path+"/chat",headers=KEY,json=dict(message="x",attachments=eleven))).is_success
     five=[dict(kind="image",name="photo.jpg",frames=["/9j//9k="])]*5
-    assert (await server.post(path+"/chat",headers=KEY,json=dict(message="x",attachments=five))).status_code==422
+    assert (await server.post(path+"/chat",headers=KEY,json=dict(message="x",attachments=five))).is_success
     with pytest.raises(chat_uploads.UploadError):
         chat_uploads.prepare([Attachment(**eleven[0])]*5,service=True)
 
@@ -183,3 +183,64 @@ async def test_explorer_attachment_limit_is_scoped(server,tmp_path,monkeypatch):
     assert len(base64.b64decode((await call("read",item=item,session=sid))["content"]))==17<<20
     await call("read",409,item=item)
     await call("read",403,item=item,session="wrong")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instant", [False, True])
+async def test_total_budget_and_opaque_files(server, instant):
+    path = await path_for(server, instant)
+    general = "/v1/settings/general"
+    edit = general + "/attachment-limit"
+    async def limit(headers):
+        return (await server.get(general, headers=headers)).json()["attachment_limit_mib"]
+    assert await limit(KEY) == 500
+    for v in (0, 501, True, 1.5):
+        assert (await server.put(edit, headers=KEY, json={"attachment_limit_mib":v})).status_code == 422
+    assert (await server.put(edit, headers=KEY, json={"attachment_limit_mib":1})).is_success
+    assert await limit(KEY) == 1 and await limit(OTHER) == 500
+    frame = base64.b64decode("/9j//9k=")
+    files = [dict(kind="image",name="a.jpg",source_size=100,frame_sizes=[len(frame)]) for i in range(6)]
+    files += [dict(kind="file",name="raw.dat",binary_size=2) for i in range(6)]
+    files += [dict(kind="file",name="README",binary_size=0)]
+    files += [dict(kind="text",name="utf8.txt",text="테스트")]
+    binary = frame*6 + b"\x00\xff"*6
+    size = (1<<20) - 600 - 12 - len("테스트".encode())
+    async def send(n):
+        items = files + [dict(kind="file",name="x.unknown",binary_size=n)]
+        content = json.dumps(dict(message="hi",attachments=items)).encode()+b"\n"+binary+b"a"*n
+        return await server.post(path+"/chat",content=content,headers=KEY|{"Content-Type":"application/vnd.marui.chat"})
+    r = await send(size+1)
+    assert r.status_code==422 and r.json()["error"]["code"]=="chat_attachment_total"
+    r = await send(size)
+    assert r.is_success, r.text[:200]
+    tid = r.json()["turn_id"]
+    sid = path.split("/")[-1]
+    db = server.gateway.db
+    job = dict(owner_id="first", session_id=sid, turn_id=tid, channel="instant" if instant else "general")
+    part = await tool_io.operate(db.tool_runtime,job,SimpleNamespace(turn=job),"gateway.file.input",
+                                 dict(name="raw.dat",offset=0,index=6))
+    assert base64.b64decode(part["content"])==b"\x00\xff"
+    assert (await server.get(path+"/turns/"+tid+"/images/user/5",headers=KEY)).content==frame
+    assert (await chat_uploads.read(db, job, {"ref":tid+"/upload/13"}))["text"]=="테스트"
+    assert (await chat_uploads.read(db, job, {"ref":tid+"/upload/6"}))["error"]=="not_utf8_text"
+    assert (await server.put(edit, headers=KEY, json={"attachment_limit_mib":500})).is_success
+    r = await send(51<<20)
+    assert r.is_success, r.text[:200]
+    assert (await db.one("SELECT max(length(data)) AS size FROM chat_uploads WHERE turn_id=?", (r.json()["turn_id"],)))["size"] == 51<<20
+
+
+@pytest.mark.asyncio
+async def test_web_budget_and_unreadable_file(server):
+    path = await session(server)
+    browser = {"Origin":"https://test", "X-Chat-Client":"web"}
+    assert (await server.post("https://test/v1/browser/login", headers=KEY | browser)).is_success
+    url = "https://test/v1/settings/general"
+    assert (await server.put(url+"/attachment-limit",headers=browser,json={"attachment_limit_mib":3})).is_success
+    r = await server.put(url,headers=browser,json={"service_cache_enabled":False})
+    assert r.json()["attachment_limit_mib"] == 3
+    bad = dict(kind="document",name="bad.pdf",data=base64.b64encode(b"\0not a PDF").decode())
+    r = await server.post("https://test"+path+"/chat", headers=browser,
+                          json=dict(message="hi",attachments=[bad],keep_original=True))
+    assert r.is_success
+    saved = await server.gateway.db.one("SELECT data,kind FROM chat_uploads WHERE turn_id=?",(r.json()["turn_id"],))
+    assert saved == dict(data=b"\0not a PDF",kind="file")

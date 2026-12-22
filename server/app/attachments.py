@@ -20,11 +20,13 @@ ImageData = Annotated[str, StringConstraints(min_length=8, max_length=IMAGE_LIMI
 class Attachment(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["image", "video", "text", "zip", "document", "archive", "audio"]
+    kind: Literal["image", "video", "text", "zip", "document", "archive", "audio", "file"]
     name: Annotated[str, StringConstraints(min_length=1, max_length=180)]
     text: Annotated[str, StringConstraints(min_length=1, max_length=chat_uploads.FILE_LIMIT)] | None = None
     data: Annotated[str, StringConstraints(min_length=4, max_length=chat_uploads.ENCODED_LIMIT)] | None = None
-    binary_size: Annotated[int, Field(gt=0, le=chat_uploads.FILE_LIMIT)] | None = None
+    binary_size: Annotated[int, Field(ge=0, le=chat_uploads.TOTAL_LIMIT)] | None = None
+    source_size: Annotated[int, Field(ge=0, le=chat_uploads.TOTAL_LIMIT)] | None = None
+    frame_sizes: list[Annotated[int, Field(gt=0, le=IMAGE_LIMIT * 3 // 4)]] = Field(default_factory=list, max_length=4)
     frames: list[ImageData] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
@@ -32,15 +34,17 @@ class Attachment(BaseModel):
         if not self.name.isprintable():
             raise ValueError("Invalid attachment name")
         if self.kind not in ("image", "video"):
-            if self.frames or sum(v is not None for v in (self.data,self.text,self.binary_size)) != 1:
+            if self.frames or self.frame_sizes or self.source_size is not None or sum(v is not None for v in (self.data,self.text,self.binary_size)) != 1:
                 raise ValueError("Expected one attachment payload")
             if self.kind != "text" and (self.text is not None or
-                    chat_uploads.file_kind(self.name) != self.kind):
+                    self.kind != "file" and chat_uploads.file_kind(self.name) != self.kind):
                 raise ValueError("Invalid file extension or payload")
             return self
         if self.data is not None or self.binary_size is not None:
             raise ValueError("Expected media frames")
-        if self.text is not None or not self.frames or (self.kind == "image" and len(self.frames) != 1):
+        if self.text is not None or bool(self.frames) == bool(self.frame_sizes):
+            raise ValueError("Expected either inline or streamed frames")
+        if self.kind == "image" and len(self.frames or self.frame_sizes) != 1:
             raise ValueError("Expected JPEG attachment frames")
         for frame in self.frames:
             try:

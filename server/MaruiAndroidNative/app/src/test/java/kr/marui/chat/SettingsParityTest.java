@@ -108,6 +108,8 @@ public class SettingsParityTest {
         @Override
         JSONObject request(String url, String method, Object payload, String key) throws Exception {
             if (payload instanceof JSONObject b) saved.add(new JSONObject(b.toString()));
+            if (url.equals(Gateway.G + "/attachment-limit")) return (JSONObject) payload;
+            if (url.equals(Gateway.G)) return obj(Media.LIMIT, 200);
             if (url.equals(VaultSettings.PATH))
                 return method.equals("GET") ? vault : obj("ok", true);
             if (url.equals(Tools.RPATH + "execution"))
@@ -238,6 +240,21 @@ public class SettingsParityTest {
         if (v instanceof ViewGroup g)
             for (int i = 0; i < g.getChildCount(); i++) result.append(text(g.getChildAt(i)));
         return result.toString();
+    }
+
+    @Test
+    public void attachmentBudget() throws Exception {
+        Page panel = new Page(a, "일반 옵션");
+        settings.attachmentOptions(panel);
+        SeekBar slider = panel.body.findViewById(R.id.slider);
+        await(() -> slider.isEnabled() && a.media.limit() == 200);
+        assertEquals(499, slider.getMax());
+        assertEquals(199, slider.getProgress());
+        slider.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
+        await(() -> a.media.limit() > 200 && slider.isEnabled());
+        assertEquals(a.media.limit(), server.saved.get(0).getInt(Media.LIMIT));
+        assertTrue(a.media.fits((long) a.media.limit() << 20));
+        assertFalse(a.media.fits(((long) a.media.limit() << 20) + 1));
     }
 
     @Test

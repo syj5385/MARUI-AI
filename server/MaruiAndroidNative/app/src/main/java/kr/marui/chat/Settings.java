@@ -49,6 +49,7 @@ final class Settings {
                             false,
                             value -> saveSize("marui-font", value));
                     panel.text("손을 떼면 글자 크기가 적용되고 이 기기에 저장됩니다.");
+                    attachmentOptions(panel);
                 });
         p.row("글꼴", () -> new DisplaySettings(a).fonts(new Page(a, "글꼴")));
         p.row("테마", () -> themes(new Page(a, "테마")));
@@ -66,6 +67,40 @@ final class Settings {
                         "로그아웃",
                         () -> Page.confirm(a, "이 기기의 저장 키와 앱 알림을 해제할까요?", "로그아웃", a::logout))
                 .setTextColor(t.red);
+    }
+
+    void attachmentOptions(Page panel) {
+        panel.heading("첨부 파일");
+        class Limit {
+            SeekBar bar;
+            void save(int value) {
+                bar.setEnabled(false);
+                a.run(() -> api.put(G + "/attachment-limit", obj(Media.LIMIT, value)),
+                        data -> {
+                            a.media.applyLimit(data);
+                            bar.setProgress(a.media.limit() - 1);
+                            bar.setEnabled(true);
+                            a.notice("저장했습니다.");
+                        },
+                        error -> {
+                            bar.setProgress(a.media.limit() - 1);
+                            bar.setEnabled(true);
+                            a.notice("저장하지 못했습니다. 다시 조절해 주세요.");
+                        });
+            }
+        }
+        Limit limit = new Limit();
+        limit.bar = panel.slider("메시지당 첨부 총용량", 1, 500, a.media.limit(), " MB", false, limit::save);
+        limit.bar.setEnabled(false);
+        panel.text("사진과 동영상을 포함한 한 메시지의 파일 크기 합계입니다. 손을 떼면 같은 키의 웹과 Android에 저장됩니다.");
+        a.run(() -> api.get(G), data -> {
+            a.media.applyLimit(data);
+            limit.bar.setProgress(a.media.limit() - 1);
+            limit.bar.setEnabled(true);
+        }, error -> {
+            limit.bar.setEnabled(true);
+            a.notice("한도를 불러오지 못했습니다. 일반 옵션을 다시 열어 주세요.");
+        });
     }
 
     void saveSize(String key, int value) {

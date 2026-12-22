@@ -41,6 +41,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      CLAUDE_MAX_CONCURRENT: ${CLAUDE_MAX_CONCURRENT:-8}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=128m

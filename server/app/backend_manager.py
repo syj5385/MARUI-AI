@@ -91,7 +91,8 @@ class Claude:
     async def prompt(self, *, owner, session, kind, instructions, text, resume=False,
                      model="sonnet", transient=False, on_delta=None, tools=None, on_tool=None,
                      effort=None, images=None, auxiliary=False):
+        # Worker queue (60s), CLI execution (900s) and transport/auth margin.
         return await self.request(dict(op="prompt", owner=owner, session=session, kind=kind,
                                        instructions=instructions, text=text, resume=resume,
                                        model=model, transient=transient, tools=tools, images=images,
-                                       effort=effort, auxiliary=auxiliary), 910, on_delta, on_tool)
+                                       effort=effort, auxiliary=auxiliary), 970, on_delta, on_tool)

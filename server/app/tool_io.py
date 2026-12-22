@@ -106,8 +106,8 @@ async def original_input(db, job, src, item, offset):
     """Only an explicit byte read by a tool on the originating chat request."""
     from . import chat_uploads
 
-    require(type(offset) is int and 0 <= offset < chat_uploads.FILE_LIMIT)
-    require(item["kind"] in {"document","text","zip","archive","audio"})
+    require(type(offset) is int and 0 <= offset < chat_uploads.TOTAL_LIMIT)
+    require(item["kind"] in {"document","text","zip","archive","audio","file"})
     if item.get("encrypted"):
         require(item["kind"]=="document" and chat_uploads.extension(item["name"]) in ("xls","xlsx"))
     if not item.get("upload_id"):
@@ -127,11 +127,13 @@ async def original_input(db, job, src, item, offset):
           AND t.superseded_by_turn_id IS NULL
     """, (offset + 1, INPUT_CHUNK, src["turn_id"], item["upload_id"],
           item["kind"],job["session_id"], job["owner_id"]))
-    require(row and row["size"] <= chat_uploads.FILE_LIMIT)
+    require(row and row["size"] <= chat_uploads.TOTAL_LIMIT)
     return input_slice(row["part"],row["size"],offset)
 
 
 def input_slice(part, size, offset):
+    if size == 0 and offset == 0:
+        return {"content": "", "encoding": "base64", "offset": 0, "bytes": 0, "next_offset": None}
     require(offset < size and part)
     stop = offset + len(part)
     return {"content": base64.b64encode(part).decode("ascii"), "encoding": "base64",
