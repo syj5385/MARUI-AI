@@ -33,6 +33,7 @@ public class LiveProgressTest {
                         + "data: repeated\n\n"
                         + "event: work.jobs\n"
                         + "data: {\"jobs\":[]}\n\n"
+                        + "event: work.history\ndata: {}\n\n"
                         + "event: work.reports\n"
                         + "data: []\n\n"
                         + "id: 6\n"
@@ -45,11 +46,14 @@ public class LiveProgressTest {
                         new BufferedReader(new StringReader(frames)),
                         5,
                         (id, type, raw) -> seen.add(id + "-" + type)));
-        assertEquals(Arrays.asList("0-work.jobs", "0-work.reports", "6-message.delta"), seen);
+        assertEquals(Arrays.asList("0-work.jobs", "0-work.history", "0-work.reports", "6-message.delta"), seen);
     }
 
     @Test
     public void liveReportDoesNotOverwriteAnswerOrStayAfterCompletion() throws Exception {
+        JSONObject firstStep = obj("label", "가계부 조회 · ledger_lookup", "status", "호출 완료");
+        JSONObject history = obj("revision", 3, "items", new JSONArray().put(firstStep)
+                .put(obj("label", "진행 보고 · 거래 내역 확인 중")));
         String prefix = "연결된 가계부에서 집 매수 비용 자료를 찾아보겠습니다.\n\n";
         String result =
                 "**집 매수 비용 현황**\n\n"
@@ -119,8 +123,12 @@ public class LiveProgressTest {
                                                                             "계약서 확인", "status",
                                                                             "queued")))
                                             .toString());
+                            sink.event(0, "work.history", obj("revision", 2,
+                                    "items", new JSONArray().put(firstStep)).toString());
                             reveal.await(10, TimeUnit.SECONDS);
                             sink.event(0, "work.jobs", "{\"jobs\":[]}");
+                            sink.event(0, "work.history", history.toString());
+                            sink.event(0, "work.history", obj("revision", 1, "items", new JSONArray()).toString());
                             sink.event(6, "turn.progress", obj("stage", "preview").toString());
                             finish.await(10, TimeUnit.SECONDS);
                             sink.event(7, "turn.completed", "{}");
@@ -135,6 +143,7 @@ public class LiveProgressTest {
                                         "t",
                                         "status",
                                         "completed",
+                                        "work_history", history,
                                         "message",
                                         obj("content", prefix + result, "progress", prefix),
                                         "created_at",
@@ -170,15 +179,26 @@ public class LiveProgressTest {
             assertTrue(text(root.findViewById(R.id.workText)).contains("찾아보겠습니다."));
             assertEquals(View.GONE, root.findViewById(R.id.contentBox).getVisibility());
             assertEquals(View.GONE, root.findViewById(R.id.footer).getVisibility());
+            Button toggle = root.findViewById(R.id.historyToggle);
+            assertTrue(toggle.getText().toString().contains("작업 내역 1건"));
+            assertEquals(View.GONE, root.findViewById(R.id.historyItems).getVisibility());
+            toggle.performClick();
+            assertTrue(text(root.findViewById(R.id.historyItems)).contains("ledger_lookup"));
             reveal.countDown();
             await(() -> "preview".equals(str(tr.items.get(0), "_stage")));
             RenderTest.capture(root, "live-preview");
             assertTrue(text(root.findViewById(R.id.workLines)).contains("시각화"));
             assertEquals("", text(root.findViewById(R.id.workJobs)));
             assertEquals(View.GONE, root.findViewById(R.id.workText).getVisibility());
+            assertTrue(text(root.findViewById(R.id.historyItems)).contains("진행 보고"));
             finish.countDown();
             await(() -> c.active() == null);
             RenderTest.capture(root, "live-result");
+            assertEquals(View.VISIBLE, root.findViewById(R.id.historyItems).getVisibility());
+            assertTrue(text(root.findViewById(R.id.historyToggle)).contains("작업 내역 2건"));
+            root.findViewById(R.id.historyToggle).performClick();
+            RenderTest.capture(root, "history-closed");
+            assertEquals(View.GONE, root.findViewById(R.id.historyItems).getVisibility());
             assertTrue(text(root.findViewById(R.id.workLines)).contains("완료 (57초)"));
             assertTrue(text(root.findViewById(R.id.workText)).contains("찾아보겠습니다."));
             assertFalse(text(root.findViewById(R.id.contentBox)).contains("찾아보겠습니다."));
@@ -188,6 +208,37 @@ public class LiveProgressTest {
         } finally {
             reveal.countDown();
             finish.countDown();
+        }
+    }
+
+    @Test
+    public void historyIsPerTurnAndStartsClosedAfterReload() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            Transcript tr = a.primary.transcript;
+            JSONObject history = obj("revision", 1, "items", new JSONArray()
+                    .put(obj("label", "일정 조회 · calendar_list", "status", "호출 완료")));
+            JSONObject firstTurn = obj("turn_id", "first", "status", "completed",
+                    "work_history", history, "message", obj("content", "조회했습니다."));
+            tr.upsert(firstTurn, false);
+            tr.upsert(obj("turn_id", "second", "status", "completed",
+                    "message", obj("content", "네.")), false);
+            Transcript.Cell cell = tr.onCreateViewHolder(a.primary.list, 0);
+            tr.onBindViewHolder(cell, 0);
+            View button = cell.itemView.findViewById(R.id.historyToggle);
+            View list = cell.itemView.findViewById(R.id.historyItems);
+            assertEquals(View.GONE, list.getVisibility());
+            button.performClick();
+            assertEquals(View.VISIBLE, list.getVisibility());
+            tr.onBindViewHolder(cell, 1);
+            assertEquals(View.GONE, button.getVisibility());
+            assertEquals(View.GONE, list.getVisibility());
+            tr.onBindViewHolder(cell, 0);
+            assertEquals(View.VISIBLE, list.getVisibility());
+            tr.clear();
+            tr.upsert(firstTurn, false);
+            tr.onBindViewHolder(cell, 0);
+            assertEquals(View.GONE, list.getVisibility());
         }
     }
 
@@ -238,5 +289,92 @@ public class LiveProgressTest {
                                 "completed",
                                 "message",
                                 obj("content", "원문", "progress", "불일치"))));
+    }
+
+    @Test
+    public void cachedInputsAreCountedOnce() {
+        JSONObject part = obj("input_tokens",1000,"output_tokens",55,"cached_input_tokens",900,
+                "model_calls",1,"reasoning_output_tokens",5);
+        JSONObject turn = obj("status","completed","token_totals",part,
+                "token_details",obj("total",part,"main",part,"models",new JSONArray().put("Luna")));
+        assertEquals("✓ 작업 · 완료 [↓ 55 / ↑ 100 / C 900]", WorkProgress.summary(turn));
+        assertTrue(WorkProgress.breakdownText(turn).contains("90.0%"));
+        assertTrue(WorkProgress.breakdownText(turn).contains("1,055"));
+        try (var activity=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity screen=activity.get();
+            WorkProgress view=(WorkProgress) LayoutInflater.from(screen).inflate(R.layout.view_work_progress,null);
+            view.bind(screen.theme,turn);
+            TextView line=view.findViewById(R.id.workLines);
+            assertTrue(line.performClick());
+            assertTrue(line.getText().toString().contains("90.0%"));
+            assertTrue(line.performClick());
+            assertFalse(line.getText().toString().contains("90.0%"));
+        }
+        part.remove("cached_input_tokens");
+        assertTrue(WorkProgress.summary(turn).contains("C 미집계"));
+    }
+
+    @Test
+    public void completionSummaryShowsTokenTotalsIncludingShortReplies() {
+        Instant start = Instant.parse("2026-12-23T10:00:00Z");
+        JSONObject shortWithTotals =
+                obj(
+                        "status",
+                        "completed",
+                        "created_at",
+                        start.toString(),
+                        "completed_at",
+                        start.plusSeconds(3).toString(),
+                        "token_totals",
+                        obj("input_tokens", 5678, "output_tokens", 1234));
+        assertEquals("✓ 작업 · 완료 (3초) [↓ 1,234 / ↑ 전체 5,678 / C 미집계]", WorkProgress.summary(shortWithTotals));
+
+        JSONObject subSecondWithUsageFallback =
+                obj(
+                        "status",
+                        "completed",
+                        "created_at",
+                        start.toString(),
+                        "completed_at",
+                        start.toString(),
+                        "usage",
+                        obj(
+                                "input_tokens",
+                                1000,
+                                "output_tokens",
+                                200,
+                                "auxiliary",
+                                obj("input_tokens", 500, "output_tokens", 50)));
+        assertEquals("✓ 작업 · 완료 [↓ 250 / ↑ 전체 1,500 / C 미집계]", WorkProgress.summary(subSecondWithUsageFallback));
+
+        JSONObject shortContextOnly =
+                obj(
+                        "status",
+                        "completed",
+                        "created_at",
+                        start.toString(),
+                        "completed_at",
+                        start.plusSeconds(2).toString(),
+                        "usage",
+                        obj("context_used_tokens", 4000, "context_window_tokens", 100000));
+        assertEquals("", WorkProgress.summary(shortContextOnly));
+
+        JSONObject forwarded =
+                obj(
+                        "status",
+                        "completed",
+                        "created_at",
+                        start.toString(),
+                        "service_forward",
+                        obj(
+                                "status",
+                                "completed",
+                                "display_name",
+                                "터미널",
+                                "completed_at",
+                                start.plusSeconds(15).toString(),
+                                "token_totals",
+                                obj("input_tokens", 12000, "output_tokens", 900)));
+        assertEquals("✓ 터미널 · 완료 (15초) [↓ 900 / ↑ 전체 12,000 / C 미집계]", WorkProgress.summary(forwarded));
     }
 }

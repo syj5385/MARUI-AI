@@ -29,6 +29,7 @@ final class RunnerMonitor {
     final int fill, track;
     int revision;
     final Runnable tick = this::load;
+    LinearLayout workspace;
 
     RunnerMonitor(Page page, boolean jobs) {
         p = page;
@@ -51,6 +52,7 @@ final class RunnerMonitor {
             TextView note = root.findViewById(R.id.runnerNote);
             note.setVisibility(View.VISIBLE);
             note.setText(R.string.runner_channel_info);
+            workspace = p.add(R.layout.item_vertical);
         }
         p.dialog.setOnDismissListener(
                 d -> {
@@ -68,6 +70,7 @@ final class RunnerMonitor {
             a.ui.postDelayed(tick, 10000);
             return;
         }
+        if (workspace != null) workspace.removeAllViews();
         int rev = ++revision;
         refresh.setEnabled(false);
         if (chart.getChildCount() == 0) notice("확인 중…");
@@ -104,6 +107,17 @@ final class RunnerMonitor {
                                     return;
                                 }
                                 disk(capacity);
+                                if (data.optBoolean("manage")) {
+                                    String channel = child(data,"channels").optBoolean("general") ? "general" : "instant";
+                                    ResultCenter center = new ResultCenter(a.primary);
+                                    for (String label : new String[]{"워크스페이스 파일 관리","워크스페이스 비우기","러너 완전 초기화"}) {
+                                        Button b=p.action(workspace,label,()->{
+                                            if (label.equals("워크스페이스 파일 관리")) center.files(channel,"",false,0);
+                                            else center.maintain(channel,label.equals("러너 완전 초기화"),this::load);
+                                        });
+                                        if (label.equals("러너 완전 초기화")) b.setTextColor(t.red);
+                                    }
+                                }
                                 done("");
                             },
                             e -> error(rev, e));

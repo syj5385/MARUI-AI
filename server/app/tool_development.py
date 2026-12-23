@@ -29,6 +29,8 @@ SDK_BOUNDARY = (
     "Set language=python or javascript. JS: export async function run(args) or run(job,operation); await operation(name,args). "
     "General/Instant need no Ubuntu connection for development. Managed services require their linked Runner. For missing dependencies collect packages={pip:[],npm:[],apt:[]} with pinned versions where possible. "
     "Use one installation plan per tool. Direct dependency changes require approval. Never install outside this process. "
+    "In live chat and Plan steps, the host shows each approval card for up to 5 minutes. Wait for its result. "
+    "On package_install_declined stop. Do not infer a user refusal from a missing grant or retry automatically. "
     "Only use synthetic examples. After build use verify_live with the returned tool_id, version and test_index (0-based) "
     "for safe public read-only tests or temporary SDK data. Never probe personal information, accounts, device commands or external writes. "
     "For effects perform the requested real action once via run. Report synthetic, partial and actual results separately. "
@@ -60,7 +62,7 @@ For repair, top-level mocks (up to 16 KiB per tool) override existing operations
 In general/Instant, unchanged repair source plus tests checks baseline and extra cases without saving or auto-editing.
 Use separate synthetic success and rejection cases. No real files or credentials. Never treat negative-only coverage as success.
 On tool_test_failed read detail.tool, suite (baseline/declared vs regression), path, reason, differences and other_failures.
-Report the initial failure separately from latest_failure and repair.status (including timeout). executed=false refers to live work.
+On repeated_candidate, stop, inspect the original failure and change the approach before another repair. Report the initial failure separately from latest_failure and repair.status (including timeout). executed=false refers to live work.
 Auto-correction gets up to 90s per model call within a 180s candidate window, subject to available turn time. If recovery or recoveries reports verified, the corrected code passed offline checks only. Never infer a bad password from a failed mock. Correct the cause and retest within scope. Never weaken checks or tailor production code to a fixture. No live replay."""
 
 SOURCE_GUIDANCE = (
@@ -114,7 +116,7 @@ SKILL_GUIDE = skill_authoring.CHAT + " " + (
 )
 
 
-def guidance(specs):
+def guidance(specs, *, registered=False):
     names={s["name"] for s in specs or ()}
     rules=["Use a suitable visible tool directly. Never infer a missing capability from shell contents. "
            "Prefer a supported local timer for timed operations. Verify final state and report unconfirmed effects. "
@@ -150,6 +152,10 @@ def guidance(specs):
                      "Decode each base64 content chunk and follow next_offset until null. Use a known password only "
                      "via secure input. Never expose credentials or raw chunks. Use requests.attachment_contract for offline file passwords, requests.credential_contract for vault fields. "
                      "Never put credentials in arguments, state, files, model prompts or chat. Use diagnose then diagnosis on saved versions only. For a failed candidate use its returned detail.")
+    if registered:
+        # Only omit complete sections provided verbatim by the registered tool.
+        description = next((s.get("description", "") for s in specs if s["name"] == NAME), "")
+        rules = [rule for rule in rules if rule == tool_library.JSON_RESULTS or rule not in description]
     return " ".join(rules)
 
 
@@ -442,6 +448,7 @@ async def validate_candidate(gateway,turn,item,attempts,extra=None,extra_mocks=N
             exc.detail={**(getattr(exc,"detail",None) or {}),"suite":"regression","tool":item.name,"executed":False}
             raise
     first=detail=None
+    seen_sources={test.files[test.entry["path"]].strip()}
     check_id=uid("check")
     started=asyncio.get_running_loop().time()
 
@@ -520,7 +527,11 @@ async def validate_candidate(gateway,turn,item,attempts,extra=None,extra_mocks=N
                 code=repair_source(code)
                 if not code:
                     reason="empty_response"
+                elif code in seen_sources:
+                    # No additional model or runner call for a previously failed draft.
+                    reason="repeated_candidate"
                 else:
+                    seen_sources.add(code)
                     async with db.lock:
                         await access(db,turn)
                     replace_source(test,code)
@@ -1283,6 +1294,7 @@ async def recover(runtime,job,arguments,error):
         except SheetsMcpError:
             return None
     started=asyncio.get_running_loop().time()
+    failed_sources={original.files[original.entry["path"]].strip()}
     for attempt in range(len(previous)+config["retries"]):
         async with db.lock:
             await guard()
@@ -1303,8 +1315,9 @@ async def recover(runtime,job,arguments,error):
             candidate=copy.deepcopy(catalog)
             item=tool_history.target(owner,candidate,tid)
             code=repair_source(code)
-            if not code:
+            if not code or code in failed_sources:
                 return None
+            failed_sources.add(code)
             replace_source(item,code)
             reason="repair"
         try:
@@ -1434,3 +1447,20 @@ async def fix_fixtures(flow,args,retries,check,*,allow_fixtures):
                 exc.detail={**(getattr(exc,"detail",None) or {}),"suite":"fixtures","executed":False,
                             "repair":{"status":reason,"attempts":attempt+1}}
                 raise exc from err
+
+
+DIRECT_DESCRIPTION = (
+    "Search, build, test, repair and manage tools and skills. Search by purpose before authoring. "
+    "For new logic, SDKs or edits first get tool_describe(tool_id='gateway.tool_develop') for full "
+    "channel-specific procedures and action contracts. Use requests for live SDK capabilities. "
+    "Preserve existing approval, account, link, session and runner restrictions. Never send secrets. "
+    "Use synthetic tests. Check actual results, version and linked_channels. Do not replay writes. "
+    "On repeated_candidate stop identical repairs. Handle JSON strings with JSON.parse(raw)."
+)
+
+
+def advertised(specs):
+    """Shrink wire docs only. Dispatch retains the exact schema, version and full help."""
+    if not specs or not any(s.get("name") == "tool_describe" for s in specs):
+        return specs
+    return [dict(s, description=DIRECT_DESCRIPTION) if s is SPEC or s is SERVICE_SPEC else s for s in specs]

@@ -22,6 +22,7 @@ def with_backend(server, tmp_path):
     src = FAKE.read_text()
     src = src.replace('elif instruction.startswith(("Execute this approved"', '''elif instruction.startswith("Write the final answer"):
                 assert "This is final synthesis" in instruction
+                assert "Only individual previews can expand" in instruction
                 assert "one short sentence" in instruction and "numbered Markdown list" in instruction
                 assert "one blank line" in instruction
                 assert "USER.md" in instruction and "registered_previews" in instruction
@@ -118,7 +119,7 @@ async def test_linked_html_result_once(server, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_no_implicit_display_on_invalid_choice(server,monkeypatch):
-    turn=dict(owner_id="first",backend="codex",model="test",input=json.dumps("확인"))
+    turn=dict(owner_id="first",session_id="s",backend="codex",model="test",input=json.dumps("확인"))
     out=ArtifactOutput()
     out.catalog={}
     out.files["a.html"]=b"data"
@@ -141,7 +142,7 @@ def test_no_summary_action_or_reuse():
 async def test_tool_html_choices(server, monkeypatch, choice):
     out = ArtifactOutput()
     out.catalog = {}
-    turn = dict(artifact_output=out, owner_id="first", backend="codex", model="test", input=json.dumps("뉴스"))
+    turn = dict(artifact_output=out, owner_id="first", session_id="s", backend="codex", model="test", input=json.dumps("뉴스"))
     name = prefs.stage_html(turn, "renderer", {"html":"<main>news</main>"})["staged_html"]
     assert not out.files
     if choice in ("download", "display"):
@@ -233,7 +234,7 @@ async def test_recover_completed_tool_after_bad_marker(server, monkeypatch, is_i
 async def test_staged_html_recovery_modes(server, monkeypatch, mode):
     out = ArtifactOutput()
     out.catalog = {}
-    turn = dict(artifact_output=out,owner_id="first",backend="codex",model="test",input=json.dumps("article"))
+    turn = dict(artifact_output=out,owner_id="first",session_id="s",backend="codex",model="test",input=json.dumps("article"))
     result = prefs.stage_html(turn,"renderer",{"html":"<p>complete</p>"})
     name = result["staged_html"]
     if mode in ("display", "download"):

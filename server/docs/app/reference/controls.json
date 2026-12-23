@@ -2142,6 +2142,15 @@
     "text": "예약 및 자동 메시지"
   },
   {
+    "line": 516,
+    "type": "button",
+    "id": "notifications-settings-nav",
+    "aria-controls": "notifications-settings-panel",
+    "inputType": "button",
+    "parent": "chat-settings",
+    "text": "알림 설정"
+  },
+  {
     "line": 415,
     "type": "button",
     "id": "service-settings-nav",
@@ -2270,6 +2279,14 @@
     "text": "로그아웃"
   },
   {
+    "line": 539,
+    "type": "section",
+    "id": "notifications-settings-panel",
+    "aria-labelledby": "notifications-settings-nav",
+    "hidden": true,
+    "parent": "chat-settings"
+  },
+  {
     "line": 436,
     "type": "section",
     "id": "schedule-settings-panel",
@@ -2306,7 +2323,7 @@
     "data-tab": "preferences",
     "inputType": "button",
     "parent": "chat-settings/schedule-settings-panel/schedule-tabs",
-    "text": "알림 및 실행"
+    "text": "실행 설정"
   },
   {
     "line": 441,

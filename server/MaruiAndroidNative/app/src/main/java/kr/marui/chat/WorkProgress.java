@@ -18,7 +18,8 @@ public final class WorkProgress extends LinearLayout {
     private TextView heading, elapsed, lines;
     private LinearLayout dots;
     private long start;
-    private boolean active;
+    private boolean active, expanded;
+    private String usageTurn = "";
     private JSONObject turn;
     private ValueAnimator animation;
     private final Runnable clock = this::tick;
@@ -56,9 +57,14 @@ public final class WorkProgress extends LinearLayout {
     static String details(JSONObject t) {
         if (t.optBoolean("_reconnecting")) return "연결을 다시 확인하는 중…";
         if (t.optBoolean("cancel_requested")) return "중지 중…";
+        if (Approvals.extending(t)) return "작업을 10분 더 진행할지 선택해 주세요.";
         for (JSONObject request : rows(t, "approvals"))
             if (request.has("vault_review")) return "비밀값 재승인 대기 중…";
         if (arr(t, "approvals").length() > 0) return "권한 승인 대기 중…";
+        if (Approvals.count(t) > 0)
+            return arr(child(t, "plan"), "approvals").length() > 0
+                    ? "계획 실행 중 · 승인을 기다리고 있습니다."
+                    : "권한 승인 대기 중…";
         for (JSONObject job : rows(t, "_workJobs"))
             if (job.optBoolean("question_pending")) return "추가 정보 입력 대기 중…";
         JSONObject plan = child(t, "plan");
@@ -87,6 +93,96 @@ public final class WorkProgress extends LinearLayout {
         return result;
     }
 
+    private static long tokenValue(JSONObject source, String key) {
+        Object value = source.opt(key);
+        return value instanceof Number n ? n.longValue() : -1;
+    }
+
+    static JSONObject breakdown(JSONObject t) {
+        for (JSONObject source : new JSONObject[] {t, child(t,"service_forward"), child(t,"marui_forward")})
+            if (source.has("token_details")) return child(source,"token_details");
+        return obj();
+    }
+
+    static String amount(long value) {
+        return value < 0 ? "미집계" : String.format(Locale.US, "%,d", value);
+    }
+
+    static String breakdownText(JSONObject t) {
+        JSONObject info = breakdown(t);
+        JSONObject total = child(info,"total");
+        StringBuilder b = new StringBuilder("\n\n토큰 사용량");
+        JSONArray models = arr(info,"models");
+        if (models.length()>0) {
+            b.append("\n모델  ");
+            for(int i=0;i<models.length();i++) {
+                if(i>0) b.append(", ");
+                b.append(models.optString(i));
+            }
+        }
+        for (String key : new String[]{"main","auxiliary"}) {
+            JSONObject part = child(info,key);
+            if (part.length()==0 && !(key.equals("auxiliary") && info.optBoolean("has_auxiliary"))) continue;
+            long input = tokenValue(part,"input_tokens"), cached = tokenValue(part,"cached_input_tokens");
+            b.append(key.equals("main") ? "\n\n주호출" : "\n\n보조호출");
+            b.append(" · 호출 횟수 ").append(amount(tokenValue(part,"model_calls")));
+            b.append("\n일반 입력 ").append(amount(cached<0 ? -1 : input-cached))
+                .append(" · 캐시 입력 ").append(amount(cached));
+            b.append("\n출력 ").append(amount(tokenValue(part,"output_tokens")))
+                .append(" · 추론 ").append(amount(tokenValue(part,"reasoning_output_tokens")));
+        }
+        long input=tokenValue(total,"input_tokens"), cached=tokenValue(total,"cached_input_tokens");
+        long output=tokenValue(total,"output_tokens");
+        if (input<0 || output<0) return b.append("\n세부 사용량 미집계").toString();
+        b.append("\n\n전체 입력 ").append(amount(input)).append(" · 전체 출력 ").append(amount(output));
+        b.append("\n캐시 적중률 ").append(input>0 && cached>=0
+                ? String.format(Locale.US,"%.1f%%",100.0*cached/input) : "미집계");
+        return b.append(" · 총 토큰 ").append(amount(input+output))
+                .append("\n캐시는 입력에, 추론은 출력에 포함됩니다.").toString();
+    }
+
+    static String tokenSummary(JSONObject t) {
+        long input = -1, output = -1;
+        for (JSONObject totals :
+                new JSONObject[] {
+                    child(t, "token_totals"),
+                    child(child(t, "service_forward"), "token_totals"),
+                    child(child(t, "marui_forward"), "token_totals")
+                }) {
+            long inp = tokenValue(totals, "input_tokens");
+            long out = tokenValue(totals, "output_tokens");
+            if (inp >= 0 && out >= 0) {
+                input = inp;
+                output = out;
+                break;
+            }
+        }
+        if (input < 0 || output < 0) {
+            long sumIn = 0, sumOut = 0;
+            boolean found = false;
+            JSONObject usage = child(t, "usage");
+            for (JSONObject part : new JSONObject[] {usage, child(usage, "auxiliary")}) {
+                long inp = tokenValue(part, "input_tokens");
+                long out = tokenValue(part, "output_tokens");
+                if (inp >= 0 && out >= 0) {
+                    sumIn += inp;
+                    sumOut += out;
+                    found = true;
+                }
+            }
+            if (found) {
+                input = sumIn;
+                output = sumOut;
+            }
+        }
+        if (input < 0 || output < 0) return "";
+        long cached = tokenValue(child(breakdown(t),"total"),"cached_input_tokens");
+        if (cached < 0 || cached > input)
+            return " [↓ " + amount(output) + " / ↑ 전체 " + amount(input) + " / C 미집계]";
+        return " [↓ " + amount(output) + " / ↑ " + amount(input-cached)
+                + (cached==0 ? "" : " / C " + amount(cached)) + "]";
+    }
+
     static String summary(JSONObject t) {
         JSONObject service = child(t, "service_forward");
         if (service.length() == 0) service = child(t, "marui_forward");
@@ -102,11 +198,13 @@ public final class WorkProgress extends LinearLayout {
             if (steps.optString(i).matches("failed|timed_out|unknown|cancelled"))
                 status = steps.optString(i);
         if (t.has("job") || status.isEmpty()) return "";
+        String tokens = tokenSummary(t);
         if (seconds < 10
                 && arr(t, "reports").length() == 0
                 && service.length() == 0
                 && !t.has("service_batch")
                 && plan.length() == 0
+                && tokens.isEmpty()
                 && status.equals("completed")
                 && !child(t, "message").has("clarification")) return "";
         String subject =
@@ -133,7 +231,7 @@ public final class WorkProgress extends LinearLayout {
                     case "timed_out" -> "⚠ " + subject + " · 시간 초과";
                     default -> "⚠ " + subject + " · 처리 실패";
                 };
-        return result + (seconds > 0 ? " (" + seconds + "초)" : "");
+        return result + (seconds > 0 ? " (" + seconds + "초)" : "") + tokens;
     }
 
     void bind(Appearance t, JSONObject data) {
@@ -142,7 +240,10 @@ public final class WorkProgress extends LinearLayout {
         String summary = active ? "" : summary(data);
         setVisibility(active || !summary.isEmpty() ? VISIBLE : GONE);
         findViewById(R.id.workHeader).setVisibility(active ? VISIBLE : GONE);
-        heading.setText("실행 중");
+        boolean waiting =
+                active && Approvals.count(data) > 0 && !data.optBoolean("cancel_requested");
+        heading.setText(waiting ? (Approvals.extending(data) ? "시간 연장 대기 중" : "승인 대기 중") : "실행 중");
+        heading.setTextColor(waiting ? t.approvalEmphasis : t.text);
         heading.setTextSize(t.cardFont * .92f);
         lines.setTextSize(t.cardFont * .92f);
         elapsed.setTextSize(t.cardFont * .84f);
@@ -152,7 +253,18 @@ public final class WorkProgress extends LinearLayout {
             for (int i = 0; i < 3; i++)
                 dots.getChildAt(i).setBackground(t.shape(t.accent, 8, false));
             updateText();
-        } else lines.setText(summary);
+        }
+        String id = str(data,"turn_id");
+        if (!id.equals(usageTurn) || active) expanded = false;
+        usageTurn = id;
+        boolean hasTokens = !active && !tokenSummary(data).isEmpty();
+        if (!active) lines.setText(summary + (expanded && hasTokens ? breakdownText(data) : ""));
+        lines.setOnClickListener(hasTokens ? v -> {
+            expanded = !expanded;
+            lines.setText(summary + (expanded ? breakdownText(data) : ""));
+        } : null);
+        lines.setClickable(hasTokens);
+        lines.setFocusable(hasTokens);
         sync();
     }
 

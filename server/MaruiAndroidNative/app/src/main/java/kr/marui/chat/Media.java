@@ -177,24 +177,6 @@ final class Media {
         this.a = a;
     }
 
-    void choose(Chat c) {
-        Page p = new Page(a, "첨부");
-        if (c.draft.model != null && c.draft.model.optBoolean("image_input"))
-            p.row(
-                    "사진 및 동영상",
-                    () -> {
-                        p.close();
-                        pick(c, true);
-                    });
-        else p.text("사진과 동영상은 이미지 입력을 지원하는 모델에서 보낼 수 있습니다.");
-        p.row(
-                "모든 파일",
-                () -> {
-                    p.close();
-                    pick(c, false);
-                });
-    }
-
     void pick(Chat chat, boolean photo) {
         target = chat;
         destination = chat.draft;
@@ -447,7 +429,7 @@ final class Media {
                     });
         image.setOnClickListener(
                 v -> {
-                    Page page = new Page(a, str(f, "name", "사진"));
+                    Page page = new Page(a, str(f, "name", "사진"), Page.Size.EXPANDED);
                     ImageView full = page.add(R.layout.item_image);
                     a.run(
                             () -> decode(a.api.download(preview, 16 * 1024 * 1024), 1600),

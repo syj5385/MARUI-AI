@@ -1,11 +1,10 @@
 """One durable conversation, no separate archive of discarded provider contexts."""
 import asyncio
-import json
 import logging
 import time
 
+from . import usage_meter
 from .backend import BackendError, Codex, TurnEvents
-from .general_instructions import general_session_message
 from .store import encoded, uid
 
 log = logging.getLogger(__name__)
@@ -61,7 +60,12 @@ async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
             await discard_agent(service, sid)
     if role := turn.get("_classifier"):
         async with service.classifiers.lease(turn, role, signal) as backend:
-            return await codex_auxiliary(backend, signal, turn, text, instructions)
+            answer = await codex_auxiliary(backend, signal, turn, text, instructions)
+            if turn.get("_snapshot"):
+                from .schedules import Intent
+                # An invalid completion must not enter the next request's context.
+                Intent.model_validate_json(answer.removeprefix("```json").removesuffix("```").strip())
+            return answer
     # All other auxiliary turns still use disposable processes.
     backend = Codex(service.codex.command if service.codex.test else None)
     try:
@@ -71,8 +75,26 @@ async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
 
 
 async def codex_auxiliary(backend, signal, turn, text, instructions):
-    conn, sid = await backend.thread(turn["model"], instructions,
-                                     ephemeral=True, dynamic_tools=[])
+    meter = {}
+    breakdown = {}
+    classifier = turn.get("_lean", False) and turn.get("_classifier") == "schedule"
+    from . import preflight
+    snapshot = turn.get("_snapshot")
+    cached = backend.connection.classifier_state if snapshot and backend.connection else None
+    if cached:
+        conn = await backend.ready()
+        if conn.classifier_state is not cached:
+            raise BackendError("classifier_context_changed")
+        sid, prior = cached
+    else:
+        conn, sid = await backend.thread(turn["model"], instructions, ephemeral=True,
+                                         dynamic_tools=[], classifier=classifier)
+        prior = None
+    if snapshot:
+        text = preflight.incremental_input(turn["_input"], snapshot, prior)
+        turn["_preflight"]["intent_thread_reused"] = bool(cached)
+        turn["_preflight"]["catalog_sent"] = not prior or prior.catalog != snapshot.catalog
+    completed = compacted = False
     feed = TurnEvents()
     conn.listeners[sid] = feed
 
@@ -92,6 +114,22 @@ async def codex_auxiliary(backend, signal, turn, text, instructions):
                 method, event = await asyncio.wait_for(feed.get(conn), .5)
             except TimeoutError:
                 continue
+            if method in {"thread/compacted", "thread/contextCompacted"}:
+                compacted = True
+            if snapshot and event.get("turnId") and event["turnId"] != result["turn"]["id"]:
+                continue
+            if method == "thread/tokenUsage/updated":
+                if usage_meter.sample(meter, event):
+                    counts = event.get("tokenUsage") or {}
+                    if snapshot:
+                        # The thread total includes earlier classifications. Charge this sample only.
+                        last = counts.get("last") or {}
+                        for field in ("inputTokens", "outputTokens", "cachedInputTokens",
+                                      "reasoningOutputTokens", "totalTokens"):
+                            if type(last.get(field)) is int:
+                                breakdown[field] = breakdown.get(field, 0) + last[field]
+                    else:
+                        breakdown = counts.get("total") or {}
             if turn.get("bounded_inference"):
                 if method=="item/agentMessage/delta":
                     received += len((event.get("delta") or "").encode())
@@ -109,13 +147,32 @@ async def codex_auxiliary(backend, signal, turn, text, instructions):
                     if item.get("type") == "agentMessage":
                         answers[item["id"]] = item.get("text", "")
                 answer = "\n".join(answers.values()).strip()
+                completed = True
                 return answer
         raise BackendError("cancelled", 409)
     finally:
+        aux = turn.get("_aux_usage")
+        if aux is not None:
+            aux["requests"] = aux.get("requests", 0) + 1
+            billed = breakdown.get("totalTokens") if snapshot else meter.get("last")
+            if billed:
+                aux["total_tokens"] = aux.get("total_tokens", 0) + billed
+                aux["model_calls"] = aux.get("model_calls", 0) + meter["calls"]
+                for key, field in (("inputTokens","input_tokens"), ("outputTokens","output_tokens"),
+                                   ("cachedInputTokens","cached_input_tokens"), ("reasoningOutputTokens","reasoning_output_tokens")):
+                    if type(breakdown.get(key)) is int:
+                        aux[field] = aux.get(field, 0) + breakdown[key]
+            else:
+                aux["unreported"] = aux.get("unreported", 0) + 1
         conn.listeners.pop(sid, None)
         conn.tool_handlers.pop(sid, None)
-        # Never pool a process after an unconfirmed release.
-        if not await release(conn, sid) and turn.get("_classifier"):
+        if (snapshot and completed and not compacted and not signal.is_set()
+                and 0 < breakdown.get("totalTokens", 0) < preflight.CONTEXT_LIMIT):
+            conn.classifier_state = (sid, snapshot)
+        elif snapshot:
+            # The lease retires this dedicated process, including its ephemeral thread.
+            conn.classifier_state = None
+        elif not await release(conn, sid) and turn.get("_classifier"):
             await backend.stop()
 
 
@@ -141,7 +198,6 @@ def estimate(text):
 async def prepare(service, turn):
     db, sid = service.db, turn["session_id"]
     start, summary = turn["context_start"], turn["context_summary"] or ""
-    message = general_session_message(turn) or ""
     event = None
     async with db.lock:
         last = await db.one("""SELECT completed_at,context_tokens FROM turns WHERE session_id=? AND ordinal<?
@@ -151,21 +207,7 @@ async def prepare(service, turn):
             (sid, turn["ordinal"]))
     minutes = turn["context_minutes"]
     reset = turn.get("reset_context", False)
-    # Normal chat already checked this in the scheduling pass. Never reclassify
-    # automated messages, plan replays, or an empty conversation.
-    if ("reset_context" not in turn and last and message and not turn.get("automation_kind")
-            and not turn.get("repair_reason") and not turn.get("context_event")):
-        try:
-            async with asyncio.timeout(15):
-                data = {"request": message, "guidance": db.general_context.instructions(turn["owner_id"]),
-                        "channel": "Instant"}
-                answer = await auxiliary(service, turn, encoded(data),
-                                         instructions=RESET_GUIDANCE + "Return only JSON {\"reset_context\":boolean}.\n")
-                reset = json.loads(answer).get("reset_context") is True
-        except (BackendError, TimeoutError, ValueError, AttributeError):
-            if service.cancel_signals[turn["turn_id"]].is_set():
-                raise
-            log.warning("Instant reset decision unavailable, retaining context")
+    # Consume the shared classification if available. Never open a reset-only thread.
     if reset:
         event = "사용자 요청으로 대화 맥락을 초기화했습니다."
         turn["instant_reset"] = True
@@ -220,4 +262,7 @@ async def prepare(service, turn):
     if turn.get("instant_reset"):
         turn["instant_guidance"] += " Reset already completed. Answer remaining requests once, or acknowledge briefly."
     if summary or history:
-        turn["instant_history"] = encoded({"prior_summary": summary, "prior_messages": history})
+        replay = {"pairs_user_assistant": [[row["user"],row["assistant"]] for row in history]}
+        if summary:
+            replay["prior_summary"] = summary
+        turn["instant_history"] = encoded(replay)

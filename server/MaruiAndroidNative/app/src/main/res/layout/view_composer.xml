@@ -35,7 +35,7 @@
         android:tag="composer"
         android:orientation="vertical"
         android:padding="7dp">
-        <EditText
+        <kr.marui.chat.ChatPrompt
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:id="@+id/prompt"

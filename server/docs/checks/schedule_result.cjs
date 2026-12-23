@@ -1,133 +1,87 @@
-// From server/, run with Playwright on NODE_PATH. LIVE=1 uses the deployed web assets.
-// All session requests are mocked, including in live mode.
-const { chromium } = require("playwright");
-const assert = require("node:assert/strict");
-const origin = "https://localhost:5447";
-const chat = origin + "/conversions";
-const previous = origin + "/before-chat";
-const session = (n, name, extra = {}) => ({
-  session_id: "sess_" + String(n).repeat(32), name, status: "active",
-  backend: "codex", model: "test", ...extra,
-});
-const instant = session(1, "Instant", { instant: true });
-const first = session(2, "첫 대화"), second = session(3, "다음 대화");
-const service = session(4, "서비스 기록", { channel_type: "managed_service" });
-const sessions = [first, second, service];
-
-async function check(browser, android) {
-  const page = await browser.newPage({
-    ignoreHTTPSErrors: true, serviceWorkers: "block",
-    ...(android ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
-      userAgent: "Mozilla/5.0 (Linux; Android 15; wv) Chrome/144 Mobile MaruiAndroid/2.12 MaruiAndroidFileDownloads" } : {}),
-  });
-  page.setDefaultTimeout(5000);
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
-  let missing = false, polls = 0;
-  const tid = "turn_" + "a".repeat(32);
-  const scheduled = {
-    turn_id: tid, status:"completed", schedule_result:{source_session_id:first.session_id},
-    tool_schedule:{id:"run",state:"completed",delivery:"sent"},
-    message:{content:"아침 날씨입니다.\n\n현재 **서울** 기온은 8°C입니다.", attachments:[
-      {kind:"file", name:"오늘의날씨.csv", url:"/v1/sessions/"+instant.session_id+"/turns/"+tid+"/artifacts/0"}
-    ]}
-  };
-  await page.route(previous, route => route.fulfill({ contentType: "text/html", body: "<p>Previous</p>" }));
-  const reminder = {
-    turn_id:"turn_" + "b".repeat(32), status:"completed", message:{content:"테스트"},
-    schedule_result:{source_session_id:first.session_id}
-  };
-  if (!process.env.LIVE) {
-    await page.route(/\/(conversions|keys)(\/[^/?]+)?(\?.*)?$/, route => {
-      const path = new URL(route.request().url()).pathname;
-      const dir = path.startsWith("/keys/") ? "key_web" : "chat_web";
-      const name = path === "/conversions" ? "index.html" : path.split("/").pop();
-      return route.fulfill({ path: "app/" + dir + "/" + (name === "markdown-it.js" ? "vendor/" : "") + name });
-    });
-  }
-  await page.route("**/v1/**", route => {
-    const path = new URL(route.request().url()).pathname;
-    const item = [instant, ...sessions].find(s => path.split("/")[3] === s.session_id);
-    let json = { data: [], next_offset: null, services: [], settings: {} };
-    if (path === "/v1/capabilities") json = { agent_backends: ["codex"] };
-    if (path === "/v1/models") json.data = [{ id: "test", name: "test", default: true }];
-    if (path === "/v1/sessions") json = route.request().method() === "POST" ? first : { data: sessions, next_offset: null };
-    if (path.endsWith("/chat") || path.endsWith("/turns/turn_test")) {
-      json = { turn_id: "turn_test", status: "completed", message: { content: first.name + " 답변" } };
-    }
-    if (path === "/v1/sessions/instant") json = instant;
-    if (item && path.endsWith(item.session_id)) {
-      if (item === first && missing) {
-
-        return route.fulfill({ status: 404, json: { error: { code: "unavailable" } } });
-      }
-      json = item;
-    }
-    if (item && path.endsWith("/history")) json.data = [{ status: "completed", message: { content: item.name + " 답변" } }];
-    if (item === instant && path.endsWith("/history")) json.data.push(scheduled);
-    if (path.endsWith("/automation/messages") && new URL(route.request().url()).searchParams.get("sid") === instant.session_id) {
-      polls++;
-      json = {data:[scheduled, {...reminder, ready:Date.now()/1000}],unread:[instant.session_id]};
-    }
-    return route.fulfill({ json });
-  });
-  await page.goto(chat);
-  const card = page.locator(".schedule-result").filter({hasText:"아침 날씨"});
-  const simple = page.locator(".schedule-result").filter({hasText:"테스트"});
-  const go = card.getByRole("button", {name:"대화창으로 이동"});
-  await go.waitFor();
-  assert.equal(await card.count(), 1);
-  assert.equal(await card.locator("h3").textContent(),"예약 실행");
-  assert.equal(await card.locator(".content strong").textContent(),"서울");
-  assert.equal(await page.locator(".direct-run").count(),0);
-  assert.equal(await page.getByText("Instant 답변",{exact:true}).count(),1);
-  const toggle = page.getByRole("button",{name:"첨부 파일",exact:true});
-  assert.equal(await toggle.getAttribute("aria-expanded"),"false");
-  await toggle.click();
-  await page.getByText("오늘의날씨.csv").waitFor();
-  await toggle.click();
-  await page.fill("#prompt", "Instant 초안");
-  await simple.waitFor({timeout:12000});
-  const before = polls;
-  await page.waitForTimeout(5800);
-  assert.ok(polls > before);
-  assert.equal(await simple.count(), 1);
-  assert.equal(await simple.locator("h3").textContent(),"예약 실행");
-  assert.ok(await simple.evaluate(c => c.scrollWidth<=c.clientWidth));
-  assert.equal(await page.inputValue("#prompt"),"Instant 초안");
-  if (process.env.SHOTS) await simple.screenshot({path:process.env.SHOTS+(android?"message-mobile":"message-desktop")+".png"});
-  await page.keyboard.press("Tab");
-  await go.focus();
-  assert.ok(await go.evaluate(b => {
-    const s = getComputedStyle(b);
-    return s.borderTopWidth==="0px" && s.boxShadow==="none" && s.backgroundColor==="rgba(0, 0, 0, 0)"
-      && s.outlineStyle!=="none" && b.offsetHeight>=44;
-  }));
-  assert.ok(await card.evaluate(c => c.scrollWidth<=c.clientWidth && document.body.scrollWidth<=innerWidth));
-  if (process.env.SHOTS) await card.screenshot({path:process.env.SHOTS+(android?"mobile":"desktop")+".png"});
-  if (android) await simple.getByRole("button",{name:"대화창으로 이동"}).tap();
-  else await go.press("Enter");
-  await page.getByText("첫 대화 답변",{exact:true}).waitFor();
-  await page.goBack();
-  await go.waitFor();
-  assert.equal(await page.inputValue("#prompt"), "Instant 초안");
-  missing = true;
-  await go.click();
-  await card.getByText("예약한 대화를 열 수 없습니다.").waitFor();
-  scheduled.schedule_result.source_session_id = null;
-  await page.reload();
-  await card.getByText("예약한 대화가 삭제되었습니다.").waitFor();
-  assert.equal(await go.count(),0);
-  assert.deepEqual(errors, []);
-  console.log("PASS", android ? "Android WebView UA" : "Desktop");
-  await page.close();
+// Local or deployed web assets with synthetic, isolated session, runner and admin APIs.
+const assert=require("node:assert/strict"), {chromium}=require("playwright");
+const origin="https://localhost:5447";
+const id="turn_"+"a".repeat(32), sid="sess_"+"b".repeat(32);
+const session={session_id:sid,instant:true,name:"테스트",model:"test",backend:"codex",status:"active"};
+async function check(browser,width,height){
+ const p=await browser.newPage({viewport:{width,height},ignoreHTTPSErrors:true,serviceWorkers:"block",hasTouch:width<900,isMobile:width<900});
+ p.setDefaultTimeout(5500);
+ const errors=[],writes=[];
+ p.on("pageerror",e=>{errors.push(e.message);console.log(e.message)});
+ if(!process.env.LIVE)await p.route(/\/(conversions|keys)(\/[^/?]+)?(\?.*)?$/,r=>{
+   const path=new URL(r.request().url()).pathname,name=["/conversions","/keys"].includes(path)?"index.html":path.split("/").pop();
+   return r.fulfill({path:"app/"+(path.startsWith("/keys")?"key_web":"chat_web")+"/"+(name==="markdown-it.js"?"vendor/":"")+name});
+ });
+ const cap={total:10000000000,used:980000000,free:9020000000};
+ const channels={general:true,instant:false};
+ let unread=1;
+ await p.route("**/v1/**",r=>{
+   const req=r.request(),u=new URL(req.url()),path=u.pathname,verb=req.method();
+   const body=req.postData()?req.postDataJSON():{};
+   let json={data:[],services:[],settings:{},next_offset:null};
+   if(verb!=="GET")writes.push([path,body]);
+   if(path.endsWith("/models"))json.data=[{id:"test",name:"test",default:true}];
+   if(path.endsWith("/capabilities"))json={agent_backends:["codex"]};
+   if(path.endsWith("/instant")||path.endsWith(sid))json=session;
+   if(path.endsWith("/messages"))json={unread:[],inbox_unread:unread,data:[]};
+   if(path.endsWith("/inbox")){
+     if(body.action==="read")unread=0;
+     json={through:5,unread,data:u.searchParams.get("category")==="failed"?[]:[{turn_id:id,seen:1-unread,title:"아침 날씨",ready:1797985649,summary:"맑음 · 기온 8°C",files:1}]};
+   }
+   if(path.endsWith("/inbox/"+id))json={turn_id:id,session_id:sid,ready:1797985649,message:{content:"오늘은 **맑습니다**.",attachments:[{name:"자료.csv",kind:"file",url:"/v1/sessions/"+sid+"/turns/"+id+"/artifacts/0"}]}};
+   if(path.endsWith("/general/storage"))json={chat:4096000,results:102400,workspace:1000000,trash:50000,channel:"general",cache:204900,sessions:[{...session,bytes:4096000,text_bytes:2048000,file_bytes:2048000,last_used_at:1797985649,turns:10,reservations:3}]};
+   if(path.endsWith("/runner/channels"))json={enabled:true,channels};
+   if(path.endsWith("/runner/storage"))json={enabled:true,channels,capacity:cap,manage:true};
+   if(path.endsWith("/runner/maintenance"))json=body.confirm?{ready:true,capacity:cap,paused:1,moved:2,skipped:1}:{ticket:"fake",schedules:2,linked:["예약 보고서"],count:3,bytes:10000,disk_gib:10};
+   if(path.endsWith("/runner/files"))json={manage:true,count:1,files:[{name:"보고서.csv",path:"보고서.csv",token:"abc",size:1000}]};
+   if(path.endsWith("/admin/log-storage"))json={data:[{name:"응답 조각",key:"events",bytes:4096000,eligible:512000},{name:"Codex 실행 로그",key:"codex",bytes:5000400,eligible:3100400}],days:7,ticket:"test",history:[]};
+   return r.fulfill({json});
+ });
+ const press=async s=>p.locator(s).click();
+ const text=s=>p.getByText(s,{exact:true}).last().click();
+ const shot=async n=>{if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+"/"+n+"-"+width+".png"})};
+ const fit=async s=>assert(await p.locator(s).evaluate(n=>n.scrollWidth<=n.clientWidth+1),s);
+ await p.goto(origin+"/conversions");
+ await p.locator("#show-results").waitFor();
+ await fit(".chat-topbar");
+ await shot("header");
+ await press("#show-results");
+ await text("실패");
+ await p.getByText("표시할 예약 실행 내역이 없습니다.").waitFor();
+ await text("전체");await p.getByText("아침 날씨",{exact:true}).waitFor();
+ await fit("#center-body");await shot("inbox");
+ await text("아침 날씨");
+ await p.locator("#center-body strong").waitFor();
+ assert.equal(await p.getByText("대화창으로 이동").count(),0);
+ await text("첨부 파일");await p.getByText("자료.csv").waitFor();
+ await shot("detail");
+ await text("뒤로");await press("#center-actions button:first-child");
+ await press("#show-sessions");await press("#show-chat-settings");
+ await press("#common-settings-nav");await press("#account-storage");
+ await p.locator(".center-meter").first().waitFor();await fit("#center-body");await shot("storage");
+ await p.locator(".center-meter").first().click();await p.locator(".center-meter").first().click();
+ await p.getByText("유지되는 예약 3개",{exact:false}).waitFor();
+ await press("#center-actions button:first-child");
+ await press("#center-actions button:first-child");
+ await p.locator(".center-meter").nth(1).click();
+ await p.locator(".center-meter").last().click();
+ await p.getByText("보고서.csv",{exact:false}).first().waitFor();
+ await p.reload();
+ await press("#show-sessions");await press("#show-chat-settings");
+ await press("#task-runner-settings-nav");await press("#runner-status-tab");
+ await p.locator("#runner-disk").getByText("러너 완전 초기화").waitFor();
+ await fit("#runner-disk");await shot("runner");
+ await text("러너 완전 초기화");await p.locator("#runner-info input").fill("틀림");await press("#runner-accept");
+ assert(!writes.some(([path,b])=>path.endsWith("/maintenance")&&b.confirm));
+ await text("러너 완전 초기화");await p.locator("#runner-info input").fill("완전 초기화");
+ await shot("reset");await press("#runner-accept");
+ await p.getByText(/초기화 및 재연결 완료/).waitFor();
+ await text("워크스페이스 비우기");await p.locator("#runner-info input").fill("비우기");await press("#runner-accept");
+ await p.getByText(/이동 2개/).waitFor();
+ assert.equal(writes.filter(([path,b])=>path.endsWith("/maintenance")&&b.confirm).length,2);
+ await p.goto(origin+"/conversions?result="+id);await p.locator("#center-body strong").waitFor();
+ await p.goto(origin+"/keys");await press("#log-manager");
+ await p.locator("#log-data progress").first().waitFor();await fit("#log-storage .decision-body");await shot("logs");
+ assert.deepEqual(errors,[]);await p.close();console.log("PASS",width,height);
 }
-
-(async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
-  try {
-    for (const android of [false, true]) await check(browser, android);
-  } finally {
-    await browser.close();
-  }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+(async()=>{const b=await chromium.launch();try{for(const size of [[390,844],[320,640],[740,360],[1280,850]])await check(b,...size)}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});

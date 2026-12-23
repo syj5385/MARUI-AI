@@ -116,6 +116,39 @@ async def test_approval_dedup_restart_cancel_and_attachment(server):
 
 
 @pytest.mark.asyncio
+async def test_chat_history_tracks_one_script_from_receipt_to_completion(server):
+    from app import work_history
+    path, tool, config = await setup(server)
+    assert (await save(server, config, {tool["id"]: {"links": ["general"]}})).is_success
+    db = server.gateway.db
+    runtime = db.tool_runtime
+    sid = path.split("/")[-1]
+    tid = "turn_" + "d" * 32
+    turn = dict(session_id=sid, turn_id=tid, owner_id="first")
+    async with db.tx():
+        await db.run("INSERT INTO turns(turn_id,session_id,request_id,status,created_at) VALUES(?,?,?,'running',?)",
+                     (tid, sid, "demo", time.time()))
+    runtime.loop = asyncio.current_task()
+
+    async def invoke():
+        receipt = await runtime.enqueue("first", sid, tool["id"], tool["version"], {"n":3},
+                                        "request_demo_1", backend="codex", turn=tid)
+        return True, receipt
+
+    try:
+        _, receipt = await work_history.track(db, turn, ("도구 호출", "alias"), invoke)
+        history = await work_history.snapshot(db, tid)
+        assert history["items"] == [{"label": "도구 실행 · echo", "status": "접수"}]
+        job = await db.one("SELECT * FROM tool_jobs WHERE job_id=?", (receipt["job_id"],))
+        await runtime.finish(job, "completed", {"total": 3})
+        saved = await work_history.snapshot(db, tid, history["revision"])
+        assert saved["items"] == [{"label": "도구 실행 · echo", "status": "실행 완료"}]
+        assert await work_history.snapshot(db, tid, saved["revision"]) is None
+    finally:
+        runtime.loop = None
+
+
+@pytest.mark.asyncio
 async def test_job_card_keeps_origin_after_later_turn(server):
     path,tool,config=await setup(server)
     assert (await save(server,config,{tool["id"]:{"links":["general"]}})).is_success

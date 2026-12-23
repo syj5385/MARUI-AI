@@ -90,7 +90,7 @@ def correct(args,detail):
     return False
 
 
-STOPS={"verified":"검증 통과","exhausted":"자동 수정 한도 도달","disabled":"자동 수정 꺼짐",
+STOPS={"repeated_candidate":"실패한 수정안 반복으로 중단","verified":"검증 통과","exhausted":"자동 수정 한도 도달","disabled":"자동 수정 꺼짐",
        "review":"설정 확인 필요","budget_exhausted":"남은 시간 부족","timeout":"자동 수정 시간 초과",
        "recheck_timeout":"재검증 시간 초과","cancelled":"취소됨","interrupted":"검증 중단",
        "backend_unavailable":"수정 모델 오류","context_unavailable":"실행 정보 부족",

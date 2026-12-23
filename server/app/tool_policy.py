@@ -229,6 +229,8 @@ class Dispatch:
         self.stamp, self.backend = service_stamp, backend
         self.bindings, self.discover = {}, {}
         self.session_direct = {}
+        self.display_names = {alias: script["name"] for alias, script in (scripts or {}).items()
+                              if script.get("name")}
         self.direct = []
         for spec in specs:
             name = spec["name"]
@@ -273,6 +275,7 @@ class Dispatch:
                 if alias in self.bindings or mode(cfg,item.tool_id,self.channel)=="disabled":
                     continue
                 self.session_direct[alias]=(item.tool_id,item.version)
+                self.display_names[alias] = item.name
                 self.direct.append(tool_spec(alias,item.name+" · "+item.entry["description"],item.entry["input_schema"]))
 
     async def live_policy(self, *, development=False):
@@ -388,6 +391,11 @@ class Dispatch:
             self.authoring.handles[tid] = (script, False)
         # Reuse the development path for schema validation, SDK/vault approvals and execution.
         return await self.authoring.call({"action":"run", **args})
+
+    async def chat_call(self, turn, name, args, invoke):
+        from . import work_history
+        return await work_history.track(self.db, turn, work_history.describe(name, args, self),
+                                        lambda: self.call(name, args, invoke))
 
     async def call(self, name, args, invoke):
         ok, raw = await self._call(name,args,invoke)
@@ -523,14 +531,14 @@ class Dispatch:
                             "format":"preview:true .marui.json with stream {label, tool_id, version, arguments}. Public inputs only. User confirms playback on the card."}
                     details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=(self.channel in CHAT_CHANNELS and not secret_contract.local_file(script.entry)) or tool_capabilities.direct(details["operations"]),
                         requires_runner=self.channel.startswith("service:") or any(op.startswith("gateway.file.") and op!="gateway.file.input" for op in details["operations"]), direct_schedule=not temporary and permitted(details["operations"],service=self.channel.startswith("service:")) and not (details["secret_fields"] and self.channel.startswith("service:")), memory_mib=256,
-                        schedule_delivery="instant", schedule_approval="automatic")
+                        schedule_delivery="inbox", schedule_approval="automatic")
                 elif tid.startswith("gateway."):
                     key=item.spec["name"]
                     shell = key in {"ubuntu_runner_shell", "marui_terminal"}
                     details["constraints"]["requires_runner"] = shell
                     if shell and self.channel in CHAT_CHANNELS:
                         details["constraints"]["approval"] = "none"
-                    elif key=="markdown_document":
+                    elif key in {"markdown_document","send_notification"}:
                         details["constraints"]["approval"]="none"
                     elif key=="tool_secure_input":
                         details["constraints"]["approval"] = "single_use"
@@ -578,7 +586,7 @@ def script_aliases(owner, skills):
         for item in tool_history.scripts(owner, [skill]):
             reserved = skill["id"] in (BANK_SKILL_ID, TERMINAL_SKILL_ID) and item.entry.get("operations")
             alias = item.name if reserved else f"skill_{position}_{item.name[:52]}"
-            result[alias] = {"id": item.tool_id, "version": item.version}
+            result[alias] = {"id": item.tool_id, "version": item.version, "name": item.name}
     return result
 
 
@@ -623,7 +631,7 @@ async def remember_remote(db, owner, rid, stamp, tools):
         connector, name, ref = tool.remote
         tid = "mcp." + fingerprint([owner,rid,connector,name])
         version = fingerprint([connector,ref,name,tool.spec["inputSchema"],tool.spec["description"]])
-        mappings[alias] = {"id":tid,"version":version}
+        mappings[alias] = {"id":tid,"version":version,"name":name}
         entries.append({"id":tid,"version":version,"name":name,"source":connector,"kind":"mcp",
                         "alias":alias,"description":tool.spec["description"],"operations":[],
                         "tokens":(len(encoded(tool.spec).encode())+3)//4})

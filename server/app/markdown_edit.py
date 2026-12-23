@@ -1,5 +1,6 @@
 """One document protocol in personal and delegated conversations."""
 from .service_tools import tool_spec
+from . import document_metadata
 
 NAME="markdown_document"
 FIELDS={
@@ -16,26 +17,41 @@ FIELDS={
 WRITE=["create","update","move","delete","restore"]
 CHANGE={"type":"object","properties":{"action":{"type":"string","enum":WRITE},**FIELDS},
         "required":["action","path"],"additionalProperties":False}
-SPEC=tool_spec(NAME,"Manage Markdown instructions and references. list, read, search, history, sources/source, "
+SPEC=tool_spec(NAME,"Manage Markdown instructions and references. In personal chat, fill gaps in selected memory with scope=shared list/search and read by path. For multiple shared topics use read_many(paths) once, 1-5 exact paths in instructions/, preferences/, knowledge/ (16000 characters total). Check missing/errors. Continue truncated files with read(path,offset=next_offset). If unavailable, ask before acting. In shared chats keep universal rules and prohibitions in core documents. Reuse topical preferences/, knowledge/ and instructions/ paths. In personal chats use guide with scope=shared and paths of 1-5 advertised topics for read-only procedures. list, read, search, history, sources/source, "
     "delegate shared paths to one service for this request, or apply a batch of changes. Read before editing. "
     "Create requires an absent file. update uses content, previous + content, append, or verified observation. "
     "No document approval, including during planning. Writes commit immediately. Inspect results before retry.",
     {"type":"object","properties":{
-        "action":{"type":"string","enum":["list","read","search","history","sources","source","delegate","apply",*WRITE]},
+        "action":{"type":"string","enum":["guide","list","read","read_many","search","history","sources","source","delegate","apply",*WRITE]},
         "scope":{"type":"string","enum":["shared","service"]},
         "service_id":{"type":"string","description":"Use listed id for service scope or delegate. Receiving services omit it."},
         **FIELDS,"changes":{"type":"array","items":CHANGE},
-        "paths":{"type":"array","items":{"type":"string"},"description":"Exact shared document names delegated to the receiver."},
+        "paths":{"type":"array","items":{"type":"string"},"description":"Exact shared document paths for read_many or delegate, or topic names for guide."},
         "query":{"type":"string"},"offset":{"type":"integer","minimum":0},
         "reason":{"type":"string","description":"Short user-facing change reason, no private details."},
         "ref":{"type":"string","description":"Reference from sources, for source or a write grounded in earlier discussion."},
     },"required":["action","scope"],"additionalProperties":False})
 
+def personal_spec(context, owner):
+    if not context.uses_knowledge(owner):
+        return SPEC
+    return dict(SPEC, description=SPEC["description"] +
+                " In shared scope store lasting facts and decisions in knowledge/<topic>.md only. "
+                "Update an existing topic first. Use memory/YYYY-MM-DD.md only to record dated journals, never as automatic recall. "
+                "On use_knowledge_document choose a topical path. See instructions/memory-management.md." + document_metadata.GUIDANCE)
+
+
 GUIDANCE="""Use markdown_document for ALL Markdown instructions, preferences, facts, journals and custom .md files.
 Select scope by purpose, never by a filename in the message alone. Store each durable assertion once.
+In shared chats keep global defaults and binding limits in core documents. Before acting check applicable
+topic documents. Reuse or create preferences/<topic>.md for conditional preferences, knowledge/<topic>.md
+for durable facts and instructions/<topic>.md for procedures. Use a short non-sensitive title and follow the active workspace metadata rules.
+Keep existing sources authoritative, never migrate or duplicate personal rules without a request.
 Personal conversations use shared or service with the exact listed service_id. Receivers omit service_id.
 Use sources then source(ref) for referenced same-chat agreements or materials. Only user intent authorizes changes.
-Read path first, follow next_offset for full replacement. Use expected_revision for changes, no revision for create.
+Reuse complete current bodies in context. For several missing topics call read_many once (scope=shared,
+paths in instructions/, preferences/, knowledge/). Check errors and missing. Read before edits in this
+request, even for reused files. Follow next_offset via read(path,offset) before full replacement. Use expected_revision for changes, no revision for create.
 Use apply(changes) for coupled edits such as a new reference and a relative link from AGENTS.md. Use list/search
 to discover relevant files. Resolve stale versions by reading again, preserve unrelated edits and maintain links.
 Respect 'this time only', no-store, no-retrieval and planning-only requests. Skip guesses, quotes, examples,

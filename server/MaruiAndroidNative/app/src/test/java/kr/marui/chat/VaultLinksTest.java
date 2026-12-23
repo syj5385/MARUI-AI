@@ -29,10 +29,20 @@ public class VaultLinksTest {
 
     static class Server extends SettingsParityTest.Server {
         int reads;
+        JSONObject delivered;
         boolean stale;
 
         @Override
         JSONObject request(String url, String method, Object payload, String key) throws Exception {
+            if (url.endsWith("/controls"))
+                return obj("secure", obj("name", "demo", "target", "home", "stored", delivered != null));
+            if (url.endsWith("/secure/challenge"))
+                return obj("tool", arr(vault, "tools").getJSONObject(0), "target", "demo",
+                        "nonce", "fixture", "revision", "snapshot", "items", arr(vault, "items"));
+            if (url.endsWith("/secure/deliver")) {
+                delivered = new JSONObject(payload.toString());
+                return obj("resume_turn", "turn_" + "a".repeat(32));
+            }
             if (url.equals(VaultSettings.PATH)) {
                 if (method.equals("GET")) reads++;
                 else if (stale) throw new Failure(409, obj("code", "vault_changed"), 0);
@@ -82,6 +92,128 @@ public class VaultLinksTest {
         list = top();
         await(() -> views(list, R.id.grant).size() == 5);
         RenderTest.capture(list, "vault-links");
+    }
+
+    @Test
+    public void registrationApprovalChoices() throws Exception {
+        Page page = new Page(a, "보안 입력");
+        VaultLinks.Policy policy = new VaultLinks.Policy(page, obj("mode", "ask"));
+        await(policy.mode::isAttachedToWindow);
+        JSONObject body = obj();
+        assertTrue(policy.apply(body));
+        assertEquals("ask", str(body, "mode"));
+        policy.mode.setSelection(1);
+        policy.value.setText("status");
+        assertTrue(policy.apply(body));
+        assertEquals("conditional", str(body, "mode"));
+        policy.mode.setSelection(2);
+        assertTrue(policy.apply(body));
+        assertEquals("auto", str(body, "mode"));
+        assertEquals(0, child(body, "conditions").length());
+        page.close();
+    }
+
+    @Test
+    public void secureRegistrationReturnsToTranscript() throws Exception {
+        Chat chat = a.primary;
+        chat.current = obj("session_id", "sess_" + "b".repeat(32));
+        a.foreground = false;
+        Page page = new Page(a, "보안 입력");
+        new Cards(chat).challenge(page, chat.path() + "/turns/demo/artifacts/0");
+        await(() -> text(top()).contains("저장하고 이어서 진행"));
+        assertEquals(0, select("비밀값 사용").getSelectedItemPosition());
+        select("보관함 항목").setSelection(1);
+        select("비밀값 사용").setSelection(2);
+        find(top(), "저장하고 이어서 진행").performClick();
+        await(() -> !page.open());
+        assertEquals("auto", str(server.delivered, "mode"));
+        assertEquals("main", str(server.delivered, "item"));
+        assertTrue(chat.transcript.find("turn_" + "a".repeat(32)) >= 0);
+    }
+
+    @Test
+    public void inlineCardMatchesWebAndClearsFields() throws Exception {
+        Chat chat = a.primary;
+        chat.current = obj("session_id", "sess_" + "b".repeat(32));
+        String path = chat.path() + "/turns/turn_" + "c".repeat(32) + "/artifacts/0";
+        LinearLayout host = chat.view.findViewById(R.id.files);
+        host.setVisibility(View.VISIBLE);
+        int dialogs = a.dialogs.size();
+        a.foreground = true;
+        chat.transcript.previews.mount(host, obj("preview", "interactive", "name",
+                "secure-input.marui.json", "url", path));
+        await(() -> find(host, "보안 입력 열기") != null);
+        find(host, "보안 입력 열기").performClick();
+        await(() -> find(host, "저장하고 이어서 진행") != null);
+        assertEquals(dialogs, a.dialogs.size());
+        assertEquals(1, a.secureEditors);
+        assertTrue((a.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
+        Dropdown account = (Dropdown) views(host, R.id.dropdown).get(0);
+        assertEquals("보관함 항목", account.getContentDescription());
+        EditText alias = (EditText) views(host, R.id.field).get(0);
+        EditText token = (EditText) views(host, R.id.field).get(2);
+        token.setText("fixture");
+        account.setSelection(1);
+        assertEquals(0, token.length());
+        assertEquals(View.GONE, alias.getVisibility());
+        account.setSelection(0);
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        alias.setText("demo");
+        find(host, "저장하고 이어서 진행").performClick();
+        assertNull(server.delivered);
+        token.setText("fixture");
+        find(host, "취소").performClick();
+        await(() -> find(host, "보안 입력 열기") != null);
+        assertEquals(0, token.length());
+        assertEquals(0, a.secureEditors);
+        find(host, "보안 입력 열기").performClick();
+        await(() -> find(host, "저장하고 이어서 진행") != null);
+        ((Dropdown) views(host, R.id.dropdown).get(0)).setSelection(1);
+        ((Dropdown) views(host, R.id.dropdown).get(1)).setSelection(2);
+        a.foreground = false;
+        find(host, "저장하고 이어서 진행").performClick();
+        await(() -> chat.transcript.find("turn_" + "a".repeat(32)) >= 0);
+        assertEquals(0, a.secureEditors);
+        assertEquals("auto", str(server.delivered, "mode"));
+        assertEquals("main", str(server.delivered, "item"));
+        assertFalse(server.delivered.has("values"));
+        assertEquals(dialogs, a.dialogs.size());
+        assertEquals(1, chat.transcript.items.size());
+        assertNull(find(host, "보안 입력 열기"));
+    }
+
+    @Test
+    public void newAccountInMessageUsesCategoryAndDefaultApproval() throws Exception {
+        Chat chat = a.primary;
+        a.foreground = true;
+        a.findViewById(R.id.login).setVisibility(View.GONE);
+        a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+        chat.current = obj("session_id", "sess_" + "b".repeat(32));
+        String tid = "turn_" + "c".repeat(32);
+        JSONObject file = obj("kind", "file", "preview", "interactive", "name",
+                "secure-input.marui.json", "url", chat.path() + "/turns/" + tid + "/artifacts/0");
+        chat.transcript.upsert(obj("turn_id", tid, "status", "completed", "message",
+                obj("content", "보안 입력", "attachments", new JSONArray().put(file))), true);
+        await(() -> find(chat.list, "보안 입력 열기") != null);
+        find(chat.list, "보안 입력 열기").performClick();
+        await(() -> find(chat.list, "저장하고 이어서 진행") != null);
+        ViewGroup form = chat.list.findViewById(R.id.previewBody);
+        await(() -> form.getWidth() > 0);
+        Dropdown account = (Dropdown) views(form, R.id.dropdown).get(0);
+        account.performClick();
+        assertNotNull(account.popup);
+        account.popup.dismiss();
+        ((EditText) views(form, R.id.field).get(0)).setText("demo");
+        ((EditText) views(form, R.id.field).get(1)).setText("홈");
+        ((EditText) views(form, R.id.field).get(2)).setText("fixture");
+        a.foreground = false;
+        find(form, "저장하고 이어서 진행").performClick();
+        await(() -> chat.transcript.items.size() == 2);
+        assertEquals("ask", str(server.delivered, "mode"));
+        assertEquals("홈", str(server.delivered, "category"));
+        assertEquals("fixture", str(child(server.delivered, "values"), "pin"));
+        assertFalse(text(chat.list).contains("fixture"));
+        assertEquals(0, a.secureEditors);
     }
 
     @After

@@ -2,6 +2,13 @@ FROM node:22-bookworm-slim AS codex
 ARG CODEX_VERSION=0.169.1
 RUN npm install --global "@openai/codex@${CODEX_VERSION}" && codex --version
 
+FROM python:3.12-slim-bookworm AS topic-encoder
+RUN pip install --no-cache-dir --target /opt/topic-packages onnxruntime==1.22.1 tokenizers==0.21.4 numpy==2.2.6
+# Versioned public model assets only. No runtime downloads or external inference.
+ADD --checksum=sha256:0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39 https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/tokenizer.json /opt/topic-model/tokenizer.json
+ADD --checksum=sha256:f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193 https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/onnx/model_quantized.onnx /opt/topic-model/model_quantized.onnx
+RUN chmod 0444 /opt/topic-model/*
+
 FROM python:3.12-slim-bookworm AS base
 COPY --from=codex /usr/local/bin/node /usr/local/bin/node
 COPY --from=codex /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -69,4 +76,7 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libheif-examples util-linux libarchive13 antiword && rm -rf /var/lib/apt/lists/*
 COPY requirements-uploads.txt .
 RUN pip install --no-cache-dir -r requirements-uploads.txt
+COPY --from=topic-encoder /opt/topic-packages /opt/topic-packages
+COPY --from=topic-encoder /opt/topic-model /opt/topic-model
+ENV TOKENIZERS_PARALLELISM=false
 USER gateway

@@ -65,3 +65,5 @@ GoogleSheetBankAccount/
 /gateway-local-ca.crt
 
 .private/
+google-services.json
+fcm-service-account.json

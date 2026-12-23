@@ -50,9 +50,10 @@ async def native_notifications(db, owner, after):
             return {"cursor": latest, "data": []}
         cfg = await config(db, owner)
         now = time.time()
-        rows = await db.all("""SELECT n.id,t.session_id,t.turn_id,n.failed,a.kind,
+        rows = await db.all("""SELECT n.id,t.session_id,t.turn_id,n.failed,a.kind,pref.enabled AS requested,
             CASE WHEN ? THEN substr(t.output,1,120) END AS preview
             FROM notification_events n JOIN automation_messages a USING(turn_id)
+            LEFT JOIN schedule_alerts pref USING(turn_id)
             JOIN turns t USING(turn_id) JOIN sessions s USING(session_id)
             LEFT JOIN session_notifications sn ON sn.session_id=t.session_id
             LEFT JOIN schedule_results sr ON sr.turn_id=t.turn_id AND a.kind IN ('schedule_result','schedule_failure','tool_result','tool_failure')
@@ -62,8 +63,10 @@ async def native_notifications(db, owner, after):
             ORDER BY n.id LIMIT 50""", (cfg.preview, owner, after, now-3600, cfg.skip_open, cfg.failure))
         return {"cursor": rows[-1]["id"] if len(rows) == 50 else latest, "data": [
             {"id": r["turn_id"], "session": r["session_id"], "sound": cfg.sound,
-             "body": notification_body(cfg, r["preview"], r["failed"])}
-            for r in rows if (not quiet(cfg, now) or (cfg.exception and r["kind"] != "proactive"))
+             "body": notification_body(cfg, r["preview"], r["failed"]),
+             **({"result":r["turn_id"]} if r["kind"] in ("schedule_result","schedule_failure","tool_result","tool_failure") else {})}
+            for r in rows if (r["requested"] is None or (r["requested"] and cfg.notify_requested))
+            and (not quiet(cfg, now) or (cfg.exception and r["kind"] != "proactive"))
             and (r["kind"] not in ("tool_result","tool_approval","tool_failure","tool_pause") or
                  await can_notify(db,owner,r["turn_id"],r["session_id"]))]}
 
@@ -79,6 +82,9 @@ async def send_pending(db):
         owner = msg["owner_id"]
         async with db.tx():
             await db.run("UPDATE automation_messages SET pushed=1 WHERE turn_id=?", (msg["turn_id"],))
+            choice = await db.one("SELECT enabled FROM schedule_alerts WHERE turn_id=?", (msg["turn_id"],))
+            if choice and not choice["enabled"]:
+                continue
             cfg = await config(db, owner)
             if msg["kind"] in ("tool_result","tool_approval","tool_failure","tool_pause") and not await can_notify(
                     db,owner,msg["turn_id"],msg["session_id"]):
@@ -103,7 +109,7 @@ async def send_pending(db):
                 AND (d.login IS NULL OR (l.expires_at>? AND l.key_hash=c.token_hash))""", (owner, now))
             key = await identity(db)
         payload = {"body": notification_body(cfg, msg["output"], failed),
-                   "url": "/conversions?session=" + msg["session_id"], "silent": not cfg.sound}
+                   "url": ("/conversions?result=" + msg["turn_id"] if msg["kind"] in ("schedule_result","schedule_failure","tool_result","tool_failure") else "/conversions?session=" + msg["session_id"]), "silent": not cfg.sound}
         for device in devices:
             try:
                 await webpush_async(json.loads(device["subscription"]), data=encoded(payload),

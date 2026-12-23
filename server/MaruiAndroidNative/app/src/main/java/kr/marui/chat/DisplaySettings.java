@@ -176,24 +176,29 @@ final class DisplaySettings {
         Map<String, JSONObject> colors = new HashMap<>();
         for (JSONObject theme : all) colors.put(str(theme, "id"), theme);
         String current = t.prefs.getString("marui-chat-theme", "auto");
-        for (String mode : new String[] {"auto", "light", "dark"}) {
-            if (!mode.equals("auto")) {
+        for (String group : new String[] {"auto", "white", "light", "dark"}) {
+            if (!group.equals("auto")) {
                 TextView heading =
                         (TextView) a.getLayoutInflater().inflate(R.layout.item_text, grid, false);
                 grid.addView(heading);
-                heading.setText(mode.equals("light") ? "라이트" : "다크");
+                heading.setText(
+                        switch (group) {
+                            case "white" -> "화이트";
+                            case "light" -> "라이트";
+                            default -> "다크";
+                        });
                 t.paint(heading);
                 heading.setTypeface(t.face, Typeface.BOLD);
             }
             LinearLayout row = null;
             int i = 0;
             List<JSONObject> items =
-                    mode.equals("auto")
+                    group.equals("auto")
                             ? Collections.singletonList(
                                     obj("id", "auto", "name", "시스템 설정", "mode", "auto"))
                             : all;
             for (JSONObject theme : items) {
-                if (!mode.equals(str(theme, "mode"))) continue;
+                if (!group.equals(str(theme, "group", str(theme, "mode")))) continue;
                 if (i++ % columns == 0) {
                     row =
                             (LinearLayout)

@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application") version "8.7.3"
+    id("com.google.gms.google-services") version "4.4.3" apply false
 }
 
 android {
@@ -10,8 +11,8 @@ android {
         applicationId = "kr.marui.chat.nativeapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.8.2"
+        versionCode = 49
+        versionName = "0.8.35"
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
@@ -37,4 +38,13 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.core:core:1.15.0")
+}
+
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+dependencies {
+    implementation("com.google.firebase:firebase-messaging:24.1.2")
+    implementation("androidx.work:work-runtime:2.10.1")
 }

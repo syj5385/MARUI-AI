@@ -15,7 +15,7 @@ REVIEW_GUIDE = ("In live general, Instant and managed service requests the host 
                 "vault_reapproved=true confirms the link only. Continue only requested unfinished work "
                 "with the returned version and separate execution grants. Never resubmit the original request, "
                 "repeat completed or uncertain effects, request credentials in chat or simulate a grant. "
-                "On denial, 90s expiry or vault_review_required, stop. Pending approvals can return on app resume. "
+                "On denial, 5-minute expiry or vault_review_required, stop. Pending approvals can return on app resume. "
                 "For confirmed expiry (vault_review_expired=true), point to 새 재승인 카드 열기 then 연결만 재승인 "
                 "under the answer. This updates only the link. Execution requires a separate new user request. "
                 "Never retry a denial. Use 도구 연결 관리 for changes or unavailable cards. ")
@@ -30,7 +30,7 @@ with only password fields. Never assume a stored password applies to a new file.
 declared target without a file. Only this chat can reuse temporary inputs. They never go into the permanent vault.
 Local attachment-only password tools need gateway.file.input without gateway.network. Temporary inputs require approval every run including after tool edits. For mixed tools configure permanent
 fields in settings first. A replacement card for the same target replaces only its temporary input.
-For persistent fields the user selects an account or registers it permanently. Never ask for values in chat, HTML or code.
+For persistent fields the user selects an account or registers it permanently and chooses manual, conditional or automatic credential use. Eligible chat approval cards also offer 비밀값 자동 승인 for that link. Tool execution approval remains separate. Progress and results appear in the original chat. Never ask for values in chat, HTML or code.
 Existing permanent values can only be edited/deleted by the user in 설정 → Tool 및 Secret → Secret 및 Key → 비밀값 목록.
 Standalone storage does not link a tool. Use 도구 연결 관리 for accounts, target IDs, scope, same-type field mapping and single or batch grants.
 Use 사용 현황 for schedules and last use. Changing a target or scope holds the old target's schedules. Registration never tests authentication.

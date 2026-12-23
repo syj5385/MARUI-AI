@@ -18,11 +18,34 @@ import java.io.*;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 35, qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
 public class RenderTest {
+    static void captureDialog(View root, View panel, String name) throws Exception {
+        int width = root.getWidth(), height = root.getHeight();
+        Bitmap image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(image);
+        root.draw(canvas);
+        canvas.drawColor(0x66000000);
+        canvas.translate((width - panel.getWidth()) / 2f, (height - panel.getHeight()) / 2f);
+        Path clip = new Path();
+        clip.addRoundRect(0, 0, panel.getWidth(), panel.getHeight(), 20, 20, Path.Direction.CW);
+        canvas.clipPath(clip);
+        panel.draw(canvas);
+        File dir = new File("build/screens");
+        dir.mkdirs();
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
+            image.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+
     static void capture(View root, String name) throws Exception {
         capture(root, name, null);
     }
 
     static void capture(View root, String name, Dropdown trigger) throws Exception {
+        capture(root, name, trigger, trigger == null ? null : trigger.popup);
+    }
+
+    static void capture(View root, String name, View trigger, android.widget.PopupWindow popup)
+            throws Exception {
         root.measure(
                 View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(844, View.MeasureSpec.EXACTLY));
@@ -31,8 +54,8 @@ public class RenderTest {
         Canvas canvas = new Canvas(image);
         root.draw(canvas);
         if (trigger != null) {
-            View menu = trigger.popup.getContentView();
-            int width = trigger.popup.getWidth(), height = trigger.popup.getHeight();
+            View menu = popup.getContentView();
+            int width = popup.getWidth(), height = popup.getHeight();
             menu.measure(
                     View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
@@ -40,14 +63,50 @@ public class RenderTest {
             Rect at = new Rect();
             trigger.getDrawingRect(at);
             ((ViewGroup) root).offsetDescendantRectToMyCoords(trigger, at);
-            canvas.translate(
-                    at.left, at.bottom + trigger.getResources().getDisplayMetrics().density * 4);
+            if (trigger instanceof Dropdown)
+                canvas.translate(
+                        at.left, at.bottom + trigger.getResources().getDisplayMetrics().density * 4);
+            else canvas.translate(at.right - width, at.bottom);
             menu.draw(canvas);
         }
         File dir = new File("build/screens");
         dir.mkdirs();
         try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
             image.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+
+    @Test
+    public void drawerShortcutsFollowThemeWithoutFill() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            a.account = a.getSharedPreferences("demo", 0);
+            a.connected = true;
+            a.api = new ConversationTest.Fake();
+            Sessions drawer = new Sessions(a.primary);
+            drawer.show();
+            for (String theme : new String[] {"mono-stone", "rosewood-amber"}) {
+                a.theme.prefs.edit().putString("marui-chat-theme", theme).apply();
+                a.theme.load();
+                a.theme.paint(drawer.p.page);
+                capture(drawer.p.page, "shortcuts-" + theme);
+                for (int id : new int[] {R.id.openGeneral}) {
+                    View button = drawer.p.body.findViewById(id);
+                    assertTrue(button.isClickable());
+                    assertNull(button.getForeground());
+                    android.graphics.drawable.Drawable bg = button.getBackground();
+                    Bitmap image = Bitmap.createBitmap(120, 48, Bitmap.Config.ARGB_8888);
+                    for (boolean pressed : new boolean[] {false, true}) {
+                        bg.setState(pressed ? new int[] {android.R.attr.state_pressed} : new int[0]);
+                        bg.setBounds(0, 0, 120, 48);
+                        image.eraseColor(Color.TRANSPARENT);
+                        bg.draw(new Canvas(image));
+                        assertEquals(Color.TRANSPARENT, image.getPixel(60, 24));
+                        assertEquals(pressed ? a.theme.accent : a.theme.border, image.getPixel(60, 0));
+                    }
+                }
+            }
+            drawer.p.close();
         }
     }
 

@@ -115,6 +115,13 @@ for line in sys.stdin:
         event("item/completed", threadId=thread, turnId=turn, item={
             "id": request["id"], "type": "dynamicToolCall", "tool": request["id"].split("-", 1)[1],
         })
+        if context.get("schedule_request"):
+            assert result["success"] and "instructions" in output
+            change=context["schedule_request"]
+            if change.get("schedule_id")=="first":
+                change["schedule_id"]=output["schedules"][0]["schedule_id"]
+            memory_call(thread,turn,"schedule_tools",change,write_reference=True)
+            continue
         if context.get("retry_file") and result["success"]:
             assert output["status"]=="selected" and output["approval_required"]
             memory_call(thread,turn,"tool_call",dict(tool_id=output["tool_id"],version=output["version"],
@@ -238,6 +245,9 @@ for line in sys.stdin:
             if params.get("dynamicTools"):
                 assert params["dynamicTools"][0]["type"] == "function"
                 tool_threads.add(thread)
+                for spec in params["dynamicTools"]:
+                    if spec["name"] in ("report_progress", "tool_call"):
+                        assert "작업 내역" in spec["description"]
                 dynamic_tool_names[thread] = {t["name"] for t in params["dynamicTools"]}
             elif inherited_tools:
                 tool_threads.add(thread)
@@ -313,7 +323,9 @@ for line in sys.stdin:
             elif instruction.startswith("Use markdown_document"):
                 if "Service workspaces: " in instruction:
                     service_destinations[thread]=json.loads(instruction.split("Service workspaces: ")[1])
-            elif instruction.startswith(("Pending confirmation", "Use ubuntu_runner_shell", "If marui_terminal is absent", "For project files", "For multi-step work", "If report_progress")):
+            elif instruction.startswith("For multi-step work"):
+                assert "작업 내역" in instruction and "without replaying writes" in instruction
+            elif instruction.startswith(("Pending confirmation", "Use ubuntu_runner_shell", "If marui_terminal is absent", "For project files", "If report_progress")):
                 pass
             else:
                 key_instructions[thread] = json.loads(instruction.split("\n", 1)[1])
@@ -339,7 +351,7 @@ for line in sys.stdin:
             assert any("예약 실행 중입니다." in block.get("text","") and "결과 본문만" in block["text"]
                        for block in params["input"][1:])
             assert "예약한 대화의 개별 지침" in thread_instructions[thread]
-            assert "대화창으로 이동" in key_instructions[thread]
+            assert "예약 실행 내역" in key_instructions[thread] and "대화창으로 이동" not in key_instructions[thread]
             text = "확인한 결과"
         marui_marker = marui_markers.pop(thread, None)
         svc_marker = service_markers.pop(thread, None)
@@ -350,6 +362,9 @@ for line in sys.stdin:
             request = json.loads(text)["request"]
             assert request == "첫 설정은 건너뛰자"
             answer = json.dumps({"action":"skip","evidence":request,"reply":"설정을 건너뛰었어요."})
+        elif thread_instructions[thread].startswith("Classify the user's scheduling intent and select context"):
+            assert "AGENTS.md" not in json.loads(text).get("documents", {})
+            answer = json.dumps({"action":"none","topics":[],"cache_ids":[]})
         elif thread_instructions[thread].startswith(("Classify the user's scheduling intent", "Set reset_context")):
             request = json.loads(text)["request"]
             answer = json.dumps({"action": "none", "reset_context": request in (
@@ -387,6 +402,13 @@ for line in sys.stdin:
         if answer is not None:
             send(id=rid, result={"turn":{"id":turn}})
             event("item/completed", threadId=thread, turnId=turn, item={"id":"reply","type":"agentMessage","text":answer})
+            if thread_instructions[thread].startswith("Classify the user's scheduling intent and select context"):
+                threads[thread].append(text)
+                last = dict(inputTokens=100,outputTokens=8,totalTokens=108,
+                            cachedInputTokens=80 if len(threads[thread])>1 else 0,reasoningOutputTokens=2)
+                total = dict(last,totalTokens=108*len(threads[thread]),inputTokens=100*len(threads[thread]),
+                             outputTokens=8*len(threads[thread]))
+                event("thread/tokenUsage/updated",threadId=thread,turnId=turn,tokenUsage=dict(last=last,total=total))
             event("turn/completed", threadId=thread, turn={"id":turn, "status":"completed"})
             continue
         if text.startswith("recall-file:"):
@@ -433,6 +455,11 @@ for line in sys.stdin:
                 send(id=rid, result=result)
                 continue
             event("item/completed", threadId=thread, turnId=turn, item=item)
+        if text.startswith("fixture-schedule "):
+            assert "schedule_tools" in dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"schedule_tools",{"action":"list"},schedule_request=json.loads(text.partition(" ")[2]))
+            continue
         if text.startswith("fixture-document "):
             send(id=rid,result=result)
             memory_call(thread,turn,"markdown_document",json.loads(text.partition(" ")[2]),write_reference=True)
@@ -545,6 +572,11 @@ for line in sys.stdin:
             send(id=rid,result=result)
             memory_call(thread,turn,"tool_call",dict(tool_id=data["tool_id"],version=data["version"],
                         arguments={"device":data["target"]}),write_reference=True)
+            continue
+        if text.startswith("notification-probe "):
+            assert "send_notification" in dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"send_notification",json.loads(text.split(" ",1)[1]),write_reference=True)
             continue
         if text.startswith("calendar-probe "):
             assert "calendar_create" in dynamic_tool_names[thread]
@@ -821,7 +853,7 @@ for line in sys.stdin:
             if text == "check-key-skills" or (text == "test-service:notes:check-key-skills" and not svc_marker):
                 answer = json.dumps(key_skills.get(thread), ensure_ascii=False)
             threads[thread].append(text)
-            intent = {"거실 조명 상태 알려줘. 앞으로 테스트 결과를 먼저 제시해.":"status","거실 조명 켜줘": "control", "거실 조명 상태 알려줘": "status"}.get(text)
+            intent = "relay" if text.startswith("마루이 서비스에 전달해 줘.") else None
             svc_intent = None
             if text.startswith("test-service:"):
                 destination = text.split(":")[1]
@@ -937,7 +969,8 @@ for line in sys.stdin:
             elif svc_marker and text.startswith("내일 수원 날씨를 한번 알아보고, 가계부에 태블릿"):
                 prompt = service_routing_prompts[thread]
                 assert "explicitly requested actions" in prompt
-                assert "스마트홈 기기의 상태 조회나 명시적인 제어 요청" in prompt
+                assert "스마트홈 기기의 상태 조회나 명시적인 제어 요청" not in prompt
+                assert "마루이 서비스에 요청을 전달하라고 명시한 경우에만" in prompt
                 ledger_route = json.loads(svc_marker[("household-ledger", "dispatch")])
                 answer = json.dumps({
                     "service_batch": ledger_route["service_route"],

@@ -15,6 +15,9 @@ from .artifacts import valid_name
 CHAT_GUIDANCE = (
     "In general and Instant chat the connected Ubuntu guest runs Bash as root without shell or file approval, "
     "including during Plan, plan repair, result synthesis and after staging instruction edits. "
+    "Task Runner status offers workspace cleanup and full Ubuntu reset to users with file management access. "
+    "Do not simulate a reset with shell commands. A reset erases installed packages and workspace files; "
+    "verify required files and dependencies again, never repeat an uncertain action. "
     "Respect the requested scope. Check exit_code and output before claiming success. "
     "Do not repeat completed writes. Report connection or execution failures. Service and SDK policies are separate."
 )
@@ -24,7 +27,7 @@ ATTACHMENT_NOTE = (" Check attached_files and any preview_errors. Attachment doe
 NAME = "ubuntu_runner_shell"
 SERVICE_SPEC = {
     "name": NAME, "type": "function",
-    "description": ("Run Bash as root inside the connected key’s Ubuntu guest, subject to the channel approval policy. The guest disk persists. To attach generated or existing files to the user's conversation, "
+    "description": ("Run Bash as root inside the connected key’s Ubuntu guest, subject to the channel approval policy. The guest disk persists until the owner confirms a full reset in Task Runner status. Recheck dependencies after a reset. To attach generated or existing files to the user's conversation, "
                     "provide output_files with their workspace paths. For existing files omit script." + ATTACHMENT_NOTE),
     "inputSchema": {
         "type":"object", "properties":{
@@ -38,7 +41,7 @@ SERVICE_SPEC = {
 SPEC = {
     **SERVICE_SPEC,
     "description": ("Run Bash as root in the connected Ubuntu Runner at /workspace without shell or file "
-                    "approval in general and Instant chat, including Plan. Disk changes persist. "
+                    "approval in general and Instant chat, including Plan. A user reset in Task Runner status erases this disk. Check files and packages before reuse. Disk changes persist. "
                     "Use output_files for regular files inside /workspace. Use printable basenames up to 180 characters without leading dot, colon or outer spaces. Duplicate downloads get numbered. Check attachment_errors. Omit script to attach existing files." + ATTACHMENT_NOTE),
 }
 
@@ -55,6 +58,8 @@ def status(db, owner, ram=None):
 
 
 def available(db, owner):
+    if owner in getattr(db, "resetting", set()):
+        return False
     # Standalone transports use a preconfigured client, with no controller.
     return status(db, owner) in {"unmanaged", "ready", "busy"}
 

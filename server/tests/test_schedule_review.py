@@ -4,7 +4,7 @@ import time
 from datetime import datetime,timedelta
 import pytest
 from app import schedule_review as review, scheduled_tools as direct, schedules
-from test_gateway import KEY, OTHER, server, session
+from test_gateway import inbox_details, KEY, OTHER, server, session
 from test_scheduled_tools import manual_queue, prepare, create, due, finish
 
 pytestmark=pytest.mark.asyncio
@@ -67,7 +67,7 @@ async def test_conditional_next_and_restart(server,monkeypatch,automatic):
     assert len(seen)==2 and seen[1]["remaining_steps"]==0
     assert len(await db.all("select * from tool_jobs"))==2
     assert "근거 확인" in (await db.one("select output from turns where output like '%근거 확인%'"))["output"]
-    history = (await server.get("/v1/sessions/"+instant+"/history", headers=KEY)).json()["data"]
+    history = await inbox_details(server)
     final, = [item for item in history if item["message"]["content"]=="근거 확인"]
     assert final["schedule_result"]["source_session_id"] == path.split("/")[-1]
     assert (await db.one("select status from schedules where schedule_id=?",(key,)))["status"]=="completed"
@@ -106,11 +106,10 @@ async def test_review_limits(server,monkeypatch,action):
 @pytest.mark.parametrize("invalid",[True,False])
 async def test_atomic_batch_and_restore(server,monkeypatch,invalid):
     path,_,spec=await prepare(server,monkeypatch,delivery="source")
-    items=[dict(spec,at=(datetime.now(schedules.KST)+timedelta(hours=i)).isoformat(),
+    items=[dict(spec,notify=True,at=(datetime.now(schedules.KST)+timedelta(hours=i)).isoformat(),
                 title="환기 "+str(i),tool=dict(spec["tool"],arguments={"n":99 if invalid and i==3 else i})) for i in [1,3]]
-    async def model(*args,**kw):
-        return json.dumps(dict(action="create",specs=items))
-    monkeypatch.setattr(schedules.instant,"auxiliary",model)
+    from test_gateway import schedule_model
+    schedule_model(monkeypatch,dict(action="create",specs=items))
     result=await server.post(path+"/chat",headers=KEY,json={"message":"환기를 한 시간 뒤 켜고 두 시간 유지해 줘"})
     assert result.is_success,result.text
     stored=(await server.get(path+"/schedules",headers=KEY)).json()["data"]
@@ -139,6 +138,7 @@ async def test_agent_tool_after_discovery(server,monkeypatch,tmp_path):
             pair=[dict(title="part"+str(n),kind="tool",delay_seconds=n*3600,
                   tool=dict(tool_id=t["tool_id"],version=t["version"],arguments={"n":n},delivery="source"))
                   for n in (1,3)]
+            pair[1]["notify"]=False
             memory_call(thread,turn,"schedule_tools",dict(action="create",specs=pair),write_reference=True)
             continue
 '''
@@ -156,7 +156,7 @@ async def test_agent_tool_after_discovery(server,monkeypatch,tmp_path):
     result=res.json()
     assert len(result["schedules"])==2,result
     saved=json.loads(result["message"]["content"])["saved"]
-    assert len(saved)==2
+    assert [s["notify"] for s in saved]==[True,False]
     a,b=[datetime.fromisoformat(s["next_run_at"]) for s in saved]
     assert (b-a).total_seconds()==7200
     assert not await gw.db.all("SELECT * FROM tool_jobs")
@@ -212,16 +212,15 @@ async def test_linked_public_search_one_step(server,monkeypatch,allowed):
 
 async def test_multiple_direct_without_consent(server,monkeypatch):
     path,_,spec=await prepare(server,monkeypatch,approval="fixed",delivery="source")
-    specs=[dict(spec,title=f"동작 {n}",at=(datetime.now(schedules.KST)+timedelta(hours=n)).isoformat(),
+    specs=[dict(spec,notify=True,title=f"동작 {n}",at=(datetime.now(schedules.KST)+timedelta(hours=n)).isoformat(),
                 tool=dict(spec["tool"],arguments={"n":n})) for n in [1,3]]
     seen=[]
     async def approve(turn,signal,request,**kwargs):
         seen.append(json.loads(request["details"]))
         return False
-    async def model(*args,**kwargs):
-        return json.dumps({"action":"create","specs":specs})
+    from test_gateway import schedule_model
     monkeypatch.setattr(server.gateway.approvals,"request",approve)
-    monkeypatch.setattr(schedules.instant,"auxiliary",model)
+    schedule_model(monkeypatch,dict(action="create",specs=specs))
     result=await server.post(path+"/chat",headers=KEY,json={"message":"도구로 예약"})
     assert result.is_success
     assert len((await server.get(path+"/schedules",headers=KEY)).json()["data"])==2
@@ -257,7 +256,7 @@ async def test_schedule_explanation_is_read_only_and_runs_once(server, monkeypat
     assert payload["session_instructions"]=="온도를 먼저" and payload["key_instructions"]=="간결하게 알려 줘"
     assert json.loads(payload["result"])=={"temperature_c":24.5,"humidity_pct":52}
     assert not any(word in text for word in ("수신처 지침","다른 키 전용","private attachment","_attachments","arguments"))
-    msg,=(await server.get(schedules.BASE+"/messages?sid="+target,headers=KEY)).json()["data"]
+    msg,=await inbox_details(server)
     assert msg["message"]["content"]=="거실 온도는 24.5°C이고 습도는 52%입니다."
     assert msg["schedule_result"]["source_session_id"]==sid
     assert (await server.get(msg["message"]["attachments"][0]["url"],headers=KEY)).content==b"private attachment"
@@ -293,7 +292,7 @@ async def test_schedule_explanation_fallback(server, monkeypatch, case):
     await schedules.tick(gw)
     assert len(calls)==int(case not in ("unverified","secret"))
     assert len(await db.all("SELECT * FROM tool_jobs"))==1
-    msgs=(await server.get(schedules.BASE+"/messages?sid="+target,headers=KEY)).json()["data"]
+    msgs=await inbox_details(server)
     if case=="denied":
         assert not msgs
         assert (await direct.get_owned(db,"first",row["id"]))["delivery"]=="failed"
@@ -326,3 +325,52 @@ async def test_failed_read_retry_auto_once(server,monkeypatch):
         else:
             assert not row
     assert len(await db.all("SELECT * FROM tool_jobs"))==2
+
+
+async def test_delayed_followup_only_final_notifies(server,monkeypatch):
+    from test_android_push import settings,flush_alerts
+    path,instant,spec=await prepare(server,monkeypatch)
+    await settings(server,notify_tool=False,notify_direct=False,preview=True)
+    tool=spec["tool"]
+    step=dict(tool_id=tool["tool_id"],version=tool["version"],arguments={"n":4})
+    tool["review"]=dict(goal="처리 후 확인",steps=[step],max_steps=1,follow_after_seconds=10)
+    seen=mock_model(monkeypatch,dict(action="done",summary="보고서 준비 완료"))
+    gw=server.gateway
+    db=gw.db
+    key=await create(server,path,spec)
+    row=await due(server,key)
+    done=await finish(server,row)
+    await review.review_pending(gw)
+    await schedules.tick(gw)
+    assert not seen
+    assert not await flush_alerts(server)
+    child=await db.one("SELECT * FROM scheduled_tool_runs WHERE marker=?",("review:"+row["id"],))
+    assert child["state"]=="ready" and child["retry_at"]==done["finished"]+10
+    assert len(await db.all("SELECT * FROM tool_jobs"))==1
+    async with db.tx():
+        await db.run("UPDATE scheduled_tool_runs SET retry_at=0 WHERE id=?",(child["id"],))
+    await schedules.tick(gw)
+    child=await db.one("SELECT * FROM scheduled_tool_runs WHERE id=?",(child["id"],))
+    await finish(server,child)
+    await review.review_pending(gw)
+    await schedules.tick(gw)
+    data=await flush_alerts(server)
+    assert len(data)==1 and data[0]["body"]=="보고서 준비 완료"
+    assert len(seen)==1 and seen[0]["remaining_steps"]==0 and len(seen[0]["results"])==2
+    await settings(server,notify_tool=True)
+    assert len(await flush_alerts(server))==1
+
+
+async def test_default_tool_alert_and_legacy_edit(server,monkeypatch):
+    path,_,spec=await prepare(server,monkeypatch)
+    db=server.gateway.db
+    key=await create(server,path,spec)
+    assert (await server.get(path+"/schedules",headers=KEY)).json()["data"][0]["notify"] is True
+    async with db.tx():
+        await db.run("UPDATE schedules SET spec=json_remove(spec,'$.notify') WHERE schedule_id=?", (key,))
+    changed=await server.put(path+"/schedules/"+key,headers=KEY,json=dict(spec,title="수정"))
+    assert changed.is_success and changed.json()["notify"] is None
+    declined=await server.put(path+"/schedules/"+key,headers=KEY,json=dict(spec,notify=False))
+    assert declined.json()["notify"] is False
+    updated=await server.put(path+"/schedules/"+key,headers=KEY,json=dict(spec,notify=None))
+    assert updated.json()["notify"] is False

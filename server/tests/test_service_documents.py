@@ -68,7 +68,7 @@ async def test_connected_receiver_document_tools(server):
     connection="/v1/service-connections/"+registered["connection_id"]
     await server.post(connection+"/claim",headers=app)
     source=await session(server)
-    await ask(server,source,"거실 조명 상태 알려줘. 앞으로 테스트 결과를 먼저 제시해.",marui_auto_route=True)
+    await ask(server,source,"마루이 서비스에 전달해 줘. 앞으로 테스트 결과를 먼저 제시해.",marui_auto_route=True)
     task=(await server.post(connection+"/claim",headers=app)).json()["request"]
     reply=await server.post(api+"/chat",headers=app|{"X-Marui-Claim":task["claim_id"]},json={"message":"own-connected-edit"})
     assert "리비전" in reply.json()["message"]["content"],reply.text

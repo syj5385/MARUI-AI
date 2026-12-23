@@ -15,37 +15,40 @@
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
   <link rel="stylesheet" href="/keys/style.css?v=sdk-runtime-11">
-  <link rel="stylesheet" href="/conversions/style.css?v=calendar-1">
-  <script src="/conversions/theme.js?v=approval-copy-1"></script>
-  <script defer src="/keys/actions.js?v=calendar-1"></script>
+  <link rel="stylesheet" href="/conversions/style.css?v=token-cache-1">
+  <script src="/conversions/theme.js?v=white-1"></script>
+  <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=calendar-1"></script>
-  <script defer src="/conversions/runner.js?v=chat-total-1"></script>
-  <script defer src="/conversions/schedules.js?v=calendar-1"></script>
+  <script defer src="/conversions/app.js?v=token-cache-1"></script>
+  <script defer src="/conversions/runner.js?v=first-setup-1"></script>
+  <script defer src="/conversions/schedules.js?v=first-setup-1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
 </head>
 <body>
   <header class="topbar chat-topbar">
     <button id="show-sessions" class="plain-icon" type="button" aria-label="대화 목록" aria-controls="sidebar" aria-expanded="false" title="대화 목록" hidden><span class="session-list-icon" aria-hidden="true"></span></button>
-    <button id="brand-home" class="brand-cat" type="button" aria-label="새 대화" title="새 대화">
-      <svg aria-hidden="true" viewBox="0 0 64 64" width="36" height="36">
-        <path class="cat-body" d="M9.5 29.5 8 9.6c-.1-1.6 1.7-2.6 3-1.6l11.6 8.6a27 27 0 0 1 18.8 0L53 8c1.3-1 3.1 0 3 1.6l-1.5 19.9c2 3.3 3 6.9 3 10.6C57.5 51.3 46 58 32 58S6.5 51.3 6.5 40.1c0-3.7 1-7.3 3-10.6Z"/>
-        <path class="cat-ear" d="m13 14.6 7.4 5.6a28 28 0 0 0-6.6 5.4Zm38 0-7.4 5.6a28 28 0 0 1 6.6 5.4Z"/>
-        <ellipse class="cat-eye" cx="22.5" cy="36" rx="3.6" ry="4.4"/>
-        <ellipse class="cat-eye" cx="41.5" cy="36" rx="3.6" ry="4.4"/>
-        <circle class="cat-shine" cx="23.8" cy="34.4" r="1.3"/>
-        <circle class="cat-shine" cx="42.8" cy="34.4" r="1.3"/>
-        <ellipse class="cat-cheek" cx="15.5" cy="44" rx="3.6" ry="2.3"/>
-        <ellipse class="cat-cheek" cx="48.5" cy="44" rx="3.6" ry="2.3"/>
-        <path class="cat-nose" d="M29.6 41.8h4.8c.8 0 1.2.9.7 1.5l-2.4 2.3a1 1 0 0 1-1.4 0l-2.4-2.3c-.5-.6-.1-1.5.7-1.5Z"/>
-        <path class="cat-line" d="M32 46c0 2.4-1.8 3.8-4 3.8m4-3.8c0 2.4 1.8 3.8 4 3.8"/>
-      </svg>
-      <span class="cat-speech" aria-hidden="true">새 대화</span>
-    </button>
+    <div class="brand-group">
+      <button id="brand-home" class="brand-cat" type="button" aria-label="새 대화" title="새 대화">
+        <svg aria-hidden="true" viewBox="0 0 64 64" width="36" height="36">
+          <path class="cat-body" d="M9.5 29.5 8 9.6c-.1-1.6 1.7-2.6 3-1.6l11.6 8.6a27 27 0 0 1 18.8 0L53 8c1.3-1 3.1 0 3 1.6l-1.5 19.9c2 3.3 3 6.9 3 10.6C57.5 51.3 46 58 32 58S6.5 51.3 6.5 40.1c0-3.7 1-7.3 3-10.6Z"/>
+          <path class="cat-ear" d="m13 14.6 7.4 5.6a28 28 0 0 0-6.6 5.4Zm38 0-7.4 5.6a28 28 0 0 1 6.6 5.4Z"/>
+          <ellipse class="cat-eye" cx="22.5" cy="36" rx="3.6" ry="4.4"/>
+          <ellipse class="cat-eye" cx="41.5" cy="36" rx="3.6" ry="4.4"/>
+          <circle class="cat-shine" cx="23.8" cy="34.4" r="1.3"/>
+          <circle class="cat-shine" cx="42.8" cy="34.4" r="1.3"/>
+          <ellipse class="cat-cheek" cx="15.5" cy="44" rx="3.6" ry="2.3"/>
+          <ellipse class="cat-cheek" cx="48.5" cy="44" rx="3.6" ry="2.3"/>
+          <path class="cat-nose" d="M29.6 41.8h4.8c.8 0 1.2.9.7 1.5l-2.4 2.3a1 1 0 0 1-1.4 0l-2.4-2.3c-.5-.6-.1-1.5.7-1.5Z"/>
+          <path class="cat-line" d="M32 46c0 2.4-1.8 3.8-4 3.8m4-3.8c0 2.4 1.8 3.8 4 3.8"/>
+        </svg>
+      </button>
+      <button id="show-improvements" class="cat-speech" type="button" title="개선 요구사항 보기" aria-haspopup="dialog" aria-controls="improvements" hidden>개선 요구!!</button>
+    </div>
     <div class="topbar-actions">
       <button id="edit-service" class="button quiet session-icon" type="button" aria-label="서비스 세션 편집" aria-haspopup="dialog" aria-controls="service-editor" title="서비스 세션 편집" hidden data-action-icon="edit"><span aria-hidden="true">✎</span></button>
+      <button type="button" id="show-results" class="plain-icon" hidden data-action-icon="alarm" aria-label="예약 실행 내역" aria-haspopup="dialog" title="예약 실행 내역"></button>
       <button type="button" id="show-calendar" class="plain-icon" hidden data-action-icon="calendar" aria-label="캘린더" aria-controls="calendar" aria-expanded="false" title="캘린더"></button>
       <button type="button" id="close-chat" class="plain-icon" aria-label="이 대화창 닫기" data-action-icon="close"></button>
       <nav id="signed-out-nav" hidden class="icon-nav" aria-label="주요 메뉴">
@@ -54,6 +57,12 @@
     </div>
   </header>
 
+  <dialog id="result-center" class="decision-dialog" aria-labelledby="center-title">
+    <h2 id="center-title">예약 실행 내역</h2>
+    <div id="center-body" class="decision-body"></div>
+    <p id="center-notice" class="feedback" role="status"></p>
+    <footer id="center-actions" class="decision-actions"></footer>
+  </dialog>
   <button type="button" id="swap-chats" class="plain-icon" aria-label="좌우 대화창 바꾸기" data-action-icon="swap" hidden></button>
   <div id="signin-loading" class="signin-loading" role="status" aria-live="polite">
     <span class="signin-spinner" aria-hidden="true"></span>
@@ -112,8 +121,7 @@
     <aside id="sidebar" class="sidebar" aria-labelledby="sessions-title">
       <div class="sidebar-scroll">
       <div class="chat-shortcuts">
-        <button type="button" id="open-instant" class="button quiet">⚡ Instant</button>
-        <button type="button" id="open-general" class="button quiet" title="새 일반 대화">
+        <button type="button" id="open-general" class="button" title="새 일반 대화">
           <svg aria-hidden="true" width="1.1em" height="1.1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 15a3 3 0 0 1-3 3H9l-6 4V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3z"/></svg>
           일반대화
         </button>
@@ -149,6 +157,7 @@
         </button>
         <a id="show-updates" class="plain-icon" href="/conversions/updates" aria-label="업데이트 내역" title="업데이트 내역"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 14.2 8.8 20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z"/><path d="M19 3v4M17 5h4"/></svg></a>
         <a class="plain-icon" href="/keys" aria-label="키 관리" title="키 관리"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5l2.5 2.5M14 9l2 2"/></svg></a>
+        <button id="logout" class="plain-button logout-button" type="button">로그아웃</button>
       </footer>
     </aside>
 
@@ -156,7 +165,7 @@
 
       <div id="history" class="history" tabindex="0" aria-label="대화 기록">
         <div id="welcome" class="welcome"><h2>집사야, 츄르 하나만 까주면 안 돼?</h2><p class="muted">모델과 추론 수준을 고른 뒤 질문을 보내세요.</p></div>
-        <button type="button" class="button quiet" id="instant-older" hidden>이전 대화 보기</button>
+        <button type="button" class="button quiet" id="instant-retry" hidden>이전 대화 불러오기 재시도</button>
         <div id="messages"></div>
       </div>
 
@@ -211,6 +220,41 @@
     </main>
 
   </div>
+
+  <dialog id="improvements" class="decision-dialog improvement-page" aria-labelledby="improvement-title">
+    <header class="dialog-head">
+      <button class="plain-icon" id="improvement-back" data-action-icon="back" aria-label="대화로 돌아가기" title="대화로 돌아가기"></button>
+      <h2 id="improvement-title">개선 요구사항</h2>
+      <button class="plain-icon" id="improvement-reload" data-action-icon="reload" aria-label="목록 새로고침" title="목록 새로고침"></button>
+    </header>
+    <div class="decision-body" id="improvement-scroll">
+      <div class="improvement-meta"><span>모든 Gateway 키에 공개</span><span>최신순</span></div>
+      <ol id="improvement-list"></ol>
+      <p id="improvement-status" role="status"></p>
+      <button type="button" class="plain-button" id="improvement-more" hidden>더 보기</button>
+    </div>
+    <footer class="decision-actions">
+      <button id="improvement-new" type="button">개선 요구 작성</button>
+    </footer>
+  </dialog>
+
+  <dialog id="improvement-editor" class="decision-dialog improvement-page" aria-labelledby="improvement-heading">
+    <header class="dialog-head"><h2 id="improvement-heading">개선 요구 작성</h2></header>
+    <form id="improvement-form" class="decision-form">
+      <div class="decision-body">
+        <p id="improvement-warning">모든 Gateway 키 사용자가 볼 수 있습니다. 개인정보나 키는 적지 마세요.</p>
+        <label for="improvement-input">개선할 점</label>
+        <textarea id="improvement-input" maxlength="1000" rows="6" autofocus required aria-describedby="improvement-warning"
+          placeholder="어떤 점이 불편했나요? 어떻게 바뀌면 좋을까요?"></textarea>
+        <div class="improvement-count" id="improvement-count"></div>
+      </div>
+      <footer class="decision-actions">
+        <span id="improvement-result" role="status"></span>
+        <button id="improvement-cancel" type="button">취소</button>
+        <button id="improvement-save" type="submit">등록</button>
+      </footer>
+    </form>
+  </dialog>
 
   <dialog id="usage-dialog" class="decision-dialog" aria-labelledby="usage-title">
     <header class="skill-panel-head settings-head">
@@ -305,9 +349,13 @@
     </header>
     <form id="schedule-form" class="decision-form session-settings-form">
       <div class="decision-body fields">
-        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-session_id">대상 세션</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대상 세션 도움말" data-setting-help="예약을 저장하고 실행할 대화를 선택합니다. 결과는 같은 키의 Instant에서 받습니다.">?</button></span><select id="schedule-session_id" name="session_id" required></select><small class="muted">예약은 별도 승인 없이 실행되며 결과는 Instant의 예약 실행 카드로 받습니다.</small></div>
+        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-session_id">대상 세션</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대상 세션 도움말" data-setting-help="예약을 저장하고 실행할 대화를 선택합니다. 결과는 상단 자명종의 예약 실행 내역에서 확인합니다.">?</button></span><select id="schedule-session_id" name="session_id" required></select><small class="muted">예약은 별도 승인 없이 실행되며 결과는 자명종의 예약 실행 내역에서 확인합니다.</small></div>
         <label>예약 이름<input name="title" required maxlength="80"></label>
-        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-kind">실행 유형</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="실행 유형 도움말" data-setting-help="단순 메시지는 작성한 내용을 보내고, AI 작업은 실행 시점에 모델을 호출합니다. 서비스 실행은 선택한 서비스에 요청을 전달합니다. 모든 예약은 별도 승인 없이 실행되며 결과는 Instant의 예약 실행 카드로 받습니다. 도구 직접 실행은 등록한 입력으로 실행하고 모델이 결과를 쉽게 설명합니다. 모델 검토를 켜면 결과를 평가하고 다음 동작을 선택합니다.">?</button></span><select id="schedule-kind" name="kind"><option value="message">단순 메시지</option><option value="ai">AI 작업</option><option value="service">서비스 실행</option><option value="tool">도구 직접 실행</option></select></div>
+        <div class="schedule-editor-field"><label for="schedule-notify">예약 결과 알림</label>
+          <select id="schedule-notify" name="notify"><option value="yes" selected>받기</option><option value="no">받지 않기</option></select>
+          <small class="muted">새 예약은 기본으로 AI 직접 알림을 한 번 보냅니다. 받지 않기를 선택해도 예약 실행 내역에 결과가 남습니다.</small>
+        </div>
+        <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-kind">실행 유형</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="실행 유형 도움말" data-setting-help="단순 메시지는 작성한 내용을 보내고, AI 작업은 실행 시점에 모델을 호출합니다. 서비스 실행은 선택한 서비스에 요청을 전달합니다. 모든 예약은 별도 승인 없이 실행되며 결과는 자명종의 예약 실행 내역에서 확인합니다. 도구 직접 실행은 등록한 입력으로 실행하고 모델이 결과를 쉽게 설명합니다. 모델 검토를 켜면 결과를 평가하고 다음 동작을 선택합니다.">?</button></span><select id="schedule-kind" name="kind"><option value="message">단순 메시지</option><option value="ai">AI 작업</option><option value="service">서비스 실행</option><option value="tool">도구 직접 실행</option></select></div>
         <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-model">사용 모델</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="사용 모델 도움말" data-setting-help="예약 시각에 AI 작업을 수행할 모델입니다.">?</button></span><select id="schedule-model" name="model"></select></div>
         <div class="schedule-editor-field"><span class="setting-caption"><label for="schedule-service_id">서비스</label><button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="서비스 도움말" data-setting-help="예약된 작업을 수행할 서비스를 선택합니다.">?</button></span><select id="schedule-service_id" name="service_id"></select></div>
         <section class="schedule-editor-field" id="direct-fields" hidden>
@@ -469,37 +517,41 @@
     </header>
     <div class="session-settings-layout">
       <nav class="session-settings-nav" aria-label="설정 메뉴">
-        <section class="settings-group" aria-labelledby="settings-group-sessions">
-          <h3 id="settings-group-sessions">세션 관리</h3>
-          <button id="common-settings-nav" class="settings-nav-item" type="button" aria-controls="common-settings-panel">일반 설정</button>
-          <button id="general-settings-nav" class="settings-nav-item" type="button" aria-controls="general-settings-panel">일반 &amp; Instant 대화 세션</button>
-          <button id="schedule-settings-nav" class="settings-nav-item" type="button" aria-controls="schedule-settings-panel">예약 및 자동 메시지</button>
-          <button id="service-settings-nav" class="settings-nav-item" type="button" aria-controls="service-settings-panel">서비스 세션</button>
-        </section>
-        <section class="settings-group" aria-labelledby="settings-group-display">
-          <h3 id="settings-group-display">화면</h3>
-          <button id="display-settings-nav" class="settings-nav-item" type="button" aria-controls="display-settings-panel">일반 옵션</button>
-          <button id="theme-settings-nav" class="settings-nav-item" type="button" aria-controls="theme-settings-panel">테마</button>
-          <button id="conversation-settings-nav" class="settings-nav-item" type="button" aria-controls="conversation-settings-panel">채팅창</button>
-        </section>
-        <section class="settings-group" aria-labelledby="settings-group-tools">
-          <h3 id="settings-group-tools">Tool 및 Secret</h3>
-          <button id="library-settings-nav" class="settings-nav-item" type="button" aria-controls="skill-settings-panel library-settings-panel">스킬 라이브러리</button>
-          <button id="vault-settings-nav" class="settings-nav-item" type="button" aria-controls="vault-settings-panel">Secret 및 Key</button>
-          <button id="sdk-settings-nav" class="settings-nav-item" type="button" aria-controls="sdk-settings-panel">Gateway SDK</button>
-        </section>
-        <section class="settings-group" aria-labelledby="settings-group-runners">
-          <h3 id="settings-group-runners">실행환경 관리</h3>
-          <button id="task-runner-settings-nav" class="settings-nav-item" type="button" aria-controls="task-runner-settings-panel">Task Runner</button>
-          <button id="tool-runner-settings-nav" class="settings-nav-item" type="button" aria-controls="tool-runner-settings-panel">Tool Runner</button>
-        </section>
-        <button id="logout" class="settings-nav-item logout-button" type="button">로그아웃</button>
+        <div class="settings-menu-scroll">
+          <section class="settings-group" aria-labelledby="settings-group-sessions">
+            <h3 id="settings-group-sessions">세션 관리</h3>
+            <button id="common-settings-nav" class="settings-nav-item" type="button" aria-controls="common-settings-panel">일반 설정</button>
+            <button id="general-settings-nav" class="settings-nav-item" type="button" aria-controls="general-settings-panel">일반 &amp; Instant 대화 세션</button>
+            <button id="schedule-settings-nav" class="settings-nav-item" type="button" aria-controls="schedule-settings-panel">예약 및 자동 메시지</button>
+            <button id="notifications-settings-nav" class="settings-nav-item" type="button" aria-controls="notifications-settings-panel">알림 설정</button>
+            <button id="service-settings-nav" class="settings-nav-item" type="button" aria-controls="service-settings-panel">서비스 세션</button>
+          </section>
+          <section class="settings-group" aria-labelledby="settings-group-display">
+            <h3 id="settings-group-display">화면</h3>
+            <button id="display-settings-nav" class="settings-nav-item" type="button" aria-controls="display-settings-panel">일반 옵션</button>
+            <button id="theme-settings-nav" class="settings-nav-item" type="button" aria-controls="theme-settings-panel">테마</button>
+            <button id="conversation-settings-nav" class="settings-nav-item" type="button" aria-controls="conversation-settings-panel">채팅창</button>
+          </section>
+          <section class="settings-group" aria-labelledby="settings-group-tools">
+            <h3 id="settings-group-tools">Tool 및 Secret</h3>
+            <button id="library-settings-nav" class="settings-nav-item" type="button" aria-controls="skill-settings-panel library-settings-panel">스킬 라이브러리</button>
+            <button id="vault-settings-nav" class="settings-nav-item" type="button" aria-controls="vault-settings-panel">Secret 및 Key</button>
+            <button id="sdk-settings-nav" class="settings-nav-item" type="button" aria-controls="sdk-settings-panel">Gateway SDK</button>
+          </section>
+          <section class="settings-group" aria-labelledby="settings-group-runners">
+            <h3 id="settings-group-runners">실행환경 관리</h3>
+            <button id="task-runner-settings-nav" class="settings-nav-item" type="button" aria-controls="task-runner-settings-panel">Task Runner</button>
+            <button id="tool-runner-settings-nav" class="settings-nav-item" type="button" aria-controls="tool-runner-settings-panel">Tool Runner</button>
+          </section>
+        </div>
+        <button id="settings-logout" class="settings-nav-item logout-button" type="button">로그아웃</button>
       </nav>
+      <section id="notifications-settings-panel" class="settings-panel" aria-labelledby="notifications-settings-nav" hidden></section>
       <section id="schedule-settings-panel" class="settings-panel" aria-labelledby="schedule-settings-nav" hidden>
         <nav id="schedule-tabs" class="settings-group" aria-label="예약 및 자동 메시지 메뉴">
           <button class="settings-nav-item" type="button" data-tab="list">예약 관리</button>
           <button class="settings-nav-item" type="button" data-tab="ai">AI 자율 발화</button>
-          <button class="settings-nav-item" type="button" data-tab="preferences">알림 및 실행</button>
+          <button class="settings-nav-item" type="button" data-tab="preferences">실행 설정</button>
           <button class="settings-nav-item" type="button" data-tab="runs">실행 기록</button>
         </nav>
         <div id="schedule-content">
@@ -574,6 +626,7 @@
         </div>
       </section>
       <section id="common-settings-panel" class="settings-panel" aria-labelledby="common-settings-nav" hidden>
+        <button type="button" class="settings-nav-item" id="account-storage">저장공간 관리</button>
         <section class="common-settings-section" aria-labelledby="common-default-model-heading">
           <h3 id="common-default-model-heading" class="common-section-title">기본 모델</h3>
           <div class="model-channels">
@@ -651,7 +704,7 @@
         <p id="general-settings-status" class="feedback" role="status" hidden></p>
         <section id="general-memory-section" class="memory-section" aria-labelledby="general-memory-heading">
           <div class="editor-label-row">
-            <h3 id="general-memory-heading" class="section-label">대화 지침 및 장기기억<button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대화 지침 및 장기기억 도움말" data-setting-help="일반 대화와 Instant에서 사용할 파일을 선택해 내용을 보고 편집합니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 채널별·예약 선호는 USER.md에서 편집합니다. MEMORY.md에는 장기기억을, memory 폴더에는 날짜별 일지를 보관합니다. 대화에서 하위 폴더의 Markdown도 만들고 편집·삭제할 수 있습니다. 계획 승인 전에 저장한 내용도 유지됩니다.">?</button></h3>
+            <h3 id="general-memory-heading" class="section-label">대화 지침 및 장기기억<button data-topic-help="여러 대화에서 사용할 사실과 결정은 knowledge/에 주제별로, 날짜별 일지는 memory/에 보관합니다. 업무별 선호는 preferences/, 절차는 instructions/에 기록합니다. instructions/, preferences/, knowledge/ 문서 첫머리의 두 --- 사이에 description을 1~150자로 적으세요. 용도와 적용 범위만 적고 개인정보와 비밀값은 제외하세요. 날짜별 일지는 자동 기억 선택에서 제외됩니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 공통 선호는 USER.md에서 편집합니다. 계획 승인 전에 저장한 내용도 유지됩니다." type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대화 지침 및 장기기억 도움말" data-setting-help="일반 대화와 Instant에서 사용할 파일을 선택해 내용을 보고 편집합니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 채널별·예약 선호는 USER.md에서 편집합니다. MEMORY.md에는 장기기억을, memory 폴더에는 날짜별 일지를 보관합니다. 대화에서 하위 폴더의 Markdown도 만들고 편집·삭제할 수 있습니다. 계획 승인 전에 저장한 내용도 유지됩니다.">?</button></h3>
           </div>
           <p id="general-memory-status" class="feedback" role="status" hidden></p>
           <ul id="general-memory-topics" class="memory-tree"></ul>
@@ -1021,10 +1074,13 @@
     <img id="full-image" alt="">
     <p id="image-status" role="status" hidden></p>
   </dialog>
-  <dialog id="setting-help-dialog" aria-labelledby="setting-help-title" aria-describedby="setting-help-description">
+  <dialog id="setting-help-dialog" class="decision-dialog" aria-labelledby="setting-help-title" aria-describedby="setting-help-description">
     <h2 id="setting-help-title" tabindex="-1" autofocus></h2>
-    <p id="setting-help-description"></p>
-    <div id="setting-help-extra"></div><form method="dialog" class="decision-actions"><button class="plain-button">닫기</button></form>
+    <div class="decision-body">
+      <p id="setting-help-description"></p>
+      <div id="setting-help-extra"></div>
+    </div>
+    <form method="dialog" class="decision-actions"><button class="plain-button">닫기</button></form>
   </dialog>
   <dialog id="fullscreen-editor" class="fullscreen-editor" aria-labelledby="fullscreen-editor-title">
     <header class="fullscreen-editor-head">

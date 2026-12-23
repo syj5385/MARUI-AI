@@ -1,5 +1,9 @@
 """One stdio app-server per private connection, including Instant and classifiers."""
 import asyncio
+import json
+import sqlite3
+import time
+from contextlib import closing
 import os
 from pathlib import Path
 
@@ -69,6 +73,35 @@ async def revisions(home):
         await asyncio.sleep(0.5)
 
 
+def log_size(home, days, clean):
+    # No filenames, SQL or text are accepted across this socket.
+    path=home/"logs_2.sqlite"
+    if not path.is_file() or path.is_symlink() or days not in (1,7,30,90) or type(clean) is not bool:
+        return None
+    cutoff=int(time.time())-days*86400
+    with closing(sqlite3.connect(path.as_uri()+("?mode=rw" if clean else "?mode=ro"),uri=True,timeout=2)) as conn:
+        size,eligible=conn.execute("""SELECT coalesce(sum(estimated_bytes),0),
+            coalesce(sum(estimated_bytes) FILTER(WHERE ts<?),0) FROM logs""",(cutoff,)).fetchone()
+        count=0
+        if clean:
+            count=conn.execute("DELETE FROM logs WHERE ts<?",(cutoff,)).rowcount
+            conn.commit()
+        return dict(bytes=size,eligible=eligible,removed=count)
+
+
+async def logs(reader,writer):
+    try:
+        async with asyncio.timeout(8):
+            args=json.loads(await reader.readline())
+            result=await asyncio.to_thread(log_size,Path(os.environ["CODEX_HOME"]),args["days"],args["clean"])
+            writer.write(json.dumps(result).encode()+b"\n")
+            await writer.drain()
+    except (sqlite3.Error,OSError,TimeoutError,ValueError,TypeError,KeyError):
+        pass
+    finally:
+        writer.close()
+
+
 async def main():
     os.umask(0o077)
     home = Path(os.environ["CODEX_HOME"])
@@ -76,6 +109,7 @@ async def main():
     if not await Codex().verify_isolation():
         raise SystemExit("Codex isolation check failed")
     async with await asyncio.start_unix_server(check, SOCKET + ".check"), \
+            await asyncio.start_unix_server(logs, SOCKET + ".log-size", limit=512), \
             await asyncio.start_unix_server(relay, SOCKET):
         await revisions(home)
 

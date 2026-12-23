@@ -330,3 +330,12 @@ button.plain-icon > svg { flex: none; pointer-events: none; }
   color: var(--ink); border-radius: .5rem; white-space: normal; overflow-wrap: anywhere;
   user-select: all; -webkit-user-select: all; font-size: .84rem;
 }
+
+#log-storage { width:min(36rem,95vw); }
+#log-manager { justify-self:end; }
+#log-days { display:flex; flex-wrap:wrap; gap:.4rem; }
+#log-days button[aria-pressed=true] { color:var(--accent); text-decoration:underline; text-underline-offset:.3rem; }
+#log-data label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:.45rem; align-items:center; margin-block:1.1rem; }
+#log-data progress { grid-column:2; width:100%; accent-color:var(--accent); height:.65rem; }
+#log-data small { color:var(--muted); }
+#log-note { overflow-wrap:anywhere; }

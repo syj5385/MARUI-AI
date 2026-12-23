@@ -89,9 +89,12 @@
     box.dataset.schedule = item.schedule_id;
     const when = item.status === "paused" ? "일시정지" : clock.format(new Date(item.next_run_at)) + " (한국 시간)";
     box.append(node("strong","",item.title), node("p","",item.content),
-      node("small","",[labels[item.kind], item.repeat_label, when, "결과 수신 · Instant"].join(" · ")));
+      node("small","",[labels[item.kind], item.repeat_label, when, "결과 · 예약 실행 내역"].join(" · ")));
+    if (typeof item.notify==="boolean") box.append(node("small","",item.notify?"예약 결과 알림 받기":"예약 결과 알림 받지 않기"));
     if (item.tool?.review) box.append(node("small","", "모델 검토 · 추가 실행 최대 "+item.tool.review.max_steps+"회"));
-    if (full) box.append(button(sessionName(item.session_id),async()=>{
+    if (full && data.sessions.find(s=>s.session_id===item.session_id)?.detached)
+      box.append(node("small","muted","독립 예약"));
+    else if (full) box.append(button(sessionName(item.session_id),async()=>{
       el("chat-settings").close();
       await openSession(item.session_id);
     }));
@@ -285,10 +288,10 @@
       }
     }
     if(item.delivery==="failed" && parent.tagName==="DETAILS") {
-      line.append(button("Instant에 결과만 다시 전달",()=>act("deliver")));
+      line.append(button("예약 실행 내역에 결과만 다시 전달",()=>act("deliver")));
     }
     if(item.delivery==="failed") note.textContent+=" · 전달 실패. 실행 기록에서 결과만 다시 전달할 수 있습니다.";
-    if(item.delivery==="pending") note.textContent+=" · Instant 전달 대기 중";
+    if(item.delivery==="pending") note.textContent+=" · 예약 실행 내역에 전달 대기 중";
     if(line.childElementCount) box.append(line);
     parent.append(box);
   }
@@ -327,6 +330,11 @@
     toolSession=null;
     toolRequest++;
     form.reset();
+    fields.notify.parentElement.hidden=typeof data.settings?.notify_requested!=="boolean";
+    const legacyAlert = item && item.notify == null;
+    fields.notify.replaceChildren(new Option("받기","yes"), new Option("받지 않기","no"));
+    if (legacyAlert) fields.notify.prepend(new Option("기존 종류별 설정 유지",""));
+    fields.notify.value = legacyAlert ? "" : item?.notify === false ? "no" : "yes";
     el("schedule-heading").textContent = item ? "예약 수정" : "예약 추가";
     el("schedule-editor-error").textContent = "";
     fields.session_id.replaceChildren(...data.sessions.filter(s=>s.status!=="closed").map(s=>new Option(name(s),s.session_id)));
@@ -383,6 +391,8 @@
       return;
     }
     const spec = {};
+    if (!fields.notify.parentElement.hidden && fields.notify.value)
+      spec.notify = fields.notify.value === "yes";
     for (const k of ["title","content","kind","repeat","at"]) spec[k] = fields[k].value;
     if (!fields.model.parentElement.hidden && fields.model.value) spec.model=fields.model.value;
     if (spec.kind==="service") spec.service_id=fields.service_id.value;
@@ -398,6 +408,10 @@
         const count=Number(fields.max_steps.value);
         spec.tool.review={goal,max_steps:count,allow_search:count>0 && !tool.channel.startsWith("service:") && fields.allow_search.checked,
                           steps:count>0 ? steps : []};
+        const delay=editing?.tool?.review?.follow_after_seconds;
+        if (delay && count===1 && steps.length===1 &&
+            JSON.stringify(steps)===JSON.stringify(editing.tool.review.steps))
+          spec.tool.review.follow_after_seconds=delay;
       }
       if(file) spec.tool.file={...file,allow_updates:fields.allow_updates.checked};
     }
@@ -446,10 +460,8 @@
   const aiFields = {proactive:"Instant에서 AI 자율 발화 허용",start:"허용 시작",end:"허용 종료",maximum:"하루 최대 횟수",
     gap:"최소 간격 (분)",interval:"판단 주기 (분)",recent:"최근 대화 활용",memory:"장기기억 활용",
     wait_reply:"미응답 시 추가 발화 중지",guidance:"자율 발화 지침"};
-  const preferences = {enabled:"예약 메시지 사용",chat:"대화에서 예약 관리 허용",quiet:"방해 금지 사용",
-    quiet_start:"방해 금지 시작",quiet_end:"방해 금지 종료",exception:"직접 예약한 알림은 예외",
-    missed:"놓친 예약 처리",retries:"실행 전 오류 재시도 횟수",retention:"실행 기록 보관 기간 (일)",
-    push:"웹 푸시 사용",sound:"알림 소리",preview:"내용 미리보기",skip_open:"확인한 메시지 알림 생략",failure:"실패 알림"};
+  const executionFields = {enabled:"예약 메시지 사용",chat:"대화에서 예약 관리 허용",
+    missed:"놓친 예약 처리",retries:"실행 전 오류 재시도 횟수",retention:"실행 기록 보관 기간 (일)"};
   const limits={maximum:[1,24],gap:[10,1440],interval:[10,1440],retries:[0,5],retention:[1,365]};
   async function enablePush() {
     if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && !matchMedia("(display-mode: standalone)").matches)
@@ -467,13 +479,19 @@
   const helpText = {
     enabled:"등록된 예약 메시지의 실행을 허용합니다.",
     chat:"켜면 대화로 예약을 추가·변경·취소할 수 있어요. 예약 요청인지 판단하기 위해 모델 호출이 추가될 수 있어요. 꺼도 기존 예약은 유지돼요.",
-    quiet:"지정한 시간 동안 알림을 제한합니다.", quiet_start:"방해 금지를 시작하는 한국 시각입니다.", quiet_end:"방해 금지가 끝나는 한국 시각입니다.",
-    exception:"직접 예약한 알림을 방해 금지 시간에도 받을 수 있게 합니다.",
+    quiet:"한국 시간 기준으로 지정한 시간 동안 예약 실행과 알림을 제한합니다.", quiet_start:"방해 금지를 시작하는 한국 시각입니다.", quiet_end:"방해 금지가 끝나는 한국 시각입니다.",
+    exception:"직접 예약한 작업과 알림에만 방해 금지 예외를 적용합니다. 읽음 처리된 메시지의 알림 생략은 별도입니다.",
     missed:"서버 중단 등으로 실행 시각을 놓쳤을 때 다시 실행할 범위를 선택합니다.",
     retries:"실행을 시작하기 전에 오류가 발생했을 때 다시 시도할 횟수입니다.",
     retention:"예약 실행 기록을 보관할 일수입니다.", push:"이 브라우저에서 웹 푸시 알림을 받습니다. 기기의 알림 권한이 필요합니다.",
     sound:"알림을 받을 때 소리를 사용할지 정합니다.", preview:"알림에 메시지 본문을 함께 표시합니다.",
-    skip_open:"이미 확인한 메시지의 알림을 생략합니다.", failure:"예약 실행이 실패했을 때 알림을 받습니다.",
+    notify_schedule:"같은 키의 앱 알림을 켠 휴대폰에서 일정과 예약 메시지를 받습니다.",
+    notify_tool:"직접 예약한 도구의 결과를 Android 앱에서 받습니다.",
+    notify_direct:"대화에서 바로 실행한 도구의 종료 상태를 받습니다. 실행 결과는 대화에서 확인하세요.",
+    notify_approval:"대화에서 처리가 필요한 승인 요청을 받습니다. 알림만으로 승인되지 않습니다.",
+    notify_requested:"AI에게 요청한 즉시 알림과 예약별로 받기로 한 최종 결과를 받습니다. 자동 실행 결과 설정과 별도로 적용됩니다.",
+    notify_ai:"Instant의 AI 자율 발화 알림을 받습니다.",
+    skip_open:"열린 대화에 표시된 예약 결과와 자동 메시지의 알림을 생략합니다. 방해 금지 예외와 별도로 적용됩니다.", failure:"예약이나 도구 실행 실패도 알림으로 받습니다.",
     proactive:"Instant에서 모델이 먼저 말을 걸지 판단하도록 허용합니다. 판단할 때 모델 사용량이 발생합니다.",
     start:"자율 발화를 허용하기 시작하는 한국 시각입니다.", end:"자율 발화 허용이 끝나는 한국 시각입니다.",
     maximum:"하루 동안 AI가 먼저 보낼 수 있는 메시지 수의 상한입니다.", gap:"자율 발화 메시지 사이에 확보할 최소 시간입니다.",
@@ -481,18 +499,91 @@
     recent:"자율 발화가 필요한지 판단할 때 최근 대화를 참고합니다.", memory:"자율 발화를 판단할 때 사용자 프로필과 기억 주제 미리보기를 참고합니다.",
     wait_reply:"이전 자율 발화에 답하지 않으면 다음 자율 발화를 보류합니다.", guidance:"AI가 언제 어떤 내용으로 먼저 말을 걸지 안내합니다. 연필을 눌러 원문을 편집하세요."
   };
-  function options(ai) {
+  function notificationOptions(form, current, add) {
+    form.classList.add("notification-form");
+    const receiving=node("div","notification-column");
+    const delivery=node("div","notification-column");
+    form.append(receiving, delivery);
+
+    function group(column, title) {
+      const block=node("section","notification-group");
+      block.append(node("h3","",title));
+      column.append(block);
+      return block;
+    }
+    function note(block, text, key) {
+      const hint=node("small","notification-note",text);
+      if (key) {
+        hint.id="notification-hint-"+key;
+        block.querySelector('[name="'+key+'"]').setAttribute("aria-describedby",hint.id);
+      }
+      block.append(hint);
+    }
+
+    const device=group(receiving,"알림 수신");
+    add(device,"push","웹 푸시 사용");
+    if (!maruiAndroid) note(device,"알림을 받을 브라우저마다 권한을 허용하고 저장하세요.");
+
+    const types=[
+      ["notify_requested","AI 직접 알림"],
+      ["notify_schedule","일정 및 예약 메시지"], ["notify_tool","예약 도구 실행 결과"],
+      ["notify_direct","즉시 실행 도구 결과"], ["notify_approval","승인 요청"], ["notify_ai","AI 자율 발화"]
+    ].filter(([key])=>typeof current[key]==="boolean");
+    if (types.length) {
+      const kinds=group(receiving,"Android 알림 종류");
+      note(kinds,"같은 Gateway 키로 연결한 Android 기기에 적용됩니다.");
+      for (const [key,label] of types) add(kinds,key,label);
+      if (current.proactive===false && typeof current.notify_ai==="boolean")
+        note(kinds,"AI 자율 발화는 현재 꺼져 있습니다.","notify_ai");
+    }
+
+    const display=group(receiving,"소리와 미리보기");
+    add(display,"sound","알림 소리");
+    add(display,"preview","내용 미리보기");
+
+    const rules=group(delivery,"알림 조건");
+    add(rules,"failure","실패 알림 포함");
+    add(rules,"skip_open","확인한 메시지 알림 생략");
+    note(rules,"켜면 열어 둔 대화에 표시된 예약 결과와 자동 메시지는 읽음으로 처리돼 알림이 생략될 수 있습니다.","skip_open");
+
+    const quiet=group(delivery,"방해 금지");
+    const toggle=add(quiet,"quiet","방해 금지 사용");
+    const details=node("div","quiet-details");
+    details.id="notification-quiet-details";
+    toggle.setAttribute("aria-controls",details.id);
+    quiet.append(details);
+    note(details,"한국 시간 기준으로 예약 실행과 알림을 제한합니다.");
+    add(details,"quiet_start","시작 시간");
+    add(details,"quiet_end","종료 시간");
+    add(details,"exception","직접 예약한 작업과 알림 허용");
+    note(details,"켜면 이 시간에도 직접 예약한 작업을 실행합니다. ‘확인한 메시지 알림 생략’은 그대로 적용됩니다.","exception");
+    const update=()=>{details.hidden=!toggle.checked;};
+    toggle.addEventListener("change",update);
+    update();
+  }
+
+  function options(section) {
     const current=data.settings;
     const controls=node("form","session-settings-form");
-    controls.append(node("small","",ai?"Instant에서만 동작합니다. 판단 시 모델 사용량이 발생할 수 있습니다. 시간은 한국 기준입니다.":maruiAndroid?"모든 시간은 한국 기준입니다. 앱 알림은 이 기기에서 따로 설정합니다.":"모든 시간은 한국 기준입니다. 푸시를 받을 각 기기에서 저장하세요."));
-    for (const [key,label] of Object.entries(ai?aiFields:preferences)) {
+    const notifications=section==="notifications";
+    if (notifications) notificationOptions(controls,current,addField);
+    else {
+      const ai=section==="ai";
+      controls.append(node("small","",ai
+        ? "Instant에서만 동작합니다. 판단 시 모델 사용량이 발생할 수 있습니다. 시간은 한국 기준입니다."
+        : "예약 메시지의 실행과 기록 보관 방식을 설정합니다."));
+      for (const [key,label] of Object.entries(ai ? aiFields : executionFields))
+        addField(controls,key,label);
+    }
+
+    function addField(parent,key,label) {
       if (key === "push" && maruiAndroid) {
         if (nativeAlerts) {
-          const link = node("a", "native-alert-settings", "이 기기에서 앱 알림 설정 ›");
+          const link = node("a", "native-alert-settings", "이 기기에서 앱 알림 설정");
           link.href = "/conversions/notification-settings";
-          controls.append(link);
-        } else controls.append(node("small", "", "앱 알림은 MaruiAndroid 2.6 이상에서 지원합니다."));
-        continue;
+          parent.append(link);
+        } else parent.append(node("small", "", "앱 알림은 MaruiAndroid 2.6 이상에서 지원합니다."));
+        return;
       }
       if (key === "guidance") {
         const section = node("section", "schedule-guidance");
@@ -513,9 +604,9 @@
         title.append(settingHelpButton(label, helpText[key]));
         heading.append(title, edit);
         section.append(heading, preview);
-        controls.append(section);
+        parent.append(section);
         render();
-        continue;
+        return;
       }
       const value=current[key], line=node("div","schedule-option-row");
       const input=node(key==="missed"?"select":"input");
@@ -525,7 +616,7 @@
       } else if (typeof value==="boolean") {
         input.type="checkbox";
         input.checked=value;
-        if (key==="proactive") {
+        if (key==="proactive" || key==="quiet" || key==="push") {
           input.className="toggle-switch";
           input.setAttribute("role","switch");
           line.classList.add("setting-toggle-row");
@@ -541,7 +632,8 @@
       name.htmlFor = input.id;
       caption.append(name, settingHelpButton(label, helpText[key]));
       line.append(caption, input);
-      controls.append(line);
+      parent.append(line);
+      return input;
     }
     controls.id="schedule-options";
     submit.hidden=false;
@@ -552,15 +644,15 @@
       const next={...current};
       for(const input of controls.elements) if(input.name) next[input.name]=input.type==="checkbox"?input.checked:input.type==="number"?+input.value:input.value;
       try {
-        if(!ai && !maruiAndroid && next.push) await enablePush();
-        const preservePush = maruiAndroid || ai;
+        const preservePush = maruiAndroid || !notifications;
+        if (!preservePush && next.push) await enablePush();
         Object.assign(current,await api(base+"/settings"+(preservePush?"?keep_web_push=true":""),"PUT",next));
         if (controls.isConnected) el("schedule-feedback").textContent="저장했습니다.";
       } catch(e) {window.alert(/[가-힣]/.test(e.message)?e.message:explain(e));}
-      finally {submit.disabled=false;}
+      finally {if (controls.isConnected) submit.disabled=false;}
     };
     body.append(controls);
-    if (!ai) bindScheduleDropdowns();
+    if (section==="preferences") bindScheduleDropdowns();
   }
   async function historyList(token) {
     const head=node("div","skill-panel-head settings-head");
@@ -592,20 +684,21 @@
           node("p","",row.detail || "상세 내용 없음"));
         if(row.occurrence) occurrence(entry,row.occurrence);
         if(row.model || row.tokens) entry.append(node("p","muted",[row.model,row.tokens?row.tokens+" 토큰":""].filter(Boolean).join(" · ")));
-        entry.append(button("대화 열기",async()=>{el("chat-settings").close();await openSession(row.session_id);}));
+        if(data.sessions.some(s=>s.session_id===row.session_id&&!s.detached))entry.append(button("대화 열기",async()=>{el("chat-settings").close();await openSession(row.session_id);}));
         list.append(entry);
       }
       if(!list.childElementCount)list.append(node("p","muted","실행 기록이 없습니다."));
       more.hidden=rows.length<100;
       before="&before="+rows.at(-1)?.id;
     }
-    body.append(head,choice,list,more);
+    body.append(button("예약 실행 내역 열기",()=>resultCenter.list()),head,choice,list,more);
     bindScheduleDropdowns();
     await fetchPage();
   }
   async function load(){
     const token=++sequence;
     submit.hidden=true;
+    submit.disabled=false;
     body.scrollTop=0;
     el("schedule-feedback").textContent="";
     clearScheduleBody(node("p","muted","불러오는 중…"));
@@ -620,7 +713,7 @@
       body.replaceChildren();
       if(tab==="list")showList();
       else if(tab==="runs")await historyList(token);
-      else options(tab==="ai");
+      else options(tab);
     }catch(e){if(token===sequence)clearScheduleBody(node("p","muted",explain(e)),button("다시 시도",load));}
   }
   function syncHeader() {
@@ -629,6 +722,13 @@
       ? tabs.querySelector('[data-tab="'+tab+'"]').textContent : settingsTitles.schedule;
     const label = detail ? "예약 메뉴로 돌아가기" : "설정 목록으로 돌아가기";
     el("chat-settings-back").setAttribute("aria-label",label);
+  }
+
+  // The two top-level panels share the editor, scroll area and fixed save bar.
+  function notifications() {
+    tab = "notifications";
+    el("notifications-settings-panel").append(el("schedule-content"));
+    return load();
   }
 
   function enter() {
@@ -661,6 +761,10 @@
   function reset() {
     sequence++;
     delete dialog.dataset.scheduleView;
+    if (tab === "notifications") {
+      el("schedule-settings-panel").append(el("schedule-content"));
+      tab = "list";
+    }
     clearScheduleBody();
     filter = stateFilter = "";
     category = "all";
@@ -690,8 +794,9 @@
     if (wasMenu && !body.childElementCount) void load();
   });
   el("schedule-settings-nav").onclick=()=>void showChatSettingsPanel("schedule");
+  el("notifications-settings-nav").onclick=()=>void showChatSettingsPanel("notifications");
   dialog.addEventListener("close",reset);
-  window.scheduleUI={edit,load,actions,card,occurrence,enter,back,syncHeader};
+  window.scheduleUI={edit,load,actions,card,occurrence,enter,notifications,reset,back,syncHeader};
 
   let polling=false, pollAfter=0;
   const cursor=new Map();
@@ -703,6 +808,7 @@
     try{
       const result=await api(base+"/messages?sid="+encodeURIComponent(sid)+"&after="+after);
       if(token!==viewToken || document.hidden || el("app").hidden || el("app").inert)return;
+      resultCenter.badge(result.inbox_unread);
       let dirty=false;
       for(const id of result.unread) if(id!==sid&&!unreadSessions.has(id)){unreadSessions.add(id);dirty=true;}
       el("brand-home").classList.toggle("instant-unread",result.unread.some(id=>id!==sid && id===instantConfig?.session_id));

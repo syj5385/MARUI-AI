@@ -104,6 +104,114 @@ public class ServerUpdateTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void planPackageCardIsVisibleAndOnlyApprovesChildOnce() throws Exception {
+        a.findViewById(R.id.login).setVisibility(View.GONE);
+        a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+        chat.current = obj("session_id", second, "backend", "codex");
+        JSONObject request =
+                obj(
+                        "id",
+                        "install",
+                        "title",
+                        "도구 패키지 일괄 설치 · 웹 검색",
+                        "scope",
+                        "general_other",
+                        "single_use",
+                        true,
+                        "packages",
+                        true,
+                        "details",
+                        "검색 결과에서 제목과 링크를 가져옵니다.\npip · ddgs\n하위 의존성과 설치 스크립트를 포함합니다.");
+        JSONObject group =
+                obj(
+                        "approval_turn",
+                        obj("session_id", second, "turn_id", "step"),
+                        "approvals",
+                        new JSONArray().put(request));
+        JSONObject plan = obj("phase", "executing", "approvals", new JSONArray().put(group));
+        JSONObject root =
+                obj(
+                        "turn_id",
+                        "parent",
+                        "status",
+                        "completed",
+                        "plan",
+                        plan,
+                        "input",
+                        obj("content", "웹 검색 도구를 설치해 줘."),
+                        "reports",
+                        new JSONArray().put(obj("active", true, "current", "검색 도구 확인 중")),
+                        "message",
+                        obj("content", "계획완료\n실행중 (1/2)\n\n- 웹 검색 도구 설치"));
+        chat.update(root);
+        View screen = a.findViewById(R.id.root);
+        RenderTest.capture(screen, "plan-package-approval");
+        assertEquals("승인 대기 중", screen.<TextView>findViewById(R.id.workHeading).getText());
+        assertTrue(WorkProgress.details(root).contains("승인"));
+        Button jump = screen.findViewById(R.id.approvalJump);
+        assertTrue(jump.isShown());
+        jump.performClick();
+        LinearLayout container = screen.findViewById(R.id.pendingApprovals);
+        assertEquals(1, container.getChildCount());
+        Button approve = find(container, "전체 설치 승인");
+        assertNotNull(approve);
+        assertNotNull(find(container, "거절"));
+        assertNull(find(container, "자동 승인"));
+        assertNull(find(container, "이번 요청에서 계속 허용"));
+        assertTrue(a.dialogs.isEmpty());
+        assertTrue(writes.isEmpty());
+        chat.update(new JSONObject(root.toString()));
+        RenderTest.capture(screen, "plan-package-approval");
+        assertSame(approve, find(container, "전체 설치 승인"));
+        approve.performClick();
+        approve.performClick();
+        await(() -> !writes.isEmpty());
+        assertEquals(1, writes.size());
+        assertEquals("allow", str(writes.get(0), "decision"));
+        assertEquals(Gateway.S + "/" + second + "/turns/step/approvals/install", endpoints.get(0));
+        set(plan, "approvals", new JSONArray());
+        chat.update(root);
+        RenderTest.capture(screen, "plan-after-approval");
+        assertEquals(View.GONE, jump.getVisibility());
+        assertNull(screen.findViewById(R.id.approvalTitle));
+        assertFalse(WorkProgress.details(root).contains("승인"));
+    }
+
+    @Test
+    public void ordinaryCardAndSkillChoiceStayScopedAcrossRefresh() throws Exception {
+        JSONObject selected =
+                obj(
+                        "id",
+                        "choose",
+                        "skill_edit",
+                        true,
+                        "scope",
+                        "general_other",
+                        "skill_choices",
+                        new JSONArray().put(obj("id", "one", "name", "웹 검색")));
+        JSONObject prompt = obj("approvals", new JSONArray().put(selected));
+        chat.transcript.approvals(host, prompt, "/turn");
+        find(host, "웹 검색").performClick();
+        host.removeAllViews();
+        chat.transcript.approvals(host, prompt, "/turn");
+        assertTrue(((CheckBox) find(host, "웹 검색")).isChecked());
+        find(host, "선택한 스킬 수정 허용").performClick();
+        await(() -> writes.size() == 1);
+        assertEquals("one", arr(writes.get(0), "skills").getString(0));
+        host.removeAllViews();
+        JSONObject plain = obj("id", "other", "scope", "general", "details", "작업 내용을 확인하세요.");
+        chat.transcript.approvals(host, obj("approvals", new JSONArray().put(plain)), "/other");
+        assertNull(find(host, "자동 승인"));
+        find(host, "거절").performClick();
+        await(() -> writes.size() == 2);
+        assertEquals("deny", str(writes.get(1), "decision"));
+        assertEquals("/other/approvals/other", endpoints.get(1));
+        assertEquals(300000, Approvals.WAIT_MS);
+    }
+
+    @Test
     public void expiredOnlyRenewsOnExplicitConfirmation() throws Exception {
         JSONObject item = obj("session_id", first, "turn_id", "child", "id", "expired");
         JSONObject turn =
@@ -164,7 +272,7 @@ public class ServerUpdateTest {
         assertNotNull(find(host, "이번만 허용"));
         host.findViewById(R.id.approvalToggle).performClick();
         Appearance t = a.theme;
-        assertEquals(20, arr(t.labels, "themes").length());
+        assertEquals(26, arr(t.labels, "themes").length());
         for (JSONObject theme : rows(t.labels, "themes")) {
             t.prefs.edit().putString("marui-chat-theme", str(theme, "id")).apply();
             t.load();
@@ -278,11 +386,11 @@ public class ServerUpdateTest {
                     @Override
                     JSONObject request(String url, String method, Object payload, String key)
                             throws Exception {
-                        if (url.equals(G) || url.endsWith("/instant")) {
+                        if (url.equals(G) || url.endsWith("/latest-general")) {
                             gate.await(8, TimeUnit.SECONDS);
                             return url.equals(G)
                                     ? obj("default_model", "demo", "default_backend", "codex")
-                                    : obj("session_id", first);
+                                    : obj("session_id", second);
                         }
                         if (url.equals("/v1/capabilities"))
                             return obj("agent_backends", new JSONArray().put("codex"));
@@ -300,21 +408,19 @@ public class ServerUpdateTest {
         } finally {
             gate.countDown();
         }
-        await(() -> a.instant.length() > 0 && a.general.length() > 0);
+        await(() -> a.general.length() > 0);
         assertEquals("", chat.sid());
         assertEquals("작성 중", chat.draft.text);
         Sessions drawer = new Sessions(chat);
         drawer.show();
         assertNotNull(drawer.p.body.findViewById(R.id.openGeneral));
-        drawer.p.body.findViewById(R.id.openInstant).performClick();
-        await(chat::isInstant);
-        new Sessions(chat).show();
-        a.drawer.findViewById(R.id.openGeneral).performClick();
+        assertNull(find(drawer.p.body, "⚡ Instant"));
+        drawer.p.body.findViewById(R.id.openGeneral).performClick();
         assertEquals("작성 중", chat.prompt.getText().toString());
     }
 
     @Test
-    public void defaultOpensInstantBeforeSlowSettings() throws Exception {
+    public void defaultOpensLatestGeneralBeforeSlowSettings() throws Exception {
         CountDownLatch gate = new CountDownLatch(1);
         Fake api =
                 new Fake() {
@@ -325,7 +431,7 @@ public class ServerUpdateTest {
                             gate.await(8, TimeUnit.SECONDS);
                             return obj();
                         }
-                        if (url.endsWith("/instant")) return obj("session_id", first);
+                        if (url.endsWith("/latest-general")) return obj("session_id", second);
                         if (url.equals("/v1/capabilities"))
                             return obj("agent_backends", new JSONArray());
                         return super.request(url, method, payload, key);
@@ -334,7 +440,7 @@ public class ServerUpdateTest {
         a.api = api;
         a.startChat(api, "scope");
         try {
-            await(chat::isInstant);
+            await(() -> second.equals(chat.sid()));
         } finally {
             gate.countDown();
         }
@@ -383,5 +489,302 @@ public class ServerUpdateTest {
         controller.resume();
         await(() -> "새 대화 제목".equals(str(a.sessions.get(0), "name")));
         assertNotSame(shortcut, drawer.p.body.findViewById(R.id.openGeneral));
+    }
+
+    @Test
+    public void extensionBelongsOnlyToTheRequestedPlanStep() throws Exception {
+        JSONObject card =
+                obj(
+                        "title",
+                        "작업 시간 연장",
+                        "id",
+                        "clock",
+                        "scope",
+                        "time_extension",
+                        "single_use",
+                        true,
+                        "details",
+                        "15분을 모두 사용했습니다.");
+        JSONObject group =
+                obj(
+                        "approval_turn",
+                        obj("session_id", second, "turn_id", "part"),
+                        "approvals",
+                        new JSONArray().put(card));
+        JSONObject turn =
+                obj("plan", obj("phase", "executing", "approvals", new JSONArray().put(group)));
+        assertTrue(Approvals.extending(turn));
+        chat.transcript.approvals(host, group, "/parent");
+        assertNotNull(find(host, "종료"));
+        assertNull(find(host, "이번만 허용"));
+        assertNull(find(host, "자동 승인"));
+        Button extend = find(host, "10분 연장");
+        extend.performClick();
+        extend.performClick();
+        await(() -> writes.size() == 1);
+        assertEquals("extend_time", str(writes.get(0), "decision"));
+        assertEquals(Gateway.S + "/" + second + "/turns/part/approvals/clock", endpoints.get(0));
+        assertTrue(a.dialogs.isEmpty());
+        host.removeAllViews();
+        card.put("id", "clock2");
+        chat.transcript.approvals(host, group, "/parent");
+        find(host, "종료").performClick();
+        await(() -> writes.size() == 2);
+        assertEquals("deny", str(writes.get(1), "decision"));
+    }
+
+    @Test
+    public void automaticApprovalIsOneCardDecision() throws Exception {
+        chat.transcript.reviews.mount(host, "/tool", sample(), false);
+        Button auto = find(host, "자동 승인");
+        assertTrue(
+                host.<TextView>findViewById(R.id.approvalEffect)
+                        .getText()
+                        .toString()
+                        .contains("같은 도구"));
+        auto.performClick();
+        auto.performClick();
+        assertTrue(a.dialogs.isEmpty());
+        await(() -> writes.size() == 1);
+        assertEquals("tool_auto", str(writes.get(0), "decision"));
+        host.removeAllViews();
+        JSONObject runner =
+                obj(
+                        "id",
+                        "runner",
+                        "scope",
+                        "service_terminal",
+                        "single_use",
+                        true,
+                        "runner_service",
+                        obj("name", "문서 작업"));
+        chat.transcript.reviews.mount(host, "/runner", runner, false);
+        String scope = host.<TextView>findViewById(R.id.approvalEffect).getText().toString();
+        assertTrue(scope.contains("문서 작업") && scope.contains("파일 수정과 셸 실행"));
+        Button service = find(host, "이 서비스에서 자동 승인");
+        service.performClick();
+        service.performClick();
+        assertTrue(a.dialogs.isEmpty());
+        await(() -> writes.size() == 2);
+        assertEquals("allow_service", str(writes.get(1), "decision"));
+        assertEquals(Arrays.asList("/tool", "/runner"), endpoints);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void attachmentIconsStayAboveComposerAndChooseOnlyOnTap() throws Exception {
+        a.findViewById(R.id.login).setVisibility(View.GONE);
+        a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+        View root = a.findViewById(R.id.root);
+        chat.draft.model = obj("image_input", true);
+        chat.prompt.setText("초안 유지");
+        View add = chat.view.findViewById(R.id.attach);
+        LinearLayout icons = chat.view.findViewById(R.id.attachMenu);
+        View photo = chat.view.findViewById(R.id.attachMedia);
+        View file = chat.view.findViewById(R.id.attachFile);
+        RenderTest.capture(root, "attach-before");
+        add.performClick();
+        RenderTest.capture(root, "attach-measure");
+        chat.attachments.onPreDraw();
+        RenderTest.capture(root, "attach-icons");
+        assertTrue(a.dialogs.isEmpty());
+        assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+        assertEquals(2, icons.getChildCount());
+        assertTrue(icons.isShown() && photo.isEnabled() && file.isEnabled());
+        int[] anchor = new int[2], menu = new int[2];
+        add.getLocationInWindow(anchor);
+        icons.getLocationInWindow(menu);
+        assertEquals(anchor[0], menu[0]);
+        assertTrue(menu[1] + icons.getHeight() <= anchor[1]);
+        add.performClick();
+        assertFalse(icons.isShown());
+        add.performClick();
+        a.onBackPressed();
+        assertFalse(icons.isShown());
+        add.performClick();
+        photo.performClick();
+        assertFalse(icons.isShown());
+        assertEquals(
+                android.provider.MediaStore.ACTION_PICK_IMAGES,
+                Shadows.shadowOf(a).getNextStartedActivity().getAction());
+        chat.draft.model = obj("image_input", false);
+        add.performClick();
+        assertFalse(photo.isEnabled());
+        assertTrue(file.isEnabled());
+        file.performClick();
+        assertEquals(
+                android.content.Intent.ACTION_OPEN_DOCUMENT,
+                Shadows.shadowOf(a).getNextStartedActivity().getAction());
+        assertSame(chat.draft, a.media.destination);
+        assertEquals("초안 유지", chat.draft.text);
+    }
+
+    private void layoutChat() {
+        View root = a.findViewById(R.id.root);
+        root.measure(
+                View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(844, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 390, 844);
+        root.getViewTreeObserver().dispatchOnPreDraw();
+    }
+
+    private void assertBottom() {
+        View last = chat.list.getChildAt(chat.list.getChildCount() - 1);
+        assertEquals(
+                chat.list.getHeight() - chat.list.getPaddingBottom(),
+                last.getBottom()
+                        + ((ViewGroup.MarginLayoutParams) last.getLayoutParams()).bottomMargin);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void longRunningRowFollowsItsBottomUntilReaderScrollsUp() throws Exception {
+        a.findViewById(R.id.login).setVisibility(View.GONE);
+        a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+        chat.current = obj("session_id", second, "backend", "codex");
+        String line = "진행 상황을 확인하고 있습니다.\n\n";
+        JSONObject message = obj("content", line.repeat(60));
+        JSONObject turn =
+                obj(
+                        "turn_id",
+                        "work",
+                        "status",
+                        "running",
+                        "input",
+                        obj("content", "자료 확인"),
+                        "message",
+                        message);
+        chat.update(turn);
+        layoutChat();
+        assertTrue(chat.list.getChildAt(0).getHeight() > chat.list.getHeight() * 2);
+        assertBottom();
+        chat.list.scrollBy(0, -220);
+        int top = chat.list.getChildAt(0).getTop();
+        message.put("content", line.repeat(64));
+        chat.transcript.updateWork(0);
+        layoutChat();
+        assertEquals(top, chat.list.getChildAt(0).getTop());
+        chat.list.scrollBy(0, 10000);
+        chat.collapse(true);
+        layoutChat();
+        chat.collapse(false);
+        layoutChat();
+        assertBottom();
+        for (int i = 65; i <= 68; i++) {
+            message.put("content", line.repeat(i));
+            chat.transcript.updateWork(0);
+            layoutChat();
+            assertBottom();
+        }
+        turn.put("approvals", new JSONArray().put(sample()));
+        chat.update(turn);
+        layoutChat();
+        assertBottom();
+        chat.view.findViewById(R.id.approvalJump).performClick();
+        layoutChat();
+        View row = chat.list.getChildAt(0);
+        assertEquals(
+                chat.list.getPaddingTop(),
+                row.getTop() + row.findViewById(R.id.pendingApprovals).getTop());
+        chat.list.scrollBy(0, 10000);
+        chat.update(new JSONObject(turn.toString()));
+        layoutChat();
+        assertBottom();
+        JSONObject clock =
+                obj(
+                        "id",
+                        "clock",
+                        "scope",
+                        "time_extension",
+                        "title",
+                        "작업 시간 연장",
+                        "details",
+                        "이 단계의 실행 시간 15분을 모두 사용했습니다. 10분 더 진행할까요?");
+        turn.put("approvals", new JSONArray().put(clock));
+        chat.update(turn);
+        layoutChat();
+        assertBottom();
+        ViewGroup pending = chat.list.findViewById(R.id.pendingApprovals);
+        assertTrue(pending.getTop() + chat.list.getChildAt(0).getTop() >= 0);
+        assertNotNull(find(pending, "10분 연장"));
+        RenderTest.capture(a.findViewById(R.id.root), "time-extension");
+        assertTrue(writes.isEmpty());
+    }
+
+    private JSONObject longPlan() {
+        a.findViewById(R.id.login).setVisibility(View.GONE);
+        a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+        chat.current = obj("session_id", second, "backend", "codex");
+        JSONObject turn =
+                obj(
+                        "turn_id", "plan",
+                        "status", "completed",
+                        "input", obj("content", "자료를 확인해 주세요.\n\n".repeat(22)),
+                        "plan", obj("phase", "executing"),
+                        "message", obj("content", "계획완료\n실행중 (0/4)\n\n* 첫 번째 자료 확인"));
+        chat.update(turn);
+        layoutChat();
+        assertBottom();
+        return turn;
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void planScrollKeepsProgressVisibleAcrossRefreshes() throws Exception {
+        JSONObject turn = longPlan();
+        View row = chat.list.getChildAt(0);
+        TextView question = row.findViewById(R.id.requestText);
+        assertTrue(row.getTop() < -200);
+        assertTrue(question.isTextSelectable());
+        assertTrue(question.requestFocus());
+        chat.list.stopScroll();
+        chat.list.scrollBy(0, 10000);
+        layoutChat();
+        for (int i = 0; i < 3; i++) {
+            turn.put("reports", new JSONArray().put(obj("current", "확인 중 " + i)));
+            chat.update(new JSONObject(turn.toString()));
+            layoutChat();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(800, TimeUnit.MILLISECONDS);
+            assertBottom();
+            assertEquals(View.VISIBLE, chat.prompt.getVisibility());
+        }
+        chat.list.scrollBy(0, -180);
+        int top = chat.list.getChildAt(0).getTop();
+        chat.update(new JSONObject(turn.toString()));
+        layoutChat();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(800, TimeUnit.MILLISECONDS);
+        assertEquals(top, chat.list.getChildAt(0).getTop());
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void planScrollKeepsSelectionWhenQuestionIsUnchanged() throws Exception {
+        JSONObject turn = longPlan();
+        TextView question = chat.list.findViewById(R.id.requestText);
+        android.text.Selection.setSelection((android.text.Spannable) question.getText(), 3, 8);
+        chat.update(new JSONObject(turn.toString()));
+        layoutChat();
+        TextView updated = chat.list.findViewById(R.id.requestText);
+        assertEquals(3, updated.getSelectionStart());
+        assertEquals(8, updated.getSelectionEnd());
+        turn.put("input", obj("content", "수정된 질문"));
+        chat.update(turn);
+        layoutChat();
+        assertEquals("수정된 질문", chat.list.<TextView>findViewById(R.id.requestText).getText().toString());
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void planScrollDoesNotCollapsePromptOnProgrammaticMotion() {
+        longPlan();
+        chat.list.smoothScrollBy(0, -150);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(750, TimeUnit.MILLISECONDS);
+        assertFalse(chat.history.atEnd());
+        assertEquals(View.VISIBLE, chat.prompt.getVisibility());
     }
 }

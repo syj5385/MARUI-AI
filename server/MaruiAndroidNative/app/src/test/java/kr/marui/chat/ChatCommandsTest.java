@@ -6,6 +6,7 @@ import static kr.marui.chat.Json.*;
 import static org.junit.Assert.*;
 
 import android.view.*;
+import android.view.autofill.AutofillValue;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 
@@ -59,6 +60,25 @@ public class ChatCommandsTest {
         controller.close();
     }
 
+    @Test
+    public void statusShowsTokenBreakdown() throws Exception {
+        chat.current = obj("instant", true, "session_id", first);
+        JSONObject usage = obj("input_tokens", 100, "cached_input_tokens", 81,
+                "output_tokens", 7, "total_tokens", 107, "model_calls", 3,
+                "auxiliary", obj("requests", 2, "total_tokens", 35, "unreported", 1));
+        chat.transcript.items.add(obj("usage", usage));
+        chat.prompt.setText("/st");
+        items.getChildAt(0).performClick();
+        assertEquals("세션 정보", title());
+        String content = org.robolectric.Shadows.shadowOf(a.dialogs.get(0).getWindow().getDecorView()).innerText();
+        assertTrue(content, content.contains("캐시 재사용 81 · 캐시 제외 입력 19"));
+        assertTrue(content.contains("모델 호출 3회"));
+        assertTrue(content.contains("보조 요청 2건 · 별도 35 토큰 · 미집계 1건"));
+        assertFalse(Sessions.usageText(obj("total_tokens", 12)).contains("캐시"));
+        assertTrue(Sessions.usageText(obj("context_used_tokens", 3, "context_window_tokens", 50))
+                .contains("3 / 50"));
+    }
+
     private String title() {
         assertEquals(1, a.dialogs.size());
         return a.dialogs.get(0).<TextView>findViewById(R.id.pageTitle).getText().toString();
@@ -66,6 +86,24 @@ public class ChatCommandsTest {
 
     private void key(int code) {
         assertTrue(chat.prompt.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code)));
+    }
+
+    @Test
+    public void chatPromptsRejectCredentialAutofillInBothPanes() throws Exception {
+        a.split(first);
+        await(() -> a.secondary.isInstant());
+        for (Chat pane : new Chat[] {chat, a.secondary}) {
+            EditText prompt = pane.prompt;
+            assertTrue(prompt.requestFocus());
+            assertTrue(prompt.isEnabled());
+            assertFalse(prompt.isImportantForAutofill());
+            assertEquals(View.AUTOFILL_TYPE_NONE, prompt.getAutofillType());
+            prompt.setText("작성 중인 초안");
+            assertNull(prompt.getAutofillValue());
+            prompt.autofill(AutofillValue.forText("unexpected"));
+            assertEquals("작성 중인 초안", prompt.getText().toString());
+            assertEquals("작성 중인 초안", pane.draft.text);
+        }
     }
 
     @Test

@@ -176,6 +176,7 @@ class Controller:
         self.pool = None
         self.listeners = {}
         self.disks = {}
+        self.policies = {}
         self.lock = asyncio.Lock()
 
     async def apply(self, desired):
@@ -183,6 +184,7 @@ class Controller:
             if self.pool:
                 await self.pool.reconcile(desired)
             desired={k:v for k,v in desired.items() if v.get("ubuntu",True)}
+            self.policies = desired
             owned = await command("docker", "ps", "-a", "--filter", f"label={LABEL}={self.namespace}",
                                   "--format", '{{.Names}} {{.State}}')
             states = dict(row.split() for row in owned.splitlines())
@@ -280,6 +282,55 @@ class Controller:
             return "busy"
         return "ready"
 
+    async def reset(self, request):
+        data = await request.json()
+        scope = request.match_info["scope"]
+        if not re.fullmatch("[0-9a-f]{64}", scope) or not re.fullmatch("[0-9a-f]{32}", str(data.get("ticket",""))):
+            raise web.HTTPBadRequest()
+        async with self.lock:
+            policy = self.policies.get(scope)
+            if not policy or scope not in self.disks or policy["disk_gib"] != data.get("disk_gib"):
+                raise web.HTTPConflict()
+            if self.pool and any(s["spec"]["scope"] == scope for s in self.pool.active.values()):
+                raise web.HTTPConflict()
+            name = "marui-" + self.namespace + "-" + scope
+            volume = self.disks[scope][1]
+            if not re.fullmatch(re.escape(name) + "-loop[0-9]+", volume):
+                raise web.HTTPConflict()
+            actual = await command("docker", "inspect", "--format",
+                '{{index .Config.Labels "local.marui.root-volume"}}', name)
+            if actual != volume:
+                raise web.HTTPConflict()
+            # Never replay a destructive operation, even after a lost HTTP response.
+            ticket = self.root / scope / ("reset-" + data["ticket"])
+            try:
+                ticket.touch(exist_ok=False, mode=0o600)
+            except FileExistsError:
+                raise web.HTTPConflict()
+            listener = self.listeners.pop(scope, None)
+            sock = self.root / (scope[:24] + ".sock")
+            if listener:
+                listener.close()
+                await listener.wait_closed()
+                sock.unlink(missing_ok=True)
+            await command("docker", "stop", "-t", "3", name)
+            await command("docker", "rm", name)
+            self.disks.pop(scope, None)
+            # The helper sees only this key's backing file. Refuse a stale loop mapping.
+            await command("docker", "volume", "rm", volume)
+            await command("docker", "run", "--rm", "--network", "none", "--read-only",
+                "--cap-drop", "ALL", "--cap-add", "SYS_ADMIN", "--cap-add", "MKNOD",
+                *helper_security("disk"), "--device", "/dev/loop-control", "--device-cgroup-rule", "b 7:* rwm",
+                "--tmpfs", "/tmp:size=16m", "-v", name + "-disk:/disk",
+                "--entrypoint", "/bin/sh", IMAGE, "-ec",
+                'cd /disk; umask 077; dev=/dev/loop"$1"; mknod "$dev" b 7 "$1"; '
+                'test "$(losetup -j /disk/rootfs.ext4 | cut -d: -f1)" = "$dev"; '
+                'truncate -s 0 reset.partial; truncate -s "$2"G reset.partial; '
+                'mkfs.ext4 -q -F -m 0 reset.partial; losetup -d "$dev"; '
+                'mv -f reset.partial rootfs.ext4', "reset", volume.rsplit("loop",1)[1], str(policy["disk_gib"]))
+            state = await self.ensure(name, scope, sock, policy, {}, policy.get("ram_gib",1))
+            return web.json_response({"state":state})
+
     async def sync(self, request):
         desired = await request.json()
         if not isinstance(desired, dict) or any(
@@ -314,6 +365,7 @@ def main():
     ctl.pool = Pool(ctl, command, "llm-gateway-tool-runtime:dev51")
     ctl.pool.register(app)
     app.router.add_put("/desired", ctl.sync)
+    app.router.add_post("/reset/{scope}", ctl.reset)
     web.run_app(app, path=str(socket), access_log=None)
 
 

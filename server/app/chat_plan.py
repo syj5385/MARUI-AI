@@ -99,9 +99,8 @@ def guidance(turn):
         'use an authorized public search route following USER.md. Do not plan terminal, file creation or player implementation just to show a link. '
         + turn.get("development_guidance", "") + " "
         'For Gateway or direct tool reservations use one general/answer task to resolve inputs and save all times '
-        'together via schedule_tools. Do not repeat a saved schedule. Respect the requested channel and USER.md. '
-        'For Marui Home send the whole request to marui/relay once with every time, action and repetition intact. '
-        'The app schedules the action. Never turn it into immediate device control. '
+        'together via schedule_tools. Default new schedules to notify=true without asking. Set false only on explicit opt-out for this schedule. Do not repeat a saved schedule. Respect the requested channel and USER.md. '
+        'Never turn a scheduled action into immediate device control. '
         'In each request specify the intended use of the result and the concrete conditions it must satisfy. '
         'For comparisons ask for the criteria that determine the choice. For implementation or handoff, request '
         'the prerequisites, procedure and observable checks needed by the next reader or task. When the answer '
@@ -221,7 +220,7 @@ async def results(db, parent, now):
                json_extract(m.result_json, '$.execution') AS execution,r.request_id,r.status AS relay_status,r.reply,r.message,
                r.created_at,r.completed_at,r.claimed_at,
                EXISTS(SELECT 1 FROM turn_notices n WHERE n.code IN
-                   ('approval_user_denied','approval_policy_denied','approval_timed_out')
+                   ('approval_user_denied','approval_policy_denied','approval_timed_out','time_extension_stopped')
                    AND (n.turn_id=t.turn_id OR n.turn_id IN
                         (SELECT turn_id FROM turns WHERE service_task_id=m.task_id))) AS declined
         FROM service_batch_parts p JOIN turns t ON t.turn_id=p.part_turn_id

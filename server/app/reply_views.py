@@ -60,7 +60,7 @@ with {"display":"exact filename"}. The chat applies a device-local width ratio t
 including existing previews with width hints. Never assume a fixed size or add a width slider to the card.
 Put a chart and legend side by side only when space permits. Let all content determine height.
 Wrap labels, stack fields and scale media proportionally. Do not clip content or add vertical scroll regions.
-The chat provides 펼치기 for full screen and a back control. Do not duplicate these controls or resize the document to fit. For reuse use {"reuse":"exact recent ref"} with an empty body. Supported
+The final Markdown answer stays inline. Chat provides 펼치기 and back for each expandable preview. Do not duplicate these controls or resize the document to fit. For reuse use {"reuse":"exact recent ref"} with an empty body. Supported
 extensions: marui.json, html, jpg, jpeg, png, gif, heic, heif, mp3, wav, ogg, mp4, mov, mkv, webm. Describe only results actually produced. Revisions are new files
 in the current turn; preserve the earlier version. When source is needed to revise a recent HTML preview,
 use general_fact_lookup(service="gateway", connector="reply_views", tool="read_html", arguments={"ref":ref,

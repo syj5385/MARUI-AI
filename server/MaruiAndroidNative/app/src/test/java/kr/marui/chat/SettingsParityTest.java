@@ -258,11 +258,42 @@ public class SettingsParityTest {
     }
 
     @Test
+    public void whiteThemesKeepTheirAccentAfterReload() throws Exception {
+        Page panel = new Page(a, "테마");
+        settings.themes(panel);
+        assertTrue(text(panel.body).contains("화이트"));
+        Set<Integer> accents = new HashSet<>();
+        int index = 1; // System selection comes first.
+        for (JSONObject theme : rows(a.theme.labels, "themes")) {
+            if (!"white".equals(str(theme, "group"))) continue;
+            View tile = views(panel.body, R.id.themeRow).get(index);
+            assertEquals(str(theme, "name"), tile.getContentDescription());
+            tile.performClick();
+            assertTrue(views(panel.body, R.id.themeRow).get(index++).isSelected());
+            Appearance saved = new Appearance(a);
+            assertEquals(str(theme, "id"), saved.prefs.getString("marui-chat-theme", ""));
+            assertFalse(saved.dark);
+            assertEquals(Color.WHITE, saved.bg);
+            assertEquals(Color.WHITE, saved.surface);
+            assertEquals(saved.color(theme, "accent"), a.theme.accent);
+            assertEquals(a.theme.accent, saved.accent);
+            assertTrue(accents.add(saved.accent));
+            for (int fg : new int[] {saved.text, saved.muted, saved.accent}) {
+                for (int bg : new int[] {saved.bg, saved.soft, saved.bubble}) {
+                    assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(fg, bg) >= 4.5);
+                }
+            }
+            if (index == 2) RenderTest.capture(panel.page, "white-themes");
+        }
+        assertEquals(6, accents.size());
+    }
+
+    @Test
     public void displayAndFonts() throws Exception {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         RenderTest.capture(panel.page, "themes-grid");
-        assertEquals(21, views(panel.body, R.id.themeRow).size());
+        assertEquals(27, views(panel.body, R.id.themeRow).size());
         assertEquals(2, panel.body.<LinearLayout>findViewById(R.id.swatch).getChildCount());
         views(panel.body, R.id.themeRow).get(2).performClick();
         assertTrue(views(panel.body, R.id.themeRow).get(2).isSelected());
@@ -312,7 +343,7 @@ public class SettingsParityTest {
         RenderTest.capture(memory, "context-change");
         await(() -> a.instant.optInt("context_minutes") == 60);
         assertEquals(16384, a.instant.getInt("context_limit"));
-        new Automation(a.primary).preferences(true);
+        new Automation(a.primary).preferences(Automation.Section.AI);
         View auto = top().findViewById(R.id.page);
         await(() -> views(auto, R.id.field).size() == 5);
         RenderTest.capture(auto, "proactive-settings");

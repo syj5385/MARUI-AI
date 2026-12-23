@@ -474,8 +474,7 @@ final class SkillLibrary {
                 p.action(
                         "선택한 도구 " + selected.size() + "개",
                         () -> {
-                            Page actions = new Page(a, "선택한 도구 " + selected.size() + "개");
-                            actions.compact();
+                            Page actions = new Page(a, "선택한 도구 " + selected.size() + "개", Page.Size.COMPACT);
                             JSONArray targets = new JSONArray();
                             for (Entry e : entries)
                                 if (selected.contains(e.id))

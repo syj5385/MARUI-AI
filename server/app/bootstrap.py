@@ -92,7 +92,7 @@ async def handle(service, turn):
     async with db.tx():
         row = await db.one("""SELECT w.*,c.codex_access,c.claude_access,c.antigravity_access FROM workspace_setup w
             JOIN clients c USING(owner_id) WHERE owner_id=? AND c.enabled=1""", (owner,))
-        if not row:
+        if not row or row["state"] in ("card", "card_saved", "card_later"):
             return False
         if row["pending"] and row["session_id"] == sid and row["state"] in ("done", "deferred"):
             task = await db.one("""SELECT t.input,t.created_at FROM turns t JOIN turns last

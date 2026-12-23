@@ -19,6 +19,7 @@ import java.util.*;
  * endpoint and never calls chat, retry or tool execution.
  */
 final class Approvals {
+    static final long WAIT_MS = 5 * 60 * 1000L;
     static final String LINK_ONLY = "계정 연결만 갱신했습니다. 이전 작업은 실행하지 않았습니다. 기기 제어 등은 별도로 요청하세요.";
     final Chat chat;
     final MainActivity a;
@@ -29,6 +30,8 @@ final class Approvals {
         String feedback = "", nonce = "";
         long until;
         JSONObject review;
+        String name = "";
+        final Set<String> skills = new LinkedHashSet<>();
         WeakReference<LinearLayout> host = new WeakReference<>(null);
     }
 
@@ -232,11 +235,48 @@ final class Approvals {
         }
     }
 
+    static List<JSONObject> groups(JSONObject turn) {
+        List<JSONObject> result = new ArrayList<>();
+        if (arr(turn, "approvals").length() > 0) result.add(turn);
+        if (turn.has("plan")) result.addAll(rows(child(turn, "plan"), "approvals"));
+        for (String key : new String[] {"service_forward", "marui_forward", "service_batch"}) {
+            JSONObject service = turn.optJSONObject(key);
+            if (service == null) continue;
+            if (arr(service, "approvals").length() > 0) result.add(service);
+            for (JSONObject part : rows(service, "parts"))
+                if (arr(part, "approvals").length() > 0) result.add(part);
+        }
+        return result;
+    }
+
+    static boolean extending(JSONObject turn) {
+        for (JSONObject group : groups(turn))
+            for (JSONObject request : rows(group, "approvals"))
+                if ("time_extension".equals(str(request, "scope"))) return true;
+        return false;
+    }
+
+    static int count(JSONObject turn) {
+        if (!turn.has("plan")
+                && !turn.has("service_forward")
+                && !turn.has("marui_forward")
+                && !turn.has("service_batch")) {
+            JSONArray direct = turn.optJSONArray("approvals");
+            return direct == null ? 0 : direct.length();
+        }
+        int count = 0;
+        for (JSONObject group : groups(turn)) count += arr(group, "approvals").length();
+        return count;
+    }
+
     void mount(LinearLayout parent, String path, JSONObject data, boolean expired) {
         State s = states.computeIfAbsent(path, k -> new State());
         LinearLayout card =
                 (LinearLayout) a.getLayoutInflater().inflate(R.layout.item_approval, parent, false);
         parent.addView(card);
+        card.setTag("card");
+        int pad = a.theme.dp(12);
+        card.setPadding(pad, pad, pad, pad);
         s.host = new WeakReference<>(card);
         render(path, data, expired, s);
     }
@@ -264,23 +304,43 @@ final class Approvals {
             state.feedback = LINK_ONLY;
         }
         String raw = "", hint;
-        if (expired && state.review == null) {
+        if (!expired && "time_extension".equals(str(data, "scope"))) {
+            fact(body, "", str(data, "details"));
+            hint = "5분 안에 선택하지 않으면 작업을 종료합니다. 연장한 10분이 지나면 다시 묻습니다.";
+            if (!state.done) {
+                action(actions, "종료", state, () -> decide(path, data, false, state, "deny"));
+                action(
+                        actions,
+                        "10분 연장",
+                        state,
+                        () -> decide(path, data, false, state, "extend_time"));
+            }
+        } else if (expired && state.review == null) {
             fact(body, str(data, "name"), str(data, "target"));
-            hint = "90초가 지나 이전 재승인 요청이 만료됐습니다. 새 카드에서 연결만 갱신할 수 있습니다.";
+            hint = "이전 재승인 요청이 만료됐습니다. 새 카드에서 연결만 갱신할 수 있습니다.";
             if (!state.done)
                 action(
                         actions,
                         "새 재승인 카드 열기",
                         state,
                         () -> decide(path, data, true, state, "open"));
+        } else if (!vault && !temp && data.optJSONObject("execution") == null) {
+            raw = describeRequest(body, data);
+            hint = "요청 후 5분 안에 결정해 주세요.";
+            if (serviceApproval(data))
+                hint +=
+                        "\n‘이 서비스에서 자동 승인’을 누르면 이번 작업을 실행하고 이후 "
+                                + str(child(data, "runner_service"), "name", "이 서비스")
+                                + "의 러너 파일 수정과 셸 실행을 모두 자동 승인합니다.";
+            if (!state.done) requestActions(path, data, body, actions, state);
         } else {
             if (vault) {
                 fact(body, "", expired ? "기존 계정 연결만 갱신할까요?" : "도구가 변경됐습니다. 기존 계정을 이 도구에 계속 연결할까요?");
                 raw = account(body, expired ? state.review : child(data, "vault_review"));
                 hint =
                         expired
-                                ? "90초 안에 승인하면 연결만 갱신합니다. 이전 작업은 실행하지 않습니다."
-                                : "90초 안에 재승인하면 남은 작업을 이어갑니다. 도구 실행에는 기존 승인 설정이 적용됩니다.";
+                                ? "5분 안에 승인하면 연결만 갱신합니다. 이전 작업은 실행하지 않습니다."
+                                : "5분 안에 재승인하면 남은 작업을 이어갑니다. 도구 실행에는 기존 승인 설정이 적용됩니다.";
             } else {
                 raw = execution(body, data);
                 hint =
@@ -291,6 +351,7 @@ final class Approvals {
             if (!state.done) {
                 if (!vault
                         && !temp
+                        && data.optJSONObject("execution") != null
                         && (!data.optBoolean("vault_confirmation")
                                 || !"auto".equals(str(child(data, "execution"), "mode")))) {
                     hint =
@@ -298,14 +359,14 @@ final class Approvals {
                                     + " 따릅니다.";
                     action(
                             actions,
-                            "자동 승인",
+                            data.optBoolean("vault_auto_available") ? "도구 자동 승인" : "자동 승인",
                             state,
-                            () ->
-                                    Page.confirm(
-                                            a,
-                                            "앞으로도 같은 도구를 자동 승인할까요?",
-                                            "자동 승인",
-                                            () -> decide(path, data, false, state, "tool_auto")));
+                            () -> decide(path, data, false, state, "tool_auto"));
+                }
+                if (!vault && !temp && data.optBoolean("vault_auto_available")) {
+                    hint = "승인하면 이번 작업을 실행합니다. 비밀값 자동 승인은 이 도구와 대상에 연결된 계정에 계속 적용됩니다. 도구 실행 설정은 별도입니다.";
+                    action(actions, "비밀값 자동 승인", state,
+                            () -> decide(path, data, false, state, "vault_auto"));
                 }
                 if (!vault && !temp && data.optBoolean("repeat_read"))
                     action(
@@ -345,6 +406,124 @@ final class Approvals {
         a.theme.paint(card);
     }
 
+    private String describeRequest(LinearLayout body, JSONObject data) {
+        JSONObject preview = child(data, "project_preview");
+        for (String key : new String[] {"purpose", "expected_changes", "file_impact"})
+            fact(body, "", str(preview, key));
+        String raw = str(data, "details");
+        JSONObject info = parse(raw);
+        if (info == null) {
+            fact(body, "", raw);
+            return "";
+        }
+        if (info.has("entry") && info.has("source")) {
+            JSONObject entry = child(info, "entry");
+            fact(body, "", str(entry, "description"));
+            fact(body, "사용 권한", permissions(a.theme, arr(entry, "operations"), false));
+            for (JSONObject field : rows(entry, "secret_fields"))
+                fact(body, "전달 정보", str(field, "label"));
+        } else if ("import".equals(str(info, "action"))) {
+            fact(body, "설치할 패키지", str(info, "package"));
+            fact(body, "가져올 파일", str(info, "name"));
+            JSONArray files = arr(info, "files");
+            for (int i = 0; i < files.length(); i++) fact(body, "", files.optString(i));
+        } else if ("optimize".equals(str(info, "action"))) {
+            fact(body, "요청 위치", "instant".equals(str(info, "channel")) ? "Instant" : "일반 대화");
+            fact(body, "", "현재 키에 저장한 최적화 설정을 사용합니다. 적용할 조건은 기술 정보에서 확인하세요.");
+        } else if (info.has("source") && info.has("language")) {
+            fact(body, "실행 환경", str(info, "language"));
+            fact(body, "", "파일 변경 가능성이 있습니다. 승인 전에 기술 정보에서 실제 명령을 확인하세요.");
+        } else inputs(body, info.has("rawInput") ? child(info, "rawInput") : info, null);
+        return raw;
+    }
+
+    private boolean serviceApproval(JSONObject data) {
+        return data.has("runner_service") && "service_terminal".equals(str(data, "scope"));
+    }
+
+    private void requestActions(
+            String path, JSONObject data, LinearLayout body, LinearLayout actions, State s) {
+        java.util.function.Consumer<String> send = verb -> decide(path, data, false, s, verb);
+        action(actions, "거절", s, () -> send.accept("deny"));
+        if (data.has("collision")) {
+            EditText name =
+                    (EditText) a.getLayoutInflater().inflate(R.layout.item_input, body, false);
+            name.setHint("새 도구 이름");
+            name.setContentDescription("새 도구 이름");
+            name.setFilters(
+                    new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(48)});
+            name.setSaveEnabled(false);
+            name.setText(s.name);
+            name.setEnabled(!s.busy);
+            name.addTextChangedListener(
+                    new android.text.TextWatcher() {
+                        public void beforeTextChanged(CharSequence x, int st, int n, int after) {}
+
+                        public void onTextChanged(CharSequence x, int st, int before, int n) {
+                            s.name = x.toString();
+                        }
+
+                        public void afterTextChanged(android.text.Editable x) {}
+                    });
+            body.addView(name);
+            action(
+                    actions,
+                    "새 이름으로 설치",
+                    s,
+                    () -> {
+                        if (!s.name.trim().matches("[a-z][a-z0-9_]{0,47}")) {
+                            name.setError("영문 소문자로 시작하는 소문자·숫자·밑줄 1~48자를 입력하세요.");
+                            return;
+                        }
+                        send.accept("rename");
+                    });
+            if (child(data, "collision").optBoolean("replace"))
+                action(
+                        actions,
+                        "기존 스킬 교체 후 설치",
+                        s,
+                        () -> Page.confirm(a, "기존 스킬을 교체할까요?", "교체", () -> send.accept("replace")));
+            return;
+        }
+        if (data.has("skill_choices")) {
+            for (JSONObject item : rows(data, "skill_choices")) {
+                String id = str(item, "id");
+                CheckBox choice = new CheckBox(a);
+                choice.setText(str(item, "name"));
+                choice.setChecked(s.skills.contains(id));
+                choice.setEnabled(!s.busy);
+                choice.setOnCheckedChangeListener(
+                        (v, checked) -> {
+                            if (checked) s.skills.add(id);
+                            else s.skills.remove(id);
+                        });
+                body.addView(choice);
+            }
+            action(
+                    actions,
+                    "선택한 스킬 수정 허용",
+                    s,
+                    () -> {
+                        if (s.skills.isEmpty()) a.notice("수정을 허용할 스킬을 선택하세요.");
+                        else send.accept("skill_choices");
+                    });
+            return;
+        }
+        if (data.optBoolean("repeat_read"))
+            action(actions, "이번 요청에서 같은 조회 계속 허용", s, () -> send.accept("read_turn"));
+        if (!data.optBoolean("single_use") && !str(data, "scope").matches("general|general_other"))
+            action(actions, "이번 요청에서 계속 허용", s, () -> send.accept("allow_turn"));
+        if (serviceApproval(data))
+            action(actions, "이 서비스에서 자동 승인", s, () -> send.accept("allow_service"));
+        action(
+                actions,
+                data.has("packages")
+                        ? "전체 설치 승인"
+                        : data.has("skill_edit") ? "이 세션에서 수정 허용" : "이번만 허용",
+                s,
+                () -> send.accept("allow"));
+    }
+
     private void action(LinearLayout actions, String text, State state, Runnable run) {
         Button b = chat.button(actions, text, run);
         b.setTag("decision");
@@ -367,6 +546,8 @@ final class Approvals {
                                 ? obj("action", "open")
                                 : obj("action", verb, "nonce", s.nonce))
                         : obj("decision", verb);
+        if (verb.equals("rename")) set(body, "name", s.name.trim());
+        if (verb.equals("skill_choices")) set(body, "skills", new JSONArray(s.skills));
         s.busy = true;
         render(path, data, expired, s);
         Gateway api = a.api;
@@ -378,11 +559,15 @@ final class Approvals {
                     if (!expired) {
                         reset(
                                 s,
-                                verb.equals("deny")
-                                        ? "거절했습니다."
-                                        : verb.equals("vault_renew")
-                                                ? "재승인했습니다. 작업을 이어갑니다."
-                                                : "실행 결정을 전달했습니다.",
+                                verb.equals("extend_time")
+                                        ? "10분 연장을 요청했습니다."
+                                        : verb.equals("deny")
+                                                ? ("time_extension".equals(str(data, "scope"))
+                                                        ? "종료를 요청했습니다."
+                                                        : "거절했습니다.")
+                                                : verb.equals("vault_renew")
+                                                        ? "재승인했습니다. 작업을 이어갑니다."
+                                                        : "실행 결정을 전달했습니다.",
                                 true);
                         if (!verb.equals("deny")
                                 && arr(child(data, "execution"), "operations")
@@ -395,7 +580,7 @@ final class Approvals {
                         s.review = child(result, "vault_review");
                         s.nonce = str(result, "nonce");
                         s.feedback = "";
-                        s.until = SystemClock.elapsedRealtime() + 90000;
+                        s.until = SystemClock.elapsedRealtime() + Approvals.WAIT_MS;
                         long deadline = s.until;
                         a.ui.postDelayed(
                                 () -> {
@@ -404,7 +589,7 @@ final class Approvals {
                                         render(path, data, true, s);
                                     }
                                 },
-                                90000);
+                                Approvals.WAIT_MS);
                     } else if (verb.equals("renew")
                             && Boolean.TRUE.equals(result.opt("renewed"))
                             && Boolean.FALSE.equals(result.opt("executed"))) {

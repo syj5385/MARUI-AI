@@ -1,0 +1,187 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.ConversationTest.*;
+import static kr.marui.chat.Json.*;
+
+import static org.junit.Assert.*;
+
+import android.view.*;
+import android.widget.*;
+
+import org.json.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+@RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = 35, qualifiers = "ko-rKR-w320dp-h640dp-port")
+public class ImprovementsTest {
+    volatile JSONObject saved;
+    MainActivity a;
+
+    View find(View root, String text) {
+        if (root instanceof TextView t && text.contentEquals(t.getText())) return t;
+        if (root instanceof ViewGroup g)
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View v = find(g.getChildAt(i), text);
+                if (v != null) return v;
+            }
+        return null;
+    }
+
+    View top() {
+        return a.dialogs.get(a.dialogs.size() - 1).getWindow().getDecorView();
+    }
+
+    @Test
+    public void sharedListAndRegistrationLeaveDraftAlone() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            a = controller.get();
+            a.api =
+                    new Fake() {
+                        @Override
+                        JSONObject request(String url, String method, Object body, String key)
+                                throws Exception {
+                            if (!url.startsWith(Improvements.URL))
+                                return super.request(url, method, body, key);
+                            if ("POST".equals(method)) {
+                                assertFalse(str((JSONObject) body, "request_id").isEmpty());
+                                saved =
+                                        obj(
+                                                "id",
+                                                2,
+                                                "created_at",
+                                                120,
+                                                "content",
+                                                str((JSONObject) body, "content"));
+                                return saved;
+                            }
+                            JSONObject old = obj("id", 1, "created_at", 60, "content", "다른 키의 의견");
+                            return saved == null
+                                    ? obj("items", new JSONArray().put(old))
+                                    : url.endsWith("?before=2")
+                                            ? obj("items", new JSONArray().put(old))
+                                            : obj(
+                                                    "items",
+                                                    new JSONArray().put(saved),
+                                                    "next_before",
+                                                    2);
+                        }
+                    };
+            a.account = a.getSharedPreferences("board-test", 0);
+            a.connected = true;
+            a.findViewById(R.id.login).setVisibility(View.GONE);
+            a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+            Chat chat = a.primary;
+            chat.open("");
+            chat.prompt.setText("기존 초안");
+            TextView speech = chat.view.findViewById(R.id.speech);
+            assertEquals("개선 요구!!", speech.getText().toString());
+            assertEquals(View.VISIBLE, speech.getVisibility());
+            RenderTest.capture(a.findViewById(R.id.root), "board-chat");
+            speech.performClick();
+            await(() -> find(top(), "다른 키의 의견") != null);
+            RenderTest.capture(top().findViewById(R.id.page), "board-list");
+            find(top(), "개선 요구 작성").performClick();
+            EditText field = top().findViewById(R.id.field);
+            field.setText("  ");
+            find(top(), "등록").performClick();
+            assertNotNull(field.getError());
+            assertNull(saved);
+            field.setText("목록 검색");
+            find(top(), "등록").performClick();
+            await(() -> a.dialogs.size() == 1 && find(top(), "목록 검색") != null);
+            ((View) find(top(), "더 보기").getParent().getParent()).performClick();
+            await(() -> find(top(), "다른 키의 의견") != null);
+            top().findViewById(R.id.back).performClick();
+            await(() -> a.dialogs.isEmpty());
+            assertEquals("기존 초안", chat.prompt.getText().toString());
+        }
+    }
+
+    private void measurePanes(int width) {
+        View root = a.findViewById(R.id.root);
+        root.measure(
+                View.MeasureSpec.makeMeasureSpec(a.theme.dp(width), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(a.theme.dp(460), View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+    }
+
+    private TextView visibleSpeech(Chat chat) {
+        TextView speech = chat.view.findViewById(R.id.speech);
+        assertTrue("개선 요구 말풍선 표시", speech.isShown());
+        assertTrue(speech.isClickable());
+        assertTrue("speech width=" + speech.getWidth(), speech.getWidth() >= a.theme.dp(44));
+        assertTrue(speech.getHeight() >= a.theme.dp(40));
+        assertEquals("개선 요구!!", speech.getText().toString());
+        assertTrue(speech.getLayout().getHeight() <= speech.getHeight());
+        android.graphics.Rect rect = new android.graphics.Rect();
+        assertTrue(speech.getGlobalVisibleRect(rect));
+        assertEquals(speech.getWidth(), rect.width());
+        assertEquals(speech.getHeight(), rect.height());
+        return speech;
+    }
+
+    @Test
+    @Config(qualifiers = "ko-rKR-w840dp-h600dp-land-mdpi")
+    public void bothPanesOpenTheListWithoutSwitchingChats() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            a = controller.get();
+            a.api =
+                    new Fake() {
+                        @Override
+                        JSONObject request(String url, String method, Object body, String key)
+                                throws Exception {
+                            if (url.equals(Improvements.URL)) return obj("items", new JSONArray());
+                            return super.request(url, method, body, key);
+                        }
+                    };
+            assertFalse(a.findViewById(R.id.login).findViewById(R.id.speech).isShown());
+            a.account = a.getSharedPreferences("board-split", 0);
+            a.connected = true;
+            a.findViewById(R.id.login).setVisibility(View.GONE);
+            a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+            a.primary.open(first);
+            await(() -> a.primary.isInstant());
+            measurePanes(840);
+            visibleSpeech(a.primary);
+            a.split(second);
+            await(() -> second.equals(a.secondary.sid()));
+            measurePanes(840);
+            for (Chat pane : new Chat[] {a.primary, a.secondary}) {
+                View speech = visibleSpeech(pane);
+                android.graphics.Rect bounds = new android.graphics.Rect();
+                speech.getDrawingRect(bounds);
+                ((ViewGroup) pane.view).offsetDescendantRectToMyCoords(speech, bounds);
+                long now = android.os.SystemClock.uptimeMillis();
+                for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                    MotionEvent event =
+                            MotionEvent.obtain(
+                                    now, now, action, bounds.centerX(), bounds.centerY(), 0);
+                    assertTrue(pane.view.dispatchTouchEvent(event));
+                    event.recycle();
+                }
+                await(() -> !a.dialogs.isEmpty() && find(top(), "개선 요구 작성") != null);
+                top().findViewById(R.id.back).performClick();
+                await(() -> a.dialogs.isEmpty());
+                assertEquals(first, a.primary.sid());
+                assertEquals(second, a.secondary.sid());
+            }
+            set(a.secondary.current, "channel_type", "managed_service");
+            a.theme.font = 22;
+            a.theme.paint(a.panes);
+            a.secondary.controls();
+            for (int width : new int[] {600, 720, 840}) {
+                measurePanes(width);
+                visibleSpeech(a.primary);
+                visibleSpeech(a.secondary);
+            }
+            a.closePane(a.primary);
+            measurePanes(840);
+            visibleSpeech(a.primary);
+        }
+    }
+}

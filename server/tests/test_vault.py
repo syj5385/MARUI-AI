@@ -248,3 +248,23 @@ async def test_move_vault_link_requires_fresh_revision_and_free_destination(tmp_
             await vault.resolve(db,owner,script,{"device":"cam"},"general")
     finally:
         await db.db.close()
+
+
+@pytest.mark.asyncio
+async def test_interactive_copy_cannot_run_unattended(tmp_path,monkeypatch):
+    monkeypatch.setenv("GATEWAY_KEY_COPY_DIR",str(tmp_path/"keys"))
+    db=Store(tmp_path/"db")
+    await db.open()
+    try:
+        owner,script=await install(db)
+        item=(await modify(db,owner,"bind",**(binding(script)|{"mode":"ask"}),
+            values=dict(username="fixture-user",password="fixture-secret"),label="device"))["item"]
+        async with db.tx():
+            await db.run("INSERT INTO vault_interactive_items VALUES(?,?)",(owner,item))
+        args={"device":"cam"}
+        auth=await vault.resolve(db,owner,script,args,"general")
+        assert auth["interactive"] and auth["ask"]
+        with pytest.raises(SheetsMcpError,match="vault_interactive_required"):
+            await vault.resolve(db,owner,script,args,"general",schedule=True)
+    finally:
+        await db.close()

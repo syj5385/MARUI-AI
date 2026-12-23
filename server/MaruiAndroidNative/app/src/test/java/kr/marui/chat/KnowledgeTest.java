@@ -1,0 +1,65 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.ConversationTest.*;
+import static kr.marui.chat.Json.*;
+import static org.junit.Assert.*;
+import android.view.*;
+import android.widget.TextView;
+import org.json.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, qualifiers = "ko-rKR-w360dp-h720dp")
+public class KnowledgeTest {
+    @Test public void oldKey() throws Exception { check(false); }
+    @Test public void topicKey() throws Exception { check(true); }
+
+    static TextView find(View view, String text) {
+        if (view instanceof TextView t && text.contentEquals(t.getText())) return t;
+        if (view instanceof ViewGroup g) {
+            for (int i = 0; i < g.getChildCount(); i++) {
+                TextView match = find(g.getChildAt(i), text);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    void check(boolean modern) throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            a.connected = true;
+            a.account = a.getSharedPreferences("memory-layout",0);
+            String file = modern ? "knowledge/travel.md" : "MEMORY.md";
+            String base = "/v1/settings/memory";
+            a.api = new Fake() {
+                @Override JSONObject request(String path, String method, Object body, String key) {
+                    assertEquals("GET", method);
+                    if (path.equals(base+"/documents")) {
+                        JSONObject data = obj("paths", new JSONArray().put(file).put("memory/"));
+                        if (modern) set(data,"memory_layout","knowledge");
+                        return data;
+                    }
+                    assertEquals(base+"/documents/"+file, path);
+                    return obj("content",modern ? "---\ndescription: 여행 정보\n---\n# 제목\n기록 확인" : "기록 확인", "revision","v1");
+                }
+            };
+            new Settings(a.primary).documents(base);
+            View root = a.dialogs.get(0).getWindow().getDecorView();
+            await(() -> find(root,file) != null);
+            String message = Shadows.shadowOf(root).innerText();
+            assertEquals(modern,message.contains("날짜별 일지"));
+            assertEquals(modern,message.contains("description"));
+            assertEquals(modern,message.contains("자동 기억 선택에서 제외"));
+            assertEquals(!modern,message.contains("MEMORY.md"));
+            View target = find(root,file);
+            while (!target.isClickable()) target = (View)target.getParent();
+            target.performClick();
+            await(() -> a.dialogs.size()==2 && Shadows.shadowOf(a.dialogs.get(1).getWindow().getDecorView()).innerText().contains("기록 확인"));
+            assertEquals(modern, Shadows.shadowOf(a.dialogs.get(1).getWindow().getDecorView()).innerText().contains("여행 정보"));
+        }
+    }
+}

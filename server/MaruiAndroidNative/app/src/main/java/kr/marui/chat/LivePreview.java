@@ -94,7 +94,7 @@ final class LivePreview extends Previews.Card {
             chat.transcript.label(review, "계정 " + str(info, "account") + "의 인증 정보를 전달합니다.");
         String permissions = Approvals.permissions(a.theme, arr(info, "operations"), true);
         if (!permissions.isEmpty()) chat.transcript.label(review, "사용 권한 · " + permissions);
-        TextView hint = chat.transcript.label(review, "외부·내부 네트워크에 연결합니다. 90초 안에 선택하세요.");
+        TextView hint = chat.transcript.label(review, "외부·내부 네트워크에 연결합니다. 5분 안에 선택하세요. 자동 승인은 이후 같은 도구의 실행에도 적용되며 계정 승인은 별도 설정을 따릅니다.");
         hint.setTag("effect");
         hint.setPadding(a.theme.dp(8), a.theme.dp(8), a.theme.dp(8), a.theme.dp(8));
         a.theme.paint(hint);
@@ -115,18 +115,10 @@ final class LivePreview extends Previews.Card {
                 (LinearLayout)
                         a.getLayoutInflater().inflate(R.layout.item_preview_actions, review, false);
         review.addView(actions);
-        chat.button(
-                actions,
-                "자동 승인",
-                () ->
-                        Page.confirm(
-                                a,
-                                "이후 같은 도구의 실행도 자동 승인할까요? 계정 승인 설정은 유지됩니다.",
-                                "자동 승인",
-                                () -> s.start(nonce, true)));
+        chat.button(actions, "자동 승인", () -> s.start(nonce, true));
         chat.button(actions, "거절", () -> s.finish("재생을 취소했습니다."));
         chat.button(actions, "이번만 허용", () -> s.start(nonce, false));
-        a.ui.postDelayed(s.expire, 90000);
+        a.ui.postDelayed(s.expire, Approvals.WAIT_MS);
     }
 
     @Override

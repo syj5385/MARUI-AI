@@ -23,9 +23,10 @@
             <Button
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:id="@+id/older"
+                android:id="@+id/olderRetry"
                 android:tag="action" style="@style/Action"
-                android:text="@string/older_text"
+                android:text="@string/older_retry"
+                android:accessibilityLiveRegion="polite"
                 android:visibility="gone"
                 android:layout_gravity="center_horizontal" />
             <FrameLayout
@@ -85,6 +86,16 @@
                 android:layout_height="wrap_content"
                 android:id="@+id/queue"
                 android:orientation="vertical" />
+            <Button
+                android:id="@+id/approvalJump"
+                style="@style/Action"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="14dp"
+                android:layout_marginVertical="4dp"
+                android:accessibilityLiveRegion="polite"
+                android:tag="effect"
+                android:visibility="gone" />
             <include layout="@layout/view_composer" />
             <TextView
                 android:layout_width="match_parent"
@@ -94,6 +105,29 @@
                 android:text="@string/service_notice_text"
                 android:visibility="gone"
                 android:padding="16dp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/attachMenu"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="4dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+            <ImageButton
+                android:id="@+id/attachMedia"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@null"
+                android:contentDescription="@string/attach_media"
+                android:src="@drawable/ic_photo" />
+            <ImageButton
+                android:id="@+id/attachFile"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@null"
+                android:contentDescription="@string/attach_file"
+                android:tooltipText="@string/attach_file"
+                android:src="@drawable/ic_document" />
         </LinearLayout>
         <kr.marui.chat.SessionDrawer
             android:id="@+id/drawerOverlay"

@@ -62,11 +62,21 @@ public class DrawerSettingsTest {
                         16384,
                         "context_minutes",
                         30);
+        volatile boolean loggedOut;
+
+        @Override
+        void logout() {
+            loggedOut = true;
+        }
+
         volatile boolean reject;
+        volatile JSONObject pinRequest;
         List<String> puts = new CopyOnWriteArrayList<>();
 
         @Override
         JSONObject request(String url, String method, Object payload, String key) throws Exception {
+            if (method.equals("PATCH") && ((JSONObject) payload).has("pinned"))
+                pinRequest = (JSONObject) payload;
             if (method.equals("PUT")) {
                 puts.add(url);
                 if (reject) throw new IOException("저장 거부");
@@ -166,6 +176,56 @@ public class DrawerSettingsTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(450, TimeUnit.MILLISECONDS);
     }
 
+    private void assertFixedLogout(View panel, int scroller, int footer) {
+        ScrollView list = panel.findViewById(scroller);
+        ViewGroup bar = panel.findViewById(footer);
+        Button logout = CardTest.find(bar, "로그아웃");
+        assertNotNull(logout);
+        assertTrue(logout.isShown());
+        assertEquals(panel.getHeight(), bar.getBottom());
+        assertTrue(list.getBottom() <= bar.getTop());
+        assertTrue(logout.getWidth() > 0 && logout.getRight() <= bar.getWidth());
+        int[] before = new int[2], after = new int[2];
+        logout.getLocationInWindow(before);
+        list.scrollTo(0, list.getChildAt(0).getHeight());
+        assertTrue(list.getScrollY() > 0);
+        assertFalse(list.canScrollVertically(1));
+        logout.getLocationInWindow(after);
+        assertArrayEquals(before, after);
+        list.scrollTo(0, 0);
+        logout.getLocationInWindow(after);
+        assertArrayEquals(before, after);
+    }
+
+    @Test
+    public void logoutStaysBelowListsAndConfirmationCanBeCancelled() throws Exception {
+        c.view.findViewById(R.id.menu).performClick();
+        await(() -> !a.sessions.isEmpty());
+        idle();
+        for (int i = 0; i < 36; i++)
+            a.sessions.add(obj("session_id", "session_" + i, "name", "지난 대화 " + i));
+        a.drawer.menu.draw();
+        RenderTest.capture(root, "logout-list");
+        View panel = a.drawer.panel;
+        assertFixedLogout(panel, R.id.drawerScroll, R.id.bottom);
+        panel.findViewById(R.id.drawerLogout).performClick();
+        CardTest.find(a.dialogs.get(0).findViewById(R.id.decisions), "취소").performClick();
+        idle();
+        assertTrue(a.connected && !api.loggedOut && a.drawer != null);
+        panel.findViewById(R.id.settings).performClick();
+        idle();
+        View settings = a.dialogs.get(0).findViewById(R.id.page);
+        settings.measure(
+                View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(410, View.MeasureSpec.EXACTLY));
+        settings.layout(0, 0, 390, 410);
+        assertFixedLogout(settings, R.id.scroll, R.id.decisions);
+        CardTest.find(settings.findViewById(R.id.decisions), "로그아웃").performClick();
+        CardTest.find(a.dialogs.get(1).findViewById(R.id.decisions), "로그아웃").performClick();
+        await(() -> api.loggedOut);
+        assertFalse(a.connected);
+    }
+
     private void tapComposerGap() {
         ViewGroup box = c.view.findViewById(R.id.box);
         View plan = box.findViewById(R.id.plan), model = box.findViewById(R.id.model);
@@ -216,7 +276,176 @@ public class DrawerSettingsTest {
         assertTrue(c.prompt.isShown() && c.prompt.hasFocus());
         assertEquals("작성 중인 메시지", c.prompt.getText().toString());
         assertTrue(a.dialogs.isEmpty());
-        assertFalse(api.calls.stream().anyMatch(call -> call.endsWith("/cancel") || call.endsWith("/chat")));
+        assertFalse(
+                api.calls.stream()
+                        .anyMatch(call -> call.endsWith("/cancel") || call.endsWith("/chat")));
+    }
+
+    private LinearLayout actions(Sessions drawer, View more, String... expected) {
+        more.performClick();
+        idle();
+        assertTrue(a.dialogs.isEmpty());
+        assertSame(drawer, a.drawer.menu);
+        PopupWindow popup = drawer.actions;
+        assertTrue(popup.isShowing() && popup.isFocusable() && popup.isOutsideTouchable());
+        LinearLayout bar = (LinearLayout) popup.getContentView();
+        assertEquals(LinearLayout.HORIZONTAL, bar.getOrientation());
+        assertEquals(expected.length, bar.getChildCount());
+        assertTrue(popup.getWidth() <= a.drawer.panel.getWidth());
+        for (int i = 0; i < expected.length; i++) {
+            View icon = bar.getChildAt(i);
+            assertTrue(icon instanceof ImageButton && icon.isClickable());
+            assertEquals(expected[i], icon.getContentDescription());
+            assertEquals(expected[i], icon.getTooltipText());
+        }
+        return bar;
+    }
+
+    private View measureDialog(int available) {
+        android.app.Dialog dialog = a.dialogs.get(a.dialogs.size() - 1);
+        WindowManager.LayoutParams window = dialog.getWindow().getAttributes();
+        assertEquals(Gravity.CENTER, window.gravity);
+        assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, window.height);
+        assertTrue(window.width > 0 && window.width <= a.getResources().getConfiguration().screenWidthDp - 32);
+        View panel = dialog.findViewById(R.id.page);
+        panel.measure(View.MeasureSpec.makeMeasureSpec(window.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.AT_MOST));
+        panel.layout(0, 0, window.width, panel.getMeasuredHeight());
+        assertTrue(panel.getHeight() > 100 && panel.getHeight() <= available);
+        ViewGroup bar = panel.findViewById(R.id.decisions);
+        assertEquals(panel.getHeight(), bar.getBottom());
+        assertTrue(panel.findViewById(R.id.scroll).getBottom() <= bar.getTop());
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            View button = bar.getChildAt(i);
+            assertTrue(button.getWidth() >= 44 && button.getRight() <= bar.getWidth());
+        }
+        return panel;
+    }
+
+    @Test
+    @Config(qualifiers = "ko-rKR-w740dp-h360dp-land-mdpi")
+    public void dialogGrowsAndShrinksWithContentsAndKeepsActionsVisible() {
+        Page p = new Page(a, "확인", Page.Size.COMPACT);
+        TextView message = p.text("이 기기에서 로그아웃할까요?");
+        p.action("취소", p::close);
+        p.action("로그아웃", () -> fail("unexpected logout"));
+        int small = measureDialog(360).getHeight();
+        assertTrue(small < 180);
+        assertEquals(400, p.page.getWidth());
+        message.setText(String.join("", Collections.nCopies(80, "긴 확인 내용입니다. ")));
+        assertEquals(306, measureDialog(360).getHeight());
+        assertEquals(230, measureDialog(230).getHeight());
+        ScrollView scroll = p.page.findViewById(R.id.scroll);
+        int top = p.footer.getTop();
+        scroll.scrollTo(0, p.body.getHeight());
+        assertTrue(scroll.getScrollY() > 0);
+        assertFalse(scroll.canScrollVertically(1));
+        assertEquals(top, p.footer.getTop());
+        message.setText("취소할까요?");
+        assertEquals(small, measureDialog(360).getHeight());
+        p.footer.getChildAt(0).performClick();
+        assertFalse(p.open());
+    }
+
+    @Test
+    public void conversationActionsKeepListAndTargetChosenRow() throws Exception {
+        Sessions drawer = new Sessions(c);
+        drawer.show();
+        await(() -> !a.sessions.isEmpty());
+        idle();
+        JSONObject pinned = obj("session_id", "other", "name", "생활비", "pinned_at", "2026-12-22");
+        a.sessions.add(pinned);
+        drawer.draw();
+        idle();
+        View pinnedMore = drawer.p.body.findViewById(R.id.more);
+        String[] labels = {"고정 해제", "태그", "이름 변경", "삭제"};
+        actions(drawer, pinnedMore, labels);
+        RenderTest.capture(root, "session-actions", pinnedMore, drawer.actions);
+        drawer.dismissActions();
+        assertNull(drawer.actions);
+        assertSame(drawer, a.drawer.menu);
+        for (int i = 1; i < 4; i++) {
+            actions(drawer, pinnedMore, labels).getChildAt(i).performClick();
+            idle();
+            assertNull(drawer.actions);
+            assertEquals(1, a.dialogs.size());
+            View page = a.dialogs.get(0).findViewById(R.id.page);
+            assertEquals(
+                    new String[] {"", "태그 설정", "대화 이름 변경", "확인"}[i],
+                    page.<TextView>findViewById(R.id.pageTitle).getText());
+            assertTrue(measureDialog(844).getHeight() < 330);
+            if (i == 3) {
+                assertTrue(page.getHeight() < 230);
+                RenderTest.captureDialog(root, page, "delete-dialog");
+                assertFalse(page.findViewById(R.id.scroll).canScrollVertically(1));
+                LinearLayout body = page.findViewById(R.id.body);
+                assertTrue(((TextView) body.getChildAt(0)).getText().toString().contains("생활비"));
+            }
+            page.<LinearLayout>findViewById(R.id.decisions).getChildAt(0).performClick();
+            idle();
+            assertTrue(a.dialogs.isEmpty());
+        }
+        assertFalse(api.calls.stream().anyMatch(call -> call.startsWith("DELETE ")));
+        View normal = null;
+        for (int i = 0; i < drawer.p.body.getChildCount(); i++) {
+            View button = drawer.p.body.getChildAt(i).findViewById(R.id.more);
+            if (button != null && button != pinnedMore) normal = button;
+        }
+        assertNotNull(normal);
+        actions(drawer, normal, "상단에 고정", "태그", "이름 변경", "삭제").getChildAt(0).performClick();
+        await(() -> api.calls.contains("PATCH " + Gateway.S + "/" + second));
+        assertTrue(api.pinRequest.getBoolean("pinned"));
+        assertNull(drawer.actions);
+        assertEquals("", c.sid());
+        assertSame(drawer, a.drawer.menu);
+        View service = drawer.item(obj("session_id", "service", "channel_type", "managed_service"));
+        assertEquals(View.GONE, service.findViewById(R.id.more).getVisibility());
+    }
+
+    @Test
+    @Config(qualifiers = "ko-rKR-w840dp-h600dp-land-mdpi")
+    public void wideMenuLimitsServiceToSplitAndClosesWithDrawer() throws Exception {
+        Sessions drawer = new Sessions(c);
+        drawer.show();
+        await(() -> !a.sessions.isEmpty());
+        idle();
+        View more = drawer.p.body.findViewById(R.id.more);
+        actions(drawer, more, "화면 분할", "상단에 고정", "태그", "이름 변경", "삭제");
+        drawer.draw();
+        assertNull(drawer.actions);
+        View service = drawer.item(obj("session_id", "service", "channel_type", "managed_service"));
+        actions(drawer, service.findViewById(R.id.more), "화면 분할");
+        drawer.p.close();
+        assertNull(drawer.actions);
+    }
+
+    @Test
+    public void settingsRowsIndentOneLevelAndKeepFullTouchWidth() throws Exception {
+        new Settings(c).show();
+        View page = a.dialogs.get(0).findViewById(R.id.page);
+        RenderTest.capture(page, "settings-indent");
+        LinearLayout body = page.findViewById(R.id.body);
+        int headings = 0, rows = 0;
+        for (int i = 0; i < body.getChildCount(); i++) {
+            View item = body.getChildAt(i);
+            if (item instanceof Button) continue;
+            if (item instanceof TextView) {
+                assertEquals(0, item.getPaddingStart());
+                headings++;
+            } else {
+                assertEquals(a.theme.dp(16), item.getPaddingStart());
+                assertEquals(0, item.getPaddingEnd());
+                assertEquals(
+                        body.getWidth() - body.getPaddingLeft() - body.getPaddingRight(),
+                        item.getWidth());
+                assertTrue(item.isClickable());
+                rows++;
+            }
+        }
+        assertEquals(4, headings);
+        assertEquals(14, rows);
+        body.getChildAt(1).performClick();
+        assertEquals("일반 설정", a.dialogs.get(1).<TextView>findViewById(R.id.pageTitle).getText());
     }
 
     @Test
@@ -287,7 +516,7 @@ public class DrawerSettingsTest {
         menu.performClick();
         idle();
         c.view.findViewById(R.id.brand).performClick();
-        await(c::isInstant);
+        await(() -> c.sid().isEmpty() && a.drawer == null);
         assertNull(a.drawer);
     }
 
@@ -470,6 +699,58 @@ public class DrawerSettingsTest {
     }
 
     @Test
+    public void storageInboxAndMaintenance() throws Exception {
+        String tid="turn_44444444444444444444444444444444";
+        List<String> sent=new CopyOnWriteArrayList<>();
+        a.api=new Fake() {
+            @Override JSONObject request(String url,String method,Object payload,String key) throws Exception {
+                if(url.startsWith(ResultCenter.INBOX+"?"))return obj("through",1,"unread",1,"data",new JSONArray()
+                        .put(obj("title","아침 날씨","turn_id",tid,"summary","맑음","ready",1797985649)));
+                if(url.endsWith(tid))return obj("turn_id",tid,"status","completed","schedule_result",obj(),
+                        "message",obj("content","오늘은 맑습니다."),"ready",1797985649);
+                if(url.equals(ResultCenter.INBOX)){sent.add(payload.toString());return obj("unread",0);}
+                if(url.equals(ResultCenter.STORAGE))return obj("chat",1048576,"cache",3072,"results",100000,
+                        "workspace",204800,"channel","general","trash",0,"sessions",new JSONArray());
+                if(url.endsWith("/runner/channels"))return obj("enabled",true,"channels",obj("general",true));
+                if(url.endsWith("/runner/storage"))return obj("manage",true,"capacity",obj("total",8000000,"free",7000000,"used",1000000));
+                if(url.endsWith("/maintenance")){
+                    sent.add(payload.toString());
+                    return obj("ticket","test","count",2,"schedules",1,"ready",true,"linked",new JSONArray().put("파일 보고서"));
+                }
+                return super.request(url,method,payload,key);
+            }
+        };
+        ResultCenter.badge(c,3);
+        assertEquals("3",c.view.<TextView>findViewById(R.id.resultBadge).getText().toString());
+        RenderTest.capture(root,"result-header");
+        c.view.findViewById(R.id.resultInbox).performClick();
+        LinearLayout feed=a.dialogs.get(0).findViewById(R.id.body);
+        await(()->feed.getChildCount()>=3);
+        RenderTest.capture((View)feed.getRootView(),"result-list");
+        feed.getChildAt(1).performClick();
+        await(()->!sent.isEmpty());
+        assertTrue(sent.get(0).contains("read"));
+        assertEquals(View.GONE,c.view.findViewById(R.id.resultBadge).getVisibility());
+        a.closePages();
+        new ResultCenter(c).storage();
+        LinearLayout storage=a.dialogs.get(0).findViewById(R.id.body);
+        await(()->storage.getChildCount()>=10);
+        RenderTest.capture(storage.getRootView(),"account-storage");
+        a.closePages();
+        Page page=new Page(a,"상태 보기");
+        RunnerMonitor monitor=new RunnerMonitor(page,false);
+        await(()->monitor.workspace.getChildCount()==3);
+        RenderTest.capture(page.page,"runner-maintenance");
+        monitor.workspace.getChildAt(2).performClick();
+        await(()->sent.size()==2);
+        LinearLayout body=a.dialogs.get(1).findViewById(R.id.body);
+        await(()->body.getChildCount()>3);
+        assertTrue(sent.get(1).contains("reset"));
+        assertFalse(sent.get(1).contains("confirm"));
+        a.closePages();
+    }
+
+    @Test
     public void switchesAndUsage() throws Exception {
         Page page = new Page(a, "Runner");
         new Tools(c).runnerStatus(page);
@@ -477,7 +758,7 @@ public class DrawerSettingsTest {
         await(() -> pair.getChildCount() == 2);
         assertTrue(pair.getChildAt(0).findViewById(R.id.toggle) instanceof Switch);
         assertTrue(pair.getChildAt(1).findViewById(R.id.toggle) instanceof Switch);
-        new Automation(c).preferences(true);
+        new Automation(c).preferences(Automation.Section.AI);
         LinearLayout body = a.dialogs.get(1).findViewById(R.id.body);
         await(() -> body.getChildCount() > 1);
         assertTrue(body.getChildAt(1) instanceof Switch);

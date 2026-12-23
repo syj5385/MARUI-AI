@@ -5,6 +5,7 @@ import time
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from . import work_history
 from .backend import backend_message
 from .store import encoded
 from .sheets_mcp_client import SheetsMcpError
@@ -17,8 +18,13 @@ GUIDANCE = (
     "action or verified result, and optionally the next step and measured counts. Never guess progress, "
     "claim final success, repeat unchanged reports, wait just to report, or include reasoning, private "
     "instructions, credentials, raw records, commands or tool output. Only describe this request. "
-    "Reports appear as live text above the final answer card in general and Instant chat. The UI already shows elapsed time and job stages. Report new facts, not timer updates; send completed and total together only for measured units. If a report is rejected, omit sensitive details and continue the task. The Gateway relays delegated work automatically; "
-    "do not poll, repeat the request or invent service updates."
+    "In general, Instant, Plan and delegated work, the original chat keeps accepted current updates and tool names in expandable 작업 내역. Before using a custom tool or runner in multi-step work, report its concrete purpose in plain words when the tool name alone is unclear. Never include private details or repeat the tool list. A call or receipt is not proof of effect. Check actual results and report failures or uncertainty without replaying writes. The UI already shows elapsed time and job stages. Report new facts, not timer updates; send completed and total together only for measured units. If a report is rejected, omit sensitive details and continue the task. The Gateway relays delegated work automatically; "
+    "do not poll, repeat the request or invent service updates. "
+    "In interactive general, Instant, Plan and managed service turns the Gateway asks the owner "
+    "on a card after the execution budget (default 15 minutes per step) and after every 10-minute "
+    "extension. Do not ask for time in text, grant time, or restart work. A card expires after "
+    "5 minutes. Denial or expiry ends the step. Check existing results before resuming any later request. "
+    "Extensions do not grant tool access or change separate job limits."
 )
 
 
@@ -42,7 +48,7 @@ class Report(BaseModel):
         return self
 
 
-SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general and Instant chat. Use current and optional next. Pair completed with total only for measured work. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan or grant approval.",
+SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general and Instant chat. The original chat saves current in 작업 내역 alongside automatic tool activity, including delegated work. Use a short public current and optional next. Omit secrets, commands, arguments, raw data and reasoning. Never report planned steps as done. Pair completed with total only for measured work. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan, extend execution time or grant approval. Only the owner can extend an interactive step by 10 minutes on the Gateway card.",
         "inputSchema": Report.model_json_schema()}
 
 
@@ -53,22 +59,7 @@ async def publish(db, turn, signal, arguments):
         return False, encoded({"error": "invalid_progress"})
     tid = turn["turn_id"]
     async with db.tx():
-        # Bind both the producing turn and its destination to the authenticated task.
-        row = await db.one("""
-            SELECT COALESCE(p.batch_turn_id,src.turn_id) AS root, m.task_id,
-                   COALESCE(p.display_name,profile.display_name,m.service_id,'') AS label
-            FROM turns t JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
-            LEFT JOIN service_tasks m ON m.task_id=t.service_task_id AND m.owner_id=s.owner_id
-                AND m.service_session_id=s.session_id AND m.status='running'
-            LEFT JOIN managed_service_profiles profile ON profile.registration_id=m.registration_id
-            JOIN turns src ON src.turn_id=COALESCE(m.source_turn_id,t.turn_id)
-            LEFT JOIN service_batch_parts p ON p.part_turn_id=src.turn_id
-            JOIN turns root ON root.turn_id=COALESCE(p.batch_turn_id,src.turn_id) AND root.session_id=src.session_id
-            JOIN sessions dest ON dest.session_id=src.session_id AND dest.owner_id=s.owner_id
-            WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled=1
-              AND t.status='running' AND t.cancel_requested=0 AND root.cancel_requested=0
-              AND (t.service_task_id IS NULL OR m.source_session_id=src.session_id)
-        """, (tid, turn["session_id"], turn["owner_id"]))
+        row = await work_history.destination(db, turn)
         if not row or signal.is_set():
             return False, encoded({"error": "inactive_task"})
         previous = await db.one("SELECT payload, revision FROM work_reports WHERE turn_id=?", (tid,))
@@ -83,6 +74,10 @@ async def publish(db, turn, signal, arguments):
             VALUES(?,?,?,?,?,?,1) ON CONFLICT(turn_id) DO UPDATE SET
             payload=excluded.payload,updated_at=excluded.updated_at,revision=revision+1
         """, (tid, row["root"], row["task_id"], row["label"], encoded(report), now))
+        current = report["current"]
+        if "total" in report:
+            current += f" ({report['completed']}/{report['total']})"
+        await work_history.append(db, row, tid, "진행 보고 · " + current)
         if row["root"] == tid:
             await db.event(turn, "turn.report", report=report)
     return True, encoded({"updated": True})
@@ -121,12 +116,17 @@ class LiveJobs:
         self.owner = owner
         self.next_check = self.revalidate = 0
         self.signature = self.previous = None
+        self.history_revision = 0
+        self.history = None
 
     async def changed(self, db, sid, tid):
         now = time.monotonic()
         if now < self.next_check:
             return None
         self.next_check = now + .25
+        self.history = await work_history.snapshot(db, tid, self.history_revision)
+        if self.history:
+            self.history_revision = self.history["revision"]
         runtime = db.tool_runtime
         rows = await db.all("""SELECT job_id,name,status,cancel,turn_id,session_id,owner_id,tool_id,
                 channel,backend,approval,version,error,request_id,binding,bridge,background

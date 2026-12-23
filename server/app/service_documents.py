@@ -2,8 +2,8 @@
 import json
 import time
 
-from . import document_files as md, document_context as context, service_workspace as workspace
-from .general_context import AGENTS, DEFAULT_DOCUMENTS, GeneralContextStore, page, validate_document
+from . import topic_search, document_metadata as meta, document_files as md, document_context as context, service_workspace as workspace
+from .general_context import AGENTS, DEFAULT_DOCUMENTS, GeneralContextStore, READ_WINDOW, page, validate_document
 from .general_instructions import general_session_message, memory_veto, visible_request
 from .general_fact_policy import fact_policy
 from .markdown_edit import SPEC, NAME, WRITE, GUIDANCE, FIELDS, SERVICE_RULES
@@ -92,13 +92,23 @@ async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,sche
     root=workspace.workspace(db,owner,row) if row else db.general_context.scope(owner)
     scope=row["registration_id"] if row else "shared"
     old,new={},{}
-    def stage(name,text):
+    modern = not row and db.general_context.uses_knowledge(owner)
+    def stage(name,text, *, require_description=False):
         if name in new or (allowed is not None and name not in allowed):
             fail("document_scope_conflict")
+        if not row and text is not None:
+            db.general_context.check_destination(owner, name)
         original=md.read(root,name)
         if scheduled and (name in DEFAULT_DOCUMENTS or text is None or
                           (original is not None and not text.startswith(original))):
             fail("schedule_record_only")
+        if modern and text is not None and name.startswith(meta.FOLDERS):
+            text = meta.prepare(name, text, original, require=require_description)
+            if scheduled and original is not None and not text.startswith(original):
+                fail("schedule_record_only")
+            if actor!="settings":
+                # Keep the existing one-off transaction check on the body alone.
+                GeneralContextStore.validate_model_document(name,original or "",meta.body(text))
         if actor!="settings":
             GeneralContextStore.validate_model_document(name,original or "",text or "")
         elif text is not None:
@@ -158,7 +168,7 @@ async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,sche
             text=before.replace(segment,replacement,1)
         else:
             fail()
-        stage(name,text)
+        stage(name,text,require_description=(action=="create" and actor!="settings"))
     changed={k:v for k,v in new.items() if old[k]!=v}
     if changed:
         existing=set(md.files(root))
@@ -178,6 +188,12 @@ async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,sche
             if sum(len((new[n] if n in new else md.read(root,n)) or "") for n in names)>64000:
                 fail("workspace_instructions_too_large")
         await publish(db,owner,scope,root,{k:old[k] for k in changed},changed,actor,reason)
+        if modern:
+            # Never serve stale body terms. Reuse the cached vector only for unchanged metadata.
+            topics = [k for k in changed if k.startswith(meta.FOLDERS)]
+            if topics:
+                unchanged = {k for k in topics if old[k] and new[k] and meta.description(old[k]) == meta.description(new[k])}
+                topic_search.invalidate(root, topics, unchanged)
         if row:
             if AGENTS in changed:
                 await persist_instructions(db,owner,scope,row["connected"],row["revision"],old[AGENTS],
@@ -203,6 +219,8 @@ async def settings_save(db,owner,row,name,body):
         return text
     result=await apply(db,owner,row,[dict(action="update",path=name,expected_revision=body.expected_revision,
                                       content=text)],"settings","설정에서 직접 편집")
+    # Body-only edits can inherit the previous YAML. Return the committed content and revision.
+    text=md.read(root,name)
     return dict(name=name,content=text,revision=md.revision(text),changed=result["status"]=="updated",
                 **({"service_revision":row["revision"]} if row else {}))
 
@@ -213,6 +231,56 @@ async def source_turn(db,turn):
         fail("document_source_unavailable")
     src["step_ordinal"]=turn["ordinal"]
     return src
+
+
+def read_page(turn, scope, name, raw, offset=0, budget=READ_WINDOW):
+    if offset > len(raw):
+        fail()
+    rev = md.revision(raw)
+    data = page(name, raw, offset, budget)
+    reads = turn.setdefault("document_reads", {})
+    prior, end = reads.get((scope, name), (None, 0))
+    if prior != rev:
+        end = 0
+    if offset <= end:
+        end = max(end, offset + len(data["content"]))
+    if end or not raw:
+        reads[scope, name] = (rev, end)
+    if scope == "shared" and name.startswith(meta.FOLDERS) and "_topic_versions" in turn:
+        turn["_topic_versions"][name] = (rev, end == len(raw))
+    return {**data, "exists": True, "revision": rev}
+
+
+def read_many(root, turn, args, allowed):
+    paths = args.get("paths")
+    if (set(args) != {"action", "scope", "paths"} or not isinstance(paths, list)
+            or not paths or any(not isinstance(name, str) for name in paths)):
+        fail()
+    names = list(dict.fromkeys(paths))
+    if len(names) > 5:
+        fail("too_many_documents")
+    files, missing, errors = {}, [], []
+    for name in names:
+        if not name.startswith(meta.FOLDERS) or (allowed is not None and name not in allowed):
+            errors.append({"path": name, "error": "document_scope_conflict"})
+            continue
+        try:
+            raw = md.read(root, name)
+        except (MemoryError, OSError, UnicodeError) as exc:
+            errors.append({"path": name, "error": exc.code if isinstance(exc, MemoryError) else "document_io_error"})
+            continue
+        if raw is None:
+            missing.append(name)
+        else:
+            files[name] = raw
+    # Give short files their full size, then share the remaining window fairly.
+    remaining = READ_WINDOW
+    pages = {}
+    for i, name in enumerate(sorted(files, key=lambda n: len(files[n]))):
+        item = read_page(turn, "shared", name, files[name], budget=remaining // (len(files)-i))
+        remaining -= len(item["content"])
+        pages[name] = dict(item, path=name)
+    return {"files": [pages[n] for n in files], "missing": missing, "errors": errors}
 
 
 async def run(service,turn,signal,args):
@@ -246,6 +314,16 @@ async def run(service,turn,signal,args):
             if (await workspace.registration(db,owner,actor))["session_id"]!=turn["session_id"]:
                 fail("service_changed")
         allowed=None
+        if op == "guide":
+            if actor:
+                fail("guide_unavailable")
+            from .context_guides import read
+            result = read(turn, args)
+            if "error" in result:
+                fail(result["error"])
+            return result
+        if op == "read_many" and scope != "shared":
+            fail("document_scope_conflict")
         if op=="delegate":
             paths=args.get("paths")
             if actor or scheduled or scope!="shared" or not isinstance(paths,list) or not paths:
@@ -276,12 +354,16 @@ async def run(service,turn,signal,args):
         scope_id=row["registration_id"] if row else "shared"
         name=args.get("path")
         reads=turn.setdefault("document_reads",{})
+        if op == "read_many":
+            return read_many(root, turn, args, allowed)
         if op in ("list","search"):
             items=[]
             query=args.get("query","")
             if not isinstance(query,str) or (op=="search" and not query.strip()):
                 fail()
             for key in md.files(root):
+                if not row and key.startswith("memory/") and db.general_context.uses_knowledge(owner):
+                    continue
                 if allowed is not None and key not in allowed:
                     continue
                 text=md.read(root,key)
@@ -291,8 +373,10 @@ async def run(service,turn,signal,args):
                     if index<0 and query.casefold() not in key.casefold():
                         continue
                     index=max(index-80,0)
-                items.append(dict(path=key,revision=md.revision(text),offset=index,
-                                  excerpt=text[index:index+240] if op=="search" else text.partition("\n")[0][:120]))
+                excerpt=text[index:index+240] if op=="search" else text.partition("\n")[0][:120]
+                if op=="list" and not row and key.startswith(meta.FOLDERS) and db.general_context.uses_knowledge(owner):
+                    excerpt=meta.description(text) or ""
+                items.append(dict(path=key,revision=md.revision(text),offset=index,excerpt=excerpt))
             return {"files":items[offset:offset+40],"next_offset":offset+40 if len(items)>offset+40 else None}
         if op in ("read","history"):
             if not isinstance(name,str) or (allowed is not None and name not in allowed):
@@ -316,17 +400,7 @@ async def run(service,turn,signal,args):
                 return {"revision":rev,"changes":entries[:40],"next_offset":offset+40 if len(entries)>40 else None}
             if raw is None:
                 return {"exists":False,"path":name,"revision":"missing"}
-            if offset>len(raw):
-                fail()
-            data=page(name,raw,offset)
-            prior,end=reads.get((scope_id,name),(None,0))
-            if prior!=rev:
-                end=0
-            if offset<=end:
-                end=max(end,offset+len(data["content"]))
-            if end or not raw:
-                reads[scope_id,name]=(rev,end)
-            return {**data,"exists":True,"revision":rev}
+            return read_page(turn,scope_id,name,raw,offset)
         if op in ("sources","source") or "ref" in args:
             if actor or scheduled:
                 fail("document_source_unavailable")
@@ -364,7 +438,10 @@ async def run(service,turn,signal,args):
                     fail("general_fact_source_not_allowed")
                 obs=FactEvidence.model_validate(entry.pop("observation"))
                 note=service.general_fact_proposal(memory,obs)
-                entry["append" if entry["action"]=="update" else "content"]="\n- "+note+"\n"
+                value="\n- "+note+"\n"
+                if entry["action"]=="create" and db.general_context.uses_knowledge(owner):
+                    value=meta.prepare(entry["path"],value)
+                entry["append" if entry["action"]=="update" else "content"]=value
         signature=digest(json.dumps([{k:v for k,v in c.items() if k!="expected_revision"} for c in changes],sort_keys=True))
         prior=await db.one("SELECT receipt FROM markdown_receipts WHERE root=? AND scope=? AND signature=?",
                            (root_id,scope_id,signature))
@@ -401,7 +478,8 @@ async def tool(service,turn,signal,args):
         return True,encoded(await run(service,turn,signal,args))
     except (ValueError,TypeError,KeyError,MemoryError,OSError) as exc:
         code=exc.code if isinstance(exc,MemoryError) else "document_io_error" if isinstance(exc,OSError) else "invalid_document_request"
-        return False,encoded({"error":code,"saved":False,"next":"Check scope and latest revision. Never claim a failed write."})
+        hint = meta.GUIDANCE if code=="invalid_document_metadata" else "Check scope and latest revision. Never claim a failed write."
+        return False,encoded({"error":code,"saved":False,"next":hint})
 
 
 def own_tools(service,turn,sid,signal):

@@ -28,7 +28,9 @@ final class Chat {
     final View view;
     final EditText prompt;
     final ChatCommands commands;
+    final AttachmentMenu attachments;
     final RecyclerView list;
+    final HistoryLayout history;
     final Transcript transcript;
     final ImageButton send;
     final CheckBox remote;
@@ -39,6 +41,8 @@ final class Chat {
     private volatile int generation;
     private boolean sending, loading, collapsed, polling;
     private long before;
+    private boolean loadingOlder;
+    private final Button olderRetry;
     private double cursor;
     private int tick;
     private String slot;
@@ -52,17 +56,33 @@ final class Chat {
         prompt = view.findViewById(R.id.prompt);
         remote = view.findViewById(R.id.remote);
         commands = new ChatCommands(this);
-        list.setLayoutManager(new LinearLayoutManager(a));
+        history = new HistoryLayout(a);
+        list.setLayoutManager(history);
         list.setItemAnimator(null);
+        olderRetry = view.findViewById(R.id.olderRetry);
+        olderRetry.setOnClickListener(v -> loadOlder());
+        click(view, R.id.approvalJump, this::jumpToApproval);
         transcript = new Transcript(this);
         list.setAdapter(transcript);
         list.addOnScrollListener(
                 new RecyclerView.OnScrollListener() {
+                    private boolean dragging;
+
+                    @Override
+                    public void onScrollStateChanged(RecyclerView rv, int state) {
+                        // A fling continues a drag. Focus and accessibility can also start
+                        // SETTLING directly, without the reader moving the conversation.
+                        if (state == RecyclerView.SCROLL_STATE_DRAGGING) dragging = true;
+                        else if (state == RecyclerView.SCROLL_STATE_IDLE) dragging = false;
+                    }
+
                     @Override
                     public void onScrolled(RecyclerView rv, int dx, int dy) {
-                        if (rv.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) {
+                        if (dy < 0 && !rv.canScrollVertically(-1)
+                                && olderRetry.getVisibility() == View.GONE) loadOlder();
+                        if (dragging) {
                             if (dy < 0) collapse(true);
-                            else if (dy > 0 && !rv.canScrollVertically(1)) collapse(false);
+                            else if (dy > 0 && history.atEnd()) collapse(false);
                         }
                     }
                 });
@@ -78,8 +98,19 @@ final class Chat {
                 R.id.brand,
                 () -> {
                     if (a.drawer != null) a.drawer.close(true);
-                    open(isInstant() ? "" : session(a.instant));
+                    open("");
                 });
+        // The login screen shares this header but never constructs a Chat.
+        view.findViewById(R.id.speech).setVisibility(View.VISIBLE);
+        click(view, R.id.speech, () -> {
+            if (a.drawer != null) a.drawer.close(true);
+            a.keyboard(false);
+            new Improvements(a).refresh();
+        });
+        click(view, R.id.resultInbox, () -> {
+            if (a.drawer != null) a.drawer.close(true);
+            new ResultCenter(this).list();
+        });
         click(view, R.id.calendar, () -> {
             if (a.drawer != null && a.drawer.menu.c == this && a.drawer.menu.calendar != null)
                 a.drawer.close(true);
@@ -93,9 +124,8 @@ final class Chat {
                     if (a.drawer != null) a.drawer.close(true);
                     new Settings(this).editCurrentService();
                 });
-        click(view, R.id.attach, () -> a.media.choose(this));
+        attachments = new AttachmentMenu(this);
         click(view, R.id.model, () -> new Settings(this).modelPicker());
-        click(view, R.id.older, this::older);
         click(
                 view,
                 R.id.plan,
@@ -127,6 +157,7 @@ final class Chat {
 
                     public void afterTextChanged(Editable s) {
                         draft.text = s.toString();
+                        attachments.dismiss();
                         controls();
                         commands.suggest();
                     }
@@ -179,6 +210,7 @@ final class Chat {
     void restyle() {
         controls();
         commands.restyle();
+        attachments.dismiss();
         transcript.notifyDataSetChanged();
         if (a.connected) files();
     }
@@ -187,8 +219,12 @@ final class Chat {
         SessionDrawer overlay = view.findViewById(R.id.drawerOverlay);
         if (overlay.menu != null || !a.connected || a.isFinishing()) overlay.close(false);
         commands.dismiss();
+        attachments.dismiss();
         transcript.previews.clear();
         generation++;
+        before = 0;
+        loadingOlder = false;
+        olderRetry.setVisibility(View.GONE);
         for (RunWatcher watcher : new ArrayList<>(watchers.values())) watcher.stop();
         polling = false;
         loading = false;
@@ -203,7 +239,6 @@ final class Chat {
         files();
         sending = false;
         status("");
-        view.findViewById(R.id.older).setVisibility(View.GONE);
     }
 
     private void status(String message) {
@@ -233,12 +268,31 @@ final class Chat {
         bottom();
     }
 
+    private int approvalPosition() {
+        for (int i = 0; i < transcript.items.size(); i++)
+            if (Approvals.count(transcript.items.get(i)) > 0) return i;
+        return -1;
+    }
+
+    private void jumpToApproval() {
+        int index = approvalPosition();
+        if (index < 0) return;
+        history.keepPosition(index, 0);
+        list.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            public boolean onPreDraw() {
+                list.getViewTreeObserver().removeOnPreDrawListener(this);
+                View row = history.findViewByPosition(index);
+                if (row != null && approvalPosition() == index) {
+                    View cards = row.findViewById(R.id.pendingApprovals);
+                    list.scrollBy(0, row.getTop() + cards.getTop() - list.getPaddingTop());
+                }
+                return true;
+            }
+        });
+    }
+
     void bottom() {
-        list.post(
-                () -> {
-                    if (transcript.getItemCount() > 0)
-                        list.scrollToPosition(transcript.getItemCount() - 1);
-                });
+        history.showEnd();
     }
 
     JSONObject active() {
@@ -260,14 +314,20 @@ final class Chat {
                 external = current.optBoolean("marui_execution") && remote.isChecked();
         JSONObject active = active();
         boolean busy = active != null || sending || loading;
+        Button jump = view.findViewById(R.id.approvalJump);
+        int count = 0;
+        for (JSONObject turn : transcript.items) count += Approvals.count(turn);
+        jump.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+        if (count > 0) {
+            boolean extend = count == 1 && Approvals.extending(transcript.items.get(approvalPosition()));
+            String text = extend ? "시간 연장 · 카드 보기" : "승인 대기 " + count + "건 · 카드 보기";
+            if (!text.contentEquals(jump.getText())) jump.setText(text);
+        }
         view.findViewById(R.id.editService)
                 .setVisibility(service && !closed() ? View.VISIBLE : View.GONE);
         String target = instant ? "새 일반 대화" : "Instant로 이동";
         view.findViewById(R.id.brand).setContentDescription(target);
         int width = a.getResources().getConfiguration().screenWidthDp;
-        TextView speech = view.findViewById(R.id.speech);
-        speech.setText(target);
-        speech.setVisibility(a.secondary == null && width >= (service ? 480 : 370) ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.closePane)
                 .setVisibility(a.secondary == null ? View.GONE : View.VISIBLE);
         boolean command = commands.matches();
@@ -319,6 +379,7 @@ final class Chat {
         note.setVisibility(
                 !commandsOnly && lines > 1 && note.length() > 0 ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.attach).setEnabled(!external && !sending && !closed());
+        attachments.update();
         prompt.setEnabled(!sending && !loading && (!external || !busy));
         boolean stop = !service && stopMode(active);
         boolean resume = !service && closed() && !external && draft.text.trim().isEmpty();
@@ -412,6 +473,7 @@ final class Chat {
         if (sending || loading) return;
         if (id.isEmpty()) {
             show(obj(), obj());
+            showSetupIfNeeded();
             return;
         }
         if (!id.matches("sess_[0-9a-f]{32}")) return;
@@ -470,7 +532,6 @@ final class Chat {
         sending = false;
         status("");
         hidden.clear();
-        view.findViewById(R.id.older).setEnabled(true);
         String id = sid();
         a.unread.remove(id);
         String store = id.isEmpty() ? slot : id;
@@ -482,15 +543,19 @@ final class Chat {
         }
         if (!id.isEmpty()) draft.plan = a.account.getBoolean("plan-mode:" + id, false);
         transcript.clear();
+        JSONObject setup = child(s, "first_setup");
+        if (!id.isEmpty() && !isService() && !setup.has("defaults")) a.general.remove("first_setup");
+        if (setup.has("reply")) FirstSetup.show(this, setup);
         cursor = System.currentTimeMillis() / 1000.0;
         for (JSONObject item : rows(data, "data"))
             if (!a.account.getBoolean("replaced:" + str(item, "turn_id"), false))
                 transcript.upsert(item, false);
+        if (setup.has("defaults")) FirstSetup.show(this, setup);
         prompt.setText(draft.text);
         prompt.setHint(sample("promptPlaceholders"));
         ((TextView) view.findViewById(R.id.greeting)).setText(sample("welcomeHeadings"));
         before = data.optLong("before", 0);
-        view.findViewById(R.id.older).setVisibility(before > 0 ? View.VISIBLE : View.GONE);
+        fillShortHistory();
         remote.setChecked(s.optBoolean("marui_execution"));
         if (!s.isNull("marui_active_request")) {
             String request = str(child(s, "marui_active_request"), "request_id");
@@ -506,27 +571,64 @@ final class Chat {
         returned();
     }
 
-    void older() {
+    // If the page fits completely, the user has no upward scroll available.
+    private void fillShortHistory() {
+        if (before <= 0) return;
+        int stamp = generation;
+        androidx.core.view.OneShotPreDrawListener.add(
+                list,
+                () -> {
+                    if (alive(stamp)
+                            && list.getHeight() > 0
+                            && !list.canScrollVertically(-1)
+                            && !list.canScrollVertically(1)
+                            && olderRetry.getVisibility() == View.GONE) loadOlder();
+                });
+    }
+
+    private void loadOlder() {
+        if (!isInstant() || before <= 0 || loadingOlder || loading) return;
         int stamp = generation;
         JSONObject s = current;
         long at = before;
         Gateway api = a.api;
-        View b = view.findViewById(R.id.older);
-        b.setEnabled(false);
+        loadingOlder = true;
+        olderRetry.setEnabled(false);
         a.run(
                 () -> history(api, s, at),
                 data -> {
-                    b.setEnabled(true);
                     if (!alive(stamp)) return;
-                    before = data.optLong("before", 0);
-                    b.setVisibility(before > 0 ? View.VISIBLE : View.GONE);
-                    List<JSONObject> added = rows(data, "data");
-                    transcript.items.addAll(0, added);
-                    transcript.notifyItemRangeInserted(0, added.size());
+                    loadingOlder = false;
+                    long next = data.optLong("before", 0);
+                    before = next < at ? next : 0;
+                    List<JSONObject> added = new ArrayList<>();
+                    for (JSONObject item : rows(data, "data")) {
+                        String id = str(item, "turn_id");
+                        if (transcript.find(id) < 0 && !a.account.getBoolean("replaced:" + id, false))
+                            added.add(item);
+                    }
+                    // Use the current row, since the user may have scrolled during the request.
+                    int index = history.findFirstVisibleItemPosition();
+                    View anchor = history.findViewByPosition(index);
+                    if (anchor != null && !history.atEnd()) {
+                        int offset = history.getDecoratedTop(anchor) - list.getPaddingTop();
+                        if (olderRetry.isShown()) offset += olderRetry.getHeight();
+                        history.keepPosition(index + added.size(), offset);
+                    }
+                    olderRetry.setVisibility(View.GONE);
+                    if (!added.isEmpty()) {
+                        transcript.items.addAll(0, added);
+                        transcript.notifyItemRangeInserted(0, added.size());
+                        controls();
+                    }
+                    if (added.isEmpty()) loadOlder();
+                    else fillShortHistory();
                 },
                 e -> {
-                    b.setEnabled(true);
-                    a.notice(a.error(e));
+                    if (!alive(stamp)) return;
+                    loadingOlder = false;
+                    olderRetry.setEnabled(true);
+                    olderRetry.setVisibility(View.VISIBLE);
                 });
     }
 
@@ -812,9 +914,9 @@ final class Chat {
         inbox();
     }
 
-    Runnable initialInstant() {
+    java.util.function.Consumer<String> initialGeneral() {
         int stamp = generation;
-        return () -> {
+        return target -> {
             if (alive(stamp)
                     && sid().isEmpty()
                     && draft.text.isEmpty()
@@ -822,7 +924,7 @@ final class Chat {
                     && !draft.plan
                     && !draft.selectedModel
                     && !prompt.hasFocus()
-                    && !session(a.instant).isEmpty()) open(session(a.instant));
+                    && !target.isEmpty()) open(target);
         };
     }
 
@@ -844,18 +946,26 @@ final class Chat {
                         : str(current, "reasoning_effort");
     }
 
+    private void showSetupIfNeeded() {
+        if (!sid().isEmpty() || loading || transcript.find(FirstSetup.ID) >= 0) return;
+        JSONObject setup = child(a.general, "first_setup");
+        if (setup.has("defaults")) {
+            FirstSetup.show(this, obj("defaults", child(setup, "defaults")));
+            bottom();
+        }
+    }
+
     void catalogLoaded() {
+        showSetupIfNeeded();
         commands.suggest();
         if (!draft.selectedModel && !sending) applyModel();
         controls();
     }
 
     void update(JSONObject turn) {
-        boolean follow = !list.canScrollVertically(1);
         if (hidden.contains(str(turn, "turn_id"))) return;
         transcript.upsert(turn, true);
         queue();
-        if (follow) bottom();
     }
 
     void inbox() {
@@ -870,6 +980,7 @@ final class Chat {
                 result -> {
                     if (!alive(stamp)) return;
                     polling = false;
+                    ResultCenter.badge(this, result.optInt("inbox_unread"));
                     JSONArray unseen = arr(result, "unread");
                     for (int i = 0; i < unseen.length(); i++)
                         if (!id.equals(unseen.optString(i))) a.unread.add(unseen.optString(i));

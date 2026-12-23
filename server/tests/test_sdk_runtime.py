@@ -152,7 +152,7 @@ def test_settings_paths_in_runtime_guidance():
     from app import secure_actions, tool_development, general_context
     vault_path = "설정 → Tool 및 Secret → Secret 및 Key"
     sdk_path = "설정 → Tool 및 Secret → Gateway SDK"
-    assert vault_path in general_context._default_agent
+    assert vault_path in general_context._legacy_agent
     assert vault_path in secure_actions.SPEC["description"]
     assert sdk_path in tool_development.SPEC["description"]
     guidance = tool_development.guidance([secure_actions.SPEC, tool_development.SPEC])

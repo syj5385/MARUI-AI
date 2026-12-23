@@ -10,6 +10,11 @@
 4. `POST /v1/browser/logout`에 Origin과 쿠키를 전송한다. 알림 서비스의 별도 Bearer 세션도 종료한다. 기기 잠금·키 복호화 실패는 재입력으로 전환한다. 유효하지 않은 키를 계속 재시도하지 않는다.
 5. 앱 설계상 로그인 갱신은 동시 한 번으로 합친다. 401 후 인증이 복구되면 조회를 다시 열고 중단된 쓰기는 처리 결과를 확인한다. 진단에는 X-Request-ID, X-Turn-ID, 상태 코드, 소요 시간만 허용한다. 쿠키·본문·계정값·알림·원본 파일은 제외한다.
 
+### 개선 요구사항
+
+- 로그인한 모든 키가 `GET /v1/improvements`의 `items`를 공유한다. 한 번에 최신 30건을 표시하고 `next_before`가 있으면 `?before=<값>`으로 이어서 읽는다.
+- 작성 화면에서 사용자가 등록을 누르면 `POST /v1/improvements`에 `content`(공백 제거 후 1~1,000자), `request_id`(UUID)를 보낸다. 글의 `id`, `content`, `created_at`(Unix 초)을 확인하고 목록을 다시 읽는다. 응답이 유실되면 같은 작성 화면에서 같은 내용에 같은 요청 ID를 사용한다. 자동으로 재전송하지 않는다.
+
 ## 4.2 초기화와 모델
 
 - `GET /v1/capabilities`의 agent_backends만 순회한다. `GET /v1/models?details=true`의 data[]는 id/name/default/default_reasoning_effort/reasoning_efforts/image_input을 쓴다. `GET /v1/antigravity/models?details=true`는 data[].value/name과 최상위 default/reasoning/image_input을 사용한다. 모델명 자체를 분기 조건으로 쓰지 않는다.
@@ -68,6 +73,7 @@ UTF-8의 중간 바이트와 줄이 나뉠 수 있다. 빈 줄까지 한 이벤�
 |이벤트|화면 상태 변경|
 |---|---|
 |turn.queued / turn.started|대기 등록, 시작 시 대기 제거 후 응답 행 한 번 생성|
+|work.history|작업 내역 N건을 기본으로 접어 둔다. 누르면 해당 턴의 도구와 진행 보고를 순서대로 펼치고 다시 누르면 접는다. 갱신 중 펼침 상태를 유지하며 대화 재진입 시 접는다. work_history의 revision이 증가할 때만 items의 label과 status를 갱신한다. 재생 커서는 변경하지 않는다.|
 |turn.progress / turn.report|stage와 backend_message, report·시각을 표시한다. 진행 문구는 ui.json의 progressStages를 쓴다.|
 |instant.context / plan.preparing|초기화·압축 경계 / 계획 중 표시|
 |settings.instructions_updating, settings.memory_preparing, settings.memory_updating|지침 변경·기억 검토·저장 중 표시. instructions_updated, memory_updated, memory_deleted는 settings 접두사, markdown.updated는 별도 완료 이벤트다.|
@@ -86,7 +92,7 @@ UTF-8의 중간 바이트와 줄이 나뉠 수 있다. 빈 줄까지 한 이벤�
 |전송·세션 생성·명시적 재전송|동일 시도의 전송 결과가 유실되면 같은 멱등 키와 본문을 유지한다. 새 사용자 의도에만 새 키를 발급한다. `POST T/retry`는 실패한 원 턴에서 입력을 불러온다. 결과 미확인 작업은 선행 실행을 검토한다.|
 |대기 즉시 보내기·중지|POST T/send-now → {turn,input,superseded_turn_ids}. POST T/cancel → 기존 턴 종료 재확인. 응답 유실 시 S와 T를 다시 읽는다.|
 |Plan·승인|POST T/plan {action,revision,note}, revise 의견 1~4,000자. POST T/approvals/{approval_id} {decision,skills?,name?}. 중복·만료 시 버튼 재사용 금지.|
-|최초 도구 확인|tool_first_use의 error.message JSON에서 name·operations·account·nonce를 읽는다. 90초 안에 자동 승인 auto 또는 이번만 허용 once를 선택한 경우만 X-Tool-Consent=nonce와 X-Tool-Decision을 붙여 동일 요청을 한 번 다시 보낸다. 닫기·거절·만료는 중단한다.|
+|최초 도구 확인|tool_first_use의 error.message JSON에서 name·operations·account·nonce를 읽는다. 5분 안에 자동 승인 auto 또는 이번만 허용 once를 선택한 경우만 X-Tool-Consent=nonce와 X-Tool-Decision을 붙여 동일 요청을 한 번 다시 보낸다. 닫기·거절·만료는 중단한다.|
 |기기 요청|POST S/marui/requests {request_id,message} → GET S/marui/requests/{request_id}. 진행 중 queued/running, 종료 후 reply·실패를 표시한다. 응답이 불확실한 명령을 새 UUID로 반복하지 않는다.|
 |도구 직접 실행|POST S/tool-jobs {tool_id,version,arguments,runner_input,request_id}. 질문은 POST S/tool-jobs/{job_id}/answer {id,choice,inputs}, 취소는 같은 작업의 /cancel. 결과 조회는 GET S/tool-jobs의 jobs다.|
 |카드|[K03](03-cards.md)의 URL·action·입력별 request_id를 보존한다. revision 불일치·응답 유실과 명확한 실패를 나눈다. 조회 복원에 실행 POST를 포함하지 않는다.|
@@ -104,3 +110,9 @@ UTF-8의 중간 바이트와 줄이 나뉠 수 있다. 빈 줄까지 한 이벤�
 ## 4.6 자동 메시지 동기화
 
 로그인하고 화면이 보일 때 5초마다 GET A/messages?sid=…&after=…를 한 번씩 호출한다. after는 세션별 마지막 ready(초), 최초는 현재 초다. unread로 목록과 고양이의 Instant 점을 갱신한다. 기존 턴의 예약 결과·직접 실행·최적화 등은 ID와 상태·버전으로 교체한다. 일반 턴 실행 중에는 웹의 extension 갱신 예외를 제외하고 새 행 처리를 보류한다. 실제 반영한 turn_id 배열만 POST A/seen에 보낸다. Android 알림 GET A/notifications의 정수 cursor와 화면 ready를 섞지 않는다.
+
+## 예약 결과와 저장공간
+
+- GET A/inbox?category=all|unread|failed와 before 페이지 커서로 목록을 읽는다. GET A/inbox/{turn_id}는 본문, 이미지 및 첨부를 반환한다. POST A/inbox는 action=read 또는 delete와 ids 또는 through 중 하나를 받는다. 삭제는 confirm=true를 확인한다. 알림의 result가 있으면 해당 결과만 연다.
+- GET /v1/settings/general/storage로 현재 키의 항목을 집계한다. POST는 cache 또는 attachments 정리에만 사용한다. 삭제는 재전송하지 않는다.
+- POST /v1/settings/general/runner/maintenance는 연결된 channel과 mode=empty|reset으로 미리 보기를 받는다. 동일한 요청에 단기 ticket과 확인 문구를 추가하면 파일 상태, 예약, 권한 및 실행 여부를 재검증한다. 결과를 모르면 자동 재시도하지 않는다.

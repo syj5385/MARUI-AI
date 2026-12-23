@@ -171,3 +171,43 @@ async def test_earlier_sources_and_reset(server):
     async with db.tx():
         await db.run("INSERT INTO document_resets SELECT turn_id FROM turns WHERE session_id=? ORDER BY ordinal DESC LIMIT 1",(path.split("/")[-1],))
     assert "error" in await via_model(action="source",ref=ref)
+
+
+async def test_read_many_budget_errors_and_edit_gate(server):
+    call,_,root=await editor(server)
+    large, small = "knowledge/long.md","preferences/nested/report.md"
+    ctx=server.gateway.db.general_context
+    raw="가"*17000
+    ctx.write_markdown("first",large,raw)
+    ctx.write_markdown("first",small,"짧은 문서")
+    ctx.write_markdown("second",small,"타인 문서")
+    result=await call("read_many",paths=[large,small,small,"instructions/absent.md","memory/2026-01-01.md","knowledge/../USER.md"])
+    assert [item["path"] for item in result["files"]]==[large,small]
+    assert result["missing"]==["instructions/absent.md"] and len(result["errors"])==2
+    a,b=result["files"]
+    assert b["content"]=="짧은 문서" and not b["truncated"]
+    assert a["truncated"] and len(b["content"])+len(a["content"])==16000
+    assert (await call("update",large,expected_revision=a["revision"],content="교체"))["error"]=="complete_read_required"
+    more=await call("read",large,offset=a["next_offset"])
+    assert a["content"]+more["content"]==raw
+    assert (await call("update",large,expected_revision=a["revision"],content="교체"))["status"]=="updated"
+    ctx.write_markdown("first",small,"외부 수정")
+    assert "error" in await call("update",small,expected_revision=b["revision"],content="다른 내용")
+    assert ctx.markdown("first",small)=="외부 수정"
+    for data in [{"paths":[]},{"paths":[large,2]}, {"paths":[large],"offset":2},
+                 {"paths":[large],"scope":"service"},{"paths":["knowledge/%s.md"%i for i in range(6)]}]:
+        assert "error" in await call("read_many",**data)
+
+
+async def test_read_many_partial_failure_and_scope(server):
+    call,_,root=await editor(server,True)
+    folder=root/"knowledge"
+    folder.mkdir(exist_ok=True)
+    (folder/"x.md").write_text("visible")
+    (folder/"foreign.md").symlink_to(root/"AGENTS.md")
+    (folder/"bad.md").write_bytes(b"\xff")
+    paths=["knowledge/x.md","knowledge/foreign.md","knowledge/bad.md","USER.md"]
+    result=await call("read_many",paths=paths)
+    assert len(result["errors"])==3 and [v["content"] for v in result["files"]]==["visible"]
+    denied=service_documents.read_many(root,{},dict(scope="shared",action="read_many",paths=paths[:2]),{"knowledge/other.md"})
+    assert not denied["files"] and len(denied["errors"])==2

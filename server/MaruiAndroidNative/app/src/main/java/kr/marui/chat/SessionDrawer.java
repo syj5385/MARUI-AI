@@ -96,6 +96,7 @@ public final class SessionDrawer extends FrameLayout {
                     .setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             ViewCompat.setStateDescription(
                     menu.c.view.findViewById(right ? R.id.calendar : R.id.menu), "접힘");
+            menu.dismissActions();
             if (right) menu.calendar.stop();
             menu = null;
         }

@@ -13,7 +13,7 @@ import aiohttp
 from . import skill_versions, tool_capabilities, tool_testing, artifacts, skill_files, tool_history, tool_policy, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, utc
-from . import vault, private_output, secret_contract, task_progress
+from . import vault, private_output, secret_contract, task_progress, work_history
 from .tool_controller import CAP, FINISHED, canonical, checksum
 
 log = logging.getLogger(__name__)
@@ -168,7 +168,7 @@ class Runtime:
             await self.http.close()
 
     async def api(self, method, path, body=None):
-        async with self.http.request(method,"http://controller"+path,json=body, **({"timeout":620} if path=="/dependencies" else {})) as response:
+        async with self.http.request(method,"http://controller"+path,json=body, **({"timeout":620} if path=="/dependencies" or path.startswith("/reset/") else {})) as response:
             if response.status in (404,429):
                 return {"status":"missing" if response.status==404 else "busy"}
             response.raise_for_status()
@@ -253,6 +253,7 @@ class Runtime:
                 raise SheetsMcpError("tool_queue_full")
             await db.run("INSERT INTO tool_jobs("+",".join(job)+") VALUES("+",".join("?" for _ in job)+")",
                          tuple(job.values()))
+            await work_history.bind_job(db, job)
             if auth:
                 await db.run("INSERT INTO vault_jobs VALUES(?,?)",(job["job_id"],auth["proof"]))
                 if auth.get("temporary"):
@@ -466,6 +467,7 @@ class Runtime:
             changed=await self.db.run("""UPDATE tool_jobs SET status=?,finished=?,result=?,error=?,payload=NULL
                 WHERE job_id=? AND finished IS NULL""",(status,time.time(),blob,error,jid))
             if changed:
+                await work_history.finish_job(self.db, jid, status)
                 await task_progress.job_stage(self.db, j, "tool_returned")
                 if status=="completed":
                     from .skill_outcomes import mark_negative

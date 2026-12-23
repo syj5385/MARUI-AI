@@ -91,6 +91,14 @@ CREATE TABLE IF NOT EXISTS claude_summaries (
     session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
     through_ordinal INTEGER NOT NULL, summary TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS improvements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    UNIQUE(owner_id, request_id)
+);
 CREATE TABLE IF NOT EXISTS calendar_events (
     event_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
     session_id TEXT REFERENCES sessions ON DELETE SET NULL, spec TEXT NOT NULL,
@@ -134,6 +142,18 @@ CREATE TABLE IF NOT EXISTS turns (
     cancel_requested INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS turn_session_status ON turns(session_id, status, ordinal);
+CREATE TABLE IF NOT EXISTS cleanup_policy(id INTEGER PRIMARY KEY,days INTEGER NOT NULL,categories TEXT NOT NULL,last_run REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS cleanup_history(created REAL NOT NULL,days INTEGER NOT NULL,automatic INTEGER NOT NULL,removed TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS work_history (
+    id INTEGER PRIMARY KEY,
+    root_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    source TEXT NOT NULL, action TEXT NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL,
+    job_id TEXT, revision INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS history_by_root ON work_history(root_id, id);
+CREATE INDEX IF NOT EXISTS history_by_turn ON work_history(turn_id);
+CREATE INDEX IF NOT EXISTS history_by_job ON work_history(job_id) WHERE job_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS work_reports (
     turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
     root_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
@@ -160,6 +180,11 @@ CREATE TABLE IF NOT EXISTS automation_messages (
     ready REAL, seen INTEGER DEFAULT 0, pushed INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, model TEXT
 );
 CREATE INDEX IF NOT EXISTS automation_delivery ON automation_messages(ready, seen);
+CREATE TABLE IF NOT EXISTS migration_markers(name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS automation_spaces (
+    session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK(purpose IN ('execution','results'))
+);
 CREATE TABLE IF NOT EXISTS schedule_outbox (
     turn_id TEXT PRIMARY KEY REFERENCES automation_messages(turn_id) ON DELETE CASCADE,
     delivered INTEGER NOT NULL DEFAULT 0
@@ -707,7 +732,8 @@ class Store:
             from . import session_skills, skill_storage
             from .skill_history import SCHEMA as history_tables, migrate as migrate_skills
             from .vault import SCHEMA as vault_tables
-            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + vault_tables + history_tables + session_skills.SCHEMA + skill_storage.SCHEMA + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
+            from .android_push import SCHEMA as android_tables
+            await self.db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + android_tables + vault_tables + history_tables + session_skills.SCHEMA + skill_storage.SCHEMA + (LEGACY_SKILLS_SCHEMA if version < 37 else ""))
             version = (await self.one("PRAGMA user_version"))["user_version"]
             if version > SCHEMA_VERSION:
                 raise RuntimeError("Unsupported database version")
@@ -1086,9 +1112,10 @@ class Store:
             await recover(self)
             self.rollback_actions = ExitStack()
             self.document_commits = []
-            if version<52:
+            if not await self.one("SELECT 1 FROM migration_markers WHERE name='result-inbox-v1'"):
                 from .service_workspace import upgrade_document_guidance
                 await upgrade_document_guidance(self)
+                await self.run("INSERT INTO migration_markers VALUES('result-inbox-v1')")
             # Older databases only acquire the referenced columns during migration above.
             await self.run("""CREATE TRIGGER IF NOT EXISTS invalidate_execution_permissions
                 AFTER UPDATE OF enabled,role ON clients
@@ -1104,6 +1131,7 @@ class Store:
             await upgrade_chat_links(self)
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")
+                or await self.one("SELECT 1 FROM android_devices LIMIT 1")
                 or await self.one("SELECT 1 FROM temporary_secrets WHERE cipher IS NOT NULL LIMIT 1")))
             for row in await self.all("SELECT owner_id FROM clients"):
                 await self.apply_shared_instructions(row["owner_id"])
@@ -1120,7 +1148,7 @@ class Store:
         row = await self.one("SELECT rules FROM workspace_permissions WHERE owner_id=?", (owner_id,))
         return row["rules"] if row else ""
 
-    async def apply_shared_instructions(self, owner_id):
+    async def apply_shared_instructions(self, owner_id, *, template_seeded=False):
         self.general_context.ensure_documents(owner_id)
         await self.run("INSERT OR IGNORE INTO workspace_setup(owner_id) VALUES (?)", (owner_id,))
         # Record the revision even when already present, so later personal edits survive restart.
@@ -1130,7 +1158,26 @@ class Store:
             pending.pop(item["revision"], None)
         if not pending:
             return
-        self.general_context.add_instruction_rules(owner_id, pending.values())
+        # The split template supersedes historical rules. Record them once so
+        # startup won't append the old inline text to the new AGENTS.md.
+        if not template_seeded:
+            from . import document_files, general_context as gc
+            context = self.general_context
+            # An existing owner's only new rule must not rewrite legacy or personal text.
+            if list(pending.values()) != [gc.BATCH_RULE]:
+                context.add_instruction_rules(owner_id, pending.values())
+            if gc.BATCH_RULE in pending.values():
+                before, after = {}, {}
+                for name, heading, rule in ((gc.AGENTS, "## 상세 지침을 읽는 기준", gc.BATCH_RULE),
+                                            (gc.MEMORY_GUIDE, "## 문서 선택", gc.BATCH_GUIDE)):
+                    original = context.markdown(owner_id, name)
+                    if original is None:
+                        continue  # Never restore a removed document.
+                    updated = gc.insert_batch_rule(original, heading, rule)
+                    if updated != original:
+                        before[name], after[name] = original, updated
+                if after:
+                    document_files.publish(self, context.scope(owner_id), before, after)
         await self.db.executemany("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
                                   [(owner_id, revision) for revision in pending])
 
@@ -1204,6 +1251,11 @@ class Store:
             **body, "turn_id": turn_id, "session_id": turn["session_id"],
             "sequence": seq, "timestamp": utc(at),
         }
+        if kind == "approval.requested" and body["approval"].get("scope") != "time_extension":
+            await self.run("""INSERT INTO android_events(session_id,created,approval,turn_id)
+                VALUES(?,?,?,?)""",(turn["session_id"],at,body["approval"]["id"],turn_id))
+        elif kind == "approval.resolved":
+            await self.run("DELETE FROM android_events WHERE approval=? AND turn_id=?", (body.get("approval_id"),turn_id))
         await self.run("INSERT INTO events VALUES (?,?,?,?,?)", (turn_id, seq, kind, encoded(payload), at))
 
     async def notice(self, turn, code):

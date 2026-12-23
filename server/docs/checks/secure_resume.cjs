@@ -80,7 +80,6 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
        const el=document.createElement("section");
        el.className=name;
        sample.append(el);
-       if(name==="answer-card")addPreviewViewer(el,"답변",false);
        const actual=metrics(el.querySelector(".preview-body")||el);
        if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error(name+": "+JSON.stringify([actual,expected]));
      }

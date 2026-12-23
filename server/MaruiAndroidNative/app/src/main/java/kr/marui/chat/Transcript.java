@@ -23,6 +23,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     }
 
     final List<JSONObject> items = new ArrayList<>();
+    int scheduleVersion;
     private final Map<String, List<JSONObject>> jobs = new HashMap<>();
     private final Set<String> expanded = new HashSet<>();
     final Approvals reviews;
@@ -45,6 +46,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
 
     void clear() {
         items.clear();
+        scheduleVersion++;
         reviews.clear();
         expanded.clear();
         jobs.clear();
@@ -137,9 +139,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
 
     // Keep streaming updates away from interactive cards, approval inputs and media.
     void updateWork(int index) {
-        boolean follow = !c.list.canScrollVertically(1);
         notifyItemChanged(index, "work");
-        if (follow) c.bottom();
     }
 
     @Override
@@ -161,7 +161,54 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         return text;
     }
 
+    private void history(View root, JSONObject t) {
+        Button toggle = root.findViewById(R.id.historyToggle);
+        TextView list = root.findViewById(R.id.historyItems);
+        JSONObject history = child(t, "work_history");
+        int count = arr(history, "items").length();
+        toggle.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+        if (count == 0) {
+            toggle.setOnClickListener(null);
+            list.setText("");
+            list.setVisibility(View.GONE);
+            return;
+        }
+        String key = "history:" + str(t, "turn_id");
+        boolean open = expanded.contains(key);
+        String title = a.getString(R.string.work_history_title, count);
+        toggle.setText(a.getString(R.string.work_history_toggle, title, open ? "⌄" : "›"));
+        toggle.setContentDescription(title);
+        toggle.setTextColor(a.theme.muted);
+        toggle.setTextSize(a.theme.cardFont * .94f);
+        toggle.setOnFocusChangeListener((v, focused) -> {
+            int underline = android.graphics.Paint.UNDERLINE_TEXT_FLAG;
+            int flags = toggle.getPaintFlags();
+            toggle.setPaintFlags(focused ? flags | underline : flags & ~underline);
+        });
+        toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(a.theme.muted));
+        androidx.core.view.ViewCompat.setStateDescription(toggle, open ? "펼침" : "접힘");
+        toggle.setOnClickListener(v -> {
+            if (open) expanded.remove(key);
+            else expanded.add(key);
+            history(root, t);
+        });
+        list.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (!open) return;
+        StringBuilder lines = new StringBuilder();
+        int number = 0;
+        for (JSONObject entry : rows(history, "items")) {
+            if (number > 0) lines.append("\n");
+            lines.append(++number).append(".  ").append(str(entry, "label"));
+            String state = str(entry, "status");
+            if (!state.isEmpty()) lines.append(" · ").append(state);
+        }
+        list.setTextSize(a.theme.cardFont * .9f);
+        list.setTextColor(a.theme.muted);
+        if (!lines.toString().contentEquals(list.getText())) list.setText(lines);
+    }
+
     private void work(View root, JSONObject t) {
+        history(root, t);
         root.<WorkProgress>findViewById(R.id.workProgress).bind(a.theme, t);
         JSONObject m = child(t, "message");
         String raw = str(m, "content");
@@ -187,12 +234,32 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     }
 
     @Override
+    public void onViewRecycled(Cell holder) {
+        LinearLayout pending = holder.itemView.findViewById(R.id.pendingApprovals);
+        if (pending != null) {
+            pending.removeAllViews();
+            pending.setTag(null);
+        }
+        super.onViewRecycled(holder);
+    }
+
+    @Override
     public int getItemCount() {
         return items.size();
     }
 
     @Override
+    public int getItemViewType(int position) {
+        return items.get(position).has("setup") ? 1 : 0;
+    }
+
+    @Override
     public Cell onCreateViewHolder(ViewGroup p, int type) {
+        if (type == 1) {
+            LinearLayout card = new LinearLayout(a);
+            card.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+            return new Cell(card);
+        }
         return new Cell(a.getLayoutInflater().inflate(R.layout.item_message, p, false));
     }
 
@@ -219,6 +286,10 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     public void onBindViewHolder(Cell h, int pos) {
         JSONObject t = items.get(pos), m = child(t, "message"), in = child(t, "input");
         View root = h.itemView;
+        if (t.has("setup")) {
+            FirstSetup.bind(c, (LinearLayout) root, child(t, "setup"));
+            return;
+        }
         Appearance theme = a.theme;
         String tid = str(t, "turn_id"), question = str(in, "content"), state = str(t, "status");
         LinearLayout actions = root.findViewById(R.id.actions),
@@ -247,16 +318,46 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             if (!question.isEmpty() || names.length() > 0) names.append("\n");
             names.append("📎 ").append(str(f, "name"));
         }
-        sent.setText(question + names);
+        // Resetting selectable text also resets its selection during a Plan refresh.
+        String request = question + names;
+        if (!tid.equals(sent.getTag(R.id.requestText)) || !request.contentEquals(sent.getText())) {
+            sent.setText(request);
+            sent.setTag(R.id.requestText, tid);
+        }
         click(root, R.id.copy, () -> a.copy(question));
         String source = backend(str(c.current, "backend"));
         if (t.has("schedule_result")) source = "예약 실행";
         else if (t.has("job")) source = "도구 실행";
         else if (t.has("context_event")) source += " · " + str(t, "context_event");
         ((TextView) root.findViewById(R.id.sender)).setText(source);
-        box.setBackground(theme.shape(theme.surface, 14, true));
+        LinearLayout cards = root.findViewById(R.id.scheduleCards);
+        cards.removeAllViews();
+        for (JSONObject item : ScheduleCards.items(t)) ScheduleCards.add(c, cards, item);
+        boolean hasCards = cards.getChildCount() > 0;
+        // A schedule has its own surface. Restore the usual bubble when this row is recycled.
+        int x = hasCards ? 0 : theme.dp(16), y = hasCards ? 0 : theme.dp(13);
+        box.setBackground(hasCards ? null : theme.shape(theme.surface, 14, true));
+        box.setPadding(x, y, x, y);
         ((MessageLayout) root).setCardPercent(theme.percent);
         work(root, t);
+        LinearLayout pending = root.findViewById(R.id.pendingApprovals);
+        List<JSONObject> groups = Approvals.groups(t);
+        // Polling the same Plan must leave inputs and keyboard focus intact.
+        StringBuilder approvalKey = new StringBuilder(tid);
+        for (JSONObject group : groups)
+            approvalKey.append(group.opt("approval_turn")).append(group.opt("approvals"));
+        String signature = approvalKey.toString();
+        if (!signature.equals(pending.getTag())) {
+            pending.removeAllViews();
+            // Keep the time decision at the reading edge, even after a very long response.
+            ViewGroup article = (ViewGroup) root;
+            article.removeView(pending);
+            int position = Approvals.extending(t) ? article.getChildCount()
+                    : article.indexOfChild(root.findViewById(R.id.workText));
+            article.addView(pending, position);
+            for (JSONObject group : groups) approvals(pending, group, c.turn(t));
+            pending.setTag(signature);
+        }
         String copy = finalText(t);
         MarkdownBlocks.bind(a, root.findViewById(R.id.answerBlocks), copy, theme.cardFont);
         if (!str(t, "error").isEmpty())
@@ -275,21 +376,15 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                 }
                 job(extra, job);
             }
-        if (t.has("schedule_result")) {
-            String id = str(child(t, "schedule_result"), "source_session_id");
-            if (!id.isEmpty()) c.button(extra, "대화창으로 이동", () -> c.open(id));
-        }
         for (String key : new String[] {"service_forward", "marui_forward", "service_batch"}) {
             JSONObject f = child(t, key);
             if (f.length() == 0) continue;
             label(extra, str(f, "service_id", "실행") + " · " + str(f, "status"));
             if (!str(f, "reply").isEmpty()) label(extra, str(f, "reply"));
-            approvals(extra, f, c.turn(t));
-            for (JSONObject r : rows(f, "parts")) approvals(extra, r, c.turn(t));
         }
         JSONObject plan = child(t, "plan");
         if (plan.length() > 0) plan(extra, t, plan);
-        approvals(extra, t, c.turn(t));
+
         reviews.notices(extra, t);
         if (running(t)) previews.activeTurn(extra, c.turn(t));
         if (m.has("clarification") && pos == items.size() - 1 && !c.isService()) {
@@ -324,31 +419,23 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             if (type.equals("image")) a.media.thumbnail(media, f);
             previews.mount(media, f);
             if (type.equals("interactive")
+                    && !str(f, "name").equals("secure-input.marui.json")
                     && !f.optBoolean("inline")
                     && !f.optBoolean("tool_stream")) {
                 c.button(
                         extra,
-                        str(f, "name").equals("secure-input.marui.json") ? "보안 입력" : "실행 및 실시간 보기",
+                        "실행 및 실시간 보기",
                         () -> new Cards(c).controls(f));
             }
             if (f.optBoolean("preview_unavailable"))
                 label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
         }
-        box.setVisibility(copy.isEmpty() && media.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+        box.setVisibility(!hasCards && copy.isEmpty() && media.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         downloads(actions, files, tid);
         View footer = root.findViewById(R.id.footer);
         footer.setVisibility(copy.isEmpty() ? View.GONE : View.VISIBLE);
         ((TextView) root.findViewById(R.id.answerTime)).setText(time(str(t, "completed_at")));
         click(root, R.id.copyAnswer, () -> a.copy(copy));
-        click(
-                root,
-                R.id.expand,
-                () -> {
-                    Page page = new Page(a, "답변");
-                    MarkdownBlocks.add(a, page.body, copy, a.theme.cardFont);
-                    for (JSONObject f : rows(m, "images")) a.media.thumbnail(page.body, f);
-                    page.action("답변 복사", () -> a.copy(copy));
-                });
     }
 
     private void clarify(String tid, JSONObject q) {
@@ -383,6 +470,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
 
     void plan(LinearLayout p, JSONObject turn, JSONObject plan) {
         String phase = str(plan, "phase");
+        if (phase.equals("executing") && Approvals.count(turn) > 0) return;
         label(
                 p,
                 switch (phase) {
@@ -393,7 +481,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                     case "cancelled" -> "계획 취소됨";
                     default -> "계획 · " + phase;
                 });
-        for (JSONObject group : rows(plan, "approvals")) approvals(p, group, c.turn(turn));
         if (!phase.equals("approval")) return;
         boolean change = plan.optBoolean("amendment");
         c.button(p, change ? "변경 승인" : "계획대로 실행", () -> decision(turn, plan, "approve", ""));
@@ -444,16 +531,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                         ? original
                         : Gateway.S + "/" + session(source) + "/turns/" + str(source, "turn_id");
         for (JSONObject approval : rows(t, "approvals")) {
-            if (approval.optJSONObject("vault_review") != null
-                    || approval.optJSONObject("execution") != null
-                    || approval.optBoolean("temporary_secret")) {
-                reviews.mount(p, path + "/approvals/" + str(approval, "id"), approval, false);
-                continue;
-            }
-            c.button(
-                    p,
-                    "승인 대기 · " + str(approval, "title"),
-                    () -> new Cards(c).approval(approval, path));
+            reviews.mount(p, path + "/approvals/" + str(approval, "id"), approval, false);
         }
     }
 

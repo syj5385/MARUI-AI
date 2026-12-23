@@ -148,14 +148,14 @@ final class Appearance {
             case "surface" -> v.setBackgroundColor(surface);
             case "line" -> v.setBackgroundColor(border);
             case "primary" -> v.setBackground(shape(accent, 10, false));
-            case "speech" -> v.setBackground(shape(surface, 12, true));
+            case "speech" -> v.setBackground(shape(soft, 12, false));
             case "card", "composer" -> v.setBackground(shape(surface, 14, true));
             case "field" ->
                     v.setBackground(v.getId() == R.id.prompt ? null : shape(surface, 9, true));
-            case "effect", "shortcut", "active" -> v.setBackground(shape(soft, 10, false));
+            case "effect", "active" -> v.setBackground(shape(soft, 10, false));
         }
         if (v instanceof TextView t) {
-            boolean small = tag.equals("small") || tag.equals("speech");
+            boolean small = tag.equals("small");
             t.setTextColor(
                     tag.equals("primary")
                             ? onAccent
@@ -208,7 +208,22 @@ final class Appearance {
                 }
                 case "secondary" -> label.setTextColor(approvalSecondary);
                 case "decision" -> label.setTextColor(approvalAction);
-                case "effect", "shortcut" -> {
+                case "shortcut" -> {
+                    label.setTextColor(approvalAction);
+                    label.setCompoundDrawableTintList(ColorStateList.valueOf(approvalAction));
+                    GradientDrawable outline = shape(Color.TRANSPARENT, 10, false);
+                    int[][] states = {
+                        {android.R.attr.state_pressed},
+                        {android.R.attr.state_focused},
+                        {android.R.attr.state_hovered},
+                        {}
+                    };
+                    outline.setStroke(
+                            Math.max(1, dp(1)),
+                            new ColorStateList(states, new int[] {accent, accent, accent, border}));
+                    label.setBackground(outline);
+                }
+                case "effect" -> {
                     label.setTextColor(approvalEmphasis);
                     label.setBackground(shape(soft, 10, false));
                     label.setCompoundDrawableTintList(ColorStateList.valueOf(approvalEmphasis));
@@ -226,8 +241,9 @@ final class Appearance {
             if (b.getId() == R.id.swap) b.setBackground(shape(surface, 24, true));
         }
         if (v instanceof ImageView i && v.getId() == R.id.cat) i.setImageBitmap(cat());
-        // Selectable text and Markdown links are clickable too. Only buttons get a ripple.
-        if (v.isClickable() && (v instanceof Button || v instanceof ImageButton)) {
+        // Drawer shortcuts use their outline for feedback instead of a filled ripple.
+        if (v.isClickable() && (v instanceof Button || v instanceof ImageButton)
+                && !tag.equals("shortcut")) {
             v.setForeground(
                     new RippleDrawable(
                             ColorStateList.valueOf((accent & 0xffffff) | 0x24000000),

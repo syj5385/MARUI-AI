@@ -70,7 +70,7 @@ def contract(action, description, *fields):
 
 
 WRITE = ("Only on explicit request. event.start/end ISO minutes, exclusive end (midnight for all_day), "
-         "reminder is minutes before start via Instant, omit if not requested. Do not schedule a second reminder. "
+         "reminder is minutes before start via Instant, omit if not requested. Do not schedule a second reminder. Android alerts depend on settings and permission. Never promise receipt. "
          "Ask before allow_overlap=true. Verify saved event_id and time. On uncertain result list first.")
 EDIT = "Use exact change={event_id,revision,occurrence:YYYY-MM-DD,scope:one/future/all} from list. Confirm ambiguous scope. "
 SPECS = [

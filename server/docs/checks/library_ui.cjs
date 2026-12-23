@@ -40,7 +40,7 @@ async function check(browser,width,height) {
     if(path.endsWith("/shares"))json={items:[{name:"공유 항목",approved:true,version:"abc"}]};
     if(path.endsWith("/packages"))json={items:[{digest:"b".repeat(64),name:"demo",version:"1"}]};
     if(path.endsWith("/proposals"))json={proposals:[{name:"새 도구",status:"installed",channel:"general"}]};
-    if(path.endsWith("/history"))json={current:"abc",items:[]};
+    if(path.startsWith("/v1/tool-library/")&&path.endsWith("/history"))json={current:"abc",items:[]};
     if(path.endsWith("/source"))json={state:"state",version:"abc",files:[{path:"main.py",content:"print(1)"}]};
     if(path.endsWith("/tool-library/sessions"))json=req.method()==="POST"?
        {status:"installed",linked_channels:["instant","general"],version:"abc",tool_id:"x"}:

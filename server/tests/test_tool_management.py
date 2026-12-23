@@ -299,6 +299,8 @@ async def test_session_promotion_isolation_and_failure(server,monkeypatch):
 
 @pytest.mark.asyncio
 async def test_session_promotion_preserves_vault_with_review(server,monkeypatch):
+    # This test deliberately leaves the renewal unanswered.
+    monkeypatch.setattr("app.approvals.APPROVAL_TIMEOUT", .15)
     from app import vault
     from test_vault import candidate,modify
     flow=await context(server,"instant")

@@ -25,6 +25,9 @@ async def setup(server,tmp_path,monkeypatch):
     async def local(owner,command,**kw):
         assert owner=="first"
         src=shlex.split(command)[3].replace("/workspace",str(root))
+        if sys.platform=="darwin":
+            # Mirror a Linux guest without a protection attribute on the temporary files.
+            src=src.replace("SDK=False","SDK=False\nif not hasattr(os, 'getxattr'):\n    def noattr(*args): raise OSError(errno.ENODATA, 'no attribute')\n    os.getxattr=noattr")
         return await asyncio.create_subprocess_exec(sys.executable,"-IB","-c",src,
             stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,**kw)
     monkeypatch.setattr(key_runner,"ssh_process",local)

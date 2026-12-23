@@ -1,5 +1,7 @@
 """Bind tool approvals to one authenticated conversation turn."""
 import asyncio
+import logging
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from weakref import WeakValueDictionary
 from . import execution_approval as execution_policy
 import json
@@ -12,7 +14,7 @@ from .store import uid
 POLICY_BLOCK = re.compile(r"^```marui-approval[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.MULTILINE | re.DOTALL)
 POLICY_RULE = re.compile(r"(allow|deny|ask) ([a-z][a-z_]*)(?: (.+))?")
 PATH_KEYS = {"path", "paths", "filepath", "filepaths", "absolutepath", "filename", "targetfile"}
-APPROVAL_TIMEOUT = 90
+APPROVAL_TIMEOUT = execution_policy.CONSENT_SECONDS
 GENERAL_SCOPES = {"general", "general_other"}
 
 
@@ -103,6 +105,63 @@ def runner_decision(row, job):
     return next((action for action in ("deny", "ask") if action in outcomes), "allow")
 
 
+EXTENSION_SECONDS = 600
+TIME_SCOPE = "time_extension"
+
+
+class TurnBudget:
+    """Single monotonic clock. Ordinary approvals pause it, an expired slice closes the gate."""
+    def __init__(self, turn, timer, seconds, on_expire):
+        self.turn = turn
+        self.timer = timer
+        self.loop = asyncio.get_running_loop()
+        self.waiting = 0
+        self.alarm = self.review = None
+        self.gate = asyncio.Event()
+        self.on_expire = on_expire
+        self.total = seconds
+        self.resume(seconds)
+
+    def resume(self, seconds):
+        self.deadline = self.loop.time() + seconds
+        self.turn["repair_deadline"] = self.deadline
+        self.gate.set()
+        if self.on_expire:
+            self.alarm = self.loop.call_at(self.deadline, self.expire)
+        else:
+            self.timer.reschedule(self.deadline)
+
+    def expire(self):
+        self.gate.clear()
+        self.deadline = None
+        self.review = self.loop.create_task(self.on_expire(self))
+
+    @contextmanager
+    def pause(self):
+        if not self.waiting:
+            self.remaining = max(0, self.deadline - self.loop.time())
+            self.deadline = None
+            if self.alarm:
+                self.alarm.cancel()
+            self.timer.reschedule(None)
+        self.waiting += 1
+        try:
+            yield
+        finally:
+            self.waiting -= 1
+            if not self.waiting and self.timer is not None:
+                self.resume(self.remaining)
+
+    async def close(self):
+        self.timer = None
+        if self.alarm:
+            self.alarm.cancel()
+        if self.review and not self.review.done():
+            self.review.cancel()
+            await asyncio.gather(self.review, return_exceptions=True)
+        self.gate.set()
+
+
 class Approvals:
     def __init__(self, db):
         self.db = db
@@ -111,6 +170,98 @@ class Approvals:
         self.specific = {}
         self.modes = {}
         self.locks = WeakValueDictionary()
+        self.budgets = {}
+
+    @asynccontextmanager
+    async def execution_time(self, turn, seconds, signal=None):
+        tid = turn["turn_id"]
+        async with asyncio.timeout(None) as timer:
+            review = None
+            if (signal is not None and not turn.get("automation_kind")
+                    and (not turn.get("ephemeral") or turn.get("service_task_id"))):
+                review = lambda budget: self._review_time(budget, signal)
+            budget = self.budgets[tid] = TurnBudget(turn, timer, seconds, review)
+            try:
+                yield
+                await budget.gate.wait()
+            finally:
+                if signal is not None and not budget.gate.is_set():
+                    signal.set()
+                self.budgets.pop(tid, None)
+                await budget.close()
+
+    async def checkpoint(self, turn):
+        budget = self.budgets.get(turn["turn_id"])
+        if budget:
+            await budget.gate.wait()
+
+    async def _review_time(self, budget, signal):
+        # This is a decision about the running turn, never a tool or persistent grant.
+        turn = budget.turn
+        tid = turn["turn_id"]
+        aid = uid("approval")
+        key = (tid, aid)
+        choice = asyncio.get_running_loop().create_future()
+        stopped = asyncio.create_task(signal.wait())
+        decision = "timeout"
+        try:
+            async with self.db.tx():
+                if (signal.is_set() or await scheduled_turn(self.db, turn["owner_id"], tid)
+                        or not await self.db.one("""SELECT 1 FROM turns JOIN sessions USING(session_id)
+                            JOIN clients USING(owner_id) WHERE turn_id=? AND session_id=? AND owner_id=?
+                            AND enabled=1 AND turns.status='running' AND cancel_requested=0""",
+                            (tid, turn["session_id"], turn["owner_id"]))):
+                    return
+                minutes = round(budget.total / 60)
+                card = dict(id=aid, scope=TIME_SCOPE, single_use=True, title="작업 시간 연장",
+                            details=f"이 단계의 실행 시간 {minutes}분을 모두 사용했습니다. 10분 더 진행할까요?",
+                            extension_seconds=EXTENSION_SECONDS)
+                await self.db.event(turn, "approval.requested", approval=card)
+                budget.expires = budget.loop.time() + APPROVAL_TIMEOUT
+                self.pending[key] = (choice, TIME_SCOPE, card)
+            await asyncio.wait((choice, stopped), timeout=max(0, budget.expires - budget.loop.time()),
+                               return_when=asyncio.FIRST_COMPLETED)
+            self.pending.pop(key, None)
+            if signal.is_set():
+                decision = "cancelled"
+            elif choice.done() and not choice.cancelled():
+                decision = choice.result()
+            async with self.db.tx():
+                await self.db.event(turn, "approval.resolved", approval_id=aid,
+                                    scope=TIME_SCOPE, decision=decision)
+                if decision in ("deny", "timeout"):
+                    # A Plan must not recover by automatically retrying this stopped step.
+                    await self.db.notice(turn, "time_extension_stopped")
+            if decision == "extend_time" and not signal.is_set() and budget.timer is not None:
+                budget.total += EXTENSION_SECONDS
+                budget.resume(EXTENSION_SECONDS)
+            elif decision in ("deny", "cancelled"):
+                turn["_time_stopped"] = True
+        except Exception:
+            logging.getLogger(__name__).exception("Could not complete execution time review")
+        finally:
+            stopped.cancel()
+            self.pending.pop(key, None)
+            choice.cancel()
+            if budget.timer is not None and not budget.gate.is_set():
+                # Cancel the original coroutine via its own timeout, including a blocked provider.
+                budget.timer.reschedule(budget.loop.time())
+
+    def decide_time(self, turn_id, approval_id, decision):
+        item = self.pending.get((turn_id, approval_id))
+        budget = self.budgets.get(turn_id)
+        if (not budget or not item or item[1] != TIME_SCOPE or item[0].done()
+                or decision not in ("extend_time", "deny") or budget.loop.time() >= budget.expires):
+            return False
+        item[0].set_result(decision)
+        return True
+
+    def service_deadline(self, tid, fallback):
+        budget = self.budgets.get(tid)
+        if budget is None:
+            return fallback
+        when = budget.deadline
+        return float("inf") if when is None else max(fallback, when + 15)
 
     def decide(self, turn_id, approval_id, decision, *, operator, general_tools=False, service_terminal=False):
         pending = self.pending.get((turn_id, approval_id))
@@ -120,7 +271,7 @@ class Approvals:
         permitted = {"service_terminal": service_terminal, "general": general_tools, "general_other": general_tools, "operator": operator}
         if future.done() or not permitted.get(scope) or ((scope in GENERAL_SCOPES or approval.get("single_use")) and decision == "allow_turn"):
             return False
-        if decision=="vault_renew" or ((approval.get("collision") or approval.get("skill_choices") or approval.get("vault_review")) and decision!="deny"):
+        if decision in {"extend_time", "vault_renew"} or ((approval.get("collision") or approval.get("skill_choices") or approval.get("vault_review")) and decision!="deny"):
             return False
         if decision in {*execution_policy.MODES, "tool_turn", "read_turn"}:
             return False  # Only decide_specific may accept a server-bound grant.
@@ -177,6 +328,12 @@ class Approvals:
             current = await self.db.one("SELECT general_tool_approval_mode AS mode FROM clients WHERE owner_id=?", (owner,))
             if await execution_policy.state(self.db,owner,spec,current["mode"]) != state:
                 return False
+            if decision == "vault_auto":
+                if not pending[2].get("vault_auto_available") or not spec.get("approve_link"):
+                    return False
+                await spec["approve_link"]()
+                pending[0].set_result(decision)
+                return True
             mode = execution_policy.MODES.get(decision)
             if decision == "tool_turn":
                 return False
@@ -211,7 +368,7 @@ class Approvals:
         # exposing unrelated general_other management prompts.
         return [approval for (other_turn, _), (future, scope, approval) in self.pending.items()
                 if other_turn == turn_id and not future.done() and
-                (scope in scopes or (scope=="general_other" and "general" in scopes
+                (scope == TIME_SCOPE or scope in scopes or (scope=="general_other" and "general" in scopes
                                      and (approval.get("vault_review") or approval.get("vault_confirmation"))))]
 
     def clear(self, turn_id):
@@ -236,6 +393,7 @@ class Approvals:
 
     async def _request(self, turn, signal, requested, scope, tool, execution, read_scope):
         binding = state = None
+        await self.checkpoint(turn)
         if requested is None or signal.is_set():
             return False
         turn_id = turn["turn_id"]
@@ -316,7 +474,7 @@ class Approvals:
             # Only execution prompts are covered. Do not grant administrative changes
             # (package installs, publishing, permissions) or remember an interactive grant.
             if await scheduled_turn(self.db,turn["owner_id"],turn_id):
-                if requested.get("temporary_secret") or requested.get("vault_review"):
+                if requested.get("temporary_secret") or requested.get("vault_review") or requested.get("requires_presence"):
                     return False
                 allowed = bool(execution or read_scope or scope in ("general","service_terminal")
                                or requested.get("vault_confirmation") or requested.get("scheduled_operation")
@@ -337,7 +495,10 @@ class Approvals:
         stopped = asyncio.create_task(signal.wait())
         reason = "approval_cancelled"
         try:
-            await asyncio.wait({future, stopped}, timeout=APPROVAL_TIMEOUT, return_when=asyncio.FIRST_COMPLETED)
+            budget = self.budgets.get(turn_id)
+            with budget.pause() if budget and budget.gate.is_set() and not budget.timer.expired() else nullcontext():
+                await asyncio.wait({future, stopped}, timeout=APPROVAL_TIMEOUT,
+                                   return_when=asyncio.FIRST_COMPLETED)
         finally:
             stopped.cancel()
             async with self.db.tx():

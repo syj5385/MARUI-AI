@@ -142,6 +142,12 @@ async def upgrade_document_guidance(db):
             updated="".join(replacement+line[len(line.rstrip(chr(13)+chr(10))):]
                 if hashlib.sha256(line.rstrip(chr(13)+chr(10)).encode()).hexdigest()==old_rule else line
                 for line in raw.splitlines(True))
+        prior_schedule="c70a685c5279f0bf0ba929557ec1259ad09f176e597baeaeab11f0eb3d495005"
+        current_schedule=next(x for x in defaults(row["name"] or "",None)[AGENTS].splitlines()
+                              if x.startswith("- 예약으로 위임된 작업은"))
+        updated="".join(current_schedule+line[len(line.rstrip(chr(13)+chr(10))):]
+            if hashlib.sha256(line.rstrip(chr(13)+chr(10)).encode()).hexdigest()==prior_schedule else line
+            for line in updated.splitlines(True))
         if raw!=updated:
             md.publish(db,root,{AGENTS:raw},{AGENTS:updated})
             await persist_instructions(db,owner,reg,row["connected"],row["revision"],raw,updated,"공통 문서 지침")

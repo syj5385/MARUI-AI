@@ -158,7 +158,9 @@ async def test_failed_build_never_publishes(server,monkeypatch):
         return "def broken("
     monkeypatch.setattr(dev.instant,"auxiliary",correction)
     assert not (await flow.call(ARGS|{"source":"def broken("}))[0]
-    assert len(tries)==3
+    assert len(tries)==1
+    report=await flow.db.one("SELECT repair FROM tool_check_diagnostics")
+    assert json.loads(report["repair"])["status"]=="repeated_candidate"
     assert (await skill_files.load(flow.db,"first"))["revision"]==0
     assert not await flow.db.one("SELECT * FROM tool_checks")
 

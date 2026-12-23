@@ -95,5 +95,5 @@ async def test_fail_closed(server,monkeypatch,mode):
         with pytest.raises(SheetsMcpError):
             await dev.recover(runtime,j,values,"script_exception")
     assert (await current()).version==original.version
-    assert len(calls)=={"changed":1,"exhausted":3}.get(mode,0)
+    assert len(calls)=={"changed":1,"exhausted":1}.get(mode,0)
     assert len(await db.all("select * from tool_jobs"))==1

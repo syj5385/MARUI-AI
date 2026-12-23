@@ -3,6 +3,7 @@ from . import tool_capabilities as caps, tool_history
 from .keys import can_approve_general_tools
 from .store import uid
 
+CONSENT_SECONDS = 5 * 60
 MODES = {"tool_auto": "auto"}
 
 
@@ -126,6 +127,6 @@ async def interactive(db, owner, sid, item, args, channel, request, error, *, te
             await remember(db,owner,spec,current)
         return proof
     nonce=secrets.token_hex(24)
-    pending[(owner,nonce)]=(now+90,identity)
+    pending[(owner,nonce)]=(now+CONSENT_SECONDS,identity)
     raise error("tool_first_use",409,json.dumps({"nonce":nonce,"name":item.name,"operations":ops,
         "account":auth and auth["alias"]},ensure_ascii=False))

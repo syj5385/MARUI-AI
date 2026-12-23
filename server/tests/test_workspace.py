@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from app import instant
-from app.general_context import DEFAULT_DOCUMENTS, KEY_DEFAULTS, GeneralContextStore, journal_name
+from app.general_context import KNOWLEDGE_DOCUMENTS, KEY_DEFAULTS, GeneralContextStore, journal_name
 from app.general_context import page
 from app.keys import rotate
 from app.service_memory import MemoryError
@@ -18,6 +18,9 @@ from test_gateway import KEY, OTHER, server
 async def issue(server):
     result = await server.post("/v1/admin/keys", headers=KEY, json={"purpose":"첫 만남", "access":"codex"})
     assert result.status_code == 201
+    # Exercise pre-card workspaces without migrating any real keys.
+    async with server.gateway.db.tx():
+        await server.gateway.db.run("UPDATE workspace_setup SET state='new' WHERE owner_id=?", (result.json()["owner_id"],))
     return result.json()["owner_id"], {"Authorization": "Bearer " + result.json()["token"]}
 
 
@@ -27,7 +30,9 @@ async def test_first_meeting_across_sessions(server, monkeypatch, first_instant)
     owner, headers = await issue(server)
     db = server.gateway.db
     ctx = db.general_context
-    assert all(ctx.markdown(owner, name) == (KEY_DEFAULTS / name).read_text().rstrip("\n") for name in DEFAULT_DOCUMENTS)
+    for name in KNOWLEDGE_DOCUMENTS:
+        expected = (KEY_DEFAULTS / name).read_text()
+        assert ctx.markdown(owner, name) == (expected if name.startswith("instructions/") else expected.rstrip("\n"))
     async def create(is_instant):
         url = "/v1/sessions" + ("/instant" if is_instant else "")
         result = await server.post(url, headers=headers, json={})

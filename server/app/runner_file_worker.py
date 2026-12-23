@@ -277,6 +277,23 @@ def operate(args):
     item=args.get("item",{})
     if action=="capacity":
         return capacity()
+    if action=="workspace":
+        # A snapshot of root entries, including content stamps for nested trees.
+        rows=[]
+        skipped=0
+        for key in sorted(os.listdir(root)):
+            if key==TRASH:
+                continue
+            if len(rows)>=20000:
+                raise Failure("runner_size_limit")
+            try:
+                parts(key)
+                entry=describe(root,key,key)
+                info=inspect(root,key,entry["token"],automatic=True)
+                rows.append(dict(path=key,token=entry["token"],tree=info["tree"],size=info["bytes"]))
+            except (Failure,OSError,AttributeError):
+                skipped+=1
+        return dict(files=rows, skipped=skipped)
     if action=="usage":
         groups={}
         skipped=0

@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS vault_items(
  owner_id TEXT REFERENCES clients ON DELETE CASCADE, id TEXT PRIMARY KEY,
  label TEXT NOT NULL, category TEXT NOT NULL, fields TEXT NOT NULL, cipher BLOB NOT NULL,
  revision TEXT NOT NULL, last_use REAL, UNIQUE(owner_id,label), UNIQUE(owner_id,id));
+CREATE TABLE IF NOT EXISTS vault_interactive_items(
+ owner_id TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY(owner_id,item),
+ FOREIGN KEY(owner_id,item) REFERENCES vault_items(owner_id,id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS vault_links(
  owner_id TEXT NOT NULL, tool_id TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL,
  item TEXT NOT NULL, stamp TEXT NOT NULL, mode TEXT NOT NULL, conditions TEXT NOT NULL,
@@ -439,7 +442,7 @@ async def link_decision(db, session, turn, login, approval_id, action, nonce):
         await db.run("""INSERT INTO vault_link_reviews(turn_id,sequence,challenge,expires)
             VALUES(?,?,?,?) ON CONFLICT(turn_id,sequence) DO UPDATE SET
             challenge=excluded.challenge,expires=excluded.expires""",
-            (*key, digest(login+nonce), time.time()+90))
+            (*key, digest(login+nonce), time.time()+execution_approval.CONSENT_SECONDS))
         return dict(vault_review=review, nonce=nonce)
     require(nonce and row["challenge"]==digest(login+nonce) and row["expires"]>time.time(), "approval_closed")
     if action=="cancel":
@@ -571,18 +574,23 @@ async def resolve(db,owner,script,args,channel,*,schedule=False,session=None,tur
 
 async def permanent_auth(db,owner,script,args,channel,*,schedule=False):
     target=device(script,args)
-    row=await db.one("""SELECT l.*,v.label,v.revision AS value_revision
+    row=await db.one("""SELECT l.*,v.label,v.revision AS value_revision,
+        EXISTS(SELECT 1 FROM vault_interactive_items i WHERE i.owner_id=l.owner_id AND i.item=l.item) AS interactive
         FROM vault_links l JOIN vault_items v ON v.id=l.item AND v.owner_id=l.owner_id
         WHERE l.owner_id=? AND l.tool_id=? AND l.scope=? AND l.target=?""",
         (owner,script.tool_id,scope(channel),target))
     require(row,"credential_required")
     require(row["stamp"]==await stamp(db,owner,script),"vault_review_required")
+    # A copied credential requiring individual consent must never inherit
+    # the automatic execution grant for an unattended reservation.
+    interactive = bool(row["interactive"] and row["mode"]=="ask")
+    require(not (schedule and interactive), "vault_interactive_required")
     rule=json.loads(row["conditions"])
     context="schedule" if schedule else "service" if scope(channel)!="chat" else channel
     allowed=row["mode"]=="auto" or (row["mode"]=="conditional"
         and rule.get("channel",context)==context and rule["field"] in args
         and encoded(args[rule["field"]])==encoded(rule["equals"]))
-    return dict(item=row["item"],target=target,alias=row["label"],ask=not allowed,
+    return dict(item=row["item"],target=target,alias=row["label"],ask=not allowed,interactive=interactive,
                 proof=tool_history.fingerprint([owner,script.tool_id,channel,target,row["item"],
                     row["stamp"],row["revision"],row["value_revision"],context]))
 
@@ -633,6 +641,31 @@ async def approve(gateway,turn,signal,request,spec,args,*,operations=None):
             if auth["ask"] and auth.get("temporary"):
                 request["vault_confirmation"]=True
             elif auth["ask"]:
+                if auth.get("interactive"):
+                    request["single_use"]=True
+                    request["requires_presence"]=True
+                if not retry and not auth.get("interactive"):
+                    # Only the live approval holds this callback. Never serialize account identifiers.
+                    async def approve_link():
+                        channel = "instant" if turn.get("instant") else "general"
+                        current = await permanent_auth(db,owner,script,args,channel)
+                        require(current["proof"] == auth["proof"], "vault_changed")
+                        data = await catalog(db,owner,secure=True)
+                        link = next((l for l in data["links"] if l["tool_id"] == script.tool_id
+                                     and l["scope"] == "chat" and l["target"] == auth["target"]), None)
+                        require(link and not link["review"] and link["mode"] != "auto","vault_changed")
+                        require(not any(s["tool_id"] == script.tool_id and s["target"] == auth["target"]
+                                        for s in data["schedules"]),"vault_settings_required")
+                        revision = uid("link")
+                        await db.run("""UPDATE vault_links SET mode='auto',conditions='{}',revision=?
+                            WHERE owner_id=? AND revision=?""",(revision,owner,link["revision"]))
+                        await db.run("""UPDATE vault_resumes SET link_revision=?
+                            WHERE turn_id=? AND link_revision=?""",(revision,turn["turn_id"],link["revision"]))
+                        auth.update(await permanent_auth(db,owner,script,args,channel))
+                    if not await db.one("SELECT 1 FROM vault_schedules WHERE owner_id=? AND tool_id=? AND target=?",
+                                        (owner,script.tool_id,auth["target"])):
+                        spec = dict(spec,approve_link=approve_link)
+                        request["vault_auto_available"] = True
                 request["title"]+=" · 이 실행에 계정 사용 허용"
                 request["vault_confirmation"]=True
     require(await gateway.approvals.request(turn,signal,request,scope="general_other",execution=spec),

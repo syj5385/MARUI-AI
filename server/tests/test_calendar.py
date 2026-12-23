@@ -117,7 +117,9 @@ async def test_move_reminder_delete_and_filter(server,monkeypatch,manual_queue):
     db=server.gateway.db
     assert (await db.one("SELECT alert_at FROM calendar_events"))["alert_at"]
     assert (await db.one("SELECT status FROM schedules"))["status"]=="active"
-    assert (await call(server,"delete",change={**change,"revision":2}))["deleted"]==key
+    # A 20-minute move can cross midnight. Delete the new occurrence.
+    change.update(revision=2, occurrence=r["start"][:10])
+    assert (await call(server,"delete",change=change))["deleted"]==key
     assert not await db.one("SELECT 1 FROM calendar_events")
     tool_month=cal.stamp(cal.local(time.time()+7200))[:7]
     for verb,status in [("pause","paused"),("resume","active"),("delete",None)]:

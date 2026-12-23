@@ -1,11 +1,12 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="50dp"
+    android:layout_height="wrap_content"
     android:id="@+id/bar">
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="50dp"
+        android:layout_height="wrap_content"
         android:id="@+id/header"
+        android:minHeight="50dp"
         android:tag="surface"
         android:orientation="horizontal"
         android:gravity="center_vertical"
@@ -18,10 +19,38 @@
             android:contentDescription="@string/menu_contentdescription"
             android:background="@null"
             android:src="@drawable/ic_menu" />
-        <Space
+        <kr.marui.chat.ChatBrand
             android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="horizontal">
+            <FrameLayout
+                android:id="@+id/brand"
+                android:layout_width="44dp"
+                android:layout_height="48dp"
+                android:focusable="true"
+                android:clickable="true">
+                <ImageView
+                    android:id="@+id/cat"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no" />
+            </FrameLayout>
+            <TextView
+                android:id="@+id/speech"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:paddingHorizontal="8dp"
+                android:gravity="center"
+                android:focusable="true"
+                android:visibility="gone"
+                android:tag="speech"
+                android:textStyle="bold"
+                android:text="@string/speech_text" />
+        </kr.marui.chat.ChatBrand>
         <ImageButton
             android:layout_width="44dp"
             android:layout_height="44dp"
@@ -49,6 +78,15 @@
             android:background="@null"
             android:src="@drawable/ic_edit"
             android:visibility="gone" />
+        <FrameLayout android:layout_width="44dp" android:layout_height="44dp">
+            <ImageButton android:id="@+id/resultInbox" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:src="@drawable/ic_alarm"
+                android:padding="10dp" android:background="@null" android:contentDescription="@string/inbox_title"/>
+            <TextView android:id="@+id/resultBadge" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:minWidth="17dp" android:minHeight="17dp"
+                android:layout_gravity="end|top" android:gravity="center" android:paddingHorizontal="3dp"
+                android:visibility="gone" android:importantForAccessibility="no"/>
+        </FrameLayout>
         <ImageButton
             android:layout_width="44dp"
             android:layout_height="44dp"
@@ -66,29 +104,5 @@
             android:background="@null"
             android:src="@drawable/ic_close"
             android:visibility="gone" />
-    </LinearLayout>
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:id="@+id/brand"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_gravity="center"
-        android:focusable="true"
-        android:clickable="true">
-        <ImageView
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:id="@+id/cat"
-            android:importantForAccessibility="no" />
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:id="@+id/speech"
-            android:tag="speech"
-            android:text="@string/speech_text"
-            android:layout_marginStart="5dp"
-            android:paddingHorizontal="7dp"
-            android:paddingVertical="3dp" />
     </LinearLayout>
 </FrameLayout>

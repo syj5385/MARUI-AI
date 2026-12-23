@@ -339,7 +339,7 @@ class Gateway {
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
             c.setConnectTimeout(10000);
-            c.setReadTimeout(sink == null ? 30000 : 45000);
+            c.setReadTimeout(path.endsWith("/runner/maintenance") ? 180000 : sink == null ? 30000 : 45000);
             c.setRequestMethod(method);
             c.setRequestProperty("Origin", ORIGIN);
             c.setRequestProperty("X-Chat-Client", "web");

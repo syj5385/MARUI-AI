@@ -5,7 +5,7 @@ const PRECACHE_URLS = [
   "/offline.html",
   "/keys/style.css?v=palettes-1",
   "/conversions/style.css?v=palettes-1",
-  "/conversions/theme.js?v=palettes-1",
+  "/conversions/theme.js?v=white-1",
   "/manifest.webmanifest",
   "/favicon.ico",
   "/apple-touch-icon.png",
@@ -120,7 +120,7 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("push", event => {
   const data = event.data?.json() || {};
-  const url = /^\/conversions\?session=sess_[a-f0-9]{32}$/.test(data.url) ? data.url : "/conversions";
+  const url = /^\/conversions\?(?:session=sess_|result=turn_)[a-f0-9]{32}$/.test(data.url) ? data.url : "/conversions";
   event.waitUntil(self.registration.showNotification("Marui", {
     body: data.body || "새 메시지가 도착했습니다.", silent: !!data.silent,
     icon: "/conversions/icon-192.png", data: {url}

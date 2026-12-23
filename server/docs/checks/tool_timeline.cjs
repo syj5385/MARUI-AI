@@ -96,12 +96,17 @@ async function check(browser, width, height, instant) {
     await page.screenshot({path:process.env.SHOTS+"/"+width+".png"});
   }
   paged=instant;
+  if (paged) await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("history").style.maxHeight = "180px";
+    });
+  });
   await page.reload();
   await page.getByText(last.message.content,{exact:true}).waitFor();
   if (paged) {
     await page.evaluate(()=>refreshToolJobs());
     assert.equal(await card.count(),0);
-    await page.locator("#instant-older").click();
+    await page.locator("#history").evaluate(history => { history.scrollTop = 0; });
   }
   await card.waitFor();
   assert.deepEqual(await order(),["user","assistant","news","user","assistant","user","assistant"]);

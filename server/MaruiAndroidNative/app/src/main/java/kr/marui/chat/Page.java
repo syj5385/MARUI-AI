@@ -21,24 +21,33 @@ final class Page {
     final LinearLayout body, footer;
     final View page;
     final Appearance t;
-    boolean saving, compact;
+    boolean saving;
+    enum Size { NORMAL, COMPACT, EXPANDED }
+    private final Size size;
     private int loadVersion;
 
     View persistentHeader;
     final List<Button> tabButtons = new ArrayList<>();
 
-    void compact() {
-        compact = true;
-        page.setTag(R.id.page, this);
-        resize(a, dialog);
-    }
-
     final SessionDrawer drawer;
+
+    SecurePreview inline;
+
+    Page(SecurePreview host) {
+        inline = host;
+        a = host.a;
+        t = a.theme;
+        size = Size.NORMAL;
+        drawer = null;
+        dialog = null;
+        page = body = footer = host.body;
+    }
 
     Page(MainActivity a, SessionDrawer drawer) {
         this.a = a;
         t = a.theme;
         this.drawer = drawer;
+        size = Size.NORMAL;
         dialog = null;
         page = drawer.panel;
         body = page.findViewById(R.id.sessions);
@@ -47,12 +56,18 @@ final class Page {
     }
 
     Page(MainActivity a, String title) {
+        this(a, title, Size.NORMAL);
+    }
+
+    Page(MainActivity a, String title, Size size) {
+        this.size = size;
         this.a = a;
         t = a.theme;
         drawer = null;
         dialog = new Dialog(a, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
-        page = a.getLayoutInflater().inflate(R.layout.view_page, null);
-        dialog.setContentView(page);
+        dialog.setContentView(R.layout.view_page);
+        page = dialog.findViewById(R.id.page);
+        page.setTag(R.id.page, this);
         body = page.findViewById(R.id.body);
         footer = page.findViewById(R.id.decisions);
         ((TextView) page.findViewById(R.id.pageTitle)).setText(title);
@@ -70,8 +85,13 @@ final class Page {
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         a.dialogs.add(dialog);
-        dialog.show();
+        if (size != Size.EXPANDED) {
+            page.findViewById(R.id.pageHeader).getLayoutParams().height = t.dp(48);
+            body.setPadding(t.dp(16), t.dp(8), t.dp(16), t.dp(8));
+            footer.setPadding(t.dp(8), 0, t.dp(8), t.dp(4));
+        }
         resize(a, dialog);
+        dialog.show();
         t.paint(page);
         t.window(window);
     }
@@ -81,44 +101,56 @@ final class Page {
         int width = a.getResources().getConfiguration().screenWidthDp;
         w.setGravity(Gravity.CENTER);
         int height = a.getResources().getConfiguration().screenHeightDp;
-        View panel = d.findViewById(R.id.page);
-        boolean compact =
-                panel != null && panel.getTag(R.id.page) instanceof Page owner && owner.compact;
-        boolean floating = width > 640 || compact;
-        int side =
-                floating
-                        ? a.theme.dp(Math.min(width - 32, compact ? 520 : 940))
-                        : WindowManager.LayoutParams.MATCH_PARENT;
-        int high =
-                floating
-                        ? a.theme.dp(Math.max(120, Math.min(height - 32, compact ? 610 : 736)))
-                        : WindowManager.LayoutParams.MATCH_PARENT;
-        w.setLayout(side, high);
-        if (panel != null) {
-            panel.setClipToOutline(floating);
-            panel.setOutlineProvider(
-                    floating
-                            ? new ViewOutlineProvider() {
-                                @Override
-                                public void getOutline(View view, Outline outline) {
-                                    outline.setRoundRect(
-                                            0,
-                                            0,
-                                            view.getWidth(),
-                                            view.getHeight(),
-                                            a.theme.dp(20));
-                                }
-                            }
-                            : ViewOutlineProvider.BACKGROUND);
-            panel.invalidateOutline();
+        DialogPanel panel = d.findViewById(R.id.page);
+        if (panel == null) return;
+        Page owner = (Page) panel.getTag(R.id.page);
+        boolean expanded = owner.size == Size.EXPANDED;
+        boolean floating = !expanded || width > 640;
+        int side = floating
+                ? a.theme.dp(owner.widthDp(width))
+                : WindowManager.LayoutParams.MATCH_PARENT;
+        int high = WindowManager.LayoutParams.WRAP_CONTENT;
+        if (expanded) {
+            high = floating ? a.theme.dp(Math.min(height - 32, 736))
+                            : WindowManager.LayoutParams.MATCH_PARENT;
+        } else {
+            panel.setMaxHeight(a.theme.dp(Math.min(680, Math.round(height * .85f))));
         }
+        w.setLayout(side, high);
+        panel.setClipToOutline(floating);
+        panel.setOutlineProvider(
+                floating
+                        ? new ViewOutlineProvider() {
+                            @Override
+                            public void getOutline(View view, Outline outline) {
+                                outline.setRoundRect(
+                                        0,
+                                        0,
+                                        view.getWidth(),
+                                        view.getHeight(),
+                                        a.theme.dp(20));
+                            }
+                        }
+                        : ViewOutlineProvider.BACKGROUND);
+        panel.invalidateOutline();
+    }
+
+    private int widthDp(int screenWidth) {
+        int limit = switch (size) {
+            case COMPACT -> 400;
+            case NORMAL -> 600;
+            case EXPANDED -> 940;
+        };
+        return Math.max(1, Math.min(screenWidth - 32, limit));
     }
 
     boolean open() {
+        if (inline != null) return !inline.disposed;
         return drawer != null ? drawer.menu != null && drawer.menu.p == this : dialog.isShowing();
     }
 
     void close() {
+        if (inline != null) { inline.protect(false); return; }
         if (drawer != null) {
             if (open()) drawer.close(true);
         } else if (!saving) dialog.dismiss();
@@ -143,7 +175,7 @@ final class Page {
         persistentHeader = nav;
         List<Button> buttons = tabButtons;
         buttons.clear();
-        int width = Math.min(a.getResources().getConfiguration().screenWidthDp, 940);
+        int width = widthDp(a.getResources().getConfiguration().screenWidthDp);
         int perRow = Math.max(2, Math.min(names.size(), (width - 32) / Math.max(83, t.font * 5)));
         LinearLayout row = null;
         for (int i = 0; i < names.size(); i++) {
@@ -390,6 +422,7 @@ final class Page {
 
     void lock(boolean value) {
         saving = value;
+        if (inline != null) return;
         dialog.setCancelable(!value);
         if (value) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
         else dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
@@ -431,7 +464,7 @@ final class Page {
                     try {
                         JSONObject info = new JSONObject(f.detail);
                         String nonce = info.getString("nonce");
-                        Page approve = new Page(a, "도구 최초 실행 확인");
+                        Page approve = new Page(a, "도구 최초 실행 확인", Size.COMPACT);
                         approve.heading(info.getString("name"));
                         approve.text(
                                 "사용 권한 · "
@@ -468,7 +501,7 @@ final class Page {
                                 () -> {
                                     if (approve.open() && !sent[0]) approve.dialog.cancel();
                                 },
-                                90000);
+                                Approvals.WAIT_MS);
                     } catch (Exception invalid) {
                         failed.accept(e);
                     }
@@ -476,7 +509,7 @@ final class Page {
     }
 
     static void confirm(MainActivity a, String question, String label, Runnable yes) {
-        Page p = new Page(a, "확인");
+        Page p = new Page(a, "확인", Size.COMPACT);
         p.text(question);
         p.action("취소", p::close);
         Button b =
@@ -495,7 +528,7 @@ final class Page {
             String initial,
             int limit,
             BiConsumer<Page, String> done) {
-        Page p = new Page(a, title);
+        Page p = new Page(a, title, Size.EXPANDED);
         EditText e =
                 (EditText)
                         a.getLayoutInflater()

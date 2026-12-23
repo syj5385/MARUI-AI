@@ -111,6 +111,7 @@ final class RunWatcher {
                             cursor.get(),
                             (seq, type, raw) -> {
                                 if (stopped) return false;
+                                if (type.equals("work.history")) return history(raw);
                                 if (type.equals("work.jobs")) {
                                     JSONArray jobs = new JSONObject(raw).getJSONArray("jobs");
                                     a.ui.post(() -> jobs(jobs));
@@ -242,6 +243,24 @@ final class RunWatcher {
         chat.transcript.updateWork(i);
     }
 
+    private boolean history(String raw) throws JSONException {
+        JSONObject snapshot = new JSONObject(raw);
+        a.ui.post(() -> {
+            int i = index();
+            if (i < 0) return;
+            JSONObject t = chat.transcript.items.get(i);
+            if (pending(t) && mergeHistory(t, snapshot)) chat.transcript.updateWork(i);
+        });
+        return true;
+    }
+
+    static boolean mergeHistory(JSONObject t, JSONObject snapshot) {
+        if (snapshot.optLong("revision") <= child(t, "work_history").optLong("revision"))
+            return false;
+        set(t, "work_history", snapshot);
+        return true;
+    }
+
     private static void mergeReports(JSONObject t, JSONArray reports) {
         JSONArray old = arr(t, "reports");
         if (old.length() > 0
@@ -261,6 +280,7 @@ final class RunWatcher {
                             path,
                             (seq, type, raw) -> {
                                 if (stopped) return false;
+                                if (type.equals("work.history")) return history(raw);
                                 if (type.equals("work.reports")) {
                                     JSONArray reports = new JSONArray(raw);
                                     a.ui.post(
@@ -341,6 +361,7 @@ final class RunWatcher {
                         if (!text.isEmpty() || str(old, "_stage").matches("preview|attachment"))
                             set(result, "message", obj("content", text));
                     }
+                    if (pending(result)) mergeHistory(result, child(old, "work_history"));
                     if (pending(result) && old.has("reports"))
                         mergeReports(result, arr(old, "reports"));
                     if (!running(result)

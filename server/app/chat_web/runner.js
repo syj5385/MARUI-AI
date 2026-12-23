@@ -135,7 +135,28 @@ window.runnerFiles=(()=>{
     }
   }
 
-  function renderDisk(chart,{enabled,capacity}) {
+  async function maintenance(mode,connection,trigger) {
+    const reset=mode==="reset", word=reset?"완전 초기화":"비우기", title=reset?"러너 완전 초기화":"워크스페이스 비우기";
+    const notice=disk.querySelector(".monitor-notice");
+    const params={mode,channel:connection};
+    trigger.disabled=true;
+    try {
+      const data=await api(base+"maintenance","POST",params);
+      const summary=reset?
+        "이 키의 Ubuntu 디스크 전체("+data.disk_gib+" GiB)를 새로 만듭니다. 프로젝트·설치 패키지·휴지통을 포함해 복구할 수 없습니다. 대화와 예약은 유지합니다. 파일을 직접 참조하는 예약은 일시정지됩니다. 그 외 예약도 설치 환경을 다시 확인하세요.":
+        "최상위 "+data.count+"개("+fmt(data.bytes)+")를 휴지통으로 이동합니다. 연결된 프로젝트·예약 파일·보호 파일은 건너뜁니다. 휴지통을 비워야 공간이 확보됩니다.";
+      const entered=await ask(title,summary+" 대상 키 예약 "+data.schedules+"건. "+data.linked.join(", ")+" 계속하려면 ‘"+word+"’ 입력",title,"");
+      if(entered===null)return;
+      if(entered!==word){notice.textContent="확인 문구가 일치하지 않습니다.";return;}
+      notice.textContent=reset?"새 환경을 준비하고 연결하는 중…":"휴지통으로 이동 중…";
+      const result=await api(base+"maintenance","POST",{...params,ticket:data.ticket,confirm:entered});
+      if(reset)renderDisk(disk.querySelector(".monitor-chart"),{enabled:true,manage:true,capacity:result.capacity});
+      notice.textContent=reset?"초기화 및 재연결 완료 · 파일 예약 "+result.paused+"건 일시정지":"이동 "+result.moved+"개 · 제외 "+result.skipped+"개";
+    } catch(e){notice.textContent=describe(e)+" 상태와 파일을 다시 확인하세요.";}
+    finally{trigger.disabled=false;}
+  }
+
+  function renderDisk(chart,{enabled,capacity,manage:allowed}) {
     if (!capacity) {
       chart.replaceChildren(node("p","muted",enabled?
         "아래에서 일반 대화 또는 Instant를 연결하면 저장공간이 표시됩니다.":"키 설정에서 Ubuntu Runner 사용을 허용해 주세요."));
@@ -155,6 +176,16 @@ window.runnerFiles=(()=>{
     chart.replaceChildren(head,meter,sizes);
     const reserved=total-used-free;
     if (reserved>0) chart.append(node("small","muted","시스템 예약 공간 "+fmt(reserved)+" 제외"));
+    if(allowed){
+      const connection=channels.find(k=>el(k+"-runner").checked);
+      const box=node("div","settings-group");
+      for(const [label,mode] of [["워크스페이스 파일 관리","files"],["워크스페이스 비우기","empty"],["러너 완전 초기화","reset"]]){
+        const b=node("button","settings-nav-item",label);b.type="button";
+        b.onclick=()=>mode==="files"?locationView(connection,false):maintenance(mode,connection,b);
+        box.append(b);
+      }
+      chart.append(box);
+    }
   }
 
   function elapsed(seconds) {
@@ -688,8 +719,12 @@ window.runnerFiles=(()=>{
   query.onchange=()=>{
     if (!active() || busy) return;
     offset=0;
+    // Clearing rows on blur must not move the channel button before its click arrives.
+    const dialog=query.closest("dialog");
+    dialog.style.height=dialog.getBoundingClientRect().height+"px";
     const result=load(), ticket=serial;
-    result.catch(e=>{if (ticket===serial) message(describe(e));});
+    result.catch(e=>{if (ticket===serial) message(describe(e));})
+      .finally(()=>dialog.style.removeProperty("height"));
   };
   query.onkeydown=e=>{if (e.key==="Enter") {e.preventDefault();query.blur();}};
   function releaseFiles() {
@@ -841,5 +876,14 @@ window.runnerFiles=(()=>{
   }
   for (const tab of [statusTab,explore,usage]) tab.onclick=()=>showFiles(tab);
   jobsTab.onclick=()=>jobs.querySelector("button").click();
-  return {open,enter,back,syncLayout};
+  function locationView(connection,bin) {
+    if(!connection){showFiles(statusTab);return;}
+    stopMonitor();
+    if(!controller)setupFiles(connection);
+    channel.value=connection;
+    if(settings.dataset.runnerView==="menu"){pushModalHistory("runner-detail");settings.dataset.runnerView="detail";}
+    selectTab(explore);
+    void runAction(()=>navigate("",bin));
+  }
+  return {open,enter,back,syncLayout,location:locationView};
 })();

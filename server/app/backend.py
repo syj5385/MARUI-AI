@@ -64,6 +64,7 @@ class Connection:
         self.listeners = {}
         self.tool_handlers = {}
         self.general_context = {}
+        self.classifier_state = None
         self.tool_tasks = set()
         self.writer = asyncio.Lock()
 
@@ -167,6 +168,8 @@ class Connection:
         if method and isinstance(payload, dict):
             if method in {"thread/compacted", "thread/contextCompacted"}:
                 self.general_context.pop(payload.get("threadId"), None)
+                if self.classifier_state and self.classifier_state[0] == payload.get("threadId"):
+                    self.classifier_state = None
             listener = self.listeners.get(payload.get("threadId"))
             if listener:
                 listener.push(method, payload)
@@ -380,13 +383,19 @@ class Codex:
         return params
 
     async def thread(self, model, instructions=None, *, old=None, fork=False, ephemeral=False, tools=False,
-                     dynamic_tools=None, load_instructions=None):
+                     dynamic_tools=None, load_instructions=None, classifier=False):
+        if classifier and (old or fork or not ephemeral or tools or dynamic_tools or load_instructions):
+            raise ValueError("classifier requires a fresh tool-free ephemeral thread")
         conn = await self.ready()
         if old and not fork and old in self.loaded:
             return conn, old
         if load_instructions is not None:
             instructions = await load_instructions()
         params = self.thread_params(model, instructions)
+        if classifier:
+            # Request-scoped only. Keep developer policy and the worker sandbox intact.
+            params.update(baseInstructions="Classify the request. Return JSON only.", environments=[],
+                          config={"agents.enabled": False, "features.sleep_tool": False})
         if not old:
             if dynamic_tools is not None:
                 if dynamic_tools:

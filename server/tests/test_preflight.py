@@ -39,7 +39,7 @@ async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, 
             if action in ("resume", "abort"):
                 return json.dumps({"action":"resume", "evidence":data["request"]})
             return '{"action":"none"}'
-        if "schedules" not in data:
+        if "documents" not in data:
             return '{"reset_context":false}'
         seen.append(data["documents"]["USER.md"])
         arrived.set()
@@ -54,9 +54,12 @@ async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, 
             return '{"action":"none","reset_context":true}'
         if len(seen)>1 and action=="change":
             return '{"action":"none"}'
-        return json.dumps(CREATE)
+        return json.dumps(CREATE) if channel=="instant" else '{"action":"schedule"}'
     monkeypatch.setattr(instant, "auxiliary", model)
-    response = await server.post(path+"/chat", headers=KEY, json={"message":"first setup","async":True})
+    msg="first setup"
+    if channel=="general" and action=="create":
+        msg="fixture-schedule "+json.dumps(dict(action="create",specs=[CREATE["spec"]]))
+    response = await server.post(path+"/chat", headers=KEY, json={"message":msg,"async":True})
     tid = response.json()["turn_id"]
     status = path + "/turns/" + tid
     await asyncio.wait_for(arrived.wait(), 3)
@@ -66,7 +69,7 @@ async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, 
         if action == "cancel":
             await server.post(status+"/cancel",headers=KEY)
         if action == "change":
-            db.general_context.write_markdown("first","USER.md",seen[0]+"\nchanged")
+            db.general_context.write_markdown("first","USER.md","## 예약 관련 선호\nchanged")
         if action == "rotate":
             async with db.tx():
                 await rotate(db,"first")
@@ -81,7 +84,9 @@ async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, 
     assert bool(row["context_event"]) == (channel=="instant" and action=="reset")
     assert (await db.one("SELECT state FROM workspace_setup"))["state"] == (
         "active" if action in ("resume","abort") else "deferred")
-    if action=="change":
+    if action=="change" and channel=="general":
+        assert len(seen)==1
+    elif action=="change":
         assert len(seen)==2 and seen[-1].endswith("changed")
     if action=="abort":
         assert finished.is_set()
@@ -93,7 +98,7 @@ async def test_no_preview_when_disabled_or_finished(server,monkeypatch,channel):
     calls=[]
     async def model(service,turn,text,*,instructions):
         data=json.loads(text)
-        calls.append("setup" if "active" in data else "schedule" if "schedules" in data else "other")
+        calls.append("setup" if "active" in data else "schedule" if "documents" in data else "other")
         return '{"action":"none","reset_context":false}'
     monkeypatch.setattr(instant,"auxiliary",model)
     for enabled in (False,True):
@@ -109,7 +114,7 @@ async def test_no_preview_when_disabled_or_finished(server,monkeypatch,channel):
 
 
 @pytest.mark.parametrize("channel",["general","instant"])
-async def test_process_reuse_never_reuses_a_thread(server,monkeypatch,channel):
+async def test_process_reuse_only_keeps_general_intent_thread(server,monkeypatch,channel):
     path=await setup(server,channel)
     s=server.gateway
     # Isolate reuse from the intentional second classification across a minute boundary.
@@ -135,7 +140,7 @@ async def test_process_reuse_never_reuses_a_thread(server,monkeypatch,channel):
         assert metrics["parallel"] and metrics["pre_submit_ms"] >= metrics["main_prepare_ms"]
         assert metrics["setup_reused"] is repeat and metrics["schedule_reused"] is repeat
         assert s.classifiers.active==0
-    assert len(set(x[0] for x in sessions))==2 and len(set(x[1] for x in sessions))>=4
+    assert len(set(x[0] for x in sessions))==2 and len(set(x[1] for x in sessions)) == (3 if channel=="general" else 4)
     assert all(not c.listeners and not c.tool_handlers and not c.pending for c,_ in sessions)
     other=await setup(server,channel,key=OTHER)
     assert (await server.post(other+"/chat",headers=OTHER,json={"message":"ping"})).is_success
@@ -219,7 +224,10 @@ async def test_memory_body_and_second_pass_are_gated(server,monkeypatch,channel)
     finally:
         wait.set()
     assert (await job).is_success
-    assert "testing-private-entry" in observed[-1]
+    if channel == "general":
+        assert len(observed) == 1
+    else:
+        assert "testing-private-entry" in observed[-1]
     assert all("foreign-private-entry" not in msg for msg in observed)
 
 
@@ -246,7 +254,8 @@ async def test_concurrent_roles_are_exclusive_and_expire(server, monkeypatch):
     finally:
         release.set()
     assert all(r.is_success for r in await asyncio.gather(*requests))
-    assert len(s.classifiers.idle)==2
+    assert set(s.classifiers.idle) == {("first","setup"), ("first","schedule"),
+                                       ("first","schedule",general.split("/")[-1])}
     assert all(len(c.listeners)==0 and not c.tool_handlers for c in handles)
     for key in list(s.classifiers.idle):
         s.classifiers.expire(key)
@@ -279,3 +288,140 @@ async def test_every_warm_checkout_checks_isolation_and_account(server,monkeypat
     monkeypatch.setattr(preflight,"auth_revision",lambda:(2,3,4))
     await ask()
     assert all(not b.connection.alive for b in leases)
+
+
+async def test_incremental_catalog_and_real_reply(server,monkeypatch):
+    from test_first_setup import issue
+    owner, auth, (path, _) = await issue(server)
+    ctx = server.gateway.db.general_context
+    seen=[]
+    original=Connection.call
+    async def record(conn,method,params=None):
+        if method=="turn/start" and conn is not server.gateway.codex.connection:
+            seen.append((params["threadId"],json.loads(params["input"][0]["text"])))
+        return await original(conn,method,params)
+    monkeypatch.setattr(Connection,"call",record)
+
+    async def ask(msg):
+        r=await server.post(path+"/chat",headers=auth,json={"message":msg})
+        assert r.is_success, r.text
+        body=r.json()
+        aux=body["usage"]["auxiliary"]
+        assert (aux["total_tokens"],aux["input_tokens"],aux["output_tokens"])==(108,100,8)
+        assert body["token_totals"]=={"input_tokens":103,"output_tokens":10}
+        assert body["metrics"]["catalog_sent"]==("topic_catalog" in seen[-1][1])
+        return body
+
+    first=await ask("첫 요청")
+    assert len(seen[0][1]["topic_catalog"])==8 and seen[0][1]["history"]==[]
+    second=await ask("그 다음은?")
+    assert second["usage"]["auxiliary"]["cached_input_tokens"]==80
+    delta=seen[-1][1]
+    assert set(delta)=={"now","request","previous_reply"}
+    assert delta["previous_reply"]["assistant"]==first["message"]["content"]
+    name="knowledge/sample.md"
+    for description in ("식당","도서관"):
+        ctx.write_markdown(owner,name,'---\ndescription: "'+description+'"\n---\n비공개 원문')
+        await ask("ping")
+        assert {"file":name,"metadata":{"description":description}} in seen[-1][1]["topic_catalog"]
+        assert "비공개 원문" not in str(seen[-1])
+    ctx.markdown_path(owner,name).unlink()
+    await ask("ping")
+    assert len(seen[-1][1]["topic_catalog"])==8 and name not in str(seen[-1])
+    ctx.write_markdown(owner,"USER.md","## 예약 관련 선호\n오전 10시")
+    await ask("ping")
+    assert seen[-1][1]["documents"]=={"USER.md":"오전 10시"}
+    ctx.write_markdown(owner,"USER.md","")
+    await ask("ping")
+    assert seen[-1][1]["documents"]=={"USER.md":""}
+    for _ in range(4):
+        await ask("ping")
+    assert len({tid for tid, _ in seen})==1 and len(seen)==11
+    assert "history" not in seen[-1][1] and "topic_catalog" not in seen[-1][1]
+
+
+async def test_intent_session_isolation_and_retirement(server,monkeypatch):
+    a=await setup(server,"general","done")
+    b="/v1/sessions/"+(await server.post("/v1/sessions",headers=KEY,json={})).json()["session_id"]
+    pool=server.gateway.classifiers
+    async def ask(path):
+        r=await server.post(path+"/chat",headers=KEY,json={"message":"ping"})
+        assert r.is_success
+        return r.json()["metrics"]["intent_thread_reused"]
+    def key(path):
+        return ("first","schedule",path.split("/")[-1])
+    assert not await ask(a) and not await ask(b)
+    assert await ask(a)
+    backend,_,timer=pool.idle[key(a)]
+    assert 1790 < timer.when()-asyncio.get_running_loop().time() <= 1800
+    assert backend is not pool.idle[key(b)][0]
+    async with server.gateway.db.tx():
+        await server.gateway.db.run("UPDATE sessions SET context_start=1 WHERE session_id=?",(key(a)[2],))
+    assert not await ask(a)
+    assert not backend.connection.alive
+    with monkeypatch.context() as patch:
+        patch.setattr(preflight,"CONTEXT_LIMIT",108)
+        assert await ask(a)
+        assert key(a) not in pool.idle
+    assert not await ask(a)
+    assert await ask(b)
+    assert (await server.post(a+"/close",headers=KEY)).is_success
+    assert key(a) not in pool.idle
+    assert (await server.delete(b,headers=KEY)).is_success
+    assert key(b) not in pool.idle
+
+
+async def test_intent_rebuild_on_changed_history_and_idle_timeout(server,monkeypatch):
+    path=await setup(server,"general","done")
+    db=server.gateway.db
+    async def ask():
+        r=await server.post(path+"/chat",headers=KEY,json={"message":"ping"})
+        return r.json()["metrics"]["intent_thread_reused"]
+    assert not await ask()
+    assert await ask()
+    async with db.tx():
+        await db.run("UPDATE turns SET output='revised' WHERE ordinal=(SELECT MIN(ordinal) FROM turns)")
+    assert not await ask()
+    with monkeypatch.context() as patch:
+        patch.setattr(preflight,"IDLE_SECONDS",0.01)
+        assert await ask()
+        await asyncio.sleep(.05)
+        assert not await ask()
+
+
+async def test_intent_compaction_and_settings_disable(server):
+    path=await setup(server,"general","done")
+    pool=server.gateway.classifiers
+    key=("first","schedule",path.split("/")[-1])
+    async def ask():
+        response=await server.post(path+"/chat",headers=KEY,json={"message":"ping"})
+        return response.json()["metrics"]
+    assert not (await ask())["intent_thread_reused"]
+    conn=pool.idle[key][0].connection
+    await conn.dispatch(dict(method="thread/contextCompacted",params={"threadId":conn.classifier_state[0]}))
+    assert not (await ask())["intent_thread_reused"]
+    assert not conn.alive
+    assert (await server.put(schedules.BASE+"/settings",headers=KEY,json={"chat":False})).is_success
+    assert key not in pool.idle
+    assert "intent_thread_reused" not in await ask()
+
+
+async def test_failed_classifier_does_not_persist_state(server, monkeypatch):
+    path=await setup(server,"general","done")
+    pool=server.gateway.classifiers
+    key=("first","schedule",path.split("/")[-1])
+    async def ask():
+        r=await server.post(path+"/chat",headers=KEY,json={"message":"ping"})
+        assert r.is_success
+        return r.json()["metrics"]
+    assert not (await ask())["intent_thread_reused"]
+    conn=pool.idle[key][0].connection
+    original=conn.dispatch
+    async def invalid(msg):
+        if msg.get("method")=="item/completed" and msg["params"]["item"]["type"]=="agentMessage":
+            msg["params"]["item"]["text"]="not valid"
+        await original(msg)
+    monkeypatch.setattr(conn,"dispatch",invalid)
+    assert (await ask())["intent_thread_reused"]
+    assert not conn.alive and key not in pool.idle
+    assert not (await ask())["intent_thread_reused"]

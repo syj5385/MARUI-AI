@@ -44,6 +44,8 @@ async def credential(db,owner,script,tool,channel):
     try:
         return await vault.resolve(db,owner,script,tool.arguments,channel,schedule=True)
     except SheetsMcpError as exc:
+        if exc.code == "vault_interactive_required":
+            raise ValueError("이 계정은 사용할 때마다 승인이 필요해 예약으로 실행할 수 없습니다.") from exc
         raise ValueError("설정 → Tool 및 Secret → Secret 및 Key에서 해당 도구 버전과 대상의 계정 연결을 확인하세요.") from exc
 
 
@@ -105,10 +107,13 @@ class Review(BaseModel):
     goal: str = Field(min_length=1,max_length=1600)
     max_steps: int = Field(default=2,ge=0,le=5,strict=True)
     allow_search: bool = False
+    follow_after_seconds: int | None = Field(None,ge=1,le=3600,strict=True)
     steps: list[Followup] = Field(default_factory=list,max_length=5)
 
     @model_validator(mode="after")
     def validate_scope(self):
+        if self.follow_after_seconds is not None and (len(self.steps)!=1 or self.max_steps!=1 or self.allow_search):
+            raise ValueError("지연 확인은 후속 단계 한 건과 추가 실행 한 번으로 설정하세요.")
         if secret(self.goal) or any(secret(s.arguments) for s in self.steps) or len(encoded(self.model_dump()).encode())>40000:
             raise ValueError("검토 목표와 후속 도구 입력에는 비밀값을 넣을 수 없습니다.")
         return self
@@ -122,7 +127,7 @@ class Direct(BaseModel):
     # Accept legacy definitions and clients, but never persist per-run consent settings.
     approval: Literal["always","fixed","scope"] | None = Field(default=None,exclude=True)
     hours: int | None = Field(default=None,ge=1,le=168,strict=True,exclude=True)
-    delivery: Literal["instant","source","session","failure"]="instant"
+    delivery: Literal["inbox","instant","source","session","failure"]="inbox"
     recipient: str | None = Field(default=None,max_length=100)
     file: FileInput | None = None
     review: Review | None = None
@@ -137,6 +142,9 @@ class Direct(BaseModel):
         if self.file and self.file.field in self.arguments:
             raise ValueError("file scope")
         return self
+
+
+from . import result_inbox
 
 
 async def active_session(db,owner,sid):
@@ -285,8 +293,8 @@ async def register(db,session,tool):
     owner = session["owner_id"]
     if tool.recipient and not await active_session(db, owner, tool.recipient):
         raise ValueError("유효하지 않은 수신 대화입니다.")
-    tool.delivery, tool.recipient = "instant", None
-    target = await instant_target(db, owner)
+    tool.delivery, tool.recipient = "inbox", None
+    target = await result_inbox.space(db,owner)
     return script.name,channel,target,auth
 
 
@@ -339,8 +347,8 @@ async def reserve(db,session,row,spec,now,manual,request_id,*,follow=None):
         await expire(db,now,key,"다음 회차가 도래해 만료됐습니다.")
     tool=spec.tool
     # Existing recurring definitions may still carry a source, failure or session override.
-    tool.delivery, tool.recipient = "instant", None
-    spec.target = await instant_target(db, owner)
+    tool.delivery, tool.recipient = "inbox", None
+    spec.target = await result_inbox.space(db,owner)
     if tool.clock:
         from .schedule_review import clock_values
         tool.arguments=clock_values(tool.arguments,now)
@@ -369,6 +377,9 @@ async def reserve(db,session,row,spec,now,manual,request_id,*,follow=None):
         detail,version,channel,target,history_id,expires,upgraded) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (rid,key,marker,sid,spec.title,spec.model_dump_json(),now,state,detail,script.version,channel,spec.target or "",
          history,None,int(changed)))
+    if follow and tool.review.follow_after_seconds:
+        await db.run("UPDATE scheduled_tool_runs SET retry_at=? WHERE id=?",
+                     (follow["finished"]+tool.review.follow_after_seconds, rid))
     if auth:await db.run("INSERT INTO vault_runs VALUES(?,?)",(rid,auth["proof"]))
     if follow:
         await db.run("INSERT INTO schedule_reviews(id,parent,depth,binding) VALUES(?,?,?,?)",
@@ -380,7 +391,7 @@ def info(row):
     tool=spec["tool"]
     return dict(id=row["id"],session_id=row["session_id"],title=row["title"],state=row["state"],detail=row["detail"],
                 name=spec["tool_name"],version=row["version"],channel=row["channel"],target=row["target"],
-                destination="instant",delivery=row["delivery"],manual=row["marker"].startswith("manual:"),upgraded=bool(row["upgraded"]),
+                destination="inbox",delivery=row["delivery"],manual=row["marker"].startswith("manual:"),upgraded=bool(row["upgraded"]),
                 created=utc(row["created"]),
                 path=tool["file"]["path"] if tool.get("file") else None,
                 field=tool["file"]["field"] if tool.get("file") else None)
@@ -399,7 +410,7 @@ async def resume_legacy(db):
             await transition(db,row,"cancelled","예약이 비활성화되어 이 회차를 취소했습니다.")
             continue
         await db.run("UPDATE scheduled_tool_runs SET expires=NULL WHERE id=?",(row["id"],))
-        await transition(db,row,"ready","자동 실행 대기 · 결과는 Instant에서 확인하세요.")
+        await transition(db,row,"ready","자동 실행 대기 · 결과는 예약 실행 내역에서 확인하세요.")
 
 
 async def selected_file(db,owner,channel,source):
@@ -595,9 +606,9 @@ def failure_message(row):
 async def deliver(db,row,now,target=None,*,explanation=None):
     """Only read an existing finished job. Never submit a job on the delivery path."""
     owner=row["owner_id"]
-    sid = await instant_target(db, owner)
-    if not sid or (target is not None and target != sid) or not await active_session(db, owner, sid):
-        raise ValueError("같은 키의 Instant에서만 결과를 받을 수 있습니다.")
+    sid = await result_inbox.space(db,owner)
+    if target is not None and target!=sid:
+        raise ValueError("예약 실행 내역으로만 전달할 수 있습니다.")
     if row["channel"].startswith("service:") and not await db.one(
             """SELECT 1 FROM managed_services WHERE owner_id=? AND session_id=?
                AND registration_id=? AND enabled""", (owner, row["session_id"], row["channel"][8:])):
@@ -626,6 +637,12 @@ async def deliver(db,row,now,target=None,*,explanation=None):
     else:
         tid=await note(db,sid,kind,text,now)
     await db.run("INSERT INTO schedule_results(turn_id,source_session_id) VALUES(?,?)", (tid,row["session_id"]))
+    notify = json.loads(row["spec"]).get("notify")
+    if notify is not None:
+        # A review creates its child before marking this result ready for delivery.
+        intermediate = await db.one("SELECT 1 FROM schedule_reviews WHERE parent=?", (row["id"],))
+        await db.run("INSERT INTO schedule_alerts(turn_id,enabled) VALUES(?,?)",
+                     (tid, bool(notify and not intermediate)))
     for pos,(name,data,purpose) in enumerate(files):
         await db.run("INSERT INTO reply_artifacts(turn_id,position,name,data) VALUES(?,?,?,?)",(tid,pos,name,data))
         if name.endswith(".marui.json"):
@@ -644,9 +661,7 @@ async def deliveries(service):
     db = service.db
     async with db.lock:
         rows = await db.all("""SELECT r.id,s.owner_id FROM scheduled_tool_runs r JOIN sessions s USING(session_id)
-            WHERE delivery='pending' AND EXISTS (
-                SELECT 1 FROM sessions dst WHERE dst.owner_id=s.owner_id AND dst.instant=1
-                AND dst.status IN ('active','idle')) ORDER BY r.created LIMIT 30""")
+            WHERE delivery='pending'  ORDER BY r.created LIMIT 30""")
     capacity = asyncio.Semaphore(3)
 
     async def send(item):
@@ -659,7 +674,7 @@ async def deliveries(service):
             explanation = await explain(service,row)
             async with db.tx():
                 fresh = await get_owned(db,owner,rid)
-                if not fresh or fresh["delivery"]!="pending" or not await instant_target(db,owner):
+                if not fresh or fresh["delivery"]!="pending":
                     return
                 await db.run("SAVEPOINT deliver_tool")
                 try:
@@ -668,7 +683,7 @@ async def deliveries(service):
                     await db.run("ROLLBACK TO deliver_tool")
                     await db.run("UPDATE scheduled_tool_runs SET delivery='failed' WHERE id=?",(rid,))
                     await db.run("UPDATE automation_runs SET detail=? WHERE id=?",
-                                 (fresh["detail"]+" · 전달 실패, Instant와 원래 대화의 접근 권한을 확인하세요.",fresh["history_id"]))
+                                 (fresh["detail"]+" · 전달 실패, 예약과 도구의 접근 권한을 확인하세요.",fresh["history_id"]))
                 finally:
                     await db.run("RELEASE deliver_tool")
 
@@ -693,7 +708,7 @@ async def card(db,turn_id):
         item = info(row)
         if (row["approval_turn"]==turn_id and row["delivery_turn"]!=turn_id
                 and row["state"] in ("ready", "queued", "completed", "failed", "unknown")):
-            item.update(state="ready" if not row["expires"] else "approved", detail="결과는 Instant에서 확인하세요.", delivery="none")
+            item.update(state="ready" if not row["expires"] else "approved", detail="결과는 예약 실행 내역에서 확인하세요.", delivery="none")
         return item
 
 
@@ -702,11 +717,11 @@ async def can_notify(db,owner,tid,sid):
     if not row:
         return bool(await active_session(db,owner,sid) and await db.one(
             "SELECT 1 FROM automation_messages WHERE turn_id=? AND kind='tool_pause'",(tid,)))
-    if not await active_session(db,owner,sid):
+    if not await db.one("SELECT 1 FROM automation_spaces JOIN sessions USING(session_id) WHERE owner_id=? AND session_id=? AND purpose='results'",(owner,sid)):
         return False
     if row["approval_turn"]==tid and row["delivery_turn"]!=tid:
         return False
-    if row["target"] != sid or sid != await instant_target(db, owner):
+    if row["target"] != sid:
         return False
     if row["state"]=="completed":
         job=await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND owner_id=?",(row["job_id"],owner))

@@ -41,9 +41,8 @@ final class VaultSettings {
     }
 
     Page secure(String title, boolean compact) {
-        Page page = new Page(a, title);
+        Page page = new Page(a, title, compact ? Page.Size.COMPACT : Page.Size.NORMAL);
         page.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        if (compact) page.compact();
         return page;
     }
 

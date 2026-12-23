@@ -13,12 +13,12 @@
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
-  <link rel="stylesheet" href="/keys/style.css?v=claude-login-1">
-  <script src="/conversions/theme.js?v=palettes-1"></script>
+  <link rel="stylesheet" href="/keys/style.css?v=log-storage-1">
+  <script src="/conversions/theme.js?v=white-1"></script>
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/keys/app.js?v=agent-parity-1"></script>
+  <script defer src="/keys/app.js?v=log-storage-1"></script>
 </head>
 <body>
   <header class="topbar key-topbar">
@@ -71,6 +71,27 @@
     </section>
 
     <div id="workspace" class="workspace" hidden>
+      <button class="plain-button" type="button" id="log-manager">실행 로그 관리</button>
+      <dialog class="decision-dialog" id="log-storage" aria-labelledby="log-title">
+        <h2 id="log-title">실행 로그 관리</h2>
+        <div class="decision-body">
+          <p>전체 키의 운영 로그입니다. 대화와 첨부 파일, 승인 기록은 유지합니다.</p>
+          <div id="log-days" aria-label="정리 대상 기간"></div>
+          <button class="plain-button" type="button" id="log-all">정리 가능 항목 전체 선택</button>
+          <div id="log-data"></div>
+          <p id="log-policy"></p>
+          <label><input type="checkbox" id="log-auto"> 선택한 항목 매일 자동 정리</label>
+          <p>기본 보관 기한보다 일찍 정리할 수 있습니다. 기본 기한이 늘어나지는 않습니다. DB에서 비운 공간은 재사용되며 실제 파일 크기와 다를 수 있습니다.</p>
+          <details><summary>최근 정리 이력</summary><div id="log-history"></div></details>
+          <p class="muted">Docker 시스템 로그는 서버에서 순환 관리합니다. 복구용 백업은 삭제 대상에서 제외합니다.</p>
+        </div>
+        <p id="log-note" role="status"></p>
+        <footer class="decision-actions">
+          <button id="log-close" type="button">닫기</button>
+          <button id="log-save" type="button">자동 정리 저장</button>
+          <button id="log-remove" type="button" class="danger-text">선택 정리</button>
+        </footer>
+      </dialog>
       <section class="card inventory" aria-labelledby="keys-title">
         <div class="section-head">
           <div><h2 id="keys-title">발급된 키</h2><p id="key-count"></p></div>

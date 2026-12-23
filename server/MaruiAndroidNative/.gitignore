@@ -7,3 +7,5 @@ local.properties
 *.keystore
 *.jks
 .DS_Store
+google-services.json
+*-firebase-adminsdk-*.json

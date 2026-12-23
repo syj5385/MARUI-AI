@@ -5,7 +5,7 @@ from .skill_format import declarations
 import logging
 import time
 
-from . import calendar_contract, schedule_contract, secure_actions, key_runner, markdown_edit, task_progress
+from . import notification_tool, calendar_contract, schedule_contract, secure_actions, key_runner, markdown_edit, task_progress
 from .backend import TERMINAL_SPEC
 from .general_memory_tools import GENERAL_MEMORY_TOOLS
 from .managed_services import normalize_mcp_bindings
@@ -18,7 +18,7 @@ from .tool_history import fingerprint
 
 log = logging.getLogger(__name__)
 
-NATIVE = [*GENERAL_MEMORY_TOOLS, schedule_contract.SPEC, *calendar_contract.SPECS, secure_actions.SPEC, markdown_edit.SPEC, task_progress.SPEC, key_runner.SPEC, TERMINAL_SPEC]
+NATIVE = [*GENERAL_MEMORY_TOOLS, notification_tool.SPEC, schedule_contract.SPEC, *calendar_contract.SPECS, secure_actions.SPEC, markdown_edit.SPEC, task_progress.SPEC, key_runner.SPEC, TERMINAL_SPEC]
 JSON_RESULTS = (
     "In JavaScript decode each Gateway JSON result before reading fields or storing it. "
     "`const d = typeof raw === 'string' ? JSON.parse(raw) : raw`. "
@@ -31,9 +31,9 @@ COMMON_SPECS = [
     tool_spec("tool_describe", "Describe a callable tool, including a new library ID returned this turn, including a session tool after secure input. Get version, input/output contracts, required operations, validation and execution limits. Use direct_name when returned for an always-loaded tool. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}},
                "required": ["tool_id"], "additionalProperties": False}),
-    tool_spec("tool_call", secure_actions.REVIEW_GUIDE + "For same_turn library handles choose either tool_develop run or tool_call once. Call an on-demand library or same-session tool under its existing permissions. Check the requested effect even after completed execution. On _gateway_review inspect reported failure and test_coverage before blaming input or retrying. Respect separate vault and execution approvals. "
+    tool_spec("tool_call", secure_actions.REVIEW_GUIDE + "For same_turn library handles choose either tool_develop run or tool_call once. Call an on-demand library or same-session tool under its existing permissions. Chat automatically lists the tool in 작업 내역. Do not copy arguments or output into progress updates. Check the requested effect even after completed execution. On _gateway_review inspect reported failure and test_coverage before blaming input or retrying. Respect separate vault and execution approvals. Android notifications do not grant approval or prove delivery. Do not repeat a job for a missing alert. "
               "Pass {tool_id: d.tool_id, version: d.version, arguments: inputs} from decoded tool_describe. "
-              "In general and Instant, tools declaring a string html output return inline. For staged_html copy the decoded display_block (card) or download_block (file only) verbatim on two lines. Do not rerun or duplicate it. For background jobs in general or Instant chat, point to the job card below the originating reply. A receipt alone does not confirm success. "
+              "In general and Instant, tools declaring a string html output return inline. For staged_html copy the decoded display_block (card) or download_block (file only) verbatim on two lines. Do not rerun or duplicate it. For background jobs in general or Instant chat, point to the job card below the originating reply. For a requested completion alert, use send_notification with after_job_id from this receipt if available. A receipt alone does not confirm success. "
               "Only inputs follow input_schema. For public research honor USER.md tool priorities, browsing restrictions and quota. Never replay uncertain effects. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}, "version": {"type": "string"},
                "arguments": {"type": "object"}}, "required": ["tool_id", "version", "arguments"],

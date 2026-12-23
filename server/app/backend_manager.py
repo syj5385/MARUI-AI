@@ -91,8 +91,10 @@ class Claude:
     async def prompt(self, *, owner, session, kind, instructions, text, resume=False,
                      model="sonnet", transient=False, on_delta=None, tools=None, on_tool=None,
                      effort=None, images=None, auxiliary=False):
-        # Worker queue (60s), CLI execution (900s) and transport/auth margin.
+        # Interactive turns are bounded by the Gateway clock, including user extensions.
+        # Closing this socket also terminates the worker process.
         return await self.request(dict(op="prompt", owner=owner, session=session, kind=kind,
                                        instructions=instructions, text=text, resume=resume,
                                        model=model, transient=transient, tools=tools, images=images,
-                                       effort=effort, auxiliary=auxiliary), 970, on_delta, on_tool)
+                                       effort=effort, auxiliary=auxiliary, gateway_clock=not auxiliary),
+                                  970 if auxiliary else None, on_delta, on_tool)

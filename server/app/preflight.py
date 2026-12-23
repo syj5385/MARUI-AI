@@ -1,12 +1,64 @@
-"""Short-lived, exclusive Codex processes for the two personal chat classifiers."""
+"""Bounded Codex workers. Only general chat intent retains a session-scoped ephemeral thread."""
 import asyncio
+import json
 import os
 import time
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .backend import BackendError, Codex
-from .store import digest
+from .store import digest, encoded
+
+
+IDLE_SECONDS = 30 * 60
+CONTEXT_LIMIT = 16_000
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """Only fingerprints of the bounded, owner-scoped input survive in the pool."""
+    policy: tuple
+    catalog: str
+    preferences: str
+    history: tuple
+    request: str
+    created_at: float
+
+    @classmethod
+    def capture(cls, turn, data, instructions):
+        return cls(
+            (turn["model"], turn["reasoning_effort"], turn.get("context_start", 0), digest(instructions)),
+            digest(encoded(data.get("topic_catalog", []))), digest(encoded(data["documents"])),
+            tuple(digest(encoded(row)) for row in data["history"]),
+            digest(data["request"][:1000]), turn["created_at"])
+
+    def follows(self, prior, history):
+        if not history or self.policy != prior.policy or self.history[:-1] != prior.history[-7:]:
+            return False
+        last = history[-1]
+        return (isinstance(last["user"], str)
+                and datetime.fromisoformat(last["at"]) == datetime.fromtimestamp(prior.created_at, timezone.utc)
+                and digest(last["user"]) == prior.request)
+
+
+def incremental_input(data, current, prior):
+    # Keep full snapshots for validation in schedules.command. Only trim the wire message.
+    payload = {}
+    if not prior or prior.preferences != current.preferences:
+        payload["documents"] = data["documents"]
+    if not prior or prior.catalog != current.catalog:
+        payload["topic_catalog"] = data.get("topic_catalog", [])
+    if prior:
+        last = data["history"][-1]
+        payload["previous_reply"] = {"at": last["at"], "assistant": last["assistant"]}
+    else:
+        payload["history"] = data["history"]
+    for key in ("paused_request", "cache", "now", "request"):
+        if key in data:
+            payload[key] = data[key]
+    return encoded(payload)
 
 
 def auth_revision():
@@ -41,6 +93,14 @@ class Classifiers:
             timer.cancel()
             self.retire(backend)
 
+    def discard_intent(self, owner):
+        for key in list(self.idle):
+            if key[0] == owner and len(key) == 3:
+                self.expire(key)
+
+    def discard_session(self, owner, session_id):
+        self.expire((owner, "schedule", session_id))
+
     def discard_owner(self, owner):
         for key in list(self.idle):
             if key[0] == owner:
@@ -71,12 +131,18 @@ class Classifiers:
         # Each request uses one key generation across both decisions.
         if turn["_classifier_epoch"] != stamp:
             raise BackendError("classifier_identity_changed", 409)
+        snapshot = turn.get("_snapshot")
         key = (turn["owner_id"], role)
+        if snapshot:
+            key += (turn["session_id"],)
         entry = self.idle.pop(key, None)
         if entry:
             entry[2].cancel()
         main = self.service.codex
         reuse = bool(entry and entry[1] == stamp and entry[0].connection and entry[0].connection.alive)
+        if reuse and snapshot:
+            state = entry[0].connection.classifier_state
+            reuse = bool(state and snapshot.follows(state[1], turn["_input"]["history"]))
         backend = entry[0] if reuse else Codex(main.command if main.test else None)
         self.active += 1
         keep = False
@@ -89,7 +155,7 @@ class Classifiers:
                 raise BackendError("isolation_policy_unavailable")
             if signal.is_set():
                 raise BackendError("cancelled", 409)
-            # Codex.get checks fresh processes. thread() always calls ready()/account/read.
+            # Both fresh and reused threads check the account via ready().
             turn["_preflight"][role + "_reused"] = reuse
             yield backend
             if signal.is_set():
@@ -98,11 +164,12 @@ class Classifiers:
                 raise BackendError("classifier_identity_changed", 409)
             conn = backend.connection
             keep = (conn and conn.alive and not conn.listeners and not conn.tool_handlers
-                    and not conn.pending and not conn.tool_tasks and not backend.loaded)
+                    and not conn.pending and not conn.tool_tasks and not backend.loaded
+                    and (not snapshot or conn.classifier_state is not None))
         finally:
             self.active -= 1
             if keep and key not in self.idle and self.active + len(self.idle) < self.limit:
-                timer = asyncio.get_running_loop().call_later(120, self.expire, key)
+                timer = asyncio.get_running_loop().call_later(IDLE_SECONDS if snapshot else 120, self.expire, key)
                 self.idle[key] = backend, stamp, timer
             else:
                 await asyncio.shield(self.retire(backend))
@@ -117,7 +184,11 @@ async def classify(service, turn, role, text, instructions):
     try:
         context = {key: turn[key] for key in ("session_id", "turn_id", "owner_id", "model",
                    "reasoning_effort", "backend", "_classifier_epoch", "_preflight")}
-        return await instant.auxiliary(service, dict(context, _classifier=role), text, instructions=instructions)
+        if turn.get("_lean") and role == "schedule" and "created_at" in turn:
+            data = json.loads(text)
+            context.update(_snapshot=Snapshot.capture(turn, data, instructions), _input=data)
+        context.update(_classifier=role, _lean=turn.get("_lean", False), _aux_usage=turn.get("_aux_usage"))
+        return await instant.auxiliary(service, context, text, instructions=instructions)
     finally:
         name = role + "_ms"
         metrics[name] = round(metrics.get(name, 0) + (time.monotonic() - started) * 1000, 2)

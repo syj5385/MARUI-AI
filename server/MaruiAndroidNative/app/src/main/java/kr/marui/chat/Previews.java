@@ -25,6 +25,10 @@ final class Previews {
             case "audio", "video" -> attach(parent, file, "media");
             case "ui" -> attach(parent, file, "html");
             case "interactive" -> {
+                if (str(file, "name").equals("secure-input.marui.json")) {
+                    attach(parent, file, "secure");
+                    return;
+                }
                 if (file.optBoolean(
                         "preview_has_html",
                         !file.optBoolean("tool_stream")
@@ -43,6 +47,7 @@ final class Previews {
                         key,
                         k ->
                                 switch (kind) {
+                                    case "secure" -> new SecurePreview(this, file);
                                     case "media" -> new VideoPreview(this, file);
                                     case "html" -> new HtmlPreview(this, file);
                                     default -> new LivePreview(this, file);
@@ -145,7 +150,7 @@ final class Previews {
 
         void expand() {
             if (disposed || expanded != null) return;
-            Page page = expanded = new Page(a, name);
+            Page page = expanded = new Page(a, name, Page.Size.EXPANDED);
             root.removeView(body);
             page.body.addView(body);
             root.removeView(status);

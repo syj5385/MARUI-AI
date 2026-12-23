@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import schedules,scheduled_tools as direct,tool_testing,tool_history,skill_files
-from test_gateway import server,KEY,OTHER,session
+from test_gateway import inbox_details,server,KEY,OTHER,session
 from test_tool_execution import setup,save
 
 BASE=schedules.BASE
@@ -77,14 +77,13 @@ async def test_delivery(server,monkeypatch,mode):
     done=await finish(server,row)
     assert (await db.one("SELECT count(*) AS n FROM tool_jobs"))["n"]==1
     assert not await db.one("SELECT * FROM turns WHERE codex_turn_id IS NOT NULL")
-    messages=await db.all("SELECT * FROM turns WHERE session_id=?",(target,))
-    assert not await db.one("SELECT 1 FROM turns WHERE session_id!=?",(instant,))
-    assert len(messages)==1 and done["delivery"]=="sent"
-    assert (await db.one("SELECT data FROM reply_artifacts WHERE turn_id=?",(done["delivery_turn"],)))["data"]==b"ok"
-    r=await server.get(BASE+"/messages?sid="+target,headers=KEY)
-    assert r.json()["data"][0]["tool_schedule"]["state"]=="completed",r.text
-    assert r.json()["data"][0]["schedule_result"]=={"source_session_id":path.split("/")[-1]}
-    assert r.json()["data"][0]["message"]["attachments"][0]["purpose"]=="delivery"
+    assert not await db.one("SELECT 1 FROM turns WHERE session_id=?",(instant,))
+    assert done["delivery"]=="sent" and done["target"]!=instant
+    msg,=await inbox_details(server)
+    assert msg["tool_schedule"]["state"]=="completed"
+    assert msg["schedule_result"]=={"source_session_id":path.split("/")[-1]}
+    file,=msg["message"]["attachments"]
+    assert file["purpose"]=="delivery" and (await server.get(file["url"],headers=KEY)).content==b"ok"
     assert (await server.get(BASE+"/runs",headers=KEY)).json()["data"][0]["occurrence"]["version"]==row["version"]
 
 
@@ -124,7 +123,7 @@ async def test_existing_definition_runs_automatically(server,monkeypatch):
     assert not await db.one("SELECT * FROM scheduled_tool_runs WHERE state='waiting'")
 
 
-async def test_tool_waits_for_instant_and_ignores_legacy_destination(server,monkeypatch):
+async def test_tool_needs_no_instant_and_ignores_legacy_destination(server,monkeypatch):
     path,instant,spec=await prepare(server,monkeypatch,approval="fixed")
     db=server.gateway.db
     async with db.tx():
@@ -134,13 +133,14 @@ async def test_tool_waits_for_instant_and_ignores_legacy_destination(server,monk
         await db.run("""UPDATE schedules SET spec=json_set(spec,'$.tool.delivery','failure','$.target',session_id)
                         WHERE schedule_id=?""",(key,))
     row=await due(server,key)
-    assert (await finish(server,row))["delivery"]=="pending"
-    assert not await db.one("SELECT 1 FROM turns")
+    assert (await finish(server,row))["delivery"]=="sent"
+    assert len(await inbox_details(server))==1
     target=(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
     for _ in range(2):
         await schedules.tick(server.gateway)
     inbox=(await server.get(BASE+"/messages?sid="+target,headers=KEY)).json()["data"]
-    card,=[item for item in inbox if item.get("schedule_result")]
+    assert not any(item.get("schedule_result") for item in inbox)
+    card,=await inbox_details(server)
     assert card["schedule_result"]["source_session_id"]==path.split("/")[-1]
     assert len(await db.all("SELECT * FROM tool_jobs"))==1
 
@@ -149,13 +149,12 @@ async def test_delivery_retry_never_repeats_job(server,monkeypatch):
     path,instant,spec=await prepare(server,monkeypatch,approval="scope")
     row=await due(server,await create(server,path,spec))
     db=server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE sessions SET status='unavailable' WHERE session_id=?",(instant,))
-    done=await finish(server,row)
-    assert done["delivery"]=="pending" and not await db.one("SELECT 1 FROM turns")
-    async with db.tx():
-        await db.run("UPDATE sessions SET status='active' WHERE session_id=?",(instant,))
-        await db.run("UPDATE scheduled_tool_runs SET delivery='failed' WHERE id=?",(row["id"],))
+    with monkeypatch.context() as patch:
+        async def unavailable(*args, **kwargs):
+            raise ValueError("inbox unavailable")
+        patch.setattr(direct,"deliver",unavailable)
+        done=await finish(server,row)
+    assert done["delivery"]=="failed" and not await db.one("SELECT 1 FROM turns")
     route=BASE+"/occurrences/"+row["id"]+"/deliver"
     assert (await server.post(route+"?target="+path.split("/")[-1],headers=KEY)).status_code==409
     assert (await server.post(route,headers=OTHER)).status_code==409
@@ -183,7 +182,7 @@ async def test_chat_tool_registration(server,monkeypatch):
     path,_,spec=await prepare(server,monkeypatch)
     async def classify(service,turn,data,**kw):
         assert json.loads(data)["direct_tools"][0]["name"]=="echo"
-        return json.dumps({"action":"create","spec":spec})
+        return json.dumps({"action":"create","spec":dict(spec,notify=True)})
     monkeypatch.setattr(schedules.instant,"auxiliary",classify)
     result=await server.post(path+"/schedules/command",headers=KEY,json={"text":"도구 직접 실행으로 등록"})
     assert result.is_success,result.text
@@ -289,7 +288,7 @@ async def test_managed_tool_delivery_requires_original_access(server,monkeypatch
     assert row["state"]=="queued" and row["channel"]=="service:rid"
     if not revoke:
         done=await finish(server,row)
-        assert done["delivery"]=="sent" and done["target"]==instant
+        assert done["delivery"]=="sent" and done["target"]!=instant
         assert not await db.one("SELECT * FROM turns WHERE session_id=?",(sid,))
         return
     async with db.tx():
@@ -315,8 +314,8 @@ async def test_unknown_outcome_no_replay_and_prune(server,monkeypatch):
         await direct.prune(db,done["finished"]+14*86400+1)
         assert not await direct.get_owned(db,"first",row["id"])
         assert not await db.one("SELECT * FROM automation_runs")
-        assert await db.one("SELECT * FROM turns WHERE session_id=?",(instant,))
-    card, = (await server.get("/v1/sessions/"+instant+"/history", headers=KEY)).json()["data"]
+        assert not await db.one("SELECT * FROM turns WHERE session_id=?",(instant,))
+    card, = await inbox_details(server)
     assert card["schedule_result"]["source_session_id"] == path.split("/")[-1]
     assert "tool_schedule" not in card
 
@@ -440,3 +439,25 @@ async def test_automatic_confirmation_never_supplies_unknown_input(server,monkey
         with pytest.raises(SheetsMcpError):
             await job_operations.ask(db.tool_runtime,job,args|extra)
     assert not db.tool_runtime.questions
+
+
+@pytest.mark.parametrize("operation",["close","delete"])
+async def test_standalone_tool_runs_after_ending_chat(server,monkeypatch,operation):
+    path,instant,spec=await prepare(server,monkeypatch,approval="fixed")
+    spec.update(repeat="daily")
+    key=await create(server,path,spec)
+    response=await (server.post(path+"/close",headers=KEY) if operation=="close" else server.delete(path,headers=KEY))
+    assert response.is_success,response.text
+    row=await due(server,key)
+    assert row["state"]=="queued" and row["session_id"]!=path.split("/")[-1]
+    done=await finish(server,row)
+    assert done["delivery"]=="sent"
+    msg,=await inbox_details(server)
+    url=msg["message"]["attachments"][0]["url"]
+    assert (await server.get(url,headers=KEY)).content==b"ok"
+    assert (await server.get(url,headers=OTHER)).status_code==404
+    assert (await server.delete("/v1/sessions/instant/history",headers=KEY)).is_success
+    assert (await server.get(url,headers=KEY)).content==b"ok"
+    assert (await server.post(BASE+"/inbox",headers=KEY,json={"ids":[msg["turn_id"]],"action":"delete","confirm":True})).is_success
+    assert (await server.get(url,headers=KEY)).status_code==404
+    assert await server.gateway.db.one("SELECT 1 FROM schedules WHERE schedule_id=? AND status='active'",(key,))

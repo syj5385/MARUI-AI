@@ -344,36 +344,12 @@ final class CalendarPanel {
                                         a.notice("예약이 변경됐습니다.");
                                         refresh();
                                     }));
-            for (String verb :
-                    new String[] {
-                        str(item, "status").equals("paused") ? "resume" : "pause", "delete"
-                    }) {
-                String label = verb.equals("delete") ? "삭제" : verb.equals("pause") ? "일시정지" : "재개";
-                q.row(
-                        label,
-                        () ->
-                                Page.confirm(
-                                        a,
-                                        "예약을 " + label + "할까요?",
-                                        label,
-                                        () ->
-                                                q.save(
-                                                        () ->
-                                                                api.post(
-                                                                        S
-                                                                                + "/"
-                                                                                + session(item)
-                                                                                + "/schedules/"
-                                                                                + str(
-                                                                                        item,
-                                                                                        "schedule_id")
-                                                                                + "/"
-                                                                                + verb,
-                                                                        null),
-                                                        r -> {
-                                                            q.close();
-                                                            refresh();
-                                                        })));
+            for (String verb : new String[] {Automation.toggle(item), "delete"}) {
+                q.row(Automation.actionLabel(verb),
+                        () -> new Automation(c).confirmAction(item, verb, () -> {
+                            q.close();
+                            refresh();
+                        }));
             }
         }
         if (!session(item).isEmpty())

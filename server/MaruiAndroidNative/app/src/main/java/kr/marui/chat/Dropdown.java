@@ -148,16 +148,16 @@ public final class Dropdown extends TextView {
         int gap = t.dp(4);
         ScrollView scroll = page.page.findViewById(R.id.scroll);
         int maxHeight =
-                Math.min(t.dp(300), Math.max(t.dp(54), scroll.getHeight() - getHeight() - gap * 3));
+                Math.min(t.dp(300), Math.max(t.dp(54), (scroll == null ? getRootView().getHeight() : scroll.getHeight()) - getHeight() - gap * 3));
         menu.measure(
                 MeasureSpec.makeMeasureSpec(getWidth(), MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
         int height = menu.getMeasuredHeight();
         Rect bounds = new Rect();
         getDrawingRect(bounds);
-        scroll.offsetDescendantRectToMyCoords(this, bounds);
-        int need = bounds.bottom - scroll.getScrollY() + gap + height - scroll.getHeight();
-        int oldPadding = scroll.getPaddingBottom();
+        if (scroll != null) scroll.offsetDescendantRectToMyCoords(this, bounds);
+        int need = scroll == null ? 0 : bounds.bottom - scroll.getScrollY() + gap + height - scroll.getHeight();
+        int oldPadding = scroll == null ? 0 : scroll.getPaddingBottom();
         if (need > 0) {
             // Provide scroll room even for the very last field, so the list never flips up.
             scroll.setPadding(

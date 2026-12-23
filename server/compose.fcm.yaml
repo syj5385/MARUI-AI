@@ -1,0 +1,12 @@
+# Optional overlay. Mount only the Gateway credential, never the containing directory.
+services:
+  gateway:
+    environment:
+      MARUI_FCM_CREDENTIALS: /run/secrets/marui-fcm.json
+    volumes:
+      - type: bind
+        source: ./.private/fcm-service-account.json
+        target: /run/secrets/marui-fcm.json
+        read_only: true
+        bind:
+          create_host_path: false

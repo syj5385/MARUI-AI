@@ -112,7 +112,7 @@ public final class MainActivity extends Activity {
     private void configureWebView() {
         cookies.setAcceptThirdPartyCookies(webView, false);
         WebSettings settings = webView.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " MaruiAndroid/2.13 MaruiAndroidRunnerFiles MaruiAndroidArtifactImages MaruiAndroidYouTube MaruiAndroidSkillImport MaruiAndroidFileDownloads MaruiAndroidNotifications MaruiAndroidThemeBars");
+        settings.setUserAgentString(settings.getUserAgentString() + " MaruiAndroid/2.16 MaruiAndroidRunnerFiles MaruiAndroidArtifactImages MaruiAndroidYouTube MaruiAndroidSkillImport MaruiAndroidFileDownloads MaruiAndroidNotifications MaruiAndroidThemeBars");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -291,10 +291,9 @@ public final class MainActivity extends Activity {
 
     private void configureAlerts() {
         boolean on = MessageService.enabled(this);
-        new android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder alerts = new android.app.AlertDialog.Builder(this)
             .setTitle("이 기기에서 앱 알림")
-            .setMessage(on ? "예약 및 AI 메시지 알림을 이 기기에서 끌까요?" :
-                "예약 및 AI 메시지를 받으려면 서버 연결을 유지합니다. 상태 표시줄에 수신 상태가 표시되며 배터리와 모바일 데이터를 사용합니다.")
+            .setMessage(Delivery.status(this) + "\nFCM 등록 전에는 약 20초마다 서버를 확인합니다. 알림 종류는 같은 키의 기기에 함께 적용됩니다.")
             .setNegativeButton("취소", null)
             .setPositiveButton(on ? "끄기" : "켜기", (dialog, which) -> {
                 if (on) MessageService.disable(this);
@@ -304,7 +303,10 @@ public final class MainActivity extends Activity {
                 } else if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
                     openAlertSettings();
                 } else startReceiver();
-            }).show();
+            });
+        if (Delivery.registered(this))
+            alerts.setNeutralButton("테스트 알림", (dialog, which) -> Delivery.test(this));
+        alerts.show();
     }
 
     private void openAlertSettings() {

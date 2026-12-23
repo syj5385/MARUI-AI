@@ -53,6 +53,17 @@
         android:layout_height="wrap_content" android:tag="small"
         android:textStyle="bold" android:paddingVertical="8dp"/>
     <include layout="@layout/view_work_progress" />
+    <Button android:id="@+id/historyToggle" style="@style/Action"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:minHeight="44dp" android:paddingHorizontal="0dp" android:visibility="gone"
+        android:tag="muted" android:drawableStart="@drawable/ic_work_list"
+        android:drawablePadding="7dp" android:gravity="start|center_vertical"/>
+    <TextView android:id="@+id/historyItems" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:visibility="gone" android:tag="muted"
+        android:paddingStart="4dp" android:paddingEnd="4dp" android:paddingBottom="12dp"
+        android:lineSpacingMultiplier="1.25"/>
+    <LinearLayout android:id="@+id/pendingApprovals" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" />
     <LinearLayout android:id="@+id/workText" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="10dp">
         <TextView android:id="@+id/workNote" android:layout_width="match_parent"
@@ -62,10 +73,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:id="@+id/contentBox"
-        android:orientation="vertical"
-        android:paddingVertical="13dp"
-        android:paddingHorizontal="16dp">
+        android:orientation="vertical">
         <include layout="@layout/view_markdown" />
+        <LinearLayout
+            android:id="@+id/scheduleCards"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -80,12 +94,6 @@
         android:id="@+id/footer"
         android:orientation="horizontal"
         android:gravity="center_vertical">
-        <Button
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:id="@+id/expand"
-            android:tag="action" style="@style/Action"
-            android:text="@string/expand_text" />
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"

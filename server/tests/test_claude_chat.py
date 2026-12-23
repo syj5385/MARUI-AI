@@ -117,6 +117,7 @@ async def test_claude_only_agent_flow(server):
         if kw["kind"] == "service":
             return {"text":"service complete"}
         if kw["text"].endswith("call tools"):
+            assert "send_notification" in {spec["name"] for spec in kw["tools"]}
             tools.append(await kw["on_tool"]("unregistered", {}))
             tools.append(await kw["on_tool"]("report_progress", {"current":"진행 상황을 확인하고 있습니다."}))
         if kw["text"].endswith("delegate"):

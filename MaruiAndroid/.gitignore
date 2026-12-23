@@ -2,3 +2,5 @@
 **/build/
 .idea/
 local.properties
+google-services.json
+*-firebase-adminsdk-*.json

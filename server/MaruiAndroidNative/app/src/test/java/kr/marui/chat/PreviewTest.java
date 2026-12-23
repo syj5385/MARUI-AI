@@ -100,7 +100,7 @@ public class PreviewTest {
     }
 
     class FakeMedia extends Fake {
-        volatile Connection conn;
+        volatile Connection conn, second;
         volatile String frame;
         final List<JSONObject> writes = new CopyOnWriteArrayList<>();
         final CountDownLatch release = new CountDownLatch(1);
@@ -108,6 +108,7 @@ public class PreviewTest {
 
         @Override
         HttpsURLConnection openConnection(URL url) {
+            if (second != null && url.equals(second.getURL())) return second;
             assertEquals(url, conn.getURL());
             return conn;
         }
@@ -207,6 +208,21 @@ public class PreviewTest {
                 api.calls.stream()
                         .filter(call -> call.startsWith("POST "))
                         .collect(java.util.stream.Collectors.toList()));
+    }
+
+    @Test
+    public void autoStartsOnceFromVideoCard() throws Exception {
+        LivePreview live = camera();
+        live.play.performClick();
+        await(() -> find(parent, "자동 승인") != null);
+        Button auto = find(parent, "자동 승인");
+        auto.performClick();
+        auto.performClick();
+        assertTrue(a.dialogs.isEmpty());
+        await(() -> live.frame.getDrawable() != null);
+        assertEquals(1, Collections.frequency(api.calls, "POST " + path + "/player/start"));
+        assertTrue(api.writes.get(0).getBoolean("remember"));
+        assertEquals("review-grant", api.writes.get(0).getString("nonce"));
     }
 
     @Test
@@ -435,6 +451,8 @@ public class PreviewTest {
                 obj(
                         "turn_id",
                         "feedback",
+                        "completed_at",
+                        "2026-12-22T14:12:00Z",
                         "status",
                         "completed",
                         "message",
@@ -456,8 +474,7 @@ public class PreviewTest {
                 part.setPressed(false);
                 part.setHovered(false);
             }
-            for (int id : new int[] {R.id.expand, R.id.copyAnswer})
-                assertTrue(article.findViewById(id).getForeground() instanceof RippleDrawable);
+            assertTrue(article.findViewById(R.id.copyAnswer).getForeground() instanceof RippleDrawable);
         }
         Spannable body = (Spannable) text.getText();
         Selection.setSelection(body, 0, 2);
@@ -481,10 +498,50 @@ public class PreviewTest {
         Intent intent = Shadows.shadowOf(a).getNextStartedActivity();
         assertEquals(Intent.ACTION_VIEW, intent.getAction());
         assertEquals(url, intent.getDataString());
-        article.findViewById(R.id.expand).performClick();
-        TextView full = a.dialogs.get(a.dialogs.size() - 1).findViewById(R.id.content);
-        assertTrue(full.isTextSelectable());
-        assertNull(full.getForeground());
+        LinearLayout footer = article.findViewById(R.id.footer);
+        assertEquals(2, footer.getChildCount());
+        assertFalse(((TextView) footer.findViewById(R.id.answerTime)).getText().toString().isEmpty());
+        assertNull(article.findViewById(R.id.previewExpand));
+        footer.findViewById(R.id.copyAnswer).performClick();
+        assertEquals(
+                answer,
+                a.getSystemService(android.content.ClipboardManager.class)
+                        .getPrimaryClip().getItemAt(0).getText().toString());
+    }
+
+    @Test
+    public void onlySelectedPreviewLeavesTheAnswer() throws Exception {
+        String other = turn + "/artifacts/1";
+        api.conn = new Connection(new URL(Gateway.ORIGIN + path + "?preview=true"));
+        api.second = new Connection(new URL(Gateway.ORIGIN + other + "?preview=true"));
+        api.conn.bytes = api.second.bytes = "<input>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        JSONArray files = new JSONArray();
+        for (String url : new String[] {path, other})
+            files.put(obj("kind", "file", "name", "chart.html", "url", url, "preview", "ui"));
+        a.primary.update(
+                obj("turn_id", "charts", "status", "completed", "message",
+                        obj("content", "두 가지 차트입니다.", "attachments", files)));
+        View root = a.findViewById(R.id.root);
+        RenderTest.capture(root, "two-previews");
+        HtmlPreview one = (HtmlPreview) cards.cache.get("html:" + path);
+        HtmlPreview two = (HtmlPreview) cards.cache.get("html:" + other);
+        await(() -> one.web != null && two.web != null);
+        LinearLayout footer = root.findViewById(R.id.footer);
+        assertEquals(2, footer.getChildCount());
+        for (HtmlPreview selected : new HtmlPreview[] {one, two}) {
+            HtmlPreview sibling = selected == one ? two : one;
+            View original = selected.web;
+            selected.root.findViewById(R.id.previewExpand).performClick();
+            assertSame(selected.expanded.body, selected.body.getParent());
+            assertSame(sibling.root, sibling.body.getParent());
+            assertNull(sibling.expanded);
+            assertTrue(root.findViewById(R.id.answerBlocks).isAttachedToWindow());
+            selected.expanded.close();
+            await(() -> selected.expanded == null);
+            assertSame(selected.root, selected.body.getParent());
+            assertSame(original, selected.web);
+        }
+        assertTrue(api.writes.isEmpty());
     }
 
     @Test
@@ -550,10 +607,10 @@ public class PreviewTest {
         a.primary.update(
                 obj("turn_id", "large", "status", "completed", "message", obj("content", answer)));
         View root = a.findViewById(R.id.root);
-        root.findViewById(R.id.older).setVisibility(View.VISIBLE);
+        root.findViewById(R.id.olderRetry).setVisibility(View.VISIBLE);
         RenderTest.capture(root, "wide-table");
         assertTrue(
-                root.findViewById(R.id.older).getBottom()
+                root.findViewById(R.id.olderRetry).getBottom()
                         <= root.findViewById(R.id.stage).getTop());
         LinearLayout blocks = root.findViewById(R.id.answerBlocks);
         MarkdownTable table = (MarkdownTable) blocks.getChildAt(1);

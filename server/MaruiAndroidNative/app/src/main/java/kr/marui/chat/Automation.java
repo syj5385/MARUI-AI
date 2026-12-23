@@ -4,12 +4,14 @@ import static kr.marui.chat.Gateway.*;
 import static kr.marui.chat.Json.*;
 
 import android.app.*;
+import android.view.View;
 import android.widget.*;
 
 import org.json.*;
 
 import java.time.*;
 import java.util.*;
+import java.util.function.BiConsumer;
 
 final class Automation {
     final Chat c;
@@ -25,36 +27,42 @@ final class Automation {
     void menu() {
         Page p = new Page(a, "예약 및 자동 메시지");
         p.row("예약 관리", () -> list(""));
-        p.row("AI 자율 발화", () -> preferences(true));
-        p.row("알림 및 실행", () -> preferences(false));
+        p.row("AI 자율 발화", () -> preferences(Section.AI));
+        p.row("실행 설정", () -> preferences(Section.EXECUTION));
+        p.row("예약 실행 내역", () -> new ResultCenter(c).list());
         p.row("실행 기록", () -> history("all", 0));
     }
 
-    void preferences(boolean ai) {
-        Page p = new Page(a, ai ? "AI 자율 발화" : "알림 및 실행");
+    enum Section {
+        AI("AI 자율 발화",
+                "Instant에서만 동작합니다. 판단 시 모델 사용량이 발생할 수 있습니다. 시간은 한국 기준입니다.",
+                "proactive Instant에서 AI 자율 발화 허용|start 허용 시작|end 허용 종료"
+                        + "|maximum 하루 최대 횟수|gap 최소 간격 (분)|interval 판단 주기 (분)"
+                        + "|recent 최근 대화 활용|memory 장기기억 활용|wait_reply 미응답 시 추가 발화 중지"),
+        EXECUTION("실행 설정",
+                "예약 메시지의 실행과 기록 보관 방식을 설정합니다.",
+                "enabled 예약 메시지 사용|chat 대화에서 예약 관리 허용|missed 놓친 예약 처리"
+                        + "|retries 실행 전 오류 재시도 횟수|retention 실행 기록 보관 기간 (일)");
+
+        final String title, description, fields;
+
+        Section(String title, String description, String fields) {
+            this.title = title;
+            this.description = description;
+            this.fields = fields;
+        }
+    }
+
+    void preferences(Section section) {
+        Page p = new Page(a, section.title);
         p.load(
                 () -> child(api.get(A + "/overview"), "settings"),
                 settings -> {
-                    p.text(
-                            ai
-                                    ? "Instant에서만 동작합니다. 모델 사용량이 발생할 수 있습니다. 시간은 한국 기준입니다."
-                                    : "모든 시간은 한국 기준입니다. 앱 알림은 이 기기에서 따로 설정합니다.");
-                    String spec =
-                            ai
-                                    ? "proactive Instant에서 AI 자율 발화 허용|start 허용 시작|end 허용"
-                                            + " 종료|maximum 하루 최대 횟수|gap 최소 간격 (분)|interval 판단 주기"
-                                            + " (분)|recent 최근 대화 활용|memory 장기기억 활용|wait_reply 미응답 시"
-                                            + " 추가 발화 중지"
-                                    : "enabled 예약 메시지 사용|chat 대화에서 예약 관리 허용|quiet 방해 금지"
-                                          + " 사용|quiet_start 방해 금지 시작|quiet_end 방해 금지 종료|exception"
-                                          + " 직접 예약한 알림은 예외|missed 놓친 예약 처리|retries 실행 전 오류 재시도"
-                                          + " 횟수|retention 실행 기록 보관 기간 (일)|push 이 기기에서 앱 알림"
-                                          + " 설정|sound 알림 소리|preview 내용 미리보기|skip_open 확인한 메시지 알림"
-                                          + " 생략|failure 실패 알림";
+                    p.text(section.description);
                     Map<String, EditText> inputs = new LinkedHashMap<>();
                     Map<String, CompoundButton> flags = new LinkedHashMap<>();
                     String[] missed = {str(settings, "missed")};
-                    for (String entry : spec.split("\\|")) {
+                    for (String entry : section.fields.split("\\|")) {
                         String key = entry.split(" ")[0], label = entry.substring(key.length() + 1);
                         if (key.equals("missed")) {
                             List<String> options = Arrays.asList("hour", "latest", "skip");
@@ -63,26 +71,7 @@ final class Automation {
                                     Arrays.asList("1시간 이내 한 번 실행", "복구 시 한 번 실행", "건너뛰기"),
                                     options.indexOf(missed[0]),
                                     i -> missed[0] = options.get(i));
-                        } else if (key.equals("push"))
-                            p.row(
-                                    label,
-                                    () -> {
-                                        Page n = new Page(a, label);
-                                        n.text(MessageService.enabled(a) ? "수신 중" : "꺼짐");
-                                        n.row(
-                                                "켜기",
-                                                () -> {
-                                                    a.alerts(true);
-                                                    n.close();
-                                                });
-                                        n.row(
-                                                "끄기",
-                                                () -> {
-                                                    a.alerts(false);
-                                                    n.close();
-                                                });
-                                    });
-                        else if (settings.opt(key) instanceof Boolean)
+                        } else if (settings.opt(key) instanceof Boolean)
                             flags.put(
                                     key,
                                     key.equals("proactive")
@@ -96,7 +85,7 @@ final class Automation {
                                             str(settings, key),
                                             settings.opt(key) instanceof Number));
                     }
-                    if (ai) {
+                    if (section == Section.AI) {
                         p.heading("자율 발화 지침");
                         TextView note = p.text(Markdown.display(str(settings, "guidance")));
                         p.row(
@@ -124,31 +113,117 @@ final class Automation {
                                                                     editor.close();
                                                                 })));
                     }
-                    p.action(
-                            "저장",
-                            () -> {
-                                try {
-                                    JSONObject next = new JSONObject(settings.toString());
-                                    for (String k : flags.keySet())
-                                        next.put(k, flags.get(k).isChecked());
-                                    for (String k : inputs.keySet()) {
-                                        String value = inputs.get(k).getText().toString();
-                                        if (settings.opt(k) instanceof Number)
-                                            next.put(k, Integer.parseInt(value));
-                                        else next.put(k, value);
-                                    }
-                                    next.put("missed", missed[0]);
-                                    p.save(
-                                            () -> api.put(A + "/settings?keep_web_push=true", next),
-                                            r -> {
-                                                p.close();
-                                                a.notice("저장했습니다.");
-                                            });
-                                } catch (Exception e) {
-                                    a.notice("시간과 숫자 입력을 확인하세요.");
-                                }
-                            });
+                    saveOptions(p, settings, flags, inputs, section == Section.EXECUTION ? missed : null);
                 });
+    }
+
+    private void saveOptions(Page p, JSONObject settings, Map<String, CompoundButton> flags,
+            Map<String, EditText> inputs, String[] missed) {
+        p.action("저장", () -> {
+            try {
+                JSONObject next = new JSONObject(settings.toString());
+                for (String key : flags.keySet()) next.put(key, flags.get(key).isChecked());
+                for (String key : inputs.keySet()) {
+                    String value = inputs.get(key).getText().toString();
+                    if (settings.opt(key) instanceof Number) next.put(key, Integer.parseInt(value));
+                    else next.put(key, value);
+                }
+                if (missed != null) next.put("missed", missed[0]);
+                p.save(() -> api.put(A + "/settings?keep_web_push=true", next), r -> {
+                    p.close();
+                    a.notice("저장했습니다.");
+                });
+            } catch (Exception e) {
+                a.notice("시간과 숫자 입력을 확인하세요.");
+            }
+        });
+    }
+
+    private void deviceSettings() {
+        Page n = new Page(a, "이 기기에서 앱 알림 설정");
+        n.text(Delivery.status(a));
+        n.text("FCM 등록 전에는 약 20초마다 서버를 확인합니다.");
+        if (Delivery.registered(a)) n.row("테스트 알림", () -> Delivery.test(a));
+        n.row("켜기", () -> { a.alerts(true); n.close(); });
+        n.row("끄기", () -> { a.alerts(false); n.close(); });
+    }
+
+    private void group(Page p, String label) {
+        boolean first = p.body.getChildCount() == 0;
+        if (!first) {
+            View line = new View(a);
+            line.setTag("line");
+            p.t.paint(line);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, p.t.dp(1));
+            params.topMargin = p.t.dp(14);
+            p.body.addView(line, params);
+        }
+        TextView heading = p.heading(label);
+        heading.setPadding(0, p.t.dp(first ? 4 : 16), 0, p.t.dp(6));
+        heading.setTextSize(p.t.font * 1.08f);
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+    }
+
+    private void hint(Page p, String text) {
+        TextView note = p.text(text);
+        note.setTag("small");
+        p.t.paint(note);
+        note.setPadding(0, 0, 0, p.t.dp(6));
+    }
+
+    void notifications() {
+        Page p = new Page(a, "알림 설정");
+        p.load(() -> child(api.get(A + "/overview"), "settings"), settings -> {
+            Map<String, EditText> inputs = new LinkedHashMap<>();
+            Map<String, CompoundButton> flags = new LinkedHashMap<>();
+            BiConsumer<String, String> option = (key, label) -> {
+                if (settings.opt(key) instanceof Boolean)
+                    flags.put(key, p.check(label, settings.optBoolean(key), null));
+            };
+
+            group(p, "알림 수신");
+            p.row("이 기기에서 앱 알림 설정", this::deviceSettings);
+
+            if (settings.has("notify_requested") || settings.has("notify_schedule") || settings.has("notify_tool")
+                    || settings.has("notify_direct") || settings.has("notify_approval") || settings.has("notify_ai")) {
+                group(p, "Android 알림 종류");
+                hint(p, "같은 Gateway 키로 연결한 Android 기기에 적용됩니다.");
+                option.accept("notify_requested", "AI 직접 알림");
+                option.accept("notify_schedule", "일정 및 예약 메시지");
+                option.accept("notify_tool", "예약 도구 실행 결과");
+                option.accept("notify_direct", "즉시 실행 도구 결과");
+                option.accept("notify_approval", "승인 요청");
+                option.accept("notify_ai", "AI 자율 발화");
+                if (settings.has("notify_ai") && !settings.optBoolean("proactive"))
+                    hint(p, "AI 자율 발화는 현재 꺼져 있습니다. ‘예약 및 자동 메시지’에서 켤 수 있습니다.");
+            }
+
+            group(p, "소리와 미리보기");
+            option.accept("sound", "알림 소리");
+            option.accept("preview", "내용 미리보기");
+
+            group(p, "알림 조건");
+            option.accept("failure", "실패 알림 포함");
+            option.accept("skip_open", "확인한 메시지 알림 생략");
+            hint(p, "켜면 열어 둔 대화에 표시된 예약 결과와 자동 메시지는 읽음으로 처리돼 알림이 생략될 수 있습니다.");
+
+            group(p, "방해 금지");
+            Switch quiet = p.toggle("방해 금지 사용", settings.optBoolean("quiet"), null);
+            flags.put("quiet", quiet);
+            int firstDetail = p.body.getChildCount();
+            hint(p, "한국 시간 기준으로 예약 실행과 알림을 제한합니다.");
+            inputs.put("quiet_start", p.inline("시작 시간", str(settings, "quiet_start"), false));
+            inputs.put("quiet_end", p.inline("종료 시간", str(settings, "quiet_end"), false));
+            option.accept("exception", "직접 예약한 작업과 알림 허용");
+            hint(p, "켜면 이 시간에도 직접 예약한 작업을 실행합니다. ‘확인한 메시지 알림 생략’은 그대로 적용됩니다.");
+            Runnable showDetails = () -> {
+                for (int i = firstDetail; i < p.body.getChildCount(); i++)
+                    p.body.getChildAt(i).setVisibility(quiet.isChecked() ? View.VISIBLE : View.GONE);
+            };
+            quiet.setOnCheckedChangeListener((button, enabled) -> showDetails.run());
+            showDetails.run();
+            saveOptions(p, settings, flags, inputs, null);
+        });
     }
 
     void list(String sid) {
@@ -207,57 +282,56 @@ final class Automation {
                                     Page detail = new Page(a, name);
                                     detail.text(str(item, "content"));
                                     detail.text(when);
+                                    if (!item.isNull("notify"))
+                                        detail.text(item.optBoolean("notify") ? "예약 결과 알림 받기" : "예약 결과 알림 받지 않기");
                                     detail.row(
                                             "수정",
                                             () -> {
                                                 detail.close();
                                                 edit(sid, item, p);
                                             });
-                                    String toggle =
-                                            str(item, "status").equals("paused")
-                                                    ? "resume"
-                                                    : "pause";
-                                    for (String verb : new String[] {toggle, "run", "delete"}) {
-                                        String label =
-                                                switch (verb) {
-                                                    case "resume" -> "재개";
-                                                    case "pause" -> "일시정지";
-                                                    case "run" -> "지금 실행";
-                                                    default -> "삭제";
-                                                };
-                                        String route =
-                                                S
-                                                        + "/"
-                                                        + session(item)
-                                                        + "/schedules/"
-                                                        + str(item, "schedule_id")
-                                                        + "/"
-                                                        + verb;
-                                        String key = verb.equals("run") ? uid() : null;
-                                        detail.row(
-                                                label,
-                                                () ->
-                                                        Page.confirm(
-                                                                a,
-                                                                name + " · " + label + "할까요?",
-                                                                label,
-                                                                () ->
-                                                                        detail.save(
-                                                                                () ->
-                                                                                        api.request(
-                                                                                                route,
-                                                                                                "POST",
-                                                                                                null,
-                                                                                                key),
-                                                                                r -> {
-                                                                                    detail.close();
-                                                                                    p.close();
-                                                                                    list(sid);
-                                                                                })));
+                                    for (String verb : new String[] {toggle(item), "run", "delete"}) {
+                                        detail.row(actionLabel(verb), () -> confirmAction(item, verb, () -> {
+                                            detail.close();
+                                            p.close();
+                                            list(sid);
+                                        }));
                                     }
                                 });
                     }
                 });
+    }
+
+    static String toggle(JSONObject item) {
+        return "paused".equals(str(item, "status")) ? "resume" : "pause";
+    }
+
+    static String actionLabel(String verb) {
+        return switch (verb) {
+            case "resume" -> "재개";
+            case "pause" -> "일시정지";
+            case "run" -> "지금 실행";
+            case "delete" -> "삭제";
+            default -> throw new IllegalArgumentException(verb);
+        };
+    }
+
+    void confirmAction(JSONObject item, String verb, Runnable done) {
+        String label = actionLabel(verb);
+        String route = S + "/" + session(item) + "/schedules/" + str(item, "schedule_id") + "/" + verb;
+        String key = verb.equals("run") ? uid() : null;
+        Page prompt = new Page(a, "확인", Page.Size.COMPACT);
+        prompt.text(str(item, "title") + " · " + label + "할까요?");
+        prompt.action("취소", prompt::close);
+        Button accept = prompt.action(label, () -> prompt.save(
+                () -> api.request(route, "POST", null, key),
+                result -> {
+                    prompt.close();
+                    if (verb.equals("run")) a.notice("실행 요청을 접수했습니다. 결과는 자명종의 예약 실행 내역에서 확인하세요.");
+                    else ScheduleCards.refresh(a, session(item));
+                    if (done != null) done.run();
+                }));
+        if (verb.equals("delete")) accept.setTextColor(a.theme.red);
     }
 
     void edit(String sid, JSONObject item, Page parent) {
@@ -278,15 +352,26 @@ final class Automation {
                     String[] target = {
                         item != null ? session(item) : sid.isEmpty() ? c.sid() : sid
                     };
-                    if (!ids.contains(target[0]) && !ids.isEmpty()) target[0] = ids.get(0);
+                    if (item == null && !ids.contains(target[0]) && !ids.isEmpty()) target[0] = ids.get(0);
                     if (sid.isEmpty() && item == null)
                         p.select(
                                 "대상 세션",
                                 names,
                                 ids.indexOf(target[0]),
                                 i -> target[0] = ids.get(i));
-                    p.text("예약은 별도 승인 없이 실행됩니다. 결과는 Instant에서 확인하세요.");
+                    p.text("예약은 별도 승인 없이 실행됩니다. 결과는 자명종의 예약 실행 내역에서 확인하세요.");
                     EditText name = p.input("예약 이름", str(item, "title"), 80);
+                    boolean supportsAlerts = child(all, "settings").has("notify_requested");
+                    boolean legacy = item != null && item.isNull("notify");
+                    int[] alert = {legacy ? 0 : item == null || item.optBoolean("notify") ? 1 : 2};
+                    if (supportsAlerts) {
+                        int offset = legacy ? 0 : 1;
+                        p.select("예약 결과 알림", legacy
+                                        ? Arrays.asList("기존 종류별 설정 유지", "받기", "받지 않기")
+                                        : Arrays.asList("받기", "받지 않기"),
+                                alert[0] - offset, index -> alert[0] = index + offset);
+                        hint(p, "새 예약은 기본으로 AI 직접 알림을 한 번 보냅니다. 받지 않기를 선택해도 예약 실행 내역에 결과가 남습니다.");
+                    }
                     String[] kind = {str(item, "kind", calendarAt==null?"message":"tool")};
                     List<String> types = Arrays.asList("message", "ai", "service", "tool");
                     p.select(
@@ -452,6 +537,7 @@ final class Automation {
                                                     repeat[0],
                                                     "content",
                                                     content[0]);
+                                    if (supportsAlerts && alert[0] != 0) spec.put("notify", alert[0] == 1);
                                     if (kind[0].equals("ai") && !model[0].isEmpty())
                                         spec.put("model", model[0]);
                                     if (kind[0].equals("service"))
@@ -495,9 +581,12 @@ final class Automation {
                                                                     spec),
                                             r -> {
                                                 p.close();
-                                                if(saved!=null){saved.run();return;}
-                                                parent.close();
-                                                list(sid);
+                                                if (item != null) ScheduleCards.refresh(a, target[0]);
+                                                if (saved != null) saved.run();
+                                                else if (parent != null) {
+                                                    parent.close();
+                                                    list(sid);
+                                                }
                                             });
                                 } catch (Exception e) {
                                     a.notice("날짜와 횟수를 확인하세요.");
@@ -535,7 +624,7 @@ final class Automation {
                                 null);
                         if (str(occurrence, "delivery").equals("failed"))
                             p.row(
-                                    "Instant에 결과만 다시 전달",
+                                    "예약 실행 내역에 결과만 다시 전달",
                                     () ->
                                             p.save(
                                                     () ->

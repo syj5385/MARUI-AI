@@ -249,7 +249,8 @@ async def run(req, sid, reader, writer, env):
             reply = asyncio.create_task(consume(proc, text, writer, req["owner"]))
             disconnect = asyncio.create_task(bridge.responses(reader))
             try:
-                done, _ = await asyncio.wait((reply, disconnect), timeout=900,
+                limit = None if req.get("gateway_clock") is True else 900
+                done, _ = await asyncio.wait((reply, disconnect), timeout=limit,
                                              return_when=asyncio.FIRST_COMPLETED)
                 if reply not in done:
                     return {"error": "claude_interrupted" if disconnect in done else "claude_timeout"}

@@ -251,7 +251,7 @@ def secret_scope(request, server):
 
 
 @pytest.mark.parametrize("mode,decision", [("general","allow"),("instant","allow"),("general","deny"),("instant","reset"),
-                                        ("instant","auto"),("general","changed"),("general","rollback")])
+                                        ("instant","auto"),("general","vault_auto"),("general","changed"),("general","rollback")])
 async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope):
     from app.main import CHAT_COOKIE
     from test_gateway import session,wait_status
@@ -389,11 +389,19 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
     approval,=state["approvals"]
     assert approval["vault_confirmation"] and not calls
     assert (await server.get(run,headers=OTHER)).status_code==404
-    assert not (await server.get(path,headers=KEY)).json()["pending_turns"]
+    pending,=(await server.get(path,headers=KEY)).json()["pending_turns"]
+    assert pending["turn_id"]==tid and pending["input"] is None
     for _ in range(2):
         card=(await server.get(url+"/controls",headers=headers)).json()["secure"]
         assert card["stored"] and card["resume_turn"]==tid
-    res=await server.post(run+"/approvals/"+approval["id"],headers=KEY,json={"decision":decision})
+    if decision=="vault_auto":
+        assert approval["vault_auto_available"]
+        assert (await server.post(run+"/approvals/"+approval["id"],headers=KEY,json={"decision":decision})).status_code==403
+    res=await server.post(run+"/approvals/"+approval["id"],headers=headers if decision=="vault_auto" else KEY,json={"decision":decision})
+    if decision=="vault_auto":
+        assert res.is_success,res.text
+        assert (await db.one("SELECT mode FROM vault_links"))["mode"]=="auto"
+        decision="allow"
     assert res.is_success,res.text
     result=await wait_status(server,run,"completed")
     assert calls==([(args["tool_id"],{"device":"device"})] if decision=="allow" else [])
@@ -403,7 +411,8 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
     else:
         assert response == ({"ok":True} if decision=="allow" else {"error":"tool_approval_denied"})
     history=(await server.get(path+"/history",headers=KEY)).json()
-    assert len(history["data"])==1 and history["data"][0]["input"]["content"]==original
+    assert len(history["data"])==2 and history["data"][0]["input"]["content"]==original
+    assert history["data"][1]["turn_id"]==tid and history["data"][1]["input"] is None
     assert (await db.one("SELECT COUNT(*) n FROM vault_resumes"))["n"]==1
     assert not await db.one("SELECT 1 FROM chat_uploads WHERE turn_id=?",(tid,))
     if decision=="allow" and with_file and mode=="general":

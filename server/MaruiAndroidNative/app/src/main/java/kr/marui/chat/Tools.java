@@ -81,8 +81,7 @@ final class Tools {
                             "스킬 목록",
                             () -> skills(p),
                             () -> {
-                                Page pick = new Page(a, "스킬 추가");
-                                pick.compact();
+                                Page pick = new Page(a, "스킬 추가", Page.Size.COMPACT);
                                 pick.row(
                                         "새 스킬 작성",
                                         () -> {

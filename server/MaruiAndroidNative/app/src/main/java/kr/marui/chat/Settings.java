@@ -26,17 +26,24 @@ final class Settings {
         t = a.theme;
     }
 
+    private void menuItem(Page page, String name, Runnable action) {
+        View row = page.row(name, action);
+        row.setPaddingRelative(t.dp(16), 0, 0, 0);
+    }
+
     void show() {
         Page p = new Page(a, "설정");
         p.page.findViewById(R.id.back).setVisibility(View.GONE);
         p.page.findViewById(R.id.pageTitle).setPadding(t.dp(16), 0, 0, 0);
         p.heading("세션 관리");
-        p.row("일반 설정", () -> common(new Page(a, "일반 설정")));
-        p.row("일반 & Instant 대화 세션", this::memory);
-        p.row("예약 및 자동 메시지", () -> new Automation(c).menu());
-        p.row("서비스 세션", this::services);
+        menuItem(p, "일반 설정", () -> common(new Page(a, "일반 설정")));
+        menuItem(p, "일반 & Instant 대화 세션", this::memory);
+        menuItem(p, "예약 및 자동 메시지", () -> new Automation(c).menu());
+        menuItem(p, "알림 설정", () -> new Automation(c).notifications());
+        menuItem(p, "서비스 세션", this::services);
         p.heading("화면");
-        p.row(
+        menuItem(
+                p,
                 "일반 옵션",
                 () -> {
                     Page panel = new Page(a, "일반 옵션");
@@ -51,22 +58,21 @@ final class Settings {
                     panel.text("손을 떼면 글자 크기가 적용되고 이 기기에 저장됩니다.");
                     attachmentOptions(panel);
                 });
-        p.row("글꼴", () -> new DisplaySettings(a).fonts(new Page(a, "글꼴")));
-        p.row("테마", () -> themes(new Page(a, "테마")));
-        p.row("채팅창", () -> cards(new Page(a, "채팅창")));
+        menuItem(p, "글꼴", () -> new DisplaySettings(a).fonts(new Page(a, "글꼴")));
+        menuItem(p, "테마", () -> themes(new Page(a, "테마")));
+        menuItem(p, "채팅창", () -> cards(new Page(a, "채팅창")));
         Tools tools = new Tools(c);
         p.heading("Tool 및 Secret");
-        p.row("스킬 라이브러리", tools::library);
-        p.row("Secret 및 Key", tools::vault);
-        p.row("Gateway SDK", tools::sdk);
+        menuItem(p, "스킬 라이브러리", tools::library);
+        menuItem(p, "Secret 및 Key", tools::vault);
+        menuItem(p, "Gateway SDK", tools::sdk);
         p.heading("실행환경 관리");
-        p.row("Task Runner", tools::runner);
-        p.row("Tool Runner", tools::slots);
-        p.action(
-                        p.body,
-                        "로그아웃",
-                        () -> Page.confirm(a, "이 기기의 저장 키와 앱 알림을 해제할까요?", "로그아웃", a::logout))
-                .setTextColor(t.red);
+        menuItem(p, "Task Runner", tools::runner);
+        menuItem(p, "Tool Runner", tools::slots);
+        p.footer.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        Button logout = p.action(a.getString(R.string.logout_text), a::confirmLogout);
+        logout.setTag("danger");
+        t.paint(logout);
     }
 
     void attachmentOptions(Page panel) {
@@ -278,6 +284,7 @@ final class Settings {
                             })
                     .setEnabled(master && svc);
         }
+        p.row("저장공간 관리", () -> new ResultCenter(c).storage());
         int n = g.optInt("total_cached_count");
         p.action(
                         p.body,
@@ -400,6 +407,8 @@ final class Settings {
         p.load(
                 () -> api.get(root + "/documents"),
                 data -> {
+                    if ("knowledge".equals(str(data, "memory_layout")))
+                        p.text("여러 대화에서 쓸 사실과 결정은 knowledge/에 주제별로, 날짜별 일지는 memory/에 보관합니다. instructions/, preferences/, knowledge/ 문서 첫머리의 두 --- 사이에 description을 1~150자로 적으세요. 용도와 적용 범위만 적고 개인정보와 비밀값은 제외하세요. 날짜별 일지는 자동 기억 선택에서 제외됩니다.");
                     JSONArray paths = arr(data, "paths");
                     for (int i = 0; i < paths.length(); i++) {
                         String file = paths.optString(i);

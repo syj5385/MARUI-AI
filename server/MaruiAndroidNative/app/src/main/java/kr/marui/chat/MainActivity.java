@@ -26,6 +26,8 @@ import java.util.function.Consumer;
 public final class MainActivity extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService pool = Executors.newFixedThreadPool(8);
+    int secureEditors;
+    boolean alreadySecure;
     final List<Dialog> dialogs = new ArrayList<>();
     final List<JSONObject> models = new ArrayList<>(), sessions = new ArrayList<>();
     final Map<String, Chat.Draft> drafts = new HashMap<>();
@@ -45,7 +47,7 @@ public final class MainActivity extends Activity {
     volatile int epoch;
     boolean foreground, connected, usageAllowed;
     io.noties.markwon.Markwon markdown;
-    private String pendingSession = "";
+    private String pendingSession = "", pendingResult = "";
     int nextOffset = -1;
     private int sessionRequest;
 
@@ -117,7 +119,21 @@ public final class MainActivity extends Activity {
                 });
         applyTheme();
         pendingSession = state != null ? state.getString("session", "") : target(getIntent());
+        if (state == null) pendingResult = resultTarget(getIntent());
         if (keys.hasKey()) connect(true);
+    }
+
+    static String resultTarget(Intent i) {
+        String id = i.getStringExtra("result");
+        return id != null && id.matches("turn_[0-9a-f]{32}") ? id : "";
+    }
+
+    private void openResult() {
+        if (!connected || pendingResult.isEmpty()) return;
+        String result = pendingResult;
+        pendingResult = "";
+        closePages();
+        new ResultCenter(primary).detail(result, null);
     }
 
     static String target(Intent i) {
@@ -130,6 +146,8 @@ public final class MainActivity extends Activity {
         super.onNewIntent(i);
         setIntent(i);
         pendingSession = target(i);
+        pendingResult = resultTarget(i);
+        openResult();
         if (connected && !pendingSession.isEmpty()) {
             closePages();
             primary.open(pendingSession);
@@ -216,14 +234,13 @@ public final class MainActivity extends Activity {
         String initial = pendingSession;
         pendingSession = "";
         primary.open(initial);
-        Runnable openDefault = primary.initialInstant();
-        run(
-                () -> client.post(S + "/instant", null),
-                data -> {
-                    if (instant.length() == 0) instant = data;
-                    refreshPreferences();
-                    if (initial.isEmpty()) openDefault.run();
-                });
+        if (initial.isEmpty()) {
+            Consumer<String> openDefault = primary.initialGeneral();
+            run(() -> client.get(S + "/latest-general"),
+                    data -> {
+                        if (connected && api == client) openDefault.accept(session(data));
+                    });
+        }
         JSONObject original = general;
         run(
                 () -> client.get(G),
@@ -284,6 +301,7 @@ public final class MainActivity extends Activity {
         refresh();
         if (MessageService.enabled(this)) alerts(true);
         pollInbox(epoch);
+        openResult();
     }
 
     private void catalogLoaded() {
@@ -330,6 +348,10 @@ public final class MainActivity extends Activity {
                     merge(page, offset == 0);
                     if (drawer != null) drawer.menu.draw();
                 });
+    }
+
+    void confirmLogout() {
+        Page.confirm(this, "이 기기의 저장 키와 앱 알림을 해제할까요?", getString(R.string.logout_text), this::logout);
     }
 
     void logout() {
@@ -454,7 +476,17 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN && primary != null) {
+            primary.attachments.outside(event);
+            if (secondary != null) secondary.attachments.outside(event);
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
     public void onBackPressed() {
+        if (primary.attachments.dismiss() || secondary != null && secondary.attachments.dismiss()) return;
         if (drawer != null) {
             drawer.close(true);
             return;
@@ -462,10 +494,6 @@ public final class MainActivity extends Activity {
         if (primary.commands.dismiss() || secondary != null && secondary.commands.dismiss()) return;
         if (secondary != null) {
             closePane(secondary);
-            return;
-        }
-        if (connected && !primary.isInstant() && !session(instant).isEmpty()) {
-            primary.open(session(instant));
             return;
         }
         super.onBackPressed();

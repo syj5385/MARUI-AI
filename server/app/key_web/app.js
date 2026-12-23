@@ -543,3 +543,68 @@ async function showSdk(key) {
   form.onsubmit=e=>e.preventDefault();
   try{await load();}catch(e){report(e);}
 }
+
+(() => {
+  const modal=el("log-storage"), panel=el("log-data"), status=el("log-note");
+  const make=(tag,value="")=>{const n=document.createElement(tag);n.textContent=value;return n;};
+  const fmt=bytes=>bytes==null?"연결 확인 필요":bytes>=1048576?(bytes/1048576).toFixed(2)+" MiB":Math.ceil(bytes/1024)+" KiB";
+  let revision=0, preview=null;
+  const names={events:"응답",codex:"Codex",calls:"호출",metrics:"성능",diagnostics:"검사"};
+  async function load(days=7,initialize=false) {
+    const n=++revision;
+    preview=null;status.textContent="집계 중…";
+    try {
+      const result=await api("/log-storage?days="+days);
+      if(n!==revision||!modal.open)return;
+      if(initialize&&result.policy&&result.policy.days!==days)return load(result.policy.days,true);
+      preview=result;
+      const policy=result.policy?.categories||[];
+      el("log-days").replaceChildren(...[1,7,30,90].map(d=>{
+        const b=make("button",d+"일 이전");b.type="button";
+        b.className="plain-button";b.setAttribute("aria-pressed",String(days===d));b.onclick=()=>load(d);return b;
+      }));
+      const max=Math.max(1,...result.data.map(r=>r.bytes||0));
+      panel.replaceChildren();
+      for(const row of result.data){
+        const box=make("label"), tick=make("input"), bar=make("progress");
+        tick.type="checkbox";tick.value=row.key;tick.checked=policy.includes(row.key);
+        tick.disabled=row.bytes==null&&!tick.checked;
+        bar.max=max;bar.value=row.bytes||0;bar.setAttribute("aria-label",row.name);
+        box.append(tick,make("strong",row.name),make("span",fmt(row.bytes)),bar,
+          make("small","정리 가능 "+fmt(row.eligible)));
+        panel.append(box);
+      }
+      el("log-auto").checked=!!policy.length;
+      el("log-policy").textContent=policy.length?"현재 정책 · "+result.policy.days+"일 이전 · "+policy.map(k=>names[k]).join(", "):"현재 자동 정리 꺼짐";
+      el("log-history").replaceChildren(...result.history.map(h=>make("p",new Date(h.created*1000).toLocaleString("ko-KR")+" · "+(h.automatic?"자동":"수동")+" · "+h.days+"일 이전 · "+Object.entries(JSON.parse(h.removed)).map(([k,v])=>names[k]+" "+(v==null?"미확인":v+"건")).join(", "))));
+      status.textContent="";
+    }catch(e){status.textContent=e.message;}
+  }
+  async function save(action){
+    if(!preview)return;
+    const auto=action==="policy", data=preview;
+    const categories=auto&&!el("log-auto").checked?[]:[...panel.querySelectorAll("input:checked")].map(i=>i.value);
+    if(!categories.length&&(!auto||el("log-auto").checked)){status.textContent="항목을 선택하세요.";return;}
+    const size=data.data.filter(r=>categories.includes(r.key)).reduce((s,r)=>s+r.eligible,0);
+    const summary=categories.map(k=>names[k]).join(", ");
+    const prompt=auto?(categories.length?summary+" · "+data.days+"일 이전 로그를 매일 정리할까요?":"자동 정리를 끌까요?"):
+        "모든 키의 "+summary+" 로그 중 "+data.days+"일 이전 약 "+fmt(size)+"를 영구 삭제할까요? 복구할 수 없습니다.";
+    if(!confirm(prompt))return;
+    preview=null;status.textContent="처리 중…";
+    try {
+      const result=await api("/log-storage","POST",{action,categories,days:data.days,ticket:data.ticket,confirm:true});
+      await load(data.days);
+      status.textContent=auto?"정책을 저장했습니다.":Object.entries(result.removed).map(([k,n])=>names[k]+" "+(n==null?"결과 미확인":n+"건 삭제")).join(" · ");
+    }catch(e){status.textContent=e.message+" 다시 열어 상태를 확인하세요.";}
+  }
+  el("log-all").onclick=()=>{
+    if(!preview)return;
+    for (const tick of panel.querySelectorAll("input"))
+      tick.checked=preview.data.some(r=>r.key===tick.value&&r.eligible>0);
+  };
+  el("log-manager").onclick=()=>{modal.showModal();load(7,true);};
+  el("log-close").onclick=()=>modal.close();
+  el("log-save").onclick=()=>save("policy");
+  el("log-remove").onclick=()=>save("clean");
+  modal.onclose=()=>{revision++;preview=null;panel.replaceChildren();};
+})();

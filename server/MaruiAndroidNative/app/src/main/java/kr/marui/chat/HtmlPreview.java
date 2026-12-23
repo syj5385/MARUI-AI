@@ -430,7 +430,7 @@ final class HtmlPreview extends Previews.Card {
 
     void review(JSONObject action, JSONObject inputs) {
         String id = str(action, "id");
-        Page p = confirm = new Page(a, "시각화 카드 실행 확인");
+        Page p = confirm = new Page(a, "시각화 카드 실행 확인", Page.Size.COMPACT);
         p.heading(str(action, "label"));
         p.text(
                 action.has("service_id")

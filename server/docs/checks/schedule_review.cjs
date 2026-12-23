@@ -59,7 +59,7 @@ const turn={turn_id:tid,session_id:sid,status:'completed',created_at:'2026-12-18
   assert(!("approval" in saved[0].tool || "hours" in saved[0].tool));
   assert(!("delivery" in saved[0].tool || "recipient" in saved[0].tool));
   assert.equal(await editor.locator("#direct-delivery,#direct-recipient").count(),0);
-  assert.equal(await editor.getByText("결과는 Instant의 예약 실행 카드로 받습니다.").count(),1);
+  assert.equal(await editor.getByText("결과는 자명종의 예약 실행 내역에서 확인합니다.").count(),1);
   await open();
   await editor.locator('[name=review]').check();
   await editor.locator('[name=clock]').check();

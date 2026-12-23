@@ -47,6 +47,7 @@ final class Sessions {
                     p.close();
                     new Settings(c).show();
                 });
+        click(p.page, R.id.drawerLogout, a::confirmLogout);
         click(
                 p.page,
                 R.id.drawerKeys,
@@ -116,30 +117,15 @@ final class Sessions {
 
     void draw() {
         if (calendar!=null) {calendar.draw();return;}
+        dismissActions();
         p.body.removeAllViews();
         View shortcuts = p.add(R.layout.item_shortcuts);
-        Button instant = shortcuts.findViewById(R.id.openInstant);
-        if (a.unread.contains(session(a.instant))) instant.append("  •");
         click(
                 shortcuts,
                 R.id.openGeneral,
                 () -> {
                     p.close();
                     c.open("");
-                });
-        click(
-                shortcuts,
-                R.id.openInstant,
-                () -> {
-                    p.close();
-                    if (a.instant.length() > 0) c.open(session(a.instant));
-                    else
-                        a.run(
-                                () -> api.post(S + "/instant", null),
-                                s -> {
-                                    a.instant = s;
-                                    c.open(session(s));
-                                });
                 });
         if (!c.sid().isEmpty() && !c.isInstant()) item(c.current);
         List<JSONObject> fixed = new ArrayList<>(),
@@ -247,80 +233,132 @@ final class Sessions {
                     if (!id.equals(c.sid())) c.open(id);
                 });
         boolean split = a.secondary == null && a.wide() && !id.equals(c.sid());
-        if (service(s) && !split) row.findViewById(R.id.more).setVisibility(View.GONE);
-        click(
-                row,
-                R.id.more,
-                () -> {
-                    Page menu = new Page(a, title(s));
-                    if (split)
-                        menu.row(
-                                "화면 분할",
-                                () -> {
-                                    menu.close();
-                                    p.close();
-                                    a.split(id);
-                                });
-                    if (service(s)) return;
-                    menu.row(
-                            s.isNull("pinned_at") ? "상단에 고정" : "고정 해제",
-                            () ->
-                                    menu.save(
-                                            () ->
-                                                    api.patch(
-                                                            S + "/" + id,
-                                                            obj("pinned", s.isNull("pinned_at"))),
-                                            updated -> {
-                                                if (c.sid().equals(id)) c.current = updated;
-                                                menu.close();
-                                                a.refresh();
-                                            }));
-                    View tagRow =
-                            menu.row(
-                                    "태그",
-                                    () -> {
-                                        menu.close();
-                                        editTags(id);
-                                    });
-                    tagIcon(tagRow.findViewById(R.id.label), a.theme.text, false);
-                    menu.row(
-                            "이름 변경",
-                            () -> {
-                                menu.close();
-                                rename(s);
-                            });
-                    menu.row(
-                            "삭제",
-                            () ->
-                                    Page.confirm(
-                                            a,
-                                            title(s)
-                                                    + "의 대화 기록, 첨부 원본과 생성 파일, 임시 비밀값, 연결된 예약이"
-                                                    + " 삭제됩니다.",
-                                            "삭제",
-                                            () ->
-                                                    menu.save(
-                                                            () -> api.delete(S + "/" + id),
-                                                            x -> {
-                                                                menu.close();
-                                                                a.drafts.remove(id);
-                                                                a.closePages();
-                                                                if (a.secondary != null
-                                                                        && a.secondary
-                                                                                .sid()
-                                                                                .equals(id))
-                                                                    a.closePane(a.secondary);
-                                                                if (a.primary.sid().equals(id))
-                                                                    a.primary.open(
-                                                                            session(a.instant));
-                                                                a.refresh();
-                                                            })));
-                });
+        View more = row.findViewById(R.id.more);
+        if (service(s) && !split) more.setVisibility(View.GONE);
+        else {
+            more.setContentDescription(title(s) + " 더보기");
+            more.setOnClickListener(anchor -> showActions(anchor, s, split));
+        }
         return row;
     }
 
+    PopupWindow actions;
+
+    void dismissActions() {
+        if (actions != null) actions.dismiss();
+    }
+
+    private void showActions(View anchor, JSONObject s, boolean split) {
+        dismissActions();
+        String id = session(s);
+        Appearance t = a.theme;
+        LinearLayout bar = new LinearLayout(a);
+        int pad = t.dp(4);
+        bar.setPadding(pad, pad, pad, pad);
+        bar.setBackground(t.shape(t.surface, 10, true));
+        PopupWindow popup = new PopupWindow(bar);
+        popup.setFocusable(true);
+        if (split)
+            icon(
+                    bar,
+                    popup,
+                    R.drawable.ic_split,
+                    "화면 분할",
+                    t.text,
+                    () -> {
+                        p.close();
+                        a.split(id);
+                    });
+        if (!service(s)) {
+            boolean pinned = !s.isNull("pinned_at");
+            icon(
+                    bar,
+                    popup,
+                    pinned ? R.drawable.ic_pinned : R.drawable.ic_pin,
+                    pinned ? "고정 해제" : "상단에 고정",
+                    pinned ? t.accent : t.text,
+                    () -> pin(id, !pinned));
+            icon(bar, popup, R.drawable.ic_tag, "태그", t.text, () -> editTags(id));
+            icon(bar, popup, R.drawable.ic_edit, "이름 변경", t.text, () -> rename(s));
+            icon(bar, popup, R.drawable.ic_remove_item, "삭제", t.red, () -> confirmDelete(s));
+        }
+        bar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        popup.setWidth(bar.getMeasuredWidth());
+        popup.setHeight(bar.getMeasuredHeight());
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(t.dp(6));
+        popup.setAnimationStyle(0);
+        popup.setEnterTransition(new Dropdown.Reveal(true));
+        popup.setExitTransition(new Dropdown.Reveal(false));
+        Drawable previous = anchor.getBackground();
+        anchor.setBackground(t.shape(t.surface, 8, false));
+        popup.setOnDismissListener(
+                () -> {
+                    anchor.setBackground(previous);
+                    actions = null;
+                });
+        actions = popup;
+        popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+    }
+
+    private void icon(
+            LinearLayout bar,
+            PopupWindow popup,
+            int drawable,
+            String label,
+            int color,
+            Runnable action) {
+        ImageButton button = new ImageButton(a);
+        button.setBackground(null);
+        button.setPadding(0, 0, 0, 0);
+        button.setImageResource(drawable);
+        button.setContentDescription(label);
+        button.setTooltipText(label);
+        button.setOnClickListener(
+                v -> {
+                    popup.dismiss();
+                    action.run();
+                });
+        a.theme.paint(button);
+        button.setColorFilter(color);
+        int size = a.theme.dp(44);
+        bar.addView(button, new LinearLayout.LayoutParams(size, size));
+    }
+
+    private void pin(String id, boolean pinned) {
+        a.run(
+                () -> api.patch(S + "/" + id, obj("pinned", pinned)),
+                updated -> {
+                    if (c.sid().equals(id)) c.current = updated;
+                    a.refresh();
+                });
+    }
+
+    private void confirmDelete(JSONObject s) {
+        String id = session(s);
+        Page confirm = new Page(a, "확인", Page.Size.COMPACT);
+        confirm.text(title(s) + "의 대화 기록, 첨부 원본과 생성 파일, 임시 비밀값이 삭제됩니다. 예약과 예약 실행 내역은 유지됩니다.");
+        confirm.action("취소", confirm::close);
+        confirm.action(
+                        "삭제",
+                        () ->
+                                confirm.save(
+                                        () -> api.delete(S + "/" + id),
+                                        x -> {
+                                            a.drafts.remove(id);
+                                            a.closePages();
+                                            if (a.secondary != null && a.secondary.sid().equals(id))
+                                                a.closePane(a.secondary);
+                                            if (a.primary.sid().equals(id))
+                                                a.primary.open("");
+                                            a.refresh();
+                                        }))
+                .setTextColor(a.theme.red);
+    }
+
     void editTags(String sid) {
-        Page edit = new Page(a, "태그 설정");
+        Page edit = new Page(a, "태그 설정", Page.Size.COMPACT);
         Map<String, CheckBox> selected = new HashMap<>();
         for (Iterator<String> it = tags.keys(); it.hasNext(); ) {
             String id = it.next();
@@ -353,7 +391,7 @@ final class Sessions {
     }
 
     void editOne(Page edit, String id, JSONObject old, String sid) {
-        Page form = new Page(a, "태그 편집");
+        Page form = new Page(a, "태그 편집", Page.Size.COMPACT);
         EditText name = form.input("이름", str(old, "name"), 30);
         List<String> colors = new ArrayList<>(), names = new ArrayList<>();
         for (JSONObject color : rows(a.theme.labels, "tagColors")) {
@@ -408,7 +446,7 @@ final class Sessions {
     }
 
     void rename(JSONObject s) {
-        Page edit = new Page(a, "대화 이름 변경");
+        Page edit = new Page(a, "대화 이름 변경", Page.Size.COMPACT);
         EditText field = edit.input("이름", str(s, "name"), 120);
         edit.action("취소", edit::close);
         edit.action(
@@ -424,6 +462,35 @@ final class Sessions {
                                 a.refresh();
                             });
                 });
+    }
+
+    static String usageText(JSONObject usage) {
+        if (usage.has("context_used_tokens"))
+            return "컨텍스트 " + usage.optLong("context_used_tokens") + " / "
+                    + usage.optLong("context_window_tokens") + " 토큰";
+        List<String> lines = new ArrayList<>();
+        if (!usage.isNull("total_tokens")) {
+            lines.add("최근 응답 " + usage.optLong("total_tokens") + " 토큰");
+            long input = usage.optLong("input_tokens");
+            lines.add("입력 " + input + " · 출력 " + usage.optLong("output_tokens"));
+            if (!usage.isNull("cached_input_tokens")) {
+                long cached = usage.optLong("cached_input_tokens");
+                if (cached >= 0 && cached <= input)
+                    lines.add("캐시 재사용 " + cached + " · 캐시 제외 입력 " + (input - cached));
+            }
+            if (!usage.isNull("model_calls"))
+                lines.add("모델 호출 " + usage.optLong("model_calls") + "회");
+        }
+        JSONObject aux = usage.optJSONObject("auxiliary");
+        if (aux != null) {
+            String extra = "보조 요청 " + aux.optLong("requests") + "건";
+            if (!aux.isNull("total_tokens"))
+                extra += " · 별도 " + aux.optLong("total_tokens") + " 토큰";
+            if (aux.optLong("unreported") > 0)
+                extra += " · 미집계 " + aux.optLong("unreported") + "건";
+            lines.add(extra);
+        }
+        return lines.isEmpty() ? "서버가 보고한 사용량이 아직 없습니다." : String.join("\n", lines);
     }
 
     void details() {
@@ -451,21 +518,7 @@ final class Sessions {
         for (JSONObject t : c.transcript.items)
             if (t.optJSONObject("usage") != null) usage = child(t, "usage");
         info.heading("사용량");
-        info.text(
-                usage.has("context_used_tokens")
-                        ? "컨텍스트 "
-                                + usage.optInt("context_used_tokens")
-                                + " / "
-                                + usage.optInt("context_window_tokens")
-                                + " 토큰"
-                        : usage.has("total_tokens")
-                                ? "최근 응답 "
-                                        + usage.optInt("total_tokens")
-                                        + " 토큰\n입력 "
-                                        + usage.optInt("input_tokens")
-                                        + " · 출력 "
-                                        + usage.optInt("output_tokens")
-                                : "서버가 보고한 사용량이 아직 없습니다.");
+        info.text(usageText(usage));
         if (c.isInstant())
             info.action(
                             "Instant 대화 기록 삭제",
