@@ -321,7 +321,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                 question.isEmpty() && arr(in, "attachments").length() == 0
                         ? View.GONE
                         : View.VISIBLE);
-        user.setBackground(theme.shape(theme.bubble, 13, true));
+        user.setBackground(theme.bubbleShape(theme.bgSubtle, true));
         ((TextView) root.findViewById(R.id.author)).setText("나");
         ((TextView) root.findViewById(R.id.time)).setText(time(str(t, "created_at")));
         TextView sent = root.findViewById(R.id.requestText);

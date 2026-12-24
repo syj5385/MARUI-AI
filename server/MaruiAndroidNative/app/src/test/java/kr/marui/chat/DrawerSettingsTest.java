@@ -425,26 +425,32 @@ public class DrawerSettingsTest {
         View page = a.dialogs.get(0).findViewById(R.id.page);
         RenderTest.capture(page, "settings-indent");
         LinearLayout body = page.findViewById(R.id.body);
-        int headings = 0, rows = 0;
+        int headings = 0, cards = 0, rows = 0;
+        View firstRow = null;
         for (int i = 0; i < body.getChildCount(); i++) {
             View item = body.getChildAt(i);
             if (item instanceof Button) continue;
             if (item instanceof TextView) {
-                assertEquals(0, item.getPaddingStart());
+                assertEquals("section-label", item.getTag());
                 headings++;
-            } else {
-                assertEquals(a.theme.dp(16), item.getPaddingStart());
-                assertEquals(0, item.getPaddingEnd());
-                assertEquals(
-                        body.getWidth() - body.getPaddingLeft() - body.getPaddingRight(),
-                        item.getWidth());
-                assertTrue(item.isClickable());
-                rows++;
+            } else if (item instanceof LinearLayout card && "card-list".equals(card.getTag())) {
+                cards++;
+                for (int j = 0; j < card.getChildCount(); j++) {
+                    View row = card.getChildAt(j);
+                    if ("line".equals(row.getTag())) continue;
+                    assertEquals(a.theme.dp(16), row.getPaddingStart());
+                    assertEquals(card.getWidth(), row.getWidth());
+                    assertTrue(row.isClickable());
+                    if (firstRow == null) firstRow = row;
+                    rows++;
+                }
             }
         }
         assertEquals(5, headings);
+        assertEquals(5, cards);
         assertEquals(15, rows);
-        body.getChildAt(1).performClick();
+        assertNotNull(firstRow);
+        firstRow.performClick();
         assertEquals("일반 설정", a.dialogs.get(1).<TextView>findViewById(R.id.pageTitle).getText());
     }
 
@@ -658,7 +664,8 @@ public class DrawerSettingsTest {
         await(() -> p.body.findViewById(R.id.modelDropdown) != null);
         RenderTest.capture(p.page, "general-settings");
         idle();
-        View normal = p.body.getChildAt(1), instant = p.body.getChildAt(2);
+        LinearLayout modelCard = (LinearLayout) p.body.getChildAt(1);
+        View normal = modelCard.getChildAt(0), instant = modelCard.getChildAt(2);
         Dropdown list = normal.findViewById(R.id.modelDropdown);
         Dropdown quick = instant.findViewById(R.id.modelDropdown);
         assertEquals(3, list.getCount());
@@ -688,14 +695,16 @@ public class DrawerSettingsTest {
         RenderTest.capture(p.page, "auto-model");
         await(() -> api.general.isNull("default_backend") && !p.saving);
         assertFalse(normal.findViewById(R.id.reasoning).isEnabled());
-        Switch master = (Switch) p.body.getChildAt(4);
+        LinearLayout cacheCard = (LinearLayout) p.body.getChildAt(3);
+        Switch master = cacheCard.getChildAt(0).findViewById(R.id.choice);
         master.performClick();
         await(
                 () ->
                         !api.general.optBoolean("service_cache_enabled")
-                                && p.body.getChildCount() > 5
+                                && p.body.getChildCount() > 3
                                 && !p.saving);
-        assertFalse(p.body.getChildAt(5).isEnabled());
+        LinearLayout updatedCacheCard = (LinearLayout) p.body.getChildAt(3);
+        assertFalse(updatedCacheCard.getChildAt(2).findViewById(R.id.choice).isEnabled());
     }
 
     @Test
@@ -725,9 +734,9 @@ public class DrawerSettingsTest {
         RenderTest.capture(root,"result-header");
         c.view.findViewById(R.id.resultInbox).performClick();
         LinearLayout feed=a.dialogs.get(0).findViewById(R.id.body);
-        await(()->feed.getChildCount()>=3);
+        await(()->feed.getChildCount()>=2);
         RenderTest.capture((View)feed.getRootView(),"result-list");
-        feed.getChildAt(1).performClick();
+        ((LinearLayout)feed.getChildAt(1)).getChildAt(0).performClick();
         await(()->!sent.isEmpty());
         assertTrue(sent.get(0).contains("read"));
         assertEquals(View.GONE,c.view.findViewById(R.id.resultBadge).getVisibility());
@@ -739,9 +748,9 @@ public class DrawerSettingsTest {
         a.closePages();
         Page page=new Page(a,"상태 보기");
         RunnerMonitor monitor=new RunnerMonitor(page,false);
-        await(()->monitor.workspace.getChildCount()==3);
+        await(()->monitor.workspace.getChildCount()==1 && ((LinearLayout)monitor.workspace.getChildAt(0)).getChildCount()==3);
         RenderTest.capture(page.page,"runner-maintenance");
-        monitor.workspace.getChildAt(2).performClick();
+        ((LinearLayout)monitor.workspace.getChildAt(0)).getChildAt(2).performClick();
         await(()->sent.size()==2);
         LinearLayout body=a.dialogs.get(1).findViewById(R.id.body);
         await(()->body.getChildCount()>3);

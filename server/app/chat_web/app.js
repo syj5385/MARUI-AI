@@ -1169,11 +1169,12 @@ function renderModelDialog() {
   const select = el("model");
   list.replaceChildren();
   for (const option of select.options) {
-    const choice = node("button", "button setting-option", option.text);
+    const active = option.value === draftModelValue;
+    const choice = node("button", "pill-tab setting-option" + (active ? " active" : ""), option.text);
     choice.type = "button";
     choice.disabled = select.disabled;
     choice.setAttribute("role", "radio");
-    choice.setAttribute("aria-checked", String(option.value === draftModelValue));
+    choice.setAttribute("aria-checked", String(active));
     choice.addEventListener("click", () => {
       if (select.disabled || draftModelValue === option.value) return;
       draftModelValue = option.value;
@@ -1265,11 +1266,29 @@ el("plan-toggle").addEventListener("click", () => {
 
 function updateControls() {
   const plan = planEnabled();
-  el("plan-toggle").setAttribute("aria-pressed", String(plan));
-  el("plan-toggle").disabled = sending || useMaruiExecution();
+  const planBtn = el("plan-toggle");
+  planBtn.setAttribute("aria-pressed", String(plan));
+  planBtn.classList.toggle("sec-on", plan);
+  planBtn.textContent = plan ? "✦ Plan ON" : "✦ Plan OFF";
+  planBtn.disabled = sending || useMaruiExecution();
   const serviceChannel = isServiceChannel();
   const active = activeTurnFor();
   const busy = isCurrentBusy();
+  const topTitle = el("topbar-session-title");
+  const topBadge = el("topbar-session-badge");
+  const modeBadge = el("sidebar-mode-badge");
+  if (topTitle) {
+    topTitle.textContent = selected
+      ? (selected.instant ? "Instant" : (selected.name || "일반 대화"))
+      : "마루 AI";
+  }
+  if (topBadge) {
+    const backendName = selected?.backend ? (names[selected.backend] || selected.backend) : "";
+    topBadge.textContent = serviceChannel ? "서비스" : selected?.instant ? "Instant" : (backendName || "온라인");
+  }
+  if (modeBadge) {
+    modeBadge.textContent = selected?.instant ? "Instant" : serviceChannel ? "서비스" : "일반대화";
+  }
   el("attachments").hidden = serviceChannel || !attachments.length;
   el("model-note").hidden = serviceChannel;
   el("service-channel-note").hidden = !serviceChannel;
@@ -3374,8 +3393,32 @@ function clearTranscript() {
   el("welcome").querySelector("h2").textContent = serviceChannel ? "서비스 실행 기록" : pickWelcomeHeading();
   el("welcome").querySelector("p").textContent = serviceChannel ? "스킬이 전달한 작업과 결과를 이곳에서 확인합니다."
     : selected?.instant ? "Instant · 간단한 질문이나 요청을 바로 보내세요." : "모델과 추론 수준을 고른 뒤 질문을 보내세요.";
+  const suggestions = el("welcome-suggestions");
+  if (suggestions) suggestions.hidden = serviceChannel;
   setPromptCollapsed(false);
   usage = null;
+}
+
+{
+  const suggestions = el("welcome-suggestions");
+  if (suggestions) {
+    suggestions.addEventListener("click", (event) => {
+      const chip = event.target.closest(".suggestion-chip");
+      if (!chip || sending || isServiceChannel()) return;
+      const text = chip.dataset.prompt || chip.textContent.trim();
+      if (!text) return;
+      const promptInput = el("prompt");
+      promptInput.value = text;
+      updateControls();
+      void run(() => sendMessage(text));
+    });
+  }
+  const mascotBtn = el("welcome-mascot-btn");
+  if (mascotBtn) {
+    mascotBtn.addEventListener("click", () => {
+      showFeedback("골골골... 🐾 오늘도 같이 정리해 볼까요?");
+    });
+  }
 }
 
 async function loadHistory(token = viewToken) {
@@ -7241,6 +7284,26 @@ el("instant-clear").onclick = () => run(async () => {
   await openInstant();
 });
 el("open-general").onclick = () => newSession();
+function renderInstantPills(select, hostId) {
+  const host = el(hostId);
+  if (!host) return;
+  host.replaceChildren(...Array.from(select.options, (opt) => {
+    const active = opt.value === select.value;
+    const pill = node("button", "pill-tab" + (active ? " active" : ""), opt.text);
+    pill.type = "button";
+    pill.disabled = select.disabled;
+    pill.setAttribute("role", "radio");
+    pill.setAttribute("aria-checked", String(active));
+    pill.addEventListener("click", () => {
+      if (select.disabled || select.value === opt.value) return;
+      select.value = opt.value;
+      dropdowns.get(select)?.();
+      renderInstantPills(select, hostId);
+      void saveInstant("context");
+    });
+    return pill;
+  }));
+}
 function renderInstantSettings() {
   if (!instantConfig) return;
   const config = instantConfig;
@@ -7249,6 +7312,8 @@ function renderInstantSettings() {
   // Assigning select.value directly does not emit a change event.
   dropdowns.get(minutes)();
   dropdowns.get(limitSelect)();
+  renderInstantPills(minutes, "instant-minutes-pills");
+  renderInstantPills(limitSelect, "instant-limit-pills");
   instantModel.replaceChildren(...models.map(m => new Option(names[m.backend] + " · " + m.name, m.backend + ":" + m.id)));
   instantModel.value = config.backend + ":" + config.model;
   if (!instantModel.value) instantModel.add(new Option(config.model, config.backend + ":" + config.model, true, true));
@@ -10373,19 +10438,28 @@ const resultCenter=(()=>{
         },"danger-text"));
       }
       for(const item of data.data){
-        const row=node("div","center-row");
-        const check=node("input");check.type="checkbox";check.setAttribute("aria-label",item.title+" 선택");
+        const row=node("div","center-row list-row");
+        const check=node("input","toggle-switch");check.type="checkbox";check.setAttribute("role","switch");check.setAttribute("aria-label",item.title+" 선택");
         check.onchange=()=>{
           if(check.checked&&chosen.size>=100){check.checked=false;note.textContent="한 번에 100건까지 선택하세요.";return;}
           if(check.checked)chosen.add(item.turn_id);else chosen.delete(item.turn_id);
           remove.disabled=!chosen.size;
         };
         const open=control("",()=>detail(item.turn_id,()=>list(filter,back)),"center-entry");
-        open.append(node("small",item.failed?"error":"muted",(item.seen?"":"● 읽지 않음 · ")+(item.failed?"실패":"완료")+" · "+when(item.ready)+(item.files?" · 첨부":"")),
-          node("strong","",item.title),node("span","",item.summary));
+        const head=node("div","center-entry-head");
+        head.append(node("strong","",item.title), node("span",item.failed?"badge-danger":"badge-sec",item.failed?"실패":"성공"));
+        open.append(head, node("small","muted tabular",(item.seen?"":"● 읽지 않음 · ")+when(item.ready)+(item.files?" · 첨부":"")),
+          node("span","",item.summary));
         row.append(check,open);feed.append(row);
       }
-      if(!feed.childElementCount)feed.append(node("p","muted","표시할 예약 실행 내역이 없습니다."));
+      if(!feed.childElementCount){
+        feed.className="center-feed";
+        const empty=node("div","card empty-state-card");
+        empty.append(node("div","empty-state-icon","📭"),node("strong","","표시할 예약 실행 내역이 없습니다"),node("p","muted","예약된 도구나 자동 메시지가 실행되면 여기에 기록됩니다."));
+        feed.append(empty);
+      } else {
+        feed.className="center-feed card-list";
+      }
       before=data.before;
       if(before)body.append(more);else more.remove();
     }

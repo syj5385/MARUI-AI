@@ -91,19 +91,16 @@ public class RenderTest {
                 a.theme.paint(drawer.p.page);
                 capture(drawer.p.page, "shortcuts-" + theme);
                 for (int id : new int[] {R.id.openGeneral}) {
-                    View button = drawer.p.body.findViewById(id);
+                    android.widget.Button button = drawer.p.body.findViewById(id);
                     assertTrue(button.isClickable());
-                    assertNull(button.getForeground());
+                    assertTrue(button.getForeground() instanceof android.graphics.drawable.RippleDrawable);
+                    assertEquals(a.theme.primaryContrast, button.getCurrentTextColor());
                     android.graphics.drawable.Drawable bg = button.getBackground();
                     Bitmap image = Bitmap.createBitmap(120, 48, Bitmap.Config.ARGB_8888);
-                    for (boolean pressed : new boolean[] {false, true}) {
-                        bg.setState(pressed ? new int[] {android.R.attr.state_pressed} : new int[0]);
-                        bg.setBounds(0, 0, 120, 48);
-                        image.eraseColor(Color.TRANSPARENT);
-                        bg.draw(new Canvas(image));
-                        assertEquals(Color.TRANSPARENT, image.getPixel(60, 24));
-                        assertEquals(pressed ? a.theme.accent : a.theme.border, image.getPixel(60, 0));
-                    }
+                    bg.setBounds(0, 0, 120, 48);
+                    image.eraseColor(Color.TRANSPARENT);
+                    bg.draw(new Canvas(image));
+                    assertEquals(a.theme.primary, image.getPixel(60, 24));
                 }
             }
             drawer.p.close();

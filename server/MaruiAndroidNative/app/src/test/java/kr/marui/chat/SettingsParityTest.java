@@ -350,11 +350,13 @@ public class SettingsParityTest {
         panel.page.<TextView>findViewById(R.id.pageTitle).setText("글꼴");
         new DisplaySettings(a).fonts(panel);
         RenderTest.capture(panel.page, "font-options");
+        LinearLayout fontCard = (LinearLayout) panel.body.getChildAt(1);
         for (int i = 1; i <= 3; i++) {
             assertNotNull(a.theme.family(i));
-            panel.body.getChildAt(i + 1).performClick();
+            fontCard.getChildAt(i * 2).performClick();
             assertEquals(Appearance.FONTS[i], new Appearance(a).family);
             assertEquals(a.theme.face, a.primary.prompt.getTypeface());
+            fontCard = (LinearLayout) panel.body.getChildAt(1);
         }
         panel.page.<TextView>findViewById(R.id.pageTitle).setText("채팅창");
         settings.cards(panel);
@@ -373,25 +375,32 @@ public class SettingsParityTest {
     }
 
     @Test
+    public void homeSuggestionChipsFillPromptAndSubmitImmediately() throws Exception {
+        a.models.add(obj("id", "demo", "backend", "codex", "name", "Demo"));
+        a.primary.catalogLoaded();
+        View chip = a.primary.view.findViewById(R.id.suggestion1);
+        assertNotNull(chip);
+        assertNotNull(a.primary.view.findViewById(R.id.suggestion2));
+        assertNotNull(a.primary.view.findViewById(R.id.suggestion3));
+        assertEquals(View.VISIBLE, a.primary.view.findViewById(R.id.homeSuggestions).getVisibility());
+        chip.performClick();
+        await(() -> !server.calls.isEmpty());
+        assertTrue(
+                server.calls.stream()
+                        .anyMatch(call -> call.startsWith("POST " + Gateway.S)));
+    }
+
+    @Test
     public void sessionDropdownAndInlineSchedule() throws Exception {
         settings.memory();
         View memory = top().findViewById(R.id.page);
         RenderTest.capture(memory, "instant-context");
         assertTrue(memory.findViewById(R.id.chevron) instanceof ImageView);
-        assertEquals(3, views(memory, R.id.dropdown).size());
-        Dropdown time = (Dropdown) views(memory, R.id.dropdown).stream()
-                .filter(field -> "컨텍스트 유지 시간".contentEquals(field.getContentDescription()))
-                .findFirst().orElseThrow();
-        assertEquals(10, time.getCount());
-        assertEquals("30분", time.getSelectedItem());
+        assertEquals(1, views(memory, R.id.dropdown).size());
         assertTrue(server.saved.isEmpty());
-        await(time::isAttachedToWindow);
-        time.performClick();
-        assertNotNull(time.popup);
-        ScrollView menu = (ScrollView) time.popup.getContentView();
-        assertTrue(time.popup.getHeight() <= a.theme.dp(300));
-        assertTrue(((LinearLayout) menu.getChildAt(0)).getChildAt(4).performClick());
-        assertEquals("1시간", time.getSelectedItem());
+        Button oneHour = (Button) CardTest.find((ViewGroup) memory, "1시간");
+        assertNotNull(oneHour);
+        oneHour.performClick();
         RenderTest.capture(memory, "context-change");
         await(() -> a.instant.optInt("context_minutes") == 60);
         assertEquals(16384, a.instant.getInt("context_limit"));

@@ -182,3 +182,36 @@ console.log(JSON.stringify({{ count: results.length, results, migrated, autoLigh
         assert actual["primary"] == expected["tokens"]["primary"]
         assert actual["secondary"] == expected["tokens"]["secondary"]
         assert actual["themeColor"] == expected["tokens"]["bgBase"]
+
+
+def test_prototype_ui_structure_and_home_suggestions():
+    html = (CHAT_WEB / "index.html").read_text(encoding="utf-8")
+    app_js = (CHAT_WEB / "app.js").read_text(encoding="utf-8")
+    css = (CHAT_WEB / "style.css").read_text(encoding="utf-8")
+
+    # Home mascot + 3 clickable recommendation chips wired to immediate sendMessage()
+    assert 'id="welcome-mascot-btn"' in html
+    assert 'id="welcome-suggestions"' in html
+    assert html.count('class="pill-btn suggestion-chip"') == 3
+    assert "sendMessage(text)" in app_js and "suggestion-chip" in app_js
+
+    # Prototype cat SVG geometry in both topbar & home mascot
+    assert html.count("M10 18L14 7L22 14H26") >= 2
+
+    # Bottom sheet model picker + horizontal pill tabs
+    assert 'id="model-dialog" class="decision-dialog model-dialog sheet-dialog"' in html
+    assert 'class="sheet-handle"' in html
+    assert 'id="instant-minutes-pills"' in html
+    assert 'id="instant-limit-pills"' in html
+
+    # Settings hub card-list structure + calendar two-card layout
+    assert 'class="settings-group card-list"' in html
+    assert 'class="card cal-card"' in html
+    assert 'class="card cal-agenda-card"' in html
+
+    # Settings backdrop must stay on --bg-base so bgSurface cards stand out
+    assert "--bg-base" in css
+    assert ".sheet-dialog" in css
+    assert ".suggestion-chip" in css
+    assert ".empty-state-card" in css
+

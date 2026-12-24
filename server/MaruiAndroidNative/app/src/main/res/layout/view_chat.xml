@@ -46,8 +46,25 @@
                     android:layout_height="wrap_content"
                     android:id="@+id/empty"
                     android:orientation="vertical"
+                    android:gravity="center_horizontal"
                     android:layout_gravity="center"
-                    android:padding="16dp">
+                    android:padding="20dp">
+                    <FrameLayout
+                        android:id="@+id/homeMascot"
+                        android:layout_width="72dp"
+                        android:layout_height="72dp"
+                        android:layout_marginBottom="14dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:contentDescription="@string/app_name"
+                        android:tag="mascot-box">
+                        <ImageView
+                            android:id="@+id/homeCat"
+                            android:layout_width="42dp"
+                            android:layout_height="42dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -62,7 +79,47 @@
                         android:tag="muted"
                         android:text="@string/subtitle_text"
                         android:gravity="center"
-                        android:paddingTop="8dp" />
+                        android:paddingTop="6dp" />
+                    <LinearLayout
+                        android:id="@+id/homeSuggestions"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:gravity="center"
+                        android:orientation="vertical">
+                        <Button
+                            android:id="@+id/suggestion1"
+                            style="@style/Action"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="36dp"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="6dp"
+                            android:layout_marginBottom="8dp"
+                            android:tag="pill-surface"
+                            android:text="📊 이번 달 가계부 요약" />
+                        <Button
+                            android:id="@+id/suggestion2"
+                            style="@style/Action"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="36dp"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="6dp"
+                            android:layout_marginBottom="8dp"
+                            android:tag="pill-surface"
+                            android:text="📅 오늘 일정 · 예약 확인" />
+                        <Button
+                            android:id="@+id/suggestion3"
+                            style="@style/Action"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="36dp"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="6dp"
+                            android:tag="pill-surface"
+                            android:text="🖥️ Ubuntu Runner 상태" />
+                    </LinearLayout>
                 </LinearLayout>
                 <include
                     android:id="@+id/chatCommands"

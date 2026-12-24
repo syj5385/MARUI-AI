@@ -25,17 +25,22 @@ final class DisplaySettings {
 
     void fonts(Page p) {
         p.clear();
-        p.text("원하는 글꼴을 누르면 이 기기에 바로 적용됩니다.").setTextColor(t.muted);
+        p.text("원하는 글꼴을 누르면 이 기기에 바로 적용됩니다.").setTextColor(t.textMuted);
+        LinearLayout listCard = p.cardList();
         for (int i = 0; i < Appearance.FONTS.length; i++) {
+            if (i > 0) p.divider(listCard);
             String name = Appearance.FONTS[i];
-            View v = p.add(R.layout.item_font);
+            View v = a.getLayoutInflater().inflate(R.layout.item_font, listCard, false);
+            listCard.addView(v);
+            t.paint(v);
             TextView label = v.findViewById(R.id.label), sample = v.findViewById(R.id.sample);
             boolean selected = name.equals(t.family);
             label.setText(selected ? a.getString(R.string.selected_font, name) : name);
+            if (selected) label.setTextColor(t.primary);
             sample.setTypeface(t.family(i));
             sample.setTag("font-sample");
             v.setSelected(selected);
-            v.setBackground(outline(selected));
+            if (selected) v.setBackgroundColor(t.primarySoft);
             v.setOnClickListener(
                     x -> {
                         t.prefs.edit().putString("marui-font-family", name).apply();
@@ -43,14 +48,18 @@ final class DisplaySettings {
                         fonts(p);
                     });
         }
-        p.row(
+        LinearLayout licCard = p.cardList();
+        p.cardRow(
+                licCard,
                 "글꼴 라이선스",
                 () -> {
                     Page licenses = new Page(a, "글꼴 라이선스");
+                    LinearLayout licList = licenses.cardList();
                     String[] paths = {"pretendard", "noto_sans_kr", "nanum_gothic"};
                     for (int i = 0; i < paths.length; i++) {
                         String path = paths[i], name = Appearance.FONTS[i + 1];
-                        licenses.row(
+                        licenses.cardRow(
+                                licList,
                                 name,
                                 () -> {
                                     Page doc = new Page(a, name);
@@ -72,14 +81,15 @@ final class DisplaySettings {
     }
 
     GradientDrawable outline(boolean selected) {
-        GradientDrawable bg = t.shape(Color.TRANSPARENT, 12, false);
-        if (selected) bg.setStroke(t.dp(2), t.accent);
+        GradientDrawable bg = t.shape(t.bgSurface, 12, !selected);
+        if (selected) bg.setStroke(t.dp(2), t.primary);
         return bg;
     }
 
     void cards(Page p) {
         p.clear();
-        View preview = a.getLayoutInflater().inflate(R.layout.item_card_sample, p.body, false);
+        LinearLayout card = p.card();
+        View preview = a.getLayoutInflater().inflate(R.layout.item_card_sample, card, false);
         Runnable update =
                 () -> {
                     View sample = preview.findViewById(R.id.sampleCard);
@@ -91,7 +101,7 @@ final class DisplaySettings {
                     sample.setPadding(pad, Math.round(.85f * pad), pad, Math.round(.85f * pad));
                     preview.<TextView>findViewById(R.id.sampleTitle).setTextSize(1.1f * t.cardFont);
                     preview.<TextView>findViewById(R.id.sampleBody).setTextSize(t.cardFont);
-                    preview.<ImageView>findViewById(R.id.samplePlot).setColorFilter(t.accent);
+                    preview.<ImageView>findViewById(R.id.samplePlot).setColorFilter(t.primary);
                 };
         p.slider(
                 "대화창 카드 가로 최대 크기 비율",
@@ -106,7 +116,7 @@ final class DisplaySettings {
                     update.run();
                     refreshChats();
                 });
-        p.text("메시지 영역에 맞춰 최대 너비를 정합니다. 전체 화면에서는 너비 제한이 해제됩니다.").setTextColor(t.muted);
+        p.text("메시지 영역에 맞춰 최대 너비를 정합니다. 전체 화면에서는 너비 제한이 해제됩니다.").setTextColor(t.textMuted);
         p.slider(
                 "카드 글자 크기",
                 12,
@@ -120,19 +130,23 @@ final class DisplaySettings {
                     update.run();
                     refreshChats();
                 });
-        p.body.addView(preview);
-        t.paint(preview);
+        card.addView(preview);
+        t.paint(card);
         update.run();
-        p.action(
-                p.body,
-                "화면 글자 크기 따르기",
-                () -> {
-                    t.prefs.edit().remove("marui-chat-card-font").apply();
-                    t.load();
-                    refreshChats();
-                    cards(p);
-                });
-        p.text("변경한 너비와 글자 크기는 이 기기에 바로 저장됩니다.").setTextColor(t.muted);
+        Button reset =
+                p.action(
+                        p.body,
+                        "화면 글자 크기 따르기",
+                        () -> {
+                            t.prefs.edit().remove("marui-chat-card-font").apply();
+                            t.load();
+                            refreshChats();
+                            cards(p);
+                        });
+        reset.setTag("btn-outline");
+        reset.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        t.paint(reset);
+        p.text("변경한 너비와 글자 크기는 이 기기에 바로 저장됩니다.").setTextColor(t.textMuted);
     }
 
     private final Runnable refresh = this::applyCards;

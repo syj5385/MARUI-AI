@@ -55,15 +55,34 @@ final class ResultCenter {
             Set<String> chosen = new LinkedHashSet<>();
             List<JSONObject> items = rows(result,"data");
             Runnable refresh = () -> load(p,category,0);
-            if (items.isEmpty()) p.text("표시할 예약 실행 내역이 없습니다.");
-            for (JSONObject row : items) {
-                String id = str(row,"turn_id");
-                boolean failed = row.optInt("failed") != 0;
-                String caption = (row.optInt("seen")==0 ? "● 읽지 않음 · " : "")
-                        + (failed ? "실패" : "완료") + " · " + when(row,"ready")
-                        + (row.optInt("files")>0 ? " · 첨부" : "");
-                p.row(str(row,"title"), caption+"\n"+str(row,"summary"), () -> detail(id,refresh));
-                p.check("선택", false, b -> { if (b) chosen.add(id); else chosen.remove(id); });
+            if (items.isEmpty()) {
+                p.emptyCard(
+                        "📭",
+                        "표시할 예약 실행 내역이 없습니다.",
+                        "예약된 도구나 자동 메시지가 실행되면 여기에 기록됩니다.");
+            } else {
+                LinearLayout listCard = p.cardList();
+                for (JSONObject row : items) {
+                    String id = str(row,"turn_id");
+                    boolean failed = row.optInt("failed") != 0;
+                    String caption = (row.optInt("seen")==0 ? "● 읽지 않음 · " : "")
+                            + (failed ? "실패" : "완료") + " · " + when(row,"ready")
+                            + (row.optInt("files")>0 ? " · 첨부" : "");
+                    View item =
+                            p.cardRow(
+                                    listCard,
+                                    str(row, "title"),
+                                    caption + "\n" + str(row, "summary"),
+                                    failed ? "실패" : "성공",
+                                    !failed,
+                                    () -> detail(id, refresh));
+                    if (failed && item instanceof LinearLayout ll && ll.getChildCount() >= 2) {
+                        View badgeView = ll.getChildAt(ll.getChildCount() - 2);
+                        badgeView.setTag("badge-danger");
+                        p.t.paint(badgeView);
+                    }
+                    p.cardSwitch(listCard, "선택", false, b -> { if (b) chosen.add(id); else chosen.remove(id); });
+                }
             }
             if (!result.isNull("before")) p.row("다음 목록", () -> load(p,category,result.optLong("before")));
             if (before > 0) p.row("처음으로",refresh);

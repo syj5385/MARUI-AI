@@ -506,9 +506,11 @@
     form.append(receiving, delivery);
 
     function group(column, title) {
-      const block=node("section","notification-group");
-      block.append(node("h3","",title));
-      column.append(block);
+      const wrap=node("div","settings-block");
+      wrap.append(node("h3","section-label",title));
+      const block=node("section","notification-group card-list");
+      wrap.append(block);
+      column.append(wrap);
       return block;
     }
     function note(block, text, key) {

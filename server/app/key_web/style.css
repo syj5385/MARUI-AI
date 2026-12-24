@@ -420,3 +420,38 @@ button.plain-icon > svg { flex: none; pointer-events: none; }
 #log-data progress { grid-column:2; width:100%; accent-color:var(--accent); height:.65rem; }
 #log-data small { color:var(--muted); }
 #log-note { overflow-wrap:anywhere; }
+
+/* Prototype Screen 14: Gateway Key Management cards & Multi-Hue badges */
+.inventory { background: transparent; border: 0; padding: 0; box-shadow: none; }
+.keys { display: flex; flex-direction: column; gap: 12px; padding: 0; margin: 12px 0 0; list-style: none; }
+.keys > li {
+  background: var(--bg-surface); border: 1px solid var(--border);
+  border-radius: 16px; padding: 16px; margin: 0;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.keys .key-id, .keys code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .78rem; color: var(--text-muted); word-break: break-all;
+}
+.badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 9999px; font-size: .75rem; font-weight: 600;
+  background: var(--primary-soft); color: var(--approval-emphasis, var(--primary));
+  border: 1px solid transparent;
+}
+.badge.active {
+  background: var(--secondary-soft); color: var(--secondary-soft-readable, var(--secondary));
+  font-weight: 700;
+}
+.badge.revoked {
+  background: var(--danger-soft); color: var(--danger); font-weight: 700;
+}
+.card.signin {
+  max-width: 26rem; margin: 24px auto; padding: 20px; border-radius: 16px;
+  background: var(--bg-surface); border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.card.signin h2 { font-size: 1.15rem; font-weight: 800; margin: 0; }
+.card.signin .button.primary { width: 100%; border-radius: 12px; padding: 11px 16px; font-weight: 700; }
+

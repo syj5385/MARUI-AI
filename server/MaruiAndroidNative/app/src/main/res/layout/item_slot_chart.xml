@@ -1,6 +1,6 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent"
-    android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:paddingVertical="12dp">
-    <FrameLayout android:id="@+id/slotFrame" android:layout_width="180dp" android:layout_height="180dp">
+    android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:paddingVertical="8dp">
+    <FrameLayout android:id="@+id/slotFrame" android:layout_width="140dp" android:layout_height="140dp">
         <kr.marui.chat.SlotRing android:id="@+id/slotRing" android:layout_width="match_parent" android:layout_height="match_parent"/>
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical"
             android:layout_gravity="center" android:gravity="center" android:importantForAccessibility="noHideDescendants">
@@ -9,5 +9,5 @@
         </LinearLayout>
     </FrameLayout>
     <LinearLayout android:id="@+id/slotLegend" android:layout_width="wrap_content"
-        android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="28dp"/>
+        android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="24dp"/>
 </LinearLayout>

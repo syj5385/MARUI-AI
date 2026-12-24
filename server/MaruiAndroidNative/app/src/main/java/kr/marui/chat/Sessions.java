@@ -118,6 +118,21 @@ final class Sessions {
         if (calendar!=null) {calendar.draw();return;}
         dismissActions();
         p.body.removeAllViews();
+        p.body.setBackgroundColor(a.theme.bgSurface);
+
+        LinearLayout head = new LinearLayout(a);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, 0, 0, a.theme.dp(12));
+        TextView drawerTitle = new TextView(a);
+        drawerTitle.setTag("heading");
+        drawerTitle.setText("대화 세션");
+        head.addView(drawerTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView modeBadge = p.badge(c.isInstant() ? "Instant" : "일반", true);
+        head.addView(modeBadge);
+        p.body.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        a.theme.paint(head);
+
         View shortcuts = p.add(R.layout.item_shortcuts);
         click(
                 shortcuts,
@@ -134,12 +149,12 @@ final class Sessions {
             if (!s.optBoolean("instant") && !session(s).equals(c.sid()))
                 (service(s) ? services : s.isNull("pinned_at") ? normal : fixed).add(s);
         if (!fixed.isEmpty()) {
-            p.heading("고정된 세션");
+            p.sectionLabel("고정된 세션");
             fixed.sort((x, y) -> str(y, "pinned_at").compareTo(str(x, "pinned_at")));
             fixed.forEach(this::item);
         }
-        p.heading("태그");
-        if (tags.length() == 0) p.text("등록된 태그가 없습니다.").setTextColor(a.theme.muted);
+        p.sectionLabel("태그");
+        if (tags.length() == 0) p.text("등록된 태그가 없습니다.").setTextColor(a.theme.textMuted);
         for (Iterator<String> it = tags.keys(); it.hasNext(); ) {
             String id = it.next();
             JSONObject tag = child(tags, id);
@@ -148,8 +163,8 @@ final class Sessions {
                 if (child(tag, "members").optBoolean(session(s))) members.add(s);
             folder(id, str(tag, "name"), members, tagColor(tag));
         }
-        p.heading("일반 세션");
-        if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.muted);
+        p.sectionLabel("일반 세션");
+        if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.textMuted);
         normal.forEach(this::item);
         if (a.nextOffset >= 0) p.row("더 보기", () -> a.loadSessions(a.nextOffset));
         folder("", "서비스 세션", services, a.theme.text);

@@ -127,6 +127,27 @@ final class Chat {
                     if (a.drawer != null) a.drawer.close(true);
                     new Settings(this).editCurrentService();
                 });
+        click(
+                view,
+                R.id.homeMascot,
+                () -> a.notice("골골골... 🐾 오늘도 같이 정리해 볼까요?"));
+        int[] suggestionIds = {R.id.suggestion1, R.id.suggestion2, R.id.suggestion3};
+        String[] suggestionPrompts = {
+            "이번 달 가계부 내역을 요약해 줘.",
+            "오늘 예정된 일정과 예약 내역을 알려줘.",
+            "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘."
+        };
+        for (int i = 0; i < suggestionIds.length; i++) {
+            final String text = suggestionPrompts[i];
+            click(
+                    view,
+                    suggestionIds[i],
+                    () -> {
+                        if (sending || isService()) return;
+                        prompt.setText(text);
+                        submit(false, null, null);
+                    });
+        }
         attachments = new AttachmentMenu(this);
         click(view, R.id.model, () -> new Settings(this).modelPicker());
         click(
@@ -330,6 +351,26 @@ final class Chat {
                 .setVisibility(service && !closed() ? View.VISIBLE : View.GONE);
         String target = instant ? "새 일반 대화" : "Instant로 이동";
         view.findViewById(R.id.brand).setContentDescription(target);
+        TextView headerTitle = view.findViewById(R.id.headerTitle);
+        TextView headerBadge = view.findViewById(R.id.headerBadge);
+        if (headerTitle != null) {
+            String title =
+                    sid().isEmpty()
+                            ? a.getString(R.string.app_name)
+                            : instant ? "Instant" : str(current, "name", "일반 대화");
+            headerTitle.setText(title);
+        }
+        if (headerBadge != null) {
+            String badgeText =
+                    service
+                            ? "서비스"
+                            : instant
+                                    ? "Instant"
+                                    : !str(current, "backend").isEmpty()
+                                            ? backend(str(current, "backend"))
+                                            : "온라인";
+            headerBadge.setText(badgeText);
+        }
         int width = a.getResources().getConfiguration().screenWidthDp;
         view.findViewById(R.id.closePane)
                 .setVisibility(a.secondary == null ? View.GONE : View.VISIBLE);
@@ -358,11 +399,13 @@ final class Chat {
                 !service && current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
         remote.setEnabled(!busy);
         Button plan = view.findViewById(R.id.plan);
+        plan.setText(draft.plan ? "✦ Plan ON" : "✦ Plan OFF");
         plan.setTextColor(draft.plan ? a.theme.secondarySoftReadable : a.theme.textMain);
+        plan.setTypeface(a.theme.face, draft.plan ? Typeface.BOLD : Typeface.NORMAL);
         plan.setBackground(
                 draft.plan
-                        ? a.theme.strokeShape(a.theme.secondarySoft, 999, a.theme.secondary)
-                        : a.theme.strokeShape(a.theme.bgSubtle, 999, a.theme.border));
+                        ? a.theme.pill(a.theme.secondarySoft, a.theme.secondary)
+                        : a.theme.pill(a.theme.bgSubtle, a.theme.border));
         plan.setSelected(draft.plan);
         plan.setEnabled(!external && !sending);
         TextView model = view.findViewById(R.id.model);
@@ -372,8 +415,13 @@ final class Chat {
                 draft.reason.isEmpty()
                         ? "기본값"
                         : str(child(a.theme.labels, "effortNames"), draft.reason, draft.reason);
-        model.setText(str(draft.model, "name", str(draft.model, "id", "모델")) + "\n" + level);
-        model.setContentDescription("모델 및 추론 수준 · " + model.getText());
+        String shortModel =
+                str(draft.model, "name", str(draft.model, "id", "모델"))
+                        .replaceFirst("(?i)^GPT[- ](\\d+(?:\\.\\d+)*)(?:[- ])(.+)$", "$1 $2");
+        model.setText(shortModel + " · " + level + " ▾");
+        model.setContentDescription("모델 및 추론 수준 · " + shortModel + " · " + level);
+        model.setBackground(a.theme.pill(a.theme.bgSubtle, a.theme.border));
+        model.setTextColor(a.theme.textMain);
         TextView note = view.findViewById(R.id.note);
         note.setText(
                 instant
