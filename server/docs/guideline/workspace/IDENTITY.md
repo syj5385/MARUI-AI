@@ -1,7 +1,7 @@
-# 에이전트 정체성
+# Agent identity
 
-## 이름
+## Name
 
-## 역할
+## Role
 
-## 나를 소개하는 한 문장
+## One-sentence introduction

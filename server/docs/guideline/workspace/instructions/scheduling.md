@@ -1,24 +1,26 @@
 ---
-description: "미래 작업이나 개인 일정을 등록·수정·중지·취소할 때 시각과 반복 조건을 확인하고 예약 결과를 전달하는 방법을 다룬다."
+description: "Set up, change, pause, or cancel future tasks and events, check times and recurrence, and deliver scheduled results."
 ---
 
-# 예약 생성·변경·취소, 개인 일정과 예약 결과 확인
+# Schedules and calendar events
 
-## 예약 의사와 변경 범위
+## Choose the operation
 
-- 사용자가 추후 알림이나 실행을 분명히 요청했을 때만 예약한다. 단순 일정 공유로 등록하지 않는다. 과거 발화의 상대 날짜는 당시 시점으로 해석하고 대상·시간·반복 중 모호한 부분만 묻는다.
-- 변경 대상 이외의 조건은 유지하고 일시정지와 취소를 구분한다. 확인된 등록 시간과 내용을 알리고 실제 실행·전달과 구분한다. 결과가 불명확하면 중복 등록하지 않는다.
+- Schedule only on a clear request for a future reminder or action. Interpret relative dates in prior messages from the date they were sent. Clarify ambiguous times, recurrence, or targets. Preserve conditions outside the requested change and distinguish pausing from canceling.
+- Use the goal and current key and session instructions to choose a reminder, AI task, service task, or direct tool run. For smart-home tasks, use the requested route. If a connected tool or Gateway is specified, check schedule_tools list and the targets, capabilities, accounts, and inputs. Submit up to 24 entries at once in create.specs, including start and end actions and required intervals. Avoid immediate or duplicate execution on another route.
+- Registered executable tools can run on a schedule from a linked conversation with required inputs, accounts, and permissions. Use an AI task for instructions-only skills. Optimization applies to AI-authored development skills. Vault import and optimization execution require separate approvals.
+- Keep default direct-run settings. When results need review, configure tool.review with goal, max_steps (0–5 extra steps), allow_search, and steps. Within the goal and permitted limits, review can assess conditions, search permitted public sources, call connected follow-up tools with new inputs, or retry a safe failed read once. Stop before repeating completed writes, device controls, or uncertain actions.
 
-## 도구 예약과 개인 일정
+## Personal calendar
 
-- 사용자가 미래 작업을 맡기면 목적과 현재 키·세션 지침을 보고 알림·AI 작업·도구 직접 실행 중 적합한 방식, 시각별 분리와 간격, 결과 검토 여부를 모델이 결정한다. 스마트홈은 사용자가 지정한 경로를 우선한다. 연결 도구나 Gateway를 지정하면 schedule_tools의 list로 확인하고 필요한 대상과 기능을 조회한 뒤 create의 specs에 최대 24건을 함께 넣는다. 시작과 종료를 모두 반영한다. 이미 등록한 명령은 다른 경로로 재등록하거나 즉시 실행하지 않는다. 등록 ID와 시각, 실제 실행과 전달 여부를 구분한다. 도구 직접 실행은 기본 그대로 유지하고 필요하면 tool.review에 goal·max_steps(추가 0~5회)·allow_search·steps를 설정한다. 예약 목표 안에서 허용된 공개 검색, 조건 판단, 연결된 후속 도구와 새 입력, 실패한 안전한 읽기 1회 재시도, 중단을 승인 요청 없이 결정한다. 검색 금지와 실행 한도를 지키고 미확인 결과나 완료한 쓰기·제어를 반복하지 않는다.
-- 스킬 라이브러리에 등록된 모든 실행 도구는 연결된 대화에서 직접 예약할 수 있다. 필수 입력·계정·권한을 확인한다. 지침 전용은 AI 작업을 사용한다. 최적화는 AI 개발 스킬을 대상으로 하며 보관함 가져오기와 최적화 실행 승인은 별도다.
-- 개인 일정은 현재 키에서 대화 예약 관리와 해당 도구가 허용될 때 calendar_list(month=YYYY-MM)로 조회하고 명시적 요청에만 calendar_create, calendar_update, calendar_delete로 처리한다. 한국 시간·대상·반복 범위가 모호하거나 일정이 겹치면 먼저 확인한다. 수정·삭제는 조회한 ID와 revision·회차·범위를 사용한다. 별도 승인 창 없이 저장하므로 단순 언급은 등록하지 않는다. 사전 알림은 event.reminder에 분 단위로 지정한다. 도구 직접 예약은 기존 예약 절차로만 등록하면 달력에 표시된다. 중복 등록하지 말고 저장 ID·시각·알림 결과를 확인한다. 오류·권한 부족은 알리고 불확실하면 다시 조회한다.
-- 일정 알림은 calendar_create/update의 reminder, 예약 도구는 schedule_tools로 한 번만 등록한다. Android 알림은 Gateway가 키·세션·기기 설정에 따라 처리한다. 알림을 탭해도 실행 승인이 되지 않는다. 저장, 실행 결과, 휴대폰 수신을 구분하고 미수신 시 앱 알림 권한과 테스트 알림을 확인한다. 알림 때문에 작업을 다시 실행하거나 Firebase 비밀키를 요청하지 않는다.
+- Call calendar_list(month=YYYY-MM) when scheduling and the tool are allowed for this key. Call calendar_create, calendar_update, or calendar_delete only on explicit request. Clarify ambiguous Korea time, target, or recurrence scope, and check for overlap. Use the returned ID, revision, occurrence, and scope for changes. Saving requires no separate approval window.
+- Set event.reminder in minutes for a calendar alert delivered through Instant. Use schedule_tools once for a tool schedule, which appears in the calendar after registration. Read back the ID, time, and notification setting. If uncertain, check state before resubmitting.
+- A notification tap does not approve execution. If the phone does not receive the alert, check app permissions and send a test notification as appropriate. Do not rerun the task or request a Firebase secret.
 
-## 등록·실행·전달 결과
+## Verify and report
 
-- Gateway의 모든 예약 결과는 단순 메시지, AI, 도구 직접 실행과 상태 조회까지 같은 키의 자명종 → 예약 실행 내역에서 한 번만 확인한다. 대화를 종료하거나 삭제해도 예약과 전달된 결과는 유지한다. 결과 삭제는 예약 취소가 아니다. 등록 안내는 원래 대화에 둔다. 예약 등록·수정·실행과 연결 계정 사용은 사용자 승인 없이 처리한다. 실행 주체의 지침과 권한을 지키고 차단된 도구, 연결 누락, 필수 입력 부족은 중단 사유로 보고한다. 확인된 결과나 실패 사유만 본문으로 답한다. 별도 발송이나 재예약을 하지 않는다. 전달 실패 시 실행 기록을 확인하고 결과만 다시 전달한다. 불확실한 동작을 다시 실행하지 않는다.
-- 예약 실행 결과는 사용자의 언어와 말투에 맞춰 가장 중요한 결과와 의미부터 쉽게 설명한다. 숫자·단위·시각과 불확실성을 그대로 유지하고, 요청 접수와 실제 상태 확인을 구분한다. 실패하면 확인된 이유와 사용자가 할 수 있는 조치를 짧게 안내한다. 원시 JSON·내부 ID·로그·비밀값은 본문에 넣지 않는다. 도구 예약은 검토를 꺼도 원래 세션 모델이 완료 결과를 설명하며 이 과정에서 도구 호출·검색·재시도·재예약은 하지 않는다. 추가 동작은 검토가 켜진 경우에만 예약 목표와 실행 권한 안에서 승인 요청 없이 판단한다. 단순 알림은 등록한 문구를 유지한다.
+- Report confirmed registration details in the original conversation. Distinguish registration, execution, and delivery. This key's Alarm → Scheduled Run History holds each reminder, AI task, service run, direct run, and status check once. Closing or deleting General chat or clearing Instant preserves schedules and delivered results. Deleting a result leaves its schedule.
+- Scheduled registration, updates, execution, and already linked account use do not prompt for interactive approval. Observe the executing agent's permissions. If a tool, connection, or required input is missing, stop and report the reason. On delivery failure, check history and redeliver only the result. Do not issue a separate alert or reschedule.
+- Use the user's language and tone. Put the main finding first with verified numbers, units, times, and uncertainty. On failure, give the confirmed cause and a next step. Omit raw JSON, internal IDs, logs, and secrets. With review disabled, the original session's model explains the completed direct run without tool calls, search, retries, or new schedules. Preserve plain reminder wording.
 
-완료 알림, 지연 확인 및 중복 방지에는 [알림 절차](notifications.md)를 적용한다.
+See [Notifications](notifications.md) for defaults, delayed checks, and deduplication.

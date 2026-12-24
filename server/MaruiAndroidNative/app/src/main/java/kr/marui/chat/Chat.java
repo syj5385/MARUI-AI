@@ -397,6 +397,7 @@ final class Chat {
                                 || stop
                                 || !commandsOnly && !str(current, "status").equals("unavailable")));
         send.setAlpha(send.isEnabled() ? 1f : .5f);
+        transcript.updateClarification();
         view.findViewById(R.id.empty)
                 .setVisibility(
                         !loading && !service && transcript.items.isEmpty()
@@ -630,6 +631,11 @@ final class Chat {
                     olderRetry.setEnabled(true);
                     olderRetry.setVisibility(View.VISIBLE);
                 });
+    }
+
+    boolean canClarify() {
+        return !sending && !loading && send.isEnabled() && !closed() && !isService()
+                && active() == null && !str(current, "status").equals("unavailable");
     }
 
     void submit(boolean keep, String reply, String previous) {

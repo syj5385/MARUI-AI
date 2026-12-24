@@ -19,6 +19,7 @@ recent_memories = {}
 requested_memories = {}
 instruction_edits = {}
 document_snapshots = {}
+memory_write_policies = {}
 artifact_markers = {}
 memory_markers = {}
 key_skills = {}
@@ -298,6 +299,8 @@ for line in sys.stdin:
                                               if line.startswith("<<<MARUI_MEMORY "))
             elif instruction.startswith("General conversation documents."):
                 document_snapshots[thread] = json.loads(instruction.split("\n", 1)[1])
+            elif instruction.startswith("Gateway memory save language for this request."):
+                memory_write_policies[thread] = instruction
             elif instruction.startswith(("Gateway general memory index", "Instant mode.")):
                 pass
             elif instruction.startswith("Gateway service execution context"):
@@ -459,6 +462,16 @@ for line in sys.stdin:
             assert "schedule_tools" in dynamic_tool_names[thread]
             send(id=rid,result=result)
             memory_call(thread,turn,"schedule_tools",{"action":"list"},schedule_request=json.loads(text.partition(" ")[2]))
+            continue
+        if text.startswith("테스트 기억 저장 "):
+            number = int(text.rsplit(" ", 1)[-1])
+            policy = memory_write_policies[thread]
+            body = "Prefers a table." if "descriptions in English" in policy else "표 형식을 선호한다."
+            send(id=rid,result=result)
+            memory_call(thread,turn,"markdown_document",{
+                "scope":"shared","action":"create","path":f"knowledge/fixture-{number}.md",
+                "content":f"---\ndescription: \"{body}\"\n---\n\n- {body}",
+            }, write_reference=True)
             continue
         if text.startswith("fixture-document "):
             send(id=rid,result=result)

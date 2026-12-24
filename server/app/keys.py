@@ -26,7 +26,7 @@ async def issue(db, purpose, *, codex=True, antigravity=False, claude=False, she
          int(general_tools), int(marui_execution), db.key_cipher.encrypt(token.encode())),
     )
     db.general_context.initialize_key(owner, default_instructions, rollback=db.rollback_actions)
-    await db.apply_shared_instructions(owner, template_seeded=default_instructions is None)
+    await db.apply_shared_instructions(owner, template_seeded=True)
     await db.run("UPDATE workspace_setup SET state='card' WHERE owner_id=?", (owner,))
     return owner, token
 

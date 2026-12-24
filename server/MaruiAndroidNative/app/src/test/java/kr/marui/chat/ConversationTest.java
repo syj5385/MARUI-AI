@@ -6,6 +6,8 @@ import static org.junit.Assert.*;
 
 import android.os.Looper;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.*;
 
 import org.json.*;
 import org.junit.*;
@@ -26,6 +28,7 @@ public class ConversationTest {
     static class Fake extends Gateway {
         final List<String> calls = new CopyOnWriteArrayList<>();
         volatile boolean fail;
+        volatile JSONObject clarificationReply;
         JSONObject model =
                 obj(
                         "backend",
@@ -46,6 +49,7 @@ public class ConversationTest {
             if (url.contains("/messages?") || url.endsWith("/tool-jobs")) return obj();
             if (url.startsWith(S + "?")) return obj("data", new JSONArray());
             if (url.endsWith("/chat")) {
+                if (body instanceof JSONObject data) clarificationReply = data;
                 if (fail) throw new java.io.IOException("모의 전송 실패");
                 return obj("turn_id", "turn_demo", "status", "queued");
             }
@@ -105,6 +109,60 @@ public class ConversationTest {
             assertEquals(
                     paneWidth - composer.getPaddingLeft() - composer.getPaddingRight(),
                     pane.findViewById(R.id.box).getWidth());
+        }
+    }
+
+    @Test
+    public void clarificationInChat() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            Fake f = new Fake();
+            a.api = f;
+            a.account = a.getSharedPreferences("demo", 0);
+            a.connected = true;
+            a.models.add(f.model);
+            a.findViewById(R.id.login).setVisibility(View.GONE);
+            a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+            Chat c = a.primary;
+            c.open(second);
+            await(() -> second.equals(c.sid()) && c.send.isEnabled());
+            c.prompt.setText("초안 유지");
+            JSONObject q = obj("question", "저장할까요?", "options", new JSONArray().put("승인").put("거절"));
+            JSONObject t = obj("turn_id", "source", "status", "completed", "message",
+                    obj("content", "저장할까요?\n\n- 승인\n- 거절", "clarification", q));
+            c.transcript.upsert(t, true);
+            await(() -> CardTest.find(c.list, "답변 보내기") != null);
+            ViewGroup host = c.list.findViewById(R.id.clarification);
+            ViewGroup form = (ViewGroup) host.getChildAt(0);
+            RadioGroup group = (RadioGroup) form.getChildAt(0);
+            EditText note = (EditText) form.getChildAt(2);
+            Button send = CardTest.find(host, "답변 보내기");
+            assertFalse(send.isEnabled());
+            assertEquals(View.NO_ID, group.getCheckedRadioButtonId());
+            note.setText("의견만");
+            assertTrue(send.isEnabled());
+            note.setText("  ");
+            assertFalse(send.isEnabled());
+            group.getChildAt(0).performClick();
+            assertTrue(send.isEnabled());
+            note.setText(" 확인했어요 ");
+            c.transcript.upsert(t, true);
+            await(() -> send.isAttachedToWindow());
+            assertNull(f.clarificationReply);
+            f.fail = true;
+            send.performClick();
+            assertFalse(send.isEnabled());
+            await(() -> f.clarificationReply != null && send.isEnabled());
+            assertEquals(" 확인했어요 ", note.getText().toString());
+            f.fail = false;
+            send.performClick();
+            send.performClick();
+            await(() -> c.transcript.items.size() == 2 && c.active() == null);
+            assertEquals(2, Collections.frequency(f.calls, "POST " + Gateway.S + "/" + second + "/chat"));
+            assertEquals("source", str(f.clarificationReply, "reply_to_clarification"));
+            assertEquals("승인\n\n추가 의견: 확인했어요", str(f.clarificationReply, "message"));
+            assertEquals("초안 유지", c.prompt.getText().toString());
+            await(() -> CardTest.find(c.list, "답변 보내기") == null);
         }
     }
 

@@ -16,7 +16,7 @@ from openai import AsyncOpenAI
 from app import backend as backend_module
 from app.backend import BackendError, Codex
 from app.keys import remember_original, rotate
-from app.general_context import SHARED_RULES, SHARED_HEADING, merge_shared_rules
+from app.general_context import SHARED_RULES, SHARED_HEADING, merge_shared_rules, seed_custom_instructions
 from app.main import CHAT_COOKIE, create_app
 from app.store import Store, digest
 from app.web_login import COOKIE, set_password
@@ -863,7 +863,7 @@ async def test_bearer_instructions_update_existing_codex_session(server):
     console = "/v1/admin/keys"
     payload = {"purpose": "지침 테스트", "access": "codex"}
     issued = (await server.post(console, headers=KEY, json=payload | {"default_instructions": " 처음 "})).json()
-    assert issued["default_instructions"] == merge_shared_rules("처음")
+    assert issued["default_instructions"] == seed_custom_instructions("처음")
     bearer = {"Authorization": "Bearer " + issued["token"]}
     route = console + "/" + issued["owner_id"]
     created = await server.post("/v1/sessions", headers=bearer, json={"instructions": "대화 지침"})
@@ -876,7 +876,7 @@ async def test_bearer_instructions_update_existing_codex_session(server):
         return response.json()["message"]["content"]
 
     from app.context_guides import split
-    core, detail = split(merge_shared_rules("처음"))
+    core, detail = split(seed_custom_instructions("처음"))
     assert detail and (await answer()) == "대화 지침\n" + core
     assert (await server.patch(route + "/instructions", headers=bearer,
                                json={"default_instructions": "금지"})).status_code == 403
@@ -2023,7 +2023,7 @@ async def test_service_channel_lifecycle_is_independent_of_conversation(server, 
     assert skip.json()["reply"] == "다음에 필요할 때 언제든 말씀해주세요"
     general = await server.post(source + "/chat", headers=owner, json={"message": "check-key-instructions"})
     from app.context_guides import split
-    core, detail = split(merge_shared_rules("일반 대화 전용 지침입니다."))
+    core, detail = split(seed_custom_instructions("일반 대화 전용 지침입니다."))
     assert detail and general.json()["message"]["content"] == core
 
     dispatch = await server.post(source + "/chat", headers=owner, json={
@@ -3848,8 +3848,8 @@ async def test_new_key_personal_instructions_include_shared_rules(server, instru
     assert response.status_code == 201
     context = server.gateway.db.general_context
     owner = response.json()["owner_id"]
-    from app.general_context import KEY_DEFAULTS, INSTRUCTION_DOCUMENTS
-    expected = (KEY_DEFAULTS / "AGENTS.md").read_text() if instructions is None else merge_shared_rules(instructions)
+    from app.general_context import ENGLISH_SHARED_RULES, KEY_DEFAULTS, INSTRUCTION_DOCUMENTS
+    expected = (KEY_DEFAULTS / "AGENTS.md").read_text() if instructions is None else seed_custom_instructions(instructions)
     assert context.instructions(owner) == response.json()["default_instructions"] == expected
     for path in INSTRUCTION_DOCUMENTS:
         assert context.markdown(owner, path) == (KEY_DEFAULTS / path).read_text()
@@ -3857,15 +3857,34 @@ async def test_new_key_personal_instructions_include_shared_rules(server, instru
     headers = {"Authorization": "Bearer " + response.json()["token"]}
     stored = (await server.get("/v1/settings/memory/documents/AGENTS.md", headers=headers)).json()["content"]
     assert stored == expected
+    if instructions:
+        assert stored.startswith(instructions)
+    import re
+    assert not re.search(r"[가-힣]", stored.removeprefix(instructions or ""))
+    from app import context_guides, markdown_edit, service_documents
     from app.service import general_base_messages
     for instant in (True, False):
         turn = dict(owner_id=owner, input=json.dumps("확인"), instant=instant, session_id="synthetic", ordinal=1)
         current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
-        prompt = "".join(general_base_messages(current, index, use_tools=True, **turn["document_context"]).values())
-        if instructions is None:
-            assert prompt.count(json.dumps(expected, ensure_ascii=False)) == 1
-        else:
-            assert all(prompt.count(rule) == 1 for rule in SHARED_RULES)
+        core = context_guides.prepare(turn, current, [markdown_edit.SPEC])
+        prompt = "".join(general_base_messages(
+            core, index + turn["_guide_index"], use_tools=True, **turn["document_context"]
+        ).values())
+        guide = context_guides.read(turn, dict(action="guide", scope="shared", paths=["web-search"]))
+        plan_review = guide["guides"]["web-search"]
+        assert "search_routes" in plan_review and "search_routes" not in core
+        assert all((core + "\n" + plan_review).splitlines().count(rule) == 1 for rule in ENGLISH_SHARED_RULES)
+        if instructions:
+            assert core.startswith(instructions)
+        assert "instructions/scheduling.md" in prompt and "instructions/notifications.md" in prompt
+        paths = ["instructions/scheduling.md", "instructions/notifications.md"]
+        results = service_documents.read_many(
+            context.scope(owner), turn, dict(action="read_many", scope="shared", paths=paths), None
+        )
+        assert not results["errors"] and not results["missing"]
+        assert [item["path"] for item in results["files"]] == paths
+        assert "tool.review" in results["files"][0]["content"]
+        assert "notify=true" in results["files"][1]["content"]
     async with server.gateway.db.tx():
         await rotate(server.gateway.db, owner)
     assert context.instructions(owner) == stored
@@ -3980,7 +3999,9 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
     try:
         assert db.general_context.instructions("b") == "적용 후 편집"
         assert db.general_context.instructions("c") == ""
-        assert db.general_context.instructions("a") == merge_shared_rules(originals["a"])
+        from app import memory_language
+        prior = merge_shared_rules(originals["a"], (memory_language.RULE,), heading="## Memory save language")
+        assert db.general_context.instructions("a") == merge_shared_rules(prior)
         # Subsequent releases add only new rules and respect an earlier manual removal.
         from app.general_context import SHARED_REVISIONS
         first_revision = next(iter(SHARED_REVISIONS))
@@ -4007,7 +4028,7 @@ async def test_full_personal_instruction_budget_and_shared_rules(server):
     headers = {"Authorization": "Bearer " + key.json()["token"]}
     path = "/v1/settings/memory/documents/AGENTS.md"
     doc = (await server.get(path, headers=headers)).json()
-    assert doc["content"] == merge_shared_rules(personal)
+    assert doc["content"] == seed_custom_instructions(personal)
     assert "max_length" not in doc and "instruction_limit" not in key.json()
     assert "maxLength" not in markdown_edit.SPEC["inputSchema"]["properties"]["content"]
     owner = key.json()["owner_id"]

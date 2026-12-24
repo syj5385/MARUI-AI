@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import topic_search, document_metadata as meta, document_files as md, document_context as context, service_workspace as workspace
+from . import topic_search, memory_language, document_metadata as meta, document_files as md, document_context as context, service_workspace as workspace
 from .general_context import AGENTS, DEFAULT_DOCUMENTS, GeneralContextStore, READ_WINDOW, page, validate_document
 from .general_instructions import general_session_message, memory_veto, visible_request
 from .general_fact_policy import fact_policy
@@ -424,6 +424,7 @@ async def run(service,turn,signal,args):
         if not isinstance(changes,list) or not all(isinstance(c,dict) for c in changes):
             fail()
         changes=[dict(c) for c in changes]
+        observation_description = None
         for entry in changes:
             if allowed is not None and entry.get("action")=="restore":
                 fail("shared_history_private")
@@ -440,7 +441,10 @@ async def run(service,turn,signal,args):
                 note=service.general_fact_proposal(memory,obs)
                 value="\n- "+note+"\n"
                 if entry["action"]=="create" and db.general_context.uses_knowledge(owner):
-                    value=meta.prepare(entry["path"],value)
+                    if observation_description is None:
+                        observation_description = ("Verified source observations" if
+                                                   await memory_language.get(db, owner) == "english" else "")
+                    value=meta.prepare(entry["path"], value, fallback_description=observation_description)
                 entry["append" if entry["action"]=="update" else "content"]=value
         signature=digest(json.dumps([{k:v for k,v in c.items() if k!="expected_revision"} for c in changes],sort_keys=True))
         prior=await db.one("SELECT receipt FROM markdown_receipts WHERE root=? AND scope=? AND signature=?",

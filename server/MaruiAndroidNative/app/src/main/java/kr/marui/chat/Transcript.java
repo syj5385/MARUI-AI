@@ -26,6 +26,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     int scheduleVersion;
     private final Map<String, List<JSONObject>> jobs = new HashMap<>();
     private final Set<String> expanded = new HashSet<>();
+    private ClarificationForm clarification;
     final Approvals reviews;
     final Previews previews;
     final Chat c;
@@ -45,6 +46,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     }
 
     void clear() {
+        clarification = null;
         items.clear();
         scheduleVersion++;
         reviews.clear();
@@ -67,7 +69,12 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         if (!running(item) && jobs.containsKey(id))
             jobs.get(id).removeIf(j -> j.has("background") && !j.optBoolean("background"));
         if (index < 0) {
+            int last = items.size() - 1;
             items.add(item);
+            if (last >= 0 && child(items.get(last), "message").has("clarification")) {
+                clarification = null;
+                notifyItemChanged(last);
+            }
             notifyItemInserted(items.size() - 1);
         } else {
             JSONObject old = items.get(index);
@@ -359,7 +366,19 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             pending.setTag(signature);
         }
         String copy = finalText(t);
-        MarkdownBlocks.bind(a, root.findViewById(R.id.answerBlocks), copy, theme.cardFont);
+        JSONObject q = m.optJSONObject("clarification");
+        boolean asking = q != null && !tid.isEmpty() && pos == items.size() - 1
+                && state.equals("completed") && !c.isService();
+        LinearLayout host = root.findViewById(R.id.clarification);
+        host.setVisibility(asking ? View.VISIBLE : View.GONE);
+        if (asking) {
+            if (clarification == null || !clarification.matches(tid, q))
+                clarification = new ClarificationForm(c, tid, q);
+            clarification.mount(host);
+        } else host.removeAllViews();
+        // The server also includes a plain-text copy of the choices for older clients.
+        MarkdownBlocks.bind(a, root.findViewById(R.id.answerBlocks),
+                asking ? str(q, "question") : copy, theme.cardFont);
         if (!str(t, "error").isEmpty())
             label(extra, str(child(theme.labels, "errors"), str(t, "error"), str(t, "error")))
                     .setTextColor(theme.red);
@@ -387,11 +406,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
 
         reviews.notices(extra, t);
         if (running(t)) previews.activeTurn(extra, c.turn(t));
-        if (m.has("clarification") && pos == items.size() - 1 && !c.isService()) {
-            JSONObject q = child(m, "clarification");
-            label(extra, str(q, "question")).setTypeface(a.theme.face, Typeface.BOLD);
-            c.button(extra, "답변하기", () -> clarify(tid, q));
-        }
         if (state.matches("failed|cancelled|timed_out|unknown") && !question.isEmpty()) {
             c.button(
                     actions,
@@ -430,7 +444,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             if (f.optBoolean("preview_unavailable"))
                 label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
         }
-        box.setVisibility(!hasCards && copy.isEmpty() && media.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+        box.setVisibility(!asking && !hasCards && copy.isEmpty() && media.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         downloads(actions, files, tid);
         View footer = root.findViewById(R.id.footer);
         footer.setVisibility(copy.isEmpty() ? View.GONE : View.VISIBLE);
@@ -438,34 +452,8 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         click(root, R.id.copyAnswer, () -> a.copy(copy));
     }
 
-    private void clarify(String tid, JSONObject q) {
-        Page p = new Page(a, "추가 질문");
-        p.text(str(q, "question"));
-        List<String> options = new ArrayList<>();
-        options.add("선택 안 함");
-        JSONArray values = arr(q, "options");
-        for (int i = 0; i < values.length(); i++) options.add(values.optString(i));
-        int[] selected = {0};
-        p.select("선택", options, 0, i -> selected[0] = i);
-        EditText note = p.input("추가 의견", "", 32000);
-        p.action(
-                "답변 보내기",
-                () -> {
-                    String choice = selected[0] == 0 ? "" : options.get(selected[0]),
-                            text = note.getText().toString().trim();
-                    if (text.isEmpty() && choice.isEmpty()) return;
-                    if (c.active() != null || find(tid) != items.size() - 1) {
-                        a.notice("최신 대화를 확인하세요.");
-                        return;
-                    }
-                    p.close();
-                    c.submit(
-                            false,
-                            choice.isEmpty()
-                                    ? text
-                                    : choice + (text.isEmpty() ? "" : "\n\n추가 의견: " + text),
-                            tid);
-                });
+    void updateClarification() {
+        if (clarification != null) clarification.refresh();
     }
 
     void plan(LinearLayout p, JSONObject turn, JSONObject plan) {

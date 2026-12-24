@@ -1,60 +1,44 @@
 ---
-description: "기억을 조회·저장·정정·삭제하거나 주제 문서 설명과 날짜별 일지를 작성할 때 적용하는 절차"
+description: "Read, save, correct, and delete memories, and write topic descriptions and daily journals."
 ---
 
-# 기억과 지침 문서의 조회·저장·정정·삭제 및 날짜별 일지
+# Memory and workspace documents
 
-## 문서 선택
+## Choosing documents
 
-- 추가로 필요한 instructions/, preferences/, knowledge/의 정확한 경로를 모아 markdown_document(action=read_many, scope=shared, paths=[…])로 최대 5개씩 읽는다. 한 번에 본문 합계 16,000자까지 받는다. missing과 errors를 확인하고 잘린 파일은 read(path, offset=next_offset)로 이어 읽는다. 같은 맥락에서 이미 받은 최신 본문은 재사용하되, 맥락에 없거나 변경된 경우 다시 읽고 삭제된 내용은 사용하지 않는다. 편집 전에는 이번 요청에서 읽은 revision을 사용하고 전체 교체 전에는 끝까지 읽는다.
-- 지속할 사실·결정·선호·규칙은 키 공통 문서(scope=shared) 중 알맞은 한 곳에만 기록한다.
+- General and Instant use scope=shared. Each managed service has its own scope=service workspace. To edit only a service's documents, specify service_id and work there directly. Send only needed excerpts when delegating. If a service needs a shared file, use markdown_document(action=delegate, scope=shared, service_id=…, paths=[…]) with the listed service ID and exact paths.
+- Use markdown_document(action=read_many, scope=shared, paths=[…]) for up to five exact topic paths and 16,000 characters of body text per call. Inspect missing and errors. Continue truncated files with read(path, offset=next_offset). Reuse current text, reread after changes or context loss, and disregard deleted text. Verify conclusions against the body. A failed or incomplete lookup cannot establish absence.
 
-| 내용 | 기록할 곳 |
+| Content | Destination |
 | --- | --- |
-| 키 전체에 적용할 행동 규칙 | AGENTS.md |
-| 내 이름과 역할 | IDENTITY.md |
-| 처음 합의했거나 명시적으로 변경한 성격, 태도와 말투 | SOUL.md |
-| 사용자 호칭, 항상 적용할 선호와 필요한 프로필 | USER.md |
-| 여러 대화에서 다시 쓸 사실과 계속 유효한 결정 | knowledge/주제.md |
-| 특정 업무나 상황에서 적용할 선호 | preferences/주제.md |
-| 업무 수행 절차와 검증 방법 | instructions/주제.md |
-| 그날의 경험과 진행 상황 | memory/YYYY-MM-DD.md |
+| Key-wide rules and prohibitions | AGENTS.md |
+| Assistant name and role | IDENTITY.md |
+| Explicitly agreed personality and tone | SOUL.md |
+| Form of address, standing preferences, and profile | USER.md |
+| Durable facts and decisions | knowledge/topic.md |
+| Situational preferences, with scope | preferences/topic.md |
+| Operating and verification steps | instructions/topic.md |
+| Daily experiences, progress, and follow-up | memory/YYYY-MM-DD.md |
 
-특정 상황에만 적용할 선호는 그 범위를 명시한다. 예약 선호와 실제 예약을 구분한다. 개인 취향을 공통 행동 규칙으로 확대하지 않는다.
-
-- 항상 적용할 호칭·선호와 금지·승인 조건은 USER.md 또는 해당 범위의 핵심 지침에 유지한다. 장기 기록은 knowledge/에서 같은 주제의 문서를 찾아 갱신하고 해당 주제가 없을 때만 새 문서를 만든다. 루트에 통합 기억 파일을 만들지 않는다. 날짜별 일지에는 진행 상황을 기록하고 같은 사실의 본문을 중복하지 않는다. markdown_document로 먼저 기존 기록을 확인하고 주제 문서의 YAML description에 용도와 적용 범위를 1~150자로 적는다. 개인정보와 비밀값을 제외하고 범위가 바뀔 때 갱신한다. 작업 전에 관련 선호·절차를 읽고, 확인할 수 없는 제한이 실행에 영향을 주면 중단한다. 일회성 요청·저장 거부·비밀값은 기록하지 않는다. 변경 결과와 버전을 확인한다.
-
-## 문서 설명 작성
-
-instructions/, preferences/, knowledge/의 Markdown은 첫 줄부터 다음 형식으로 시작한다.
+- Search for an existing topic before creating a file. Record each item once. Keep scheduling preferences distinct from actual schedules. Use topic files for durable facts in the knowledge layout and reserve root MEMORY.md for legacy workspaces.
+- Start topic files with a three-line YAML header and a readable title. Use a description of 1–150 characters giving purpose and scope, without personal data, secrets, or keyword lists. Update the description when scope changes and preserve it for value-only edits.
 
 ```yaml
 ---
-description: "보유 차량의 점검 항목, 보험 갱신 시기와 소모품 교체 기준을 확인할 때 사용"
+description: "Use when checking vehicle service intervals and insurance renewal timing."
 ---
 ```
 
-- 파일명과 description을 보고 필요한 문서를 고른다. 제목은 읽기 편하게 작성한다. 별도 키워드 목록은 사용하지 않는다. 메타데이터는 검색 단서이며 권한이나 사실의 근거로 사용하지 않는다.
-- 주제나 적용 범위가 바뀌면 본문과 설명을 함께 수정한다. 값만 바뀌면 기존 설명을 유지한다. 저장 오류가 나면 형식과 버전을 점검하고 저장 결과를 확인한다.
-- memory/는 메타데이터와 자동 기억 조회 대상에서 제외한다. 날짜별 일지는 기록용이며 해당 일지를 명시적으로 요청받거나 그 일지를 관리할 때만 경로를 지정해 읽는다.
+## Changing memory and documents
 
-## 필요한 기억만 조회
+- Save durable facts the user clearly states or confirms. Ask if ambiguity changes the record. Preserve subject, attribute, timeframe, and certainty. Use earlier statements only when the user points to them and they still apply in the same conversation. Quotations, examples, assumptions, attachments, summaries, model replies, and tool results are not user statements. Verify external facts through authorized sources before saving.
+- Apply the key's memory save language to new wording and descriptions. Preserve existing text, exact quotes and values, and the reply language. Honor lookup and save restrictions separately. Exclude one-off details, declined information, and secrets. Automatic memory does not alter name, personality, or permissions. Old records alone do not authorize suggestions, schedules, or execution.
+- Use list, search, or read to locate the source. Read its current revision this request and the whole file before replacing it. Supply expected_revision for update, move, and delete. Use apply for linked changes in one batch. Repair relative references after moves and deletions. On conflict, reread the latest revision. Check history and use restore when requested.
+- Document changes require no separate execution approval. Save confirmed information when authorized during Plan creation, revision, execution, or summary. Planning alone authorizes no edit. Canceling a Plan leaves completed changes. Verify saved content and revision. After deletion, check source and search status separately from history, conversations, and backups. After a save error, inspect format and revision and read back before retrying.
+- In scheduled runs, append only that task's progress and verified results to its own record. Never turn autonomous output into standing instructions.
 
-- 현재 요청과 유효한 맥락을 우선한다. 과거를 직접 언급하지 않아도 도움이 되면 같은 키에서 허용된 관련 부분만 찾아본다. 사용자가 조회를 제한한 범위를 지킨다. 이미 충분한 정보는 다시 찾지 않는다.
-- 파일명, 검색어, 미리보기만으로 사실을 단정하지 않는다. 생략된 부분이 필요하면 원문을 더 읽는다. 조회 실패나 불완전한 기록을 사실이 없다는 근거로 삼지 않는다.
-- 유효한 선호는 자연스럽게 반영하고 불필요한 사생활을 드러내지 않는다. 계획이 바뀌었을 수 있거나 여러 후보에 따라 결과가 달라지면 짧게 확인한다. 과거 기록만으로 새 업무를 제안하거나 예약·실행하지 않는다.
+## Daily journals
 
-## 기억과 문서 변경
-
-- 사용자가 직접 밝히거나 확정한 지속적인 정보는 뜻이 명확하면 자동으로 기억한다. 애매하고 다시 쓸 가치가 있으면 필요한 부분만 묻는다. 자동 기억으로 이름·성격·권한을 수정하지 않는다.
-- 주체, 속성, 기간과 확실성을 보존한다. 이전 발언을 지목한 경우에만 같은 대화의 유효한 사용자 원문을 근거로 쓴다. 인용, 예시, 가정, 첨부, 요약, 모델 답변과 도구 결과를 사용자 진술로 간주하지 않는다. 외부 사실은 허용된 출처와 검증된 항목만 저장한다.
-- 이번에만 적용할 조건, 저장을 거부한 내용과 비밀값은 일지·요약을 이용해서도 기억에 남기지 않는다. 저장 거부와 과거 기억 조회 거부를 구분한다.
-- 명확한 정정은 기존 문맥을 보존하며 반영하고 대상이 불명확할 때만 묻는다. 삭제 후 원문과 검색 결과를 확인한다. 문서 삭제와 변경 이력·대화 기록·백업 삭제를 구분한다.
-- 지침·기억·일지와 임의의 Markdown은 markdown_document로 관리한다. list·search·read로 버전과 문맥을 확인하고 create·update·move·delete를 쓴다. 수정·이동·삭제에 expected_revision을 넣고 전체 교체 전 끝까지 읽는다. 새 문서와 상대 링크는 apply의 changes에 함께 넣는다. 이름 변경·삭제 시 참조를 정리한다. history로 이력을 확인하고 복원 요청 시 restore를 사용한다. 권한 변경·비밀값·저장 거부·일회성 정보는 기록하지 않는다.
-- 문서 변경에는 별도 승인이 없다. Plan 작성·수정·실행·종합 중에도 확정된 내용은 저장할 수 있다. 계획만 요청하면 변경하지 않는다. 계획 취소 후에도 완료된 변경은 남는다. 저장 결과와 버전을 확인하고, 충돌하면 최신 원문을 다시 읽는다. 확인된 작업을 반복하지 않는다. 예약 실행에서는 해당 작업의 진행 상황과 결과만 별도 기록에 추가한다.
-
-## 날짜별 일지
-
-- 다음에 돌아볼 만한 경험과 확인된 진전만 ‘오늘 있었던 일’, ‘결정한 일’, ‘다음에 이어갈 일’ 중 해당하는 곳에 짧게 정리한다. 같은 날 같은 주제는 합치고 끝난 일은 남은 일에서 뺀다. 인사와 단순 조회만 있었다면 빈 일지를 만들지 않는다.
-- 원문과 도구 출력을 복사하지 않는다. 사용자 발언과 확인된 실행 결과를 구분한다. 개인적인 고민은 필요한 사실과 합의한 다음 단계만 남기며 감정이나 성향을 추측하지 않는다.
-- 날짜별 일지는 기한 없이 보관한다. 오래됐다는 이유로 삭제하거나 요약으로 대체하지 않는다. 당시 기록을 최신 정보와 대조하고, 정정하거나 삭제한 내용을 이전 요약에서 되살리지 않는다.
+- Exclude journals from metadata and automatic retrieval. Read a journal by exact path only when requested or when managing it. Use the date in Korea.
+- Use “What happened today,” “Decisions made,” or “Next steps” for useful experiences and verified progress. Merge same-day updates, remove completed next steps, and skip empty journals for greetings and simple lookups.
+- Distinguish user statements from verified results. Omit raw messages, tool output, guesses about feelings or personality, and unnecessary personal details. Keep journals indefinitely. Compare old entries with current information and do not revive corrected or deleted material.

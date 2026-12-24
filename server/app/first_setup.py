@@ -2,7 +2,7 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import document_files
-from .bootstrap import FIELDS
+from .bootstrap import FIELDS, profile_section
 from .general_context import BOOTSTRAP, insert_entry
 
 DEFAULTS = {"name": "마루이", "address": "사용자", "personality": "친절하고 상냥하게"}
@@ -45,11 +45,11 @@ async def save(db, owner, body):
     context = db.general_context
     previous = {BOOTSTRAP: context.markdown(owner, BOOTSTRAP)}
     changes = {}
-    for key, (path, section) in FIELDS.items():
+    for key, (path, _, _) in FIELDS.items():
         value = DEFAULTS[key] if body.later else getattr(body, key) or DEFAULTS[key]
         old = context.markdown(owner, path)
         lines = (old or "").splitlines()
-        insert_entry(lines, section, "- " + value)
+        insert_entry(lines, profile_section(key, old or ""), "- " + value)
         new = "\n".join(lines)
         context.validate_model_document(path, old or "", new)
         previous[path] = old

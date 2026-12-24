@@ -75,6 +75,9 @@
         android:id="@+id/contentBox"
         android:orientation="vertical">
         <include layout="@layout/view_markdown" />
+        <LinearLayout android:id="@+id/clarification" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical"
+            android:visibility="gone" />
         <LinearLayout
             android:id="@+id/scheduleCards"
             android:layout_width="match_parent"

@@ -361,6 +361,13 @@ final class Settings {
     }
 
     void memoryContent(Page p) {
+        Dropdown language = p.select("새 기억 저장 언어", List.of(), 0, i -> {});
+        a.run(
+                () -> api.get(G),
+                data -> bindMemoryLanguage(p, language, str(data, "memory_write_language")),
+                error -> {
+                    if (p.open()) a.notice("새 기억 저장 언어를 불러오지 못했습니다.");
+                });
         p.row("대화 지침 및 장기기억", () -> documents("/v1/settings/memory"));
         p.row(
                 "도구 승인과 외부 기억 권한",
@@ -373,6 +380,31 @@ final class Settings {
                 new int[] {5, 10, 15, 30, 60, 180, 360, 720, 1440, 0});
         instantField(
                 p, "컨텍스트 크기", "context_limit", new int[] {8192, 16384, 32768, 65536, 131072, 0});
+    }
+
+    private void bindMemoryLanguage(Page p, Dropdown field, String language) {
+        if (!p.open() || !field.isAttachedToWindow()) return;
+        List<String> values = List.of("english", "conversation");
+        int current = values.indexOf(language);
+        if (current < 0) return;
+        field.bind(
+                p,
+                List.of("영어", "대화 언어"),
+                current,
+                index -> {
+                    field.setEnabled(false);
+                    a.run(
+                            () -> api.put(G + "/memory-language",
+                                    obj("memory_write_language", values.get(index))),
+                            data -> {
+                                bindMemoryLanguage(p, field, str(data, "memory_write_language"));
+                                if (p.open()) a.notice("저장했습니다.");
+                            },
+                            error -> {
+                                bindMemoryLanguage(p, field, language);
+                                if (p.open()) a.notice("새 기억 저장 언어를 저장하지 못했습니다.");
+                            });
+                });
     }
 
     void instantField(Page p, String title, String key, int[] choices) {

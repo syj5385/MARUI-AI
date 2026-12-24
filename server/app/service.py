@@ -16,7 +16,7 @@ from . import work_history, document_files, document_metadata
 from . import context_guides, usage_meter, notification_tool, plan_lookup, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, instant, chat_plan, plan_review, markdown_edit, workspace_files, development
 from .antigravity import PRODUCT_GUIDE
 from .approvals import Approvals, proposal
-from . import key_runner, reply_views, interactive_view, reply_preferences
+from . import key_runner, reply_views, interactive_view, reply_preferences, memory_language
 from .artifacts import valid_name, ArtifactOutput, copy_artifacts, reference as artifact_reference
 from . import chat_uploads
 from .attachments import REPLY_IMAGE_LIMIT, prompt_blocks, raster_image, reply_image, reply_reference
@@ -1043,6 +1043,9 @@ class Gateway:
         if message is None:
             return None, None, [], None, []
         owner = turn["owner_id"]
+        if use_tools and not turn.get("automation_kind"):
+            async with self.db.lock:
+                turn["memory_write_guidance"] = memory_language.guidance(await memory_language.get(self.db, owner))
         context = self.db.general_context
         context.ensure_documents(owner)
         current = context.instructions(owner)
@@ -2013,6 +2016,8 @@ class Gateway:
                                         if revision not in previous_context)
                 else:
                     if memory_index is not None:
+                        if memory_write_guidance := turn.get("memory_write_guidance"):
+                            instructions.append(memory_write_guidance)
                         runtime_key = context_guides.prepare(turn, current, dynamic_tools)
                         base_context = general_base_messages(runtime_key, memory_index + turn.get("_guide_index", ""), use_tools=use_memory_tools,
                                                             use_facts=use_fact_tools, search_mode=search_mode, **turn["document_context"])
@@ -2476,6 +2481,8 @@ class Gateway:
                 try:
                     blocks = prompt_blocks(json.loads(turn["input"]))
                     if memory_index is not None:
+                        if memory_write_guidance := turn.get("memory_write_guidance"):
+                            blocks.append({"type": "text", "text": memory_write_guidance})
                         base_context = general_base_messages(current, memory_index, use_tools=use_memory_tools,
                                                             use_facts=use_memory_tools, search_mode=turn.get("library_search_mode", "always"), **turn["document_context"])
                         ag_conn = getattr(self.antigravity, "connection", None)

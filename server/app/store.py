@@ -12,7 +12,8 @@ from uuid import uuid4
 import aiosqlite
 from cryptography.fernet import Fernet
 
-from .general_context import GeneralContextStore, SHARED_REVISIONS
+from . import memory_language
+from .general_context import AGENTS, GeneralContextStore, SHARED_REVISIONS, merge_shared_rules
 from .routing_skill import INSTALL_POLICY
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
@@ -397,6 +398,10 @@ CREATE TABLE IF NOT EXISTS metrics (
     turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
     request_id TEXT NOT NULL, session_id TEXT NOT NULL, status TEXT NOT NULL,
     timings TEXT NOT NULL, usage TEXT
+);
+CREATE TABLE IF NOT EXISTS memory_language_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    language TEXT NOT NULL CHECK(language IN ('english','conversation'))
 );
 CREATE TABLE IF NOT EXISTS general_cache_settings (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
@@ -1153,6 +1158,16 @@ class Store:
         await self.run("INSERT OR IGNORE INTO workspace_setup(owner_id) VALUES (?)", (owner_id,))
         # Record the revision even when already present, so later personal edits survive restart.
         applied = await self.all("SELECT revision FROM key_instruction_updates WHERE owner_id=?", (owner_id,))
+        if all(item["revision"] != memory_language.REVISION for item in applied):
+            from . import document_files
+            context = self.general_context
+            original = context.markdown(owner_id, AGENTS)
+            if original is not None:
+                updated = merge_shared_rules(original, (memory_language.RULE,), heading="## Memory save language")
+                if updated != original:
+                    document_files.publish(self, context.scope(owner_id), {AGENTS: original}, {AGENTS: updated})
+            await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
+                           (owner_id, memory_language.REVISION))
         pending = dict(SHARED_REVISIONS)
         for item in applied:
             pending.pop(item["revision"], None)

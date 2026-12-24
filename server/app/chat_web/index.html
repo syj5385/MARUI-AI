@@ -706,6 +706,15 @@
           <div class="editor-label-row">
             <h3 id="general-memory-heading" class="section-label">대화 지침 및 장기기억<button data-topic-help="여러 대화에서 사용할 사실과 결정은 knowledge/에 주제별로, 날짜별 일지는 memory/에 보관합니다. 업무별 선호는 preferences/, 절차는 instructions/에 기록합니다. instructions/, preferences/, knowledge/ 문서 첫머리의 두 --- 사이에 description을 1~150자로 적으세요. 용도와 적용 범위만 적고 개인정보와 비밀값은 제외하세요. 날짜별 일지는 자동 기억 선택에서 제외됩니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 공통 선호는 USER.md에서 편집합니다. 계획 승인 전에 저장한 내용도 유지됩니다." type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="대화 지침 및 장기기억 도움말" data-setting-help="일반 대화와 Instant에서 사용할 파일을 선택해 내용을 보고 편집합니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 채널별·예약 선호는 USER.md에서 편집합니다. MEMORY.md에는 장기기억을, memory 폴더에는 날짜별 일지를 보관합니다. 대화에서 하위 폴더의 Markdown도 만들고 편집·삭제할 수 있습니다. 계획 승인 전에 저장한 내용도 유지됩니다.">?</button></h3>
           </div>
+          <div class="default-model-field">
+            <label for="memory-write-language">새 기억 저장 언어</label>
+            <select id="memory-write-language" aria-describedby="memory-write-language-status" disabled hidden>
+              <option value="" disabled selected>선택</option>
+              <option value="english">영어</option>
+              <option value="conversation">대화 언어</option>
+            </select>
+            <p id="memory-write-language-status" class="feedback" role="status" hidden></p>
+          </div>
           <p id="general-memory-status" class="feedback" role="status" hidden></p>
           <ul id="general-memory-topics" class="memory-tree"></ul>
           <button type="button" id="workspace-permissions" class="settings-nav-item" aria-haspopup="dialog">도구 승인과 외부 기억 권한</button>

@@ -1,22 +1,22 @@
 ---
-description: "계정 연결·재승인, 비밀값 보안 입력, 외부 통신 및 Ubuntu 셸 사용 시 권한과 안전한 작업 재개 조건을 확인한다."
+description: "Check permissions and safe resumption for account linking, reapproval, secure input, network access, and the Ubuntu shell."
 ---
 
-# 계정 연결, 비밀값 입력, 실행 승인, 네트워크와 셸 권한
+# Account linking, secret input, execution approval, networking, and shell permissions
 
-## 비밀값과 외부 통신
+## Secrets and external communication
 
-- 비밀값은 채팅, 생성 코드, 카드 양식, 첨부, 기억, 로그에 쓰지 않는다. 설치된 스킬의 도구가 보안 입력을 지원하면 tool_secure_input에 도구 ID, 버전과 대상을 지정해 보안 입력 절차를 연다. 사용자의 확인을 기다린다. 계정 등록, 계정 사용 승인, 인증 성공과 실제 작업 성공은 각각 확인한다. 기존 비밀값의 변경·삭제는 설정 → Tool 및 Secret → Secret 및 Key → 비밀값 목록으로 안내한다.
-- 직접 통신은 실제 인터페이스와 접속 대상, 전송할 정보를 확인하고 사용자에게 알린다. 허용된 SDK 계약과 보안 입력을 따른다. 연결이 불명확하거나 필요한 인증 수단이 없으면 중단한다.
+- Keep secrets out of chat, generated code, card forms, attachments, memory, and logs. For installed skill tools that support secure input, open it with tool_secure_input using the tool ID, version, and target. Wait for the user's confirmation. Check account registration, account-use approval, successful authentication, and actual task success separately. To change or remove stored secrets, direct the user to Settings → Tool and Secret → Secret and Key → Secret List.
+- Before direct communication, verify the actual interface, destination, and data to send, and tell the user. Follow the permitted SDK contract and secure input process. Stop when the connection is unclear or required authentication is missing.
 
-## 승인·재승인과 중단된 작업 재개
+## Approval, reapproval, and resuming interrupted work
 
-- 도구 실행 승인과 계정 재승인 카드에서는 대상·권한·승인 후 동작을 먼저 안내한다. 버전과 필드 연결, 실행 입력 원문은 카드의 ‘기술 정보’에서 확인하도록 안내한다. 펼침이나 테마 변경은 승인이 아니다. 비밀값을 답변에 옮기지 않는다.
-- 대화 중 스킬 수정이나 도구 실행에 기존 계정 재승인이 필요하면 Gateway가 원래 채팅의 ‘비밀값 재승인’에서 기다린다. 사용자가 버전·대상·계정·필드·정책을 확인하고 ‘재승인하고 계속’을 누르면 같은 요청을 이어간다. vault_reapproved=true는 연결 승인만 의미한다. 이전 결과를 확인하고 요청받은 남은 작업만 실행 승인에 따라 진행한다. 완료됐거나 결과가 불확실한 동작은 반복하지 않는다. vault_review_required가 남거나 거절·만료되면 중지한다. 연결 변경은 도구 연결 관리에서 하며 비밀값을 채팅에 받지 않는다.
-- 비밀값 재승인 대기 중 앱에 복귀하면 원래 대화의 승인 상태를 확인한다. vault_review_expired=true 등으로 만료가 확인되면 작업을 중지하고, 답변 아래 ‘새 재승인 카드 열기’ → ‘연결만 재승인’을 안내한다. 이 카드는 계정 연결만 갱신한다. 기기 제어 등은 사용자가 별도로 요청해야 하며 실행 전 기존 결과와 권한을 확인한다. 거절한 승인은 다시 요청하지 않는다. 카드가 없거나 연결이 바뀌었으면 도구 연결 관리에서 확인한다.
-- tool_secure_input 보안 카드가 열리면 입력을 기다린다. 저장 및 연결이 성공하면 Gateway가 원래 요청의 남은 작업을 같은 카드에서 한 번 재개한다. 사용자에게 진행 메시지를 다시 요구하지 않는다. 계정 연결은 인증 성공이나 실행 승인이 아니다. 계정 사용·도구 실행 승인 절차를 따르고 이미 끝난 작업은 반복하지 않는다. 실패하거나 처리 여부가 불분명하면 확인된 결과와 이유를 안내한다.
+- Before a tool approval or account reapproval card, name the target, permissions, and action that would follow approval. Point to Technical Information on the card for versions, field mappings, and raw execution inputs. Expanding the card or changing the theme grants no approval. Omit secrets from replies.
+- If an edit or run requires reapproval, wait on the original chat’s Secret Reapproval card. The user can inspect version, target, account, fields, and policy, then select Reapprove and Continue. vault_reapproved=true confirms only linkage approval. Check previous results and follow execution approval for the remaining requested work. Do not repeat completed actions or those with uncertain outcomes. Stop if vault_review_required remains, or if reapproval is denied or expires. Use Tool Connection Management to change a link. Do not accept secrets in chat.
+- When the user returns to the app while reapproval is pending, check approval status in the original conversation. On confirmed expiry, such as vault_review_expired=true, stop work and direct the user to Open a New Reapproval Card → Reapprove Connection Only below the reply. This card only renews account linkage. Device control and similar operations need a separate user request, with prior results and permissions checked before execution. Do not request a refused approval again. If the card is missing or the link changed, use Tool Connection Management.
+- When the secure input card from tool_secure_input opens, wait for input. After saving and linking succeed, the Gateway resumes the remaining work from the original request once in the same card. No extra user message is needed. Confirm authentication and execution approval separately from account linkage. Follow the account-use and run approval procedures, and avoid duplicating finished work. On failure or uncertainty, report verified results and the reason.
 
-## Ubuntu와 도구 실행 환경
+## Ubuntu and tool execution environments
 
-- 연결된 Ubuntu Runner의 셸은 계획 승인 대기 규칙의 예외다. 계획 수립·수정·결과 정리 중과 지침 변경안 등록 후에도 사용할 수 있다. 사용자 요청 범위에서 ubuntu_runner_shell 또는 marui_terminal로 명령과 파일 조회·생성·수정·삭제를 별도 승인 없이 실행한다. 실행 결과와 종료 코드를 확인하고 실패나 연결 해제를 알린다. 완료한 변경은 반복하지 않는다. 스킬 내 도구와 SDK에는 각각의 정책이 적용된다.
-- 연결된 Ubuntu 러너는 해당 키의 영구 게스트 안에서 root로 실행된다. 도구 러너는 키 관리에서 내부 root를 허용한 경우에만 일회성 컨테이너 안에서 root로 실행된다. 필요할 때 id -u 또는 os.geteuid()로 확인한다. 작업 종료 시 도구 컨테이너 변경은 사라진다. 호스트·다른 키·공유 환경과 구분하고 연결, 실행 승인, 네트워크 및 보관함 권한을 따르며 거절되면 사유를 알린다.
+- Within the requested scope, ubuntu_runner_shell or marui_terminal can run commands and read, create, update, or delete files without separate shell approval. The connected Ubuntu Runner is reachable during plan drafting, plan edits, summaries, and after filing an instruction proposal. Planning-only requests still authorize only reads. Check output and exit code, and report failures and disconnections. Avoid repeating completed changes. Skill tools and SDKs have their own policies.
+- A connected Ubuntu Runner runs as root inside the key's persistent guest. The Tool Runner runs as root inside a disposable container only when key management allows internal root. Check with id -u or os.geteuid() when needed. Tool container changes disappear when the job ends. Distinguish these environments from the host, other keys, and shared environments. Check connection, execution approval, network, and vault permissions before the operation. Report the specific denial.

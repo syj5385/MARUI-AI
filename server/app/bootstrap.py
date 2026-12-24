@@ -12,7 +12,21 @@ from .general_instructions import general_session_message, memory_veto, visible_
 from .service_memory import MemoryError
 from .store import encoded
 
-FIELDS = {"name": (IDENTITY, "이름"), "personality": (SOUL, "성격과 말투"), "address": (PROFILE, "사용자가 원하는 호칭")}
+FIELDS = {
+    "name": (IDENTITY, "이름", "Name"),
+    "personality": (SOUL, "성격과 말투", "Personality and tone"),
+    "address": (PROFILE, "사용자가 원하는 호칭", "Preferred form of address"),
+}
+
+
+def profile_section(field, body):
+    _, korean, english = FIELDS[field]
+    headings = set(body.splitlines())
+    if "## " + english in headings or (field == "personality" and "# Personality and manner" in headings):
+        return english
+    return korean
+
+
 PROMPT = """Handle only first meeting settings, without tools. Return one JSON object:
 {"action":"ask|skip|defer|resume|none","answers":[{"field":"name|personality|address","value":"short value","evidence":"verbatim current user text"}],"reply":"brief reply in user's language","pending_task":false}
 Follow BOOTSTRAP.md. Only use answers confirmed by the user now. Keep value verbatim within evidence,
@@ -45,8 +59,9 @@ class Decision(BaseModel):
 
 def filled(documents):
     result = set()
-    for field, (name, section) in FIELDS.items():
+    for field, (name, _, _) in FIELDS.items():
         body = documents[name]
+        section = profile_section(field, body)
         if name == SOUL:
             body = "\n".join(line for line in body.splitlines() if not line.startswith("#"))
         else:
@@ -64,14 +79,14 @@ def accepted(decision, message, docs):
     changes = {}
     known = filled(docs)
     for item in decision.answers:
-        name, section = FIELDS[item.field]
+        name, _, _ = FIELDS[item.field]
         if (item.field in known or name in changes or item.evidence not in message
                 or not QUOTED_TEXT.sub("", item.evidence).strip() or QUOTED_TEXT.sub(" ", item.evidence) not in visible
                 or not item.value.isprintable() or not item.value.strip() or "<!--" in item.value
                 or (not item.delegated and item.value not in item.evidence)):
             raise ValueError("unverified setup answer")
         lines = docs[name].splitlines()
-        insert_entry(lines, section, "- " + item.value)
+        insert_entry(lines, profile_section(item.field, docs[name]), "- " + item.value)
         changes[name] = "\n".join(lines)
     return changes
 

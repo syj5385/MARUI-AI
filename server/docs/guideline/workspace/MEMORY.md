@@ -1,5 +1,5 @@
-# 장기기억
+# Long-term memory
 
-## 여러 대화에서 다시 쓸 사실
+## Facts useful across conversations
 
-## 계속 유효한 결정
+## Decisions still in effect

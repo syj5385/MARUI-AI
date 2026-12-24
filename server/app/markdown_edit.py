@@ -17,10 +17,17 @@ FIELDS={
 WRITE=["create","update","move","delete","restore"]
 CHANGE={"type":"object","properties":{"action":{"type":"string","enum":WRITE},**FIELDS},
         "required":["action","path"],"additionalProperties":False}
-SPEC=tool_spec(NAME,"Manage Markdown instructions and references. In personal chat, fill gaps in selected memory with scope=shared list/search and read by path. For multiple shared topics use read_many(paths) once, 1-5 exact paths in instructions/, preferences/, knowledge/ (16000 characters total). Check missing/errors. Continue truncated files with read(path,offset=next_offset). If unavailable, ask before acting. In shared chats keep universal rules and prohibitions in core documents. Reuse topical preferences/, knowledge/ and instructions/ paths. In personal chats use guide with scope=shared and paths of 1-5 advertised topics for read-only procedures. list, read, search, history, sources/source, "
-    "delegate shared paths to one service for this request, or apply a batch of changes. Read before editing. "
-    "Create requires an absent file. update uses content, previous + content, append, or verified observation. "
-    "No document approval, including during planning. Writes commit immediately. Inspect results before retry.",
+SPEC=tool_spec(NAME,
+    "Read and manage Markdown instructions, memory, and references. "
+    "Use scope=shared for General and Instant documents. Choose relevant procedures in instructions/ "
+    "and look up preferences/ or knowledge/ only when needed. Use list/search to find exact paths. "
+    "Use read for one file, or read_many with 1–5 exact topic paths and up to 16,000 body characters per call. "
+    "Check missing/errors and continue with read(path,offset=next_offset). "
+    "Use guide with 1–5 advertised topic names for turn-specific procedures. "
+    "With delegate, pass the listed service_id and exact shared paths needed by that service this turn. "
+    "Read before editing and pass expected_revision. Use apply for linked changes and history to find restore versions. "
+    "Follow the key’s memory save language for new durable wording and preserve existing text, quotes, and evidence. "
+    "Authorized writes commit immediately without separate document approval. Check saved revisions and reread on conflict.",
     {"type":"object","properties":{
         "action":{"type":"string","enum":["guide","list","read","read_many","search","history","sources","source","delegate","apply",*WRITE]},
         "scope":{"type":"string","enum":["shared","service"]},

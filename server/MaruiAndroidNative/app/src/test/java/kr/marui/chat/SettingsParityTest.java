@@ -32,6 +32,8 @@ public class SettingsParityTest {
 
     static class Server extends Fake {
         List<JSONObject> saved = new CopyOnWriteArrayList<>();
+        String memoryLanguage = "english";
+        boolean failMemoryLanguage;
         JSONObject vault =
                 obj(
                         "revision",
@@ -109,7 +111,12 @@ public class SettingsParityTest {
         JSONObject request(String url, String method, Object payload, String key) throws Exception {
             if (payload instanceof JSONObject b) saved.add(new JSONObject(b.toString()));
             if (url.equals(Gateway.G + "/attachment-limit")) return (JSONObject) payload;
-            if (url.equals(Gateway.G)) return obj(Media.LIMIT, 200);
+            if (url.equals(Gateway.G + "/memory-language")) {
+                if (failMemoryLanguage) throw new java.io.IOException("offline");
+                memoryLanguage = ((JSONObject) payload).getString("memory_write_language");
+                return obj("memory_write_language", memoryLanguage);
+            }
+            if (url.equals(Gateway.G)) return obj(Media.LIMIT, 200, "memory_write_language", memoryLanguage);
             if (url.equals(VaultSettings.PATH))
                 return method.equals("GET") ? vault : obj("ok", true);
             if (url.equals(Tools.RPATH + "execution"))
@@ -243,6 +250,26 @@ public class SettingsParityTest {
     }
 
     @Test
+    public void sharedMemoryLanguagePersistsAndRevertsOnFailure() throws Exception {
+        Page panel = new Page(a, "일반 & Instant 대화 세션");
+        settings.memoryContent(panel);
+        Dropdown language = panel.body.findViewById(R.id.dropdown);
+        await(() -> language.isEnabled() && "영어".equals(language.getSelectedItem()));
+        language.setSelection(1);
+        await(() -> language.isEnabled() && "대화 언어".equals(language.getSelectedItem()));
+        assertEquals("conversation", server.saved.get(0).getString("memory_write_language"));
+        panel.close();
+
+        Page reopened = new Page(a, "일반 & Instant 대화 세션");
+        settings.memoryContent(reopened);
+        Dropdown restored = reopened.body.findViewById(R.id.dropdown);
+        await(() -> restored.isEnabled() && "대화 언어".equals(restored.getSelectedItem()));
+        server.failMemoryLanguage = true;
+        restored.setSelection(0);
+        await(() -> restored.isEnabled() && "대화 언어".equals(restored.getSelectedItem()));
+    }
+
+    @Test
     public void attachmentBudget() throws Exception {
         Page panel = new Page(a, "일반 옵션");
         settings.attachmentOptions(panel);
@@ -328,8 +355,10 @@ public class SettingsParityTest {
         View memory = top().findViewById(R.id.page);
         RenderTest.capture(memory, "instant-context");
         assertTrue(memory.findViewById(R.id.chevron) instanceof ImageView);
-        assertEquals(2, views(memory, R.id.dropdown).size());
-        Dropdown time = (Dropdown) views(memory, R.id.dropdown).get(0);
+        assertEquals(3, views(memory, R.id.dropdown).size());
+        Dropdown time = (Dropdown) views(memory, R.id.dropdown).stream()
+                .filter(field -> "컨텍스트 유지 시간".contentEquals(field.getContentDescription()))
+                .findFirst().orElseThrow();
         assertEquals(10, time.getCount());
         assertEquals("30분", time.getSelectedItem());
         assertTrue(server.saved.isEmpty());

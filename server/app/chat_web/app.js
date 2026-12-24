@@ -6406,6 +6406,7 @@ async function showChatSettingsPanel(panel) {
   if (panel === "general") {
     notice("general-settings-status");
     void loadWorkspaceTree(false);
+    void loadMemoryWriteLanguage();
     if (!instantConfig) {
       try {
         instantConfig = await api(sessionsAPI + "/instant", "POST");
@@ -7095,6 +7096,55 @@ function bindDropdown(select, signal, icon) {
 
 // The composer keeps two hidden selects as state for its separate model dialog.
 const dropdowns = new Map(Array.from(document.querySelectorAll("dialog select"), select => [select, bindDropdown(select)]));
+
+const memoryLanguageSelect = el("memory-write-language");
+const memoryLanguageStatus = "memory-write-language-status";
+const memoryLanguageURL = "/v1/settings/general";
+let savedMemoryLanguage = "";
+let memoryLanguagePending = false;
+
+function showMemoryWriteLanguage(language) {
+  savedMemoryLanguage = ["english", "conversation"].includes(language) ? language : "";
+  memoryLanguageSelect.value = savedMemoryLanguage;
+  memoryLanguageSelect.disabled = !savedMemoryLanguage;
+  dropdowns.get(memoryLanguageSelect)();
+}
+
+async function loadMemoryWriteLanguage() {
+  if (memoryLanguagePending) return;
+  memoryLanguagePending = true;
+  showMemoryWriteLanguage("");
+  notice(memoryLanguageStatus, "설정을 불러오는 중…");
+  try {
+    const data = await api(memoryLanguageURL);
+    showMemoryWriteLanguage(data.memory_write_language);
+    notice(memoryLanguageStatus, savedMemoryLanguage ? "" : "현재 서버에서 이 설정을 지원하지 않습니다.");
+  } catch (error) {
+    notice(memoryLanguageStatus, describe(error), true);
+  } finally {
+    memoryLanguagePending = false;
+  }
+}
+
+memoryLanguageSelect.addEventListener("change", async () => {
+  if (memoryLanguagePending || !savedMemoryLanguage) return;
+  memoryLanguagePending = true;
+  memoryLanguageSelect.disabled = true;
+  dropdowns.get(memoryLanguageSelect)();
+  notice(memoryLanguageStatus, "설정을 저장하는 중…");
+  try {
+    const data = await api(memoryLanguageURL + "/memory-language", "PUT", {
+      memory_write_language: memoryLanguageSelect.value,
+    });
+    showMemoryWriteLanguage(data.memory_write_language);
+    notice(memoryLanguageStatus, "저장했습니다.");
+  } catch (error) {
+    showMemoryWriteLanguage(savedMemoryLanguage);
+    notice(memoryLanguageStatus, describe(error), true);
+  } finally {
+    memoryLanguagePending = false;
+  }
+});
 
 let instantConfig = null;
 const instantModel = el("instant-session-model");

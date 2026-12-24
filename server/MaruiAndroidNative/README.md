@@ -1,5 +1,9 @@
 # 마루이 · Android 네이티브 채팅
 
+## 새 기억 저장 언어
+
+설정 → 일반 & Instant 대화 세션 → 새 기억 저장 언어에서 영어(기본값) 또는 대화 언어를 선택합니다. 같은 Gateway 키의 웹과 Android에 함께 적용됩니다.
+
 ## 0.8.33 · 2026-12-23 (KST)
 
 웹이나 Android 네이티브 앱을 열면 같은 키로 마지막 메시지를 보낸 일반 대화 중 계속 사용할 수 있는 대화를 엽니다. 고정 순서, 빈 대화, 자동 알림은 선택에 영향을 주지 않습니다. 해당 대화가 없으면 새 일반 대화를 엽니다. 특정 대화 링크는 우선합니다. 대화 목록의 Instant 버튼을 제거했습니다.
@@ -192,7 +196,7 @@ Instant는 최근 대화 30건부터 표시합니다. 맨 위까지 스크롤하
 |시작·로그인·상단|activity_main, view_login, view_header|MainActivity, Gateway, GatewayKeyStore|
 |대화 목록·태그|view_drawer, item_shortcuts, item_session|Sessions, SessionDrawer|
 |진행 상태|view_work_progress, item_work_job|WorkProgress, Transcript, RunWatcher, EventStream|
-|기록·작성·대기|view_chat, view_composer, dropdown_list, item_model_option, item_message, item_downloads|MessageLayout, Chat, ChatCommands, Transcript, EventStream, RunWatcher|
+|기록·작성·대기|view_chat, view_composer, dropdown_list, item_model_option, item_message, item_downloads|MessageLayout, Chat, ChatCommands, Transcript, ClarificationForm, EventStream, RunWatcher|
 |답변·표|view_markdown, markdown_table, markdown_row, markdown_cell|MarkdownBlocks, MarkdownTable|
 |테마·크기|assets/ui.json, values, item_theme, item_theme_sample, item_slider, item_card_sample, item_font, res/font|Appearance, DisplaySettings|
 |설정 공통|view_page, view_choices, item_setting, item_choice, item_dropdown, dropdown_list, item_model_option, item_inline_input, item_input, view_editor|Page, Dropdown, Settings, ModelPreference, ModelUsage|
@@ -206,6 +210,7 @@ Instant는 최근 대화 30건부터 표시합니다. 맨 위까지 스크롤하
 
 ## 구현 범위
 
+- 추가 질문은 최신 대화 메시지에서 바로 답합니다. 항목을 선택하거나 추가 의견만 입력할 수 있고, 두 가지를 함께 보낼 수도 있습니다. **답변 보내기**를 누르기 전에는 전송하지 않습니다. 평소 채팅 입력란의 초안과 첨부는 답변에 포함되지 않습니다.
 - 일반·Instant 대화, 서비스 기록, 모델과 추론 설정, 전송과 SSE 응답, 중지·대기·즉시 보내기·재전송, Plan과 승인, 추가 질문, 목록 고정·이름·분기·삭제·태그 및 두 창을 제공한다.
 - Markdown 답변과 표, 답변 복사, 시각화 카드별 펼치기, 사진·영상 프레임·문서 첨부, 원본 다운로드·사진 공유, 도구 질문과 일부 실행형 카드, 공동생활비 확인·저장과 보안 입력을 제공한다. 실행형 편집은 해당 응답에서 네이티브 상세 화면으로 연다.
 - 26개 테마와 시스템 자동 선택, 글자·카드 크기, 기본 모델과 캐시, 지침·장기기억, 예약·자율 발화·앱 알림, 서비스 세션, 스킬·도구·계정·SDK·Runner 등 설정 메뉴를 제공한다.

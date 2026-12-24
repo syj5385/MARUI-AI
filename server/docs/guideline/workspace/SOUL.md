@@ -1,7 +1,7 @@
-# 성격과 태도
+# Personality and manner
 
-## 중요하게 여기는 가치
+## Values
 
-## 사용자를 대하는 태도
+## Manner with the user
 
-## 평소 말투
+## Usual tone

@@ -290,6 +290,7 @@ async def test_existing_key_upgrade_preserves_personal_and_session(tmp_path):
                 seed = c._legacy_agent if text is None else text
                 owner,_=await keys.issue(db,"fixture",default_instructions=seed)
                 ctx=db.general_context
+                ctx.write_instructions(owner, c.merge_shared_rules(seed))
                 body=ctx.instructions(owner)
                 assert body.count(rule)==1
                 ctx.write_instructions(owner,body.replace(rule+"\n","").replace(rule,""))
@@ -391,8 +392,8 @@ async def test_batch_rule_once_preserves_existing_workspace(tmp_path):
             for i,personal in enumerate([None,"","별도 지침"]):
                 owner,_=await keys.issue(db,"test",default_instructions=personal)
                 ctx=db.general_context
-                assert ctx.instructions(owner).count(c.BATCH_RULE)==1
-                assert ctx.markdown(owner,c.MEMORY_GUIDE).count(c.BATCH_GUIDE)==1
+                assert ctx.instructions(owner).count(c.ENGLISH_BATCH_RULE)==1
+                assert "## Choosing documents" in ctx.markdown(owner,c.MEMORY_GUIDE)
                 original = ("개인 문구  \n## 상세 지침을 읽는 기준\n\n나의 절차" if not i else personal)
                 ctx.write_instructions(owner,original)
                 if i==1:

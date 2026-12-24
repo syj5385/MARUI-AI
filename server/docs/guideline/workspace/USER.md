@@ -1,13 +1,13 @@
-# 사용자
+# User
 
-## 사용자가 원하는 호칭
+## Preferred form of address
 
-## 공통 선호
+## Shared preferences
 
-## 일반 대화에만 적용할 선호
+## General chat preferences
 
-## Instant에만 적용할 선호
+## Instant preferences
 
-## 예약 관련 선호
+## Scheduling preferences
 
-## 앞으로도 참고할 사용자 정보
+## User information to retain

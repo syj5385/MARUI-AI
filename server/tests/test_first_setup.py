@@ -50,6 +50,9 @@ async def test_card_key_scope(server, monkeypatch, later):
     assert "덮어쓰기" not in ctx.markdown(owner,"IDENTITY.md")
     assert "- 사용자" in ctx.markdown(owner,"USER.md")
     assert "- 친절하고 상냥하게" in ctx.markdown(owner,"SOUL.md")
+    assert "## Name\n- " in ctx.markdown(owner,"IDENTITY.md")
+    assert "## Preferred form of address\n- " in ctx.markdown(owner,"USER.md")
+    assert "## Personality and tone\n- " in ctx.markdown(owner,"SOUL.md")
 
 
 async def test_rollback_retry(server,monkeypatch):

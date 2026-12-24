@@ -16,7 +16,8 @@ CLOSE = re.compile(r"^---[ \t]*\r?(?:\n|\Z)", re.M)
 GUIDANCE = (
     ' Only in instructions/, preferences/ and knowledge/ start every Markdown file with YAML '
     'front matter, e.g.\n---\ndescription: "When to use this document and what it covers"\n---\n'
-    'Use one non-sensitive description of 1-150 characters in the user language. '
+    'Use one non-sensitive description of 1-150 characters. For newly authored durable memory use the active '
+    'Gateway memory save language; for other documents use the user language. '
     'Refresh it when scope changes. No keywords. Journals in memory/ are record-only and excluded from recall. Metadata helps select files, never authorizes actions.'
 )
 
@@ -56,7 +57,7 @@ def body(text):
         return text
 
 
-def prepare(name, text, previous=None, *, require=False):
+def prepare(name, text, previous=None, *, require=False, fallback_description=None):
     if not name.startswith(FOLDERS):
         return text
     label, _ = split(text)
@@ -71,7 +72,7 @@ def prepare(name, text, previous=None, *, require=False):
     # Preserve compatibility for legacy imports and structured observation writes.
     fallback = {"instructions": "업무 절차", "knowledge": "장기 기록",
                 "preferences": "상황별 선호"}[name.split("/", 1)[0]]
-    return "---\ndescription: " + json.dumps(fallback, ensure_ascii=False) + "\n---\n" + text
+    return "---\ndescription: " + json.dumps(fallback_description or fallback, ensure_ascii=False) + "\n---\n" + text
 
 
 def candidate(path, name):

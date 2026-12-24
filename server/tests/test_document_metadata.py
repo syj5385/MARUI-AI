@@ -125,7 +125,7 @@ def test_limits_and_hybrid(tmp_path,monkeypatch):
     found=ctx.subject_index(owner,query="ZX99B1234")
     assert len(found)==16 and len(encoded(found))<=3000
     assert {names[-1],names[-2]}=={d["file"] for d in found[:2]}
-    assert not any(s in str(calls[0][1:]) for s in ["ZX99B1234","private-body","journal"])
+    assert not any(s in str(calls[0][1:]) for s in ["ZX99B1234","private-body","private-journal"])
     ctx.write_markdown(owner,names[-2],note("기기 정보","other"))
     ctx.subject_index(owner,query="x")
     assert len(calls[-1])==1

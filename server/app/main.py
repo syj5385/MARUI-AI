@@ -32,7 +32,7 @@ from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstr
 from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
 from . import skill_review, skill_versions, skill_format, skill_edits, skill_history, session_skills
 from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
-from . import first_setup, work_history, result_inbox, storage_management, usage_meter
+from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
@@ -88,6 +88,7 @@ BRAVE_KEY_PATH = CHAT_SKILLS_PATH + "/brave-key"
 CHAT_SETTINGS_PATH = "/v1/settings"
 CHAT_GENERAL_SETTINGS_PATH = "/v1/settings/general"
 CHAT_TOOL_APPROVAL_PATH = "/v1/settings/general/tool-approval"
+MEMORY_LANGUAGE_PATH = CHAT_GENERAL_SETTINGS_PATH + "/memory-language"
 CHAT_GENERAL_CACHE_PATH = "/v1/settings/general/cache"
 CHAT_PERMISSIONS_PATH = "/v1/settings/workspace-permissions"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
@@ -95,7 +96,7 @@ CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {library_ui.SESSIONS, library_ui.SOURCE, "/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/history", "/v1/tool-library/restore"}
 CHAT_COOKIE_PATHS = {"/v1/settings/first-setup", CHAT_GENERAL_SETTINGS_PATH+"/storage", *LIBRARY_PATHS, "/v1/improvements", "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH, CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit",
-                     CHAT_MEMORY_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
+                     CHAT_MEMORY_PATH, MEMORY_LANGUAGE_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
                      "/v1/backend-usage", "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/claude/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
 TTS_VOICES = {TTS_DEFAULT_VOICE, "ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural"}
@@ -281,6 +282,10 @@ class RunnerChannelEdit(Strict):
 class ChatSettingsEdit(Strict):
     expected_revision: Revision
     default_instructions: KeyInstructions | None
+
+
+class MemoryLanguageEdit(Strict):
+    memory_write_language: memory_language.Language
 
 
 class AttachmentLimitEdit(Strict):
@@ -2090,6 +2095,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return {
             **({"first_setup": setup} if setup.get("defaults") else {}),
             "attachment_limit_mib": await chat_uploads.limit_mib(db, owner_id),
+            "memory_write_language": await memory_language.get(db, owner_id),
             "service_cache_enabled": settings["enabled"],
             "service_session_cache_enabled": settings["service_session_cache_enabled"],
             "disabled_service_ids": settings["disabled_service_ids"],
@@ -2233,6 +2239,17 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 ON CONFLICT(owner_id,channel) DO UPDATE SET connected=excluded.connected""",
                 (owner, channel, int(body.connected)))
         return {"channel": channel, "connected": body.connected}
+
+    @app.put(MEMORY_LANGUAGE_PATH)
+    async def save_memory_language(body: MemoryLanguageEdit, who=Owner):
+        owner = who["owner_id"]
+        async with db.tx():
+            if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (owner,)):
+                raise ApiError("invalid_api_key", 401)
+            await db.run("""INSERT INTO memory_language_settings(owner_id,language) VALUES(?,?)
+                ON CONFLICT(owner_id) DO UPDATE SET language=excluded.language""",
+                         (owner, body.memory_write_language))
+        return body
 
     @app.put(CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit")
     async def save_attachment_limit(body: AttachmentLimitEdit, who=Owner):

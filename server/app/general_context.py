@@ -74,14 +74,20 @@ RETIRED_SDK_RULES += ("b1667b931fd86389235ac1fb7fd9a16d66ec6a25772543a3b27dda527
 # Retire only the exact server rule that required asking before each new schedule.
 RETIRED_SDK_RULES += ("1913b946581efe5554560654f66ab7909bd35fa31f507f830d06037701529d38",)
 RETIRED_SDK_RULES += ("ba14f26bac8548775384af670084b8ba0fec71435cc417f6cbc61ac36d8ca511",)
-def _batch_rule(path):
-    rule, = (line for line in (KEY_DEFAULTS / path).read_text(encoding="utf-8").splitlines()
-             if line.startswith("- ") and "action=read_many" in line)
-    return rule
+# Historical rule text defines deployed migration IDs and remains stable across translations.
+_legacy_batch = json.loads(Path(__file__).with_name("legacy_batch_rules.json").read_text(encoding="utf-8"))
+BATCH_RULE = _legacy_batch[AGENTS]
+BATCH_GUIDE = _legacy_batch[MEMORY_GUIDE]
+
+ENGLISH_SHARED_HEADING = "## Shared operating instructions"
 
 
-BATCH_RULE = _batch_rule(AGENTS)
-BATCH_GUIDE = _batch_rule(MEMORY_GUIDE)
+# All three new-key modes use the same core rules and topic documents.
+ENGLISH_SHARED_RULES = tuple(
+    line for line in (KEY_DEFAULTS / AGENTS).read_text(encoding="utf-8").splitlines()
+    if line.startswith("- ")
+)
+ENGLISH_BATCH_RULE, = (rule for rule in ENGLISH_SHARED_RULES if "action=read_many" in rule)
 SHARED_RULES = tuple(line for line in _shared_section.splitlines() if line.startswith("- ")) + (BATCH_RULE,)
 SHARED_REVISIONS = {hashlib.sha256(("workspace-v1:" + rule).encode()).hexdigest(): rule for rule in SHARED_RULES}
 # Wording changed only for future keys. Respect keys that already received or edited this rule.
@@ -142,7 +148,7 @@ def insert_batch_rule(text, heading, rule):
     return text + ("\n\n" if text else "") + heading + "\n\n" + rule
 
 
-def merge_shared_rules(text, rules=SHARED_RULES):
+def merge_shared_rules(text, rules=SHARED_RULES, *, heading=SHARED_HEADING):
     """Merge exact server defaults while preserving personal wording and section layout."""
     lines = {line.strip() for line in text.splitlines()}
     missing = [rule for rule in rules if rule not in lines]
@@ -150,18 +156,23 @@ def merge_shared_rules(text, rules=SHARED_RULES):
         return text
     if missing == [BATCH_RULE]:
         return insert_batch_rule(text, "## 상세 지침을 읽는 기준", BATCH_RULE)
-    if SHARED_HEADING in lines:
+    if heading in lines:
         # Keep later personal sections (including fenced policy blocks) in their own section.
-        header = re.search(r"(?m)^[ \t]*" + re.escape(SHARED_HEADING) + r"[ \t]*\r?$", text)
+        header = re.search(r"(?m)^[ \t]*" + re.escape(heading) + r"[ \t]*\r?$", text)
         if header:
             tail = text[header.end():]
             following = re.search(r"(?m)^#{1,2} ", tail)
             if following:
                 offset = header.end() + following.start()
                 return text[:offset] + "\n".join(missing) + "\n\n" + text[offset:]
-    heading = "" if SHARED_HEADING in lines else SHARED_HEADING + "\n\n"
+    title = "" if heading in lines else heading + "\n\n"
     separator = "" if not text or text.endswith("\n\n") else "\n" if text.endswith("\n") else "\n\n"
-    return text + separator + heading + "\n".join(missing)
+    return text + separator + title + "\n".join(missing)
+
+
+def seed_custom_instructions(text):
+    # Keep the supplied instructions verbatim and add the new-key version of the common policy.
+    return merge_shared_rules(text, ENGLISH_SHARED_RULES, heading=ENGLISH_SHARED_HEADING)
 
 
 def document_fits(name, text):
@@ -265,7 +276,7 @@ class GeneralContextStore:
         self.scope(owner_id).mkdir(parents=True, mode=0o700, exist_ok=False)
         rollback.callback(self.purge, owner_id)
         if instructions is not None:
-            self.write_instructions(owner_id, instructions)
+            self.write_instructions(owner_id, seed_custom_instructions(instructions))
         self._seed_documents(owner_id, knowledge=True)
 
     def uses_knowledge(self, owner_id):
@@ -461,7 +472,10 @@ class GeneralContextStore:
                for value, _ in _entries(line)):
             return _duplicate(replaces)
         if position is None:
-            insert_entry(lines, section or SECTIONS["MEMORY" if topic == MEMORY else "progress"],
+            default_section = ("Facts useful across conversations" if topic == MEMORY
+                               and "## Facts useful across conversations" in lines
+                               else SECTIONS["MEMORY" if topic == MEMORY else "progress"])
+            insert_entry(lines, section or default_section,
                          _replace_line("- ", "", note, keywords))
         else:
             lines[position] = _replace_line(lines[position], replaces, note, keywords)
