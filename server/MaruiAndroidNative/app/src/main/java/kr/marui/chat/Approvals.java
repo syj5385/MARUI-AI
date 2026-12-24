@@ -233,8 +233,10 @@ final class Approvals {
                     && (line.endsWith("개발합니다.") || line.endsWith("등록합니다."))) continue;
             TextView note = chat.transcript.label(host, line);
             note.setTextIsSelectable(true);
-            note.setBackground(a.theme.accentLeftCard(a.theme.bgSurface, a.theme.secondary, 12));
-            note.setPadding(a.theme.dp(14), a.theme.dp(9), a.theme.dp(12), a.theme.dp(9));
+            note.setBackground(null);
+            note.setTextColor(a.theme.textMuted);
+            note.setTextSize(a.theme.cardFont * .84f);
+            note.setPadding(0, a.theme.dp(4), 0, a.theme.dp(2));
         }
     }
 

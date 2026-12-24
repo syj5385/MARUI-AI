@@ -185,9 +185,11 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         String title = a.getString(R.string.work_history_title, count);
         toggle.setText(a.getString(R.string.work_history_toggle, title, open ? "⌄" : "›"));
         toggle.setContentDescription(title);
-        toggle.setTextColor(a.theme.secondarySoftReadable);
-        toggle.setBackground(a.theme.strokeShape(a.theme.secondarySoft, 12, a.theme.border));
-        toggle.setPadding(a.theme.dp(12), a.theme.dp(8), a.theme.dp(12), a.theme.dp(8));
+        toggle.setTextColor(a.theme.primary);
+        toggle.setBackground(null);
+        toggle.setPadding(0, a.theme.dp(4), a.theme.dp(6), a.theme.dp(4));
+        toggle.setMinHeight(a.theme.dp(32));
+        toggle.setMinimumHeight(a.theme.dp(32));
         toggle.setTextSize(a.theme.cardFont * .88f);
         toggle.setOnFocusChangeListener((v, focused) -> {
             int underline = android.graphics.Paint.UNDERLINE_TEXT_FLAG;
@@ -195,7 +197,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             toggle.setPaintFlags(focused ? flags | underline : flags & ~underline);
         });
         toggle.setCompoundDrawableTintList(
-                android.content.res.ColorStateList.valueOf(a.theme.secondarySoftReadable));
+                android.content.res.ColorStateList.valueOf(a.theme.primary));
         androidx.core.view.ViewCompat.setStateDescription(toggle, open ? "펼침" : "접힘");
         toggle.setOnClickListener(v -> {
             if (open) expanded.remove(key);

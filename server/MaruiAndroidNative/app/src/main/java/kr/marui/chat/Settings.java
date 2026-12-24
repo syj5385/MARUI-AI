@@ -34,7 +34,7 @@ final class Settings {
         p.sectionLabel("세션 및 에이전트");
         LinearLayout sessionCard = p.cardList();
         p.cardRow(sessionCard, "일반 설정", () -> common(new Page(a, "일반 설정")));
-        p.cardRow(sessionCard, "일반 & Instant 대화 세션", this::memory);
+        p.cardRow(sessionCard, "대화 세션", this::memory);
         p.cardRow(sessionCard, "예약 및 자동 메시지", () -> new Automation(c).menu());
         p.cardRow(sessionCard, "알림 설정", () -> new Automation(c).notifications());
         p.cardRow(sessionCard, "서비스 세션", this::services);
@@ -62,12 +62,14 @@ final class Settings {
         LinearLayout feedbackCard = p.cardList();
         p.cardRow(feedbackCard, "개선 요구사항", () -> new Improvements(a).refresh());
 
-        p.footer.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        Button logout = p.action(a.getString(R.string.logout_text), a::confirmLogout);
+        Button logout = p.action(p.body, a.getString(R.string.logout_text), a::confirmLogout);
         logout.setTag("danger");
         logout.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        logout.setPadding(t.dp(12), t.dp(10), t.dp(16), t.dp(10));
-        logout.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        logout.setPadding(t.dp(4), t.dp(12), t.dp(16), t.dp(12));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
+        llp.topMargin = t.dp(14);
+        llp.bottomMargin = t.dp(8);
+        logout.setLayoutParams(llp);
         t.paint(logout);
         logout.setTypeface(t.face, android.graphics.Typeface.BOLD);
     }
@@ -315,20 +317,9 @@ final class Settings {
 
     void common(Page p) {
         p.load(
-                () -> {
-                    JSONObject data = api.get(G);
-                    JSONObject ins;
-                    try {
-                        ins = api.post(S + "/instant", null);
-                    } catch (Exception e) {
-                        if (e instanceof Gateway.Failure f && f.status == 401) throw e;
-                        ins = null;
-                    }
-                    return new JSONObject[] {data, ins};
-                },
+                () -> api.get(G),
                 result -> {
-                    a.general = result[0];
-                    if (result[1] != null) a.instant = result[1];
+                    a.general = result;
                     renderCommon(p);
                 });
     }
@@ -339,21 +330,14 @@ final class Settings {
         p.sectionLabel("기본 모델");
         LinearLayout modelCard = p.card();
         ModelPreference generalModel = new ModelPreference(p, modelCard, this, false);
-        p.divider(modelCard);
-        ModelPreference instantModel = new ModelPreference(p, modelCard, this, true);
         p.page.setTag(
                 R.id.modelDropdown,
                 (Runnable)
                         () -> {
                             if (!p.saving) {
                                 generalModel.refresh();
-                                instantModel.refresh();
                             }
                         });
-        if (a.instant.length() == 0) {
-            LinearLayout retryCard = p.cardList();
-            p.cardRow(retryCard, "Instant 설정 다시 불러오기", () -> common(p));
-        }
 
         p.sectionLabel("대화 지식 임시 캐시");
         LinearLayout cacheCard = p.cardList();
@@ -465,20 +449,13 @@ final class Settings {
     }
 
     void memory() {
-        Page p = new Page(a, "일반 & Instant 대화 세션");
-        if (a.instant.length() == 0)
-            p.load(
-                    () -> api.post(S + "/instant", null),
-                    data -> {
-                        a.instant = data;
-                        memoryContent(p);
-                    });
-        else memoryContent(p);
+        Page p = new Page(a, "대화 세션");
+        memoryContent(p);
     }
 
     void memoryContent(Page p) {
         LinearLayout topCard = p.cardList();
-        p.cardRow(topCard, "대화 지침 및 장기기억", () -> documents("/v1/settings/memory"));
+        p.cardRow(topCard, "기억문서", () -> documents("/v1/settings/memory"));
         p.cardRow(
                 topCard,
                 "도구 승인과 외부 기억 권한",
@@ -491,26 +468,6 @@ final class Settings {
                 error -> {
                     if (p.open()) a.notice("새 기억 저장 언어를 불러오지 못했습니다.");
                 });
-
-        LinearLayout instantCard = p.card();
-        TextView instantTitle = new TextView(a);
-        instantTitle.setTag("heading");
-        instantTitle.setText("Instant 대화");
-        instantTitle.setPadding(0, 0, 0, t.dp(10));
-        instantCard.addView(instantTitle);
-        t.paint(instantTitle);
-        instantField(
-                p,
-                instantCard,
-                "컨텍스트 유지 시간",
-                "context_minutes",
-                new int[] {5, 10, 15, 30, 60, 180, 360, 720, 1440, 0});
-        instantField(
-                p,
-                instantCard,
-                "컨텍스트 크기",
-                "context_limit",
-                new int[] {8192, 16384, 32768, 65536, 131072, 0});
     }
 
     private void bindMemoryLanguage(Page p, Dropdown field, String language) {
@@ -607,7 +564,7 @@ final class Settings {
     }
 
     void documents(String root) {
-        Page p = new Page(a, "대화 지침 및 장기기억");
+        Page p = new Page(a, "기억문서");
         p.load(
                 () -> api.get(root + "/documents"),
                 data -> {
@@ -686,7 +643,7 @@ final class Settings {
                             String dir = entry.getKey();
                             List<String> children = entry.getValue();
                             LinearLayout folderCard = p.cardList();
-                            boolean[] open = {true};
+                            boolean[] open = {false};
                             List<View> childViews = new ArrayList<>();
                             View header =
                                     p.cardRow(
@@ -699,7 +656,7 @@ final class Settings {
                             header.<TextView>findViewById(R.id.label)
                                     .setTypeface(t.face, android.graphics.Typeface.BOLD);
                             ImageView chevron = header.findViewById(R.id.chevron);
-                            chevron.setRotation(90f);
+                            chevron.setRotation(0f);
                             for (String file : children) {
                                 String shortName =
                                         file.startsWith(dir)
@@ -711,6 +668,7 @@ final class Settings {
                                         divider,
                                         new LinearLayout.LayoutParams(-1, Math.max(1, t.dp(1))));
                                 t.paint(divider);
+                                divider.setVisibility(View.GONE);
                                 childViews.add(divider);
 
                                 LinearLayout row =
@@ -734,6 +692,7 @@ final class Settings {
                                 folderCard.addView(row);
                                 t.paint(row);
                                 attachDocIcon(row, t.textMuted);
+                                row.setVisibility(View.GONE);
                                 childViews.add(row);
                             }
                             header.setOnClickListener(
@@ -832,7 +791,7 @@ final class Settings {
                         a.closePages();
                         c.open(session(item));
                     });
-            p.row("대화 지침 및 장기기억", () -> documents(path + "/service-workspace"));
+            p.row("기억문서", () -> documents(path + "/service-workspace"));
             if (str(item, "channel_type").equals("service_channel")) {
                 p.text("모델과 연결 설정은 연결한 앱에서 관리합니다.");
                 return;

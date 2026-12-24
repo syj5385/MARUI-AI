@@ -154,8 +154,11 @@ public class PushSettingsTest {
             quiet.performClick();
             assertEquals(View.VISIBLE,item(body,"시작 시간").getVisibility());
             assertEquals("23:00",item(body,"시작 시간").<EditText>findViewById(R.id.field).getText().toString());
+            Delivery.prefs(a).edit().putBoolean("enabled", true).apply();
             item(body,"이 기기에서 앱 알림 설정").performClick();
-            assertNotNull(findSwitch(a.dialogs.get(2).findViewById(R.id.body),"이 기기에서 앱 알림 받기"));
+            Switch deviceSwitch = findSwitch(a.dialogs.get(2).findViewById(R.id.body),"이 기기에서 앱 알림 받기");
+            assertNotNull(deviceSwitch);
+            assertTrue(deviceSwitch.isChecked());
             a.dialogs.get(2).dismiss();
             Switch directAlert = findSwitch(body, "AI 직접 알림");
             assertNotNull(directAlert);

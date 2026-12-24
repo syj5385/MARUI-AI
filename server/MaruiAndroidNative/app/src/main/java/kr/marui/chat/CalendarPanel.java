@@ -139,7 +139,8 @@ final class CalendarPanel {
         box.setCompoundDrawablesRelative(dot, null, null, null);
         box.setCompoundDrawablePadding(theme.dp(6));
         box.setBackground(null);
-        box.setPadding(theme.dp(4), theme.dp(4), theme.dp(4), theme.dp(4));
+        box.setPadding(theme.dp(2), theme.dp(4), theme.dp(2), theme.dp(4));
+        box.setSwitchPadding(theme.dp(8));
         box.setMinHeight(theme.dp(40));
         box.setTextSize(theme.font * .9f);
         box.setTextColor(checked ? theme.textMain : theme.textMuted);
@@ -178,8 +179,8 @@ final class CalendarPanel {
                                 }
                             });
                 });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        if (isTools) lp.setMarginStart(theme.dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        if (isTools) lp.setMarginStart(theme.dp(24));
         row.addView(box, lp);
     }
 

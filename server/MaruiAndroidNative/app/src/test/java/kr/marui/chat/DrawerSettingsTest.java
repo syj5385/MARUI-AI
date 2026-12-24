@@ -176,25 +176,19 @@ public class DrawerSettingsTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(450, TimeUnit.MILLISECONDS);
     }
 
-    private void assertFixedLogout(View panel, int scroller, int footer) {
+    private void assertScrollableBottomLogout(View panel, int scroller, int bodyId, int footer) {
         ScrollView list = panel.findViewById(scroller);
+        ViewGroup body = panel.findViewById(bodyId);
         ViewGroup bar = panel.findViewById(footer);
-        Button logout = CardTest.find(bar, "로그아웃");
+        assertNull(CardTest.find(bar, "로그아웃"));
+        Button logout = CardTest.find(body, "로그아웃");
         assertNotNull(logout);
-        assertTrue(logout.isShown());
-        assertEquals(panel.getHeight(), bar.getBottom());
-        assertTrue(list.getBottom() <= bar.getTop());
-        assertTrue(logout.getWidth() > 0 && logout.getRight() <= bar.getWidth());
-        int[] before = new int[2], after = new int[2];
-        logout.getLocationInWindow(before);
+        assertEquals(body.getChildAt(body.getChildCount() - 1), logout);
+        assertNull(logout.getBackground());
         list.scrollTo(0, list.getChildAt(0).getHeight());
         assertTrue(list.getScrollY() > 0);
         assertFalse(list.canScrollVertically(1));
-        logout.getLocationInWindow(after);
-        assertArrayEquals(before, after);
-        list.scrollTo(0, 0);
-        logout.getLocationInWindow(after);
-        assertArrayEquals(before, after);
+        assertTrue(logout.getWidth() > 0 && logout.getLeft() < panel.getWidth() / 2);
     }
 
     @Test
@@ -215,12 +209,12 @@ public class DrawerSettingsTest {
                 View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(410, View.MeasureSpec.EXACTLY));
         settings.layout(0, 0, 390, 410);
-        assertFixedLogout(settings, R.id.scroll, R.id.decisions);
-        CardTest.find(settings.findViewById(R.id.decisions), "로그아웃").performClick();
+        assertScrollableBottomLogout(settings, R.id.scroll, R.id.body, R.id.decisions);
+        CardTest.find(settings.findViewById(R.id.body), "로그아웃").performClick();
         CardTest.find(a.dialogs.get(1).findViewById(R.id.decisions), "취소").performClick();
         idle();
         assertTrue(a.connected && !api.loggedOut);
-        CardTest.find(settings.findViewById(R.id.decisions), "로그아웃").performClick();
+        CardTest.find(settings.findViewById(R.id.body), "로그아웃").performClick();
         CardTest.find(a.dialogs.get(1).findViewById(R.id.decisions), "로그아웃").performClick();
         await(() -> api.loggedOut);
         assertFalse(a.connected);
@@ -522,7 +516,10 @@ public class DrawerSettingsTest {
         menu.performClick();
         idle();
         c.view.findViewById(R.id.brand).performClick();
-        await(() -> c.sid().isEmpty() && a.drawer == null);
+        idle();
+        assertNotNull(a.drawer);
+        menu.performClick();
+        idle();
         assertNull(a.drawer);
     }
 
@@ -665,11 +662,10 @@ public class DrawerSettingsTest {
         RenderTest.capture(p.page, "general-settings");
         idle();
         LinearLayout modelCard = (LinearLayout) p.body.getChildAt(1);
-        View normal = modelCard.getChildAt(0), instant = modelCard.getChildAt(2);
+        assertEquals(1, modelCard.getChildCount());
+        View normal = modelCard.getChildAt(0);
         Dropdown list = normal.findViewById(R.id.modelDropdown);
-        Dropdown quick = instant.findViewById(R.id.modelDropdown);
         assertEquals(3, list.getCount());
-        assertEquals(2, quick.getCount());
         assertEquals(1, list.getSelectedItemPosition());
         assertTrue(api.puts.isEmpty());
         assertTrue(list.performClick());
@@ -687,10 +683,6 @@ public class DrawerSettingsTest {
         await(() -> "claude".equals(str(api.general, "default_backend")) && !p.saving);
         assertTrue(api.general.isNull("default_reasoning_effort"));
         assertEquals("keep", arr(api.general, "disabled_service_ids").getString(0));
-        instant.<LinearLayout>findViewById(R.id.effortTicks).getChildAt(2).performClick();
-        await(() -> "high".equals(str(api.instant, "reasoning_effort")) && !p.saving);
-        assertEquals(16384, api.instant.getInt("context_limit"));
-        assertEquals(30, api.instant.getInt("context_minutes"));
         list.setSelection(0);
         RenderTest.capture(p.page, "auto-model");
         await(() -> api.general.isNull("default_backend") && !p.saving);

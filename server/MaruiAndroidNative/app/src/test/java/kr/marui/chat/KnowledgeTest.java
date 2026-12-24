@@ -58,7 +58,15 @@ public class KnowledgeTest {
             assertEquals(!modern,message.contains("MEMORY.md"));
             View target = find(root, label);
             while (!target.isClickable()) target = (View)target.getParent();
-            if (modern) assertEquals(file, String.valueOf(target.getContentDescription()));
+            if (modern) {
+                assertEquals(file, String.valueOf(target.getContentDescription()));
+                assertEquals(View.GONE, target.getVisibility());
+                View folder = find(root, "knowledge/");
+                assertNotNull(folder);
+                while (!folder.isClickable()) folder = (View) folder.getParent();
+                folder.performClick();
+                assertEquals(View.VISIBLE, target.getVisibility());
+            }
             target.performClick();
             await(() -> a.dialogs.size()==2 && Shadows.shadowOf(a.dialogs.get(1).getWindow().getDecorView()).innerText().contains("기록 확인"));
             assertEquals(modern, Shadows.shadowOf(a.dialogs.get(1).getWindow().getDecorView()).innerText().contains("여행 정보"));

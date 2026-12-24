@@ -93,13 +93,9 @@ final class Chat {
                     if (a.drawer != null && a.drawer.menu.c == this && a.drawer.menu.calendar == null) a.drawer.close(true);
                     else new Sessions(this).show();
                 });
-        click(
-                view,
-                R.id.brand,
-                () -> {
-                    if (a.drawer != null) a.drawer.close(true);
-                    open("");
-                });
+        View brandView = view.findViewById(R.id.brand);
+        brandView.setOnClickListener(null);
+        brandView.setClickable(false);
         // Topbar stays uncluttered: long-press the cat mascot (or open Settings) for Improvements.
         view.findViewById(R.id.speech).setVisibility(View.GONE);
         view.findViewById(R.id.brand)
@@ -349,8 +345,7 @@ final class Chat {
         }
         view.findViewById(R.id.editService)
                 .setVisibility(service && !closed() ? View.VISIBLE : View.GONE);
-        String target = instant ? "새 일반 대화" : "Instant로 이동";
-        view.findViewById(R.id.brand).setContentDescription(target);
+        view.findViewById(R.id.brand).setContentDescription(a.getString(R.string.app_name));
         TextView headerTitle = view.findViewById(R.id.headerTitle);
         TextView headerBadge = view.findViewById(R.id.headerBadge);
         if (headerTitle != null) {
@@ -897,25 +892,55 @@ final class Chat {
     void queue() {
         LinearLayout q = view.findViewById(R.id.queue);
         q.removeAllViews();
+        Appearance t = a.theme;
         int n = 0;
-        for (JSONObject t : transcript.items) {
-            if (!running(t)) continue;
-            if (n++ == 0 || !"queued".equals(str(t, "status"))) continue;
+        for (JSONObject item : transcript.items) {
+            if (!running(item)) continue;
+            if (n++ == 0 || !"queued".equals(str(item, "status"))) continue;
             LinearLayout row =
                     (LinearLayout) a.getLayoutInflater().inflate(R.layout.item_session, q, false);
-            q.addView(row);
-            a.theme.paint(row);
-            ((TextView) row.findViewById(R.id.sessionTitle))
-                    .setText((n - 1) + " queued · " + str(child(t, "input"), "content"));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.bottomMargin = t.dp(6);
+            q.addView(row, rlp);
+            t.paint(row);
+            row.setBackground(t.shape(t.bgSurface, 14, true));
+            row.setPadding(t.dp(10), t.dp(6), t.dp(6), t.dp(6));
+
+            TextView badge = new TextView(a);
+            badge.setText("대기 " + (n - 1));
+            badge.setTextSize(11f);
+            badge.setTypeface(t.face, Typeface.BOLD);
+            badge.setTextColor(t.primary);
+            badge.setBackground(t.shape(t.primarySoft, 999, false));
+            badge.setPadding(t.dp(8), t.dp(3), t.dp(8), t.dp(3));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.setMarginEnd(t.dp(4));
+            row.addView(badge, 0, blp);
+
+            TextView titleView = row.findViewById(R.id.sessionTitle);
+            String promptText = str(child(item, "input"), "content").trim();
+            titleView.setText(promptText.isEmpty() ? "첨부 파일" : promptText);
+            titleView.setSingleLine(true);
+            titleView.setMinHeight(t.dp(32));
+            titleView.setTextSize(t.font * .86f);
+            titleView.setTextColor(t.textMain);
+
             TextView now = row.findViewById(R.id.age);
             now.setText("즉시 보내기");
-            now.setTextColor(a.theme.accent);
-            now.setOnClickListener(v -> command(t, "send-now"));
+            now.setTextSize(12f);
+            now.setTypeface(t.face, Typeface.BOLD);
+            now.setTextColor(t.primary);
+            now.setBackground(t.shape(t.primarySoft, 999, false));
+            now.setPadding(t.dp(10), t.dp(5), t.dp(10), t.dp(5));
+            now.setOnClickListener(v -> command(item, "send-now"));
+
             ImageButton cancel = row.findViewById(R.id.more);
             cancel.setImageResource(R.drawable.ic_close);
+            cancel.setColorFilter(t.textMuted);
             cancel.setContentDescription("대기 취소");
-            cancel.setOnClickListener(v -> command(t, "cancel"));
+            cancel.setOnClickListener(v -> command(item, "cancel"));
         }
+        q.setVisibility(q.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         controls();
     }
 

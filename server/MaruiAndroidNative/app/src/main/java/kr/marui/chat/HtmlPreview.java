@@ -342,8 +342,10 @@ final class HtmlPreview extends Previews.Card {
 
     @Override
     void theme() {
+        body.setBackground(a.theme.shape(a.theme.bgSurface, 12, false));
+        body.setClipToOutline(true);
         if (web != null) {
-            web.setBackgroundColor(a.theme.surface);
+            web.setBackgroundColor(a.theme.bgSurface);
             post(palette());
         }
     }

@@ -248,3 +248,39 @@ def test_feedback_refinements_in_web_ui():
     assert 'class="cal-filter-chip cal-filter-tools"' in html
 
 
+def test_second_feedback_batch_in_web_ui():
+    html = (CHAT_WEB / "index.html").read_text(encoding="utf-8")
+    app_js = (CHAT_WEB / "app.js").read_text(encoding="utf-8")
+    css = (CHAT_WEB / "style.css").read_text(encoding="utf-8")
+
+    # Borderless primary work-history, unboxed muted notices, themed queued requests
+    assert ".work-history-toggle" in css and "color: var(--primary);" in css
+    assert ".turn-notices p { color: var(--text-muted); }" in css
+    assert "대기 ${index + 1}" in app_js
+    assert ".queued-turn-item" in css
+
+    # Rounded 16px cards for previews, media/stream, and secret cards
+    assert "dialog.preview-viewer:not(.is-full)" in css
+    assert ".tool-player" in css and "border-radius: 16px" in css
+
+    # Renamed menus: 대화 세션 & 기억문서; Instant model & context sections hidden
+    assert "<span>대화 세션</span>" in html
+    assert "일반 &amp; Instant 대화 세션" not in html
+    assert 'id="general-memory-heading" class="common-section-title">기억문서<' in html
+    assert 'aria-labelledby="instant-session-heading" hidden' in html
+    assert 'general: "대화 세션"' in app_js
+
+    # Memory folders collapsed by default
+    assert 'folder.setAttribute("aria-expanded", "false")' in app_js
+    assert "nested.hidden = true" in app_js
+
+    # Topbar cat click disabled, active session hoisted to regular list (no separate active group)
+    assert 'el("active-session-group").hidden = true' in app_js
+    assert 'el("brand-home").addEventListener("click"' not in app_js
+
+    # Tight label-toggle pairing & wider gap between calendar filters
+    assert ".cal-filters { padding: 4px 0; gap: 24px;" in css
+    assert "gap: 6px;" in css
+
+
+

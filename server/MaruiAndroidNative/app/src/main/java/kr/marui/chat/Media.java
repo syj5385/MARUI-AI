@@ -414,10 +414,20 @@ final class Media {
         if (path.isEmpty()) return;
         boolean attachment = path.contains("/artifacts/");
         String preview = path + (attachment ? "?preview=true" : "");
+        FrameLayout card = new FrameLayout(a);
+        card.setBackground(a.theme.shape(a.theme.bgSurface, 16, true));
+        int pad = a.theme.dp(8);
+        card.setPadding(pad, pad, pad, pad);
+        card.setClipToOutline(true);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.topMargin = a.theme.dp(8);
         ImageView image =
-                (ImageView) a.getLayoutInflater().inflate(R.layout.item_image, container, false);
+                (ImageView) a.getLayoutInflater().inflate(R.layout.item_image, card, false);
         image.setContentDescription(str(f, "name", "사진"));
-        container.addView(image);
+        image.setBackground(a.theme.shape(a.theme.bgSubtle, 12, false));
+        image.setClipToOutline(true);
+        card.addView(image);
+        container.addView(card, clp);
         Bitmap cached = thumbnails.get(preview);
         if (cached != null) image.setImageBitmap(cached);
         else

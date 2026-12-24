@@ -397,13 +397,10 @@ public class SettingsParityTest {
         RenderTest.capture(memory, "instant-context");
         assertTrue(memory.findViewById(R.id.chevron) instanceof ImageView);
         assertEquals(1, views(memory, R.id.dropdown).size());
+        assertTrue(text(memory).contains("기억문서"));
+        assertNull(CardTest.find((ViewGroup) memory, "1시간"));
+        assertFalse(text(memory).contains("Instant 대화"));
         assertTrue(server.saved.isEmpty());
-        Button oneHour = (Button) CardTest.find((ViewGroup) memory, "1시간");
-        assertNotNull(oneHour);
-        oneHour.performClick();
-        RenderTest.capture(memory, "context-change");
-        await(() -> a.instant.optInt("context_minutes") == 60);
-        assertEquals(16384, a.instant.getInt("context_limit"));
         new Automation(a.primary).preferences(Automation.Section.AI);
         View auto = top().findViewById(R.id.page);
         await(() -> views(auto, R.id.field).size() == 5);

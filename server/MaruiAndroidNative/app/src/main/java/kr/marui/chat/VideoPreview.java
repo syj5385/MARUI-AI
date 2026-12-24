@@ -35,7 +35,8 @@ final class VideoPreview extends Previews.Card {
         a.playing = this;
         screen = (PlayerView) a.getLayoutInflater().inflate(R.layout.item_player, body, false);
         body.addView(screen);
-        screen.setBackgroundColor(android.graphics.Color.BLACK);
+        screen.setBackground(a.theme.shape(android.graphics.Color.BLACK, 12, false));
+        screen.setClipToOutline(true);
         boolean audio = kind.equals("audio");
         screen.setContentDescription(name);
         screen.setControllerShowTimeoutMs(audio ? 0 : 3500);

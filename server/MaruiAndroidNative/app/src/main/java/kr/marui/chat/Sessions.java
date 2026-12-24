@@ -141,19 +141,28 @@ final class Sessions {
                     p.close();
                     c.open("");
                 });
-        if (!c.sid().isEmpty() && !c.isInstant()) {
-            p.sectionLabel("현재 대화");
-            item(c.current);
-        }
         List<JSONObject> fixed = new ArrayList<>(),
                 normal = new ArrayList<>(),
                 services = new ArrayList<>();
-        for (JSONObject s : a.sessions)
-            if (!s.optBoolean("instant") && !session(s).equals(c.sid()))
-                (service(s) ? services : s.isNull("pinned_at") ? normal : fixed).add(s);
+        String activeId = !c.sid().isEmpty() && !c.isInstant() ? c.sid() : "";
+        JSONObject activeEntry = null;
+        for (JSONObject s : a.sessions) {
+            if (s.optBoolean("instant")) continue;
+            if (!activeId.isEmpty() && session(s).equals(activeId)) {
+                activeEntry = s;
+                continue;
+            }
+            (service(s) ? services : s.isNull("pinned_at") ? normal : fixed).add(s);
+        }
+        if (!activeId.isEmpty() && activeEntry == null) activeEntry = c.current;
+        fixed.sort((x, y) -> str(y, "pinned_at").compareTo(str(x, "pinned_at")));
+        if (activeEntry != null) {
+            if (service(activeEntry)) services.add(0, activeEntry);
+            else if (!activeEntry.isNull("pinned_at")) fixed.add(0, activeEntry);
+            else normal.add(0, activeEntry);
+        }
         if (!fixed.isEmpty()) {
             p.sectionLabel("고정된 세션");
-            fixed.sort((x, y) -> str(y, "pinned_at").compareTo(str(x, "pinned_at")));
             fixed.forEach(this::item);
         }
         p.sectionLabel("태그");

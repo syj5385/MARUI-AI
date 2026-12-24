@@ -936,7 +936,7 @@ function renderQueuedTurns() {
   const hasRunning = activeTurnsFor(sid).some((state) => state.status === "running" && !state.superseded);
   box.replaceChildren(...queued.map((state, index) => {
     const row = node("div", "queued-turn-item");
-    const badge = node("span", "queued-turn-badge", `${index + 1} queued`);
+    const badge = node("span", "queued-turn-badge", `대기 ${index + 1}`);
     const rawText = (state.input?.content || "").replace(/\s+/g, " ").trim();
     const attachCount = state.input?.attachments?.length || 0;
     const summary = rawText || (attachCount ? `첨부 ${attachCount}개` : "대기 중인 요청");
@@ -1413,9 +1413,10 @@ function renderMemoryTree(container, names, selectedName, onSelect) {
       const li = node("li");
       const folder = node("button", "memory-tree-folder");
       folder.type = "button";
-      folder.setAttribute("aria-expanded", "true");
+      folder.setAttribute("aria-expanded", "false");
       folder.append(svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"], 14), node("span", "", dirName));
       const nested = node("ul");
+      nested.hidden = true;
       folder.addEventListener("click", () => {
         nested.hidden = !nested.hidden;
         folder.setAttribute("aria-expanded", String(!nested.hidden));
@@ -1643,8 +1644,13 @@ function renderSessions() {
     .sort((first, second) => (Date.parse(second.pinned_at) || 0) - (Date.parse(first.pinned_at) || 0));
   const regular = conversations.filter((session) => !session.pinned_at && session.session_id !== activeId);
   const services = sessions.filter((session) => isServiceChannel(session) && session.session_id !== activeId);
-  el("active-session-group").hidden = !activeSession;
-  el("active-session-list").replaceChildren(...(activeSession ? [renderSessionItem(activeSession)] : []));
+  if (activeSession) {
+    if (isServiceChannel(activeSession)) services.unshift(activeSession);
+    else if (activeSession.pinned_at) pinned.unshift(activeSession);
+    else regular.unshift(activeSession);
+  }
+  el("active-session-group").hidden = true;
+  el("active-session-list").replaceChildren();
   el("pinned-sessions-group").hidden = pinned.length === 0;
   el("pinned-session-list").replaceChildren(...pinned.map(renderSessionItem));
   el("no-sessions").hidden = regular.length > 0;
@@ -1716,9 +1722,8 @@ function renderDetails() {
   changeJobSession(selected?.session_id || null);
   const serviceChannel = isServiceChannel();
   const instant = Boolean(selected?.instant);
-  const action = instant ? "새 일반 대화" : "Instant로 이동";
-  el("brand-home").title = action;
-  el("brand-home").setAttribute("aria-label", action);
+  el("brand-home").title = "마루이";
+  el("brand-home").setAttribute("aria-label", "마루이");
   el("instant-clear").hidden = !instant;
   el("info-channel-type").textContent = instant ? "Instant 대화" : serviceChannel ? "서비스 채널" : "일반 대화";
   el("marui-execution").hidden = serviceChannel || !selected?.marui_execution;
@@ -2049,8 +2054,7 @@ function appendInteractiveControls(entry, file, frame) {
     }
     const scope=dest.temporary;
     box.append(node("p","secure-destination",dest.name+" · "+dest.target));
-    if(scope)box.append(node("strong","",scope.name?"대상 파일 · "+scope.name:"이 대화의 대상 · "+dest.target),
-      node("p","muted","이 대상에만 임시로 연결합니다. 보관함에 등록하지 않으며 "+(scope.name?"파일이나 ":"")+"대화 기록을 삭제하면 함께 삭제됩니다."));
+    if(scope?.name)box.append(node("strong","","대상 파일 · "+scope.name));
     box.append(begin,form);
     if (dest.stored) stored(dest);
     return box;
@@ -6020,16 +6024,7 @@ el("delete-form").addEventListener("submit", (event) => {
   }, true);
 })();
 
-el("brand-home").addEventListener("click", () => {
-  if (el("app").hidden || el("app").inert) return;
-  closePicker();
-  for (const id of ["fullscreen-editor", "service-editor", "usage-dialog", "details", "model-dialog", "tag-dialog", "chat-settings"]) {
-    if (el(id).open) el(id).close();
-  }
-  showFeedback();
-  newSession();
-  el("prompt").blur();
-});
+// Topbar cat icon click is intentionally a no-op (use drawer "+ 새 대화 시작" for new chat).
 el("show-sessions").addEventListener("click", () => {
   const sidebar = el("sidebar");
   const open = !sidebar.classList.contains("open");
@@ -6338,7 +6333,7 @@ let serviceDrafts = {};
 
 const settingsTitles = {
   common: "일반 설정",
-  general: "일반 & Instant 대화 세션",
+  general: "대화 세션",
   service: "서비스 세션",
   skill: "스킬 라이브러리",
   library: "스킬 라이브러리",
@@ -9112,8 +9107,7 @@ function vaultMapping(host,tool,item,previous) {
 function temporaryBind(host,data,tool,save) {
   const form=node("form","vault-editor");
   form.autocomplete="off";
-  form.append(node("strong","",tool.name+" · "+tool.version.slice(0,10)));
-  form.append(node("p","muted",tool.local_file?"현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 암호를 받으며 실행 중 외부·LAN 통신은 차단됩니다.":"현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 원문을 받아 외부·LAN으로 전송할 수 있습니다."));
+  form.append(node("strong","",tool.name));
   const take=vaultValues(form,tool.fields);
   const status=node("p","muted");
   status.setAttribute("role","status");
@@ -9121,7 +9115,7 @@ function temporaryBind(host,data,tool,save) {
   cancel.type="button";
   const submit=node("button","","임시 연결하고 계속");
   submit.type="submit";
-  form.append(node("p","muted","같은 대상의 기존 임시 입력을 교체하고 남은 요청을 이어갑니다. 실행할 때마다 사용 승인을 받습니다."),status,cancel,submit);
+  form.append(status,cancel,submit);
   form.onsubmit=async event=>{
     event.preventDefault();
     if(submit.disabled)return;
@@ -9139,9 +9133,11 @@ function temporaryBind(host,data,tool,save) {
 function vaultBind(host,data,tool,save,options={}) {
   const form=node("form","vault-editor");
   form.autocomplete="off";
-  form.append(node("strong","",tool.name+" · "+tool.version.slice(0,10)));
-  vaultWarning(form);
-  for(const f of tool.fields)form.append(node("small","muted",f.label+" · "+f.purpose));
+  form.append(node("strong","",options.card?tool.name:tool.name+" · "+tool.version.slice(0,10)));
+  if(!options.card){
+    vaultWarning(form);
+    for(const f of tool.fields)form.append(node("small","muted",f.label+" · "+f.purpose));
+  }
   const area=options.card?null:vaultField(form,"사용 범위","chat",tool.scopes.map(s=>[s.id,s.name]));
   const target=vaultField(form,"대상 ID · "+tool.target,options.target||"");
   target.required=true;
@@ -9195,7 +9191,6 @@ function vaultBind(host,data,tool,save,options={}) {
   }
   impact();
   const status=node("p","muted");status.setAttribute("role","status");
-  if(options.card)form.append(node("p","muted","저장 후 이 대화에서 남은 요청을 이어갑니다. 선택한 비밀값 사용 방식은 이 도구와 대상에 적용되며 도구 실행 승인은 별도입니다."));
   const btn=node("button","",options.card?"저장하고 이어서 진행":"저장 및 연결");btn.type="submit";
   form.append(affected,status,btn);
   form.addEventListener("change",()=>{status.textContent="";});

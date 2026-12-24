@@ -140,7 +140,7 @@ final class Automation {
         });
     }
 
-    private void deviceSettings() {
+    private void deviceSettings(Runnable onChanged) {
         Page n = new Page(a, "이 기기에서 앱 알림 설정");
         LinearLayout card = n.card();
         TextView status = new TextView(a);
@@ -152,22 +152,38 @@ final class Automation {
         sub.setText("FCM 등록 전에는 약 20초마다 서버를 확인합니다.");
         sub.setPadding(0, n.t.dp(4), 0, n.t.dp(10));
         card.addView(sub);
-        boolean current = a.getSharedPreferences("alerts", android.content.Context.MODE_PRIVATE)
-                .getBoolean("enabled", false);
-        Switch master = n.cardSwitch(card, "이 기기에서 앱 알림 받기", current, on -> {
+        boolean current = MessageService.enabled(a);
+        boolean[] syncing = {false};
+        Switch[] masterRef = new Switch[1];
+        Button[] testBtnRef = new Button[1];
+        masterRef[0] = n.cardSwitch(card, "이 기기에서 앱 알림 받기", current, on -> {
+            if (syncing[0]) return;
             a.alerts(on);
-            n.close();
+            boolean actual = MessageService.enabled(a);
+            status.setText(Delivery.status(a));
+            if (testBtnRef[0] != null)
+                testBtnRef[0].setVisibility(Delivery.registered(a) ? View.VISIBLE : View.GONE);
+            if (actual != on) {
+                syncing[0] = true;
+                masterRef[0].setChecked(actual);
+                syncing[0] = false;
+            }
+            if (onChanged != null) onChanged.run();
         });
-        master.setContentDescription("이 기기에서 앱 알림 받기");
-        if (Delivery.registered(a)) {
-            Button testBtn = n.action(card, "테스트 알림 보내기", () -> Delivery.test(a));
-            testBtn.setTag("primary");
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
-            blp.topMargin = n.t.dp(12);
-            testBtn.setLayoutParams(blp);
-            n.t.paint(testBtn);
-        }
+        masterRef[0].setContentDescription("이 기기에서 앱 알림 받기");
+        Button testBtn = n.action(card, "테스트 알림 보내기", () -> Delivery.test(a));
+        testBtn.setTag("primary");
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = n.t.dp(12);
+        testBtn.setLayoutParams(blp);
+        testBtn.setVisibility(Delivery.registered(a) ? View.VISIBLE : View.GONE);
+        testBtnRef[0] = testBtn;
         n.t.paint(card);
+        if (onChanged != null)
+            n.dialog.setOnDismissListener(d -> {
+                a.dialogs.remove(n.dialog);
+                onChanged.run();
+            });
     }
 
     private void hint(Page p, String text) {
@@ -228,13 +244,23 @@ final class Automation {
 
             p.sectionLabel("알림 수신");
             LinearLayout deviceCard = p.cardList();
-            p.cardRow(
-                    deviceCard,
-                    "이 기기에서 앱 알림 설정",
-                    "",
-                    Delivery.registered(a) ? "FCM 등록됨" : Delivery.status(a),
-                    Delivery.registered(a),
-                    this::deviceSettings);
+            View[] deviceRowRef = new View[1];
+            Runnable refreshDeviceRow = () -> {
+                if (deviceRowRef[0] == null) return;
+                TextView badge = deviceRowRef[0].findViewById(R.id.detail);
+                if (badge != null) {
+                    badge.setText(Delivery.registered(a) ? "FCM 등록됨" : Delivery.status(a));
+                    badge.setVisibility(View.VISIBLE);
+                }
+            };
+            deviceRowRef[0] =
+                    p.cardRow(
+                            deviceCard,
+                            "이 기기에서 앱 알림 설정",
+                            "",
+                            Delivery.registered(a) ? "FCM 등록됨" : Delivery.status(a),
+                            Delivery.registered(a),
+                            () -> deviceSettings(refreshDeviceRow));
 
             if (settings.has("notify_requested") || settings.has("notify_schedule") || settings.has("notify_tool")
                     || settings.has("notify_direct") || settings.has("notify_approval") || settings.has("notify_ai")) {

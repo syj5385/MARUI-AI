@@ -142,8 +142,21 @@ final class Previews {
 
         void mount(LinearLayout parent) {
             if (root.getParent() instanceof ViewGroup p) p.removeView(root);
-            parent.addView(root, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = a.theme.dp(8);
+            parent.addView(root, lp);
             a.theme.paint(root);
+            root.setBackground(a.theme.shape(a.theme.bgSurface, 16, true));
+            root.setPadding(a.theme.dp(14), a.theme.dp(12), a.theme.dp(14), a.theme.dp(12));
+            root.setClipToOutline(true);
+            play.setBackground(a.theme.pill(a.theme.primarySoft, a.theme.primary));
+            play.setTextColor(a.theme.primary);
+            play.setTypeface(a.theme.face, android.graphics.Typeface.BOLD);
+            play.setPadding(a.theme.dp(14), a.theme.dp(7), a.theme.dp(14), a.theme.dp(7));
+            if (play.getLayoutParams() instanceof LinearLayout.LayoutParams plp) {
+                plp.topMargin = a.theme.dp(8);
+                play.setLayoutParams(plp);
+            }
             if (expanded != null) a.theme.paint(body);
             theme();
         }
