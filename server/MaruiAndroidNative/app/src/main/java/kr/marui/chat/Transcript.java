@@ -346,10 +346,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         cards.removeAllViews();
         for (JSONObject item : ScheduleCards.items(t)) ScheduleCards.add(c, cards, item);
         boolean hasCards = cards.getChildCount() > 0;
-        // A schedule has its own surface. Restore the usual bubble when this row is recycled.
-        int x = hasCards ? 0 : theme.dp(16), y = hasCards ? 0 : theme.dp(13);
-        box.setBackground(hasCards ? null : theme.shape(theme.surface, 14, true));
-        box.setPadding(x, y, x, y);
+        // AI assistant text sits directly on bgBase across full width; cards are reserved for interactive visualizations & secrets.
+        box.setBackground(null);
+        box.setPadding(0, theme.dp(4), 0, theme.dp(4));
         ((MessageLayout) root).setCardPercent(theme.percent);
         work(root, t);
         LinearLayout pending = root.findViewById(R.id.pendingApprovals);

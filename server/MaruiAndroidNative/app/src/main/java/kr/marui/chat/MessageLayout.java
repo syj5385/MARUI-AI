@@ -8,7 +8,7 @@ import android.widget.LinearLayout;
 /** Size both sides against the measured row, including the first layout of a split pane. */
 public final class MessageLayout extends LinearLayout {
     private int percent = 80;
-    private View sent, answer, footer;
+    private View sent, answer, footer, cards, media;
 
     public MessageLayout(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -20,6 +20,8 @@ public final class MessageLayout extends LinearLayout {
         sent = findViewById(R.id.user);
         answer = findViewById(R.id.contentBox);
         footer = findViewById(R.id.footer);
+        cards = findViewById(R.id.scheduleCards);
+        media = findViewById(R.id.finalMedia);
     }
 
     void setCardPercent(int value) {
@@ -31,14 +33,15 @@ public final class MessageLayout extends LinearLayout {
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
-        int width =
+        int cardWidth =
                 available > 0 ? Math.round(available * percent / 100f) : LayoutParams.MATCH_PARENT;
-        // Constrain wrap_content to the same maximum as the answer. Measure the
-        // timestamp, copy button, attachment names and body together on every bind.
+        // User bubble stays right-aligned within cardWidth; AI prose spans full chat width.
         LayoutParams bubble = (LayoutParams) sent.getLayoutParams();
-        bubble.leftMargin = Math.max(0, available - Math.max(0, width));
-        answer.getLayoutParams().width = width;
-        footer.getLayoutParams().width = width;
+        bubble.leftMargin = Math.max(0, available - Math.max(0, cardWidth));
+        answer.getLayoutParams().width = LayoutParams.MATCH_PARENT;
+        footer.getLayoutParams().width = LayoutParams.MATCH_PARENT;
+        if (cards != null) cards.getLayoutParams().width = cardWidth;
+        if (media != null) media.getLayoutParams().width = cardWidth;
         super.onMeasure(widthSpec, heightSpec);
     }
 }

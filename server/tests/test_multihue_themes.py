@@ -215,3 +215,36 @@ def test_prototype_ui_structure_and_home_suggestions():
     assert ".suggestion-chip" in css
     assert ".empty-state-card" in css
 
+
+def test_feedback_refinements_in_web_ui():
+    html = (CHAT_WEB / "index.html").read_text(encoding="utf-8")
+    app_js = (CHAT_WEB / "app.js").read_text(encoding="utf-8")
+    css = (CHAT_WEB / "style.css").read_text(encoding="utf-8")
+
+    # 1. Plan button without ON/OFF text; vertical model/reasoning pill; unboxed work summary & full-width AI prose
+    assert "✦ Plan ON" not in app_js and "✦ Plan OFF" not in app_js
+    assert '"✦ Plan"' in app_js or "'✦ Plan'" in app_js
+    assert ".work-result" in css and ".answer-card" in css
+    assert "flex-direction: column" in css
+
+    # 2. Current open session badge & highlight in drawer
+    assert "is-current" in app_js and "session-current-badge" in app_js
+    assert ".session-row.is-current" in css
+
+    # 3. Left-aligned borderless red text logout button
+    assert 'id="settings-logout" class="logout-button" type="button"' in html
+    assert ".logout-button" in css
+
+    # 4. Themed memory tree card styles
+    assert ".memory-tree-folder" in css and ".memory-tree-item" in css
+
+    # 5. Vertical spacing around Gateway SDK namespace pills
+    assert "#sdk-ns-tabs" in css
+
+    # 6. Borderless calendar filter toggles with color dots
+    assert 'class="cal-dot personal"' in html
+    assert 'class="cal-dot tool"' in html
+    assert 'class="cal-filter-chip cal-filter-personal"' in html
+    assert 'class="cal-filter-chip cal-filter-tools"' in html
+
+

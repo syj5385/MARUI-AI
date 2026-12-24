@@ -141,7 +141,10 @@ final class Sessions {
                     p.close();
                     c.open("");
                 });
-        if (!c.sid().isEmpty() && !c.isInstant()) item(c.current);
+        if (!c.sid().isEmpty() && !c.isInstant()) {
+            p.sectionLabel("현재 대화");
+            item(c.current);
+        }
         List<JSONObject> fixed = new ArrayList<>(),
                 normal = new ArrayList<>(),
                 services = new ArrayList<>();
@@ -234,12 +237,23 @@ final class Sessions {
     }
 
     View item(JSONObject s) {
-        View row = p.add(R.layout.item_session);
+        LinearLayout row = (LinearLayout) p.add(R.layout.item_session);
         String id = session(s);
+        boolean active = !id.isEmpty() && id.equals(c.sid());
         TextView name = row.findViewById(R.id.sessionTitle);
         if (!service(s)) name.setSingleLine(true);
         name.setText((s.isNull("pinned_at") ? "" : "📌 ") + title(s));
-        if (id.equals(c.sid())) row.setBackground(a.theme.shape(a.theme.soft, 10, false));
+        if (active) {
+            row.setBackground(a.theme.accentLeftCard(a.theme.primarySoft, a.theme.primary, 12));
+            name.setTypeface(a.theme.face, Typeface.BOLD);
+            name.setTextColor(a.theme.textMain);
+            TextView openBadge = p.badge("열림", false);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.setMarginEnd(a.theme.dp(6));
+            int ageIdx = row.indexOfChild(row.findViewById(R.id.age));
+            row.addView(openBadge, Math.max(1, ageIdx), blp);
+            row.setSelected(true);
+        }
         itemInfo(row.findViewById(R.id.age), s);
         LinearLayout dots = row.findViewById(R.id.tagDots);
         for (Iterator<String> it = tags.keys(); it.hasNext() && dots.getChildCount() < 3; ) {

@@ -138,15 +138,11 @@ final class CalendarPanel {
         dot.setBounds(0, 0, theme.dp(8), theme.dp(8));
         box.setCompoundDrawablesRelative(dot, null, null, null);
         box.setCompoundDrawablePadding(theme.dp(6));
-        box.setBackground(
-                theme.pill(
-                        checked ? (isTools ? theme.secondarySoft : theme.primarySoft) : theme.bgSubtle,
-                        checked ? 0 : theme.border));
-        box.setPadding(theme.dp(12), theme.dp(4), theme.dp(10), theme.dp(4));
-        box.setMinHeight(theme.dp(38));
-        box.setTextSize(theme.font * .86f);
-        box.setTextColor(
-                checked ? (isTools ? theme.secondaryReadable : theme.primary) : theme.textMuted);
+        box.setBackground(null);
+        box.setPadding(theme.dp(4), theme.dp(4), theme.dp(4), theme.dp(4));
+        box.setMinHeight(theme.dp(40));
+        box.setTextSize(theme.font * .9f);
+        box.setTextColor(checked ? theme.textMain : theme.textMuted);
         box.setEnabled(data != null && !filtering);
         box.setChecked(checked);
         box.setOnCheckedChangeListener(

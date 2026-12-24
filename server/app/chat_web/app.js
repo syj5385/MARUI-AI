@@ -1269,7 +1269,7 @@ function updateControls() {
   const planBtn = el("plan-toggle");
   planBtn.setAttribute("aria-pressed", String(plan));
   planBtn.classList.toggle("sec-on", plan);
-  planBtn.textContent = plan ? "✦ Plan ON" : "✦ Plan OFF";
+  planBtn.textContent = "✦ Plan";
   planBtn.disabled = sending || useMaruiExecution();
   const serviceChannel = isServiceChannel();
   const active = activeTurnFor();
@@ -1518,6 +1518,10 @@ function renderSessionItem(session) {
   const item = node("li", "session-row");
   const service = isServiceChannel(session);
   const current = session.session_id === selected?.session_id;
+  if (current) {
+    item.classList.add("is-current");
+    meta.prepend(node("span", "badge-pri session-current-badge", "열림"));
+  }
   if (service && current) {
     item.append(button);
     return item;

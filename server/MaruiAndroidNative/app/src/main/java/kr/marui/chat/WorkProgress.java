@@ -260,13 +260,9 @@ public final class WorkProgress extends LinearLayout {
         boolean hasTokens = !active && !tokenSummary(data).isEmpty();
         if (!active && !summary.isEmpty()) {
             boolean failed = "failed".equals(str(data, "status"));
-            lines.setBackground(
-                    t.strokeShape(
-                            failed ? t.dangerSoft : t.secondarySoft,
-                            12,
-                            failed ? t.danger : t.border));
+            lines.setBackground(null);
             lines.setTextColor(failed ? t.danger : t.secondarySoftReadable);
-            lines.setPadding(t.dp(12), t.dp(7), t.dp(12), t.dp(7));
+            lines.setPadding(0, t.dp(2), 0, t.dp(4));
             lines.setText(summary + (expanded && hasTokens ? breakdownText(data) : ""));
         } else {
             lines.setBackground(null);

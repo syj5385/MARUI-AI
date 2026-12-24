@@ -129,8 +129,8 @@ public class ScheduleCardsTest {
             turn.remove("schedules");
             adapter.onBindViewHolder(holder, 0);
             assertEquals(0, narrow.getChildCount());
-            assertNotNull(row.findViewById(R.id.contentBox).getBackground());
-            assertEquals(16, row.findViewById(R.id.contentBox).getPaddingStart());
+            assertNull(row.findViewById(R.id.contentBox).getBackground());
+            assertEquals(0, row.findViewById(R.id.contentBox).getPaddingStart());
         }
     }
 

@@ -62,11 +62,14 @@ final class Settings {
         LinearLayout feedbackCard = p.cardList();
         p.cardRow(feedbackCard, "개선 요구사항", () -> new Improvements(a).refresh());
 
-        p.footer.setGravity(Gravity.CENTER);
+        p.footer.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         Button logout = p.action(a.getString(R.string.logout_text), a::confirmLogout);
-        logout.setTag("danger-btn");
-        logout.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        logout.setTag("danger");
+        logout.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        logout.setPadding(t.dp(12), t.dp(10), t.dp(16), t.dp(10));
+        logout.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
         t.paint(logout);
+        logout.setTypeface(t.face, android.graphics.Typeface.BOLD);
     }
 
     private void displayOptions() {
@@ -568,26 +571,180 @@ final class Settings {
                                 }));
     }
 
+    private static String docSubtitle(String name) {
+        return switch (name) {
+            case "AGENTS.md" -> "공통 행동 지침";
+            case "IDENTITY.md" -> "이름과 역할";
+            case "SOUL.md" -> "성격과 말투";
+            case "USER.md" -> "호칭과 공통 선호";
+            case "MEMORY.md" -> "장기기억 요약";
+            case "BOOTSTRAP.md" -> "초기 실행 안내";
+            default -> "";
+        };
+    }
+
+    private static String folderSubtitle(String folder, boolean knowledgeLayout) {
+        return switch (folder) {
+            case "instructions/" -> "상황별 상세 지침";
+            case "preferences/" -> "업무별 선호 설정";
+            case "knowledge/" -> "주제별 사실 및 결정";
+            case "memory/" -> knowledgeLayout ? "날짜별 일지 · 자동 선택 제외" : "기록 보관";
+            default -> "";
+        };
+    }
+
+    private void attachDocIcon(View row, int tintColor) {
+        TextView lbl = row.findViewById(R.id.label);
+        android.graphics.drawable.Drawable icon = a.getDrawable(R.drawable.ic_document);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setTint(tintColor);
+            int sz = t.dp(18);
+            icon.setBounds(0, 0, sz, sz);
+            lbl.setCompoundDrawablesRelative(icon, null, null, null);
+            lbl.setCompoundDrawablePadding(t.dp(10));
+        }
+    }
+
     void documents(String root) {
         Page p = new Page(a, "대화 지침 및 장기기억");
         p.load(
                 () -> api.get(root + "/documents"),
                 data -> {
-                    if ("knowledge".equals(str(data, "memory_layout")))
-                        p.text("여러 대화에서 쓸 사실과 결정은 knowledge/에 주제별로, 날짜별 일지는 memory/에 보관합니다. instructions/, preferences/, knowledge/ 문서 첫머리의 두 --- 사이에 description을 1~150자로 적으세요. 용도와 적용 범위만 적고 개인정보와 비밀값은 제외하세요. 날짜별 일지는 자동 기억 선택에서 제외됩니다.");
+                    boolean knowledgeLayout = "knowledge".equals(str(data, "memory_layout"));
+                    if (knowledgeLayout) {
+                        LinearLayout noteCard = new LinearLayout(a);
+                        noteCard.setOrientation(LinearLayout.VERTICAL);
+                        noteCard.setTag("memory-card");
+                        noteCard.setPadding(t.dp(16), t.dp(13), t.dp(14), t.dp(13));
+                        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
+                        nlp.bottomMargin = t.dp(12);
+                        p.body.addView(noteCard, nlp);
+
+                        TextView noteTitle = new TextView(a);
+                        noteTitle.setTag("small");
+                        noteTitle.setText("기억 문서 작성 안내");
+                        noteTitle.setTextColor(t.secondarySoftReadable);
+                        noteTitle.setTypeface(t.face, android.graphics.Typeface.BOLD);
+                        noteCard.addView(noteTitle);
+
+                        TextView noteBody = new TextView(a);
+                        noteBody.setTag("small");
+                        noteBody.setText(
+                                "여러 대화에서 쓸 사실과 결정은 knowledge/에 주제별로, 날짜별 일지는 memory/에 보관합니다."
+                                        + " instructions/, preferences/, knowledge/ 문서 첫머리의 두 --- 사이에"
+                                        + " description을 1~150자로 적으세요. 용도와 적용 범위만 적고 개인정보와 비밀값은"
+                                        + " 제외하세요. 날짜별 일지는 자동 기억 선택에서 제외됩니다.");
+                        noteBody.setPadding(0, t.dp(5), 0, 0);
+                        noteBody.setLineSpacing(0f, 1.25f);
+                        noteCard.addView(noteBody);
+                        t.paint(noteCard);
+                        noteTitle.setTextColor(t.secondarySoftReadable);
+                        noteTitle.setTypeface(t.face, android.graphics.Typeface.BOLD);
+                    }
                     JSONArray paths = arr(data, "paths");
+                    if (paths.length() == 0) {
+                        p.emptyCard("📄", "등록된 문서가 없습니다.", "대화를 시작하면 기본 지침과 기억 문서가 여기에 표시됩니다.");
+                        return;
+                    }
+                    List<String> rootFiles = new ArrayList<>();
+                    Map<String, List<String>> folders = new LinkedHashMap<>();
                     for (int i = 0; i < paths.length(); i++) {
                         String file = paths.optString(i);
-                        if (file.endsWith("/")) p.heading("▾ " + file);
-                        else
-                            p.row(
-                                    file,
-                                    () ->
-                                            document(
-                                                    root + "/documents/" + Uri.encode(file, "/"),
-                                                    file));
+                        if (file.endsWith("/")) {
+                            folders.computeIfAbsent(file, k -> new ArrayList<>());
+                        } else if (file.contains("/")) {
+                            String dir = file.substring(0, file.indexOf('/') + 1);
+                            folders.computeIfAbsent(dir, k -> new ArrayList<>()).add(file);
+                        } else {
+                            rootFiles.add(file);
+                        }
                     }
-                    if (paths.length() == 0) p.text("등록된 문서가 없습니다.");
+                    if (!rootFiles.isEmpty()) {
+                        p.sectionLabel("핵심 문서");
+                        LinearLayout coreCard = p.cardList();
+                        for (String file : rootFiles) {
+                            View row =
+                                    p.cardRow(
+                                            coreCard,
+                                            file,
+                                            docSubtitle(file),
+                                            "",
+                                            false,
+                                            () ->
+                                                    document(
+                                                            root
+                                                                    + "/documents/"
+                                                                    + Uri.encode(file, "/"),
+                                                            file));
+                            attachDocIcon(row, t.primary);
+                        }
+                    }
+                    if (!folders.isEmpty()) {
+                        p.sectionLabel("폴더별 문서");
+                        for (Map.Entry<String, List<String>> entry : folders.entrySet()) {
+                            String dir = entry.getKey();
+                            List<String> children = entry.getValue();
+                            LinearLayout folderCard = p.cardList();
+                            boolean[] open = {true};
+                            List<View> childViews = new ArrayList<>();
+                            View header =
+                                    p.cardRow(
+                                            folderCard,
+                                            dir,
+                                            folderSubtitle(dir, knowledgeLayout),
+                                            children.size() + "개",
+                                            true,
+                                            () -> {});
+                            header.<TextView>findViewById(R.id.label)
+                                    .setTypeface(t.face, android.graphics.Typeface.BOLD);
+                            ImageView chevron = header.findViewById(R.id.chevron);
+                            chevron.setRotation(90f);
+                            for (String file : children) {
+                                String shortName =
+                                        file.startsWith(dir)
+                                                ? file.substring(dir.length())
+                                                : file;
+                                View divider = new View(a);
+                                divider.setTag("line");
+                                folderCard.addView(
+                                        divider,
+                                        new LinearLayout.LayoutParams(-1, Math.max(1, t.dp(1))));
+                                t.paint(divider);
+                                childViews.add(divider);
+
+                                LinearLayout row =
+                                        (LinearLayout)
+                                                a.getLayoutInflater()
+                                                        .inflate(
+                                                                R.layout.item_setting,
+                                                                folderCard,
+                                                                false);
+                                row.setPadding(t.dp(24), t.dp(2), t.dp(14), t.dp(2));
+                                row.<TextView>findViewById(R.id.label).setText(shortName);
+                                row.findViewById(R.id.detail).setVisibility(View.GONE);
+                                row.setContentDescription(file);
+                                row.setOnClickListener(
+                                        v ->
+                                                document(
+                                                        root
+                                                                + "/documents/"
+                                                                + Uri.encode(file, "/"),
+                                                        file));
+                                folderCard.addView(row);
+                                t.paint(row);
+                                attachDocIcon(row, t.textMuted);
+                                childViews.add(row);
+                            }
+                            header.setOnClickListener(
+                                    v -> {
+                                        open[0] = !open[0];
+                                        chevron.setRotation(open[0] ? 90f : 0f);
+                                        for (View cv : childViews)
+                                            cv.setVisibility(open[0] ? View.VISIBLE : View.GONE);
+                                    });
+                        }
+                    }
                 });
     }
 
@@ -596,27 +753,33 @@ final class Settings {
         p.load(
                 () -> api.get(path),
                 file -> {
-                    MarkdownBlocks.add(a, p.body, str(file, "content"), a.theme.font);
-                    p.action(
-                            "편집",
-                            () ->
-                                    Page.edit(
-                                            a,
-                                            name,
-                                            str(file, "content"),
-                                            1000000,
-                                            (editor, s) ->
-                                                    editor.save(
-                                                            () ->
-                                                                    api.saveDocument(
-                                                                            path,
-                                                                            s,
-                                                                            file.get("revision")),
-                                                            fresh -> {
-                                                                editor.close();
-                                                                p.close();
-                                                                document(path, name);
-                                                            })));
+                    LinearLayout docCard = p.card();
+                    MarkdownBlocks.add(a, docCard, str(file, "content"), a.theme.font);
+                    Button editBtn =
+                            p.action(
+                                    "편집",
+                                    () ->
+                                            Page.edit(
+                                                    a,
+                                                    name,
+                                                    str(file, "content"),
+                                                    1000000,
+                                                    (editor, s) ->
+                                                            editor.save(
+                                                                    () ->
+                                                                            api.saveDocument(
+                                                                                    path,
+                                                                                    s,
+                                                                                    file.get(
+                                                                                            "revision")),
+                                                                    fresh -> {
+                                                                        editor.close();
+                                                                        p.close();
+                                                                        document(path, name);
+                                                                    })));
+                    editBtn.setTag("primary");
+                    editBtn.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                    t.paint(editBtn);
                 });
     }
 

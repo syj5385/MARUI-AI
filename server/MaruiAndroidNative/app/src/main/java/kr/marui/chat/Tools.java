@@ -649,7 +649,10 @@ final class Tools {
                     LinearLayout pills = new LinearLayout(a);
                     pills.setOrientation(LinearLayout.HORIZONTAL);
                     scroller.addView(pills, new ViewGroup.LayoutParams(-2, -2));
-                    p.body.addView(scroller, new LinearLayout.LayoutParams(-1, -2));
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+                    slp.topMargin = p.t.dp(12);
+                    slp.bottomMargin = p.t.dp(14);
+                    p.body.addView(scroller, slp);
                     LinearLayout listHost = p.add(R.layout.item_vertical);
                     String[] activeNs = {"전체"};
                     List<Button> pillBtns = new ArrayList<>();

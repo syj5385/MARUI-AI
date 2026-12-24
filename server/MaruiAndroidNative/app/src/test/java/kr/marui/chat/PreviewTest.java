@@ -694,11 +694,12 @@ public class PreviewTest {
                     row.layout(0, 0, pixels, row.getMeasuredHeight());
                     View sent = row.findViewById(R.id.user),
                             answer = row.findViewById(R.id.contentBox);
-                    assertEquals(Math.round(pixels * percent / 100f), answer.getWidth());
-                    assertTrue(sent.getWidth() <= answer.getWidth());
-                    if (prompt.length() > 50) assertEquals(answer.getWidth(), sent.getWidth());
-                    else if (answer.getWidth() >= 280)
-                        assertTrue(sent.getWidth() < answer.getWidth());
+                    int cardWidth = Math.round(pixels * percent / 100f);
+                    assertEquals(pixels, answer.getWidth());
+                    assertTrue(sent.getWidth() <= cardWidth);
+                    if (prompt.length() > 50) assertEquals(cardWidth, sent.getWidth());
+                    else if (cardWidth >= 280)
+                        assertTrue(sent.getWidth() < cardWidth);
                     assertTrue(sent.getWidth() >= row.findViewById(R.id.copy).getWidth());
                     assertEquals(answer.getWidth(), row.findViewById(R.id.footer).getWidth());
                     assertEquals(pixels, sent.getRight());

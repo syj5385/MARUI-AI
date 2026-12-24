@@ -399,8 +399,9 @@ final class Chat {
                 !service && current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
         remote.setEnabled(!busy);
         Button plan = view.findViewById(R.id.plan);
-        plan.setText(draft.plan ? "✦ Plan ON" : "✦ Plan OFF");
-        plan.setTextColor(draft.plan ? a.theme.secondarySoftReadable : a.theme.textMain);
+        plan.setText("✦ Plan");
+        plan.setContentDescription(draft.plan ? "Plan 켜짐" : "Plan 꺼짐");
+        plan.setTextColor(draft.plan ? a.theme.secondarySoftReadable : a.theme.textMuted);
         plan.setTypeface(a.theme.face, draft.plan ? Typeface.BOLD : Typeface.NORMAL);
         plan.setBackground(
                 draft.plan
@@ -418,9 +419,24 @@ final class Chat {
         String shortModel =
                 str(draft.model, "name", str(draft.model, "id", "모델"))
                         .replaceFirst("(?i)^GPT[- ](\\d+(?:\\.\\d+)*)(?:[- ])(.+)$", "$1 $2");
-        model.setText(shortModel + " · " + level + " ▾");
+        android.text.SpannableStringBuilder modelText =
+                new android.text.SpannableStringBuilder(shortModel);
+        modelText.append("\n");
+        int reasonStart = modelText.length();
+        modelText.append(level).append(" ▾");
+        modelText.setSpan(
+                new android.text.style.RelativeSizeSpan(.78f),
+                reasonStart,
+                modelText.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        modelText.setSpan(
+                new android.text.style.ForegroundColorSpan(a.theme.textMuted),
+                reasonStart,
+                modelText.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        model.setText(modelText);
         model.setContentDescription("모델 및 추론 수준 · " + shortModel + " · " + level);
-        model.setBackground(a.theme.pill(a.theme.bgSubtle, a.theme.border));
+        model.setBackground(a.theme.shape(a.theme.bgSubtle, 14, true));
         model.setTextColor(a.theme.textMain);
         TextView note = view.findViewById(R.id.note);
         note.setText(
