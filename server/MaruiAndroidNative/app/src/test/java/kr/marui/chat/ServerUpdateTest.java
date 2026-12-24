@@ -196,7 +196,7 @@ public class ServerUpdateTest {
         find(host, "웹 검색").performClick();
         host.removeAllViews();
         chat.transcript.approvals(host, prompt, "/turn");
-        assertTrue(((CheckBox) find(host, "웹 검색")).isChecked());
+        assertTrue(((Switch) find(host, "웹 검색")).isChecked());
         find(host, "선택한 스킬 수정 허용").performClick();
         await(() -> writes.size() == 1);
         assertEquals("one", arr(writes.get(0), "skills").getString(0));
@@ -272,7 +272,7 @@ public class ServerUpdateTest {
         assertNotNull(find(host, "이번만 허용"));
         host.findViewById(R.id.approvalToggle).performClick();
         Appearance t = a.theme;
-        assertEquals(26, arr(t.labels, "themes").length());
+        assertEquals(10, arr(t.labels, "themes").length());
         for (JSONObject theme : rows(t.labels, "themes")) {
             t.prefs.edit().putString("marui-chat-theme", str(theme, "id")).apply();
             t.load();

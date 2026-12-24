@@ -1,7 +1,7 @@
 <resources>
     <style name="Marui" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/initial</item>
-        <item name="android:colorAccent">#60606A</item>
+        <item name="android:colorAccent">#3B624B</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>

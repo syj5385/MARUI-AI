@@ -1,3 +1,4 @@
 <Button xmlns:android="http://schemas.android.com/apk/res/android" style="@style/Action"
-    android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-    android:paddingHorizontal="2dp" android:tag="small" android:maxLines="2" android:minHeight="46dp"/>
+    android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:paddingHorizontal="14dp" android:paddingVertical="6dp"
+    android:tag="small" android:maxLines="1" android:minHeight="38dp"/>

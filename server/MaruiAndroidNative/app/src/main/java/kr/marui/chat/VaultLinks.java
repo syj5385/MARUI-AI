@@ -120,7 +120,7 @@ final class VaultLinks {
                                                             link)
                                                     .open());
                         else edit.setVisibility(View.GONE);
-                        CheckBox box = row.findViewById(R.id.choice);
+                        Switch box = row.findViewById(R.id.choice);
                         box.setContentDescription(name + " · " + info + " · " + status);
                         box.setOnCheckedChangeListener(
                                 (v, on) -> {

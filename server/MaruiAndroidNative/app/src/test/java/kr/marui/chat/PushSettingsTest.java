@@ -134,14 +134,15 @@ public class PushSettingsTest {
             assertEquals(View.VISIBLE,item(body,"시작 시간").getVisibility());
             assertEquals("23:00",item(body,"시작 시간").<EditText>findViewById(R.id.field).getText().toString());
             item(body,"이 기기에서 앱 알림 설정").performClick();
-            assertNotNull(item(a.dialogs.get(2).findViewById(R.id.body),"켜기"));
+            assertNotNull(CardTest.find(a.dialogs.get(2).findViewById(R.id.body),"이 기기에서 앱 알림 받기"));
             a.dialogs.get(2).dismiss();
             boolean clicked = false;
             for (int i=0; i<body.getChildCount(); i++) {
-                CheckBox option=body.getChildAt(i).findViewById(R.id.choice);
+                Switch option=body.getChildAt(i).findViewById(R.id.choice);
                 if (option!=null && "AI 직접 알림".contentEquals(option.getContentDescription())) {
                     assertTrue(option.isChecked());
                     option.performClick();
+                    await(() -> server.saved!=null && !server.saved.optBoolean("notify_requested", true));
                 }
                 if (option!=null && "즉시 실행 도구 결과".contentEquals(option.getContentDescription())) {
                     assertFalse(option.isChecked());
@@ -150,9 +151,7 @@ public class PushSettingsTest {
                 }
             }
             assertTrue(clicked);
-            LinearLayout actions = a.dialogs.get(1).findViewById(R.id.decisions);
-            actions.getChildAt(actions.getChildCount()-1).performClick();
-            await(() -> server.saved!=null);
+            await(() -> server.saved!=null && server.saved.optBoolean("notify_direct"));
             assertTrue(server.saved.getBoolean("notify_direct"));
             assertFalse(server.saved.getBoolean("notify_requested"));
             assertTrue(server.saved.getBoolean("skip_open"));

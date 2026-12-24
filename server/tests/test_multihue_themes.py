@@ -1,0 +1,184 @@
+"""Verification tests for the 10 Multi-Hue theme system (Web + Android Single Source of Truth)."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CHAT_WEB = ROOT / "app" / "chat_web"
+KEY_WEB = ROOT / "app" / "key_web"
+HOME_WEB = ROOT / "app" / "home_web"
+ANDROID_ASSETS = ROOT / "MaruiAndroidNative" / "app" / "src" / "main" / "assets"
+
+EXPECTED_TOKENS = (
+    "bgBase",
+    "bgSurface",
+    "bgSubtle",
+    "textMain",
+    "textMuted",
+    "border",
+    "primary",
+    "primaryContrast",
+    "primarySoft",
+    "secondary",
+    "secondaryContrast",
+    "secondarySoft",
+    "danger",
+    "dangerSoft",
+)
+
+
+def _luminance(hex_color: str) -> float:
+    r, g, b = (int(hex_color[i : i + 2], 16) / 255.0 for i in (1, 3, 5))
+
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def _contrast(fg: str, bg: str) -> float:
+    l1, l2 = _luminance(fg), _luminance(bg)
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_single_source_of_truth_parity():
+    web_themes = json.loads((CHAT_WEB / "themes.json").read_text(encoding="utf-8"))
+    android_themes = json.loads((ANDROID_ASSETS / "themes.json").read_text(encoding="utf-8"))
+    android_ui = json.loads((ANDROID_ASSETS / "ui.json").read_text(encoding="utf-8"))
+
+    assert web_themes == android_themes
+    themes = web_themes["themes"]
+    assert len(themes) == 10
+    assert sum(1 for t in themes if not t["isDark"]) == 6
+    assert sum(1 for t in themes if t["isDark"]) == 4
+    assert web_themes["defaultThemeId"] == "botanical-terracotta"
+
+    assert len(android_ui["themes"]) == 10
+    for src, ui_entry in zip(themes, android_ui["themes"]):
+        assert ui_entry["id"] == src["id"]
+        assert ui_entry["name"] == src["nameKo"]
+        assert ui_entry["isDark"] == src["isDark"]
+        for key in EXPECTED_TOKENS:
+            assert ui_entry[key] == src["tokens"][key]
+
+
+def test_themes_css_defines_all_10_themes_and_14_tokens():
+    web_themes = json.loads((CHAT_WEB / "themes.json").read_text(encoding="utf-8"))["themes"]
+    css_text = (CHAT_WEB / "themes.css").read_text(encoding="utf-8")
+
+    for theme in web_themes:
+        selector = f'[data-theme="{theme["id"]}"]'
+        assert selector in css_text
+        for token_value in theme["tokens"].values():
+            assert token_value in css_text
+
+
+def test_all_10_themes_wcag_aa_contrast():
+    web_themes = json.loads((CHAT_WEB / "themes.json").read_text(encoding="utf-8"))["themes"]
+    for theme in web_themes:
+        tok = theme["tokens"]
+        # Main text against base & surface must pass WCAG AA (>= 4.5)
+        assert _contrast(tok["textMain"], tok["bgBase"]) >= 4.5, theme["id"]
+        assert _contrast(tok["textMain"], tok["bgSurface"]) >= 4.5, theme["id"]
+        assert _contrast(tok["textMain"], tok["bgSubtle"]) >= 4.5, theme["id"]
+        # Muted text must remain readable (>= 4.0)
+        assert _contrast(tok["textMuted"], tok["bgBase"]) >= 4.0, theme["id"]
+        assert _contrast(tok["textMuted"], tok["bgSurface"]) >= 4.5, theme["id"]
+        # Primary button contrast
+        assert _contrast(tok["primaryContrast"], tok["primary"]) >= 4.5, theme["id"]
+        # Dark elevation hierarchy: bgBase < bgSurface < bgSubtle
+        if theme["isDark"]:
+            assert _luminance(tok["bgBase"]) < _luminance(tok["bgSurface"]) < _luminance(tok["bgSubtle"])
+
+
+def test_web_stylesheets_have_no_hardcoded_colors():
+    hex_re = re.compile(r"(?:light-dark\(|#[0-9a-fA-F]{3,8}\b)")
+    for css_path in (CHAT_WEB / "style.css", KEY_WEB / "style.css", HOME_WEB / "style.css"):
+        text = css_path.read_text(encoding="utf-8")
+        # Ignore CSS ID selectors like #add-skill (followed by letter/hyphen, not pure hex color value)
+        for line in text.splitlines():
+            stripped = line.strip()
+            if ":" not in stripped:
+                continue
+            prop_val = stripped.split(":", 1)[1]
+            assert not hex_re.search(prop_val), f"Hardcoded color in {css_path.name}: {stripped}"
+
+
+def test_all_web_pages_load_themes_css_and_theme_js():
+    pages = (
+        CHAT_WEB / "index.html",
+        CHAT_WEB / "updates.html",
+        CHAT_WEB / "offline.html",
+        KEY_WEB / "index.html",
+        HOME_WEB / "index.html",
+    )
+    for page in pages:
+        html = page.read_text(encoding="utf-8")
+        assert "/conversions/themes.css" in html, page.name
+        assert "/conversions/theme.js" in html, page.name
+
+
+def test_theme_js_runtime_switches_all_10_themes_and_migrates_legacy():
+    web_themes = json.loads((CHAT_WEB / "themes.json").read_text(encoding="utf-8"))["themes"]
+    theme_js = (CHAT_WEB / "theme.js").read_text(encoding="utf-8")
+    probe = f"""
+const store = new Map();
+const rootStyle = new Map();
+const rootAttrs = new Map();
+const rootDataset = {{}};
+const meta = {{ content: "" }};
+global.window = {{
+  matchMedia: () => ({{ matches: false, addEventListener() {{}} }}),
+  addEventListener() {{}},
+  dispatchEvent() {{}},
+}};
+global.Event = class Event {{ constructor(type) {{ this.type = type; }} }};
+global.navigator = {{ userAgent: "Mozilla/5.0" }};
+global.localStorage = {{
+  getItem: k => store.has(k) ? store.get(k) : null,
+  setItem: (k, v) => store.set(k, String(v)),
+}};
+global.document = {{
+  addEventListener() {{}},
+  querySelector: () => meta,
+  documentElement: {{
+    dataset: rootDataset,
+    style: {{ setProperty: (k, v) => rootStyle.set(k, v), colorScheme: "" }},
+    setAttribute: (k, v) => rootAttrs.set(k, v),
+  }},
+}};
+{theme_js}
+const results = [];
+for (const preset of window.chatTheme.presets) {{
+  window.chatTheme.set(preset.id);
+  results.push({{
+    id: preset.id,
+    dataTheme: rootAttrs.get("data-theme"),
+    bgBase: rootStyle.get("--bg-base"),
+    primary: rootStyle.get("--primary"),
+    secondary: rootStyle.get("--secondary"),
+    themeColor: meta.content,
+  }});
+}}
+window.chatTheme.set("rosewood-amber");
+const migrated = rootAttrs.get("data-theme");
+window.chatTheme.set("auto");
+const autoLight = rootAttrs.get("data-theme");
+console.log(JSON.stringify({{ count: results.length, results, migrated, autoLight }}));
+"""
+    out = subprocess.check_output(["node", "-e", probe], text=True)
+    data = json.loads(out)
+    assert data["count"] == 10
+    assert data["migrated"] == "espresso-rose"
+    assert data["autoLight"] == "botanical-terracotta"
+    for expected, actual in zip(web_themes, data["results"]):
+        assert actual["dataTheme"] == expected["id"]
+        assert actual["bgBase"] == expected["tokens"]["bgBase"]
+        assert actual["primary"] == expected["tokens"]["primary"]
+        assert actual["secondary"] == expected["tokens"]["secondary"]
+        assert actual["themeColor"] == expected["tokens"]["bgBase"]

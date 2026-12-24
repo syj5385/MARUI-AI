@@ -33,7 +33,7 @@ final class Chat {
     final HistoryLayout history;
     final Transcript transcript;
     final ImageButton send;
-    final CheckBox remote;
+    final Switch remote;
     JSONObject current = obj();
     Draft draft = new Draft();
     private final Map<String, RunWatcher> watchers = new HashMap<>();
@@ -100,13 +100,16 @@ final class Chat {
                     if (a.drawer != null) a.drawer.close(true);
                     open("");
                 });
-        // The login screen shares this header but never constructs a Chat.
-        view.findViewById(R.id.speech).setVisibility(View.VISIBLE);
-        click(view, R.id.speech, () -> {
-            if (a.drawer != null) a.drawer.close(true);
-            a.keyboard(false);
-            new Improvements(a).refresh();
-        });
+        // Topbar stays uncluttered: long-press the cat mascot (or open Settings) for Improvements.
+        view.findViewById(R.id.speech).setVisibility(View.GONE);
+        view.findViewById(R.id.brand)
+                .setOnLongClickListener(
+                        v -> {
+                            if (a.drawer != null) a.drawer.close(true);
+                            a.keyboard(false);
+                            new Improvements(a).refresh();
+                            return true;
+                        });
         click(view, R.id.resultInbox, () -> {
             if (a.drawer != null) a.drawer.close(true);
             new ResultCenter(this).list();
@@ -355,8 +358,11 @@ final class Chat {
                 !service && current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
         remote.setEnabled(!busy);
         Button plan = view.findViewById(R.id.plan);
-        plan.setTextColor(draft.plan ? a.theme.accent : a.theme.muted);
-        plan.setBackground(draft.plan ? a.theme.shape(a.theme.soft, 10, false) : null);
+        plan.setTextColor(draft.plan ? a.theme.secondarySoftReadable : a.theme.textMain);
+        plan.setBackground(
+                draft.plan
+                        ? a.theme.strokeShape(a.theme.secondarySoft, 999, a.theme.secondary)
+                        : a.theme.strokeShape(a.theme.bgSubtle, 999, a.theme.border));
         plan.setSelected(draft.plan);
         plan.setEnabled(!external && !sending);
         TextView model = view.findViewById(R.id.model);

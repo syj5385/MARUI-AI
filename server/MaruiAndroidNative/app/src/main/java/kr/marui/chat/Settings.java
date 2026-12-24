@@ -47,6 +47,7 @@ final class Settings {
                 "일반 옵션",
                 () -> {
                     Page panel = new Page(a, "일반 옵션");
+                    TextView[] previewRef = {null};
                     panel.slider(
                             "화면 글자 크기",
                             14,
@@ -54,8 +55,18 @@ final class Settings {
                             t.font,
                             " px",
                             false,
+                            size -> {
+                                if (previewRef[0] != null) previewRef[0].setTextSize(size);
+                            },
                             value -> saveSize("marui-font", value));
-                    panel.text("손을 떼면 글자 크기가 적용되고 이 기기에 저장됩니다.");
+                    TextView preview =
+                            panel.text("미리보기: 집사야, 오늘 일정과 가계부 내역을 깔끔하게 정리해 뒀어요!");
+                    preview.setTag("subtle");
+                    t.paint(preview);
+                    preview.setTextSize(t.font);
+                    preview.setPadding(t.dp(12), t.dp(10), t.dp(12), t.dp(10));
+                    previewRef[0] = preview;
+                    panel.text("슬라이더를 움직이면 미리보기와 숫자가 바로 바뀝니다. 손을 떼면 전체 화면에 적용됩니다.");
                     attachmentOptions(panel);
                 });
         menuItem(p, "글꼴", () -> new DisplaySettings(a).fonts(new Page(a, "글꼴")));
@@ -69,9 +80,11 @@ final class Settings {
         p.heading("실행환경 관리");
         menuItem(p, "Task Runner", tools::runner);
         menuItem(p, "Tool Runner", tools::slots);
+        p.heading("지원 및 피드백");
+        menuItem(p, "개선 요구사항", () -> new Improvements(a).refresh());
         p.footer.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         Button logout = p.action(a.getString(R.string.logout_text), a::confirmLogout);
-        logout.setTag("danger");
+        logout.setTag("danger-btn");
         t.paint(logout);
     }
 
@@ -556,7 +569,7 @@ final class Settings {
                 index -> model[0] = models.get(index));
         Switch runner = p.toggle("ubuntu-runner 연결", item.optBoolean("ubuntu_runner"), null);
         p.heading("사용 스킬");
-        Map<String, CheckBox> skills = new LinkedHashMap<>();
+        Map<String, Switch> skills = new LinkedHashMap<>();
         JSONArray prev = arr(item, "skill_ids");
         for (JSONObject skill : rows(catalog, "skills")) {
             String k = str(skill, "id");

@@ -48,7 +48,7 @@ public class NativeTest {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a = controller.get();
             assertEquals("마루이", a.getString(R.string.app_name));
-            assertEquals(26, arr(a.theme.labels, "themes").length());
+            assertEquals(10, arr(a.theme.labels, "themes").length());
             assertTrue(a.findViewById(R.id.login).isShown());
             a.findViewById(R.id.connect).performClick();
             assertNotNull(((EditText) a.findViewById(R.id.gatewayKey)).getError());
@@ -92,7 +92,7 @@ public class NativeTest {
                     ((TextView) a.dialogs.get(0).findViewById(R.id.pageTitle))
                             .getText()
                             .toString());
-            a.theme.prefs.edit().putString("marui-chat-theme", "rosewood-amber").apply();
+            a.theme.prefs.edit().putString("marui-chat-theme", "obsidian-cyan").apply();
             a.applyTheme();
             assertTrue(a.theme.dark);
             assertEquals("한글 초안", a.primary.prompt.getText().toString());

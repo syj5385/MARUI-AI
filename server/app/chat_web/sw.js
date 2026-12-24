@@ -1,11 +1,12 @@
 "use strict";
 
-const CACHE_VERSION = "marui-pwa-v4";
+const CACHE_VERSION = "marui-pwa-v5";
 const PRECACHE_URLS = [
   "/offline.html",
-  "/keys/style.css?v=palettes-1",
-  "/conversions/style.css?v=palettes-1",
-  "/conversions/theme.js?v=white-1",
+  "/conversions/themes.css?v=multihue-1",
+  "/keys/style.css?v=multihue-1",
+  "/conversions/style.css?v=multihue-1",
+  "/conversions/theme.js?v=multihue-1",
   "/manifest.webmanifest",
   "/favicon.ico",
   "/apple-touch-icon.png",
@@ -27,7 +28,7 @@ const CACHE_FIRST_PATTERNS = [
 ];
 
 const STATIC_NETWORK_FIRST_PATTERNS = [
-  /^\/conversions\/(?:style\.css|app\.js|schedules\.js|theme\.js|skills\.js|updates\.js|pwa\.js)$/,
+  /^\/conversions\/(?:themes\.css|themes\.json|style\.css|app\.js|schedules\.js|theme\.js|skills\.js|updates\.js|pwa\.js|runner\.js|calendar\.js)$/,
   /^\/keys\/(?:style\.css|app\.js|actions\.js)$/,
   /^\/guides\/(?:style\.css|app\.js)$/,
 ];

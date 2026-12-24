@@ -79,10 +79,9 @@ public class ImprovementsTest {
             chat.open("");
             chat.prompt.setText("기존 초안");
             TextView speech = chat.view.findViewById(R.id.speech);
-            assertEquals("개선 요구!!", speech.getText().toString());
-            assertEquals(View.VISIBLE, speech.getVisibility());
+            assertEquals(View.GONE, speech.getVisibility());
             RenderTest.capture(a.findViewById(R.id.root), "board-chat");
-            speech.performClick();
+            assertTrue(chat.view.findViewById(R.id.brand).performLongClick());
             await(() -> find(top(), "다른 키의 의견") != null);
             RenderTest.capture(top().findViewById(R.id.page), "board-list");
             find(top(), "개선 요구 작성").performClick();
@@ -110,21 +109,6 @@ public class ImprovementsTest {
         root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
     }
 
-    private TextView visibleSpeech(Chat chat) {
-        TextView speech = chat.view.findViewById(R.id.speech);
-        assertTrue("개선 요구 말풍선 표시", speech.isShown());
-        assertTrue(speech.isClickable());
-        assertTrue("speech width=" + speech.getWidth(), speech.getWidth() >= a.theme.dp(44));
-        assertTrue(speech.getHeight() >= a.theme.dp(40));
-        assertEquals("개선 요구!!", speech.getText().toString());
-        assertTrue(speech.getLayout().getHeight() <= speech.getHeight());
-        android.graphics.Rect rect = new android.graphics.Rect();
-        assertTrue(speech.getGlobalVisibleRect(rect));
-        assertEquals(speech.getWidth(), rect.width());
-        assertEquals(speech.getHeight(), rect.height());
-        return speech;
-    }
-
     @Test
     @Config(qualifiers = "ko-rKR-w840dp-h600dp-land-mdpi")
     public void bothPanesOpenTheListWithoutSwitchingChats() throws Exception {
@@ -147,23 +131,12 @@ public class ImprovementsTest {
             a.primary.open(first);
             await(() -> a.primary.isInstant());
             measurePanes(840);
-            visibleSpeech(a.primary);
+            assertEquals(View.GONE, a.primary.view.findViewById(R.id.speech).getVisibility());
             a.split(second);
             await(() -> second.equals(a.secondary.sid()));
             measurePanes(840);
             for (Chat pane : new Chat[] {a.primary, a.secondary}) {
-                View speech = visibleSpeech(pane);
-                android.graphics.Rect bounds = new android.graphics.Rect();
-                speech.getDrawingRect(bounds);
-                ((ViewGroup) pane.view).offsetDescendantRectToMyCoords(speech, bounds);
-                long now = android.os.SystemClock.uptimeMillis();
-                for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
-                    MotionEvent event =
-                            MotionEvent.obtain(
-                                    now, now, action, bounds.centerX(), bounds.centerY(), 0);
-                    assertTrue(pane.view.dispatchTouchEvent(event));
-                    event.recycle();
-                }
+                assertTrue(pane.view.findViewById(R.id.brand).performLongClick());
                 await(() -> !a.dialogs.isEmpty() && find(top(), "개선 요구 작성") != null);
                 top().findViewById(R.id.back).performClick();
                 await(() -> a.dialogs.isEmpty());
@@ -176,12 +149,15 @@ public class ImprovementsTest {
             a.secondary.controls();
             for (int width : new int[] {600, 720, 840}) {
                 measurePanes(width);
-                visibleSpeech(a.primary);
-                visibleSpeech(a.secondary);
+                assertEquals(View.GONE, a.primary.view.findViewById(R.id.speech).getVisibility());
+                assertEquals(View.GONE, a.secondary.view.findViewById(R.id.speech).getVisibility());
+                assertTrue(a.primary.view.findViewById(R.id.brand).getWidth() > 0);
+                assertTrue(a.secondary.view.findViewById(R.id.brand).getWidth() > 0);
             }
             a.closePane(a.primary);
             measurePanes(840);
-            visibleSpeech(a.primary);
+            assertEquals(View.GONE, a.primary.view.findViewById(R.id.speech).getVisibility());
+            assertTrue(a.primary.view.findViewById(R.id.brand).getWidth() > 0);
         }
     }
 }

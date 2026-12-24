@@ -47,7 +47,6 @@ final class Sessions {
                     p.close();
                     new Settings(c).show();
                 });
-        click(p.page, R.id.drawerLogout, a::confirmLogout);
         click(
                 p.page,
                 R.id.drawerKeys,
@@ -147,13 +146,23 @@ final class Sessions {
             List<JSONObject> members = new ArrayList<>();
             for (JSONObject s : a.sessions)
                 if (child(tag, "members").optBoolean(session(s))) members.add(s);
-            folder(id, str(tag, "name"), members, Color.parseColor(str(tag, "color", "#556cd6")));
+            folder(id, str(tag, "name"), members, tagColor(tag));
         }
         p.heading("일반 세션");
         if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.muted);
         normal.forEach(this::item);
         if (a.nextOffset >= 0) p.row("더 보기", () -> a.loadSessions(a.nextOffset));
         folder("", "서비스 세션", services, a.theme.text);
+    }
+
+    private int tagColor(JSONObject tag) {
+        String raw = str(tag, "color");
+        if (raw.isEmpty()) return a.theme.primary;
+        try {
+            return Color.parseColor(raw);
+        } catch (IllegalArgumentException ignored) {
+            return a.theme.primary;
+        }
     }
 
     void folder(String id, String label, List<JSONObject> values, int color) {
@@ -222,8 +231,7 @@ final class Sessions {
             JSONObject tag = child(tags, it.next());
             if (!child(tag, "members").optBoolean(id)) continue;
             View dot = a.getLayoutInflater().inflate(R.layout.item_tag_dot, dots, false);
-            dot.setBackground(
-                    a.theme.shape(Color.parseColor(str(tag, "color", "#556cd6")), 7, false));
+            dot.setBackground(a.theme.shape(tagColor(tag), 7, false));
             dot.setContentDescription(str(tag, "name"));
             dots.addView(dot);
         }
@@ -359,14 +367,14 @@ final class Sessions {
 
     void editTags(String sid) {
         Page edit = new Page(a, "태그 설정", Page.Size.COMPACT);
-        Map<String, CheckBox> selected = new HashMap<>();
+        Map<String, Switch> selected = new HashMap<>();
         for (Iterator<String> it = tags.keys(); it.hasNext(); ) {
             String id = it.next();
             JSONObject t = child(tags, id);
-            CheckBox b = edit.check(str(t, "name"), child(t, "members").optBoolean(sid), null);
+            Switch b = edit.check(str(t, "name"), child(t, "members").optBoolean(sid), null);
             tagIcon(
                     ((View) b.getParent()).findViewById(R.id.choiceLabel),
-                    Color.parseColor(str(t, "color", "#556cd6")),
+                    tagColor(t),
                     true);
             selected.put(id, b);
             edit.action(edit.body, "편집", () -> editOne(edit, id, t, sid));

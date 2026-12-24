@@ -331,8 +331,8 @@ public class VaultLinksTest {
         find(edit, "변경 저장").performClick();
         assertTrue(server.saved.isEmpty());
         select("암호 (pin)에 사용할 필드").setSelection(1);
-        CheckBox first = (CheckBox) views(edit, R.id.choice).get(0),
-                second = (CheckBox) views(edit, R.id.choice).get(1);
+        Switch first = (Switch) views(edit, R.id.choice).get(0),
+                second = (Switch) views(edit, R.id.choice).get(1);
         assertTrue(first.isChecked());
         assertFalse(second.isChecked());
         first.performClick();

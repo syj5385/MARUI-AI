@@ -37,8 +37,8 @@ final class RunnerMonitor {
         t = p.t;
         api = a.api;
         slots = jobs;
-        fill = ColorUtils.blendARGB(t.dark ? 0xff51d6bc : 0xff0d9488, t.accent, .22f);
-        track = ColorUtils.blendARGB(t.muted, t.surface, .81f);
+        fill = t.primary;
+        track = t.bgSubtle;
         p.clear();
         refresh =
                 p.bar(jobs ? "공용 실행 슬롯" : "Ubuntu Runner 저장공간", this::load, null)
@@ -206,7 +206,8 @@ final class RunnerMonitor {
             button.setEnabled(enabled);
             button.setText(on ? "연결 켜짐" : "연결 꺼짐");
             button.setTextSize(t.font * .9f);
-            dot(button, on ? fill : track);
+            button.setTextColor(on ? t.secondaryReadable : t.textMuted);
+            dot(button, on ? t.secondary : track);
             button.setOnCheckedChangeListener(
                     (v, value) -> {
                         revision++;

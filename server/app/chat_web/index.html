@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="marui-chat-build" content="__CHAT_BUILD__">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#F4F4F5">
+  <meta name="theme-color" content="#F7F5F0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -14,15 +14,16 @@
   <link rel="icon" href="/conversions/cat-icon.svg?v=santa-cats" type="image/svg+xml">
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
-  <link rel="stylesheet" href="/keys/style.css?v=sdk-runtime-11">
-  <link rel="stylesheet" href="/conversions/style.css?v=token-cache-1">
-  <script src="/conversions/theme.js?v=white-1"></script>
+  <link rel="stylesheet" href="/conversions/themes.css?v=multihue-1">
+  <link rel="stylesheet" href="/keys/style.css?v=multihue-1">
+  <link rel="stylesheet" href="/conversions/style.css?v=multihue-1">
+  <script src="/conversions/theme.js?v=multihue-1"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=token-cache-1"></script>
+  <script defer src="/conversions/app.js?v=multihue-1"></script>
   <script defer src="/conversions/runner.js?v=first-setup-1"></script>
-  <script defer src="/conversions/schedules.js?v=first-setup-1"></script>
+  <script defer src="/conversions/schedules.js?v=multihue-1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
 </head>
@@ -30,7 +31,7 @@
   <header class="topbar chat-topbar">
     <button id="show-sessions" class="plain-icon" type="button" aria-label="대화 목록" aria-controls="sidebar" aria-expanded="false" title="대화 목록" hidden><span class="session-list-icon" aria-hidden="true"></span></button>
     <div class="brand-group">
-      <button id="brand-home" class="brand-cat" type="button" aria-label="새 대화" title="새 대화">
+      <button id="brand-home" class="brand-cat" type="button" aria-label="새 대화 (길게 누르면 개선 요구사항)" title="새 대화 (길게 누르면 개선 요구사항)">
         <svg aria-hidden="true" viewBox="0 0 64 64" width="36" height="36">
           <path class="cat-body" d="M9.5 29.5 8 9.6c-.1-1.6 1.7-2.6 3-1.6l11.6 8.6a27 27 0 0 1 18.8 0L53 8c1.3-1 3.1 0 3 1.6l-1.5 19.9c2 3.3 3 6.9 3 10.6C57.5 51.3 46 58 32 58S6.5 51.3 6.5 40.1c0-3.7 1-7.3 3-10.6Z"/>
           <path class="cat-ear" d="m13 14.6 7.4 5.6a28 28 0 0 0-6.6 5.4Zm38 0-7.4 5.6a28 28 0 0 1 6.6 5.4Z"/>
@@ -44,7 +45,6 @@
           <path class="cat-line" d="M32 46c0 2.4-1.8 3.8-4 3.8m4-3.8c0 2.4 1.8 3.8 4 3.8"/>
         </svg>
       </button>
-      <button id="show-improvements" class="cat-speech" type="button" title="개선 요구사항 보기" aria-haspopup="dialog" aria-controls="improvements" hidden>개선 요구!!</button>
     </div>
     <div class="topbar-actions">
       <button id="edit-service" class="button quiet session-icon" type="button" aria-label="서비스 세션 편집" aria-haspopup="dialog" aria-controls="service-editor" title="서비스 세션 편집" hidden data-action-icon="edit"><span aria-hidden="true">✎</span></button>
@@ -157,14 +157,30 @@
         </button>
         <a id="show-updates" class="plain-icon" href="/conversions/updates" aria-label="업데이트 내역" title="업데이트 내역"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 14.2 8.8 20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z"/><path d="M19 3v4M17 5h4"/></svg></a>
         <a class="plain-icon" href="/keys" aria-label="키 관리" title="키 관리"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5l2.5 2.5M14 9l2 2"/></svg></a>
-        <button id="logout" class="plain-button logout-button" type="button">로그아웃</button>
       </footer>
     </aside>
 
     <main class="chat-main">
 
       <div id="history" class="history" tabindex="0" aria-label="대화 기록">
-        <div id="welcome" class="welcome"><h2>집사야, 츄르 하나만 까주면 안 돼?</h2><p class="muted">모델과 추론 수준을 고른 뒤 질문을 보내세요.</p></div>
+        <div id="welcome" class="welcome">
+          <div class="welcome-mascot" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="44" height="44">
+              <path class="cat-body" d="M9.5 29.5 8 9.6c-.1-1.6 1.7-2.6 3-1.6l11.6 8.6a27 27 0 0 1 18.8 0L53 8c1.3-1 3.1 0 3 1.6l-1.5 19.9c2 3.3 3 6.9 3 10.6C57.5 51.3 46 58 32 58S6.5 51.3 6.5 40.1c0-3.7 1-7.3 3-10.6Z"/>
+              <path class="cat-ear" d="m13 14.6 7.4 5.6a28 28 0 0 0-6.6 5.4Zm38 0-7.4 5.6a28 28 0 0 1 6.6 5.4Z"/>
+              <ellipse class="cat-eye" cx="22.5" cy="36" rx="3.6" ry="4.4"/>
+              <ellipse class="cat-eye" cx="41.5" cy="36" rx="3.6" ry="4.4"/>
+              <circle class="cat-shine" cx="23.8" cy="34.4" r="1.3"/>
+              <circle class="cat-shine" cx="42.8" cy="34.4" r="1.3"/>
+              <ellipse class="cat-cheek" cx="15.5" cy="44" rx="3.6" ry="2.3"/>
+              <ellipse class="cat-cheek" cx="48.5" cy="44" rx="3.6" ry="2.3"/>
+              <path class="cat-nose" d="M29.6 41.8h4.8c.8 0 1.2.9.7 1.5l-2.4 2.3a1 1 0 0 1-1.4 0l-2.4-2.3c-.5-.6-.1-1.5.7-1.5Z"/>
+              <path class="cat-line" d="M32 46c0 2.4-1.8 3.8-4 3.8m4-3.8c0 2.4 1.8 3.8 4 3.8"/>
+            </svg>
+          </div>
+          <h2>집사야, 츄르 하나만 까주면 안 돼?</h2>
+          <p class="muted">모델과 추론 수준을 고른 뒤 질문을 보내세요.</p>
+        </div>
         <button type="button" class="button quiet" id="instant-retry" hidden>이전 대화 불러오기 재시도</button>
         <div id="messages"></div>
       </div>
@@ -543,6 +559,10 @@
             <button id="task-runner-settings-nav" class="settings-nav-item" type="button" aria-controls="task-runner-settings-panel">Task Runner</button>
             <button id="tool-runner-settings-nav" class="settings-nav-item" type="button" aria-controls="tool-runner-settings-panel">Tool Runner</button>
           </section>
+          <section class="settings-group" aria-labelledby="settings-group-feedback">
+            <h3 id="settings-group-feedback">지원 및 피드백</h3>
+            <button id="show-improvements" class="settings-nav-item" type="button" aria-haspopup="dialog" aria-controls="improvements" hidden>개선 요구사항</button>
+          </section>
         </div>
         <button id="settings-logout" class="settings-nav-item logout-button" type="button">로그아웃</button>
       </nav>
@@ -572,7 +592,8 @@
             <input id="font-size" class="reasoning-slider" type="range" min="14" max="22" step="1" value="16" aria-describedby="font-size-help">
             <div class="reasoning-slider-ticks muted" aria-hidden="true"><span>14 px</span><span>22 px</span></div>
           </div>
-          <p class="muted" id="font-size-help">슬라이더를 움직이면 숫자만 바뀝니다. 손을 떼면 글자 크기가 적용되고 이 브라우저나 앱에 저장됩니다.</p>
+          <div id="font-size-preview" class="font-size-preview" aria-live="polite">미리보기: 집사야, 오늘 일정과 가계부 내역을 깔끔하게 정리해 뒀어요!</div>
+          <p class="muted" id="font-size-help">슬라이더를 움직이면 미리보기와 숫자가 바로 바뀝니다. 손을 떼면 전체 화면에 적용되고 저장됩니다.</p>
           <p class="muted" id="font-size-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
         </div>
         <div class="common-settings-section">
@@ -589,7 +610,13 @@
         </div>
       </section>
       <section id="theme-settings-panel" class="settings-panel" aria-labelledby="theme-settings-nav" hidden>
-        <p class="muted">시스템 설정은 밝을 때 모노 스톤, 어두울 때 로즈우드 엠버를 적용합니다. 직접 고른 테마는 이 브라우저에 저장됩니다.</p>
+        <p class="muted">시스템 설정은 밝을 때 보태니컬 테라코타, 어두울 때 미드나잇 앰버를 적용합니다. 직접 고른 테마는 이 브라우저에 저장됩니다.</p>
+        <p id="theme-description" class="theme-description" role="status"></p>
+        <div id="theme-filter-tabs" class="pill-tabs theme-filter-tabs" role="tablist" aria-label="테마 분류">
+          <button type="button" class="pill-tab active" data-theme-filter="all" role="tab" aria-selected="true">전체 10</button>
+          <button type="button" class="pill-tab" data-theme-filter="light" role="tab" aria-selected="false">라이트 6</button>
+          <button type="button" class="pill-tab" data-theme-filter="dark" role="tab" aria-selected="false">다크 4</button>
+        </div>
         <div id="theme-options" class="theme-options" role="radiogroup" aria-label="테마"></div>
       </section>
       <section id="conversation-settings-panel" class="settings-panel" aria-labelledby="conversation-settings-nav" hidden>
@@ -803,7 +830,14 @@
         </div>
       </section>
       <section id="sdk-settings-panel" class="settings-panel" aria-labelledby="sdk-settings-nav" hidden>
-        <nav id="sdk-list" class="settings-group" aria-label="내장 SDK"></nav>
+        <div class="sdk-browser-col">
+          <div class="sdk-controls">
+            <label for="sdk-search" class="visually-hidden">SDK 함수 검색</label>
+            <input id="sdk-search" type="search" placeholder="SDK 함수 검색 (예: gateway.file)…" autocomplete="off">
+            <div id="sdk-ns-tabs" class="pill-tabs" role="tablist" aria-label="SDK 분류"></div>
+          </div>
+          <nav id="sdk-list" class="settings-group" aria-label="내장 SDK"></nav>
+        </div>
         <div id="sdk-detail" tabindex="0" role="region" aria-label="SDK 설명 및 정책"></div>
       </section>
       <section id="library-settings-panel" class="settings-panel" aria-labelledby="library-settings-nav" hidden>

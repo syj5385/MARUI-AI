@@ -30,9 +30,9 @@ final class ResultCenter {
         TextView mark = chat.view.findViewById(R.id.resultBadge);
         mark.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
         mark.setText(n > 99 ? "99+" : Integer.toString(n));
-        mark.setBackground(chat.a.theme.shape(chat.a.theme.red, 12, false));
+        mark.setBackground(chat.a.theme.shape(chat.a.theme.danger, 12, false));
         mark.setTextSize(10);
-        mark.setTextColor(android.graphics.Color.WHITE);
+        mark.setTextColor(chat.a.theme.primaryContrast);
         chat.view.findViewById(R.id.resultInbox).setContentDescription(
                 "예약 실행 내역" + (n > 0 ? " · 읽지 않음 " + n + "건" : ""));
     }

@@ -143,9 +143,20 @@ final class Automation {
         Page n = new Page(a, "이 기기에서 앱 알림 설정");
         n.text(Delivery.status(a));
         n.text("FCM 등록 전에는 약 20초마다 서버를 확인합니다.");
-        if (Delivery.registered(a)) n.row("테스트 알림", () -> Delivery.test(a));
-        n.row("켜기", () -> { a.alerts(true); n.close(); });
-        n.row("끄기", () -> { a.alerts(false); n.close(); });
+        boolean current = a.getSharedPreferences("alerts", android.content.Context.MODE_PRIVATE)
+                .getBoolean("enabled", false);
+        n.toggle(
+                "이 기기에서 앱 알림 받기",
+                current,
+                on -> {
+                    a.alerts(on);
+                    n.close();
+                });
+        if (Delivery.registered(a)) {
+            Button testBtn = n.action(n.body, "테스트 알림 보내기", () -> Delivery.test(a));
+            testBtn.setTag("primary");
+            n.t.paint(testBtn);
+        }
     }
 
     private void group(Page p, String label) {
@@ -176,26 +187,59 @@ final class Automation {
         p.load(() -> child(api.get(A + "/overview"), "settings"), settings -> {
             Map<String, EditText> inputs = new LinkedHashMap<>();
             Map<String, CompoundButton> flags = new LinkedHashMap<>();
+            boolean[] ready = {false};
+            boolean[] pending = {false};
+            Runnable[] autoSaveRef = new Runnable[1];
+            autoSaveRef[0] =
+                    () -> {
+                        if (!ready[0]) return;
+                        if (p.saving) {
+                            pending[0] = true;
+                            return;
+                        }
+                        pending[0] = false;
+                        try {
+                            JSONObject next = new JSONObject(settings.toString());
+                            for (String key : flags.keySet())
+                                next.put(key, flags.get(key).isChecked());
+                            for (String key : inputs.keySet()) {
+                                String value = inputs.get(key).getText().toString();
+                                if (settings.opt(key) instanceof Number)
+                                    next.put(key, Integer.parseInt(value));
+                                else next.put(key, value);
+                            }
+                            p.save(
+                                    () -> api.put(A + "/settings?keep_web_push=true", next),
+                                    r -> {
+                                        if (pending[0]) autoSaveRef[0].run();
+                                        else a.notice("저장했습니다.");
+                                    });
+                        } catch (Exception e) {
+                            a.notice("시간과 숫자 입력을 확인하세요.");
+                        }
+                    };
+            Runnable autoSave = autoSaveRef[0];
             BiConsumer<String, String> option = (key, label) -> {
                 if (settings.opt(key) instanceof Boolean)
-                    flags.put(key, p.check(label, settings.optBoolean(key), null));
+                    flags.put(key, p.check(label, settings.optBoolean(key), on -> autoSave.run()));
             };
 
             group(p, "알림 수신");
-            p.row("이 기기에서 앱 알림 설정", this::deviceSettings);
+            p.row("이 기기에서 앱 알림 설정", Delivery.status(a), this::deviceSettings);
 
             if (settings.has("notify_requested") || settings.has("notify_schedule") || settings.has("notify_tool")
                     || settings.has("notify_direct") || settings.has("notify_approval") || settings.has("notify_ai")) {
                 group(p, "Android 알림 종류");
-                hint(p, "같은 Gateway 키로 연결한 Android 기기에 적용됩니다.");
+                hint(p, "같은 Gateway 키로 연결한 Android 기기에 즉시 적용됩니다.");
                 option.accept("notify_requested", "AI 직접 알림");
                 option.accept("notify_schedule", "일정 및 예약 메시지");
                 option.accept("notify_tool", "예약 도구 실행 결과");
                 option.accept("notify_direct", "즉시 실행 도구 결과");
                 option.accept("notify_approval", "승인 요청");
                 option.accept("notify_ai", "AI 자율 발화");
-                if (settings.has("notify_ai") && !settings.optBoolean("proactive"))
-                    hint(p, "AI 자율 발화는 현재 꺼져 있습니다. ‘예약 및 자동 메시지’에서 켤 수 있습니다.");
+                if (settings.has("notify_ai") && !settings.optBoolean("proactive")) {
+                    p.row("AI 자율 발화 · 꺼짐", "켜러 가기", () -> preferences(Section.AI));
+                }
             }
 
             group(p, "소리와 미리보기");
@@ -220,8 +264,13 @@ final class Automation {
                 for (int i = firstDetail; i < p.body.getChildCount(); i++)
                     p.body.getChildAt(i).setVisibility(quiet.isChecked() ? View.VISIBLE : View.GONE);
             };
-            quiet.setOnCheckedChangeListener((button, enabled) -> showDetails.run());
+            quiet.setOnCheckedChangeListener(
+                    (button, enabled) -> {
+                        showDetails.run();
+                        autoSave.run();
+                    });
             showDetails.run();
+            ready[0] = true;
             saveOptions(p, settings, flags, inputs, null);
         });
     }
@@ -234,7 +283,7 @@ final class Automation {
                 result -> {
                     if (!sid.isEmpty()) {
                         JSONObject channel = child(result, "channel");
-                        CheckBox enabled = p.check("예약 사용", channel.optBoolean("enabled"), null),
+                        Switch enabled = p.check("예약 사용", channel.optBoolean("enabled"), null),
                                 push = p.check("푸시 허용", channel.optBoolean("push"), null);
                         CompoundButton.OnCheckedChangeListener listener =
                                 (button, value) -> {
@@ -442,7 +491,7 @@ final class Automation {
                                                                             "입력값 (JSON)",
                                                                             "{}",
                                                                             32000);
-                                                            CheckBox clock =
+                                                            Switch clock =
                                                                     input.check(
                                                                             "실행 시각을 입력값에 반영",
                                                                             false,
@@ -510,7 +559,7 @@ final class Automation {
                             i -> repeat[0] = repeats.get(i));
                     EditText interval =
                             p.input("반복 간격 (분)", str(item, "interval_minutes", "60"), 6);
-                    List<CheckBox> days = new ArrayList<>();
+                    List<Switch> days = new ArrayList<>();
                     String weeks = "월화수목금토일";
                     p.heading("요일 선택");
                     for (int i = 0; i < 7; i++)

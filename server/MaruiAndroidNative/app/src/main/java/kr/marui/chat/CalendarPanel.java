@@ -115,9 +115,22 @@ final class CalendarPanel {
     }
 
     void filter(LinearLayout row, String title, String field) {
-        CheckBox box = new CheckBox(a);
+        Switch box = (Switch) a.getLayoutInflater().inflate(R.layout.item_switch, row, false);
         box.setText(title);
         theme.paint(box);
+        if (field.equals("tools")) {
+            int[][] states = {{android.R.attr.state_checked}, {}};
+            box.setTrackTintList(
+                    new android.content.res.ColorStateList(
+                            states, new int[] {theme.secondary, theme.bgSubtle}));
+            box.setThumbTintList(
+                    new android.content.res.ColorStateList(
+                            states,
+                            new int[] {
+                                theme.secondaryContrast,
+                                theme.dark ? theme.textMain : theme.bgSurface
+                            }));
+        }
         box.setMinHeight(theme.dp(44));
         box.setEnabled(data != null && !filtering);
         box.setChecked(data == null || data.optBoolean(field));
@@ -223,15 +236,37 @@ final class CalendarPanel {
                     if (str(x, "kind").equals("tool")) tool = true;
                     else event = true;
                 }
-            TextView v =
-                    cell(week, n + "\n" + (event ? "•" : "") + (tool ? "▪" : ""), () -> select(d));
+            android.text.SpannableStringBuilder cellText =
+                    new android.text.SpannableStringBuilder(n + "\n");
+            if (event) {
+                int start = cellText.length();
+                cellText.append("•");
+                cellText.setSpan(
+                        new android.text.style.ForegroundColorSpan(
+                                day.equals(d) ? theme.primaryContrast : theme.primary),
+                        start,
+                        cellText.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (tool) {
+                int start = cellText.length();
+                cellText.append("•");
+                cellText.setSpan(
+                        new android.text.style.ForegroundColorSpan(
+                                day.equals(d) ? theme.primaryContrast : theme.secondary),
+                        start,
+                        cellText.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            TextView v = cell(week, "", () -> select(d));
+            v.setText(cellText);
             v.setContentDescription(d + (event ? " 개인 일정" : "") + (tool ? " 도구 예약" : ""));
             v.setSelected(day.equals(d));
             if (day.equals(d)) {
-                v.setBackground(theme.shape(theme.accent, 12, false));
-                v.setTextColor(theme.onAccent);
+                v.setBackground(theme.shape(theme.primary, 12, false));
+                v.setTextColor(theme.primaryContrast);
             } else if (d.equals(LocalDate.now(KST)))
-                v.setBackground(theme.shape(theme.soft, 12, true));
+                v.setBackground(theme.shape(theme.primarySoft, 12, true));
         }
         p.heading(
                 day.getMonthValue()

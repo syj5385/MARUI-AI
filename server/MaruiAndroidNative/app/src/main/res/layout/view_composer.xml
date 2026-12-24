@@ -6,10 +6,16 @@
     android:paddingHorizontal="10dp"
     android:paddingBottom="10dp"
     android:paddingTop="4dp">
-    <CheckBox
+    <Switch
         android:layout_width="match_parent"
         android:layout_height="44dp"
         android:id="@+id/remote"
+        android:switchPadding="12dp"
+        android:switchMinWidth="42dp"
+        android:thumb="@drawable/switch_thumb"
+        android:track="@drawable/switch_track"
+        android:splitTrack="false"
+        android:showText="false"
         android:text="@string/remote_text"
         android:visibility="gone" />
     <TextView

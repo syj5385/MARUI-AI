@@ -532,7 +532,23 @@
     if (types.length) {
       const kinds=group(receiving,"Android 알림 종류");
       note(kinds,"같은 Gateway 키로 연결한 Android 기기에 적용됩니다.");
-      for (const [key,label] of types) add(kinds,key,label);
+      for (const [key,label] of types) {
+        const input = add(kinds,key,label);
+        if (key==="notify_ai" && current.proactive===false && input) {
+          const row = input.closest(".schedule-option-row");
+          const deep = node("button", "proactive-deeplink", "꺼짐 · 켜러 가기 ›");
+          deep.type = "button";
+          deep.onclick = () => {
+            if (typeof window.showChatSettingsPanel === "function") {
+              void window.showChatSettingsPanel("schedule").then(() => {
+                const tabBtn = document.querySelector('#schedule-tabs [data-tab="ai"]');
+                if (tabBtn) tabBtn.click();
+              });
+            }
+          };
+          if (row) row.append(deep);
+        }
+      }
       if (current.proactive===false && typeof current.notify_ai==="boolean")
         note(kinds,"AI 자율 발화는 현재 꺼져 있습니다.","notify_ai");
     }
@@ -616,11 +632,9 @@
       } else if (typeof value==="boolean") {
         input.type="checkbox";
         input.checked=value;
-        if (key==="proactive" || key==="quiet" || key==="push") {
-          input.className="toggle-switch";
-          input.setAttribute("role","switch");
-          line.classList.add("setting-toggle-row");
-        }
+        input.className="toggle-switch";
+        input.setAttribute("role","switch");
+        line.classList.add("setting-toggle-row");
       }
       else if (limits[key]) {input.type="number";[input.min,input.max]=limits[key];input.required=true;}
       else {input.type="time";input.required=true;}
@@ -636,10 +650,11 @@
       return input;
     }
     controls.id="schedule-options";
-    submit.hidden=false;
-    controls.oninput=()=>{el("schedule-feedback").textContent="";};
-    controls.onsubmit=async e=>{
-      e.preventDefault();
+    submit.hidden=notifications;
+    let savingNotifications = false;
+    async function persistOptions() {
+      if (savingNotifications) return;
+      savingNotifications = true;
       submit.disabled=true;
       const next={...current};
       for(const input of controls.elements) if(input.name) next[input.name]=input.type==="checkbox"?input.checked:input.type==="number"?+input.value:input.value;
@@ -647,9 +662,20 @@
         const preservePush = maruiAndroid || !notifications;
         if (!preservePush && next.push) await enablePush();
         Object.assign(current,await api(base+"/settings"+(preservePush?"?keep_web_push=true":""),"PUT",next));
-        if (controls.isConnected) el("schedule-feedback").textContent="저장했습니다.";
+        if (controls.isConnected) el("schedule-feedback").textContent=notifications ? "즉시 저장했습니다." : "저장했습니다.";
       } catch(e) {window.alert(/[가-힣]/.test(e.message)?e.message:explain(e));}
-      finally {if (controls.isConnected) submit.disabled=false;}
+      finally {
+        savingNotifications = false;
+        if (controls.isConnected) submit.disabled=false;
+      }
+    }
+    controls.oninput=()=>{if (!notifications) el("schedule-feedback").textContent="";};
+    if (notifications) {
+      controls.addEventListener("change", () => { void persistOptions(); });
+    }
+    controls.onsubmit=async e=>{
+      e.preventDefault();
+      await persistOptions();
     };
     body.append(controls);
     if (section==="preferences") bindScheduleDropdowns();

@@ -207,11 +207,7 @@ public class DrawerSettingsTest {
         a.drawer.menu.draw();
         RenderTest.capture(root, "logout-list");
         View panel = a.drawer.panel;
-        assertFixedLogout(panel, R.id.drawerScroll, R.id.bottom);
-        panel.findViewById(R.id.drawerLogout).performClick();
-        CardTest.find(a.dialogs.get(0).findViewById(R.id.decisions), "취소").performClick();
-        idle();
-        assertTrue(a.connected && !api.loggedOut && a.drawer != null);
+        assertNull(CardTest.find((ViewGroup) panel, "로그아웃"));
         panel.findViewById(R.id.settings).performClick();
         idle();
         View settings = a.dialogs.get(0).findViewById(R.id.page);
@@ -220,6 +216,10 @@ public class DrawerSettingsTest {
                 View.MeasureSpec.makeMeasureSpec(410, View.MeasureSpec.EXACTLY));
         settings.layout(0, 0, 390, 410);
         assertFixedLogout(settings, R.id.scroll, R.id.decisions);
+        CardTest.find(settings.findViewById(R.id.decisions), "로그아웃").performClick();
+        CardTest.find(a.dialogs.get(1).findViewById(R.id.decisions), "취소").performClick();
+        idle();
+        assertTrue(a.connected && !api.loggedOut);
         CardTest.find(settings.findViewById(R.id.decisions), "로그아웃").performClick();
         CardTest.find(a.dialogs.get(1).findViewById(R.id.decisions), "로그아웃").performClick();
         await(() -> api.loggedOut);
@@ -442,8 +442,8 @@ public class DrawerSettingsTest {
                 rows++;
             }
         }
-        assertEquals(4, headings);
-        assertEquals(14, rows);
+        assertEquals(5, headings);
+        assertEquals(15, rows);
         body.getChildAt(1).performClick();
         assertEquals("일반 설정", a.dialogs.get(1).<TextView>findViewById(R.id.pageTitle).getText());
     }

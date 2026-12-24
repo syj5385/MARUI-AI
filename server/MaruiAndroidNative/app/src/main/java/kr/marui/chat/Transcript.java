@@ -185,14 +185,17 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         String title = a.getString(R.string.work_history_title, count);
         toggle.setText(a.getString(R.string.work_history_toggle, title, open ? "⌄" : "›"));
         toggle.setContentDescription(title);
-        toggle.setTextColor(a.theme.muted);
-        toggle.setTextSize(a.theme.cardFont * .94f);
+        toggle.setTextColor(a.theme.secondarySoftReadable);
+        toggle.setBackground(a.theme.strokeShape(a.theme.secondarySoft, 12, a.theme.border));
+        toggle.setPadding(a.theme.dp(12), a.theme.dp(8), a.theme.dp(12), a.theme.dp(8));
+        toggle.setTextSize(a.theme.cardFont * .88f);
         toggle.setOnFocusChangeListener((v, focused) -> {
             int underline = android.graphics.Paint.UNDERLINE_TEXT_FLAG;
             int flags = toggle.getPaintFlags();
             toggle.setPaintFlags(focused ? flags | underline : flags & ~underline);
         });
-        toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(a.theme.muted));
+        toggle.setCompoundDrawableTintList(
+                android.content.res.ColorStateList.valueOf(a.theme.secondarySoftReadable));
         androidx.core.view.ViewCompat.setStateDescription(toggle, open ? "펼침" : "접힘");
         toggle.setOnClickListener(v -> {
             if (open) expanded.remove(key);
@@ -209,8 +212,10 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             String state = str(entry, "status");
             if (!state.isEmpty()) lines.append(" · ").append(state);
         }
-        list.setTextSize(a.theme.cardFont * .9f);
-        list.setTextColor(a.theme.muted);
+        list.setTextSize(a.theme.cardFont * .86f);
+        list.setTextColor(a.theme.textMuted);
+        list.setBackground(a.theme.strokeShape(a.theme.bgSurface, 12, a.theme.border));
+        list.setPadding(a.theme.dp(12), a.theme.dp(8), a.theme.dp(12), a.theme.dp(8));
         if (!lines.toString().contentEquals(list.getText())) list.setText(lines);
     }
 

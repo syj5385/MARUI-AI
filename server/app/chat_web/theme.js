@@ -5,82 +5,233 @@ for (const type of ["gesturestart", "gesturechange"]) {
   document.addEventListener(type, event => event.preventDefault(), { passive: false, capture: true });
 }
 
-// Applies the saved chat theme before first paint. The picker lives in app.js.
+// Applies the saved Multi-Hue chat theme before first paint (FOUC prevention).
+// Single Source of Truth: server/app/chat_web/themes.json (10 Multi-Hue themes).
 (() => {
   const storageKey = "marui-chat-theme";
-  const systemThemes = { light: "mono-stone", dark: "rosewood-amber" };
+  const defaultThemeId = "botanical-terracotta";
+  const systemThemes = { light: "botanical-terracotta", dark: "midnight-amber" };
   const presets = [
-    { id: "warm-paper", name: "웜 페이퍼", mode: "light",
-      bg: "#F6F2EA", surface: "#FFFDF9", border: "#E6DDD0", text: "#26211D", muted: "#756B61", accent: "#B4533C", accentFg: "#FFFFFF", accentSoft: "#F5E6E1", userBubble: "#EFE7DC" },
-    { id: "soft-lavender", name: "소프트 라벤더", mode: "light",
-      bg: "#F3F0F8", surface: "#FCFBFD", border: "#E2DCF0", text: "#231E2E", muted: "#6D6580", accent: "#6D54A3", accentFg: "#FFFFFF", accentSoft: "#EBE4F7", userBubble: "#EAE3F6" },
-    { id: "mono-stone", name: "모노 스톤", mode: "light",
-      bg: "#F4F4F5", surface: "#FFFFFF", border: "#E4E4E7", text: "#18181B", muted: "#71717A", accent: "#27272A", accentFg: "#FFFFFF", accentSoft: "#E4E4E7", userBubble: "#EAEAEC" },
-    { id: "matcha-sage", name: "말차 세이지", mode: "light",
-      bg: "#F1F5F0", surface: "#FBFCFA", border: "#DCE5DA", text: "#1D2A21", muted: "#5E7063", accent: "#3D6B52", accentFg: "#FFFFFF", accentSoft: "#E1EDE5", userBubble: "#E4ECE3" },
-    { id: "nordic-mist", name: "노르딕 미스트", mode: "light",
-      bg: "#F0F4F8", surface: "#FAFCFF", border: "#DAE4EF", text: "#182433", muted: "#5C6F84", accent: "#2F6399", accentFg: "#FFFFFF", accentSoft: "#E1ECF7", userBubble: "#E3ECF6" },
-    { id: "blush-peach", name: "블러쉬 피치", mode: "light",
-      bg: "#F9F2F0", surface: "#FFFDFC", border: "#EEDDD8", text: "#2E2020", muted: "#7D6565", accent: "#C25D69", accentFg: "#FFFFFF", accentSoft: "#F8E5E7", userBubble: "#F3E4E1" },
-    { id: "butter-cream", name: "버터 크림", mode: "light",
-      bg: "#F8F4E6", surface: "#FFFDF5", border: "#EAE0C3", text: "#2B2518", muted: "#786D54", accent: "#B87A1E", accentFg: "#FFFFFF", accentSoft: "#F6EBD2", userBubble: "#EFE7CE" },
-    { id: "ocean-mint", name: "오션 민트", mode: "light",
-      bg: "#EEF6F6", surface: "#FAFEFE", border: "#D4E7E7", text: "#142B2D", muted: "#537174", accent: "#0F766E", accentFg: "#FFFFFF", accentSoft: "#DDF2F0", userBubble: "#E1EFEF" },
-    { id: "sakura-milk", name: "사쿠라 밀크", mode: "light",
-      bg: "#FAF1F5", surface: "#FFFCFE", border: "#F0DAE5", text: "#2D1D25", muted: "#7C6070", accent: "#BE4B7E", accentFg: "#FFFFFF", accentSoft: "#F9E3EE", userBubble: "#F4E3EC" },
-    { id: "apricot-sunset", name: "애프리콧 선셋", mode: "light",
-      bg: "#FBF3EB", surface: "#FFFDF9", border: "#EFE0D0", text: "#2E2118", muted: "#7D6756", accent: "#D9652B", accentFg: "#FFFFFF", accentSoft: "#FBE6DA", userBubble: "#F5E6D8" },
-    { id: "sand-olive", name: "샌드 올리브", mode: "light",
-      bg: "#F4F3EC", surface: "#FDFDF9", border: "#E2DFD0", text: "#27271E", muted: "#6F6E5B", accent: "#6B7034", accentFg: "#FFFFFF", accentSoft: "#ECEEDB", userBubble: "#EAE8DB" },
-    { id: "indigo-linen", name: "인디고 린넨", mode: "light",
-      bg: "#F1F2FA", surface: "#FCFCFF", border: "#DCE0F2", text: "#1B1E36", muted: "#5D6285", accent: "#4338CA", accentFg: "#FFFFFF", accentSoft: "#E5E7FB", userBubble: "#E5E7F7" },
-    { id: "cloud-ice", name: "클라우드 아이스", mode: "light",
-      bg: "#EFF7FC", surface: "#FBFEFF", border: "#D6E9F5", text: "#162634", muted: "#567085", accent: "#0284C7", accentFg: "#FFFFFF", accentSoft: "#DEF1FC", userBubble: "#E0EFF9" },
-    { id: "white-cobalt", name: "코발트 블루", mode: "light", group: "white",
-      bg: "#FFFFFF", surface: "#FFFFFF", border: "#DCE3EF", text: "#152139", muted: "#59657A", accent: "#1854DA", accentFg: "#FFFFFF", accentSoft: "#EAF1FF", userBubble: "#DFEBFF" },
-    { id: "white-emerald", name: "에메랄드", mode: "light", group: "white",
-      bg: "#FFFFFF", surface: "#FFFFFF", border: "#D8E5DF", text: "#142B23", muted: "#52695F", accent: "#00734E", accentFg: "#FFFFFF", accentSoft: "#E4F7EE", userBubble: "#D6F4E5" },
-    { id: "white-violet", name: "바이올렛", mode: "light", group: "white",
-      bg: "#FFFFFF", surface: "#FFFFFF", border: "#E4DFEE", text: "#261C38", muted: "#665C76", accent: "#7430D4", accentFg: "#FFFFFF", accentSoft: "#F2EBFF", userBubble: "#EDE2FF" },
-    { id: "white-raspberry", name: "라즈베리", mode: "light", group: "white",
-      bg: "#FFFFFF", surface: "#FFFFFF", border: "#EDDFE5", text: "#321A28", muted: "#725A66", accent: "#BD155C", accentFg: "#FFFFFF", accentSoft: "#FFEBF3", userBubble: "#FFDFEC" },
-    { id: "white-tangerine", name: "탠저린", mode: "light", group: "white",
-      bg: "#FFFFFF", surface: "#FFFFFF", border: "#EEE1D7", text: "#312219", muted: "#715F51", accent: "#B74300", accentFg: "#FFFFFF", accentSoft: "#FFF0E4", userBubble: "#FFE7D2" },
-    { id: "white-lagoon", name: "블루 라군", mode: "light", group: "white",
-      bg: "#FFFFFF", surface: "#FFFFFF", border: "#D6E6EC", text: "#112B36", muted: "#506773", accent: "#006D90", accentFg: "#FFFFFF", accentSoft: "#E1F6FC", userBubble: "#D7F1FC" },
-    { id: "charcoal-ink", name: "차콜 잉크", mode: "dark",
-      bg: "#17181B", surface: "#212328", border: "#32353D", text: "#F1F2F4", muted: "#9BA1AE", accent: "#E2E5EB", accentFg: "#17181B", accentSoft: "#2E313A", userBubble: "#2A2D35" },
-    { id: "midnight-slate", name: "미드나잇 슬레이트", mode: "dark",
-      bg: "#111827", surface: "#1A2333", border: "#2B374D", text: "#EFF4FA", muted: "#93A4BD", accent: "#60A5FA", accentFg: "#0F172A", accentSoft: "#22324A", userBubble: "#223047" },
-    { id: "espresso-dark", name: "에스프레소 다크", mode: "dark",
-      bg: "#1B1715", surface: "#26201D", border: "#3A312C", text: "#F5EFEA", muted: "#AA9B90", accent: "#D9825B", accentFg: "#1B1715", accentSoft: "#392A23", userBubble: "#312824" },
-    { id: "forest-night", name: "포레스트 나이트", mode: "dark",
-      bg: "#121C17", surface: "#1A2721", border: "#2B3D34", text: "#ECF5F0", muted: "#90A89B", accent: "#52B788", accentFg: "#0D1B14", accentSoft: "#1F362B", userBubble: "#22342B" },
-    { id: "velvet-plum", name: "벨벳 플럼", mode: "dark",
-      bg: "#191522", surface: "#231E30", border: "#362F48", text: "#F3EFFA", muted: "#A49AB8", accent: "#B794F4", accentFg: "#191522", accentSoft: "#302646", userBubble: "#2D263E" },
-    { id: "obsidian-oled", name: "옵시디언 OLED", mode: "dark",
-      bg: "#0A0B0D", surface: "#14161A", border: "#262A32", text: "#F4F6F8", muted: "#8E96A4", accent: "#2DD4BF", accentFg: "#081A18", accentSoft: "#152E2C", userBubble: "#1C2026" },
-    { id: "rosewood-amber", name: "로즈우드 엠버", mode: "dark",
-      bg: "#1D1518", surface: "#281D21", border: "#3E2E34", text: "#F8EFF2", muted: "#B098A1", accent: "#E89A68", accentFg: "#1D1518", accentSoft: "#3B272B", userBubble: "#332429" },
+    {
+      id: "botanical-terracotta",
+      name: "보태니컬 테라코타",
+      englishName: "Botanical Terracotta",
+      description: "따뜻한 린넨 바탕에 딥 세이지 그린(메인)과 테라코타(보조)가 어우러진 자연스럽고 포근한 조합",
+      mode: "light",
+      isDark: false,
+      tokens: {
+        bgBase: "#F7F5F0", bgSurface: "#FFFFFF", bgSubtle: "#ECE8DF",
+        textMain: "#222521", textMuted: "#6B6F68", border: "#E2DDD3",
+        primary: "#3B624B", primaryContrast: "#FFFFFF", primarySoft: "#E6EFE9",
+        secondary: "#C76B4D", secondaryContrast: "#FFFFFF", secondarySoft: "#F9EAE4",
+        danger: "#C94A4A", dangerSoft: "#FDECEC",
+      },
+    },
+    {
+      id: "nordic-amber",
+      name: "노르딕 앰버",
+      englishName: "Nordic Amber",
+      description: "차분한 쿨 그레이 바탕에 슬레이트 블루(메인)와 따뜻한 허니 앰버(보조)로 균형을 맞춘 생산성 조합",
+      mode: "light",
+      isDark: false,
+      tokens: {
+        bgBase: "#F4F6F9", bgSurface: "#FFFFFF", bgSubtle: "#E7ECF2",
+        textMain: "#1C2430", textMuted: "#627084", border: "#DCE3EC",
+        primary: "#2F5278", primaryContrast: "#FFFFFF", primarySoft: "#E4ECF5",
+        secondary: "#C9822B", secondaryContrast: "#FFFFFF", secondarySoft: "#FBF1E3",
+        danger: "#C84B4B", dangerSoft: "#FDECEC",
+      },
+    },
+    {
+      id: "matcha-plum",
+      name: "말차 플럼",
+      englishName: "Matcha Plum",
+      description: "기존 올리브 톤을 정돈한 말차 그린(메인)에 차분한 베리 플럼(보조)을 더해 깊이를 살린 조합",
+      mode: "light",
+      isDark: false,
+      tokens: {
+        bgBase: "#F6F5EE", bgSurface: "#FFFFFF", bgSubtle: "#EAE8DC",
+        textMain: "#24261E", textMuted: "#6E7062", border: "#DFDDD0",
+        primary: "#586B38", primaryContrast: "#FFFFFF", primarySoft: "#EBF0E2",
+        secondary: "#8E4B6A", secondaryContrast: "#FFFFFF", secondarySoft: "#F5E9EF",
+        danger: "#C44747", dangerSoft: "#FCEBEB",
+      },
+    },
+    {
+      id: "coastal-coral",
+      name: "코스탈 코랄",
+      englishName: "Coastal Coral",
+      description: "맑은 미스트 바탕에 오션 틸(메인)과 부드러운 선셋 코랄(보조)이 산뜻하게 대비되는 조합",
+      mode: "light",
+      isDark: false,
+      tokens: {
+        bgBase: "#F3F7F8", bgSurface: "#FFFFFF", bgSubtle: "#E4ECEE",
+        textMain: "#1A282C", textMuted: "#5D7278", border: "#D7E3E6",
+        primary: "#1E6B7B", primaryContrast: "#FFFFFF", primarySoft: "#E2F1F4",
+        secondary: "#D46B56", secondaryContrast: "#FFFFFF", secondarySoft: "#FAECE9",
+        danger: "#C94A4A", dangerSoft: "#FDECEC",
+      },
+    },
+    {
+      id: "paper-indigo",
+      name: "페이퍼 인디고",
+      englishName: "Paper Indigo",
+      description: "종이 질감의 아이보리 바탕에 잉크 인디고(메인)와 머스타드 오커(보조)를 매치한 서재 감성 조합",
+      mode: "light",
+      isDark: false,
+      tokens: {
+        bgBase: "#F9F7F2", bgSurface: "#FFFFFF", bgSubtle: "#EEEAE0",
+        textMain: "#23232A", textMuted: "#6A6873", border: "#E3DED2",
+        primary: "#3D4A8A", primaryContrast: "#FFFFFF", primarySoft: "#E8EAF6",
+        secondary: "#B8842E", secondaryContrast: "#FFFFFF", secondarySoft: "#F8F1E1",
+        danger: "#C64848", dangerSoft: "#FDEBEB",
+      },
+    },
+    {
+      id: "lavender-sage",
+      name: "라벤더 세이지",
+      englishName: "Lavender Sage",
+      description: "부드러운 클라우드 바탕에 위스테리아 바이올렛(메인)과 유칼립투스 세이지(보조)가 편안한 조합",
+      mode: "light",
+      isDark: false,
+      tokens: {
+        bgBase: "#F6F5FA", bgSurface: "#FFFFFF", bgSubtle: "#EAE7F3",
+        textMain: "#24212E", textMuted: "#6E697D", border: "#DFDBE9",
+        primary: "#645394", primaryContrast: "#FFFFFF", primarySoft: "#EEEBF7",
+        secondary: "#3F7D68", secondaryContrast: "#FFFFFF", secondarySoft: "#E6F3EE",
+        danger: "#C94D58", dangerSoft: "#FCECEE",
+      },
+    },
+    {
+      id: "midnight-amber",
+      name: "미드나잇 앰버",
+      englishName: "Midnight Amber",
+      description: "깊은 차콜 네이비 바탕에 고양이 눈빛 같은 웜 앰버(메인)와 스틸 틸(보조)을 조합한 프리미엄 다크",
+      mode: "dark",
+      isDark: true,
+      tokens: {
+        bgBase: "#12151C", bgSurface: "#1B202A", bgSubtle: "#252C3A",
+        textMain: "#EDF0F5", textMuted: "#94A0B4", border: "#2C3444",
+        primary: "#E0A24D", primaryContrast: "#16120B", primarySoft: "#31281B",
+        secondary: "#56A3A6", secondaryContrast: "#0C1819", secondarySoft: "#1A2E30",
+        danger: "#F06A6A", dangerSoft: "#361D20",
+      },
+    },
+    {
+      id: "forest-copper",
+      name: "포레스트 코퍼",
+      englishName: "Forest Copper",
+      description: "짙은 파인 블랙 바탕에 민트 세이지(메인)와 구리빛 코퍼(보조)로 장시간 집중에 적합한 다크",
+      mode: "dark",
+      isDark: true,
+      tokens: {
+        bgBase: "#101613", bgSurface: "#17201B", bgSubtle: "#212E27",
+        textMain: "#EAF1ED", textMuted: "#8FA699", border: "#28372F",
+        primary: "#5BC08A", primaryContrast: "#0C1A12", primarySoft: "#193024",
+        secondary: "#D98A5C", secondaryContrast: "#1A110B", secondarySoft: "#30231B",
+        danger: "#EF6C6C", dangerSoft: "#361D1E",
+      },
+    },
+    {
+      id: "espresso-rose",
+      name: "에스프레소 로즈",
+      englishName: "Espresso Rose",
+      description: "따뜻한 다크 코코아 바탕에 더스티 로즈(메인)와 샌드 골드(보조)를 더한 아늑한 야간 다크",
+      mode: "dark",
+      isDark: true,
+      tokens: {
+        bgBase: "#181414", bgSurface: "#231D1D", bgSubtle: "#302727",
+        textMain: "#F4ECEB", textMuted: "#A89896", border: "#3A2F2F",
+        primary: "#E07A7A", primaryContrast: "#1C0E0E", primarySoft: "#382122",
+        secondary: "#D4AF6A", secondaryContrast: "#1A150B", secondarySoft: "#332B1D",
+        danger: "#F26D6D", dangerSoft: "#3B1E1F",
+      },
+    },
+    {
+      id: "obsidian-cyan",
+      name: "옵시디언 시안",
+      englishName: "Obsidian Cyan",
+      description: "다크 슬레이트 바탕에 소프트 시안(메인)과 라벤더(보조)로 에이전트 도구·로그가 돋보이는 다크",
+      mode: "dark",
+      isDark: true,
+      tokens: {
+        bgBase: "#111318", bgSurface: "#1A1E26", bgSubtle: "#242A36",
+        textMain: "#ECF0F7", textMuted: "#929EB3", border: "#2B3240",
+        primary: "#48BFE3", primaryContrast: "#09171C", primarySoft: "#172E38",
+        secondary: "#A78BFA", secondaryContrast: "#140F24", secondarySoft: "#27223B",
+        danger: "#F26B7A", dangerSoft: "#381D22",
+      },
+    },
   ];
-  const tokens = ["bg", "surface", "border", "text", "muted", "accent", "accentFg", "accentSoft", "userBubble"];
+
+  const cssTokenMap = {
+    bgBase: "--bg-base",
+    bgSurface: "--bg-surface",
+    bgSubtle: "--bg-subtle",
+    textMain: "--text-main",
+    textMuted: "--text-muted",
+    border: "--border",
+    primary: "--primary",
+    primaryContrast: "--primary-contrast",
+    primarySoft: "--primary-soft",
+    secondary: "--secondary",
+    secondaryContrast: "--secondary-contrast",
+    secondarySoft: "--secondary-soft",
+    danger: "--danger",
+    dangerSoft: "--danger-soft",
+  };
+
   const byId = new Map(presets.map(preset => [preset.id, preset]));
   const legacy = new Map(Object.entries({
-    claude: "warm-paper", "claude-dark": "charcoal-ink", ocean: "nordic-mist",
-    forest: "matcha-sage", lavender: "soft-lavender", rose: "sakura-milk",
-    mono: "mono-stone", midnight: "midnight-slate",
+    claude: "botanical-terracotta",
+    "claude-dark": "midnight-amber",
+    ocean: "coastal-coral",
+    forest: "botanical-terracotta",
+    lavender: "lavender-sage",
+    rose: "espresso-rose",
+    mono: "nordic-amber",
+    midnight: "midnight-amber",
+    "warm-paper": "botanical-terracotta",
+    "soft-lavender": "lavender-sage",
+    "mono-stone": "nordic-amber",
+    "matcha-sage": "botanical-terracotta",
+    "nordic-mist": "nordic-amber",
+    "blush-peach": "coastal-coral",
+    "butter-cream": "paper-indigo",
+    "ocean-mint": "coastal-coral",
+    "sakura-milk": "lavender-sage",
+    "apricot-sunset": "botanical-terracotta",
+    "sand-olive": "matcha-plum",
+    "indigo-linen": "paper-indigo",
+    "cloud-ice": "coastal-coral",
+    "white-cobalt": "paper-indigo",
+    "white-emerald": "botanical-terracotta",
+    "white-violet": "lavender-sage",
+    "white-raspberry": "matcha-plum",
+    "white-tangerine": "botanical-terracotta",
+    "white-lagoon": "coastal-coral",
+    "charcoal-ink": "midnight-amber",
+    "midnight-slate": "obsidian-cyan",
+    "espresso-dark": "espresso-rose",
+    "forest-night": "forest-copper",
+    "velvet-plum": "obsidian-cyan",
+    "obsidian-oled": "obsidian-cyan",
+    "rosewood-amber": "espresso-rose",
   }));
+
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
   const nativeTheme = navigator.userAgent.includes("MaruiAndroidThemeBars");
   let choice = "auto";
 
   function normalize(id) {
-    if (id === null) return "auto";
-    return id === "auto" || byId.has(id) ? id : legacy.get(id) || "warm-paper";
+    if (id === null || id === undefined || id === "") return "auto";
+    if (id === "auto" || byId.has(id)) return id;
+    return legacy.get(id) || defaultThemeId;
   }
 
   function resolve(id) {
-    if (id !== "auto") return normalize(id);
+    const normalized = normalize(id);
+    if (normalized !== "auto") return normalized;
     const dark = nativeTheme ? top.prompt("marui-system-mode") === "dark" : prefersDark.matches;
     return dark ? systemThemes.dark : systemThemes.light;
   }
@@ -96,26 +247,30 @@ for (const type of ["gesturestart", "gesturechange"]) {
   // Keep the palette hue, moving only low-contrast text towards the theme's ink.
   function readable(foreground, background, ink) {
     const bg = luminance(background);
-    for (let n=0; n<=100; n+=2) {
-      const candidate = "#" + [1,3,5].map(i => {
-        const channel = hex => parseInt(hex.slice(i,i+2),16);
-        return Math.round((channel(foreground)*(100-n)+channel(ink)*n)/100).toString(16).padStart(2,"0");
+    for (let n = 0; n <= 100; n += 2) {
+      const candidate = "#" + [1, 3, 5].map(i => {
+        const channel = hex => parseInt(hex.slice(i, i + 2), 16);
+        return Math.round((channel(foreground) * (100 - n) + channel(ink) * n) / 100).toString(16).padStart(2, "0");
       }).join("");
       const fg = luminance(candidate);
-      if ((Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05) >= 4.55) return candidate;
+      if ((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) >= 4.55) return candidate;
     }
     return ink;
   }
 
   function paint(element, id) {
-    const theme = byId.get(id);
-    for (const token of tokens) element.style.setProperty("--" + token, theme[token]);
-    const a = luminance(theme.accent), b = luminance(theme.accentSoft);
-    const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    element.style.setProperty("--active-text", contrast >= 4.5 ? "var(--accent)" : "var(--link)");
-    element.dataset.theme = id;
+    const theme = byId.get(id) || byId.get(defaultThemeId);
+    const t = theme.tokens;
+    element.setAttribute("data-theme", theme.id);
     element.dataset.mode = theme.mode;
     element.style.colorScheme = theme.mode;
+    // Set CSS custom properties immediately to avoid any FOUC before themes.css parses.
+    for (const [key, cssVar] of Object.entries(cssTokenMap)) {
+      element.style.setProperty(cssVar, t[key]);
+    }
+    const a = luminance(t.primary), b = luminance(t.primarySoft);
+    const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    element.style.setProperty("--active-text", contrast >= 4.5 ? "var(--primary)" : "var(--link)");
     return theme;
   }
 
@@ -126,12 +281,16 @@ for (const type of ["gesturestart", "gesturechange"]) {
     }
     const root = document.documentElement;
     const theme = paint(root, resolve(choice));
-    root.style.setProperty("--approval-action", readable(theme.accent,theme.surface,theme.text));
-    root.style.setProperty("--approval-emphasis", readable(theme.accent,theme.accentSoft,theme.text));
-    root.style.setProperty("--approval-secondary", readable(theme.muted,theme.surface,theme.text));
+    const t = theme.tokens;
+    root.style.setProperty("--approval-action", readable(t.primary, t.bgSurface, t.textMain));
+    root.style.setProperty("--approval-emphasis", readable(t.primary, t.primarySoft, t.textMain));
+    root.style.setProperty("--approval-secondary", readable(t.textMuted, t.bgSurface, t.textMain));
+    root.style.setProperty("--secondary-readable", readable(t.secondary, t.bgSurface, t.textMain));
+    root.style.setProperty("--secondary-soft-readable", readable(t.secondary, t.secondarySoft, t.textMain));
     root.dataset.themeChoice = choice;
-    document.querySelector('meta[name="theme-color"]').content = theme.bg;
-    if (nativeTheme) top.prompt("marui-theme-bars", theme.mode + " " + theme.bg);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = t.bgBase;
+    if (nativeTheme) top.prompt("marui-theme-bars", theme.mode + " " + t.bgBase);
     window.dispatchEvent(new Event("marui-theme-change"));
   }
 
@@ -142,5 +301,14 @@ for (const type of ["gesturestart", "gesturechange"]) {
   window.addEventListener("storage", event => {
     if (event.key === storageKey || event.key === null) apply(event.newValue, false);
   });
-  window.chatTheme = { presets, systemThemes, paint, resolve, current: () => choice, set: id => apply(id, true) };
+  window.chatTheme = {
+    defaultThemeId,
+    presets,
+    systemThemes,
+    paint,
+    resolve,
+    getTheme: id => byId.get(resolve(id)) || byId.get(defaultThemeId),
+    current: () => choice,
+    set: id => apply(id, true),
+  };
 })();

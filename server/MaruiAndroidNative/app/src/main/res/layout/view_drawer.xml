@@ -59,14 +59,5 @@
             android:contentDescription="@string/keys_contentdescription"
             android:background="@null"
             android:src="@drawable/ic_key" />
-        <Button
-            android:id="@+id/drawerLogout"
-            style="@style/Action"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="6dp"
-            android:tag="danger"
-            android:text="@string/logout_text"
-            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

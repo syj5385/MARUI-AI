@@ -231,7 +231,10 @@ final class Approvals {
             if (i > 0
                     && finished.contains(line.substring(0, i))
                     && (line.endsWith("개발합니다.") || line.endsWith("등록합니다."))) continue;
-            fact(host, "", line);
+            TextView note = chat.transcript.label(host, line);
+            note.setTextIsSelectable(true);
+            note.setBackground(a.theme.accentLeftCard(a.theme.bgSurface, a.theme.secondary, 12));
+            note.setPadding(a.theme.dp(14), a.theme.dp(9), a.theme.dp(12), a.theme.dp(9));
         }
     }
 
@@ -488,7 +491,8 @@ final class Approvals {
         if (data.has("skill_choices")) {
             for (JSONObject item : rows(data, "skill_choices")) {
                 String id = str(item, "id");
-                CheckBox choice = new CheckBox(a);
+                Switch choice =
+                        (Switch) a.getLayoutInflater().inflate(R.layout.item_switch, body, false);
                 choice.setText(str(item, "name"));
                 choice.setChecked(s.skills.contains(id));
                 choice.setEnabled(!s.busy);
@@ -498,6 +502,7 @@ final class Approvals {
                             else s.skills.remove(id);
                         });
                 body.addView(choice);
+                a.theme.paint(choice);
             }
             action(
                     actions,

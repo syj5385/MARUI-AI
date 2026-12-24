@@ -171,23 +171,23 @@ final class Page {
     }
 
     void tabs(List<String> names, IntConsumer onSelect) {
-        LinearLayout nav = add(R.layout.item_vertical);
-        persistentHeader = nav;
+        HorizontalScrollView scroller = new HorizontalScrollView(a);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setPadding(0, 0, 0, t.dp(8));
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        scroller.addView(row, new ViewGroup.LayoutParams(-2, -2));
+        body.addView(scroller, new LinearLayout.LayoutParams(-1, -2));
+        persistentHeader = scroller;
         List<Button> buttons = tabButtons;
         buttons.clear();
-        int width = widthDp(a.getResources().getConfiguration().screenWidthDp);
-        int perRow = Math.max(2, Math.min(names.size(), (width - 32) / Math.max(83, t.font * 5)));
-        LinearLayout row = null;
         for (int i = 0; i < names.size(); i++) {
-            if (i % perRow == 0) {
-                row =
-                        (LinearLayout)
-                                a.getLayoutInflater().inflate(R.layout.item_horizontal, nav, false);
-                nav.addView(row);
-            }
             int index = i;
             Button button = (Button) a.getLayoutInflater().inflate(R.layout.item_tab, row, false);
-            row.addView(button);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) lp.setMarginStart(t.dp(6));
+            row.addView(button, lp);
             buttons.add(button);
             button.setText(names.get(i));
             t.paint(button);
@@ -198,11 +198,11 @@ final class Page {
                             boolean current = b == button;
                             b.setSelected(current);
                             b.setTypeface(t.face, current ? Typeface.BOLD : Typeface.NORMAL);
-                            b.setTextColor(current ? t.approvalAction : t.muted);
-                            android.graphics.drawable.GradientDrawable mark =
-                                    t.shape(current ? t.accent : t.border, 0, false);
-                            mark.setBounds(0, 0, t.dp(48), t.dp(current ? 2 : 1));
-                            b.setCompoundDrawables(null, null, null, mark);
+                            b.setTextColor(current ? t.primaryContrast : t.textMuted);
+                            b.setBackground(
+                                    current
+                                            ? t.shape(t.primary, 999, false)
+                                            : t.shape(t.bgSurface, 999, true));
                         }
                         clear();
                         page.<ScrollView>findViewById(R.id.scroll).scrollTo(0, 0);
@@ -271,10 +271,10 @@ final class Page {
         return button;
     }
 
-    CheckBox check(String label, boolean value, Consumer<Boolean> fn) {
+    Switch check(String label, boolean value, Consumer<Boolean> fn) {
         LinearLayout row = add(R.layout.item_choice);
         row.<TextView>findViewById(R.id.choiceLabel).setText(label);
-        CheckBox b = row.findViewById(R.id.choice);
+        Switch b = row.findViewById(R.id.choice);
         b.setContentDescription(label);
         b.setChecked(value);
         b.jumpDrawablesToCurrentState();
@@ -308,6 +308,18 @@ final class Page {
             String unit,
             boolean live,
             IntConsumer onChange) {
+        return slider(title, min, max, value, unit, live, null, onChange);
+    }
+
+    SeekBar slider(
+            String title,
+            int min,
+            int max,
+            int value,
+            String unit,
+            boolean live,
+            IntConsumer onPreview,
+            IntConsumer onChange) {
         View v = add(R.layout.item_slider);
         TextView label = v.findViewById(R.id.value);
         ((TextView) v.findViewById(R.id.label)).setText(title);
@@ -328,8 +340,10 @@ final class Page {
                     }
 
                     public void onProgressChanged(SeekBar b, int pos, boolean user) {
-                        label.setText((min + pos) + unit);
-                        if (user && (live || !dragging)) onChange.accept(min + pos);
+                        int current = min + pos;
+                        label.setText(current + unit);
+                        if (onPreview != null) onPreview.accept(current);
+                        if (user && (live || !dragging)) onChange.accept(current);
                     }
 
                     public void onStopTrackingTouch(SeekBar b) {

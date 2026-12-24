@@ -1178,6 +1178,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def schedule_script():
         return FileResponse(CHAT_WEB / "schedules.js", media_type="application/javascript")
 
+    @app.get("/conversions/themes.css", include_in_schema=False)
+    async def chat_themes_css():
+        return FileResponse(CHAT_WEB / "themes.css", media_type="text/css")
+
+    @app.get("/conversions/themes.json", include_in_schema=False)
+    async def chat_themes_json():
+        return FileResponse(CHAT_WEB / "themes.json", media_type="application/json")
+
     @app.get("/conversions/theme.js", include_in_schema=False)
     async def chat_theme_script():
         return FileResponse(CHAT_WEB / "theme.js", media_type="application/javascript")

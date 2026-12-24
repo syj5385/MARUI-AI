@@ -623,23 +623,121 @@ final class Tools {
         p.load(
                 () -> api.get(L + "/sdk"),
                 r -> {
-                    for (JSONObject item : rows(r, "items"))
-                        if ("builtin".equals(str(item, "kind")))
-                            p.row(
-                                    str(item, "name"),
-                                    () -> {
-                                        Page info = new Page(a, str(item, "name"));
-                                        info.text(str(item, "description"));
-                                        for (String key :
-                                                new String[] {
-                                                    "channels", "scope", "policy", "contract"
-                                                }) if (item.has(key)) info.text(str(item, key));
-                                        if (item.has("first_use"))
-                                            info.text(
-                                                    item.optBoolean("first_use")
-                                                            ? "최초 실행 확인 대상입니다."
-                                                            : "최초 실행 확인 대상이 아닙니다.");
-                                    });
+                    List<JSONObject> builtins = new ArrayList<>();
+                    LinkedHashSet<String> namespaces = new LinkedHashSet<>();
+                    namespaces.add("전체");
+                    for (JSONObject item : rows(r, "items")) {
+                        if (!"builtin".equals(str(item, "kind"))) continue;
+                        builtins.add(item);
+                        String[] parts = str(item, "name").split("\\.");
+                        namespaces.add(parts.length >= 3 ? parts[1] : "core");
+                    }
+                    EditText search = p.input("", "", 80);
+                    search.setHint("SDK 함수 검색 (예: gateway.file)…");
+                    HorizontalScrollView scroller = new HorizontalScrollView(a);
+                    scroller.setHorizontalScrollBarEnabled(false);
+                    LinearLayout pills = new LinearLayout(a);
+                    pills.setOrientation(LinearLayout.HORIZONTAL);
+                    scroller.addView(pills, new ViewGroup.LayoutParams(-2, -2));
+                    p.body.addView(scroller, new LinearLayout.LayoutParams(-1, -2));
+                    LinearLayout listHost = p.add(R.layout.item_vertical);
+                    String[] activeNs = {"전체"};
+                    List<Button> pillBtns = new ArrayList<>();
+                    Runnable renderList =
+                            () -> {
+                                listHost.removeAllViews();
+                                String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+                                for (JSONObject item : builtins) {
+                                    String name = str(item, "name");
+                                    String[] parts = name.split("\\.");
+                                    String ns = parts.length >= 3 ? parts[1] : "core";
+                                    if (!"전체".equals(activeNs[0]) && !ns.equals(activeNs[0]))
+                                        continue;
+                                    if (!q.isEmpty()
+                                            && !name.toLowerCase(Locale.ROOT).contains(q)
+                                            && !str(item, "description")
+                                                    .toLowerCase(Locale.ROOT)
+                                                    .contains(q)) continue;
+                                    View row =
+                                            a.getLayoutInflater()
+                                                    .inflate(R.layout.item_setting, listHost, false);
+                                    row.<TextView>findViewById(R.id.label).setText(name);
+                                    row.findViewById(R.id.detail).setVisibility(View.GONE);
+                                    row.setOnClickListener(
+                                            v -> {
+                                                Page info = new Page(a, name);
+                                                info.text(str(item, "description"));
+                                                for (String key :
+                                                        new String[] {
+                                                            "channels",
+                                                            "scope",
+                                                            "policy",
+                                                            "contract"
+                                                        }) if (item.has(key)) info.text(str(item, key));
+                                                if (item.has("first_use"))
+                                                    info.text(
+                                                            item.optBoolean("first_use")
+                                                                    ? "최초 실행 확인 대상입니다."
+                                                                    : "최초 실행 확인 대상이 아닙니다.");
+                                            });
+                                    listHost.addView(row);
+                                    p.t.paint(row);
+                                }
+                                if (listHost.getChildCount() == 0) {
+                                    TextView empty =
+                                            (TextView)
+                                                    a.getLayoutInflater()
+                                                            .inflate(
+                                                                    R.layout.item_text,
+                                                                    listHost,
+                                                                    false);
+                                    empty.setText("일치하는 SDK 함수가 없습니다.");
+                                    empty.setTag("muted");
+                                    listHost.addView(empty);
+                                    p.t.paint(empty);
+                                }
+                            };
+                    int idx = 0;
+                    for (String ns : namespaces) {
+                        Button btn =
+                                (Button)
+                                        a.getLayoutInflater()
+                                                .inflate(R.layout.item_tab, pills, false);
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                        if (idx++ > 0) lp.setMarginStart(p.t.dp(6));
+                        pills.addView(btn, lp);
+                        btn.setText(ns);
+                        p.t.paint(btn);
+                        pillBtns.add(btn);
+                        btn.setOnClickListener(
+                                v -> {
+                                    activeNs[0] = ns;
+                                    for (Button b : pillBtns) {
+                                        boolean on = b == btn;
+                                        b.setSelected(on);
+                                        b.setTextColor(on ? p.t.primaryContrast : p.t.textMuted);
+                                        b.setBackground(
+                                                on
+                                                        ? p.t.shape(p.t.primary, 999, false)
+                                                        : p.t.shape(p.t.bgSurface, 999, true));
+                                    }
+                                    renderList.run();
+                                });
+                    }
+                    search.addTextChangedListener(
+                            new android.text.TextWatcher() {
+                                public void beforeTextChanged(
+                                        CharSequence s, int a1, int b1, int c1) {}
+
+                                public void onTextChanged(
+                                        CharSequence s, int a1, int b1, int c1) {
+                                    renderList.run();
+                                }
+
+                                public void afterTextChanged(android.text.Editable s) {}
+                            });
+                    if (!pillBtns.isEmpty()) pillBtns.get(0).performClick();
+                    else renderList.run();
                 });
     }
 

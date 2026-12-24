@@ -5632,7 +5632,7 @@ el("login-form").addEventListener("submit", async (event) => {
   }
 });
 
-const logoutButtons = [el("logout"), el("settings-logout")];
+const logoutButtons = [el("logout"), el("settings-logout")].filter(Boolean);
 async function logout() {
   if (logoutButtons.some(button => button.disabled)) return;
   for (const button of logoutButtons) button.disabled = true;
@@ -5888,13 +5888,15 @@ el("delete-form").addEventListener("submit", (event) => {
     }
   }
 
-  el("show-improvements").onclick = () => {
+  function openImprovements() {
     if (el("app").hidden || el("app").inert) return;
     closePicker();
+    if (el("chat-settings").open) el("chat-settings").close();
     page.showModal();
     replaceSidebarOrPush(page.id);
     void load();
-  };
+  }
+  el("show-improvements").onclick = openImprovements;
   el("improvement-back").onclick = () => page.close();
   page.onclose = () => {
     generation++;
@@ -5942,6 +5944,33 @@ el("delete-form").addEventListener("submit", (event) => {
       save.disabled = cancel.disabled = field.readOnly = false;
     }
   };
+
+  // Long-pressing the cat mascot opens Improvements (DESIGN_GUIDE.md §3.1).
+  let longPressTimer = null;
+  let suppressBrandClick = false;
+  const brandBtn = el("brand-home");
+  const clearLongPress = () => {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+  };
+  brandBtn.addEventListener("pointerdown", event => {
+    if (event.button && event.button !== 0) return;
+    clearLongPress();
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      suppressBrandClick = true;
+      openImprovements();
+    }, 550);
+  });
+  brandBtn.addEventListener("pointerup", clearLongPress);
+  brandBtn.addEventListener("pointerleave", clearLongPress);
+  brandBtn.addEventListener("pointercancel", clearLongPress);
+  brandBtn.addEventListener("click", event => {
+    if (suppressBrandClick) {
+      suppressBrandClick = false;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+    }
+  }, true);
 })();
 
 el("brand-home").addEventListener("click", () => {
@@ -6279,12 +6308,25 @@ const settingsTitles = {
 const defaultSettingsPanel = "common";
 let currentSettingsPanel = null;
 
+let themeFilter = "all";
+
+function updateThemeDescription() {
+  const desc = el("theme-description");
+  if (!desc || !window.chatTheme) return;
+  const active = window.chatTheme.getTheme(window.chatTheme.current());
+  const prefix = window.chatTheme.current() === "auto" ? "시스템 설정 · " : "";
+  desc.textContent = active ? `${prefix}${active.name} — ${active.description}` : "";
+}
+
 function themeSwatch(themeId) {
   const swatch = node("span", "theme-swatch");
   window.chatTheme.paint(swatch, themeId);
   const side = node("span");
   const main = node("span");
-  main.append(node("i"), node("i"));
+  const subtle = node("i", "swatch-subtle");
+  const primary = node("i", "swatch-primary");
+  const secondary = node("i", "swatch-secondary");
+  main.append(subtle, primary, secondary);
   swatch.append(side, main);
   return swatch;
 }
@@ -6294,19 +6336,28 @@ function renderThemeOptions() {
   if (!container) return;
   const { presets, systemThemes, current } = window.chatTheme;
   container.replaceChildren();
-  addOption({ id: "auto", name: "시스템 설정", split: Object.values(systemThemes) });
-  for (const [group, title] of [["white", "화이트"], ["light", "라이트"], ["dark", "다크"]]) {
+  if (themeFilter === "all") {
+    addOption({ id: "auto", name: "시스템 설정", split: Object.values(systemThemes) });
+  }
+  const groups = themeFilter === "light"
+    ? [["light", "라이트 (6)"]]
+    : themeFilter === "dark"
+      ? [["dark", "다크 (4)"]]
+      : [["light", "라이트 (6)"], ["dark", "다크 (4)"]];
+  for (const [group, title] of groups) {
     container.append(node("strong", "theme-group-title", title));
     for (const entry of presets) {
-      if ((entry.group ?? entry.mode) === group) addOption(entry);
+      if (entry.mode === group) addOption(entry);
     }
   }
+  updateThemeDescription();
 
   function addOption(entry) {
     const button = node("button", "theme-option");
     button.type = "button";
     button.setAttribute("role", "radio");
     button.setAttribute("aria-checked", String(current() === entry.id));
+    if (entry.description) button.title = entry.description;
     if (entry.split) {
       const split = node("span", "theme-swatch-split");
       for (const part of entry.split) split.append(themeSwatch(part));
@@ -6321,10 +6372,23 @@ function renderThemeOptions() {
   }
 }
 
+for (const tab of document.querySelectorAll("#theme-filter-tabs [data-theme-filter]")) {
+  tab.addEventListener("click", () => {
+    themeFilter = tab.dataset.themeFilter || "all";
+    for (const btn of document.querySelectorAll("#theme-filter-tabs [data-theme-filter]")) {
+      const active = btn === tab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    }
+    renderThemeOptions();
+  });
+}
+
 window.addEventListener("marui-theme-change", () => {
   for (const option of document.querySelectorAll("#theme-options [data-choice]")) {
     option.setAttribute("aria-checked", String(option.dataset.choice === window.chatTheme.current()));
   }
+  updateThemeDescription();
 });
 
 function syncSettingsHeader() {
@@ -7298,6 +7362,8 @@ minutes.onchange = limitSelect.onchange = () => void saveInstant("context");
     const label = slider.value + " px";
     el("font-value").value = label;
     slider.setAttribute("aria-valuetext", label);
+    const preview = el("font-size-preview");
+    if (preview) preview.style.fontSize = slider.value + "px";
   }
   function applyFontSize() {
     const size = Number(slider.value);
@@ -9692,6 +9758,76 @@ const sdkBrowser = (() => {
     }
   }
 
+  let allBuiltins = [];
+  let activeNs = "all";
+  let queryText = "";
+  const searchInput = el("sdk-search");
+  const nsTabs = el("sdk-ns-tabs");
+
+  function sdkNamespace(name) {
+    const parts = String(name || "").split(".");
+    return parts.length >= 3 ? parts[1] : "core";
+  }
+
+  function renderSdkList() {
+    const q = queryText.trim().toLowerCase();
+    const filtered = allBuiltins.filter(item => {
+      if (activeNs !== "all" && sdkNamespace(item.name) !== activeNs) return false;
+      if (!q) return true;
+      return item.name.toLowerCase().includes(q)
+        || String(item.summary || item.description || "").toLowerCase().includes(q);
+    });
+    if (!filtered.length) {
+      list.replaceChildren(node("p", "muted", "일치하는 SDK 함수가 없습니다."));
+      selectFirst = null;
+      return;
+    }
+    list.replaceChildren(...filtered.map(item => {
+      const button = node("button", "settings-nav-item", item.name);
+      button.type = "button";
+      button.dataset.sdk = item.name;
+      button.setAttribute("aria-controls", detail.id);
+      if (selected && selected.dataset.sdk === item.name) {
+        button.setAttribute("aria-current", "true");
+        selected = button;
+      }
+      button.onclick = () => select(button, item);
+      return button;
+    }));
+    selectFirst = () => {
+      if (list.firstElementChild && filtered[0]) select(list.firstElementChild, filtered[0]);
+    };
+  }
+
+  function renderNsTabs() {
+    if (!nsTabs) return;
+    const seen = new Set();
+    const groups = ["all"];
+    for (const item of allBuiltins) {
+      const ns = sdkNamespace(item.name);
+      if (!seen.has(ns)) { seen.add(ns); groups.push(ns); }
+    }
+    nsTabs.replaceChildren(...groups.map(ns => {
+      const btn = node("button", "pill-tab" + (ns === activeNs ? " active" : ""), ns === "all" ? "전체" : ns);
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", String(ns === activeNs));
+      btn.onclick = () => {
+        activeNs = ns;
+        renderNsTabs();
+        renderSdkList();
+      };
+      return btn;
+    }));
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      queryText = searchInput.value;
+      renderSdkList();
+    });
+  }
+
   async function enter() {
     const status = node("p", "muted", "SDK 목록을 불러오는 중…");
     status.role = "status";
@@ -9701,20 +9837,16 @@ const sdkBrowser = (() => {
     try {
       const {items} = await api("/v1/tool-library/sdk");
       if (!status.isConnected) return;
-      const builtins = items.filter(item => item.kind === "builtin");
-      if (!builtins.length) {
+      allBuiltins = items.filter(item => item.kind === "builtin");
+      if (!allBuiltins.length) {
         status.textContent = "등록된 내장 SDK가 없습니다.";
         return;
       }
-      list.replaceChildren(...builtins.map(item => {
-        const button = node("button", "settings-nav-item", item.name);
-        button.type = "button";
-        button.dataset.sdk = item.name;
-        button.setAttribute("aria-controls", detail.id);
-        button.onclick = () => select(button, item);
-        return button;
-      }));
-      selectFirst = () => select(list.firstElementChild, builtins[0]);
+      activeNs = "all";
+      queryText = "";
+      if (searchInput) searchInput.value = "";
+      renderNsTabs();
+      renderSdkList();
       list.scrollTop = 0;
       layout();
     } catch (error) {
@@ -9728,6 +9860,11 @@ const sdkBrowser = (() => {
     delete dialog.dataset.sdkView;
     selectFirst = null;
     selected = null;
+    allBuiltins = [];
+    activeNs = "all";
+    queryText = "";
+    if (searchInput) searchInput.value = "";
+    if (nsTabs) nsTabs.replaceChildren();
     list.replaceChildren();
     detail.replaceChildren();
     backButton.setAttribute("aria-label", "설정 목록으로 돌아가기");
@@ -9738,16 +9875,17 @@ const sdkBrowser = (() => {
     if (!fromHistory) popModalHistoryFor([inDetail ? "sdk-detail" : "chat-settings-panel"]);
     if (inDetail) {
       const previous = selected;
-      previous.removeAttribute("aria-current");
+      if (previous) previous.removeAttribute("aria-current");
       selected = null;
       layout();
-      previous.focus();
+      if (previous) previous.focus();
       return;
     }
     if (compactSettings.matches) setSettingsView(null);
     else void showChatSettingsPanel(defaultSettingsPanel);
     el("sdk-settings-nav").focus();
   }
+  window.showChatSettingsPanel = showChatSettingsPanel;
   return {enter, layout, reset, back};
 })();
 

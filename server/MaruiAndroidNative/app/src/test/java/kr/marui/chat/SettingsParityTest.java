@@ -285,34 +285,56 @@ public class SettingsParityTest {
     }
 
     @Test
-    public void whiteThemesKeepTheirAccentAfterReload() throws Exception {
+    public void allTenMultiHueThemesPersistAndSyncSystemBars() throws Exception {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
-        assertTrue(text(panel.body).contains("화이트"));
-        Set<Integer> accents = new HashSet<>();
+        String bodyText = text(panel.body);
+        assertTrue(bodyText.contains("라이트 (6)"));
+        assertTrue(bodyText.contains("다크 (4)"));
+        Set<Integer> primaries = new HashSet<>();
         int index = 1; // System selection comes first.
+        int lightCount = 0, darkCount = 0;
         for (JSONObject theme : rows(a.theme.labels, "themes")) {
-            if (!"white".equals(str(theme, "group"))) continue;
             View tile = views(panel.body, R.id.themeRow).get(index);
             assertEquals(str(theme, "name"), tile.getContentDescription());
             tile.performClick();
             assertTrue(views(panel.body, R.id.themeRow).get(index++).isSelected());
             Appearance saved = new Appearance(a);
             assertEquals(str(theme, "id"), saved.prefs.getString("marui-chat-theme", ""));
-            assertFalse(saved.dark);
-            assertEquals(Color.WHITE, saved.bg);
-            assertEquals(Color.WHITE, saved.surface);
-            assertEquals(saved.color(theme, "accent"), a.theme.accent);
-            assertEquals(a.theme.accent, saved.accent);
-            assertTrue(accents.add(saved.accent));
-            for (int fg : new int[] {saved.text, saved.muted, saved.accent}) {
-                for (int bg : new int[] {saved.bg, saved.soft, saved.bubble}) {
-                    assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(fg, bg) >= 4.5);
-                }
+            assertEquals(theme.optBoolean("isDark"), saved.dark);
+            if (saved.dark) darkCount++;
+            else lightCount++;
+            assertEquals(saved.color(theme, "bgBase"), saved.bgBase);
+            assertEquals(saved.color(theme, "bgSurface"), saved.bgSurface);
+            assertEquals(saved.color(theme, "bgSubtle"), saved.bgSubtle);
+            assertEquals(saved.color(theme, "primary"), saved.primary);
+            assertEquals(saved.color(theme, "secondary"), saved.secondary);
+            assertEquals(saved.color(theme, "danger"), saved.danger);
+            assertEquals(
+                    saved.bgBase,
+                    ((android.graphics.drawable.ColorDrawable)
+                                    a.getWindow().getDecorView().getBackground())
+                            .getColor());
+            androidx.core.view.WindowInsetsControllerCompat insets =
+                    androidx.core.view.WindowCompat.getInsetsController(
+                            a.getWindow(), a.getWindow().getDecorView());
+            assertEquals(!saved.dark, insets.isAppearanceLightStatusBars());
+            assertEquals(!saved.dark, insets.isAppearanceLightNavigationBars());
+            assertTrue(primaries.add(saved.primary));
+            for (int bg : new int[] {saved.bgBase, saved.bgSurface, saved.bgSubtle}) {
+                assertTrue(
+                        androidx.core.graphics.ColorUtils.calculateContrast(saved.textMain, bg)
+                                >= 4.5);
             }
-            if (index == 2) RenderTest.capture(panel.page, "white-themes");
+            assertTrue(
+                    androidx.core.graphics.ColorUtils.calculateContrast(
+                                    saved.primaryContrast, saved.primary)
+                            >= 4.5);
+            if (index == 2) RenderTest.capture(panel.page, "multihue-themes");
         }
-        assertEquals(6, accents.size());
+        assertEquals(6, lightCount);
+        assertEquals(4, darkCount);
+        assertEquals(10, primaries.size());
     }
 
     @Test
@@ -320,8 +342,9 @@ public class SettingsParityTest {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         RenderTest.capture(panel.page, "themes-grid");
-        assertEquals(27, views(panel.body, R.id.themeRow).size());
+        assertEquals(11, views(panel.body, R.id.themeRow).size());
         assertEquals(2, panel.body.<LinearLayout>findViewById(R.id.swatch).getChildCount());
+        assertNotNull(panel.body.findViewById(R.id.themeSecondary));
         views(panel.body, R.id.themeRow).get(2).performClick();
         assertTrue(views(panel.body, R.id.themeRow).get(2).isSelected());
         panel.page.<TextView>findViewById(R.id.pageTitle).setText("글꼴");
@@ -481,7 +504,7 @@ public class SettingsParityTest {
         find(p.body, "실행 도구").performClick();
         await(() -> find(p.body, "선택") != null);
         find(p.body, "선택").performClick();
-        p.body.<CheckBox>findViewById(R.id.choice).performClick();
+        p.body.<Switch>findViewById(R.id.choice).performClick();
         assertEquals(2, lib.selected.size());
         find(p.footer, "선택한 도구 2개").performClick();
         ViewGroup actions = top().findViewById(R.id.body);

@@ -14,24 +14,24 @@
 .home-topbar-main .brand-cat:hover { background: var(--hover); }
 .home-topbar-main .cat-speech {
   position: absolute; left: calc(100% + .32rem); top: 50%; transform: translateY(-50%);
-  padding: .16rem .46rem; border: 1px solid var(--line); border-radius: .65rem;
-  background: var(--paper); color: var(--muted); font-size: .72rem; font-weight: 600;
-  line-height: 1.25; white-space: nowrap; box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 7%, transparent);
+  padding: .16rem .5rem; border: 1px solid var(--border); border-radius: 9999px;
+  background: var(--secondary-soft); color: var(--secondary-soft-readable, var(--secondary)); font-size: .72rem; font-weight: 600;
+  line-height: 1.25; white-space: nowrap;
 }
 .home-topbar-main .cat-speech::before, .home-topbar-main .cat-speech::after {
   content: ""; position: absolute; top: 50%; transform: translateY(-50%); border: 5px solid transparent;
 }
-.home-topbar-main .cat-speech::before { right: 100%; border-right-color: var(--line); }
-.home-topbar-main .cat-speech::after { right: calc(100% - 1px); border-right-color: var(--paper); }
-.home-topbar-main .brand-cat:hover .cat-speech { color: var(--ink); }
+.home-topbar-main .cat-speech::before { right: 100%; border-right-color: var(--border); }
+.home-topbar-main .cat-speech::after { right: calc(100% - 1px); border-right-color: var(--secondary-soft); }
+.home-topbar-main .brand-cat:hover .cat-speech { color: var(--text-main); }
 .home-topbar-main .brand-cat svg { display: block; }
-.home-topbar-main .cat-body { fill: var(--cat); }
-.home-topbar-main .cat-ear { fill: var(--cat-ear); }
-.home-topbar-main .cat-eye { fill: var(--text); }
-.home-topbar-main .cat-shine { fill: var(--surface); }
-.home-topbar-main .cat-cheek { fill: var(--accent); opacity: .55; }
-.home-topbar-main .cat-nose { fill: var(--accent); }
-.home-topbar-main .cat-line { fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; }
+.home-topbar-main .cat-body { fill: var(--primary); }
+.home-topbar-main .cat-ear { fill: var(--secondary); }
+.home-topbar-main .cat-eye { fill: var(--primary-contrast); }
+.home-topbar-main .cat-shine { fill: var(--primary); }
+.home-topbar-main .cat-cheek { fill: var(--secondary); opacity: .6; }
+.home-topbar-main .cat-nose { fill: var(--secondary); }
+.home-topbar-main .cat-line { fill: none; stroke: var(--secondary); stroke-width: 1.8; stroke-linecap: round; }
 .home-nav { display: flex; justify-content: center; gap: clamp(.25rem, 2vw, 1rem); overflow-x: auto; border-top: 1px solid var(--line); font-size: .9rem; }
 .home-nav a { color: var(--ink); text-decoration: none; white-space: nowrap; display: flex; align-items: center; flex: none; min-height: 2.6rem; padding-inline: clamp(.3rem, 1vw, .65rem); }
 .home-nav a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: .23em; }

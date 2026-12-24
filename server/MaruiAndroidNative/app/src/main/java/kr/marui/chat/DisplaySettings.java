@@ -149,7 +149,14 @@ final class DisplaySettings {
 
     void themes(Page p) {
         p.clear();
-        p.text("시스템 설정은 밝을 때 모노 스톤, 어두울 때 로즈우드 엠버를 적용합니다.").setTextColor(t.muted);
+        p.text("시스템 설정은 밝을 때 보태니컬 테라코타, 어두울 때 미드나잇 앰버를 적용합니다.")
+                .setTextColor(t.textMuted);
+        if (!t.themeDescription.isEmpty()) {
+            TextView desc = p.text(t.themeName + " — " + t.themeDescription);
+            desc.setTag("subtle");
+            t.paint(desc);
+            desc.setPadding(t.dp(12), t.dp(10), t.dp(12), t.dp(10));
+        }
         LinearLayout grid = p.add(R.layout.item_vertical);
         int[] columns = {0};
         Runnable render =
@@ -175,18 +182,13 @@ final class DisplaySettings {
         List<JSONObject> all = rows(t.labels, "themes");
         Map<String, JSONObject> colors = new HashMap<>();
         for (JSONObject theme : all) colors.put(str(theme, "id"), theme);
-        String current = t.prefs.getString("marui-chat-theme", "auto");
-        for (String group : new String[] {"auto", "white", "light", "dark"}) {
+        String current = Appearance.normalizeThemeId(t.prefs.getString("marui-chat-theme", "auto"));
+        for (String group : new String[] {"auto", "light", "dark"}) {
             if (!group.equals("auto")) {
                 TextView heading =
                         (TextView) a.getLayoutInflater().inflate(R.layout.item_text, grid, false);
                 grid.addView(heading);
-                heading.setText(
-                        switch (group) {
-                            case "white" -> "화이트";
-                            case "light" -> "라이트";
-                            default -> "다크";
-                        });
+                heading.setText(group.equals("light") ? "라이트 (6)" : "다크 (4)");
                 t.paint(heading);
                 heading.setTypeface(t.face, Typeface.BOLD);
             }
@@ -198,7 +200,7 @@ final class DisplaySettings {
                                     obj("id", "auto", "name", "시스템 설정", "mode", "auto"))
                             : all;
             for (JSONObject theme : items) {
-                if (!group.equals(str(theme, "group", str(theme, "mode")))) continue;
+                if (!group.equals(str(theme, "mode"))) continue;
                 if (i++ % columns == 0) {
                     row =
                             (LinearLayout)
@@ -220,12 +222,12 @@ final class DisplaySettings {
                 label.setText(name);
                 label.setTypeface(t.face, selected ? Typeface.BOLD : Typeface.NORMAL);
                 LinearLayout swatch = tile.findViewById(R.id.swatch);
-                swatch.setBackground(t.shape(t.bg, 8, false));
-                swatch.setForeground(t.shape(Color.TRANSPARENT, 8, true));
+                swatch.setBackground(t.shape(t.bgBase, 10, false));
+                swatch.setForeground(t.shape(Color.TRANSPARENT, 10, true));
                 swatch.setClipToOutline(true);
                 if (id.equals("auto")) {
-                    sample(swatch, colors.get("mono-stone"));
-                    sample(swatch, colors.get("rosewood-amber"));
+                    sample(swatch, colors.get(Appearance.DEFAULT_LIGHT));
+                    sample(swatch, colors.get(Appearance.DEFAULT_DARK));
                 } else sample(swatch, theme);
                 tile.setOnClickListener(
                         v -> {
@@ -238,14 +240,17 @@ final class DisplaySettings {
     }
 
     private void sample(LinearLayout host, JSONObject theme) {
+        if (theme == null) return;
         View item = a.getLayoutInflater().inflate(R.layout.item_theme_sample, host, false);
         host.addView(item);
-        item.setBackgroundColor(t.color(theme, "bg"));
-        item.findViewById(R.id.themePanel).setBackgroundColor(t.color(theme, "surface"));
+        item.setBackgroundColor(t.color(theme, "bgBase"));
+        item.findViewById(R.id.themePanel).setBackgroundColor(t.color(theme, "bgSurface"));
         item.findViewById(R.id.themeRule).setBackgroundColor(t.color(theme, "border"));
         item.findViewById(R.id.themeBubble)
-                .setBackground(t.shape(t.color(theme, "userBubble"), 4, false));
+                .setBackground(t.shape(t.color(theme, "bgSubtle"), 4, false));
         item.findViewById(R.id.themeAccent)
-                .setBackground(t.shape(t.color(theme, "accent"), 12, false));
+                .setBackground(t.shape(t.color(theme, "primary"), 12, false));
+        View sec = item.findViewById(R.id.themeSecondary);
+        if (sec != null) sec.setBackground(t.shape(t.color(theme, "secondary"), 12, false));
     }
 }

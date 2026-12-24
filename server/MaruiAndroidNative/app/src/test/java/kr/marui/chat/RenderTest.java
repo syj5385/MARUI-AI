@@ -85,7 +85,7 @@ public class RenderTest {
             a.api = new ConversationTest.Fake();
             Sessions drawer = new Sessions(a.primary);
             drawer.show();
-            for (String theme : new String[] {"mono-stone", "rosewood-amber"}) {
+            for (String theme : new String[] {"nordic-amber", "espresso-rose"}) {
                 a.theme.prefs.edit().putString("marui-chat-theme", theme).apply();
                 a.theme.load();
                 a.theme.paint(drawer.p.page);
@@ -143,7 +143,7 @@ public class RenderTest {
             assertTrue(commands.isShown());
             assertTrue(commands.getHeight() > 0);
             a.primary.prompt.setText("");
-            a.theme.prefs.edit().putString("marui-chat-theme", "rosewood-amber").apply();
+            a.theme.prefs.edit().putString("marui-chat-theme", "midnight-amber").apply();
             a.applyTheme();
             capture(root, "dark");
             a.api = new ConversationTest.Fake();

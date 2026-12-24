@@ -1,0 +1,192 @@
+/* Multi-Hue Theme System - Auto-generated from themes.json */
+/* Usage: document.documentElement.setAttribute('data-theme', '<theme-id>'); */
+
+/* Botanical Terracotta (보태니컬 테라코타) - Light */
+:root, [data-theme="botanical-terracotta"] {
+  color-scheme: light;
+  --bg-base: #F7F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #ECE8DF;
+  --text-main: #222521;
+  --text-muted: #6B6F68;
+  --border: #E2DDD3;
+  --primary: #3B624B;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #E6EFE9;
+  --secondary: #C76B4D;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #F9EAE4;
+  --danger: #C94A4A;
+  --danger-soft: #FDECEC;
+}
+
+/* Nordic Amber (노르딕 앰버) - Light */
+[data-theme="nordic-amber"] {
+  color-scheme: light;
+  --bg-base: #F4F6F9;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #E7ECF2;
+  --text-main: #1C2430;
+  --text-muted: #627084;
+  --border: #DCE3EC;
+  --primary: #2F5278;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #E4ECF5;
+  --secondary: #C9822B;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #FBF1E3;
+  --danger: #C84B4B;
+  --danger-soft: #FDECEC;
+}
+
+/* Matcha Plum (말차 플럼) - Light */
+[data-theme="matcha-plum"] {
+  color-scheme: light;
+  --bg-base: #F6F5EE;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EAE8DC;
+  --text-main: #24261E;
+  --text-muted: #6E7062;
+  --border: #DFDDD0;
+  --primary: #586B38;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #EBF0E2;
+  --secondary: #8E4B6A;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #F5E9EF;
+  --danger: #C44747;
+  --danger-soft: #FCEBEB;
+}
+
+/* Coastal Coral (코스탈 코랄) - Light */
+[data-theme="coastal-coral"] {
+  color-scheme: light;
+  --bg-base: #F3F7F8;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #E4ECEE;
+  --text-main: #1A282C;
+  --text-muted: #5D7278;
+  --border: #D7E3E6;
+  --primary: #1E6B7B;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #E2F1F4;
+  --secondary: #D46B56;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #FAECE9;
+  --danger: #C94A4A;
+  --danger-soft: #FDECEC;
+}
+
+/* Paper Indigo (페이퍼 인디고) - Light */
+[data-theme="paper-indigo"] {
+  color-scheme: light;
+  --bg-base: #F9F7F2;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EEEAE0;
+  --text-main: #23232A;
+  --text-muted: #6A6873;
+  --border: #E3DED2;
+  --primary: #3D4A8A;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #E8EAF6;
+  --secondary: #B8842E;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #F8F1E1;
+  --danger: #C64848;
+  --danger-soft: #FDEBEB;
+}
+
+/* Lavender Sage (라벤더 세이지) - Light */
+[data-theme="lavender-sage"] {
+  color-scheme: light;
+  --bg-base: #F6F5FA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EAE7F3;
+  --text-main: #24212E;
+  --text-muted: #6E697D;
+  --border: #DFDBE9;
+  --primary: #645394;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #EEEBF7;
+  --secondary: #3F7D68;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #E6F3EE;
+  --danger: #C94D58;
+  --danger-soft: #FCECEE;
+}
+
+/* Midnight Amber (미드나잇 앰버) - Dark */
+[data-theme="midnight-amber"] {
+  color-scheme: dark;
+  --bg-base: #12151C;
+  --bg-surface: #1B202A;
+  --bg-subtle: #252C3A;
+  --text-main: #EDF0F5;
+  --text-muted: #94A0B4;
+  --border: #2C3444;
+  --primary: #E0A24D;
+  --primary-contrast: #16120B;
+  --primary-soft: #31281B;
+  --secondary: #56A3A6;
+  --secondary-contrast: #0C1819;
+  --secondary-soft: #1A2E30;
+  --danger: #F06A6A;
+  --danger-soft: #361D20;
+}
+
+/* Forest Copper (포레스트 코퍼) - Dark */
+[data-theme="forest-copper"] {
+  color-scheme: dark;
+  --bg-base: #101613;
+  --bg-surface: #17201B;
+  --bg-subtle: #212E27;
+  --text-main: #EAF1ED;
+  --text-muted: #8FA699;
+  --border: #28372F;
+  --primary: #5BC08A;
+  --primary-contrast: #0C1A12;
+  --primary-soft: #193024;
+  --secondary: #D98A5C;
+  --secondary-contrast: #1A110B;
+  --secondary-soft: #30231B;
+  --danger: #EF6C6C;
+  --danger-soft: #361D1E;
+}
+
+/* Espresso Rose (에스프레소 로즈) - Dark */
+[data-theme="espresso-rose"] {
+  color-scheme: dark;
+  --bg-base: #181414;
+  --bg-surface: #231D1D;
+  --bg-subtle: #302727;
+  --text-main: #F4ECEB;
+  --text-muted: #A89896;
+  --border: #3A2F2F;
+  --primary: #E07A7A;
+  --primary-contrast: #1C0E0E;
+  --primary-soft: #382122;
+  --secondary: #D4AF6A;
+  --secondary-contrast: #1A150B;
+  --secondary-soft: #332B1D;
+  --danger: #F26D6D;
+  --danger-soft: #3B1E1F;
+}
+
+/* Obsidian Cyan (옵시디언 시안) - Dark */
+[data-theme="obsidian-cyan"] {
+  color-scheme: dark;
+  --bg-base: #111318;
+  --bg-surface: #1A1E26;
+  --bg-subtle: #242A36;
+  --text-main: #ECF0F7;
+  --text-muted: #929EB3;
+  --border: #2B3240;
+  --primary: #48BFE3;
+  --primary-contrast: #09171C;
+  --primary-soft: #172E38;
+  --secondary: #A78BFA;
+  --secondary-contrast: #140F24;
+  --secondary-soft: #27223B;
+  --danger: #F26B7A;
+  --danger-soft: #381D22;
+}
