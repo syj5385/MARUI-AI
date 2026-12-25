@@ -95,7 +95,7 @@ CHAT_MEMORY_PATH = "/v1/settings/memory"
 CHAT_SERVICES_PATH = "/v1/managed-services"
 SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {library_ui.SESSIONS, library_ui.SOURCE, "/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/history", "/v1/tool-library/restore"}
-CHAT_COOKIE_PATHS = {"/v1/settings/first-setup", CHAT_GENERAL_SETTINGS_PATH+"/storage", *LIBRARY_PATHS, "/v1/improvements", "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH, CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit",
+CHAT_COOKIE_PATHS = {"/v1/settings/first-setup", "/v1/settings/lab", "/v1/friends", CHAT_GENERAL_SETTINGS_PATH+"/storage", *LIBRARY_PATHS, "/v1/improvements", "/v1/skills/export", BRAVE_KEY_PATH, CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_CACHE_PATH, CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit",
                      CHAT_MEMORY_PATH, MEMORY_LANGUAGE_PATH, CHAT_PERMISSIONS_PATH, CHAT_SERVICES_PATH, CHAT_SERVICES_PATH + "/workspace-template", CHAT_TOOL_APPROVAL_PATH,
                      "/v1/backend-usage", "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/claude/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
@@ -211,17 +211,20 @@ class InstructionUpload(Strict):
 
 class KeySpec(RunnerSettings):
     purpose: Name
+    display_name: Name | None = None
     access: Literal["codex", "antigravity", "both", "claude"] | Annotated[
         list[Literal["codex", "antigravity", "claude"]], Field(min_length=1, max_length=3)]
     shell_access: bool = False
     marui_execution: bool = False
     default_instructions: KeyInstructions | InstructionUpload | None = None
 
-    @field_validator("purpose", mode="before")
+    @field_validator("purpose", "display_name", mode="before")
     @classmethod
     def printable_purpose(cls, value):
         if isinstance(value, str):
             value = value.strip()
+            if not value:
+                return None if value == "" else value
             if not value.isprintable():
                 raise ValueError("Invalid key purpose")
         return value
@@ -255,9 +258,21 @@ class WebPassword(Strict):
 
 
 class KeyInstructionsEdit(RunnerSettings):
+    display_name: Name | None = None
     shell_access: bool | None = None
     default_instructions: KeyInstructions | InstructionUpload | None
     marui_execution: bool | None = None
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def printable_display_name(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return None
+            if not value.isprintable():
+                raise ValueError("Invalid display name")
+        return value
 
 
 class RunnerChange(Strict):
@@ -971,7 +986,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         token = request.cookies.get(chat_cookie, "")
         artifact_download = request.method == "GET" and route == "download_artifact"
         if not (len(token) == 43 and (request.headers.get("x-chat-client") == "web" or artifact_download)
-                and (path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/")))):
+                and (path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/services/tasks/", "/v1/friends/")))):
             raise ApiError("invalid_api_key", 401)
         if request.method not in {"GET", "HEAD"}:
             require_browser_origin(request)
@@ -1022,7 +1037,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if row["claude_access"]:
             backends.append("claude")
         return {
-            "owner_id": row["owner_id"], "purpose": row["purpose"], "role": row["role"],
+            "owner_id": row["owner_id"], "purpose": row["purpose"], "display_name": row.get("display_name"), "role": row["role"],
             "enabled": bool(row["enabled"]), "created_at": utc(row["created_at"]), "backends": backends,
             "shell_access": can_approve_service_terminal(row),
             "runner_file_access": row["role"]=="operator" or bool(row["runner_file_access"]),
@@ -1077,7 +1092,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def key_row(owner_id):
         row = await db.one("""
-            SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, claude_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
+            SELECT owner_id, purpose, display_name, role, enabled, created_at, codex_access, antigravity_access, claude_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                    service_development_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
             FROM clients WHERE owner_id=?
         """, (owner_id,))
@@ -1221,6 +1236,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def chat_updates_script():
         return FileResponse(CHAT_WEB / "updates.js", media_type="application/javascript")
 
+    @app.get("/conversions/friends.js", include_in_schema=False)
+    async def chat_friends_script():
+        return FileResponse(CHAT_WEB / "friends.js", media_type="application/javascript")
+
     @app.api_route("/conversions/updates", methods=["GET", "HEAD"], include_in_schema=False)
     async def chat_updates_page(request: Request):
         if not await has_valid_chat_cookie(request):
@@ -1312,7 +1331,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def list_keys(_=ConsoleAdmin):
         async with db.lock:
             rows = await db.all("""
-                SELECT owner_id, purpose, role, enabled, created_at, codex_access, antigravity_access, claude_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
+                SELECT owner_id, purpose, display_name, role, enabled, created_at, codex_access, antigravity_access, claude_access, shell_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network,
                        service_development_access, marui_execution, ledger_execution, token_ciphertext IS NOT NULL AS can_copy
                 FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
             """)
@@ -1381,7 +1400,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.post("/v1/admin/keys", status_code=201)
     async def create_key(request: Request, body: KeySpec, _=ConsoleAdmin):
         async with db.tx():
-            owner_id, token = await issue(db, body.purpose, codex=body.codex, antigravity=body.antigravity, claude=body.claude,
+            owner_id, token = await issue(db, body.purpose, display_name=body.display_name, codex=body.codex, antigravity=body.antigravity, claude=body.claude,
                                           shell=body.shell_access,
                                           default_instructions=resolve_instructions(body.default_instructions),
                                           marui_execution=body.marui_execution)
@@ -1428,10 +1447,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 raise ApiError("key_edit_forbidden", 409)
             await save_runner_settings(owner_id, body)
             shell = int(body.shell_access) if "shell_access" in body.model_fields_set else None
+            update_name = "display_name" in body.model_fields_set
             await db.run("""
-                UPDATE clients SET purpose=?, codex_access=?, antigravity_access=?, claude_access=?, shell_access=COALESCE(?,shell_access)
+                UPDATE clients SET purpose=?, display_name=CASE WHEN ? THEN ? ELSE display_name END,
+                       codex_access=?, antigravity_access=?, claude_access=?, shell_access=COALESCE(?,shell_access)
                 WHERE owner_id=?
-            """, (body.purpose, int(body.codex), int(body.antigravity), int(body.claude), shell, owner_id))
+            """, (body.purpose, int(update_name), body.display_name, int(body.codex), int(body.antigravity), int(body.claude), shell, owner_id))
             if not body.codex:
                 service.classifiers.discard_owner(owner_id)
             await update_legacy_marui_execution(
@@ -1448,6 +1469,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not row["enabled"]:
                 raise ApiError("key_edit_forbidden", 409)
             await save_runner_settings(owner_id, body)
+            if "display_name" in body.model_fields_set:
+                await db.run("UPDATE clients SET display_name=? WHERE owner_id=?", (body.display_name, owner_id))
             if row["role"] != "operator" and body.shell_access is not None:
                 await db.run("UPDATE clients SET shell_access=? WHERE owner_id=?", (int(body.shell_access),owner_id))
             await update_legacy_marui_execution(owner_id, row, body.marui_execution)
@@ -3931,6 +3954,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                   AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
                   AND t.input IS NOT NULL AND t.ordinal>=s.context_start
                   AND NOT EXISTS (SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id)
+                  AND NOT EXISTS (SELECT 1 FROM friendships f WHERE f.shared_session_id=s.session_id)
                   AND NOT EXISTS (SELECT 1 FROM automation_messages a WHERE a.turn_id=t.turn_id)
                   AND NOT EXISTS (SELECT 1 FROM service_batch_parts p WHERE p.part_turn_id=t.turn_id)
                 ORDER BY t.ordinal DESC LIMIT 1""",(who["owner_id"],))
@@ -3953,6 +3977,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 LEFT JOIN managed_service_profiles p ON p.registration_id=m.registration_id
                 WHERE s.owner_id=? AND s.ephemeral=0 AND (? IS NULL OR s.status=?)
                     AND NOT EXISTS (SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id)
+                    AND NOT EXISTS (SELECT 1 FROM friendships f WHERE f.shared_session_id=s.session_id)
                     AND (? IS NULL OR s.backend=?)
                     AND (s.service_connection_id IS NULL OR s.session_id=c.session_id)
                     AND (s.managed_service_id IS NULL OR s.session_id=m.session_id)
@@ -3991,9 +4016,87 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         _, result = await wait_turn(sid, tid)
         return {"message": result["message"]["content"], "turn_id": tid}
 
-    from . import calendar_events
+    async def create_master_shared_session(master_who, title):
+        master_owner = master_who["owner_id"]
+        if master_who["codex_access"]:
+            spec = Create(name=title, backend="codex")
+        elif antigravity.allowed(master_owner, master_who["antigravity_access"]):
+            spec = Create(name=title, backend="antigravity")
+        elif master_who["claude_access"]:
+            spec = Create(name=title, backend="claude")
+        else:
+            raise ApiError("codex_access_required", 403)
+        async with allocate_session(master_who, spec, default_medium=True) as (model, agent_session, effort):
+            async with db.tx():
+                return await new_session(
+                    master_owner,
+                    spec.model_copy(update={"reasoning_effort": effort}),
+                    model,
+                    agent_session=agent_session,
+                )
+
+    async def queue_master_shared_turn(request, session_id, master_who, prompt_text):
+        master_owner = master_who["owner_id"]
+        session = await session_row(master_owner, session_id)
+        require_backend(master_who, session["backend"])
+        if session["status"] not in {"active", "idle"}:
+            await db.run("UPDATE sessions SET status='active', updated_at=? WHERE session_id=?", (time.time(), session_id))
+        policy_snapshot = INSTALL_POLICY.model_dump_json() if (master_who["marui_execution"] and len(prompt_text) <= MARUI_TEXT_LIMIT) else None
+        service_route_snapshot = None
+        svc_rows = await db.all("""
+            SELECT m.*, s.status AS session_status, p.display_name, p.mcp_bindings, p.skill_ids
+            FROM managed_services m LEFT JOIN sessions s ON s.session_id=m.session_id
+            LEFT JOIN managed_service_profiles p USING (registration_id)
+            WHERE m.owner_id=? AND m.enabled=1
+        """, (master_owner,))
+        stored = await packages.load(db, master_owner) if svc_rows else None
+        route_entries = []
+        for svc_row in svc_rows:
+            ready, _, _ = service_readiness(
+                svc_row, codex_access=service_access(master_who, svc_row),
+                session_status=svc_row.get("session_status"),
+            )
+            defn = get_service_definition(svc_row["service_id"])
+            if not ready:
+                continue
+            skills = selected_service_skills(encoded(stored["skills"]) if stored else None, svc_row)
+            if svc_row["service_id"] == "web-search" and not has_web_tools(skills):
+                continue
+            profile = (await packages.ledger_profile(db, master_owner)
+                       if svc_row["service_id"] == HOUSEHOLD_LEDGER_SERVICE_ID
+                       and any(s["id"] == BANK_SKILL_ID for s in skills) else {})
+            label = svc_row["display_name"] or (defn.display_name if defn else svc_row["service_id"])
+            route_entries.append({
+                "service_id": svc_row["service_id"], "display_name": label,
+                "description": profile.get("description", defn.description if defn else label),
+                "skills": [skill["name"] for skill in skills],
+                "intents": {"dispatch": "현재 요청에 이 서비스의 기능이 필요할 때"},
+                "ignore": "인용, 가정, 단순한 기능 설명, 실행 의도가 불분명한 요청",
+                "read_lookup": plan_lookup.eligible_service(svc_row, skills),
+            })
+            if defn and defn.intents and master_who["ledger_execution"]:
+                route_entries.append({
+                    "service_id": defn.service_id,
+                    "intents": profile.get("intents", defn.intents),
+                    "ignore": defn.ignore_rule,
+                })
+        if route_entries:
+            service_route_snapshot = encoded(route_entries)
+        tid = await queue(request, session_id, prompt_text, None, policy_snapshot, service_route_snapshot)
+        service.received[tid] = request.state.received
+        service.wake.set()
+        return tid
+
+    from . import calendar_events, friends
     calendar_events.routes(app,db,Owner)
     schedules.routes(app, service, Owner, session_row, current_turn, ApiError, forward_schedule)
+    friends.routes(
+        app, db, service, Owner, ApiError,
+        create_master_shared_session,
+        queue_master_shared_turn,
+        dispose_replaced_session,
+        service_busy,
+    )
 
     @app.get("/v1/sessions/{session_id}")
     async def get_session(session_id: str, who=Owner):

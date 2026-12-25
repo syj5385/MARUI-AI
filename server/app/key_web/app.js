@@ -171,7 +171,8 @@ function showKeys(keys) {
   el("empty").hidden = keys.length !== 0;
   el("keys").replaceChildren(...keys.map((key) => {
     const item = document.createElement("li");
-    const name = node("div", "key-name", key.purpose || "사용처 미지정");
+    const titleLabel = key.display_name ? `${key.display_name} (${key.purpose || "사용처 미지정"})` : (key.purpose || "사용처 미지정");
+    const name = node("div", "key-name", titleLabel);
     name.title = name.textContent;
     const id = node("code", "key-id", key.owner_id);
 
@@ -241,7 +242,7 @@ function showIssue() {
   if (!showDialog("새 키 발급", issue)) return;
   issue.reset();
   syncInstructionPreview(el("default-instructions"));
-  el("purpose").focus();
+  el("display-name").focus();
 }
 
 function claudeLoginHint(section, owner, enabled) {
@@ -258,6 +259,7 @@ el("edit-access-claude").addEventListener("change", event => {
 function showEdit(key) {
   if (!showDialog("키 설정 수정", edit)) return;
   editingKey = key;
+  el("edit-display-name").value = key.display_name || "";
   el("edit-key-settings").hidden = key.protected;
   el("edit-purpose").value = key.purpose || "";
   el("edit-purpose").disabled = key.protected;
@@ -277,9 +279,9 @@ function showEdit(key) {
   el("edit-default-instructions").value = key.default_instructions || "";
   syncInstructionPreview(el("edit-default-instructions"));
   if (key.protected) {
-    edit.querySelector('[data-expand-target="edit-default-instructions"]')?.focus();
+    el("edit-display-name").focus();
   } else {
-    el("edit-purpose").focus();
+    el("edit-display-name").focus();
   }
 }
 
@@ -351,6 +353,7 @@ issue.addEventListener("submit", (event) => {
   const values = new FormData(issue);
   void run(event.submitter, "dialog-status", async () => {
     const created = await api("/keys", "POST", {
+      display_name: values.get("display_name"),
       purpose: values.get("purpose"),
       access,
       runner_enabled: el("issue-runner-enabled").checked,
@@ -381,7 +384,9 @@ edit.addEventListener("submit", (event) => {
   }
   void run(event.submitter, "dialog-status", async () => {
     const path = "/keys/" + encodeURIComponent(editingKey.owner_id);
+    const displayName = el("edit-display-name").value.trim() || null;
     const instructions = {
+      display_name: displayName,
       default_instructions: await prepareInstructions(el("edit-default-instructions").value, editingKey.instruction_revision),
       runner_enabled: el("edit-runner-enabled").checked,
       runner_file_access: el("edit-file-access").checked,

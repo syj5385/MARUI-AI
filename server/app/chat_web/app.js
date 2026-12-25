@@ -1680,6 +1680,7 @@ async function loadSessions(offset = 0) {
   for (const item of page.data) if (item.title_pending) void watchTitle(item.session_id);
   nextOffset = page.next_offset;
   renderSessions();
+  if (offset === 0) void window.friendsUI?.refresh();
 }
 
 function sessionUrl(id) {
@@ -3884,6 +3885,7 @@ function renderFirstSetup(setup, sid) {
 }
 
 async function openSession(id) {
+  window.friendsUI?.leaveSharedView();
   const other = panes.other(window);
   if (other && other.visibleSessionId() === id) {
     closeSidebar();
@@ -6548,6 +6550,8 @@ const settingsTitles = {
   conversation: "채팅창",
   schedule: "예약 및 자동 메시지",
   notifications: "알림 설정",
+  friends: "친구 관리",
+  lab: "실험실",
 };
 const defaultSettingsPanel = "common";
 let currentSettingsPanel = null;
@@ -6699,6 +6703,8 @@ async function showChatSettingsPanel(panel) {
   if (runner) return window.runnerFiles.enter(panel);
   if (panel === "schedule") return window.scheduleUI.enter();
   if (panel === "notifications") return window.scheduleUI.notifications();
+  if (panel === "friends") return window.friendsUI?.refresh();
+  if (panel === "lab") return window.friendsUI?.loadLabSettings();
   if (panel === "common") {
     await loadCommonSettings();
     return;
@@ -7270,6 +7276,17 @@ el("general-settings-nav").addEventListener("click", () => void showChatSettings
 el("display-settings-nav").addEventListener("click", () => void showChatSettingsPanel("display"));
 el("theme-settings-nav").addEventListener("click", () => void showChatSettingsPanel("theme"));
 el("conversation-settings-nav").addEventListener("click", () => void showChatSettingsPanel("conversation"));
+el("friends-settings-nav")?.addEventListener("click", () => void showChatSettingsPanel("friends"));
+el("lab-settings-nav")?.addEventListener("click", () => void showChatSettingsPanel("lab"));
+el("open-friends-manage")?.addEventListener("click", () => {
+  closeSidebar();
+  const dlg = el("chat-settings");
+  if (dlg && !dlg.open) {
+    pushModalHistory("chat-settings");
+    dlg.showModal();
+  }
+  void showChatSettingsPanel("friends");
+});
 let commonSettingsState = {
   service_cache_enabled: true,
   service_session_cache_enabled: true,
@@ -7480,7 +7497,10 @@ el("instant-clear").onclick = () => run(async () => {
   el("details").close();
   await openInstant();
 });
-el("open-general").onclick = () => newSession();
+el("open-general").onclick = () => {
+  window.friendsUI?.leaveSharedView();
+  newSession();
+};
 function renderInstantPills(select, hostId) {
   const host = el(hostId);
   if (!host) return;

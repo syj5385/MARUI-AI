@@ -132,6 +132,8 @@
     <p id="dialog-status" class="feedback" role="status" hidden></p>
     <form id="issue-form" hidden class="decision-form">
       <div class="decision-body fields">
+        <label for="display-name">이름 (친구 검색·공유 대화 표시용)</label>
+        <input id="display-name" name="display_name" type="text" maxlength="120" placeholder="예: 홍길동" required>
         <label for="purpose">사용처</label>
         <input id="purpose" name="purpose" type="text" maxlength="120" placeholder="예: Android 테스트 앱" required>
         <fieldset>
@@ -199,6 +201,8 @@
 
     <form id="edit-form" hidden class="decision-form">
       <div class="decision-body fields">
+        <label for="edit-display-name">이름 (친구 검색·공유 대화 표시용)</label>
+        <input id="edit-display-name" type="text" maxlength="120" placeholder="예: 홍길동">
         <div id="edit-key-settings">
           <label for="edit-purpose">사용처</label>
           <input id="edit-purpose" type="text" maxlength="120" required>

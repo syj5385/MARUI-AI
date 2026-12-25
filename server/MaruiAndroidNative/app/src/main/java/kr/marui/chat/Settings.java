@@ -59,6 +59,12 @@ final class Settings {
         p.cardRow(runnerCard, "Task Runner", tools::runner);
         p.cardRow(runnerCard, "Tool Runner", tools::slots);
 
+        p.sectionLabel("친구 및 실험실");
+        LinearLayout socialCard = p.cardList();
+        FriendsPanel friendsPanel = new FriendsPanel(a);
+        p.cardRow(socialCard, "친구 관리", friendsPanel::friends);
+        p.cardRow(socialCard, "실험실", friendsPanel::lab);
+
         p.sectionLabel("지원 및 피드백");
         LinearLayout feedbackCard = p.cardList();
         p.cardRow(feedbackCard, "개선 요구사항", () -> new Improvements(a).refresh());

@@ -29,6 +29,7 @@
   <script defer src="/conversions/schedules.js?v=v1.0.0"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
+  <script defer src="/conversions/friends.js?v=1"></script>
 </head>
 <body>
   <header class="topbar chat-topbar">
@@ -140,6 +141,17 @@
           <p id="no-tags" class="muted">등록된 태그가 없습니다.</p>
           <div id="tag-list" class="tag-folder-list"></div>
         </section>
+        <section id="friend-sessions-group" class="session-group friend-sessions-group" aria-labelledby="friend-sessions-title">
+          <div class="section-label-row">
+            <h2 id="friend-sessions-title" class="section-label">친구 공유 대화</h2>
+            <button id="open-friends-manage" class="plain-button friend-manage-btn" type="button">
+              <span>친구 관리</span>
+              <span id="friend-request-badge" class="friend-badge" hidden>0</span>
+            </button>
+          </div>
+          <p id="no-friend-sessions" class="muted">친구가 없습니다.</p>
+          <ul id="friend-session-list" class="drawer-session-list"></ul>
+        </section>
         <section class="session-group" aria-labelledby="sessions-title">
           <h2 id="sessions-title" class="section-label">일반 세션</h2>
           <p id="no-sessions" class="muted">저장된 대화가 없습니다.</p>
@@ -170,6 +182,29 @@
     </aside>
 
     <main class="chat-main">
+      <section id="shared-chat-view" class="shared-chat-view" aria-label="친구 공유 대화" hidden>
+        <div class="shared-chat-bar">
+          <div class="shared-chat-meta">
+            <strong id="shared-peer-name">친구</strong>
+            <span id="shared-role-badge" class="badge-sec">공유 대화</span>
+            <span id="shared-context-badge" class="badge-sec">맥락 포함</span>
+          </div>
+          <div class="shared-chat-actions">
+            <button id="shared-reset-btn" class="plain-button friend-action-danger" type="button">대화 초기화</button>
+          </div>
+        </div>
+        <div id="shared-history" class="history shared-history" tabindex="0" aria-label="공유 대화 기록">
+          <div id="shared-messages" class="shared-messages"></div>
+        </div>
+        <div class="composer-area shared-composer-area">
+          <p id="shared-status" class="feedback" role="status" hidden></p>
+          <div class="shared-composer">
+            <button id="shared-mention-ai" class="plain-button shared-mention-btn" type="button" title="@ai 멘션 삽입">@ai</button>
+            <textarea id="shared-prompt" rows="2" maxlength="20000" enterkeyhint="send" autocomplete="off" placeholder="메시지 입력... (@ai 로 AI 호출)"></textarea>
+            <button id="shared-send" class="btn-primary shared-send-btn" type="button">전송</button>
+          </div>
+        </div>
+      </section>
 
       <div id="history" class="history" tabindex="0" aria-label="대화 기록">
         <div id="welcome" class="welcome">
@@ -572,6 +607,19 @@
             </section>
           </div>
           <div class="settings-block">
+            <h3 id="settings-group-social" class="section-label">친구 및 실험실</h3>
+            <section class="settings-group card-list" aria-labelledby="settings-group-social">
+              <button id="friends-settings-nav" class="settings-nav-item list-row" type="button" aria-controls="friends-settings-panel">
+                <span>친구 관리 <span id="friends-nav-badge" class="friend-badge" hidden>0</span></span>
+                <span class="row-chevron" aria-hidden="true">›</span>
+              </button>
+              <button id="lab-settings-nav" class="settings-nav-item list-row" type="button" aria-controls="lab-settings-panel">
+                <span>실험실</span>
+                <span class="row-chevron" aria-hidden="true">›</span>
+              </button>
+            </section>
+          </div>
+          <div class="settings-block">
             <h3 id="settings-group-feedback" class="section-label">지원 및 피드백</h3>
             <section class="settings-group card-list" aria-labelledby="settings-group-feedback">
               <button id="show-improvements" class="settings-nav-item list-row" type="button" aria-haspopup="dialog" aria-controls="improvements" hidden><span>개선 요구사항</span><span class="row-chevron" aria-hidden="true">›</span></button>
@@ -587,6 +635,55 @@
           </footer>
         </div>
       </nav>
+      <section id="friends-settings-panel" class="settings-panel" aria-labelledby="friends-settings-nav" hidden>
+        <div class="settings-panel-body friends-panel-body">
+          <p id="friends-status" class="feedback" role="status" hidden></p>
+          <div class="settings-block">
+            <h4 class="section-label">내 표시 이름</h4>
+            <p class="muted">현재 이름: <strong id="friends-me-name">-</strong> (관리자 키 페이지에서 변경 가능)</p>
+          </div>
+          <div class="settings-block">
+            <h4 class="section-label">친구 검색 및 요청</h4>
+            <form id="friends-search-form" class="friends-search-form">
+              <input id="friends-search-input" type="search" maxlength="120" placeholder="사용자 이름으로 검색">
+              <button class="plain-button friend-action-primary" type="submit">검색</button>
+            </form>
+            <ul id="friends-search-results" class="friend-list"></ul>
+          </div>
+          <div class="settings-block">
+            <h4 class="section-label">받은 친구 요청</h4>
+            <p id="friends-incoming-empty" class="muted">받은 친구 요청이 없습니다.</p>
+            <ul id="friends-incoming-list" class="friend-list"></ul>
+          </div>
+          <div class="settings-block">
+            <h4 class="section-label">보낸 친구 요청</h4>
+            <p id="friends-outgoing-empty" class="muted">보낸 친구 요청이 없습니다.</p>
+            <ul id="friends-outgoing-list" class="friend-list"></ul>
+          </div>
+          <div class="settings-block">
+            <h4 class="section-label">친구 목록</h4>
+            <p id="friends-accepted-empty" class="muted">등록된 친구가 없습니다.</p>
+            <ul id="friends-accepted-list" class="friend-list"></ul>
+          </div>
+        </div>
+      </section>
+      <section id="lab-settings-panel" class="settings-panel" aria-labelledby="lab-settings-nav" hidden>
+        <div class="settings-panel-body lab-panel-body">
+          <p id="lab-status" class="feedback" role="status" hidden></p>
+          <div class="settings-block">
+            <h4 class="section-label">공유 대화 AI 맥락 전달</h4>
+            <label class="option lab-toggle-row">
+              <input id="lab-shared-context-toggle" type="checkbox" checked>
+              <span>@ai 호출 시 직전 사람 간 대화 맥락 함께 전달</span>
+            </label>
+            <p class="muted option-help">
+              켜짐: 직전 AI 응답 이후 두 사람이 주고받은 메시지를 함께 묶어 마스터 AI 세션에 전달합니다.<br>
+              꺼짐: @ai 멘션이 포함된 메시지 1건만 마스터 AI 세션에 전달합니다.<br>
+              (내가 마스터인 공유 대화방에 즉시 적용됩니다.)
+            </p>
+          </div>
+        </div>
+      </section>
       <section id="notifications-settings-panel" class="settings-panel" aria-labelledby="notifications-settings-nav" hidden></section>
       <section id="schedule-settings-panel" class="settings-panel" aria-labelledby="schedule-settings-nav" hidden>
         <nav id="schedule-tabs" class="settings-group card-list" aria-label="예약 및 자동 메시지 메뉴">

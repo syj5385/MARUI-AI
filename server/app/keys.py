@@ -14,15 +14,16 @@ def can_approve_general_tools(key):
     return key is not None and key["role"] in {"operator","user"}
 
 
-async def issue(db, purpose, *, codex=True, antigravity=False, claude=False, shell=False, general_tools=False, role="user",
+async def issue(db, purpose, *, display_name=None, codex=True, antigravity=False, claude=False, shell=False, general_tools=False, role="user",
                 default_instructions=None, marui_execution=False):
     owner = uid("owner")
     token = "gw_" + secrets.token_urlsafe(32)
+    resolved_name = (display_name or "").strip() or None
     await db.run(
-        """INSERT INTO clients (owner_id, token_hash, role, created_at, purpose, codex_access, antigravity_access, claude_access,
+        """INSERT INTO clients (owner_id, token_hash, role, created_at, purpose, display_name, codex_access, antigravity_access, claude_access,
            shell_access, service_development_access, marui_execution, token_ciphertext)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (owner, digest(token), role, time.time(), purpose, int(codex), int(antigravity), int(claude), int(shell),
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (owner, digest(token), role, time.time(), purpose, resolved_name, int(codex), int(antigravity), int(claude), int(shell),
          int(general_tools), int(marui_execution), db.key_cipher.encrypt(token.encode())),
     )
     db.general_context.initialize_key(owner, default_instructions, rollback=db.rollback_actions)
