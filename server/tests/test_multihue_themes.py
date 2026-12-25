@@ -340,5 +340,16 @@ def test_third_feedback_batch_in_web_ui():
     assert "Developed by 송영준 (Yeongjun Song)" in html
     assert '<meta name="author" content="송영준 (Yeongjun Song)">' in html
 
+    # Web drawer parity with Android app drawer
+    assert 'class="drawer-new-chat-icon"' in html
+    assert 'id="session-list" class="drawer-session-list"' in html
+    assert 'id="service-session-count" class="tag-folder-count"' in html
+    assert 'id="show-chat-settings" class="plain-button drawer-settings-btn"' in html
+    assert 'class="plain-icon drawer-footer-icon"' in html
+    assert 'drawer-footer-list' not in html
+    assert 'width: auto; height: auto; min-height: 2.5rem;' in css
+    assert '.sidebar .session-button[aria-current="true"] .session-title::before { content: none; }' in css
+
+
 
 

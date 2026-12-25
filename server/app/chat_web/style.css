@@ -2108,12 +2108,16 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 }
 .chat-topbar .plain-icon:hover { background: var(--bg-subtle); }
 .chat-topbar .brand-cat {
-  display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px;
-  border-radius: 12px; color: var(--text-main);
+  display: inline-flex; align-items: center; gap: 6px;
+  width: auto; height: auto; min-height: 2.5rem;
+  max-width: calc(100vw - 11rem);
+  padding: 4px 8px; border-radius: 12px; color: var(--text-main);
 }
+.chat-topbar .brand-cat svg { flex: none; }
 .chat-topbar .brand-cat:hover { background: var(--bg-subtle); }
 .header-session-title {
-  font-size: .95rem; font-weight: 700; color: var(--text-main);
+  flex: 0 1 auto; min-width: 0;
+  font-size: .98rem; font-weight: 700; color: var(--text-main);
   max-width: min(38vw, 14rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .brand-cat .cat-body, .welcome-mascot .cat-body { fill: var(--primary); }
@@ -2121,29 +2125,73 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 .brand-cat .cat-eye, .welcome-mascot .cat-eye { fill: var(--primary-contrast); }
 .brand-cat .cat-line, .welcome-mascot .cat-line { stroke: var(--secondary); fill: none; }
 
-/* Slide-in Drawer (bgBase matching chat canvas, outlined CTA, card-list sessions + bottom card-list) */
+/* Slide-in Drawer: exact parity with Android Sessions drawer (bgBase, flat unboxed rows, single-row bottom bar) */
 .sidebar {
   background: var(--bg-base); border-right: 1px solid var(--border);
-  padding: 14px 16px 16px; gap: 12px;
+  padding: 0; gap: 0;
+}
+.sidebar-scroll {
+  padding: 16px; display: flex; flex-direction: column; gap: 0;
 }
 .drawer-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 2px 2px 6px; flex: none; background: var(--bg-base);
+  padding: 0 0 12px; flex: none; background: var(--bg-base);
 }
-.drawer-head strong { font-size: 1rem; font-weight: 800; color: var(--text-main); }
-.sidebar-scroll { padding: 0; display: flex; flex-direction: column; gap: 14px; }
-.chat-shortcuts { margin: 0; padding: 0; }
+.drawer-head strong { font-size: 1.08rem; font-weight: 700; color: var(--text-main); }
+.chat-shortcuts { margin: 0; padding: 0 0 12px; border-bottom: 0; }
 .drawer-new-chat {
-  width: 100%; border-radius: 12px;
+  position: relative; width: 100%; min-height: 46px; padding: 10px 16px;
+  border-radius: 12px;
   background: transparent; color: var(--primary);
   border: 1.5px solid var(--primary); box-shadow: none;
+  font-size: .95rem; font-weight: 600;
 }
 .drawer-new-chat:hover { background: var(--primary-soft); opacity: 1; }
-.session-group { margin: 0; padding: 0; }
-.session-group > ul.card-list:empty { display: none; }
-.session-group > ul.card-list > li { border-bottom: 1px solid var(--border); margin: 0; }
-.session-group > ul.card-list > li:last-child { border-bottom: 0; }
-.session-group > ul.card-list .session-item { border-radius: 0; padding: 10px 12px; }
+.drawer-new-chat-icon {
+  position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+  flex: none; color: var(--primary);
+}
+.drawer-new-chat-label { display: inline-block; text-align: center; }
+.sidebar .session-group { margin: 0; padding: 0; border: 0; }
+.sidebar h2.section-label {
+  font-family: var(--sans); font-size: .78rem; font-weight: 700;
+  line-height: 1.35; letter-spacing: .01em; color: var(--text-muted);
+  margin: 0; padding: 16px 0 8px 4px;
+}
+.sidebar .session-group > .muted {
+  margin: 0; padding: 4px 4px 6px; font-size: .92rem; color: var(--text-muted);
+}
+.sidebar ul.drawer-session-list,
+.sidebar .tag-folder > ul {
+  margin: 0; padding: 0; list-style: none; border: 0; border-radius: 0;
+  background: transparent; overflow: visible;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.sidebar .session-row {
+  display: flex; align-items: center; gap: 0; min-height: 50px;
+  border: 1px solid transparent; border-radius: 12px; background: transparent;
+}
+.sidebar .session-button {
+  flex: 1 1 0; min-width: 0; min-height: 50px; padding: 8px 4px 8px 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border: 0; border-radius: 12px; background: transparent;
+  color: var(--text-main); font-size: .95rem; font-weight: 400;
+}
+.sidebar .session-button[aria-current="true"] .session-title::before { content: none; }
+.sidebar .session-button small {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  font-size: .8rem; color: var(--text-muted); white-space: nowrap;
+}
+.sidebar .session-activity {
+  display: inline-flex; align-items: center; gap: 0;
+  font-size: .8rem; font-weight: 400; color: var(--text-muted);
+}
+.sidebar .session-activity::before { content: none; }
+.sidebar .session-menu { flex: none; }
+.sidebar .session-menu summary {
+  width: 44px; height: 44px; margin: 0; border-radius: 10px;
+  color: var(--text-main); font-size: 1.15rem;
+}
 .session-menu summary,
 .session-menu summary:hover,
 .session-menu[open] summary,
@@ -2151,14 +2199,44 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 .session-row.is-current .session-menu[open] summary {
   background: transparent;
 }
-.sidebar-footer {
-  border-top: 0; padding: 8px 0 0; margin-top: auto;
-  display: block; background: var(--bg-base);
+.sidebar .tag-folder-list { display: flex; flex-direction: column; gap: 0; }
+.sidebar .tag-folder-summary,
+.sidebar .service-sessions-group > summary.drawer-folder-summary {
+  display: flex; align-items: center; gap: 8px; list-style: none;
+  min-height: 48px; padding: 10px 4px; margin: 0; border-radius: 10px;
+  cursor: pointer; user-select: none;
+  font-family: var(--sans); font-size: .95rem; font-weight: 400;
+  letter-spacing: 0; line-height: 1.4; color: var(--text-main);
 }
-.drawer-footer-list { width: 100%; }
-.drawer-footer-row { min-height: 46px; padding: 12px 14px; font-weight: 600; font-size: .88rem; }
-.drawer-row-lead { display: inline-flex; align-items: center; gap: 10px; }
-.drawer-row-lead svg { color: var(--text-muted); flex: none; }
+.sidebar .tag-folder-summary::after,
+.sidebar .service-sessions-group > summary.drawer-folder-summary::after {
+  content: "›"; flex: none; color: var(--text-muted);
+  font-family: var(--sans); font-size: 1.15rem; line-height: 1;
+  transition: transform 150ms ease;
+}
+.sidebar .tag-folder[open] > .tag-folder-summary::after,
+.sidebar .service-sessions-group[open] > summary.drawer-folder-summary::after {
+  transform: rotate(90deg);
+}
+.sidebar .tag-folder-count { flex: none; color: var(--text-muted); font-size: .8rem; }
+.sidebar .service-sessions-group { margin: 4px 0 0; padding: 0; border-top: 0; }
+.sidebar .tag-empty { margin: 0; padding: 4px 8px 8px; font-size: .9rem; color: var(--text-muted); }
+.sidebar-footer {
+  flex: none; display: flex; align-items: center; gap: 2px;
+  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  margin-top: 0; border-top: 1px solid var(--border);
+  background: var(--bg-base);
+}
+.drawer-settings-btn {
+  margin-inline-end: auto; min-height: 44px; padding: 8px 10px; gap: 8px;
+  font-size: .95rem; font-weight: 700; color: var(--text-main); border-radius: 10px;
+}
+.drawer-settings-btn:hover { background: var(--bg-subtle); }
+.drawer-footer-icon {
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  color: var(--text-main); border-radius: 10px;
+}
+.drawer-footer-icon:hover { background: var(--bg-subtle); }
 
 /* Home Hero with 72px rounded-square Multi-Hue cat mascot + 3 editable auto-send suggestion slots */
 .welcome {
@@ -2380,14 +2458,25 @@ dialog.preview-viewer:not(.is-full) > .preview-body {
 .chat-topbar .brand-cat { cursor: default; }
 .chat-topbar .brand-cat:hover { background: transparent; }
 
-/* Active open conversation highlight in sidebar */
-.session-row.is-current {
+/* Active open conversation highlight in sidebar (matches Android accentLeftCard) */
+.session-row.is-current,
+.sidebar .session-row.is-current {
   background: var(--primary-soft);
+  border: 1px solid var(--border);
   border-left: 4px solid var(--primary);
   border-radius: 12px;
 }
-.session-row.is-current .session-button { background: transparent; font-weight: 700; }
-.session-current-badge { margin-inline-end: 4px; font-size: .68rem; padding: 2px 7px; }
+.session-row.is-current .session-button,
+.sidebar .session-row.is-current .session-button {
+  background: transparent;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.session-current-badge { margin-inline-end: 2px; font-size: .72rem; padding: 2px 7px; }
+.sidebar .list-actions {
+  top: calc(100% + 2px); right: 4px;
+  background: var(--bg-surface); border: 1px solid var(--border); border-radius: 10px;
+}
 
 /* Single-row horizontal scrolling Pill tabs */
 .pill-tabs, .catalog-tabs, #library-tabs {

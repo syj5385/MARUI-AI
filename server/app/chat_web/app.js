@@ -1287,7 +1287,7 @@ function updateControls() {
     topBadge.textContent = serviceChannel ? "서비스" : selected?.instant ? "Instant" : (backendName || "온라인");
   }
   if (modeBadge) {
-    modeBadge.textContent = selected?.instant ? "Instant" : serviceChannel ? "서비스" : "일반대화";
+    modeBadge.textContent = selected?.instant ? "Instant" : serviceChannel ? "서비스" : "일반";
   }
   el("attachments").hidden = serviceChannel || !attachments.length;
   el("model-note").hidden = serviceChannel;
@@ -1491,7 +1491,7 @@ function renderSessionItem(session) {
   const sessionTagIds = getSessionTagIds(session.session_id);
   if (sessionTagIds.length) {
     const dots = node("span", "session-tag-dots");
-    for (const tagId of sessionTagIds) {
+    for (const tagId of sessionTagIds.slice(0, 3)) {
       const tag = tagStore.tags.find((entry) => entry.id === tagId);
       if (!tag) continue;
       const dot = node("span", "session-tag-dot");
@@ -1499,7 +1499,11 @@ function renderSessionItem(session) {
       dot.title = tag.name;
       dots.append(dot);
     }
-    if (dots.childElementCount) title.prepend(dots);
+    if (dots.childElementCount) meta.append(dots);
+  }
+  const current = session.session_id === selected?.session_id;
+  if (current) {
+    meta.append(node("span", "badge-pri session-current-badge", "열림"));
   }
   const sessionTurns = activeTurnsFor(session.session_id);
   if (sessionTurns.length) {
@@ -1508,8 +1512,7 @@ function renderSessionItem(session) {
     meta.append(node("span", "session-activity running", label));
   } else if (unreadSessions.has(session.session_id)) {
     meta.append(node("span", "session-activity", "답변 완료"));
-  }
-  if (session.last_message_at) {
+  } else if (session.last_message_at) {
     const age = node("time", "session-age", sessionAge(session.last_message_at));
     age.dateTime = session.last_message_at;
     meta.append(age);
@@ -1518,10 +1521,8 @@ function renderSessionItem(session) {
   button.addEventListener("click", () => run(() => openSession(session.session_id)));
   const item = node("li", "session-row");
   const service = isServiceChannel(session);
-  const current = session.session_id === selected?.session_id;
   if (current) {
     item.classList.add("is-current");
-    meta.prepend(node("span", "badge-pri session-current-badge", "열림"));
   }
   if (service && current) {
     item.append(button);
@@ -1655,6 +1656,8 @@ function renderSessions() {
   el("pinned-session-list").replaceChildren(...pinned.map(renderSessionItem));
   el("no-sessions").hidden = regular.length > 0;
   el("no-service-sessions").hidden = services.length > 0;
+  const serviceCount = el("service-session-count");
+  if (serviceCount) serviceCount.textContent = String(services.length);
   el("more-sessions").hidden = nextOffset === null;
   el("session-list").replaceChildren(...regular.map(renderSessionItem));
   renderTagFolders(conversations);
