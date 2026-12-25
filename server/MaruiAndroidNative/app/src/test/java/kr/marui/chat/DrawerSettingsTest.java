@@ -446,7 +446,7 @@ public class DrawerSettingsTest {
         }
         assertEquals(5, headings);
         assertEquals(5, cards);
-        assertEquals(15, rows);
+        assertEquals(16, rows);
         assertNotNull(firstRow);
         firstRow.performClick();
         assertEquals("일반 설정", a.dialogs.get(1).<TextView>findViewById(R.id.pageTitle).getText());
@@ -869,5 +869,78 @@ public class DrawerSettingsTest {
         assertEquals(View.GONE, suggestions.getVisibility());
         a.setImeVisible(false);
         assertEquals(View.VISIBLE, suggestions.getVisibility());
+    }
+
+    @Test
+    public void appIconPickerSwitchesLauncherAliasesAndNotificationIcon() {
+        new Settings(c).show();
+        View settingsPage = a.dialogs.get(0).findViewById(R.id.page);
+        clickByText(settingsPage, "앱 아이콘");
+        idle();
+
+        assertEquals(2, a.dialogs.size());
+        View iconPage = a.dialogs.get(1).findViewById(R.id.page);
+        assertEquals("앱 아이콘", iconPage.<TextView>findViewById(R.id.pageTitle).getText());
+        assertEquals("ivory", AppIcons.currentId(a));
+        assertEquals(R.drawable.notification_cats, AppIcons.largeNotificationIcon(a));
+
+        clickByText(iconPage, "세이지");
+        idle();
+
+        android.content.pm.PackageManager pm = a.getPackageManager();
+        String pkg = a.getPackageName();
+        assertEquals("sage", AppIcons.currentId(a));
+        assertEquals(R.drawable.app_icon_sage, AppIcons.largeNotificationIcon(a));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherSage")));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherIvory")));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherBlack")));
+
+        clickByText(iconPage, "블랙");
+        idle();
+        assertEquals("black", AppIcons.currentId(a));
+        assertEquals(R.drawable.app_icon_black, AppIcons.largeNotificationIcon(a));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherBlack")));
+
+        clickByText(iconPage, "아이보리");
+        idle();
+        assertEquals("ivory", AppIcons.currentId(a));
+        assertEquals(R.drawable.notification_cats, AppIcons.largeNotificationIcon(a));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherIvory")));
+    }
+
+    private static void clickByText(View root, String text) {
+        View target = findByText(root, text);
+        assertNotNull("Expected view with text: " + text, target);
+        while (target != null && !target.isClickable() && target.getParent() instanceof View parent) {
+            target = parent;
+        }
+        assertNotNull(target);
+        assertTrue(target.performClick());
+    }
+
+    private static View findByText(View root, String text) {
+        if (root instanceof TextView tv && text.contentEquals(tv.getText())) return tv;
+        if (root instanceof ViewGroup vg) {
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findByText(vg.getChildAt(i), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 }

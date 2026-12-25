@@ -161,6 +161,94 @@ final class DisplaySettings {
         a.ui.postDelayed(refresh, 100);
     }
 
+    void icons(Page p) {
+        p.clear();
+        p.text("원하는 앱 아이콘을 선택하면 홈 화면과 앱 서랍에 적용됩니다.")
+                .setTextColor(t.textMuted);
+        String current = AppIcons.currentId(a);
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = t.dp(10);
+        rlp.bottomMargin = t.dp(12);
+        p.body.addView(row, rlp);
+
+        for (int i = 0; i < AppIcons.OPTIONS.length; i++) {
+            AppIcons.Option option = AppIcons.OPTIONS[i];
+            boolean selected = option.id.equals(current);
+            LinearLayout tile = new LinearLayout(a);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER_HORIZONTAL);
+            tile.setPadding(t.dp(10), t.dp(14), t.dp(10), t.dp(14));
+            tile.setBackground(outline(selected));
+            tile.setClickable(true);
+            tile.setFocusable(true);
+            tile.setSelected(selected);
+            tile.setContentDescription(option.label + " 앱 아이콘");
+            ViewCompat.setStateDescription(tile, selected ? "선택됨" : "선택 안 됨");
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (i > 0) tlp.setMarginStart(t.dp(10));
+            row.addView(tile, tlp);
+
+            FrameLayout iconFrame = new FrameLayout(a);
+            int iconSize = t.dp(72);
+            iconFrame.setBackground(t.shape(Color.TRANSPARENT, 18, true));
+            iconFrame.setForeground(t.shape(Color.TRANSPARENT, 18, true));
+            iconFrame.setClipToOutline(true);
+            iconFrame.setOutlineProvider(
+                    new ViewOutlineProvider() {
+                        @Override
+                        public void getOutline(View view, Outline outline) {
+                            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), t.dp(18));
+                        }
+                    });
+            ImageView preview = new ImageView(a);
+            preview.setImageResource(option.previewRes);
+            preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            iconFrame.addView(preview, new FrameLayout.LayoutParams(-1, -1));
+            tile.addView(iconFrame, new LinearLayout.LayoutParams(iconSize, iconSize));
+
+            TextView label = new TextView(a);
+            label.setText(option.label);
+            label.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
+            llp.topMargin = t.dp(10);
+            tile.addView(label, llp);
+            t.paint(label);
+            label.setTextColor(selected ? t.primary : t.textMain);
+            label.setTypeface(t.face, selected ? Typeface.BOLD : Typeface.NORMAL);
+
+            TextView state = new TextView(a);
+            state.setTag("small");
+            state.setText(selected ? "✓ 사용 중" : "선택");
+            state.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+            slp.topMargin = t.dp(4);
+            tile.addView(state, slp);
+            t.paint(state);
+            if (selected) {
+                state.setTextColor(t.primary);
+                state.setTypeface(t.face, Typeface.BOLD);
+            }
+
+            tile.setOnClickListener(
+                    v -> {
+                        if (option.id.equals(AppIcons.currentId(a))) return;
+                        AppIcons.apply(a, option.id);
+                        icons(p);
+                        Toast.makeText(
+                                        a,
+                                        "앱 아이콘을 " + option.label + "(으)로 변경했습니다.",
+                                        Toast.LENGTH_SHORT)
+                                .show();
+                    });
+        }
+
+        p.text("런처에 따라 새 아이콘 반영까지 잠시 걸리거나 앱 화면이 다시 열릴 수 있습니다.\n상단 알림 아이콘은 기기의 라이트·다크 테마에 맞춰 자동으로 전환됩니다.")
+                .setTextColor(t.textMuted);
+    }
+
     void themes(Page p) {
         p.clear();
         p.text("시스템 설정은 밝을 때 보태니컬 테라코타, 어두울 때 미드나잇 앰버를 적용합니다.")

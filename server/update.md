@@ -7,6 +7,7 @@
 ### v1.0.0 · Multi-Hue 11종 테마와 전체 UI/UX 개편
 
 - **v1.0.0 버전 관리 및 저작권·개발자 정보 반영**: 앱(`versionName "1.0.0"`, `versionCode 52`)과 웹·서버 버전을 `v1.0.0`으로 공식 관리하며, 설정 최하단 로그아웃 버튼과 같은 줄 오른쪽에 회색 `v1.0.0`을, 가장 아래에 `© 2026 마루랑 루이. All rights reserved.` 및 `Developed by 송영준 (Yeongjun Song)`을 표시합니다. 웹 메타태그·안내·키 관리·업데이트 페이지와 `pyproject.toml`에도 개발자 및 저작권 정보를 반영했습니다.
+- **신규 앱·웹 아이콘 및 알림 아이콘 적용**: 웹 파비콘·터치 아이콘·PWA 매니페스트 아이콘을 `app-ivory.png`로 교체했고, Android 앱은 **설정 → 화면 및 테마 → 앱 아이콘**에서 **아이보리**·**세이지**·**블랙** 3종 아이콘을 선택해 전환할 수 있습니다. Android 상단 알림 아이콘(`ic_message`)은 기기의 라이트·다크 테마에 맞춰 `logo-dark`/`logo-light`로 자동 전환됩니다. 웹 대화 목록 레이아웃도 Android 앱과 동일하게(플랫 목록·활성 강조 카드·단일 하단 바) 통일했습니다.
 - 웹(`/conversions`, `/keys`, `/guides`, `/updates`, `/offline`)과 Android 네이티브(`MaruiAndroidNative`)의 기존 26종 테마를 `themes.json` 단일 기준의 Multi-Hue 11종(라이트 7종 · 다크 4종, 순백 화이트 바탕의 **퓨어 화이트(`pure-white`)** 포함)과 14개 시맨틱 컬러 토큰으로 전면 교체했습니다. 시스템 설정은 라이트에서 `botanical-terracotta`, 다크에서 `midnight-amber`를 적용하고 기존 테마 ID는 자동 이관합니다.
 - **전체 UI/UX 및 아이콘 재구성**: 프로토타입 기준의 Multi-Hue 고양이 마스코트(28px 상단 바 · 72px 홈 카드), 상단 상태 배지(`온라인`/`Instant`), 비대칭 사용자 말풍선(`16 16 4 16`), 둥근 입력창·Pill 버튼(`+`, `✦ Plan`, 2줄 세로 배치 `모델명 / 추론 수준 ▾`)·원형 전송 버튼, 모델 및 추론 수준 **Bottom Sheet**와 가로 Pill 선택, `bgBase` 바탕 위 그룹화된 `bgSurface` 카드 리스트(`16px` 모서리, 바깥 섹션 라벨, `›` 셰브론), 둥근 모서리(`20px`/`20dp`)와 하단 버튼 여백이 확보된 팝업 다이얼로그, 캘린더·Ubuntu Runner·Tool Runner·알림·스킬·Gateway SDK·예약 결과함·Gateway 키 관리 카드 레이아웃을 웹과 Android 네이티브에 함께 반영했습니다.
 - **대화창·목록·설정 화면 세부 다듬기**:

@@ -10,7 +10,9 @@
 
 앱 전역의 체크박스를 토글 스위치(`Switch`)로 통일했고, 상단 바의 `개선 요구!!` 말풍선을 **설정 → 지원 및 피드백 → 개선 요구사항**(및 고양이 아이콘 길게 누르기)으로 이동했으며, 대화 목록의 중복 로그아웃을 제거해 설정 허브로 일원화했습니다.
 
-Android Robolectric 단위 테스트 125건, `:app:assembleDebug`, `:app:lintDebug`, 렌더링 스크린샷 육안 검증과 웹·서버 회귀 테스트 12건(`test_multihue_themes.py` 10건 + `test_clone_key.py` 2건)을 검증했습니다. 실기기와 운영 서버 배포는 진행하지 않았습니다.
+신규 앱 아이콘 3종(**아이보리**·**세이지**·**블랙**)을 적응형 아이콘과 `activity-alias`로 구성해 **설정 → 화면 및 테마 → 앱 아이콘**에서 직접 선택해 전환할 수 있게 했고, 상단 알림 작은 아이콘(`ic_message`)은 기기의 라이트·다크 테마(`logo-dark` / `logo-light`)에 맞춰 자동 전환되며 알림 큰 아이콘도 선택한 앱 아이콘에 맞춰 표시됩니다. 웹 파비콘·PWA 아이콘은 `app-ivory.png`로 교체했습니다.
+
+Android Robolectric 단위 테스트 127건, `:app:assembleDebug`, `:app:lintDebug`와 웹·서버 회귀 테스트 12건(`test_multihue_themes.py` 10건 + `test_clone_key.py` 2건)을 검증했습니다. 실기기와 운영 서버 배포는 진행하지 않았습니다.
 
 ## 0.8.37 · 2026-12-24 (KST)
 

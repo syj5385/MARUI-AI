@@ -44,6 +44,7 @@ final class Settings {
         p.cardRow(displayCard, "일반 옵션", this::displayOptions);
         p.cardRow(displayCard, "글꼴", () -> new DisplaySettings(a).fonts(new Page(a, "글꼴")));
         p.cardRow(displayCard, "테마", () -> themes(new Page(a, "테마")));
+        p.cardRow(displayCard, "앱 아이콘", () -> new DisplaySettings(a).icons(new Page(a, "앱 아이콘")));
         p.cardRow(displayCard, "채팅창", () -> cards(new Page(a, "채팅창")));
 
         Tools tools = new Tools(c);

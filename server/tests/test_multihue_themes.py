@@ -350,6 +350,15 @@ def test_third_feedback_batch_in_web_ui():
     assert 'width: auto; height: auto; min-height: 2.5rem;' in css
     assert '.sidebar .session-button[aria-current="true"] .session-title::before { content: none; }' in css
 
+    # New app-ivory web icons and updated cache keys
+    manifest = (CHAT_WEB / "manifest.webmanifest").read_text(encoding="utf-8")
+    sw = (CHAT_WEB / "sw.js").read_text(encoding="utf-8")
+    assert "ye-ivory-1" in html and "ye-ivory-1" in manifest and "ye-ivory-1" in sw
+    assert "santa-cats" not in html and "santa-cats" not in manifest and "santa-cats" not in sw
+    assert (CHAT_WEB / "icon-192.png").is_file() and (CHAT_WEB / "icon-512.png").is_file()
+    assert (CHAT_WEB / "cat-touch-icon.png").is_file() and (CHAT_WEB / "cat-icon.svg").is_file()
+
+
 
 
 

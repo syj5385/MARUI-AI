@@ -93,4 +93,19 @@ public class PushTest {
         service.onMessageReceived(test);
         assertEquals(0,manager.getActiveNotifications().length);
     }
+
+    @Test public void notificationSmallIconResolvesForLightAndDarkTheme() {
+        Context app = RuntimeEnvironment.getApplication();
+        android.content.res.Configuration lightCfg = new android.content.res.Configuration(app.getResources().getConfiguration());
+        lightCfg.uiMode = (lightCfg.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                | android.content.res.Configuration.UI_MODE_NIGHT_NO;
+        android.graphics.drawable.Drawable lightIcon = app.createConfigurationContext(lightCfg).getDrawable(R.drawable.ic_message);
+        assertNotNull(lightIcon);
+
+        android.content.res.Configuration darkCfg = new android.content.res.Configuration(app.getResources().getConfiguration());
+        darkCfg.uiMode = (darkCfg.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                | android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        android.graphics.drawable.Drawable darkIcon = app.createConfigurationContext(darkCfg).getDrawable(R.drawable.ic_message);
+        assertNotNull(darkIcon);
+    }
 }
