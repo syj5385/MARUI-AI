@@ -58,14 +58,15 @@
     box.classList.toggle("error", Boolean(isError));
   }
 
-  function formatTime(iso) {
+  function formatAge(iso) {
     if (!iso) return "";
-    try {
-      const d = new Date(iso);
-      return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
-    } catch {
-      return "";
-    }
+    const ts = Date.parse(iso);
+    if (!Number.isFinite(ts)) return "";
+    const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diff < 60) return "방금";
+    if (diff < 3600) return `${Math.floor(diff / 60)}분 전`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
+    return `${Math.floor(diff / 86400)}일 전`;
   }
 
   function renderMarkdown(container, text) {
@@ -101,23 +102,27 @@
     if (empty) empty.hidden = state.friends.length > 0;
     list.replaceChildren(
       ...state.friends.map((f) => {
-        const li = document.createElement("li");
-        const btn = node("button", "session-item friend-session-item");
+        const current = Boolean(state.activeSessionId && state.activeSessionId === f.shared_session_id);
+        const li = node("li", "session-row");
+        if (current) li.classList.add("is-current");
+        const btn = node("button", "session-button");
         btn.type = "button";
-        if (state.activeSessionId && state.activeSessionId === f.shared_session_id) {
-          btn.classList.add("active");
-          btn.setAttribute("aria-current", "page");
+        if (current) btn.setAttribute("aria-current", "true");
+        const title = node("span", "session-title");
+        title.append(node("span", "session-title-text", f.friend_name));
+        const meta = node("small");
+        if (current) {
+          meta.append(node("span", "badge-pri session-current-badge", "열림"));
         }
-        const top = node("div", "friend-session-top");
-        top.append(
-          node("span", "session-title", f.friend_name),
-          node("span", "friend-role-pill", f.is_master ? "마스터" : "게스트"),
-        );
-        btn.append(top);
-        if (f.last_message) {
-          btn.append(node("small", "friend-session-preview muted", f.last_message.slice(0, 48)));
+        const stamp = f.last_message_at || f.accepted_at || f.created_at;
+        if (stamp) {
+          const age = node("time", "session-age", formatAge(stamp));
+          age.dateTime = stamp;
+          meta.append(age);
         }
+        btn.append(title, meta);
         btn.addEventListener("click", () => {
+          window.closeChatSidebar?.();
           if (f.shared_session_id) void openSharedSession(f.shared_session_id);
         });
         li.append(btn);
@@ -355,10 +360,8 @@
   function renderSharedHeader() {
     const room = state.activeRoom;
     if (!room) return;
-    const peerTitle = $("shared-peer-name");
     const roleBadge = $("shared-role-badge");
     const ctxBadge = $("shared-context-badge");
-    if (peerTitle) peerTitle.textContent = room.peer.display_name;
     if (roleBadge) roleBadge.textContent = room.is_master ? "내 AI 세션 (마스터)" : `${room.master.display_name} AI 세션`;
     if (ctxBadge) ctxBadge.textContent = room.shared_ai_include_context ? "맥락 포함" : "@ai 멘션만";
     const topTitle = $("topbar-session-title");
@@ -378,38 +381,46 @@
       }
       const isSelf = msg.sender_type === "user" && Boolean(msg.is_self);
       const isAi = msg.sender_type === "ai";
-      const wrap = node("div", `shared-msg ${isSelf ? "is-self" : isAi ? "is-ai" : "is-peer"}`);
-      if (!isSelf) {
-        wrap.append(node("div", "shared-sender-name", isAi ? "AI" : msg.sender_name));
-      }
-      const bubble = node("div", "shared-bubble");
       if (isAi) {
-        bubble.classList.add("markdown-body");
-        renderMarkdown(bubble, msg.content);
-      } else {
-        bubble.textContent = msg.content;
+        const article = node("article", "message assistant");
+        const content = node("div", "content markdown-body");
+        renderMarkdown(content, msg.content);
+        article.append(content);
+        nodes.push(article);
+        continue;
       }
-      wrap.append(bubble);
-      const time = formatTime(msg.created_at);
-      if (time) wrap.append(node("time", "shared-msg-time", time));
-      nodes.push(wrap);
+      if (isSelf) {
+        const article = node("article", "message user");
+        const content = node("div", "content");
+        content.textContent = msg.content;
+        article.append(content);
+        nodes.push(article);
+        continue;
+      }
+      const group = node("div", "shared-peer-group");
+      group.append(node("div", "shared-sender-name", msg.sender_name));
+      const article = node("article", "message peer");
+      const content = node("div", "content");
+      content.textContent = msg.content;
+      article.append(content);
+      group.append(article);
+      nodes.push(group);
     }
 
     if (state.streamingTurnId) {
-      const wrap = node("div", "shared-msg is-ai is-streaming");
-      wrap.append(node("div", "shared-sender-name", "AI"));
-      const bubble = node("div", "shared-bubble markdown-body");
+      const article = node("article", "message assistant");
+      const content = node("div", "content markdown-body");
       if (state.streamingText) {
-        renderMarkdown(bubble, state.streamingText);
+        renderMarkdown(content, state.streamingText);
       } else if (state.awaitingMasterApproval) {
-        bubble.textContent = state.activeRoom && state.activeRoom.is_master
+        content.textContent = state.activeRoom && state.activeRoom.is_master
           ? "도구/작업 승인이 필요합니다. 승인 후 응답이 이어집니다."
           : "마스터의 승인을 기다리는 중...";
       } else {
-        bubble.textContent = "AI가 답변을 작성하고 있습니다...";
+        content.textContent = "AI가 답변을 작성하고 있습니다...";
       }
-      wrap.append(bubble);
-      nodes.push(wrap);
+      article.append(content);
+      nodes.push(article);
     }
 
     container.replaceChildren(...nodes);
@@ -520,6 +531,7 @@
     const history = $("history");
     const composer = $("composer-area");
     if (!view) return;
+    window.closeChatSidebar?.();
     showStatus("shared-status", "");
     try {
       const room = await api(`/v1/friends/sessions/${encodeURIComponent(sessionId)}`);
@@ -532,7 +544,6 @@
       if (history) history.hidden = true;
       if (composer) composer.hidden = true;
       view.hidden = false;
-      document.body.classList.remove("sidebar-open");
       renderDrawerFriends();
       renderSharedHeader();
       renderSharedMessages(true);

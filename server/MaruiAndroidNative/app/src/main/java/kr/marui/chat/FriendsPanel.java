@@ -36,7 +36,7 @@ final class FriendsPanel {
         p.load(
                 () -> api.get("/v1/friends"),
                 data -> {
-                    JSONObject me = obj(data, "me");
+                    JSONObject me = data.optJSONObject("me");
                     p.bar("새로고침", () -> loadFriendsPage(p, lastQuery), null);
                     p.sectionLabel("내 표시 이름");
                     p.text("현재 이름: " + str(me, "display_name") + " (관리자 키 페이지에서 변경 가능)");
@@ -44,9 +44,13 @@ final class FriendsPanel {
                     p.sectionLabel("친구 검색 및 요청");
                     EditText searchInput = p.input("사용자 이름 검색", lastQuery, 120);
                     searchInput.setHint("이름을 입력하고 검색을 누르세요");
+                    LinearLayout searchActions = new LinearLayout(a);
+                    searchActions.setOrientation(LinearLayout.HORIZONTAL);
+                    searchActions.setGravity(Gravity.END);
                     LinearLayout resultsBox = new LinearLayout(a);
                     resultsBox.setOrientation(LinearLayout.VERTICAL);
-                    p.action("검색", () -> runSearch(p, searchInput.getText().toString().trim(), resultsBox));
+                    p.action(searchActions, "검색", () -> runSearch(p, searchInput.getText().toString().trim(), resultsBox));
+                    p.body.addView(searchActions, new LinearLayout.LayoutParams(-1, -2));
                     p.body.addView(resultsBox, new LinearLayout.LayoutParams(-1, -2));
 
                     List<JSONObject> incoming = rows(data, "incoming");
@@ -304,7 +308,7 @@ final class FriendsPanel {
                 room -> {
                     if (!p.open()) return;
                     boolean isMaster = room.optBoolean("is_master");
-                    JSONObject master = obj(room, "master");
+                    JSONObject master = room.optJSONObject("master");
                     boolean includeCtx = room.optBoolean("shared_ai_include_context", true);
                     String roleLabel = isMaster ? "내 AI 세션 (마스터)" : str(master, "display_name") + " AI 세션 (게스트)";
                     metaText.setText(roleLabel + " · " + (includeCtx ? "맥락 포함" : "@ai 멘션만"));
@@ -328,13 +332,25 @@ final class FriendsPanel {
                         item.setOrientation(LinearLayout.VERTICAL);
                         item.setGravity(isSelf ? Gravity.END : Gravity.START);
                         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
-                        ilp.topMargin = t.dp(6);
+                        ilp.topMargin = t.dp(8);
                         ilp.bottomMargin = t.dp(4);
+
+                        if (isAi) {
+                            TextView aiBody = new TextView(a);
+                            aiBody.setText(content);
+                            aiBody.setTextIsSelectable(true);
+                            aiBody.setTextColor(t.text);
+                            aiBody.setLineSpacing(t.dp(3), 1.0f);
+                            aiBody.setPadding(t.dp(4), t.dp(4), t.dp(4), t.dp(6));
+                            item.addView(aiBody, new LinearLayout.LayoutParams(-1, -2));
+                            messagesBox.addView(item, ilp);
+                            continue;
+                        }
 
                         if (!isSelf) {
                             TextView sender = new TextView(a);
                             sender.setTag("muted");
-                            sender.setText(isAi ? "AI" : str(msg, "sender_name"));
+                            sender.setText(str(msg, "sender_name"));
                             sender.setTypeface(t.face, Typeface.BOLD);
                             sender.setPadding(t.dp(4), 0, t.dp(4), t.dp(2));
                             item.addView(sender);
@@ -343,17 +359,19 @@ final class FriendsPanel {
                         TextView bubble = new TextView(a);
                         bubble.setText(content);
                         bubble.setTextIsSelectable(true);
-                        bubble.setPadding(t.dp(12), t.dp(8), t.dp(12), t.dp(8));
+                        bubble.setPadding(t.dp(14), t.dp(10), t.dp(14), t.dp(10));
+                        bubble.setTextColor(t.text);
                         GradientDrawable bg = new GradientDrawable();
-                        bg.setCornerRadius(t.dp(14));
+                        float r = t.dp(16);
+                        float small = t.dp(4);
                         if (isSelf) {
-                            bg.setColor(t.accent);
-                            bubble.setTextColor(t.onAccent);
+                            bg.setCornerRadii(new float[]{r, r, r, r, small, small, r, r});
+                            bg.setColor(t.bubble);
                         } else {
+                            bg.setCornerRadii(new float[]{r, r, r, r, r, r, small, small});
                             bg.setColor(t.surface);
-                            bg.setStroke(1, t.border);
-                            bubble.setTextColor(t.text);
                         }
+                        bg.setStroke(1, t.border);
                         bubble.setBackground(bg);
                         item.addView(bubble, new LinearLayout.LayoutParams(-2, -2));
                         messagesBox.addView(item, ilp);

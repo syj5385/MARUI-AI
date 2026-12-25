@@ -3743,6 +3743,7 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
 function closeSidebar() {
   setSidebar(false);
 }
+window.closeChatSidebar = closeSidebar;
 
 function setSidebar(open, keepHistory = false) {
   const sidebar = el("sidebar");
