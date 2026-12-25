@@ -1308,7 +1308,7 @@ function updateControls() {
   button.setAttribute("aria-label", "모델과 추론 수준 선택 · " + model + " · " + reasonLabel);
   const remote = useMaruiExecution();
   const hasDraft = Boolean(el("prompt").value.trim() || attachments.length);
-  const commandsOnly = serviceChannel || (closed && !remote);
+  const commandsOnly = serviceChannel;
   const prompt = el("prompt");
   if (el("composer").classList.contains("commands-only") !== commandsOnly) {
     el("composer").classList.toggle("commands-only", commandsOnly);
@@ -1317,7 +1317,7 @@ function updateControls() {
   }
   if (commandsOnly) prompt.placeholder = "명령어 입력 (/)";
   el("marui-execution-enabled").disabled = busy;
-  el("attach-picker").disabled = serviceChannel || sending || closed || !provider || remote;
+  el("attach-picker").disabled = serviceChannel || sending || !provider || remote;
   el("attach-media").disabled = !allowsImages();
   if (openPicker && el(openPicker + "-picker").disabled) closePicker();
   prompt.disabled = Boolean(remote && busy);
@@ -1325,8 +1325,8 @@ function updateControls() {
   const command = matchingCommands().length > 0;
   el("send").disabled = prompt.disabled || sending ||
     (!command && (commandsOnly || selected?.status === "unavailable" || !provider));
-  el("resume").hidden = serviceChannel || !closed || !provider;
-  el("resume").disabled = busy;
+  el("resume").hidden = true;
+  el("resume").disabled = true;
   const canStop = !serviceChannel && Boolean(active?.cancellable) && !hasDraft;
   el("send").hidden = canStop;
   el("stop").hidden = !canStop;
@@ -3408,17 +3408,128 @@ function clearTranscript() {
 }
 
 {
+  const HOME_SUGGESTIONS_KEY = "marui-home-suggestions-v1";
+  const DEFAULT_HOME_SUGGESTIONS = [
+    { label: "📊 이번 달 가계부 요약", prompt: "이번 달 가계부 내역을 요약해 줘." },
+    { label: "📅 오늘 일정 · 예약 확인", prompt: "오늘 예정된 일정과 예약 내역을 알려줘." },
+    { label: "🖥️ Ubuntu Runner 상태", prompt: "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘." },
+  ];
+  let editingSuggestionIndex = -1;
+
+  function loadHomeSuggestions() {
+    try {
+      const raw = localStorage.getItem(HOME_SUGGESTIONS_KEY);
+      if (!raw) return DEFAULT_HOME_SUGGESTIONS.map((item) => ({ ...item }));
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length === 3) {
+        return parsed.map((item) => (item && typeof item.label === "string" && item.label.trim()
+          ? { label: item.label.trim(), prompt: (typeof item.prompt === "string" && item.prompt.trim()) ? item.prompt.trim() : item.label.trim() }
+          : null));
+      }
+    } catch {}
+    return DEFAULT_HOME_SUGGESTIONS.map((item) => ({ ...item }));
+  }
+
+  function saveHomeSuggestions(items) {
+    try {
+      localStorage.setItem(HOME_SUGGESTIONS_KEY, JSON.stringify(items));
+    } catch {}
+  }
+
+  let homeSuggestions = loadHomeSuggestions();
+
+  function openSuggestionEditor(index) {
+    const dialog = el("suggestion-dialog");
+    if (!dialog) return;
+    editingSuggestionIndex = index;
+    const current = homeSuggestions[index];
+    el("suggestion-dialog-title").textContent = current ? "자주 쓰는 요청 편집" : "자주 쓰는 요청 추가";
+    el("suggestion-label-input").value = current?.label || "";
+    el("suggestion-prompt-input").value = current?.prompt || "";
+    dialog.showModal();
+    el("suggestion-label-input").focus();
+  }
+
+  function renderHomeSuggestions() {
+    const container = el("welcome-suggestions");
+    if (!container) return;
+    container.replaceChildren();
+    homeSuggestions.forEach((item, index) => {
+      const row = node("div", "suggestion-row");
+      const chip = node("button", "pill-btn suggestion-chip" + (item ? "" : " is-empty"));
+      chip.type = "button";
+      chip.dataset.slot = String(index);
+      if (item) {
+        chip.textContent = item.label;
+        chip.dataset.prompt = item.prompt;
+        chip.title = item.prompt;
+      } else {
+        chip.textContent = "자주 쓰는 요청 추가";
+        chip.dataset.empty = "1";
+      }
+      const action = node("button", "suggestion-action-btn " + (item ? "is-delete" : "is-add"), item ? "×" : "+");
+      action.type = "button";
+      action.dataset.slot = String(index);
+      action.dataset.action = item ? "delete" : "add";
+      action.setAttribute("aria-label", item ? `${item.label} 삭제` : "자주 쓰는 요청 추가");
+      action.title = item ? "삭제" : "추가";
+      row.append(chip, action);
+      container.append(row);
+    });
+  }
+
   const suggestions = el("welcome-suggestions");
   if (suggestions) {
+    renderHomeSuggestions();
     suggestions.addEventListener("click", (event) => {
+      const actionBtn = event.target.closest(".suggestion-action-btn");
+      if (actionBtn) {
+        const index = Number(actionBtn.dataset.slot);
+        if (!Number.isInteger(index) || index < 0 || index > 2) return;
+        if (actionBtn.dataset.action === "delete") {
+          homeSuggestions[index] = null;
+          saveHomeSuggestions(homeSuggestions);
+          renderHomeSuggestions();
+        } else {
+          openSuggestionEditor(index);
+        }
+        return;
+      }
       const chip = event.target.closest(".suggestion-chip");
       if (!chip || sending || isServiceChannel()) return;
+      const index = Number(chip.dataset.slot);
+      if (chip.dataset.empty === "1") {
+        if (Number.isInteger(index)) openSuggestionEditor(index);
+        return;
+      }
       const text = chip.dataset.prompt || chip.textContent.trim();
       if (!text) return;
       const promptInput = el("prompt");
       promptInput.value = text;
       updateControls();
       void run(() => sendMessage(text));
+    });
+    suggestions.addEventListener("contextmenu", (event) => {
+      const chip = event.target.closest(".suggestion-chip");
+      if (!chip) return;
+      const index = Number(chip.dataset.slot);
+      if (!Number.isInteger(index)) return;
+      event.preventDefault();
+      openSuggestionEditor(index);
+    });
+  }
+  const suggestionDialog = el("suggestion-dialog");
+  if (suggestionDialog) {
+    el("cancel-suggestion")?.addEventListener("click", () => suggestionDialog.close());
+    el("suggestion-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const label = el("suggestion-label-input").value.trim();
+      if (!label || editingSuggestionIndex < 0 || editingSuggestionIndex > 2) return;
+      const prompt = el("suggestion-prompt-input").value.trim() || label;
+      homeSuggestions[editingSuggestionIndex] = { label, prompt };
+      saveHomeSuggestions(homeSuggestions);
+      renderHomeSuggestions();
+      suggestionDialog.close();
     });
   }
   const mascotBtn = el("welcome-mascot-btn");
@@ -3791,7 +3902,7 @@ async function openSession(id) {
   }
 }
 
-function newSession() {
+function newSession({ keepSidebar = false } = {}) {
   const token = ++viewToken;
   void api(firstSetupPath).then(setup => {
     if (token === viewToken && !selected && setup.defaults) renderFirstSetup(setup, null);
@@ -3803,7 +3914,7 @@ function newSession() {
   syncSessionHistory();
   agentOptions = [];
   clearTranscript();
-  closeSidebar();
+  if (!keepSidebar) closeSidebar();
   refreshPromptPlaceholder();
   setModelControls();
   renderDetails();
@@ -4981,20 +5092,31 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
         renderDetails();
       }
       remember(targetSession);
-    } else if (targetSession.backend === "antigravity" && model && !activeTurnsFor(targetSession.session_id).length) {
-      const settings = {};
-      if (model.id !== targetSession.model) settings.model = model.id;
-      const currentReason = agentOptions.find((item) => item.category === "reasoning")?.current_value || targetSession.reasoning_effort;
-      const preferred = reasoning || agentReasoning?.current_value;
-      if (preferred && preferred !== currentReason) settings.reasoning = preferred;
-      if (Object.keys(settings).length) {
-        const updatedOptions = (await api(sessionPath(targetSession.session_id) + "/options", "PATCH", settings)).data;
-        targetSession = await api(sessionPath(targetSession.session_id));
+    } else {
+      if (!targetSession.instant && !isServiceChannel() && ["closed", "expired"].includes(targetSession.status)) {
+        const resumed = await api(sessionPath(targetSession.session_id) + "/resume", "POST");
+        targetSession = { ...targetSession, ...resumed };
         if (token === viewToken && selected?.session_id === targetSession.session_id) {
-          agentOptions = updatedOptions;
           selected = targetSession;
+          renderDetails();
         }
         remember(targetSession);
+      }
+      if (targetSession.backend === "antigravity" && model && !activeTurnsFor(targetSession.session_id).length) {
+        const settings = {};
+        if (model.id !== targetSession.model) settings.model = model.id;
+        const currentReason = agentOptions.find((item) => item.category === "reasoning")?.current_value || targetSession.reasoning_effort;
+        const preferred = reasoning || agentReasoning?.current_value;
+        if (preferred && preferred !== currentReason) settings.reasoning = preferred;
+        if (Object.keys(settings).length) {
+          const updatedOptions = (await api(sessionPath(targetSession.session_id) + "/options", "PATCH", settings)).data;
+          targetSession = await api(sessionPath(targetSession.session_id));
+          if (token === viewToken && selected?.session_id === targetSession.session_id) {
+            agentOptions = updatedOptions;
+            selected = targetSession;
+          }
+          remember(targetSession);
+        }
       }
     }
     if (token === viewToken) setModelControls();
@@ -5897,7 +6019,7 @@ el("delete-form").addEventListener("submit", (event) => {
       saveTagStore();
     }
     if (nextOffset !== null) nextOffset = sessions.length;
-    if (selected?.session_id === id) newSession();
+    if (selected?.session_id === id) newSession({ keepSidebar: true });
     else renderSessions();
     showFeedback(result.antigravity_history_deleted === false
       ? "Gateway 대화를 삭제했습니다. Antigravity 원본 삭제는 확인되지 않았습니다."
@@ -5944,7 +6066,7 @@ el("delete-form").addEventListener("submit", (event) => {
     closePicker();
     if (el("chat-settings").open) el("chat-settings").close();
     page.showModal();
-    replaceSidebarOrPush(page.id);
+    pushModalHistory(page.id);
     void load();
   }
   el("show-improvements").onclick = openImprovements;
@@ -6156,7 +6278,7 @@ function bindUsageDialog() {
     if (dialog.open) return;
     mode.setAttribute("aria-checked", "false");
     dialog.showModal();
-    replaceSidebarOrPush("usage-dialog");
+    pushModalHistory("usage-dialog");
     void loadUsage();
   };
 }
@@ -6165,7 +6287,7 @@ function openDetails() {
   const dialog = el("details");
   if (dialog.open) return;
   dialog.showModal();
-  replaceSidebarOrPush("details");
+  pushModalHistory("details");
 }
 el("close-details").addEventListener("click", () => el("details").close());
 el("details").addEventListener("click", (event) => {
@@ -6513,12 +6635,6 @@ async function showChatSettingsPanel(panel) {
     notice("general-settings-status");
     void loadWorkspaceTree(false);
     void loadMemoryWriteLanguage();
-    if (!instantConfig) {
-      try {
-        instantConfig = await api(sessionsAPI + "/instant", "POST");
-        renderInstantSettings();
-      } catch (error) { notice("instant-model-status", describe(error), true); }
-    }
     return;
   }
   const list = el("managed-service-list");
@@ -7022,7 +7138,7 @@ el("show-chat-settings").addEventListener("click", () => {
   const dialog = el("chat-settings");
   if (dialog.open) return;
   dialog.showModal();
-  replaceSidebarOrPush("chat-settings");
+  pushModalHistory("chat-settings");
   if (!compactSettings.matches) {
     void showChatSettingsPanel(defaultSettingsPanel);
     el(defaultSettingsPanel + "-settings-panel").scrollTop = 0;

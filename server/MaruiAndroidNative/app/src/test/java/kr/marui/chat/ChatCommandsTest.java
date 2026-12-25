@@ -39,6 +39,10 @@ public class ChatCommandsTest {
                             calls.add(method + " " + url);
                             return obj("data", new JSONArray());
                         }
+                        if (url.endsWith("/resume")) {
+                            calls.add(method + " " + url);
+                            return obj("session_id", second, "status", "active", "backend", "codex");
+                        }
                         return super.request(url, method, body, key);
                     }
                 };
@@ -163,12 +167,18 @@ public class ChatCommandsTest {
         assertEquals("세션 정보", title());
         a.closePages();
         await(() -> a.dialogs.isEmpty());
-        chat.current = obj("status", "closed", "session_id", second);
+        chat.current = obj("status", "closed", "session_id", second, "backend", "codex");
         chat.prompt.setText("/status");
         chat.send.performClick();
         assertEquals("세션 정보", title());
-        assertEquals("대화 재개", chat.send.getContentDescription());
+        assertEquals("보내기", chat.send.getContentDescription());
         assertTrue(api.calls.isEmpty());
+        a.closePages();
+        await(() -> a.dialogs.isEmpty());
+        chat.prompt.setText("다시 이어서 진행해 줘");
+        chat.send.performClick();
+        await(() -> api.calls.stream().anyMatch(s -> s.endsWith("/chat")));
+        assertTrue(api.calls.stream().anyMatch(s -> s.endsWith("/resume")));
     }
 
     @Test

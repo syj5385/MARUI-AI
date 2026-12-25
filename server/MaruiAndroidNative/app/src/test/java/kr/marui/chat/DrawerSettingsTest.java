@@ -779,4 +779,56 @@ public class DrawerSettingsTest {
         assertEquals("claude", str(a.models.get(1), "backend"));
         assertEquals("sonnet", str(a.models.get(1), "id"));
     }
+
+    @Test
+    public void thirdFeedbackBatchBehaviors() throws Exception {
+        // 4. Drawer background matches chat canvas bgBase
+        c.view.findViewById(R.id.menu).performClick();
+        await(() -> !a.sessions.isEmpty());
+        idle();
+        assertEquals(View.VISIBLE, a.drawer.getVisibility());
+        assertEquals(a.theme.bgBase, ((android.graphics.drawable.ColorDrawable) a.drawer.menu.p.body.getBackground()).getColor());
+
+        // 6. Opening Settings and closing via X or Back keeps drawer open
+        a.drawer.panel.findViewById(R.id.settings).performClick();
+        idle();
+        assertEquals(1, a.dialogs.size());
+        a.dialogs.get(0).findViewById(R.id.close).performClick();
+        idle();
+        assertTrue(a.dialogs.isEmpty());
+        assertEquals(View.VISIBLE, a.drawer.getVisibility());
+
+        a.drawer.panel.findViewById(R.id.settings).performClick();
+        idle();
+        assertEquals(1, a.dialogs.size());
+        a.onBackPressed();
+        idle();
+        assertTrue(a.dialogs.isEmpty());
+        assertEquals(View.VISIBLE, a.drawer.getVisibility());
+
+        // 8. Vertical attachment menu with icon + label items
+        a.drawer.close(false);
+        idle();
+        LinearLayout attachMenu = c.view.findViewById(R.id.attachMenu);
+        assertEquals(LinearLayout.VERTICAL, attachMenu.getOrientation());
+        assertEquals("사진 첨부", ((TextView) attachMenu.findViewById(R.id.attachMedia)).getText().toString());
+        assertEquals("파일 첨부", ((TextView) attachMenu.findViewById(R.id.attachFile)).getText().toString());
+
+        // 3. Editable 3 home suggestion slots: delete switches right button to "+" and persists
+        c.open("");
+        idle();
+        LinearLayout suggestions = c.view.findViewById(R.id.homeSuggestions);
+        assertEquals(3, suggestions.getChildCount());
+        ViewGroup firstRow = (ViewGroup) suggestions.getChildAt(0);
+        Button firstChip = firstRow.findViewById(R.id.suggestion1);
+        ImageButton firstAction = (ImageButton) firstRow.getChildAt(1);
+        assertTrue(firstAction.getContentDescription().toString().contains("삭제"));
+        assertTrue(firstChip.getText().toString().contains("가계부"));
+        firstAction.performClick();
+        idle();
+        ViewGroup updatedFirstRow = (ViewGroup) suggestions.getChildAt(0);
+        ImageButton updatedAction = (ImageButton) updatedFirstRow.getChildAt(1);
+        assertEquals("자주 쓰는 요청 추가", updatedAction.getContentDescription().toString());
+        assertTrue(a.account.contains("home_suggestions_v1"));
+    }
 }

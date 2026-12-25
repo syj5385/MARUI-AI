@@ -120,7 +120,7 @@ body.chat-viewport-lock { position: fixed; left: 0; right: 0; top: var(--viewpor
 .session-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .22rem; }
 .session-menu summary { display: grid; place-items: center; list-style: none; width: 2rem; height: 2rem; margin-top: .24rem; border-radius: .45rem; cursor: pointer; font-size: 1.16rem; }
 .session-menu summary::-webkit-details-marker { display: none; }
-.session-menu[open] summary { background: var(--paper); }
+.session-menu[open] summary { background: transparent; }
 .list-actions { display: flex; gap: .15rem; justify-content: flex-end; padding: .22rem; background: var(--paper); border: 1px solid var(--line); border-radius: .6rem; position: absolute; top: 2.35rem; right: 0; z-index: 2; box-shadow: 0 2px 10px color-mix(in srgb, var(--text) 12%, transparent); }
 .list-action-icon { width: 2rem; height: 2rem; border-radius: .45rem; }
 .list-action-icon.is-pinned { color: var(--accent); }
@@ -677,8 +677,18 @@ body.keyboard-open #prompt { min-height: 2.8rem; max-height: 22dvh; }
 #attach-picker, #settings-picker { border-color: transparent; }
 .setting-picker button[aria-expanded=true] { background: var(--selected); }
 .setting-menu { position: absolute; z-index: 4; bottom: calc(100% + .4rem); left: 0; width: max-content; max-width: min(75vw, 20rem); max-height: min(19rem, 40dvh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: .65rem; padding: .28rem; background: var(--paper); box-shadow: 0 .3rem 1.1rem color-mix(in srgb, var(--text) 14%, transparent); }
-.attachment-menu { display: flex; flex-direction: row; align-items: center; gap: .2rem; padding: .22rem; }
-.attach-icon-btn { width: 2.35rem; height: 2.35rem; border-radius: .5rem; }
+.attachment-menu {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  min-width: 152px; padding: 6px; border-radius: 14px;
+  background: var(--bg-surface); border: 1px solid var(--border);
+}
+.attach-icon-btn {
+  display: flex; align-items: center; justify-content: flex-start; gap: 10px;
+  width: 100%; height: auto; min-height: 40px; padding: 8px 12px;
+  border-radius: 10px; color: var(--text-main); font-size: .86rem; font-weight: 600;
+  white-space: nowrap;
+}
+.attach-icon-btn:hover:not(:disabled) { background: var(--bg-subtle); }
 .attach-icon-btn:disabled { opacity: .4; cursor: default; }
 .settings-trigger { min-width: 0; max-width: 100%; min-height: 2.1rem; flex-direction: column; align-items: flex-end; justify-content: center; gap: .06rem; padding: .18rem .42rem; font-size: .72rem; line-height: 1.15; font-weight: 600; color: var(--muted); text-align: right; }
 @media (hover: hover) and (pointer: fine) { .settings-trigger:hover:not(:disabled) { color: var(--ink); } }
@@ -2108,34 +2118,46 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 .brand-cat .cat-eye, .welcome-mascot .cat-eye { fill: var(--primary-contrast); }
 .brand-cat .cat-line, .welcome-mascot .cat-line { stroke: var(--secondary); fill: none; }
 
-/* Slide-in Drawer (bgSurface, header + primary CTA + card-list sessions + bottom card-list) */
+/* Slide-in Drawer (bgBase matching chat canvas, outlined CTA, card-list sessions + bottom card-list) */
 .sidebar {
-  background: var(--bg-surface); border-right: 1px solid var(--border);
+  background: var(--bg-base); border-right: 1px solid var(--border);
   padding: 14px 16px 16px; gap: 12px;
 }
 .drawer-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 2px 2px 6px; flex: none;
+  padding: 2px 2px 6px; flex: none; background: var(--bg-base);
 }
 .drawer-head strong { font-size: 1rem; font-weight: 800; color: var(--text-main); }
 .sidebar-scroll { padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .chat-shortcuts { margin: 0; padding: 0; }
-.drawer-new-chat { width: 100%; border-radius: 12px; }
+.drawer-new-chat {
+  width: 100%; border-radius: 12px;
+  background: transparent; color: var(--primary);
+  border: 1.5px solid var(--primary); box-shadow: none;
+}
+.drawer-new-chat:hover { background: var(--primary-soft); opacity: 1; }
 .session-group { margin: 0; padding: 0; }
 .session-group > ul.card-list:empty { display: none; }
 .session-group > ul.card-list > li { border-bottom: 1px solid var(--border); margin: 0; }
 .session-group > ul.card-list > li:last-child { border-bottom: 0; }
 .session-group > ul.card-list .session-item { border-radius: 0; padding: 10px 12px; }
+.session-menu summary,
+.session-menu summary:hover,
+.session-menu[open] summary,
+.session-row.is-current .session-menu summary,
+.session-row.is-current .session-menu[open] summary {
+  background: transparent;
+}
 .sidebar-footer {
   border-top: 0; padding: 8px 0 0; margin-top: auto;
-  display: block; background: transparent;
+  display: block; background: var(--bg-base);
 }
 .drawer-footer-list { width: 100%; }
 .drawer-footer-row { min-height: 46px; padding: 12px 14px; font-weight: 600; font-size: .88rem; }
 .drawer-row-lead { display: inline-flex; align-items: center; gap: 10px; }
 .drawer-row-lead svg { color: var(--text-muted); flex: none; }
 
-/* Home Hero with 72px rounded-square Multi-Hue cat mascot + 3 auto-send suggestion chips */
+/* Home Hero with 72px rounded-square Multi-Hue cat mascot + 3 editable auto-send suggestion slots */
 .welcome {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   text-align: center; gap: 12px; max-width: 34rem; padding: 24px 12px; margin: auto;
@@ -2152,16 +2174,38 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 .welcome h2 { font-size: clamp(1.25rem, 3.6vw, 1.55rem); font-weight: 800; letter-spacing: -.025em; margin: 0; color: var(--text-main); }
 .welcome p { margin: 0; font-size: .88rem; }
 .welcome-suggestions {
-  display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
-  margin-top: 8px; width: 100%;
+  display: flex; flex-direction: column; gap: 8px; align-items: stretch;
+  margin-top: 8px; width: min(100%, 24rem);
+}
+.suggestion-row {
+  display: flex; align-items: center; gap: 6px; width: 100%;
 }
 .welcome-suggestions .suggestion-chip {
+  flex: 1 1 auto; min-width: 0; justify-content: flex-start; text-align: left;
   background: var(--bg-surface); border: 1px solid var(--border);
-  padding: 7px 13px; font-size: .82rem; font-weight: 600; color: var(--text-main);
+  padding: 9px 14px; font-size: .84rem; font-weight: 600; color: var(--text-main);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .welcome-suggestions .suggestion-chip:hover {
   background: var(--primary-soft); border-color: var(--primary); color: var(--approval-emphasis, var(--primary));
 }
+.welcome-suggestions .suggestion-chip.is-empty {
+  background: transparent; border-style: dashed; color: var(--text-muted); font-weight: 500;
+}
+.welcome-suggestions .suggestion-chip.is-empty:hover {
+  background: var(--bg-subtle); border-color: var(--primary); color: var(--primary);
+}
+.suggestion-action-btn {
+  flex: none; width: 34px; height: 34px; min-width: 34px; min-height: 34px;
+  border-radius: 9999px; border: 1px solid var(--border);
+  background: var(--bg-surface); color: var(--text-muted);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 1rem; font-weight: 700; cursor: pointer; padding: 0;
+}
+.suggestion-action-btn:hover { background: var(--bg-subtle); color: var(--text-main); }
+.suggestion-action-btn.is-add { color: var(--primary); border-color: var(--primary); background: transparent; }
+.suggestion-action-btn.is-add:hover { background: var(--primary-soft); }
+.suggestion-action-btn.is-delete:hover { color: var(--danger); border-color: var(--danger); }
 
 /* Composer (20px rounded bgSurface, pill controls, 34px circular primary send button) */
 #composer {

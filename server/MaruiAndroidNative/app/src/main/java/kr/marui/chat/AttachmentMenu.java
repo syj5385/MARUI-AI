@@ -25,7 +25,16 @@ final class AttachmentMenu implements ViewTreeObserver.OnPreDrawListener {
         if (dismiss()) return;
         chat.commands.dismiss();
         Appearance theme = chat.a.theme;
-        bar.setBackground(theme.shape(theme.surface, 10, true));
+        theme.paint(bar);
+        bar.setBackground(theme.shape(theme.bgSurface, 14, true));
+        bar.setElevation(theme.dp(6));
+        for (int id : new int[] {R.id.attachMedia, R.id.attachFile}) {
+            if (bar.findViewById(id) instanceof android.widget.TextView item) {
+                item.setTextColor(theme.textMain);
+                item.setCompoundDrawableTintList(
+                        android.content.res.ColorStateList.valueOf(theme.textMain));
+            }
+        }
         bar.setVisibility(View.VISIBLE);
         anchor.setSelected(true);
         update();

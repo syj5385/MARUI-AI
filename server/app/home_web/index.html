@@ -14,10 +14,10 @@
   <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
-  <link rel="stylesheet" href="/conversions/themes.css?v=multihue-4">
-  <link rel="stylesheet" href="/keys/style.css?v=multihue-4">
-  <link rel="stylesheet" href="/guides/style.css?v=multihue-4">
-  <script src="/conversions/theme.js?v=multihue-4"></script>
+  <link rel="stylesheet" href="/conversions/themes.css?v=multihue-5">
+  <link rel="stylesheet" href="/keys/style.css?v=multihue-5">
+  <link rel="stylesheet" href="/guides/style.css?v=multihue-5">
+  <script src="/conversions/theme.js?v=multihue-5"></script>
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/guides/app.js?v=common-actions-1"></script>
@@ -221,12 +221,12 @@ docker compose up -d --wait gateway
       <h2 id="instant-title">일반 대화 이어가기</h2>
       <p class="section-note"><strong>대화 명령어</strong> 입력칸에 <code>/</code>를 입력하면 위에 목록이 열립니다. 글자를 더 입력해 목록을 좁히고 원하는 항목을 누르세요. 키보드에서는 ↑·↓로 선택하고 Tab으로 완성하거나 Enter로 실행합니다. Esc로 목록을 닫습니다. <code>/status</code>는 현재 창의 세션 정보, <code>/usage</code>는 모델 한도를 엽니다. 서비스 채널과 종료된 대화에서도 사용할 수 있습니다. 명령어와 첨부 파일은 모델에 전송되지 않습니다.</p>
       <p class="section-note"><strong>세션 사용량</strong> <code>/status</code>에서 최근 응답의 입력과 출력, 입력 중 캐시 재사용과 캐시 제외 분량, 모델 호출 횟수를 확인하세요. 보조 요청은 예약 판단 등에서 별도로 집계한 사용량입니다. 대화창에서 요청이 완료되면 작업 완료 요약 오른쪽에 메인 응답과 보조 요청, 서비스·계획 하위 작업의 입·출력 토큰을 합산한 <code>[↓ 출력 / ↑ 일반 입력 / C 캐시 입력]</code>이 표시됩니다. 캐시 입력이 0이면 C를 생략하고, 보고되지 않았으면 전체 입력과 ‘C 미집계’를 표시합니다. 토큰 표시를 누르면 모델, 주호출과 보조호출별 사용량, 캐시 적중률과 총 토큰을 확인할 수 있습니다. 추론은 출력에, 캐시는 전체 입력에 포함됩니다. 계정 한도 차감량과는 다릅니다.</p>
-      <p class="section-note"><strong>첫 설정</strong> 신규 Gateway 키는 일반 대화와 Instant에서 첫 설정 카드 하나를 공유합니다. 제출하면 빈칸만 기본값으로 채우고, 다음에 하기를 선택하면 모든 항목에 기본값을 사용합니다. 기본값은 마루이, 사용자, 친절하고 상냥하게입니다. 나중에 설정의 대화 지침 및 장기기억에서 바꿀 수 있습니다.</p>
+      <p class="section-note"><strong>첫 설정</strong> 신규 Gateway 키는 일반 대화 채널에서 첫 설정 카드로 시작합니다. 제출하면 빈칸만 기본값으로 채우고, 다음에 하기를 선택하면 모든 항목에 기본값을 사용합니다. 기본값은 마루이, 사용자, 친절하고 상냥하게입니다. 나중에 설정의 기억문서에서 바꿀 수 있습니다.</p>
       <p class="section-note"><strong>일반 대화의 예약과 기억 선택</strong> Codex는 예약 관리가 켜져 있으면 요청 의도와 관련 문서를 함께 판단합니다. 같은 일반 대화에서는 문서 목록과 예약 선호를 재사용하고 변경 시 갱신합니다. 30분간 사용하지 않거나 보조 스레드가 16,000토큰에 도달하면 다음 요청에서 보조 스레드만 새로 만듭니다. 단독 알림은 대화에서 예약하고, 일정에 딸린 알림은 개인 달력에서 관리합니다. 예약 변경은 같은 대화의 목록에서 대상을 확인하세요. 도구로 저장 결과를 확인할 때는 추가 모델 호출이 발생할 수 있습니다.</p>
       <p class="section-note"><strong>신규 키의 기본 지침</strong> 기본 설정으로 발급하면 AGENTS.md에 공통 행동 원칙이 들어갑니다. instructions/에는 첨부 파일, 기억 관리, 알림, 예약, 보안, 스킬 개발, 스킬 관리, 시각화 지침이 각각 저장됩니다. 기존 키의 문서는 유지됩니다.</p>
       <p class="section-note"><strong>기억 문서 함께 읽기</strong> 관련 지침·선호·지식 문서를 최대 5개씩 함께 읽습니다. 합계 16,000자가 넘으면 필요한 부분을 이어 읽습니다. 일반 대화에서 Codex와 Antigravity는 같은 맥락에 온전히 남은 최신 본문을 재사용합니다. 변경되거나 삭제된 문서는 이전 내용을 사용하지 않습니다.</p>
-      <p class="section-note"><strong>새 기억 저장 언어</strong> 설정 → 일반 &amp; Instant 대화 세션에서 영어(기본값) 또는 대화 언어를 선택합니다. 같은 키의 웹과 Android 네이티브에 적용됩니다.</p>
-      <p class="section-note"><strong>장기기억 저장 위치</strong> 신규 Gateway 키는 여러 대화에서 사용할 사실과 결정을 knowledge/ 아래에 주제별 Markdown 파일로 기록합니다. 날짜별 일지는 memory/에, 업무별 선호는 preferences/에, 실행 절차는 instructions/에 보관합니다. 설정에서 대화 지침 및 장기기억을 열어 확인하세요. 기존 키는 원래 저장 방식을 유지합니다.</p>
+      <p class="section-note"><strong>새 기억 저장 언어</strong> 설정 → 대화 세션에서 영어(기본값) 또는 대화 언어를 선택합니다. 같은 키의 웹과 Android 네이티브에 적용됩니다.</p>
+      <p class="section-note"><strong>장기기억 저장 위치</strong> 신규 Gateway 키는 여러 대화에서 사용할 사실과 결정을 knowledge/ 아래에 주제별 Markdown 파일로 기록합니다. 날짜별 일지는 memory/에, 업무별 선호는 preferences/에, 실행 절차는 instructions/에 보관합니다. 설정에서 기억문서를 열어 확인하세요. 기존 키는 원래 저장 방식을 유지합니다.</p>
       <p class="section-note"><strong>문서 설명</strong> 주제별 기억을 쓰는 키는 instructions/, preferences/, knowledge/의 문서 맨 위에 YAML 설명을 작성합니다. 첫 줄과 셋째 줄에는 <code>---</code>를 쓰고 둘째 줄에는 <code>description: "문서의 용도와 적용 범위"</code>를 적습니다. 설명은 1~150자이며 개인정보나 비밀값은 넣지 마세요. 범위가 바뀌면 설명도 수정하세요. 날짜별 일지는 계속 작성하고 설정에서 열 수 있지만 자동 기억 후보에는 들어가지 않습니다.</p>
       <p class="section-note"><strong>기억 선택</strong> 일반 대화의 사전 판단에서는 요청 의도와 관련 기억, 캐시를 함께 선택합니다. 주제 문서가 32개 또는 후보 목록 3,000자를 넘으면 서버에서 의미와 키워드를 함께 검색해 최대 16개 후보를 고릅니다. 후보는 파일명과 짧은 설명으로 전달하고 선택한 문서만 주 응답에 추가합니다. 정보가 부족하면 허용된 문서를 더 찾거나 필요한 내용을 질문합니다. Instant의 대화 예약 판단이 꺼져 있으면 자연어 초기화 요청만 따로 판별하지 않습니다.</p>
       <p class="section-note"><strong>업무별 기억</strong> 일반·Instant에서 특정 작업에만 적용할 선호나 절차를 알려 주세요. 설정의 대화 지침 및 장기기억에서 preferences, instructions, knowledge 아래의 문서를 확인할 수 있습니다. 항상 적용할 제한은 핵심 지침에 유지하세요.</p>

@@ -127,23 +127,7 @@ final class Chat {
                 view,
                 R.id.homeMascot,
                 () -> a.notice("골골골... 🐾 오늘도 같이 정리해 볼까요?"));
-        int[] suggestionIds = {R.id.suggestion1, R.id.suggestion2, R.id.suggestion3};
-        String[] suggestionPrompts = {
-            "이번 달 가계부 내역을 요약해 줘.",
-            "오늘 예정된 일정과 예약 내역을 알려줘.",
-            "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘."
-        };
-        for (int i = 0; i < suggestionIds.length; i++) {
-            final String text = suggestionPrompts[i];
-            click(
-                    view,
-                    suggestionIds[i],
-                    () -> {
-                        if (sending || isService()) return;
-                        prompt.setText(text);
-                        submit(false, null, null);
-                    });
-        }
+        renderSuggestions();
         attachments = new AttachmentMenu(this);
         click(view, R.id.model, () -> new Settings(this).modelPicker());
         click(
@@ -227,8 +211,20 @@ final class Chat {
         return generation == stamp && a.connected && view.getParent() != null;
     }
 
+    private boolean keepDrawer;
+
+    void openKeepingDrawer(String id) {
+        keepDrawer = true;
+        try {
+            open(id);
+        } finally {
+            keepDrawer = false;
+        }
+    }
+
     void restyle() {
         controls();
+        renderSuggestions();
         commands.restyle();
         attachments.dismiss();
         transcript.notifyDataSetChanged();
@@ -237,7 +233,8 @@ final class Chat {
 
     void detach() {
         SessionDrawer overlay = view.findViewById(R.id.drawerOverlay);
-        if (overlay.menu != null || !a.connected || a.isFinishing()) overlay.close(false);
+        if (!keepDrawer && (overlay.menu != null || !a.connected || a.isFinishing()))
+            overlay.close(false);
         commands.dismiss();
         attachments.dismiss();
         transcript.previews.clear();
@@ -372,7 +369,7 @@ final class Chat {
         boolean command = commands.matches();
         view.findViewById(R.id.serviceNotice)
                 .setVisibility(service && !command ? View.VISIBLE : View.GONE);
-        boolean commandsOnly = service || (closed() && !external);
+        boolean commandsOnly = service;
         int actions = commandsOnly ? View.GONE : View.VISIBLE;
         view.findViewById(R.id.attach).setVisibility(actions);
         view.findViewById(R.id.plan).setVisibility(actions);
@@ -435,30 +432,25 @@ final class Chat {
         model.setTextColor(a.theme.textMain);
         TextView note = view.findViewById(R.id.note);
         note.setText(
-                instant
-                        ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다."
-                        : locked
-                                ? backend(str(current, "backend"))
-                                        + " 모델과 추론 수준은 새 대화에서 선택할 수 있습니다."
-                                : "");
+                locked
+                        ? backend(str(current, "backend"))
+                                + " 모델과 추론 수준은 새 대화에서 선택할 수 있습니다."
+                        : "");
         note.setVisibility(
                 !commandsOnly && lines > 1 && note.length() > 0 ? View.VISIBLE : View.GONE);
-        view.findViewById(R.id.attach).setEnabled(!external && !sending && !closed());
+        view.findViewById(R.id.attach).setEnabled(!external && !sending);
         attachments.update();
         prompt.setEnabled(!sending && !loading && (!external || !busy));
         boolean stop = !service && stopMode(active);
-        boolean resume = !service && closed() && !external && draft.text.trim().isEmpty();
-        send.setImageResource(
-                stop ? R.drawable.ic_stop : resume ? R.drawable.ic_resume : R.drawable.ic_send);
+        send.setImageResource(stop ? R.drawable.ic_stop : R.drawable.ic_send);
         send.setContentDescription(
                 stop
                         ? "응답 중지"
-                        : collapsed ? "입력창 열기" : resume ? "대화 재개" : command ? "명령어 실행" : "보내기");
+                        : collapsed ? "입력창 열기" : command ? "명령어 실행" : "보내기");
         send.setEnabled(
                 prompt.isEnabled()
                         && (command
                                 || collapsed
-                                || resume
                                 || stop
                                 || !commandsOnly && !str(current, "status").equals("unavailable")));
         send.setAlpha(send.isEnabled() ? 1f : .5f);
@@ -699,7 +691,7 @@ final class Chat {
     }
 
     boolean canClarify() {
-        return !sending && !loading && send.isEnabled() && !closed() && !isService()
+        return !sending && !loading && send.isEnabled() && !isService()
                 && active() == null && !str(current, "status").equals("unavailable");
     }
 
@@ -707,17 +699,6 @@ final class Chat {
         if (sending || loading || !send.isEnabled()) return;
         if (reply == null && commands.execute()) return;
         if (isService() || str(current, "status").equals("unavailable")) return;
-        if (closed() && !remote.isChecked()) {
-            if (!draft.text.trim().isEmpty()) return;
-            String p = path();
-            int stamp = generation;
-            a.run(
-                    () -> a.api.post(p + "/resume", null),
-                    x -> {
-                        if (alive(stamp)) open(sid());
-                    });
-            return;
-        }
         Draft d = draft;
         boolean external = remote.isChecked() && reply == null;
         String message = reply == null ? prompt.getText().toString().trim() : reply;
@@ -796,6 +777,15 @@ final class Chat {
                                 });
                     }
                     String p = S + "/" + session(target);
+                    if (!fresh && !external && str(target, "status").matches("expired|closed")) {
+                        target = api.post(p + "/resume", null);
+                        JSONObject resumed = target;
+                        a.onUi(
+                                ticket,
+                                () -> {
+                                    if (alive(stamp)) current = resumed;
+                                });
+                    }
                     if (external) {
                         JSONObject receipt =
                                 api.post(
@@ -1058,9 +1048,161 @@ final class Chat {
 
     void catalogLoaded() {
         showSetupIfNeeded();
+        renderSuggestions();
         commands.suggest();
         if (!draft.selectedModel && !sending) applyModel();
         controls();
+    }
+
+    private static final String SUGGESTIONS_KEY = "home_suggestions_v1";
+    private static final String[][] DEFAULT_SUGGESTIONS = {
+        {"📊 이번 달 가계부 요약", "이번 달 가계부 내역을 요약해 줘."},
+        {"📅 오늘 일정 · 예약 확인", "오늘 예정된 일정과 예약 내역을 알려줘."},
+        {"🖥️ Ubuntu Runner 상태", "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘."}
+    };
+
+    private List<String[]> loadSuggestions() {
+        List<String[]> slots = new ArrayList<>(3);
+        String raw = a.account == null ? null : a.account.getString(SUGGESTIONS_KEY, null);
+        if (raw != null) {
+            try {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < 3; i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item != null && !str(item, "prompt").trim().isEmpty()) {
+                        String promptText = str(item, "prompt").trim();
+                        String label = str(item, "label").trim();
+                        slots.add(new String[] {label.isEmpty() ? promptText : label, promptText});
+                    } else {
+                        slots.add(null);
+                    }
+                }
+                return slots;
+            } catch (Exception ignored) {
+            }
+        }
+        for (String[] def : DEFAULT_SUGGESTIONS) slots.add(new String[] {def[0], def[1]});
+        return slots;
+    }
+
+    private void saveSuggestions(List<String[]> slots) {
+        if (a.account == null) return;
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < 3; i++) {
+            String[] entry = i < slots.size() ? slots.get(i) : null;
+            if (entry == null) arr.put(JSONObject.NULL);
+            else arr.put(obj("label", entry[0], "prompt", entry[1]));
+        }
+        a.account.edit().putString(SUGGESTIONS_KEY, arr.toString()).apply();
+    }
+
+    void renderSuggestions() {
+        LinearLayout host = view.findViewById(R.id.homeSuggestions);
+        if (host == null) return;
+        host.removeAllViews();
+        Appearance t = a.theme;
+        List<String[]> slots = loadSuggestions();
+        int[] ids = {R.id.suggestion1, R.id.suggestion2, R.id.suggestion3};
+        for (int i = 0; i < 3; i++) {
+            final int index = i;
+            String[] entry = slots.get(i);
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+            if (i < 2) rlp.bottomMargin = t.dp(8);
+
+            Button chip =
+                    (Button) a.getLayoutInflater().inflate(R.layout.item_action, row, false);
+            chip.setId(ids[i]);
+            chip.setAllCaps(false);
+            chip.setGravity(Gravity.CENTER);
+            chip.setMinHeight(t.dp(36));
+            chip.setMinimumHeight(t.dp(36));
+            chip.setPadding(t.dp(14), t.dp(6), t.dp(14), t.dp(6));
+            chip.setMaxLines(1);
+            chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            chip.setMaxWidth(t.dp(260));
+
+            ImageButton actionBtn = new ImageButton(a);
+            actionBtn.setBackground(null);
+            actionBtn.setPadding(t.dp(8), t.dp(8), t.dp(8), t.dp(8));
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(t.dp(36), t.dp(36));
+            alp.setMarginStart(t.dp(6));
+
+            if (entry != null) {
+                chip.setTag("pill-surface");
+                chip.setText(entry[0]);
+                chip.setOnClickListener(
+                        v -> {
+                            if (sending || isService()) return;
+                            prompt.setText(entry[1]);
+                            submit(false, null, null);
+                        });
+                chip.setOnLongClickListener(
+                        v -> {
+                            editSuggestion(index);
+                            return true;
+                        });
+                actionBtn.setImageResource(R.drawable.ic_close);
+                actionBtn.setContentDescription(entry[0] + " 삭제");
+                actionBtn.setOnClickListener(
+                        v -> {
+                            List<String[]> next = loadSuggestions();
+                            next.set(index, null);
+                            saveSuggestions(next);
+                            renderSuggestions();
+                        });
+                row.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+                row.addView(actionBtn, alp);
+                host.addView(row, rlp);
+                t.paint(row);
+                actionBtn.setColorFilter(t.textMuted);
+            } else {
+                chip.setTag("pill");
+                chip.setText("자주 쓰는 요청 추가");
+                chip.setOnClickListener(v -> editSuggestion(index));
+                actionBtn.setImageResource(R.drawable.ic_add);
+                actionBtn.setContentDescription("자주 쓰는 요청 추가");
+                actionBtn.setOnClickListener(v -> editSuggestion(index));
+                row.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+                row.addView(actionBtn, alp);
+                host.addView(row, rlp);
+                t.paint(row);
+                chip.setTextColor(t.textMuted);
+                actionBtn.setColorFilter(t.primary);
+            }
+        }
+    }
+
+    private void editSuggestion(int index) {
+        List<String[]> slots = loadSuggestions();
+        String[] currentEntry = slots.get(index);
+        Page edit = new Page(a, currentEntry == null ? "자주 쓰는 요청 추가" : "자주 쓰는 요청 편집", Page.Size.COMPACT);
+        EditText labelInput = edit.input("버튼 이름 (선택)", currentEntry == null ? "" : currentEntry[0], 60);
+        EditText promptInput = edit.input("요청 내용", currentEntry == null ? "" : currentEntry[1], 1000);
+        promptInput.setSingleLine(false);
+        promptInput.setMinLines(2);
+        edit.action("취소", edit::close);
+        Button saveBtn =
+                edit.action(
+                        "저장",
+                        () -> {
+                            String promptText = promptInput.getText().toString().trim();
+                            if (promptText.isEmpty()) {
+                                promptInput.setError("요청 내용을 입력하세요.");
+                                promptInput.requestFocus();
+                                return;
+                            }
+                            String label = labelInput.getText().toString().trim();
+                            List<String[]> next = loadSuggestions();
+                            next.set(index, new String[] {label.isEmpty() ? promptText : label, promptText});
+                            saveSuggestions(next);
+                            edit.close();
+                            renderSuggestions();
+                        });
+        saveBtn.setTag("primary");
+        a.theme.paint(saveBtn);
     }
 
     void update(JSONObject turn) {

@@ -76,7 +76,7 @@ final class Page {
                 page,
                 R.id.close,
                 () -> {
-                    if (!saving) a.closePages();
+                    if (!saving) a.closeDialogs();
                 });
         footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         dialog.setOnDismissListener(d -> a.dialogs.remove(dialog));

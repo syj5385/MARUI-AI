@@ -14,16 +14,16 @@
   <link rel="icon" href="/conversions/cat-icon.svg?v=santa-cats" type="image/svg+xml">
   <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
-  <link rel="stylesheet" href="/conversions/themes.css?v=multihue-4">
-  <link rel="stylesheet" href="/keys/style.css?v=multihue-4">
-  <link rel="stylesheet" href="/conversions/style.css?v=multihue-4">
-  <script src="/conversions/theme.js?v=multihue-4"></script>
+  <link rel="stylesheet" href="/conversions/themes.css?v=multihue-5">
+  <link rel="stylesheet" href="/keys/style.css?v=multihue-5">
+  <link rel="stylesheet" href="/conversions/style.css?v=multihue-5">
+  <script src="/conversions/theme.js?v=multihue-5"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=multihue-4"></script>
-  <script defer src="/conversions/runner.js?v=multihue-4"></script>
-  <script defer src="/conversions/schedules.js?v=multihue-4"></script>
+  <script defer src="/conversions/app.js?v=multihue-5"></script>
+  <script defer src="/conversions/runner.js?v=multihue-5"></script>
+  <script defer src="/conversions/schedules.js?v=multihue-5"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
 </head>
@@ -226,8 +226,8 @@
               <div class="setting-picker">
                 <button id="attach-picker" class="pill-btn attach-pill" data-action-icon="add" type="button" aria-label="첨부 추가" aria-controls="attach-menu" aria-expanded="false" title="첨부 추가">+</button>
                 <div id="attach-menu" class="setting-menu attachment-menu" aria-label="첨부 방식" hidden>
-                  <button id="attach-media" class="plain-icon attach-icon-btn" type="button" aria-label="사진·동영상" title="사진·동영상"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-7 7"/></svg></button>
-                  <button id="attach-file" class="plain-icon attach-icon-btn" type="button" aria-label="모든 파일" title="모든 파일"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></button>
+                  <button id="attach-media" class="plain-icon attach-icon-btn" type="button" aria-label="사진 첨부" title="사진 첨부"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-7 7"/></svg><span>사진 첨부</span></button>
+                  <button id="attach-file" class="plain-icon attach-icon-btn" type="button" aria-label="파일 첨부" title="파일 첨부"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span>파일 첨부</span></button>
                 </div>
               </div>
               <button id="plan-toggle" class="pill-btn" type="button" aria-label="Plan 모드. Ubuntu Runner 셸과 문서 변경은 계획 승인 전에도 실행됩니다." aria-pressed="false" title="계획 검토 · Ubuntu Runner 셸과 문서 변경은 승인 전에도 실행 가능">Plan</button>
@@ -1206,6 +1206,21 @@
       <div class="decision-actions"><button type="button" id="skill-import-cancel">취소</button>
         <button type="button" id="skill-import-install" hidden>설치</button></div>
     </div>
+  </dialog>
+  <dialog id="suggestion-dialog" aria-labelledby="suggestion-dialog-title" class="decision-dialog">
+    <h2 id="suggestion-dialog-title">자주 쓰는 요청</h2>
+    <form id="suggestion-form">
+      <div class="decision-body">
+        <label for="suggestion-label-input">버튼 제목</label>
+        <input id="suggestion-label-input" type="text" maxlength="60" placeholder="예: 📊 이번 달 가계부 요약" required>
+        <label for="suggestion-prompt-input">실행할 요청</label>
+        <textarea id="suggestion-prompt-input" rows="3" maxlength="500" placeholder="버튼을 누르면 바로 전송할 요청 문구"></textarea>
+      </div>
+      <div class="rename-actions decision-actions">
+        <button class="button quiet" id="cancel-suggestion" type="button">취소</button>
+        <button class="button primary" type="submit">저장</button>
+      </div>
+    </form>
   </dialog>
 </body>
 </html>

@@ -957,7 +957,7 @@ final class Settings {
                                                                 a.closePages();
                                                                 a.refresh();
                                                                 if (c.sid().equals(session(item)))
-                                                                    c.open(session(a.instant));
+                                                                    c.open("");
                                                             })))
                     .setTextColor(t.red);
         }

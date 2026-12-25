@@ -487,6 +487,10 @@ public final class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (primary.attachments.dismiss() || secondary != null && secondary.attachments.dismiss()) return;
+        if (!dialogs.isEmpty()) {
+            dialogs.get(dialogs.size() - 1).onBackPressed();
+            return;
+        }
         if (drawer != null) {
             drawer.close(true);
             return;
@@ -539,10 +543,14 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    void closePages() {
-        if (drawer != null) drawer.close(false);
+    void closeDialogs() {
         for (Dialog d : new ArrayList<>(dialogs)) d.dismiss();
         dialogs.clear();
+    }
+
+    void closePages() {
+        if (drawer != null) drawer.close(false);
+        closeDialogs();
     }
 
     void keyboard(boolean show) {

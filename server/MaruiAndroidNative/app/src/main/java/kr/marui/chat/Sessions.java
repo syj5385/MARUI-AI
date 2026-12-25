@@ -43,10 +43,7 @@ final class Sessions {
         click(
                 p.page,
                 R.id.settings,
-                () -> {
-                    p.close();
-                    new Settings(c).show();
-                });
+                () -> new Settings(c).show());
         click(
                 p.page,
                 R.id.drawerKeys,
@@ -57,10 +54,7 @@ final class Sessions {
         click(
                 p.page,
                 R.id.updates,
-                () -> {
-                    p.close();
-                    updates(new Page(a, "업데이트 내역"));
-                });
+                () -> updates(new Page(a, "업데이트 내역")));
         try {
             tags = new JSONObject(a.account.getString("tags", "{}"));
         } catch (Exception e) {
@@ -118,7 +112,7 @@ final class Sessions {
         if (calendar!=null) {calendar.draw();return;}
         dismissActions();
         p.body.removeAllViews();
-        p.body.setBackgroundColor(a.theme.bgSurface);
+        p.body.setBackgroundColor(a.theme.bgBase);
 
         LinearLayout head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -337,13 +331,7 @@ final class Sessions {
         popup.setAnimationStyle(0);
         popup.setEnterTransition(new Dropdown.Reveal(true));
         popup.setExitTransition(new Dropdown.Reveal(false));
-        Drawable previous = anchor.getBackground();
-        anchor.setBackground(t.shape(t.surface, 8, false));
-        popup.setOnDismissListener(
-                () -> {
-                    anchor.setBackground(previous);
-                    actions = null;
-                });
+        popup.setOnDismissListener(() -> actions = null);
         actions = popup;
         popup.showAsDropDown(anchor, 0, 0, Gravity.END);
     }
@@ -393,11 +381,11 @@ final class Sessions {
                                         () -> api.delete(S + "/" + id),
                                         x -> {
                                             a.drafts.remove(id);
-                                            a.closePages();
+                                            confirm.close();
                                             if (a.secondary != null && a.secondary.sid().equals(id))
                                                 a.closePane(a.secondary);
                                             if (a.primary.sid().equals(id))
-                                                a.primary.open("");
+                                                a.primary.openKeepingDrawer("");
                                             a.refresh();
                                         }))
                 .setTextColor(a.theme.red);

@@ -94,13 +94,14 @@ public class RenderTest {
                     android.widget.Button button = drawer.p.body.findViewById(id);
                     assertTrue(button.isClickable());
                     assertTrue(button.getForeground() instanceof android.graphics.drawable.RippleDrawable);
-                    assertEquals(a.theme.primaryContrast, button.getCurrentTextColor());
+                    assertEquals(a.theme.primary, button.getCurrentTextColor());
                     android.graphics.drawable.Drawable bg = button.getBackground();
                     Bitmap image = Bitmap.createBitmap(120, 48, Bitmap.Config.ARGB_8888);
                     bg.setBounds(0, 0, 120, 48);
                     image.eraseColor(Color.TRANSPARENT);
                     bg.draw(new Canvas(image));
-                    assertEquals(a.theme.primary, image.getPixel(60, 24));
+                    assertEquals(Color.TRANSPARENT, image.getPixel(60, 24));
+                    assertEquals(a.theme.primary, image.getPixel(60, 0));
                 }
             }
             drawer.p.close();

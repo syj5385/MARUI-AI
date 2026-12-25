@@ -283,4 +283,42 @@ def test_second_feedback_batch_in_web_ui():
     assert "gap: 6px;" in css
 
 
+def test_third_feedback_batch_in_web_ui():
+    html = (CHAT_WEB / "index.html").read_text(encoding="utf-8")
+    app_js = (CHAT_WEB / "app.js").read_text(encoding="utf-8")
+    css = (CHAT_WEB / "style.css").read_text(encoding="utf-8")
+
+    # 1. Outlined "+ 새 대화 시작" button (no fill, primary border & text)
+    assert ".drawer-new-chat {" in css
+    assert "border: 1.5px solid var(--primary);" in css
+    assert "background: transparent; color: var(--primary);" in css
+
+    # 3. Editable 3 frequent-request suggestion slots with delete/add actions & dialog
+    assert 'id="suggestion-dialog"' in html
+    assert "marui-home-suggestions-v1" in app_js
+    assert "suggestion-action-btn" in app_js
+    assert ".suggestion-action-btn.is-add" in css
+
+    # 4. Drawer background matches chat canvas (bg-base)
+    assert "background: var(--bg-base); border-right: 1px solid var(--border);" in css
+
+    # 5. Auto-resume on send without separate resume button
+    assert 'el("resume").hidden = true;' in app_js
+    assert '["closed", "expired"].includes(targetSession.status)' in app_js
+    assert 'sessionPath(targetSession.session_id) + "/resume", "POST"' in app_js
+
+    # 6. Keep drawer open when opening Settings or deleting active session
+    assert 'pushModalHistory("chat-settings")' in app_js
+    assert 'replaceSidebarOrPush("chat-settings")' not in app_js
+    assert "newSession({ keepSidebar: true })" in app_js
+
+    # 7. Keep session menu (...) background transparent when open
+    assert ".session-menu[open] summary { background: transparent; }" in css
+
+    # 8. Vertical attachment menu with icon + label rows
+    assert "<span>사진 첨부</span>" in html
+    assert "<span>파일 첨부</span>" in html
+    assert "flex-direction: column; align-items: stretch;" in css
+
+
 

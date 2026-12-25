@@ -3,7 +3,7 @@
     android:layout_height="match_parent"
     android:id="@+id/drawer"
     android:clickable="true"
-    android:tag="surface"
+    android:tag="bg"
     android:orientation="vertical">
     <ScrollView
         android:layout_width="match_parent"

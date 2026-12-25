@@ -399,10 +399,10 @@ final class Appearance {
                 case "secondary" -> label.setTextColor(approvalSecondary);
                 case "decision" -> label.setTextColor(approvalAction);
                 case "shortcut" -> {
-                    label.setTextColor(primaryContrast);
-                    label.setCompoundDrawableTintList(ColorStateList.valueOf(primaryContrast));
+                    label.setTextColor(primary);
+                    label.setCompoundDrawableTintList(ColorStateList.valueOf(primary));
                     label.setForeground(null);
-                    label.setBackground(shape(primary, 12, false));
+                    label.setBackground(strokeShape(Color.TRANSPARENT, 12, primary));
                 }
                 case "effect" -> {
                     label.setTextColor(approvalEmphasis);
