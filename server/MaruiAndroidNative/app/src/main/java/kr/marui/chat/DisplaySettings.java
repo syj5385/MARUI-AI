@@ -199,10 +199,12 @@ final class DisplaySettings {
         String current = Appearance.normalizeThemeId(t.prefs.getString("marui-chat-theme", "auto"));
         for (String group : new String[] {"auto", "light", "dark"}) {
             if (!group.equals("auto")) {
+                int count = 0;
+                for (JSONObject theme : all) if (group.equals(str(theme, "mode"))) count++;
                 TextView heading =
                         (TextView) a.getLayoutInflater().inflate(R.layout.item_text, grid, false);
                 grid.addView(heading);
-                heading.setText(group.equals("light") ? "라이트 (6)" : "다크 (4)");
+                heading.setText((group.equals("light") ? "라이트 (" : "다크 (") + count + ")");
                 t.paint(heading);
                 heading.setTypeface(t.face, Typeface.BOLD);
             }

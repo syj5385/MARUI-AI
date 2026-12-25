@@ -256,6 +256,18 @@ final class Appearance {
         c.setAppearanceLightNavigationBars(!dark);
     }
 
+    void dialogWindow(Window w, boolean fullscreen) {
+        if (fullscreen) {
+            window(w);
+            return;
+        }
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.getDecorView().setBackgroundColor(Color.TRANSPARENT);
+        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
+        c.setAppearanceLightStatusBars(!dark);
+        c.setAppearanceLightNavigationBars(!dark);
+    }
+
     GradientDrawable pill(int fill, int strokeColor) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
@@ -290,6 +302,7 @@ final class Appearance {
             case "bg" -> v.setBackgroundColor(bgBase);
             case "surface" -> v.setBackgroundColor(bgSurface);
             case "sheet" -> v.setBackground(topRounded(bgSurface, 22, border));
+            case "dialog-card" -> v.setBackground(shape(bgSurface, 20, true));
             case "subtle" -> v.setBackground(shape(bgSubtle, 12, true));
             case "line" -> v.setBackgroundColor(border);
             case "primary" -> v.setBackground(shape(primary, 12, false));

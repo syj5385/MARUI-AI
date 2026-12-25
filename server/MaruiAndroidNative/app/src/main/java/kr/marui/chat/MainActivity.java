@@ -461,8 +461,12 @@ public final class MainActivity extends Activity {
             drawer.menu.draw();
         }
         if (secondary != null) secondary.restyle();
+        int screenWidth = getResources().getConfiguration().screenWidthDp;
         for (Dialog dialog : dialogs) {
-            theme.window(dialog.getWindow());
+            DialogPanel panel = dialog.findViewById(R.id.page);
+            Page owner = panel == null ? null : (Page) panel.getTag(R.id.page);
+            boolean fullscreen = owner != null && owner.isFullscreen(screenWidth);
+            theme.dialogWindow(dialog.getWindow(), fullscreen);
             theme.paint(dialog.findViewById(android.R.id.content));
         }
     }

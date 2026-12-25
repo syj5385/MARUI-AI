@@ -53,12 +53,15 @@ def test_single_source_of_truth_parity():
 
     assert web_themes == android_themes
     themes = web_themes["themes"]
-    assert len(themes) == 10
-    assert sum(1 for t in themes if not t["isDark"]) == 6
+    assert len(themes) == 11
+    assert sum(1 for t in themes if not t["isDark"]) == 7
     assert sum(1 for t in themes if t["isDark"]) == 4
     assert web_themes["defaultThemeId"] == "botanical-terracotta"
+    pure_white = next(t for t in themes if t["id"] == "pure-white")
+    assert pure_white["tokens"]["bgBase"] == "#FFFFFF"
+    assert pure_white["tokens"]["bgSurface"] == "#FFFFFF"
 
-    assert len(android_ui["themes"]) == 10
+    assert len(android_ui["themes"]) == 11
     for src, ui_entry in zip(themes, android_ui["themes"]):
         assert ui_entry["id"] == src["id"]
         assert ui_entry["name"] == src["nameKo"]
@@ -173,7 +176,7 @@ console.log(JSON.stringify({{ count: results.length, results, migrated, autoLigh
 """
     out = subprocess.check_output(["node", "-e", probe], text=True)
     data = json.loads(out)
-    assert data["count"] == 10
+    assert data["count"] == 11
     assert data["migrated"] == "espresso-rose"
     assert data["autoLight"] == "botanical-terracotta"
     for expected, actual in zip(web_themes, data["results"]):
@@ -319,6 +322,14 @@ def test_third_feedback_batch_in_web_ui():
     assert "<span>사진 첨부</span>" in html
     assert "<span>파일 첨부</span>" in html
     assert "flex-direction: column; align-items: stretch;" in css
+
+    # Rounded popup dialogs with bottom padding & long-press Edit/Delete popover above favorite chips
+    assert "border-radius: 20px;" in css
+    assert "padding: 1.05rem 1.2rem max(1.15rem, env(safe-area-inset-bottom));" in css
+    assert ".suggestion-popover {" in css
+    assert "bottom: calc(100% + 6px);" in css
+    assert "showSuggestionPopover" in app_js
+    assert "is-delete" not in app_js
 
 
 

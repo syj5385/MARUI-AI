@@ -3450,7 +3450,44 @@ function clearTranscript() {
     el("suggestion-label-input").focus();
   }
 
+  let openSuggestionPopoverIndex = -1;
+  let longPressTimer = null;
+  let suppressNextChipClick = false;
+
+  function dismissSuggestionPopover() {
+    openSuggestionPopoverIndex = -1;
+    el("welcome-suggestions")?.querySelectorAll(".suggestion-popover").forEach((p) => p.remove());
+  }
+
+  function showSuggestionPopover(row, index) {
+    dismissSuggestionPopover();
+    openSuggestionPopoverIndex = index;
+    const popover = node("div", "suggestion-popover");
+    popover.setAttribute("role", "toolbar");
+    popover.setAttribute("aria-label", "자주 쓰는 요청 작업");
+
+    const editBtn = node("button", "plain-icon suggestion-pop-btn");
+    editBtn.type = "button";
+    editBtn.dataset.slot = String(index);
+    editBtn.dataset.action = "edit";
+    editBtn.setAttribute("aria-label", "수정");
+    editBtn.title = "수정";
+    editBtn.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+
+    const deleteBtn = node("button", "plain-icon suggestion-pop-btn is-danger");
+    deleteBtn.type = "button";
+    deleteBtn.dataset.slot = String(index);
+    deleteBtn.dataset.action = "delete";
+    deleteBtn.setAttribute("aria-label", "삭제");
+    deleteBtn.title = "삭제";
+    deleteBtn.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+
+    popover.append(editBtn, deleteBtn);
+    row.append(popover);
+  }
+
   function renderHomeSuggestions() {
+    dismissSuggestionPopover();
     const container = el("welcome-suggestions");
     if (!container) return;
     container.replaceChildren();
@@ -3463,17 +3500,18 @@ function clearTranscript() {
         chip.textContent = item.label;
         chip.dataset.prompt = item.prompt;
         chip.title = item.prompt;
+        row.append(chip);
       } else {
         chip.textContent = "자주 쓰는 요청 추가";
         chip.dataset.empty = "1";
+        const action = node("button", "suggestion-action-btn is-add", "+");
+        action.type = "button";
+        action.dataset.slot = String(index);
+        action.dataset.action = "add";
+        action.setAttribute("aria-label", "자주 쓰는 요청 추가");
+        action.title = "추가";
+        row.append(chip, action);
       }
-      const action = node("button", "suggestion-action-btn " + (item ? "is-delete" : "is-add"), item ? "×" : "+");
-      action.type = "button";
-      action.dataset.slot = String(index);
-      action.dataset.action = item ? "delete" : "add";
-      action.setAttribute("aria-label", item ? `${item.label} 삭제` : "자주 쓰는 요청 추가");
-      action.title = item ? "삭제" : "추가";
-      row.append(chip, action);
       container.append(row);
     });
   }
@@ -3481,22 +3519,56 @@ function clearTranscript() {
   const suggestions = el("welcome-suggestions");
   if (suggestions) {
     renderHomeSuggestions();
+    const clearLongPress = () => {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+    suggestions.addEventListener("pointerdown", (event) => {
+      const chip = event.target.closest(".suggestion-chip");
+      if (!chip || chip.dataset.empty === "1") return;
+      const index = Number(chip.dataset.slot);
+      if (!Number.isInteger(index)) return;
+      clearLongPress();
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        suppressNextChipClick = true;
+        showSuggestionPopover(chip.closest(".suggestion-row"), index);
+      }, 450);
+    });
+    for (const ev of ["pointerup", "pointercancel", "pointerleave", "pointermove"]) {
+      suggestions.addEventListener(ev, clearLongPress);
+    }
     suggestions.addEventListener("click", (event) => {
-      const actionBtn = event.target.closest(".suggestion-action-btn");
-      if (actionBtn) {
-        const index = Number(actionBtn.dataset.slot);
+      const popBtn = event.target.closest(".suggestion-pop-btn");
+      if (popBtn) {
+        const index = Number(popBtn.dataset.slot);
+        dismissSuggestionPopover();
         if (!Number.isInteger(index) || index < 0 || index > 2) return;
-        if (actionBtn.dataset.action === "delete") {
+        if (popBtn.dataset.action === "delete") {
           homeSuggestions[index] = null;
           saveHomeSuggestions(homeSuggestions);
           renderHomeSuggestions();
-        } else {
+        } else if (popBtn.dataset.action === "edit") {
           openSuggestionEditor(index);
         }
         return;
       }
+      const actionBtn = event.target.closest(".suggestion-action-btn");
+      if (actionBtn) {
+        const index = Number(actionBtn.dataset.slot);
+        if (!Number.isInteger(index) || index < 0 || index > 2) return;
+        openSuggestionEditor(index);
+        return;
+      }
       const chip = event.target.closest(".suggestion-chip");
       if (!chip || sending || isServiceChannel()) return;
+      if (suppressNextChipClick) {
+        suppressNextChipClick = false;
+        return;
+      }
+      dismissSuggestionPopover();
       const index = Number(chip.dataset.slot);
       if (chip.dataset.empty === "1") {
         if (Number.isInteger(index)) openSuggestionEditor(index);
@@ -3511,11 +3583,19 @@ function clearTranscript() {
     });
     suggestions.addEventListener("contextmenu", (event) => {
       const chip = event.target.closest(".suggestion-chip");
-      if (!chip) return;
+      if (!chip || chip.dataset.empty === "1") return;
       const index = Number(chip.dataset.slot);
       if (!Number.isInteger(index)) return;
       event.preventDefault();
-      openSuggestionEditor(index);
+      showSuggestionPopover(chip.closest(".suggestion-row"), index);
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (openSuggestionPopoverIndex >= 0 && !event.target.closest(".suggestion-row")) {
+        dismissSuggestionPopover();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && openSuggestionPopoverIndex >= 0) dismissSuggestionPopover();
     });
   }
   const suggestionDialog = el("suggestion-dialog");
@@ -6503,11 +6583,13 @@ function renderThemeOptions() {
   if (themeFilter === "all") {
     addOption({ id: "auto", name: "시스템 설정", split: Object.values(systemThemes) });
   }
+  const lightCount = presets.filter((entry) => entry.mode === "light").length;
+  const darkCount = presets.filter((entry) => entry.mode === "dark").length;
   const groups = themeFilter === "light"
-    ? [["light", "라이트 (6)"]]
+    ? [["light", `라이트 (${lightCount})`]]
     : themeFilter === "dark"
-      ? [["dark", "다크 (4)"]]
-      : [["light", "라이트 (6)"], ["dark", "다크 (4)"]];
+      ? [["dark", `다크 (${darkCount})`]]
+      : [["light", `라이트 (${lightCount})`], ["dark", `다크 (${darkCount})`]];
   for (const [group, title] of groups) {
     container.append(node("strong", "theme-group-title", title));
     for (const entry of presets) {

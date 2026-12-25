@@ -103,6 +103,21 @@ for (const type of ["gesturestart", "gesturechange"]) {
       },
     },
     {
+      id: "pure-white",
+      name: "퓨어 화이트",
+      englishName: "Pure White",
+      description: "순백의 화이트 바탕에 또렷한 차콜(메인)과 모던 블루(보조)로 가장 깔끔하고 선명한 화이트 조합",
+      mode: "light",
+      isDark: false,
+      tokens: {
+        bgBase: "#FFFFFF", bgSurface: "#FFFFFF", bgSubtle: "#F4F5F7",
+        textMain: "#111827", textMuted: "#5B6472", border: "#E5E7EB",
+        primary: "#1F2937", primaryContrast: "#FFFFFF", primarySoft: "#F1F3F5",
+        secondary: "#2563EB", secondaryContrast: "#FFFFFF", secondarySoft: "#EFF6FF",
+        danger: "#DC2626", dangerSoft: "#FEF2F2",
+      },
+    },
+    {
       id: "midnight-amber",
       name: "미드나잇 앰버",
       englishName: "Midnight Amber",

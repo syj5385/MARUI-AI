@@ -1,12 +1,12 @@
 "use strict";
 
-const CACHE_VERSION = "marui-pwa-v9";
+const CACHE_VERSION = "marui-pwa-v10";
 const PRECACHE_URLS = [
   "/offline.html",
-  "/conversions/themes.css?v=multihue-5",
-  "/keys/style.css?v=multihue-5",
-  "/conversions/style.css?v=multihue-5",
-  "/conversions/theme.js?v=multihue-5",
+  "/conversions/themes.css?v=multihue-6",
+  "/keys/style.css?v=multihue-6",
+  "/conversions/style.css?v=multihue-6",
+  "/conversions/theme.js?v=multihue-6",
   "/manifest.webmanifest",
   "/favicon.ico",
   "/apple-touch-icon.png",

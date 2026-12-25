@@ -324,7 +324,7 @@ public class DrawerSettingsTest {
         p.action("취소", p::close);
         p.action("로그아웃", () -> fail("unexpected logout"));
         int small = measureDialog(360).getHeight();
-        assertTrue(small < 180);
+        assertTrue(small < 210);
         assertEquals(400, p.page.getWidth());
         message.setText(String.join("", Collections.nCopies(80, "긴 확인 내용입니다. ")));
         assertEquals(306, measureDialog(360).getHeight());
@@ -814,19 +814,48 @@ public class DrawerSettingsTest {
         assertEquals("사진 첨부", ((TextView) attachMenu.findViewById(R.id.attachMedia)).getText().toString());
         assertEquals("파일 첨부", ((TextView) attachMenu.findViewById(R.id.attachFile)).getText().toString());
 
-        // 3. Editable 3 home suggestion slots: delete switches right button to "+" and persists
+        // 3. Favorite command chips: no inline X when populated; long-press shows Edit & Delete popup above chip
         c.open("");
         idle();
         LinearLayout suggestions = c.view.findViewById(R.id.homeSuggestions);
         assertEquals(3, suggestions.getChildCount());
         ViewGroup firstRow = (ViewGroup) suggestions.getChildAt(0);
+        assertEquals(1, firstRow.getChildCount());
         Button firstChip = firstRow.findViewById(R.id.suggestion1);
-        ImageButton firstAction = (ImageButton) firstRow.getChildAt(1);
-        assertTrue(firstAction.getContentDescription().toString().contains("삭제"));
         assertTrue(firstChip.getText().toString().contains("가계부"));
-        firstAction.performClick();
+        assertTrue(firstChip.performLongClick());
+        idle();
+        assertNotNull(c.suggestionActions);
+        assertTrue(c.suggestionActions.isShowing());
+        LinearLayout bar = (LinearLayout) c.suggestionActions.getContentView();
+        assertEquals(2, bar.getChildCount());
+        ImageButton editBtn = (ImageButton) bar.getChildAt(0);
+        ImageButton deleteBtn = (ImageButton) bar.getChildAt(1);
+        assertEquals("수정", editBtn.getContentDescription().toString());
+        assertEquals("삭제", deleteBtn.getContentDescription().toString());
+
+        // Clicking edit opens a rounded popup dialog with transparent decor and bottom footer padding
+        editBtn.performClick();
+        idle();
+        assertEquals(1, a.dialogs.size());
+        android.app.Dialog editDialog = a.dialogs.get(0);
+        View editPage = editDialog.findViewById(R.id.page);
+        View editFooter = editDialog.findViewById(R.id.decisions);
+        assertEquals("dialog-card", editPage.getTag());
+        assertTrue(editPage.getClipToOutline());
+        assertEquals(android.graphics.Color.TRANSPARENT, ((android.graphics.drawable.ColorDrawable) editDialog.getWindow().getDecorView().getBackground()).getColor());
+        assertTrue(editFooter.getPaddingBottom() >= a.theme.dp(16));
+        RenderTest.capture(editPage, "dialog-rounded");
+        editDialog.dismiss();
+        idle();
+
+        // Long-press again and click Delete -> turns slot into empty "+" add slot
+        assertTrue(firstChip.performLongClick());
+        idle();
+        ((LinearLayout) c.suggestionActions.getContentView()).getChildAt(1).performClick();
         idle();
         ViewGroup updatedFirstRow = (ViewGroup) suggestions.getChildAt(0);
+        assertEquals(2, updatedFirstRow.getChildCount());
         ImageButton updatedAction = (ImageButton) updatedFirstRow.getChildAt(1);
         assertEquals("자주 쓰는 요청 추가", updatedAction.getContentDescription().toString());
         assertTrue(a.account.contains("home_suggestions_v1"));

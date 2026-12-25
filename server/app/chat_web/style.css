@@ -141,12 +141,15 @@ dialog:is(.decision-dialog, .session-settings-dialog)[open]:where(:not(#runner-m
   height: fit-content;
   max-height: min(680px, calc(var(--available) * .85));
   max-width: calc(100% - 2 * max(16px, env(safe-area-inset-left), env(safe-area-inset-right)));
-  padding: .85rem 1rem max(.45rem, env(safe-area-inset-bottom));
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  padding: 1.05rem 1.2rem max(1.15rem, env(safe-area-inset-bottom));
 }
 dialog.decision-dialog > h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 dialog.decision-dialog > .decision-body { margin-top: .4rem; overflow-wrap: anywhere; }
-dialog.decision-dialog .decision-actions { padding-top: .2rem; }
-:is(#delete-dialog, #rename-dialog, #runner-decision, #library-menu, #skill-import-dialog) {
+dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: .25rem; }
+:is(#delete-dialog, #rename-dialog, #suggestion-dialog, #runner-decision, #library-menu, #skill-import-dialog) {
   width: min(400px, calc(100% - 2rem));
 }
 #delete-form { margin: 0; }
@@ -2178,13 +2181,14 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
   margin-top: 8px; width: min(100%, 24rem);
 }
 .suggestion-row {
-  display: flex; align-items: center; gap: 6px; width: 100%;
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%;
 }
 .welcome-suggestions .suggestion-chip {
-  flex: 1 1 auto; min-width: 0; justify-content: flex-start; text-align: left;
+  flex: 1 1 auto; min-width: 0; justify-content: center; text-align: center;
   background: var(--bg-surface); border: 1px solid var(--border);
   padding: 9px 14px; font-size: .84rem; font-weight: 600; color: var(--text-main);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  user-select: none; -webkit-user-select: none;
 }
 .welcome-suggestions .suggestion-chip:hover {
   background: var(--primary-soft); border-color: var(--primary); color: var(--approval-emphasis, var(--primary));
@@ -2205,7 +2209,19 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 .suggestion-action-btn:hover { background: var(--bg-subtle); color: var(--text-main); }
 .suggestion-action-btn.is-add { color: var(--primary); border-color: var(--primary); background: transparent; }
 .suggestion-action-btn.is-add:hover { background: var(--primary-soft); }
-.suggestion-action-btn.is-delete:hover { color: var(--danger); border-color: var(--danger); }
+.suggestion-popover {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  z-index: 6; display: inline-flex; align-items: center; gap: 4px; padding: 4px;
+  border-radius: 12px; background: var(--bg-surface); border: 1px solid var(--border);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--text-main) 14%, transparent);
+}
+.suggestion-pop-btn {
+  width: 38px; height: 38px; min-width: 38px; min-height: 38px;
+  border-radius: 9px; color: var(--text-main);
+}
+.suggestion-pop-btn:hover { background: var(--bg-subtle); }
+.suggestion-pop-btn.is-danger { color: var(--danger); }
+.suggestion-pop-btn.is-danger:hover { background: var(--danger-soft); }
 
 /* Composer (20px rounded bgSurface, pill controls, 34px circular primary send button) */
 #composer {

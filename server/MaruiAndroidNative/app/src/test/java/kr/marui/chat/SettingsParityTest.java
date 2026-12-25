@@ -289,7 +289,7 @@ public class SettingsParityTest {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         String bodyText = text(panel.body);
-        assertTrue(bodyText.contains("라이트 (6)"));
+        assertTrue(bodyText.contains("라이트 (7)"));
         assertTrue(bodyText.contains("다크 (4)"));
         Set<Integer> primaries = new HashSet<>();
         int index = 1; // System selection comes first.
@@ -332,9 +332,9 @@ public class SettingsParityTest {
                             >= 4.5);
             if (index == 2) RenderTest.capture(panel.page, "multihue-themes");
         }
-        assertEquals(6, lightCount);
+        assertEquals(7, lightCount);
         assertEquals(4, darkCount);
-        assertEquals(10, primaries.size());
+        assertEquals(11, primaries.size());
     }
 
     @Test
@@ -342,7 +342,7 @@ public class SettingsParityTest {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         RenderTest.capture(panel.page, "themes-grid");
-        assertEquals(11, views(panel.body, R.id.themeRow).size());
+        assertEquals(12, views(panel.body, R.id.themeRow).size());
         assertEquals(2, panel.body.<LinearLayout>findViewById(R.id.swatch).getChildCount());
         assertNotNull(panel.body.findViewById(R.id.themeSecondary));
         views(panel.body, R.id.themeRow).get(2).performClick();

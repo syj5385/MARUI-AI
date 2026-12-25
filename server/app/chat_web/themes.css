@@ -115,6 +115,25 @@
   --danger-soft: #FCECEE;
 }
 
+/* Pure White (퓨어 화이트) - Light */
+[data-theme="pure-white"] {
+  color-scheme: light;
+  --bg-base: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F4F5F7;
+  --text-main: #111827;
+  --text-muted: #5B6472;
+  --border: #E5E7EB;
+  --primary: #1F2937;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #F1F3F5;
+  --secondary: #2563EB;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #EFF6FF;
+  --danger: #DC2626;
+  --danger-soft: #FEF2F2;
+}
+
 /* Midnight Amber (미드나잇 앰버) - Dark */
 [data-theme="midnight-amber"] {
   color-scheme: dark;

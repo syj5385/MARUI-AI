@@ -103,16 +103,20 @@ final class Page {
         } else if (size == Size.COMPACT) {
             page.findViewById(R.id.pageHeader).getLayoutParams().height = t.dp(52);
             body.setPadding(t.dp(16), t.dp(12), t.dp(16), t.dp(12));
-            footer.setPadding(t.dp(12), 0, t.dp(12), 0);
+            footer.setPadding(t.dp(16), t.dp(8), t.dp(16), t.dp(16));
         } else {
             page.findViewById(R.id.pageHeader).getLayoutParams().height = t.dp(52);
             body.setPadding(t.dp(16), t.dp(14), t.dp(16), t.dp(16));
-            footer.setPadding(t.dp(16), t.dp(6), t.dp(16), t.dp(12));
+            footer.setPadding(t.dp(16), t.dp(8), t.dp(16), t.dp(16));
         }
         resize(a, dialog);
         dialog.show();
         t.paint(page);
-        t.window(window);
+        t.dialogWindow(window, isFullscreen(a.getResources().getConfiguration().screenWidthDp));
+    }
+
+    boolean isFullscreen(int screenWidth) {
+        return (size == Size.NORMAL || size == Size.EXPANDED) && screenWidth <= 640;
     }
 
     static void resize(MainActivity a, Dialog d) {
@@ -127,6 +131,8 @@ final class Page {
             int side = width > 560 ? a.theme.dp(480) : WindowManager.LayoutParams.MATCH_PARENT;
             panel.setMaxHeight(a.theme.dp(Math.min(640, Math.round(height * .82f))));
             w.setLayout(side, WindowManager.LayoutParams.WRAP_CONTENT);
+            panel.setTag("sheet");
+            panel.setBackground(a.theme.topRounded(a.theme.bgSurface, 22, a.theme.border));
             panel.setClipToOutline(true);
             panel.setOutlineProvider(
                     new ViewOutlineProvider() {
@@ -141,11 +147,11 @@ final class Page {
                         }
                     });
             panel.invalidateOutline();
+            a.theme.dialogWindow(w, false);
             return;
         }
         w.setGravity(Gravity.CENTER);
-        boolean fullscreenPage =
-                (owner.size == Size.NORMAL || owner.size == Size.EXPANDED) && width <= 640;
+        boolean fullscreenPage = owner.isFullscreen(width);
         boolean floating = !fullscreenPage;
         int side = floating
                 ? a.theme.dp(owner.widthDp(width))
@@ -159,6 +165,9 @@ final class Page {
             panel.setMaxHeight(a.theme.dp(Math.min(680, Math.round(height * .85f))));
         }
         w.setLayout(side, high);
+        panel.setTag(floating ? "dialog-card" : "bg");
+        if (floating) panel.setBackground(a.theme.shape(a.theme.bgSurface, 20, true));
+        else panel.setBackgroundColor(a.theme.bgBase);
         panel.setClipToOutline(floating);
         panel.setOutlineProvider(
                 floating
@@ -175,6 +184,7 @@ final class Page {
                         }
                         : ViewOutlineProvider.BACKGROUND);
         panel.invalidateOutline();
+        a.theme.dialogWindow(w, fullscreenPage);
     }
 
     private int widthDp(int screenWidth) {

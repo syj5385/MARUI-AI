@@ -237,6 +237,7 @@ final class Chat {
             overlay.close(false);
         commands.dismiss();
         attachments.dismiss();
+        dismissSuggestionActions();
         transcript.previews.clear();
         generation++;
         before = 0;
@@ -1096,7 +1097,82 @@ final class Chat {
         a.account.edit().putString(SUGGESTIONS_KEY, arr.toString()).apply();
     }
 
+    PopupWindow suggestionActions;
+
+    void dismissSuggestionActions() {
+        if (suggestionActions != null) {
+            suggestionActions.dismiss();
+            suggestionActions = null;
+        }
+    }
+
+    void showSuggestionActions(View anchor, int index) {
+        dismissSuggestionActions();
+        Appearance t = a.theme;
+        LinearLayout bar = new LinearLayout(a);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        int pad = t.dp(4);
+        bar.setPadding(pad, pad, pad, pad);
+        bar.setBackground(t.shape(t.bgSurface, 12, true));
+
+        PopupWindow popup = new PopupWindow(bar);
+        popup.setFocusable(true);
+
+        ImageButton editBtn = new ImageButton(a);
+        editBtn.setBackground(null);
+        editBtn.setPadding(0, 0, 0, 0);
+        editBtn.setImageResource(R.drawable.ic_edit);
+        editBtn.setContentDescription("수정");
+        editBtn.setTooltipText("수정");
+        editBtn.setOnClickListener(
+                v -> {
+                    popup.dismiss();
+                    editSuggestion(index);
+                });
+        t.paint(editBtn);
+        editBtn.setColorFilter(t.textMain);
+
+        ImageButton deleteBtn = new ImageButton(a);
+        deleteBtn.setBackground(null);
+        deleteBtn.setPadding(0, 0, 0, 0);
+        deleteBtn.setImageResource(R.drawable.ic_remove_item);
+        deleteBtn.setContentDescription("삭제");
+        deleteBtn.setTooltipText("삭제");
+        deleteBtn.setOnClickListener(
+                v -> {
+                    popup.dismiss();
+                    List<String[]> next = loadSuggestions();
+                    next.set(index, null);
+                    saveSuggestions(next);
+                    renderSuggestions();
+                });
+        t.paint(deleteBtn);
+        deleteBtn.setColorFilter(t.danger);
+
+        int btnSize = t.dp(44);
+        bar.addView(editBtn, new LinearLayout.LayoutParams(btnSize, btnSize));
+        bar.addView(deleteBtn, new LinearLayout.LayoutParams(btnSize, btnSize));
+
+        bar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int w = bar.getMeasuredWidth();
+        int h = bar.getMeasuredHeight();
+        popup.setWidth(w);
+        popup.setHeight(h);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(t.dp(6));
+        popup.setAnimationStyle(0);
+        popup.setOnDismissListener(() -> {
+            if (suggestionActions == popup) suggestionActions = null;
+        });
+        suggestionActions = popup;
+        int xOff = (anchor.getWidth() - w) / 2;
+        int yOff = -(anchor.getHeight() + h + t.dp(6));
+        popup.showAsDropDown(anchor, xOff, yOff);
+    }
+
     void renderSuggestions() {
+        dismissSuggestionActions();
         LinearLayout host = view.findViewById(R.id.homeSuggestions);
         if (host == null) return;
         host.removeAllViews();
@@ -1124,53 +1200,43 @@ final class Chat {
             chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
             chip.setMaxWidth(t.dp(260));
 
-            ImageButton actionBtn = new ImageButton(a);
-            actionBtn.setBackground(null);
-            actionBtn.setPadding(t.dp(8), t.dp(8), t.dp(8), t.dp(8));
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(t.dp(36), t.dp(36));
-            alp.setMarginStart(t.dp(6));
-
             if (entry != null) {
                 chip.setTag("pill-surface");
                 chip.setText(entry[0]);
                 chip.setOnClickListener(
                         v -> {
+                            dismissSuggestionActions();
                             if (sending || isService()) return;
                             prompt.setText(entry[1]);
                             submit(false, null, null);
                         });
                 chip.setOnLongClickListener(
                         v -> {
-                            editSuggestion(index);
+                            showSuggestionActions(chip, index);
                             return true;
                         });
-                actionBtn.setImageResource(R.drawable.ic_close);
-                actionBtn.setContentDescription(entry[0] + " 삭제");
-                actionBtn.setOnClickListener(
-                        v -> {
-                            List<String[]> next = loadSuggestions();
-                            next.set(index, null);
-                            saveSuggestions(next);
-                            renderSuggestions();
-                        });
                 row.addView(chip, new LinearLayout.LayoutParams(-2, -2));
-                row.addView(actionBtn, alp);
                 host.addView(row, rlp);
                 t.paint(row);
-                actionBtn.setColorFilter(t.textMuted);
             } else {
+                ImageButton addBtn = new ImageButton(a);
+                addBtn.setBackground(null);
+                addBtn.setPadding(t.dp(8), t.dp(8), t.dp(8), t.dp(8));
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(t.dp(36), t.dp(36));
+                alp.setMarginStart(t.dp(6));
+
                 chip.setTag("pill");
                 chip.setText("자주 쓰는 요청 추가");
                 chip.setOnClickListener(v -> editSuggestion(index));
-                actionBtn.setImageResource(R.drawable.ic_add);
-                actionBtn.setContentDescription("자주 쓰는 요청 추가");
-                actionBtn.setOnClickListener(v -> editSuggestion(index));
+                addBtn.setImageResource(R.drawable.ic_add);
+                addBtn.setContentDescription("자주 쓰는 요청 추가");
+                addBtn.setOnClickListener(v -> editSuggestion(index));
                 row.addView(chip, new LinearLayout.LayoutParams(-2, -2));
-                row.addView(actionBtn, alp);
+                row.addView(addBtn, alp);
                 host.addView(row, rlp);
                 t.paint(row);
                 chip.setTextColor(t.textMuted);
-                actionBtn.setColorFilter(t.primary);
+                addBtn.setColorFilter(t.primary);
             }
         }
     }
