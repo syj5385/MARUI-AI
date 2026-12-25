@@ -68,6 +68,10 @@ public final class MainActivity extends Activity {
                                             | WindowInsetsCompat.Type.ime()
                                             | WindowInsetsCompat.Type.displayCutout());
                     v.setPadding(p.left, p.top, p.right, p.bottom);
+                    boolean ime =
+                            insets.isVisible(WindowInsetsCompat.Type.ime())
+                                    || insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0;
+                    setImeVisible(ime);
                     return insets;
                 });
         markdown =
@@ -555,6 +559,24 @@ public final class MainActivity extends Activity {
     void closePages() {
         if (drawer != null) drawer.close(false);
         closeDialogs();
+    }
+
+    boolean imeVisible;
+
+    void setImeVisible(boolean visible) {
+        if (imeVisible == visible) return;
+        imeVisible = visible;
+        if (primary != null) primary.updateHomeSuggestionsVisibility();
+        if (secondary != null) secondary.updateHomeSuggestionsVisibility();
+    }
+
+    String appVersion() {
+        try {
+            String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (name != null && !name.isEmpty()) return name;
+        } catch (Exception ignored) {
+        }
+        return "1.0.0";
     }
 
     void keyboard(boolean show) {

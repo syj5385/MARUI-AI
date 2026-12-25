@@ -2307,8 +2307,8 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
   padding: 4px 0; color: var(--primary);
 }
 .work-history ol {
-  background: var(--bg-surface); border: 1px solid var(--border);
-  border-radius: 12px; padding: 8px 12px 8px 26px; margin-top: 4px;
+  background: transparent; border: 0; border-radius: 0;
+  padding: 2px 0 6px 20px; margin-top: 2px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; color: var(--text-muted);
 }
 .work-result {
@@ -2471,14 +2471,28 @@ dialog#model-dialog.sheet-dialog[open] {
   margin: 0; border: 1px solid var(--border); padding: 16px;
 }
 .inline-card-link { margin-top: 12px; }
+body.keyboard-open .welcome-suggestions { display: none; }
+.settings-footer-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 8px;
+}
 .session-settings-nav .logout-button {
-  margin-top: 8px; margin-bottom: 8px; width: fit-content; min-height: 44px;
+  margin: 0; width: fit-content; min-height: 44px;
   padding: 8px 4px; border: 0; border-radius: 10px;
   background: transparent; color: var(--danger);
   font-size: .93rem; font-weight: 700; text-align: left;
   justify-content: flex-start; cursor: pointer;
 }
 .session-settings-nav .logout-button:hover { background: var(--danger-soft); }
+.settings-version {
+  font-size: .82rem; font-weight: 500; color: var(--text-muted);
+  font-variant-numeric: tabular-nums; padding-inline-end: 4px;
+}
+.settings-credits {
+  margin: 10px 0 12px; text-align: center;
+  color: var(--text-muted); font-size: .75rem; line-height: 1.5;
+}
+.settings-credits p { margin: 0; color: var(--text-muted); }
 
 /* Themed Memory & Guidelines File Tree */
 .memory-tree {

@@ -183,8 +183,11 @@ public class DrawerSettingsTest {
         assertNull(CardTest.find(bar, "로그아웃"));
         Button logout = CardTest.find(body, "로그아웃");
         assertNotNull(logout);
-        assertEquals(body.getChildAt(body.getChildCount() - 1), logout);
         assertNull(logout.getBackground());
+        String allText = SettingsParityTest.text(body);
+        assertTrue(allText.contains("v1.0.0"));
+        assertTrue(allText.contains("© 2026 마루랑 루이. All rights reserved."));
+        assertTrue(allText.contains("Developed by 송영준 (Yeongjun Song)"));
         list.scrollTo(0, list.getChildAt(0).getHeight());
         assertTrue(list.getScrollY() > 0);
         assertFalse(list.canScrollVertically(1));
@@ -425,6 +428,7 @@ public class DrawerSettingsTest {
             View item = body.getChildAt(i);
             if (item instanceof Button) continue;
             if (item instanceof TextView) {
+                if ("muted".equals(item.getTag())) continue;
                 assertEquals("section-label", item.getTag());
                 headings++;
             } else if (item instanceof LinearLayout card && "card-list".equals(card.getTag())) {
@@ -849,15 +853,21 @@ public class DrawerSettingsTest {
         editDialog.dismiss();
         idle();
 
-        // Long-press again and click Delete -> turns slot into empty "+" add slot
+        // Long-press again and click Delete -> turns slot into clean empty chip (no right-side + button)
         assertTrue(firstChip.performLongClick());
         idle();
         ((LinearLayout) c.suggestionActions.getContentView()).getChildAt(1).performClick();
         idle();
         ViewGroup updatedFirstRow = (ViewGroup) suggestions.getChildAt(0);
-        assertEquals(2, updatedFirstRow.getChildCount());
-        ImageButton updatedAction = (ImageButton) updatedFirstRow.getChildAt(1);
-        assertEquals("자주 쓰는 요청 추가", updatedAction.getContentDescription().toString());
+        assertEquals(1, updatedFirstRow.getChildCount());
+        Button emptyChip = updatedFirstRow.findViewById(R.id.suggestion1);
+        assertTrue(emptyChip.getText().toString().contains("자주 쓰는 요청 추가"));
         assertTrue(a.account.contains("home_suggestions_v1"));
+
+        // Opening soft keyboard hides favorite suggestions; closing restores them
+        a.setImeVisible(true);
+        assertEquals(View.GONE, suggestions.getVisibility());
+        a.setImeVisible(false);
+        assertEquals(View.VISIBLE, suggestions.getVisibility());
     }
 }

@@ -128,3 +128,6 @@ pre { font-size: .9rem; line-height: 1.6; }
 #install-options label { display: flex; gap: .5rem; align-items: center; min-height: 2.75rem; cursor: pointer; }
 #install .connection-rows { background: var(--panel); border-radius: .72rem; padding: .9rem 1rem; }
 #install .connection-rows dd { min-width: 0; }
+.site-footer { margin-top: 2.5rem; padding: 1.25rem 0 2rem; border-top: 1px solid var(--line); text-align: center; color: var(--muted); font-size: .82rem; line-height: 1.65; }
+.site-footer p { margin: 0; }
+

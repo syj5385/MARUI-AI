@@ -216,8 +216,8 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         list.setTextSize(a.theme.cardFont * .86f);
         list.setTextColor(a.theme.textMuted);
-        list.setBackground(a.theme.strokeShape(a.theme.bgSurface, 12, a.theme.border));
-        list.setPadding(a.theme.dp(12), a.theme.dp(8), a.theme.dp(12), a.theme.dp(8));
+        list.setBackground(null);
+        list.setPadding(a.theme.dp(4), a.theme.dp(2), a.theme.dp(4), a.theme.dp(10));
         if (!lines.toString().contentEquals(list.getText())) list.setText(lines);
     }
 

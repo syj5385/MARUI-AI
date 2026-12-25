@@ -58,6 +58,8 @@
     <string name="runner_channel_info">연결하면 Plan 승인 전에도 셸 명령과 파일 변경을 별도 확인 없이 실행할 수 있습니다.</string>
     <string name="monitor_time">%1$s 기준</string>
     <string name="monitor_poll_time">%1$s 기준 · 10초마다 갱신</string>
+    <string name="copyright_notice">© 2026 마루랑 루이. All rights reserved.</string>
+    <string name="developer_credit">Developed by 송영준 (Yeongjun Song)</string>
     <string name="disk_total">총 %1$s</string>
     <string name="disk_reserved">시스템 예약 공간 %1$s 제외</string>
     <string name="tools_count">%1$d개 표시 · 스킬 %2$d개 · 확인 필요 %3$d개</string>

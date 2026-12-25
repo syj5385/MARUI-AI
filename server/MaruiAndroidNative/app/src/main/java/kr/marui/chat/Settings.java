@@ -62,16 +62,47 @@ final class Settings {
         LinearLayout feedbackCard = p.cardList();
         p.cardRow(feedbackCard, "개선 요구사항", () -> new Improvements(a).refresh());
 
-        Button logout = p.action(p.body, a.getString(R.string.logout_text), a::confirmLogout);
+        LinearLayout bottomRow = new LinearLayout(a);
+        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+        bottomRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = t.dp(14);
+        rlp.bottomMargin = t.dp(8);
+        p.body.addView(bottomRow, rlp);
+
+        Button logout = p.action(bottomRow, a.getString(R.string.logout_text), a::confirmLogout);
         logout.setTag("danger");
         logout.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        logout.setPadding(t.dp(4), t.dp(12), t.dp(16), t.dp(12));
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
-        llp.topMargin = t.dp(14);
-        llp.bottomMargin = t.dp(8);
-        logout.setLayoutParams(llp);
+        logout.setPadding(t.dp(4), t.dp(10), t.dp(16), t.dp(10));
+        logout.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
         t.paint(logout);
         logout.setTypeface(t.face, android.graphics.Typeface.BOLD);
+
+        bottomRow.addView(new View(a), new LinearLayout.LayoutParams(0, 0, 1));
+
+        TextView version = new TextView(a);
+        version.setTag("muted");
+        version.setText("v" + a.appVersion());
+        version.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        version.setPadding(t.dp(8), t.dp(10), t.dp(4), t.dp(10));
+        bottomRow.addView(version, new LinearLayout.LayoutParams(-2, -2));
+        t.paint(version);
+        version.setTextSize(Math.max(12f, t.font * .82f));
+
+        TextView credits = new TextView(a);
+        credits.setTag("muted");
+        credits.setText(
+                a.getString(R.string.copyright_notice)
+                        + "\n"
+                        + a.getString(R.string.developer_credit));
+        credits.setGravity(Gravity.CENTER_HORIZONTAL);
+        credits.setLineSpacing(t.dp(3), 1.1f);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.topMargin = t.dp(10);
+        clp.bottomMargin = t.dp(16);
+        p.body.addView(credits, clp);
+        t.paint(credits);
+        credits.setTextSize(Math.max(11f, t.font * .75f));
     }
 
     private void displayOptions() {

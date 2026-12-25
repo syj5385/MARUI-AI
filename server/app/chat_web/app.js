@@ -3265,6 +3265,9 @@ function syncVisualViewport() {
   document.body.style.setProperty("--viewport-offset-top", `${appOpen ? offsetTop : 0}px`);
   const keyboardOpen = window.innerHeight - vv.height > 120;
   document.body.classList.toggle("keyboard-open", keyboardOpen);
+  if (keyboardOpen) {
+    el("welcome-suggestions")?.querySelectorAll(".suggestion-popover").forEach((p) => p.remove());
+  }
   if (appOpen && window.scrollY !== 0) {
     window.scrollTo(0, 0);
   }
@@ -3502,15 +3505,9 @@ function clearTranscript() {
         chip.title = item.prompt;
         row.append(chip);
       } else {
-        chip.textContent = "자주 쓰는 요청 추가";
+        chip.textContent = "＋ 자주 쓰는 요청 추가";
         chip.dataset.empty = "1";
-        const action = node("button", "suggestion-action-btn is-add", "+");
-        action.type = "button";
-        action.dataset.slot = String(index);
-        action.dataset.action = "add";
-        action.setAttribute("aria-label", "자주 쓰는 요청 추가");
-        action.title = "추가";
-        row.append(chip, action);
+        row.append(chip);
       }
       container.append(row);
     });

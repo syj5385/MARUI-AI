@@ -330,6 +330,15 @@ def test_third_feedback_batch_in_web_ui():
     assert "bottom: calc(100% + 6px);" in css
     assert "showSuggestionPopover" in app_js
     assert "is-delete" not in app_js
+    assert 'suggestion-action-btn is-add' not in app_js
+
+    # Unboxed work history list, keyboard-open suggestion hide, v1.0.0 version & copyright/developer credits
+    assert ".work-history ol {\n  background: transparent; border: 0; border-radius: 0;" in css
+    assert "body.keyboard-open .welcome-suggestions { display: none; }" in css
+    assert 'id="settings-app-version" class="settings-version">v1.0.0<' in html
+    assert "© 2026 마루랑 루이. All rights reserved." in html
+    assert "Developed by 송영준 (Yeongjun Song)" in html
+    assert '<meta name="author" content="송영준 (Yeongjun Song)">' in html
 
 
 

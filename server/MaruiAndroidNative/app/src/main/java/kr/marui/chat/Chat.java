@@ -461,6 +461,7 @@ final class Chat {
                         !loading && !service && transcript.items.isEmpty()
                                 ? View.VISIBLE
                                 : View.GONE);
+        updateHomeSuggestionsVisibility();
     }
 
     private boolean showFiles;
@@ -1219,26 +1220,24 @@ final class Chat {
                 host.addView(row, rlp);
                 t.paint(row);
             } else {
-                ImageButton addBtn = new ImageButton(a);
-                addBtn.setBackground(null);
-                addBtn.setPadding(t.dp(8), t.dp(8), t.dp(8), t.dp(8));
-                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(t.dp(36), t.dp(36));
-                alp.setMarginStart(t.dp(6));
-
                 chip.setTag("pill");
-                chip.setText("자주 쓰는 요청 추가");
+                chip.setText("＋ 자주 쓰는 요청 추가");
                 chip.setOnClickListener(v -> editSuggestion(index));
-                addBtn.setImageResource(R.drawable.ic_add);
-                addBtn.setContentDescription("자주 쓰는 요청 추가");
-                addBtn.setOnClickListener(v -> editSuggestion(index));
                 row.addView(chip, new LinearLayout.LayoutParams(-2, -2));
-                row.addView(addBtn, alp);
                 host.addView(row, rlp);
                 t.paint(row);
                 chip.setTextColor(t.textMuted);
-                addBtn.setColorFilter(t.primary);
             }
         }
+        updateHomeSuggestionsVisibility();
+    }
+
+    void updateHomeSuggestionsVisibility() {
+        View host = view.findViewById(R.id.homeSuggestions);
+        if (host == null) return;
+        boolean show = !a.imeVisible;
+        if (!show) dismissSuggestionActions();
+        host.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     private void editSuggestion(int index) {
