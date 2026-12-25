@@ -4,11 +4,23 @@
 
 ## 2026-12-25 (KST)
 
+### Ubuntu Runner 재부팅 자동 복구 및 키 삭제 시 러너 제거
+
+- 호스트·Docker VM 재부팅 후 `prepare-disk.sh`가 크기가 변하지 않은 정상 ext4 이미지에도 `resize2fs`를 무조건 실행해 `e2fsck -f` 오류로 기동이 막히던 문제를 수정했습니다. 재부팅 시에는 `e2fsck -p`로 저널 복구만 수행하고, 실제 디스크 증설이나 중단된 증설 복구가 필요할 때만 `e2fsck -f -p` 후 `resize2fs`를 실행합니다.
+- 재부팅 후 `losetup`이 새 loop 번호를 할당해 중지된 러너 컨테이너의 기존 `local.marui.root-volume` 라벨과 달라진 경우, `runner-controller`가 기존 중지 컨테이너와 구 loop 볼륨을 정리하고 새 loop 볼륨으로 자동 재바인딩해 Ubuntu Runner를 기동하도록 수정했습니다.
+- Gateway 키를 삭제하면 `runner-controller`가 해당 키에 연결된 Ubuntu Runner 컨테이너를 중지·제거하고 관련 loop 장치·볼륨·네트워크·`marui-deps-<scope>:*` 이미지·SSH 키 디렉터리까지 함께 정리하도록 변경했습니다. 키가 남아 있는 상태에서 Ubuntu Runner만 끈 경우에는 기존처럼 컨테이너만 중지하고 디스크를 보존합니다.
+- `ops/retain_images.py`가 Docker Desktop containerd 이미지 스토어의 매니페스트 리스트 ID를 인식하도록 보완하고, 배포 검증 후 직전 버전 이미지 정리(`--keep 1`)와 dangling 이미지·BuildKit 캐시 정리(`--prune-cache 8GB`)를 한 번에 수행할 수 있게 확장해 배포 절차(`AGENTS.md`)에 반영했습니다.
+
 ### Android 네이티브 앱 자체 강제 업데이트 배포
 
 - 플레이스토어 없이 `MaruiAndroidNative` APK를 자체 서버 볼륨(`/state/gateway/android-releases`)에서 배포할 수 있도록 공개 API(`GET /v1/android/update`, `GET /v1/android/update/apk`)와 메타데이터 로더(`app/android_updates.py`)를 추가했습니다. 로그인 전·후 모두 조회 및 다운로드할 수 있습니다.
 - 빌드한 APK의 SHA-256 해시와 `release.json`을 원자적으로 생성해 서버 볼륨 또는 실행 중인 `gateway` 컨테이너에 복사 등록하는 CLI 스크립트(`scripts/publish_android_apk.py`, 기본 강제 업데이트)를 추가했습니다.
 - `MaruiAndroidNative` 앱이 접속 시 최신 버전을 자동 확인(설정 최하단 버전 탭 시 수동 확인)하고, 구버전이면 강제 업데이트 팝업을 표시해 진행률과 함께 APK를 내려받고 SHA-256 검증 후 Android 패키지 설치기를 실행하도록 구현했습니다.
+
+### 키별 도구 패키지 이미지 보관
+
+- Runner Controller가 키마다 가장 최근에 만든 `marui-deps-*` 이미지를 유지합니다. 준비 중이거나 컨테이너가 참조하는 이미지는 보호하며, 이전 패키지 환경이 정리됐으면 다시 설치할 때 승인을 요청합니다.
+- 기존 대화에도 전달하는 도구 설명과 실행 지침, 개발 에이전트 안내, 기본 지침 및 사용자 가이드를 갱신했습니다.
 
 ## 2026-12-24 (KST)
 

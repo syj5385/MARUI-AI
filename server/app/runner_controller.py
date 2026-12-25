@@ -183,7 +183,8 @@ class Controller:
         async with self.lock:
             if self.pool:
                 await self.pool.reconcile(desired)
-            desired={k:v for k,v in desired.items() if v.get("ubuntu",True)}
+            active_scopes = set(desired)
+            desired = {k: v for k, v in desired.items() if v.get("ubuntu", True)}
             self.policies = desired
             owned = await command("docker", "ps", "-a", "--filter", f"label={LABEL}={self.namespace}",
                                   "--format", '{{.Names}} {{.State}}')
@@ -201,8 +202,13 @@ class Controller:
                         listener.close()
                         await listener.wait_closed()
                         sock.unlink(missing_ok=True)
-                    if states[name] == "running":
+                    if states.get(name) == "running":
                         await command("docker", "stop", "-t", "2", name)
+                    if scope not in active_scopes:
+                        try:
+                            await self.remove_runner(name, scope)
+                        except (RuntimeError, OSError, ValueError, TimeoutError):
+                            log.exception("Runner removal failed for %s", scope[:12])
                     continue
                 ram = desired[scope].get("ram_gib", 1)
                 try:
@@ -216,6 +222,68 @@ class Controller:
                 report[scope] = {"ram_gib": ram, "state": state}
             return {"capacity": capacity, "states": report}
 
+    async def remove_runner(self, name, scope):
+        actual = ""
+        with suppress(RuntimeError):
+            actual = await command("docker", "inspect", "--format",
+                '{{index .Config.Labels "local.marui.root-volume"}}', name)
+        await command("docker", "rm", name)
+        self.disks.pop(scope, None)
+        if actual and re.fullmatch(re.escape(name) + "-loop[0-9]+", actual):
+            with suppress(RuntimeError):
+                await command("docker", "volume", "rm", actual)
+        backing = name + "-disk"
+        volumes = set((await command("docker", "volume", "ls", "--filter", f"label={LABEL}={self.namespace}",
+                                     "--format", "{{.Name}}")).splitlines())
+        if backing in volumes:
+            with suppress(RuntimeError):
+                await command("docker", "run", "--rm", "--network", "none", "--read-only",
+                    "--cap-drop", "ALL", "--cap-add", "SYS_ADMIN", "--cap-add", "MKNOD",
+                    *helper_security("disk"), "--device", "/dev/loop-control", "--device-cgroup-rule", "b 7:* rwm",
+                    "--tmpfs", "/tmp:size=16m", "-v", backing + ":/disk",
+                    "--entrypoint", "/bin/sh", IMAGE, "-ec",
+                    'for info in /sys/block/loop*/loop/backing_file; do '
+                    '[ -f "$info" ] || continue; node=${info%/loop/backing_file}; node=${node##*/}; '
+                    '[ -b "/dev/$node" ] || mknod "/dev/$node" b 7 "${node#loop}"; done; '
+                    'for dev in $(losetup -j /disk/rootfs.ext4 2>/dev/null | cut -d: -f1); do '
+                    'losetup -d "$dev" || true; done')
+            with suppress(RuntimeError):
+                await command("docker", "volume", "rm", backing)
+        if name + "-ssh" in volumes:
+            with suppress(RuntimeError):
+                await command("docker", "volume", "rm", name + "-ssh")
+        for net in (name + "-internal", name + "-egress"):
+            with suppress(RuntimeError):
+                await command("docker", "network", "rm", net)
+        deps_repo = "marui-deps-" + scope
+        with suppress(RuntimeError):
+            deps_refs = [
+                ref for ref in (await command("docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", deps_repo)).splitlines()
+                if ref.startswith(deps_repo + ":") and not ref.endswith(":<none>")
+            ]
+            if deps_refs:
+                await command("docker", "image", "rm", *deps_refs)
+        shutil.rmtree(self.root / scope, ignore_errors=True)
+
+    async def create_container(self, name, folder, isolated, volume, ram):
+        await seed_guest(volume)
+        identity_volume = name + "-ssh"
+        await command("docker", "volume", "create", "--label", f"{LABEL}={self.namespace}", identity_volume)
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as bundle:
+            for filename in ("host_ed25519", "authorized_keys"):
+                bundle.add(folder / "runner-identity" / filename, arcname=filename)
+        await command("docker", "run", "--rm", "-i", "--network", "none", "--read-only",
+                      "-v", identity_volume + ":/identity", "--entrypoint", "sh", IMAGE, "-ec",
+                      "tar --no-same-owner -xf - -C /identity && chmod 600 /identity/*",
+                      stdin=archive.getvalue())
+        await command("docker", "create", "--name", name, "--network", isolated,
+                      "--label", f"{LABEL}={self.namespace}", "--label", "local.marui.root-volume=" + volume,
+                      "--read-only", "-v", volume + ":/guest", "--tmpfs", "/tmp:size=16m",
+                      "--memory", f"{ram}g", "--pids-limit", "256", "--security-opt", "no-new-privileges",
+                      "-v", identity_volume + ":/run/runner-identity:ro",
+                      "--entrypoint", "/bin/sleep", IMAGE, "infinity")
+
     async def ensure(self, name, scope, sock, policy, states, ram):
         folder = await asyncio.to_thread(prepare_identity, self.root, scope)
         size = policy["disk_gib"]
@@ -227,27 +295,19 @@ class Controller:
         egress = name + "-egress"
         await ensure_network(isolated, self.namespace, True)
         if name not in states:
-            await seed_guest(volume)
-            identity_volume = name + "-ssh"
-            await command("docker", "volume", "create", "--label", f"{LABEL}={self.namespace}", identity_volume)
-            archive = io.BytesIO()
-            with tarfile.open(fileobj=archive, mode="w") as bundle:
-                for filename in ("host_ed25519", "authorized_keys"):
-                    bundle.add(folder / "runner-identity" / filename, arcname=filename)
-            await command("docker", "run", "--rm", "-i", "--network", "none", "--read-only",
-                          "-v", identity_volume + ":/identity", "--entrypoint", "sh", IMAGE, "-ec",
-                          "tar --no-same-owner -xf - -C /identity && chmod 600 /identity/*",
-                          stdin=archive.getvalue())
-            await command("docker", "create", "--name", name, "--network", isolated,
-                          "--label", f"{LABEL}={self.namespace}", "--label", "local.marui.root-volume=" + volume,
-                          "--read-only", "-v", volume + ":/guest", "--tmpfs", "/tmp:size=16m",
-                          "--memory", f"{ram}g", "--pids-limit", "256", "--security-opt", "no-new-privileges",
-                          "-v", identity_volume + ":/run/runner-identity:ro",
-                          "--entrypoint", "/bin/sleep", IMAGE, "infinity")
+            await self.create_container(name, folder, isolated, volume, ram)
         actual = await command("docker", "inspect", "--format",
             '{{index .Config.Labels "local.marui.root-volume"}}', name)
         if actual != volume:
-            raise RuntimeError("runner volume changed; verified offline rebind required")
+            if states.get(name) == "running":
+                raise RuntimeError("runner volume changed; verified offline rebind required")
+            # After a host/Docker VM reboot, losetup may assign a different loop number to the same backing disk.
+            await command("docker", "rm", name)
+            if actual and re.fullmatch(re.escape(name) + "-loop[0-9]+", actual):
+                with suppress(RuntimeError):
+                    await command("docker", "volume", "rm", actual)
+            await self.create_container(name, folder, isolated, volume, ram)
+            states[name] = "created"
         # Never replace the container or remount its disk for a memory change.
         stamp = folder / "restart-generation"
         requested = str(policy.get("restart", 0))

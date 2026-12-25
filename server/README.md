@@ -291,7 +291,7 @@ build·submit의 자동 수정은 제출별로 정의·시험 예시·소스가 
 
 - 일반·Instant에서는 Ubuntu Runner를 연결하지 않아도 Tool Runner에서 도구를 개발·실행합니다. Ubuntu 셸과 실제 작업공간에는 기존 연결이 필요합니다. 관리형 서비스는 별도 정책을 유지합니다.
 - 모델이 Python 또는 Node.js JavaScript를 선택합니다. `tool_develop`에서 `search`와 `requests`로 기존 도구와 SDK를 확인하고 `build` 또는 `submit`을 사용합니다. 일반·Instant의 기본 저장 범위는 세션입니다. instructions에 사용법과 결과 확인 방법을 적고, 세션 스킬의 라이브러리 전환에는 promote를 사용합니다. 이름이 겹치면 동일 카드에서 새 이름을 입력하거나 교체 가능한 단일 스킬을 교체합니다.
-- 새로운 `packages`는 pip, npm, apt 이름과 버전을 배열로 함께 보냅니다. 한 번의 사용자 동의로 하위 의존성까지 설치합니다. 실행 환경은 키와 패키지 조합별로 유지합니다. 패키지 설치 스크립트도 실행되므로 출처와 버전을 확인하세요. 도구 이미지 생성은 기본 Runner 이미지 빌드 이후 `docker build -t llm-gateway-tool-runtime:dev51 - < ops/Tool.Dockerfile`을 사용합니다.
+- 새로운 `packages`는 pip, npm, apt 이름과 버전을 배열로 함께 보냅니다. 한 번의 사용자 동의로 하위 의존성까지 설치합니다. Runner Controller는 키마다 가장 최근에 만든 패키지 이미지를 보관합니다. 이전 이미지 정리는 분마다 점검하며, 실행이나 준비 중인 작업과 컨테이너가 참조하는 이미지는 보호합니다. 정리된 조합을 다시 쓰려면 설치 승인이 필요합니다. 패키지 설치 스크립트도 실행되므로 출처와 버전을 확인하세요. 도구 이미지 생성은 기본 Runner 이미지 빌드 이후 `docker build -t llm-gateway-tool-runtime:dev51 - < ops/Tool.Dockerfile`을 사용합니다.
 - `verify_live`는 검증된 핸들과 합성 예제 번호만 받아 임시 파일·상태·SQLite 또는 공개 조회를 시험합니다. 모델은 개인정보와 외부 쓰기가 필요한 경우 생략합니다. Tool Runner는 LAN·인터넷에 접속할 수 있어 직접 네트워크 요청의 동작까지 차단하지는 않습니다. 실제 실행은 `run`으로 구분합니다.
 - 설정 → Tool 및 Secret → 스킬 라이브러리 → 기본 설정에서 자동 수정은 0~5회(기본 3회)로 지정합니다. 사용자·SDK 도구 수정 시 라이브러리 변경 사실을 알립니다. 일반 도구의 구성·사용 중지·복원·내보내기는 별도 승인 없이 수행합니다. 패키지 설치, 보관함 가져오기·최적화, SDK별 도구 최초 확인, 계정 사용 조건은 독립적으로 적용합니다.
 - 이전에 올린 암호화 엑셀의 비밀번호를 아직 입력하지 않았다면 같은 대화에서 ‘앞서 첨부한 파일의 보안 입력을 열어 줘’라고 요청하세요. 원본이 남아 있고 사용 가능한 도구와 고정 대상이 하나면 첫 입력 카드가 열립니다. 후보가 여러 개면 도구와 대상을 먼저 확인합니다. 카드 표시만으로 비밀값이 저장되거나 도구가 실행되지 않습니다.
@@ -1003,7 +1003,7 @@ docker compose restart antigravity
 
 전용 컨트롤러를 사용하는 환경에서는 키 설정의 외부 네트워크 옵션이 인터넷과 LAN 송신 연결을 함께 제어합니다. SSH 명령 전달은 로컬 소켓을 사용합니다. 컨트롤러는 격리된 키별 Docker 네트워크를 만들고, 외부 연결을 켠 키에만 별도 브리지를 연결합니다. `KEY_RUNNER_NETWORK_POOL`은 현장 LAN 및 VPN과 겹치지 않는 주소 대역으로 지정할 수 있습니다. 기본 풀은 `10.240.0.0/12`이고 각 네트워크에는 /29를 할당합니다.
 
-운영 Compose는 `runner-controller`와 `llm-gateway-key-runner:bounded` 이미지를 사용합니다. 키별 러너의 저장공간은 해당 키의 Docker 볼륨에 유지됩니다.
+운영 Compose는 `runner-controller`와 `llm-gateway-key-runner:bounded` 이미지를 사용합니다. 키별 러너의 저장공간은 해당 키의 Docker 볼륨에 유지됩니다. 호스트나 Docker VM 재부팅 후에도 `runner-controller`가 기존 ext4 디스크를 다시 연결하고 loop 볼륨 번호가 바뀐 중지 컨테이너를 자동 재바인딩해 Ubuntu Runner를 기동합니다. 키의 Ubuntu Runner를 끄면 컨테이너만 중지해 저장공간을 보존하고, Gateway 키를 삭제하면 연결된 Ubuntu Runner 컨테이너와 볼륨·네트워크·SSH 키 디렉터리까지 함께 중지·제거합니다.
 
 시험 컨트롤러는 서버 폴더에서 `docker build -t llm-gateway-key-runner:bounded runtime/key-runner`로 만든 이미지를 사용합니다. 호스트의 전용 사용자 디렉터리에 `python -m app.runner_controller --root <절대경로> --namespace <환경이름>`으로 실행하고, 같은 경로를 보는 Gateway에 `KEY_RUNNER_SSH_DIR=<절대경로>`와 `KEY_RUNNER_CONTROL_SOCKET=<절대경로>/control.sock`을 지정합니다. Gateway에는 OpenSSH 클라이언트와 Unix 소켓을 지원하는 nc가 필요합니다.
 
@@ -1013,17 +1013,17 @@ docker compose restart antigravity
 
 ## 배포 이미지 보관
 
-서버 호스트에서 운영 배포 직전에 현재 이미지에 복구 태그를 붙이고, 배포와 상태 확인이 모두 성공하면 서비스별로 `latest`와 직전 이미지까지 남깁니다. 실제 배포하는 서비스만 지정하세요. 지원 서비스는 `gateway`, `runner-controller`, `antigravity`입니다.
+서버 호스트에서 운영 배포 직전에 현재 이미지에 복구 태그를 붙이고, 배포와 상태 확인이 모두 성공하면 `--keep 1 --prune-cache 8GB`로 직전 이전 버전 이미지와 dangling(`<none>`) 이미지, 오래된 BuildKit 캐시(최근 8GB 유지)까지 함께 정리합니다. 실제 배포하는 서비스만 지정하세요. 지원 서비스는 `gateway`, `runner-controller`, `antigravity`, `codex`, `claude`입니다.
 
 ```sh
-# 새 이미지를 빌드하기 전
+# 새 이미지를 빌드하기 전 (배포 중 롤백용)
 python3 ops/retain_images.py --save-current gateway runner-controller
 # 배포와 운영 검증 후 미리보기 및 적용
-python3 ops/retain_images.py gateway runner-controller
-python3 ops/retain_images.py --apply gateway runner-controller
+python3 ops/retain_images.py --keep 1 gateway runner-controller
+python3 ops/retain_images.py --apply --keep 1 --prune-cache 8GB gateway runner-controller
 ```
 
-호스트의 배포 절차에서 실행합니다. Docker가 직접 실행한 임의의 빌드를 감시하지 않습니다. 여러 태그는 같은 이미지 ID일 때 한 버전입니다. 가동 또는 중지된 컨테이너가 참조하는 이미지와 롤백 후 더 새로운 이미지는 보존되므로 두 버전을 초과할 수 있습니다. 전체 이미지 정리, 볼륨 삭제, 빌드 캐시 정리는 수행하지 않습니다.
+호스트의 배포 절차에서 실행합니다. 여러 태그는 같은 이미지 ID일 때 한 버전입니다. 가동 또는 중지된 컨테이너가 참조하는 이미지와 롤백 후 더 새로운 이미지는 보존됩니다. 볼륨이나 `bounded` 러너 이미지는 정리하지 않습니다.
 
 ---
 

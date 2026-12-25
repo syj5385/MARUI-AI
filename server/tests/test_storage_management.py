@@ -152,6 +152,111 @@ async def test_reset_controller_enforces_scope_without_live_docker(tmp_path,monk
     assert len([c for c in calls if c[1]=="stop"])==1
 
 
+async def test_runner_controller_rebinds_offline_loop_after_reboot(tmp_path, monkeypatch):
+    calls = []
+    ctl = runner_controller.Controller(tmp_path, "test")
+    scope = digest("reboot-key")
+    name = "marui-test-" + scope
+    old_volume = name + "-loop22"
+    new_volume = name + "-loop0"
+    identity_dir = tmp_path / scope / "runner-identity"
+    identity_dir.mkdir(parents=True)
+    (identity_dir / "host_ed25519").write_text("host")
+    (identity_dir / "authorized_keys").write_text("auth")
+
+    async def fake_root_disk(n, gib, ns):
+        assert n == name and gib == 10 and ns == "test"
+        return new_volume
+
+    async def fake_ensure_network(n, ns, internal):
+        calls.append(("ensure_network", n, internal))
+
+    async def fake_seed_guest(vol):
+        calls.append(("seed_guest", vol))
+
+    async def fake_set_memory(n, ram):
+        calls.append(("set_memory", n, ram))
+        return True
+
+    async def fake_command(*args, **kwargs):
+        calls.append(args)
+        if args[:2] == ("docker", "ps"):
+            return f"{name} exited"
+        if args[:2] == ("docker", "info"):
+            return str(16 * 2**30)
+        if args[:2] == ("docker", "inspect"):
+            if "local.marui.root-volume" in args[3]:
+                return old_volume
+            return json.dumps({name + "-internal": {}})
+        if args[:2] == ("docker", "exec"):
+            return "yes"
+        return ""
+
+    class DummyListener:
+        def close(self): pass
+        async def wait_closed(self): pass
+
+    async def fake_unix_server(cb, path):
+        runner_controller.Path(path).touch()
+        return DummyListener()
+
+    monkeypatch.setattr(runner_controller, "root_disk", fake_root_disk)
+    monkeypatch.setattr(runner_controller, "ensure_network", fake_ensure_network)
+    monkeypatch.setattr(runner_controller, "seed_guest", fake_seed_guest)
+    monkeypatch.setattr(runner_controller, "set_memory", fake_set_memory)
+    monkeypatch.setattr(runner_controller, "command", fake_command)
+    monkeypatch.setattr(runner_controller.asyncio, "start_unix_server", fake_unix_server)
+
+    res = await ctl.apply({scope: {"ubuntu": True, "disk_gib": 10, "ram_gib": 2, "external": False, "restart": 0}})
+    assert res["states"][scope] == {"ram_gib": 2, "state": "ready"}
+    assert ("docker", "rm", name) in calls
+    assert ("docker", "volume", "rm", old_volume) in calls
+    assert any(c[:3] == ("docker", "create", "--name") and ("local.marui.root-volume=" + new_volume) in c for c in calls)
+    assert ("docker", "start", name) in calls
+
+
+async def test_runner_controller_stops_disabled_and_removes_deleted_keys(tmp_path, monkeypatch):
+    calls = []
+    ctl = runner_controller.Controller(tmp_path, "test")
+    disabled_scope = digest("disabled-key")
+    deleted_scope = digest("deleted-key")
+    disabled_name = "marui-test-" + disabled_scope
+    deleted_name = "marui-test-" + deleted_scope
+    (tmp_path / deleted_scope).mkdir()
+
+    async def fake_command(*args, **kwargs):
+        calls.append(args)
+        if args[:2] == ("docker", "ps"):
+            return f"{disabled_name} running\n{deleted_name} running"
+        if args[:2] == ("docker", "info"):
+            return str(16 * 2**30)
+        if args[:2] == ("docker", "inspect"):
+            return deleted_name + "-loop7"
+        if args[:3] == ("docker", "volume", "ls"):
+            return f"{deleted_name}-disk\n{deleted_name}-ssh"
+        if args[:3] == ("docker", "image", "ls"):
+            return f"marui-deps-{deleted_scope}:abc123"
+        return ""
+
+    monkeypatch.setattr(runner_controller, "command", fake_command)
+
+    # disabled_scope is still an active key with ubuntu=False; deleted_scope is absent.
+    await ctl.apply({disabled_scope: {"ubuntu": False, "disk_gib": 10, "ram_gib": 2, "external": False, "restart": 0}})
+
+    assert ("docker", "stop", "-t", "2", disabled_name) in calls
+    assert ("docker", "rm", disabled_name) not in calls
+
+    assert ("docker", "stop", "-t", "2", deleted_name) in calls
+    assert ("docker", "rm", deleted_name) in calls
+    assert ("docker", "volume", "rm", deleted_name + "-loop7") in calls
+    assert ("docker", "volume", "rm", deleted_name + "-disk") in calls
+    assert ("docker", "volume", "rm", deleted_name + "-ssh") in calls
+    assert ("docker", "network", "rm", deleted_name + "-internal") in calls
+    assert ("docker", "network", "rm", deleted_name + "-egress") in calls
+    assert ("docker", "image", "rm", f"marui-deps-{deleted_scope}:abc123") in calls
+    assert not (tmp_path / deleted_scope).exists()
+
+
 @pytest.mark.parametrize("instant",[0,1])
 async def test_legacy_migration_once_without_replay(server,instant):
     path=await session(server,model="test")

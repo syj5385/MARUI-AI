@@ -197,7 +197,7 @@ async def isolated(runtime, owner, payload, wheels, timeout=15, probe=None,guard
                     result=state.get("data") or {}
                     if status!="completed":
                         reason=result.get("error")
-                        if reason in ("package_not_approved","environment_budget","output_limit"):
+                        if reason in ("package_not_approved","package_environment_missing","environment_budget","output_limit"):
                             raise SheetsMcpError(reason)
                         exc=SheetsMcpError("tool_test_failed" if status=="failed" else "test_interrupted")
                         exc.detail={"reason":"isolated_job_failed" if status=="failed" else "test_interrupted"}

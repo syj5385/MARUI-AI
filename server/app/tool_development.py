@@ -30,6 +30,8 @@ SDK_BOUNDARY = (
     "General/Instant need no Ubuntu connection for development. Managed services require their linked Runner. For missing dependencies collect packages={pip:[],npm:[],apt:[]} with pinned versions where possible. "
     "Use one installation plan per tool. Direct dependency changes require approval. Never install outside this process. "
     "In live chat and Plan steps, the host shows each approval card for up to 5 minutes. Wait for its result. "
+    "The Runner keeps the newest pip/npm/apt image per Gateway key. An evicted combination requires package installation approval again. "
+    "For package_environment_missing, report the missing environment and use the normal approval flow on a fresh interactive request. Never silently retry a job. "
     "On package_install_declined stop. Do not infer a user refusal from a missing grant or retry automatically. "
     "Only use synthetic examples. After build use verify_live with the returned tool_id, version and test_index (0-based) "
     "for safe public read-only tests or temporary SDK data. Never probe personal information, accounts, device commands or external writes. "
