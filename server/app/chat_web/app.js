@@ -1289,6 +1289,16 @@ el("plan-toggle").addEventListener("click", () => {
   updateControls();
 });
 
+function aiEnabled() {
+  return Boolean(selected?.shared) && localStorage.getItem("ai-mode:" + selected.session_id) === "1";
+}
+el("ai-toggle")?.addEventListener("click", () => {
+  if (!selected?.shared) return;
+  const on = !aiEnabled();
+  localStorage.setItem("ai-mode:" + selected.session_id, on ? "1" : "0");
+  updateControls();
+});
+
 function updateControls() {
   const plan = planEnabled();
   const planBtn = el("plan-toggle");
@@ -1297,6 +1307,16 @@ function updateControls() {
   planBtn.textContent = "✦ Plan";
   planBtn.disabled = sending || useMaruiExecution();
   const serviceChannel = isServiceChannel();
+  const aiBtn = el("ai-toggle");
+  if (aiBtn) {
+    const showAi = Boolean(selected?.shared) && !serviceChannel;
+    const aiOn = aiEnabled();
+    aiBtn.hidden = !showAi;
+    aiBtn.setAttribute("aria-pressed", String(aiOn));
+    aiBtn.classList.toggle("sec-on", aiOn);
+    aiBtn.textContent = "✦ AI";
+    aiBtn.disabled = sending || useMaruiExecution();
+  }
   const active = activeTurnFor();
   const busy = isCurrentBusy();
   const topTitle = el("topbar-session-title");
@@ -1691,10 +1711,10 @@ function renderTagFolders(conversations) {
 
 function renderSessions() {
   const activeId = selected?.session_id || null;
-  const activeSession = activeId && !selected?.instant
+  const activeSession = activeId && !selected?.instant && !selected?.shared
     ? (sessions.find((session) => session.session_id === activeId) || selected)
     : null;
-  const conversations = sessions.filter((session) => !session.instant && !isServiceChannel(session));
+  const conversations = sessions.filter((session) => !session.instant && !session.shared && !isServiceChannel(session));
   const pinned = conversations
     .filter((session) => Boolean(session.pinned_at) && session.session_id !== activeId)
     .sort((first, second) => (Date.parse(second.pinned_at) || 0) - (Date.parse(first.pinned_at) || 0));
@@ -1721,6 +1741,10 @@ function renderSessions() {
 }
 
 function remember(session) {
+  if (session?.shared) {
+    renderSessions();
+    return;
+  }
   const index = sessions.findIndex((item) => item.session_id === session.session_id);
   if (index === -1) sessions.unshift(session);
   else sessions[index] = { ...sessions[index], ...session };
@@ -3761,8 +3785,8 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
       if (fragment) fragment.append(userArticle);
       contextMarker(userArticle, turn.context_event);
     }
-    if (turn.message?.content || turn.message?.images?.length || turn.message?.attachments?.length
-        || retryable.has(turn.status) || turn.notices?.length || turn.work_history?.items?.length) {
+    if (!turn.human_only && (turn.message?.content || turn.message?.images?.length || turn.message?.attachments?.length
+        || retryable.has(turn.status) || turn.notices?.length || turn.work_history?.items?.length)) {
       const text = appendMessage("assistant", turn.message?.content || "", turn.message?.images, responseTime(turn));
       if (fragment) fragment.append(text.parentElement);
       if (turn.turn_id) text.parentElement.dataset.turnId = turn.turn_id;
@@ -5270,6 +5294,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     }
     if (token === viewToken) setModelControls();
     const payload = { message, async: true, plan_mode: planMode };
+    if (targetSession?.shared && aiEnabled()) payload.invoke_ai = true;
     if (clarificationTurn) payload.reply_to_clarification = clarificationTurn;
     if (autoTitle) payload.auto_title = true;
     if (files.length) payload.attachments = files;
@@ -5281,6 +5306,17 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       refreshPromptPlaceholder();
       attachments = [];
       drawAttachments();
+    }
+    if (turn.human_only) {
+      if (token === viewToken && selected?.session_id === targetSession.session_id) {
+        const userEl = appendMessage("user", message, files, turn.created_at).parentElement;
+        if (turn.turn_id) userEl.dataset.turnId = turn.turn_id;
+        scrollToEnd();
+        if (!keepOpen && !clarificationTurn) setPromptCollapsed(true);
+      }
+      recordSessionMessage(targetSession.session_id, turn.created_at);
+      sending = false;
+      return;
     }
     let userEl = null;
     let textEl = null;

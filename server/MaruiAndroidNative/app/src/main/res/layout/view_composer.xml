@@ -82,6 +82,17 @@
                 android:id="@+id/plan"
                 android:tag="pill" style="@style/Action"
                 android:text="@string/plan_text" />
+            <Button
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="34dp"
+                android:layout_marginStart="6dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="5dp"
+                android:id="@+id/ai"
+                android:tag="pill" style="@style/Action"
+                android:visibility="gone"
+                android:text="✦ AI" />
             <!-- Keep the gap non-clickable so taps reach the composer's expand action. -->
             <LinearLayout
                 android:layout_width="0dp"

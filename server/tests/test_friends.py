@@ -98,17 +98,18 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     assert guest_hist[0]["is_self"] is False and guest_hist[0]["sender_name"] == "마스터영준"
     assert guest_hist[1]["is_self"] is True
 
-    # 6. @ai mention with lab toggle ON (default) includes prior human context in model input, clean display_input in history
+    # 6. invoke_ai=True with lab toggle ON (default) includes prior human context in model input, clean display_input in history
     m3 = await client.post(
         f"/v1/sessions/{sid}/chat",
         headers=guest_headers,
-        json={"message": "@ai 강남역 파스타 추천해줘"},
+        json={"message": "강남역 파스타 추천해줘", "invoke_ai": True},
     )
     assert m3.status_code == 200, m3.text
+    assert not m3.json().get("human_only")
     tid3 = m3.json()["turn_id"]
     items = (await client.get(f"/v1/sessions/{sid}/history?include_incomplete=true", headers=master_headers)).json()["data"]
     ai_turn_in_hist = next(t for t in items if t["turn_id"] == tid3)
-    assert ai_turn_in_hist["input"]["content"] == "@ai 강남역 파스타 추천해줘"
+    assert ai_turn_in_hist["input"]["content"] == "강남역 파스타 추천해줘"
     assert ai_turn_in_hist["sender_name"] == "친구민수"
     raw_turn = await db.one("SELECT input FROM turns WHERE turn_id=?", (tid3,))
     assert "[공유 대화 맥락]" in raw_turn["input"]
@@ -122,13 +123,13 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     )
     assert locked.status_code == 409
 
-    # 7. Lab toggle OFF -> @ai sends only the triggering message
+    # 7. Lab toggle OFF -> invoke_ai=True sends only the triggering message
     assert (await client.put("/v1/settings/lab", headers=master_headers, json={"shared_ai_include_context": False})).status_code == 200
     await client.post(f"/v1/sessions/{sid}/chat", headers=master_headers, json={"message": "맥락 제외 테스트"})
     m4 = await client.post(
         f"/v1/sessions/{sid}/chat",
         headers=guest_headers,
-        json={"message": "@ai 단건 질문 테스트"},
+        json={"message": "단건 질문 테스트", "invoke_ai": True},
     )
     assert m4.status_code == 200
     tid4 = m4.json()["turn_id"]

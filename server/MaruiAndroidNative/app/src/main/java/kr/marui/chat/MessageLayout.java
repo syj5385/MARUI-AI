@@ -35,9 +35,18 @@ public final class MessageLayout extends LinearLayout {
         int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
         int cardWidth =
                 available > 0 ? Math.round(available * percent / 100f) : LayoutParams.MATCH_PARENT;
-        // User bubble stays right-aligned within cardWidth; AI prose spans full chat width.
+        // User bubble stays right-aligned within cardWidth; peer bubble stays flush-left.
         LayoutParams bubble = (LayoutParams) sent.getLayoutParams();
-        bubble.leftMargin = Math.max(0, available - Math.max(0, cardWidth));
+        int horizontalGravity = bubble.gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
+        int gutter = Math.max(0, available - Math.max(0, cardWidth));
+        if (horizontalGravity == android.view.Gravity.START
+                || horizontalGravity == android.view.Gravity.LEFT) {
+            bubble.leftMargin = 0;
+            bubble.rightMargin = gutter;
+        } else {
+            bubble.leftMargin = gutter;
+            bubble.rightMargin = 0;
+        }
         answer.getLayoutParams().width = LayoutParams.MATCH_PARENT;
         footer.getLayoutParams().width = LayoutParams.MATCH_PARENT;
         if (cards != null) cards.getLayoutParams().width = cardWidth;

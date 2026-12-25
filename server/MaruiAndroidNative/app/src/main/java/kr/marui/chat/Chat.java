@@ -21,6 +21,7 @@ final class Chat {
         boolean firstRequest, selectedModel;
         JSONObject model;
         boolean plan;
+        boolean ai;
         final ArrayList<JSONObject> files = new ArrayList<>();
     }
 
@@ -137,6 +138,15 @@ final class Chat {
                     draft.plan = !draft.plan;
                     if (!sid().isEmpty())
                         a.account.edit().putBoolean("plan-mode:" + sid(), draft.plan).apply();
+                    controls();
+                });
+        click(
+                view,
+                R.id.ai,
+                () -> {
+                    draft.ai = !draft.ai;
+                    if (!sid().isEmpty())
+                        a.account.edit().putBoolean("ai-mode:" + sid(), draft.ai).apply();
                     controls();
                 });
         click(
@@ -440,6 +450,21 @@ final class Chat {
                         : a.theme.pill(a.theme.bgSubtle, a.theme.border));
         plan.setSelected(draft.plan);
         plan.setEnabled(!external && !sending);
+        Button aiBtn = view.findViewById(R.id.ai);
+        if (aiBtn != null) {
+            boolean showAi = current.has("shared") && !current.isNull("shared") && !service;
+            aiBtn.setVisibility(showAi ? View.VISIBLE : View.GONE);
+            aiBtn.setText("✦ AI");
+            aiBtn.setContentDescription(draft.ai ? "AI 요청 켜짐" : "AI 요청 꺼짐");
+            aiBtn.setTextColor(draft.ai ? a.theme.secondarySoftReadable : a.theme.textMuted);
+            aiBtn.setTypeface(a.theme.face, draft.ai ? Typeface.BOLD : Typeface.NORMAL);
+            aiBtn.setBackground(
+                    draft.ai
+                            ? a.theme.pill(a.theme.secondarySoft, a.theme.secondary)
+                            : a.theme.pill(a.theme.bgSubtle, a.theme.border));
+            aiBtn.setSelected(draft.ai);
+            aiBtn.setEnabled(!external && !sending);
+        }
         TextView model = view.findViewById(R.id.model);
         boolean sharedEditable = child(current, "shared").optBoolean("can_change_model");
         boolean locked = (instant || str(current, "backend").matches("codex|claude")) && !sharedEditable;
@@ -641,7 +666,10 @@ final class Chat {
             draft.selectedModel = false;
             applyModel();
         }
-        if (!id.isEmpty()) draft.plan = a.account.getBoolean("plan-mode:" + id, false);
+        if (!id.isEmpty()) {
+            draft.plan = a.account.getBoolean("plan-mode:" + id, false);
+            draft.ai = a.account.getBoolean("ai-mode:" + id, false);
+        }
         transcript.clear();
         JSONObject setup = child(s, "first_setup");
         if (!id.isEmpty() && !isService() && !setup.has("defaults")) a.general.remove("first_setup");
@@ -848,6 +876,8 @@ final class Chat {
                         }
                     }
                     JSONObject payload = obj("message", sent, "async", true, "plan_mode", d.plan);
+                    if (target.has("shared") && !target.isNull("shared") && d.ai)
+                        payload.put("invoke_ai", true);
                     if (d.firstRequest) payload.put("auto_title", true);
                     if (files.length() > 0) payload.put("attachments", files);
                     if (previous != null) payload.put("reply_to_clarification", previous);
@@ -880,7 +910,7 @@ final class Chat {
                         JSONObject turn = child(r, "turn");
                         transcript.upsert(turn, true);
                         queue();
-                        watch(str(turn, "turn_id"));
+                        if (!turn.optBoolean("human_only")) watch(str(turn, "turn_id"));
                     }
                     if (!keep && reply == null) collapse(true);
                     else if (keep) prompt.requestFocus();

@@ -240,15 +240,15 @@ final class FriendsPanel {
                     LinearLayout card = p.cardList();
                     p.cardSwitch(
                             card,
-                            "@ai 호출 시 이전 사람 대화 맥락 포함",
+                            "AI 버튼 요청 시 이전 사람 대화 맥락 포함",
                             includeCtx,
                             enabled -> p.save(
                                     () -> api.put("/v1/settings/lab", obj("shared_ai_include_context", enabled)),
                                     res -> a.notice(res.optBoolean("shared_ai_include_context")
                                             ? "이전 사람 대화 맥락을 함께 AI에 전달합니다."
-                                            : "@ai가 포함된 메시지만 AI에 전달합니다.")));
+                                            : "AI 버튼을 켜고 보낸 메시지 1건만 AI에 전달합니다.")));
                     p.text("켜짐: 직전 AI 응답 이후 두 사람이 주고받은 대화를 묶어 마스터 AI 세션에 전달합니다.\n"
-                            + "꺼짐: @ai 멘션이 포함된 메시지 1건만 AI에 전달합니다.\n"
+                            + "꺼짐: AI 버튼을 켜고 보낸 메시지 1건만 AI에 전달합니다.\n"
                             + "(내가 마스터인 공유 대화방에 즉시 적용됩니다.)");
                 });
     }

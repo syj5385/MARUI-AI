@@ -2942,7 +2942,13 @@ body.keyboard-open .welcome-suggestions { display: none; }
 }
 
 #messages {
-  gap: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.message {
+  margin-bottom: 0;
 }
 
 .message.user {
@@ -2965,6 +2971,7 @@ body.keyboard-open .welcome-suggestions { display: none; }
   align-self: flex-start;
   width: fit-content;
   max-width: 85%;
+  margin-left: 0;
   margin-right: auto;
   background: var(--bg-surface);
   color: var(--text-main);

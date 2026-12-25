@@ -554,6 +554,7 @@ class Chat(Strict):
     reply_to_clarification: str | None = Field(None, max_length=128)
     auto_title: bool = False
     plan_mode: bool = False
+    invoke_ai: bool = False
     message: Text
     attachments: list[Attachment] = Field(default_factory=list)
     keep_original: bool = False
@@ -4387,7 +4388,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     if connection["session_id"] != session_id:
                         raise ApiError("service_channel_inactive", 409)
                 tid = await previous(owner, idem)
-                if not tid and shared_meta and not friends.has_ai_mention(body.message):
+                if not tid and shared_meta and not body.invoke_ai:
                     now = time.time()
                     tid = uid("turn")
                     encoded_msg = encoded(message)
