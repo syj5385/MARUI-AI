@@ -138,10 +138,11 @@ final class Sessions {
         List<JSONObject> fixed = new ArrayList<>(),
                 normal = new ArrayList<>(),
                 services = new ArrayList<>();
-        String activeId = !c.sid().isEmpty() && !c.isInstant() ? c.sid() : "";
+        boolean activeShared = c.current.has("shared") && !c.current.isNull("shared");
+        String activeId = !c.sid().isEmpty() && !c.isInstant() && !activeShared ? c.sid() : "";
         JSONObject activeEntry = null;
         for (JSONObject s : a.sessions) {
-            if (s.optBoolean("instant")) continue;
+            if (s.optBoolean("instant") || (s.has("shared") && !s.isNull("shared"))) continue;
             if (!activeId.isEmpty() && session(s).equals(activeId)) {
                 activeEntry = s;
                 continue;
