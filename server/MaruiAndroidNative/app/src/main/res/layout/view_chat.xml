@@ -29,6 +29,44 @@
                 android:accessibilityLiveRegion="polite"
                 android:visibility="gone"
                 android:layout_gravity="center_horizontal" />
+            <LinearLayout
+                android:id="@+id/sharedBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="6dp"
+                android:visibility="gone">
+                <TextView
+                    android:id="@+id/sharedRoleBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="2dp"
+                    android:tag="badge-sec"
+                    android:text="공유 대화" />
+                <TextView
+                    android:id="@+id/sharedCtxBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="2dp"
+                    android:tag="badge-sec"
+                    android:text="맥락 포함" />
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+                <Button
+                    android:id="@+id/sharedReset"
+                    style="@style/Action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:tag="danger"
+                    android:text="대화 초기화" />
+            </LinearLayout>
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -41,6 +79,20 @@
                     android:clipToPadding="false"
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="10dp" />
+                <ScrollView
+                    android:id="@+id/sharedScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="10dp"
+                    android:visibility="gone">
+                    <LinearLayout
+                        android:id="@+id/sharedMessages"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </ScrollView>
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

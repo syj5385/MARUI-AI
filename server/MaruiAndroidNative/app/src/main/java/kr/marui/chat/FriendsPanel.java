@@ -129,13 +129,20 @@ final class FriendsPanel {
                             info.addView(detail);
                             row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
                             p.action(row, "대화", () -> {
-                                if (!sid.isEmpty()) sharedChat(sid, name);
+                                if (!sid.isEmpty()) {
+                                    p.close();
+                                    a.primary.openShared(sid, name);
+                                }
                             });
                             Button del = p.action(row, "삭제", () ->
                                     Page.confirm(a, name + "님과의 친구 관계와 공유 대화를 삭제할까요?", "삭제", () ->
                                             p.save(
                                                     () -> api.delete("/v1/friends/" + Uri.encode(fid)),
-                                                    ignored -> loadFriendsPage(p, searchInput.getText().toString().trim()))));
+                                                    ignored -> {
+                                                        if (sid.equals(a.primary.sharedSid())) a.primary.leaveShared();
+                                                        a.loadFriends();
+                                                        loadFriendsPage(p, searchInput.getText().toString().trim());
+                                                    })));
                             del.setTag("danger");
                             t.paint(del);
                             card.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -182,6 +189,7 @@ final class FriendsPanel {
                                             () -> api.post("/v1/friends/requests", obj("target_owner_id", ownerId)),
                                             ignored -> {
                                                 a.notice(name + "님에게 친구 요청을 보냈습니다.");
+                                                a.loadFriends();
                                                 loadFriendsPage(p, query);
                                             }));
                         } else if ("pending_sent".equals(rel)) {
@@ -208,6 +216,7 @@ final class FriendsPanel {
                 () -> api.post("/v1/friends/requests/" + Uri.encode(fid) + "/accept", obj()),
                 res -> {
                     a.notice(str(res, "friend_name") + "님과 친구가 되어 공유 대화가 생성되었습니다.");
+                    a.loadFriends();
                     loadFriendsPage(p, query);
                 });
     }
@@ -215,7 +224,10 @@ final class FriendsPanel {
     private void rejectRequest(Page p, String fid, String query) {
         p.save(
                 () -> api.post("/v1/friends/requests/" + Uri.encode(fid) + "/reject", obj()),
-                ignored -> loadFriendsPage(p, query));
+                ignored -> {
+                    a.loadFriends();
+                    loadFriendsPage(p, query);
+                });
     }
 
     void lab() {

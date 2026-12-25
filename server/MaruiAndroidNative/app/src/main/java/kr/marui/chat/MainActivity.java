@@ -341,8 +341,26 @@ public final class MainActivity extends Activity {
         nextOffset = page.optInt("next_offset", -1);
     }
 
+    final List<JSONObject> friends = new ArrayList<>();
+    int incomingFriends;
+
     void refresh() {
         loadSessions(0);
+        loadFriends();
+    }
+
+    void loadFriends() {
+        Gateway client = api;
+        if (client == null) return;
+        run(
+                () -> client.get("/v1/friends"),
+                data -> {
+                    friends.clear();
+                    friends.addAll(rows(data, "friends"));
+                    incomingFriends = rows(data, "incoming").size();
+                    if (drawer != null) drawer.menu.draw();
+                },
+                ignored -> {});
     }
 
     void loadSessions(int offset) {

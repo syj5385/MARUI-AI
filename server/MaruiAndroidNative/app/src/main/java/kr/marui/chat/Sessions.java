@@ -169,11 +169,63 @@ final class Sessions {
                 if (child(tag, "members").optBoolean(session(s))) members.add(s);
             folder(id, str(tag, "name"), members, tagColor(tag));
         }
+        LinearLayout friendHeader = new LinearLayout(a);
+        friendHeader.setOrientation(LinearLayout.HORIZONTAL);
+        friendHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView friendLabel = new TextView(a);
+        friendLabel.setTag("section-label");
+        friendLabel.setText("친구 공유 대화");
+        friendHeader.addView(friendLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        String manageText = a.incomingFriends > 0 ? "친구 관리 (" + a.incomingFriends + ")" : "친구 관리";
+        Button manageBtn = p.action(friendHeader, manageText, () -> {
+            p.close();
+            new FriendsPanel(a).friends();
+        });
+        manageBtn.setPadding(a.theme.dp(6), a.theme.dp(4), a.theme.dp(2), a.theme.dp(4));
+        LinearLayout.LayoutParams fhlp = new LinearLayout.LayoutParams(-1, -2);
+        fhlp.topMargin = a.theme.dp(10);
+        p.body.addView(friendHeader, fhlp);
+        a.theme.paint(friendHeader);
+        if (a.friends.isEmpty()) p.text("친구가 없습니다.").setTextColor(a.theme.textMuted);
+        a.friends.forEach(this::friendItem);
+
         p.sectionLabel("일반 세션");
         if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.textMuted);
         normal.forEach(this::item);
         if (a.nextOffset >= 0) p.row("더 보기", () -> a.loadSessions(a.nextOffset));
         folder("", "서비스 세션", services, a.theme.text);
+    }
+
+    View friendItem(JSONObject f) {
+        LinearLayout row = (LinearLayout) p.add(R.layout.item_session);
+        String sid = str(f, "shared_session_id");
+        String friendName = str(f, "friend_name");
+        boolean active = !sid.isEmpty() && sid.equals(c.sharedSid());
+        TextView name = row.findViewById(R.id.sessionTitle);
+        name.setSingleLine(true);
+        name.setText(friendName);
+        if (active) {
+            row.setBackground(a.theme.accentLeftCard(a.theme.primarySoft, a.theme.primary, 12));
+            name.setTypeface(a.theme.face, Typeface.BOLD);
+            name.setTextColor(a.theme.textMain);
+            TextView openBadge = p.badge("열림", false);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.setMarginEnd(a.theme.dp(6));
+            int ageIdx = row.indexOfChild(row.findViewById(R.id.age));
+            row.addView(openBadge, Math.max(1, ageIdx), blp);
+            row.setSelected(true);
+        }
+        String stamp = str(f, "last_message_at");
+        if (stamp.isEmpty()) stamp = str(f, "accepted_at");
+        if (stamp.isEmpty()) stamp = str(f, "created_at");
+        itemInfo(row.findViewById(R.id.age), obj("last_message_at", stamp));
+        View more = row.findViewById(R.id.more);
+        if (more != null) more.setVisibility(View.GONE);
+        row.setOnClickListener(v -> {
+            p.close();
+            if (!sid.isEmpty()) c.openShared(sid, friendName);
+        });
+        return row;
     }
 
     private int tagColor(JSONObject tag) {
