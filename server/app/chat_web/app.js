@@ -1564,7 +1564,7 @@ function renderSessionItem(session) {
     menu.classList.add("split-only");
     trigger.setAttribute("aria-label", (session.name || "서비스 세션") + " 더보기");
   } else {
-    appendSessionActions(actions, menu, session);
+    appendSessionActions(actions, menu, session, session._sharedFriend || null);
   }
   menu.append(trigger, actions);
   menu.addEventListener("toggle", () => {
@@ -1577,7 +1577,15 @@ function renderSessionItem(session) {
   return item;
 }
 
-function appendSessionActions(actions, menu, session) {
+window.renderSharedSessionRow = (friend) => renderSessionItem({
+  session_id: friend.shared_session_id,
+  name: friend.session_name || friend.friend_name,
+  pinned_at: friend.pinned_at || null,
+  last_message_at: friend.last_message_at || friend.accepted_at || friend.created_at,
+  _sharedFriend: friend,
+});
+
+function appendSessionActions(actions, menu, session, sharedFriend = null) {
   const pinLabel = session.pinned_at ? "고정 해제" : "상단에 고정";
   const pin = node("button", "plain-icon list-action-icon" + (session.pinned_at ? " is-pinned" : ""));
   pin.setAttribute("aria-label", pinLabel);
@@ -1593,18 +1601,18 @@ function appendSessionActions(actions, menu, session) {
   rename.setAttribute("aria-label", "이름 변경");
   rename.title = "이름 변경";
   rename.append(svgIcon(["M12 20h9", "M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"], 15));
-  const remove = node("button", "plain-icon list-action-icon delete-action");
-  remove.setAttribute("aria-label", "삭제");
-  remove.title = "삭제";
-  remove.append(svgIcon(["M3.75 6.75h16.5", "M9 6.75V4.5h6v2.25", "M6 6.75l1 13h10l1-13", "M10 10.5v5.75", "M14 10.5v5.75"], 15));
-  pin.type = tagBtn.type = rename.type = remove.type = "button";
+  pin.type = tagBtn.type = rename.type = "button";
   pin.addEventListener("click", () => {
     menu.open = false;
     void run(async () => {
       const updated = await api(sessionsAPI + "/" + encodeURIComponent(session.session_id), "PATCH", { pinned: !session.pinned_at });
       if (selected?.session_id === updated.session_id) selected.pinned_at = updated.pinned_at;
-      remember(updated);
-      await loadSessions();
+      if (sharedFriend) {
+        await window.friendsUI?.refresh();
+      } else {
+        remember(updated);
+        await loadSessions();
+      }
     });
   });
   tagBtn.addEventListener("click", () => {
@@ -1615,6 +1623,24 @@ function appendSessionActions(actions, menu, session) {
     menu.open = false;
     openRename(session);
   });
+  if (sharedFriend) {
+    const reset = node("button", "plain-icon list-action-icon");
+    reset.type = "button";
+    reset.setAttribute("aria-label", "대화 초기화");
+    reset.title = "대화 초기화";
+    reset.append(svgIcon(["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5"], 15));
+    reset.addEventListener("click", () => {
+      menu.open = false;
+      void window.friendsUI?.resetSharedSession(sharedFriend);
+    });
+    actions.append(pin, tagBtn, rename, reset);
+    return;
+  }
+  const remove = node("button", "plain-icon list-action-icon delete-action");
+  remove.type = "button";
+  remove.setAttribute("aria-label", "삭제");
+  remove.title = "삭제";
+  remove.append(svgIcon(["M3.75 6.75h16.5", "M9 6.75V4.5h6v2.25", "M6 6.75l1 13h10l1-13", "M10 10.5v5.75", "M14 10.5v5.75"], 15));
   remove.addEventListener("click", () => {
     menu.open = false;
     editingSession = session;
@@ -6108,7 +6134,8 @@ el("rename-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const name = el("session-name").value.trim();
   if (!name) return;
-  const id = editingSession.session_id;
+  const target = editingSession;
+  const id = target.session_id;
   el("rename-dialog").close();
   void run(async () => {
     const session = await api(sessionsAPI + "/" + encodeURIComponent(id), "PATCH", { name });
@@ -6116,7 +6143,11 @@ el("rename-form").addEventListener("submit", (event) => {
       selected = { ...selected, ...session };
       renderDetails();
     }
-    remember(session);
+    if (target._sharedFriend || selected?.shared_chat) {
+      await window.friendsUI?.refresh();
+    } else {
+      remember(session);
+    }
   });
 });
 el("cancel-delete").addEventListener("click", () => el("delete-dialog").close());
@@ -6540,6 +6571,7 @@ el("apply-tag-dialog").addEventListener("click", () => {
     else delete tagStore.bindings[tagDialogSession.session_id];
     saveTagStore();
     renderSessions();
+    void window.friendsUI?.refresh();
   }
   el("tag-dialog").close();
 });

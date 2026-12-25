@@ -199,12 +199,22 @@ final class Sessions {
     View friendItem(JSONObject f) {
         LinearLayout row = (LinearLayout) p.add(R.layout.item_session);
         String sid = str(f, "shared_session_id");
-        String fid = str(f, "friendship_id");
         String friendName = str(f, "friend_name");
+        String displayName = str(f, "session_name");
+        if (displayName.isEmpty()) displayName = friendName;
+        String pinnedAt = str(f, "pinned_at");
+        String stamp = str(f, "last_message_at");
+        if (stamp.isEmpty()) stamp = str(f, "accepted_at");
+        if (stamp.isEmpty()) stamp = str(f, "created_at");
+        JSONObject sessionLike = obj(
+                "session_id", sid,
+                "name", displayName,
+                "pinned_at", pinnedAt.isEmpty() ? null : pinnedAt,
+                "last_message_at", stamp);
         boolean active = !sid.isEmpty() && sid.equals(c.sid());
         TextView name = row.findViewById(R.id.sessionTitle);
         name.setSingleLine(true);
-        name.setText(friendName);
+        name.setText((pinnedAt.isEmpty() ? "" : "📌 ") + displayName);
         if (active) {
             row.setBackground(a.theme.accentLeftCard(a.theme.primarySoft, a.theme.primary, 12));
             name.setTypeface(a.theme.face, Typeface.BOLD);
@@ -216,14 +226,21 @@ final class Sessions {
             row.addView(openBadge, Math.max(1, ageIdx), blp);
             row.setSelected(true);
         }
-        String stamp = str(f, "last_message_at");
-        if (stamp.isEmpty()) stamp = str(f, "accepted_at");
-        if (stamp.isEmpty()) stamp = str(f, "created_at");
-        itemInfo(row.findViewById(R.id.age), obj("last_message_at", stamp));
+        itemInfo(row.findViewById(R.id.age), sessionLike);
+        LinearLayout dots = row.findViewById(R.id.tagDots);
+        for (Iterator<String> it = tags.keys(); it.hasNext() && dots.getChildCount() < 3; ) {
+            JSONObject tag = child(tags, it.next());
+            if (!child(tag, "members").optBoolean(sid)) continue;
+            View dot = a.getLayoutInflater().inflate(R.layout.item_tag_dot, dots, false);
+            dot.setBackground(a.theme.shape(tagColor(tag), 7, false));
+            dot.setContentDescription(str(tag, "name"));
+            dots.addView(dot);
+        }
+        boolean split = a.secondary == null && a.wide() && !sid.equals(c.sid());
         View more = row.findViewById(R.id.more);
         if (more != null) {
-            more.setContentDescription(friendName + " 더보기");
-            more.setOnClickListener(anchor -> showFriendActions(anchor, fid, sid, friendName));
+            more.setContentDescription(displayName + " 더보기");
+            more.setOnClickListener(anchor -> showFriendActions(anchor, sessionLike, split));
         }
         row.setOnClickListener(v -> {
             p.close();
@@ -232,54 +249,69 @@ final class Sessions {
         return row;
     }
 
-    private void showFriendActions(View anchor, String fid, String sid, String friendName) {
+    private void showFriendActions(View anchor, JSONObject s, boolean split) {
         dismissActions();
+        String id = session(s);
+        String label = title(s);
         Appearance t = a.theme;
         LinearLayout bar = new LinearLayout(a);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        int pad = t.dp(6);
+        int pad = t.dp(4);
         bar.setPadding(pad, pad, pad, pad);
-        bar.setBackground(t.shape(t.surface, 12, true));
+        bar.setBackground(t.shape(t.surface, 10, true));
         PopupWindow popup = new PopupWindow(bar);
         popup.setFocusable(true);
-        Button resetBtn = new Button(a, null, 0, R.style.Action);
-        resetBtn.setText("대화 초기화");
-        resetBtn.setTextColor(t.text);
-        resetBtn.setOnClickListener(v -> {
-            popup.dismiss();
-            Page.confirm(a, friendName + "님과의 공유 대화 기록과 AI 문맥을 모두 초기화할까요?", "초기화", () ->
-                    a.run(
-                            () -> api.post("/v1/friends/sessions/" + android.net.Uri.encode(sid) + "/reset", obj()),
-                            ignored -> {
-                                a.loadFriends();
-                                if (sid.equals(c.sid())) c.open(sid);
-                            },
-                            err -> a.notice(a.error(err))));
-        });
-        bar.addView(resetBtn);
-        Button delBtn = new Button(a, null, 0, R.style.Action);
-        delBtn.setText("친구 삭제");
-        delBtn.setTextColor(t.red);
-        delBtn.setOnClickListener(v -> {
-            popup.dismiss();
-            Page.confirm(a, friendName + "님과의 친구 관계와 공유 대화를 삭제할까요?", "삭제", () ->
-                    a.run(
-                            () -> api.delete("/v1/friends/" + android.net.Uri.encode(fid)),
-                            ignored -> {
-                                if (sid.equals(c.sid())) c.open("");
-                                a.loadFriends();
-                            },
-                            err -> a.notice(a.error(err))));
-        });
-        bar.addView(delBtn);
-        popup.setWidth(ViewGroup.LayoutParams.WRAP_CONTENT);
-        popup.setHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
-        popup.setOutsideTouchable(true);
+        if (split)
+            icon(
+                    bar,
+                    popup,
+                    R.drawable.ic_split,
+                    "화면 분할",
+                    t.text,
+                    () -> {
+                        p.close();
+                        a.split(id);
+                    });
+        boolean pinned = !s.isNull("pinned_at");
+        icon(
+                bar,
+                popup,
+                pinned ? R.drawable.ic_pinned : R.drawable.ic_pin,
+                pinned ? "고정 해제" : "상단에 고정",
+                pinned ? t.accent : t.text,
+                () -> pin(id, !pinned));
+        icon(bar, popup, R.drawable.ic_tag, "태그", t.text, () -> editTags(id));
+        icon(bar, popup, R.drawable.ic_edit, "이름 변경", t.text, () -> rename(s));
+        icon(
+                bar,
+                popup,
+                R.drawable.ic_reload,
+                "대화 초기화",
+                t.text,
+                () ->
+                        Page.confirm(
+                                a,
+                                label + "의 공유 대화 기록과 AI 문맥을 모두 초기화할까요?",
+                                "초기화",
+                                () ->
+                                        a.run(
+                                                () -> api.post("/v1/friends/sessions/" + android.net.Uri.encode(id) + "/reset", obj()),
+                                                ignored -> {
+                                                    a.loadFriends();
+                                                    if (id.equals(c.sid())) c.open(id);
+                                                },
+                                                err -> a.notice(a.error(err)))));
+        bar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        popup.setWidth(bar.getMeasuredWidth());
+        popup.setHeight(bar.getMeasuredHeight());
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(t.dp(8));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(t.dp(6));
+        popup.setAnimationStyle(0);
+        popup.setEnterTransition(new Dropdown.Reveal(true));
+        popup.setExitTransition(new Dropdown.Reveal(false));
+        popup.setOnDismissListener(() -> actions = null);
         actions = popup;
-        popup.setOnDismissListener(() -> { if (actions == popup) actions = null; });
-        popup.showAsDropDown(anchor, 0, t.dp(4));
+        popup.showAsDropDown(anchor, 0, 0, Gravity.END);
     }
 
     private int tagColor(JSONObject tag) {

@@ -262,15 +262,17 @@ def routes(
             me_row = await load_client(db, me)
             rows = await db.all(
                 """SELECT f.*,
+                          s.name AS session_name, s.pinned_at AS session_pinned_at,
                           req.display_name AS req_display_name, req.purpose AS req_purpose,
                           addr.display_name AS addr_display_name, addr.purpose AS addr_purpose,
                           (SELECT COALESCE(completed_at, created_at) FROM turns t WHERE t.session_id=f.shared_session_id ORDER BY t.ordinal DESC LIMIT 1) AS last_message_at
                    FROM friendships f
+                   LEFT JOIN sessions s ON s.session_id=f.shared_session_id
                    JOIN clients req ON req.owner_id=f.requester_owner_id
                    JOIN clients addr ON addr.owner_id=f.addressee_owner_id
                    WHERE (f.requester_owner_id=? OR f.addressee_owner_id=?)
                      AND f.status IN ('pending','accepted')
-                   ORDER BY COALESCE(last_message_at, f.accepted_at, f.created_at) DESC""",
+                   ORDER BY (s.pinned_at IS NOT NULL) DESC, s.pinned_at DESC, COALESCE(last_message_at, f.accepted_at, f.created_at) DESC""",
                 (me, me),
             )
         friends_list = []
@@ -287,6 +289,8 @@ def routes(
                     "friendship_id": r["friendship_id"],
                     "friend_owner_id": peer_id,
                     "friend_name": peer_name,
+                    "session_name": r["session_name"],
+                    "pinned_at": utc(r["session_pinned_at"]) if r["session_pinned_at"] else None,
                     "role": "master" if is_master else "guest",
                     "is_master": is_master,
                     "master_owner_id": r["requester_owner_id"],
@@ -391,9 +395,7 @@ def routes(
                 if not master_who:
                     raise ApiError("master_unavailable", 409, "요청자의 키가 비활성화되었습니다.")
             master_name = display_name_of(master_who)
-            guest_name = display_name_of(guest_row)
-            session_title = f"{master_name} · {guest_name}"
-            sid = await create_master_session(master_who, session_title)
+            sid = await create_master_session(master_who, None)
             now = time.time()
             async with db.tx():
                 current = await db.one("SELECT status FROM friendships WHERE friendship_id=?", (friendship_id,))

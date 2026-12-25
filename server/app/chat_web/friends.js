@@ -62,38 +62,6 @@
     return `${Math.floor(diff / 86400)}일 전`;
   }
 
-  function closeFriendMenus() {
-    document.querySelectorAll(".friend-row-menu").forEach((m) => m.remove());
-  }
-
-  function openFriendRowMenu(anchor, friend) {
-    closeFriendMenus();
-    const menu = node("div", "list-actions friend-row-menu");
-    const resetBtn = node("button", "plain-button", "대화 초기화");
-    resetBtn.type = "button";
-    resetBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeFriendMenus();
-      void resetSharedSession(friend);
-    });
-    const delBtn = node("button", "plain-button friend-action-danger", "친구 삭제");
-    delBtn.type = "button";
-    delBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeFriendMenus();
-      void removeFriend(friend);
-    });
-    menu.append(resetBtn, delBtn);
-    anchor.parentElement.append(menu);
-    const onOutside = (ev) => {
-      if (!menu.contains(ev.target) && ev.target !== anchor) {
-        menu.remove();
-        document.removeEventListener("click", onOutside, true);
-      }
-    };
-    setTimeout(() => document.addEventListener("click", onOutside, true), 0);
-  }
-
   function renderDrawerFriends() {
     const list = $("friend-session-list");
     const empty = $("no-friend-sessions");
@@ -110,44 +78,11 @@
       settingsBadge.textContent = String(incomingCount);
     }
     if (empty) empty.hidden = state.friends.length > 0;
-    const activeId = window.getActiveSessionId ? window.getActiveSessionId() : state.watchedSessionId;
-    list.replaceChildren(
-      ...state.friends.map((f) => {
-        const current = Boolean(activeId && activeId === f.shared_session_id);
-        const li = node("li", "session-row");
-        if (current) li.classList.add("is-current");
-        const btn = node("button", "session-button");
-        btn.type = "button";
-        if (current) btn.setAttribute("aria-current", "true");
-        const title = node("span", "session-title");
-        title.append(node("span", "session-title-text", f.friend_name));
-        const meta = node("small");
-        if (current) {
-          meta.append(node("span", "badge-pri session-current-badge", "열림"));
-        }
-        const stamp = f.last_message_at || f.accepted_at || f.created_at;
-        if (stamp) {
-          const age = node("time", "session-age", formatAge(stamp));
-          age.dateTime = stamp;
-          meta.append(age);
-        }
-        btn.append(title, meta);
-        btn.addEventListener("click", () => {
-          window.closeChatSidebar?.();
-          if (f.shared_session_id) void window.openChatSession?.(f.shared_session_id);
-        });
-        const more = node("button", "plain-icon session-more", "···");
-        more.type = "button";
-        more.setAttribute("aria-label", `${f.friend_name} 더보기`);
-        more.title = "더보기";
-        more.addEventListener("click", (e) => {
-          e.stopPropagation();
-          openFriendRowMenu(more, f);
-        });
-        li.append(btn, more);
-        return li;
-      }),
-    );
+    if (window.renderSharedSessionRow) {
+      list.replaceChildren(...state.friends.map((f) => window.renderSharedSessionRow(f)));
+      return;
+    }
+    list.replaceChildren();
   }
 
   function renderFriendsPanel() {
@@ -468,5 +403,6 @@
     watchSharedSession,
     stopSharedWatch,
     leaveSharedView: stopSharedWatch,
+    resetSharedSession,
   };
 })();

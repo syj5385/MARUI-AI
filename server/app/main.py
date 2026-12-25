@@ -4108,7 +4108,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     "SELECT 1 FROM turns WHERE session_id=? AND human_only=0 LIMIT 1",
                     (session_id,),
                 )
-                result["name"] = shared["peer_name"]
+                if not result.get("name"):
+                    result["name"] = shared["peer_name"]
                 result["shared"] = {**shared, "can_change_model": not bool(has_ai)}
             if not shared and not session["managed_service_id"] and not session["service_connection_id"]:
                 setup = await first_setup.view(db, who["owner_id"], session_id)
@@ -4304,8 +4305,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.patch("/v1/sessions/{session_id}")
     async def edit_session(session_id: str, body: Edit, who=Owner):
+        shared_meta = None
         async with db.tx():
-            row = await session_row(who["owner_id"], session_id)
+            row, shared_meta = await session_row_for_member(who["owner_id"], session_id)
             protect_instant(row)
             if row["service_connection_id"] or row["managed_service_id"]:
                 raise ApiError("service_channel_execution_only", 403)
@@ -4316,7 +4318,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 pinned_at = (pinned_at or now) if body.pinned else None
             await db.run("UPDATE sessions SET name=?, pinned_at=?, updated_at=? WHERE session_id=?",
                          (name, pinned_at, now, session_id))
-            return view_session(await session_row(who["owner_id"], session_id))
+            updated, _ = await session_row_for_member(who["owner_id"], session_id)
+            result = view_session(updated)
+            if shared_meta and not result.get("name"):
+                result["name"] = shared_meta["peer_name"]
+        if shared_meta:
+            friends_broker.publish(session_id, "sync", {"session_id": session_id})
+        return result
 
     @app.post("/v1/sessions/{session_id}/chat")
     async def chat(request: Request, session_id: str, body: Chat, who=Owner):

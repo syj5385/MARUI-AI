@@ -150,6 +150,20 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     )
     assert unlocked.status_code == 200
 
+    # Both guest and master can pin and rename the shared session (excluding delete)
+    renamed = await client.patch(f"/v1/sessions/{sid}", headers=guest_headers, json={"name": "우리 공유방", "pinned": True})
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "우리 공유방"
+    assert renamed.json()["pinned_at"] is not None
+
+    flist_after = (await client.get("/v1/friends", headers=master_headers)).json()["friends"]
+    assert flist_after[0]["session_name"] == "우리 공유방"
+    assert flist_after[0]["pinned_at"] is not None
+
+    # Guest cannot delete the shared session
+    guest_delete = await client.delete(f"/v1/sessions/{sid}", headers=guest_headers)
+    assert guest_delete.status_code == 404
+
 
 def test_ai_mention_regex():
     assert friends.has_ai_mention("@ai 안녕") is True
