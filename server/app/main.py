@@ -4047,11 +4047,27 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def create_master_shared_session(master_who, title):
         master_owner = master_who["owner_id"]
-        if master_who["codex_access"]:
+        settings = await get_cache_settings(db, master_owner)
+        pref_backend = settings.get("default_backend")
+        pref_model = settings.get("default_model")
+        pref_effort = settings.get("default_reasoning_effort")
+        can_backend = {
+            "codex": bool(master_who["codex_access"]),
+            "antigravity": bool(antigravity.allowed(master_owner, master_who["antigravity_access"])),
+            "claude": bool(master_who["claude_access"]),
+        }
+        if pref_backend in can_backend and can_backend[pref_backend]:
+            spec = Create(
+                name=title,
+                backend=pref_backend,
+                model=pref_model or pref_backend,
+                reasoning_effort=pref_effort,
+            )
+        elif can_backend["codex"]:
             spec = Create(name=title, backend="codex")
-        elif antigravity.allowed(master_owner, master_who["antigravity_access"]):
+        elif can_backend["antigravity"]:
             spec = Create(name=title, backend="antigravity")
-        elif master_who["claude_access"]:
+        elif can_backend["claude"]:
             spec = Create(name=title, backend="claude")
         else:
             raise ApiError("codex_access_required", 403)

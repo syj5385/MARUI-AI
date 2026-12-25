@@ -279,6 +279,7 @@ final class Settings {
                 p,
                 c.draft.model,
                 c.draft.reason,
+                false,
                 sharedEditable,
                 (model, reason) -> {
                     if (sharedEditable && !c.sid().isEmpty()) {
@@ -319,10 +320,20 @@ final class Settings {
             String reason,
             boolean defaults,
             BiConsumer<JSONObject, String> save) {
+        modelFields(p, initial, reason, defaults, defaults, save);
+    }
+
+    void modelFields(
+            Page p,
+            JSONObject initial,
+            String reason,
+            boolean defaults,
+            boolean allBackends,
+            BiConsumer<JSONObject, String> save) {
         List<JSONObject> choices = new ArrayList<>();
         int index = 0;
         for (JSONObject m : a.models)
-            if (defaults
+            if (allBackends
                     || c.sid().isEmpty()
                     || str(m, "backend").equals(str(c.current, "backend"))) {
                 if (str(m, "id").equals(str(initial, "id"))

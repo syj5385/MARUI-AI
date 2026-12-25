@@ -1024,6 +1024,7 @@ function useMaruiExecution() {
 }
 
 function available() {
+  if (selected?.shared?.can_change_model) return models;
   return selected?.backend === "antigravity" && agentOptions.some((item) => item.category === "model")
     ? agentOptions.find((item) => item.category === "model").choices.map((entry) => ({
       backend: "antigravity", id: entry.value, name: entry.name,
@@ -1238,19 +1239,25 @@ function bindSettingsPicker() {
         const picked = selectedModel();
         if (picked) {
           try {
-            const updated = await api("/v1/friends/sessions/" + encodeURIComponent(selected.session_id) + "/model", {
-              method: "PATCH",
-              body: JSON.stringify({
+            const updated = await api(
+              "/v1/friends/sessions/" + encodeURIComponent(selected.session_id) + "/model",
+              "PATCH",
+              {
                 backend: picked.backend,
                 model: picked.id,
                 reasoning_effort: targetReason || null,
-              }),
-            });
+              },
+            );
             selected = { ...selected, ...updated };
+            if (selected.backend !== "antigravity") agentOptions = [];
+            setModelControls();
           } catch (error) {
+            setModelControls();
             showFeedback(describe(error), true);
           }
         }
+        dialog.close();
+        return;
       }
       updateControls();
     }
@@ -1351,9 +1358,12 @@ function updateControls() {
   el("stop").hidden = !canStop;
   el("rename").disabled = false;
   el("fork").disabled = busy || closed || !provider;
-  el("model-note").textContent = claudeSelected()
-    ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "일반 설정에서 Instant 모델을 변경할 수 있습니다." : locked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
-    : selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : locked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
+  const modelLocked = locked && !sharedCanChangeModel;
+  el("model-note").textContent = selected?.shared
+    ? (sharedCanChangeModel ? "" : "대화 초기화 후 모델과 추론 수준을 변경할 수 있습니다.")
+    : claudeSelected()
+      ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "일반 설정에서 Instant 모델을 변경할 수 있습니다." : modelLocked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
+      : selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : modelLocked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
   for (const retryBtn of el("messages").querySelectorAll(".retry-turn")) retryBtn.disabled = busy;
 }
 
