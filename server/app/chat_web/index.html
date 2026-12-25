@@ -19,7 +19,7 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=v1.0.0">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=v1.0.0-friend4">
+  <link rel="stylesheet" href="/conversions/style.css?v=v1.0.0-friend5">
   <script src="/conversions/theme.js?v=v1.0.0"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
@@ -29,7 +29,7 @@
   <script defer src="/conversions/schedules.js?v=v1.0.0"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
-  <script defer src="/conversions/friends.js?v=5"></script>
+  <script defer src="/conversions/friends.js?v=6"></script>
 </head>
 <body>
   <header class="topbar chat-topbar">
@@ -616,32 +616,70 @@
       <section id="friends-settings-panel" class="settings-panel" aria-labelledby="friends-settings-nav" hidden>
         <div class="settings-panel-body friends-panel-body">
           <p id="friends-status" class="feedback" role="status" hidden></p>
-          <div class="settings-block">
-            <h4 class="section-label">내 표시 이름</h4>
-            <p class="muted">현재 이름: <strong id="friends-me-name">-</strong> (관리자 키 페이지에서 변경 가능)</p>
+
+          <div class="friends-card friends-profile-card">
+            <div class="friends-avatar-mascot" aria-hidden="true">
+              <span class="logo-cat-mark"></span>
+            </div>
+            <div class="friends-profile-meta">
+              <div class="friends-profile-title-row">
+                <strong id="friends-me-name" class="friends-profile-name">-</strong>
+                <span class="friends-pill-badge is-sec">내 표시 이름</span>
+              </div>
+              <p class="friends-profile-sub">관리자 키 페이지에서 변경 가능</p>
+            </div>
+            <a href="/keys" class="friends-profile-link">변경 ›</a>
           </div>
-          <div class="settings-block">
-            <h4 class="section-label">친구 검색 및 요청</h4>
+
+          <div class="friends-card">
+            <div class="friends-card-head">
+              <h4>친구 검색 및 요청</h4>
+              <span class="friends-card-hint">사용자 이름 검색</span>
+            </div>
             <form id="friends-search-form" class="friends-search-form">
-              <input id="friends-search-input" type="search" maxlength="120" placeholder="사용자 이름으로 검색">
-              <button class="plain-button friend-action-primary" type="submit">검색</button>
+              <input id="friends-search-input" type="search" maxlength="120" placeholder="이름을 입력하고 검색을 누르세요">
+              <button class="friends-search-btn" type="submit">검색</button>
             </form>
             <ul id="friends-search-results" class="friend-list"></ul>
           </div>
-          <div class="settings-block">
-            <h4 class="section-label">받은 친구 요청</h4>
-            <p id="friends-incoming-empty" class="muted">받은 친구 요청이 없습니다.</p>
-            <ul id="friends-incoming-list" class="friend-list"></ul>
+
+          <div class="friends-card">
+            <div class="friends-card-head">
+              <h4>친구 요청</h4>
+            </div>
+            <div class="friends-seg-tabs" role="tablist" aria-label="친구 요청 분류">
+              <button id="friends-tab-incoming" class="friends-seg-tab is-active" type="button" role="tab" aria-selected="true">받은 요청 (0)</button>
+              <button id="friends-tab-outgoing" class="friends-seg-tab" type="button" role="tab" aria-selected="false">보낸 요청 (0)</button>
+            </div>
+            <div id="friends-pane-incoming" class="friends-req-pane" role="tabpanel">
+              <div id="friends-incoming-empty" class="friends-empty-box">
+                <span class="friends-empty-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+                </span>
+                <p>받은 친구 요청이 없습니다.</p>
+              </div>
+              <ul id="friends-incoming-list" class="friend-list"></ul>
+            </div>
+            <div id="friends-pane-outgoing" class="friends-req-pane" role="tabpanel" hidden>
+              <div id="friends-outgoing-empty" class="friends-empty-box">
+                <span class="friends-empty-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+                </span>
+                <p>보낸 친구 요청이 없습니다.</p>
+              </div>
+              <ul id="friends-outgoing-list" class="friend-list"></ul>
+            </div>
           </div>
-          <div class="settings-block">
-            <h4 class="section-label">보낸 친구 요청</h4>
-            <p id="friends-outgoing-empty" class="muted">보낸 친구 요청이 없습니다.</p>
-            <ul id="friends-outgoing-list" class="friend-list"></ul>
-          </div>
-          <div class="settings-block">
-            <h4 class="section-label">친구 목록</h4>
-            <p id="friends-accepted-empty" class="muted">등록된 친구가 없습니다.</p>
-            <ul id="friends-accepted-list" class="friend-list"></ul>
+
+          <div class="friends-shared-section">
+            <div class="friends-section-head">
+              <h4>친구 공유 대화</h4>
+              <span id="friends-accepted-count" class="friends-count-badge">0</span>
+            </div>
+            <div id="friends-accepted-empty" class="friends-card friends-empty-box">
+              <p>등록된 친구가 없습니다. 이름으로 검색해 친구 요청을 보내보세요.</p>
+            </div>
+            <ul id="friends-accepted-list" class="friends-shared-cards"></ul>
           </div>
         </div>
       </section>

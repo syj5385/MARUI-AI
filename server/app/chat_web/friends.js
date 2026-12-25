@@ -5,6 +5,7 @@
     friends: [],
     incoming: [],
     outgoing: [],
+    requestTab: "incoming",
     watchedSessionId: null,
     streamAbort: null,
   };
@@ -14,6 +15,33 @@
     if (cls) el.className = cls;
     if (text !== undefined && text !== null) el.textContent = text;
     return el;
+  }
+
+  function initialAvatar(name) {
+    const text = (name || "?").trim();
+    const ch = text ? Array.from(text)[0] : "?";
+    const el = node("span", "friends-initial-avatar", ch);
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  }
+
+  function setRequestTab(tab) {
+    state.requestTab = tab === "outgoing" ? "outgoing" : "incoming";
+    const inTab = $("friends-tab-incoming");
+    const outTab = $("friends-tab-outgoing");
+    const inPane = $("friends-pane-incoming");
+    const outPane = $("friends-pane-outgoing");
+    const isIn = state.requestTab === "incoming";
+    if (inTab) {
+      inTab.classList.toggle("is-active", isIn);
+      inTab.setAttribute("aria-selected", String(isIn));
+    }
+    if (outTab) {
+      outTab.classList.toggle("is-active", !isIn);
+      outTab.setAttribute("aria-selected", String(!isIn));
+    }
+    if (inPane) inPane.hidden = !isIn;
+    if (outPane) outPane.hidden = isIn;
   }
 
   async function api(path, options = {}) {
@@ -91,6 +119,14 @@
       meEl.textContent = state.me.display_name || state.me.owner_id;
     }
 
+    const inTab = $("friends-tab-incoming");
+    if (inTab) inTab.textContent = `받은 요청 (${state.incoming.length})`;
+    const outTab = $("friends-tab-outgoing");
+    if (outTab) outTab.textContent = `보낸 요청 (${state.outgoing.length})`;
+    const countBadge = $("friends-accepted-count");
+    if (countBadge) countBadge.textContent = String(state.friends.length);
+    setRequestTab(state.requestTab);
+
     const incomingList = $("friends-incoming-list");
     const incomingEmpty = $("friends-incoming-empty");
     if (incomingList) {
@@ -98,16 +134,17 @@
       incomingList.replaceChildren(
         ...state.incoming.map((req) => {
           const li = node("li", "friend-row");
-          li.append(node("span", "friend-row-name", req.requester_name));
+          const left = node("div", "friend-row-left");
+          left.append(initialAvatar(req.requester_name), node("span", "friend-row-name", req.requester_name));
           const actions = node("div", "friend-row-actions");
-          const accept = node("button", "plain-button friend-action-primary", "수락");
+          const accept = node("button", "friends-pill-btn is-primary", "수락");
           accept.type = "button";
           accept.addEventListener("click", () => void acceptRequest(req.friendship_id));
-          const reject = node("button", "plain-button friend-action-danger", "거절");
+          const reject = node("button", "friends-pill-btn is-danger", "거절");
           reject.type = "button";
           reject.addEventListener("click", () => void rejectRequest(req.friendship_id));
           actions.append(accept, reject);
-          li.append(actions);
+          li.append(left, actions);
           return li;
         }),
       );
@@ -120,11 +157,12 @@
       outgoingList.replaceChildren(
         ...state.outgoing.map((req) => {
           const li = node("li", "friend-row");
-          li.append(node("span", "friend-row-name", req.target_name));
-          const cancel = node("button", "plain-button friend-action-danger", "취소");
+          const left = node("div", "friend-row-left");
+          left.append(initialAvatar(req.target_name), node("span", "friend-row-name", req.target_name));
+          const cancel = node("button", "friends-pill-btn is-danger", "취소");
           cancel.type = "button";
           cancel.addEventListener("click", () => void rejectRequest(req.friendship_id));
-          li.append(cancel);
+          li.append(left, cancel);
           return li;
         }),
       );
@@ -136,28 +174,28 @@
       if (friendsEmpty) friendsEmpty.hidden = state.friends.length > 0;
       friendsList.replaceChildren(
         ...state.friends.map((f) => {
-          const li = node("li", "friend-row");
+          const li = node("li", "friends-card friends-shared-card");
+          const avatar = initialAvatar(f.friend_name);
           const info = node("div", "friend-row-info");
-          info.append(
-            node("span", "friend-row-name", f.friend_name),
-            node("small", "muted", f.is_master ? "내 AI 세션 공유 (마스터)" : `${f.master_name}의 AI 세션 (게스트)`),
+          const subRow = node("div", "friend-row-sub-row");
+          subRow.append(
+            node("span", "", f.is_master ? "내 AI 세션 공유" : `${f.master_name}의 AI 세션`),
+            node("span", "friends-pill-badge " + (f.is_master ? "is-sec" : "is-muted"), f.is_master ? "마스터" : "게스트"),
           );
+          info.append(node("span", "friend-row-name", f.friend_name), subRow);
           const actions = node("div", "friend-row-actions");
-          const openBtn = node("button", "plain-button friend-action-primary", "대화");
+          const openBtn = node("button", "friends-pill-btn is-primary", "대화");
           openBtn.type = "button";
           openBtn.addEventListener("click", () => {
             const dlg = $("chat-settings");
             if (dlg && dlg.open) dlg.close();
             if (f.shared_session_id) void window.openChatSession?.(f.shared_session_id);
           });
-          const resetBtn = node("button", "plain-button", "초기화");
-          resetBtn.type = "button";
-          resetBtn.addEventListener("click", () => void resetSharedSession(f));
-          const delBtn = node("button", "plain-button friend-action-danger", "삭제");
+          const delBtn = node("button", "friends-pill-btn is-danger", "삭제");
           delBtn.type = "button";
           delBtn.addEventListener("click", () => void removeFriend(f));
-          actions.append(openBtn, resetBtn, delBtn);
-          li.append(info, actions);
+          actions.append(openBtn, delBtn);
+          li.append(avatar, info, actions);
           return li;
         }),
       );
@@ -197,24 +235,25 @@
       list.replaceChildren(
         ...items.map((u) => {
           const li = node("li", "friend-row");
-          li.append(node("span", "friend-row-name", u.display_name));
+          const left = node("div", "friend-row-left");
+          left.append(initialAvatar(u.display_name), node("span", "friend-row-name", u.display_name));
           const actions = node("div", "friend-row-actions");
           if (u.relation === "none") {
-            const btn = node("button", "plain-button friend-action-primary", "친구 요청");
+            const btn = node("button", "friends-pill-btn is-primary", "친구 요청");
             btn.type = "button";
             btn.addEventListener("click", () => void sendRequest(u.owner_id, u.display_name));
             actions.append(btn);
           } else if (u.relation === "pending_sent") {
-            actions.append(node("span", "muted", "요청됨"));
+            actions.append(node("span", "friends-pill-badge is-muted", "요청됨"));
           } else if (u.relation === "pending_received") {
-            const btn = node("button", "plain-button friend-action-primary", "수락");
+            const btn = node("button", "friends-pill-btn is-primary", "수락");
             btn.type = "button";
             btn.addEventListener("click", () => void acceptRequest(u.friendship_id));
             actions.append(btn);
           } else if (u.relation === "accepted") {
-            actions.append(node("span", "muted", "친구"));
+            actions.append(node("span", "friends-pill-badge is-sec", "친구"));
           }
-          li.append(actions);
+          li.append(left, actions);
           return li;
         }),
       );
@@ -383,6 +422,10 @@
         void searchUsers($("friends-search-input")?.value || "");
       });
     }
+    const tabIn = $("friends-tab-incoming");
+    if (tabIn) tabIn.addEventListener("click", () => setRequestTab("incoming"));
+    const tabOut = $("friends-tab-outgoing");
+    if (tabOut) tabOut.addEventListener("click", () => setRequestTab("outgoing"));
     const labToggle = $("lab-shared-context-toggle");
     if (labToggle) {
       labToggle.addEventListener("change", () => {
