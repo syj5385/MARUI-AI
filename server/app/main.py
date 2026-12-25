@@ -1125,6 +1125,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def chat_cat_icon():
         return FileResponse(CHAT_WEB / "cat-icon.svg", media_type="image/svg+xml")
 
+    @app.api_route("/conversions/marui-logo.png", methods=["GET", "HEAD"], include_in_schema=False)
+    async def chat_marui_logo():
+        return FileResponse(CHAT_WEB / "marui-logo.png", media_type="image/png")
+
     @app.api_route("/conversions/cat-touch-icon.png", methods=["GET", "HEAD"], include_in_schema=False)
     async def chat_cat_touch_icon():
         return FileResponse(CHAT_WEB / "cat-touch-icon.png", media_type="image/png")

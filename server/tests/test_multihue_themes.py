@@ -198,8 +198,13 @@ def test_prototype_ui_structure_and_home_suggestions():
     assert html.count('class="pill-btn suggestion-chip"') == 3
     assert "sendMessage(text)" in app_js and "suggestion-chip" in app_js
 
-    # Prototype cat SVG geometry in both topbar & home mascot
-    assert html.count("M10 18L14 7L22 14H26") >= 2
+    # Theme-tinted two-cat YE logo mark in both topbar & home mascot
+    assert 'class="logo-cat-mark topbar-logo-cat"' in html
+    assert 'class="logo-cat-mark welcome-logo-cat"' in html
+    assert (CHAT_WEB / "marui-logo.png").is_file()
+    key_css = (CHAT_WEB.parent / "key_web" / "style.css").read_text(encoding="utf-8")
+    assert ".logo-cat-mark {" in key_css and "background-color: var(--primary);" in key_css
+    assert "/conversions/marui-logo.png?v=ye-logo-1" in key_css
 
     # Bottom sheet model picker + horizontal pill tabs
     assert 'id="model-dialog" class="decision-dialog model-dialog sheet-dialog"' in html

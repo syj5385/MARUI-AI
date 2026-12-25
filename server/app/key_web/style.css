@@ -455,3 +455,17 @@ button.plain-icon > svg { flex: none; pointer-events: none; }
 .card.signin h2 { font-size: 1.15rem; font-weight: 800; margin: 0; }
 .card.signin .button.primary { width: 100%; border-radius: 12px; padding: 11px 16px; font-weight: 700; }
 
+/* Theme-tinted two-cat YE logo mark (topbar & chat home center) */
+.logo-cat-mark {
+  display: block; flex: none;
+  background-color: var(--primary);
+  -webkit-mask: url("/conversions/marui-logo.png?v=ye-logo-1") center / contain no-repeat;
+  mask: url("/conversions/marui-logo.png?v=ye-logo-1") center / contain no-repeat;
+}
+.topbar-logo-cat { width: 34px; height: 24px; }
+.welcome-logo-cat {
+  width: 50px; height: 34px;
+  background-color: var(--approval-emphasis, var(--primary));
+}
+
+

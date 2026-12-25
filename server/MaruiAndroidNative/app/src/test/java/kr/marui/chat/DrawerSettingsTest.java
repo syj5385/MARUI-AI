@@ -921,6 +921,19 @@ public class DrawerSettingsTest {
                 android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 pm.getComponentEnabledSetting(
                         new android.content.ComponentName(pkg, "kr.marui.chat.LauncherIvory")));
+
+        // Topbar & chat-center logo cats use the theme-tinted drawable and recolor on theme switch
+        ImageView topCat = c.view.findViewById(R.id.cat);
+        ImageView homeCat = c.view.findViewById(R.id.homeCat);
+        assertNotNull(topCat.getDrawable());
+        assertNotNull(homeCat.getDrawable());
+        assertNotNull(topCat.getColorFilter());
+        assertNotNull(homeCat.getColorFilter());
+        android.graphics.ColorFilter before = topCat.getColorFilter();
+        a.theme.prefs.edit().putString("marui-chat-theme", "obsidian-cyan").apply();
+        a.applyTheme();
+        assertNotNull(topCat.getColorFilter());
+        assertNotEquals(before, topCat.getColorFilter());
     }
 
     private static void clickByText(View root, String text) {

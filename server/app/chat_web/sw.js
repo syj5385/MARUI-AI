@@ -1,16 +1,17 @@
 "use strict";
 
-const CACHE_VERSION = "marui-pwa-v13";
+const CACHE_VERSION = "marui-pwa-v14";
 const PRECACHE_URLS = [
   "/offline.html",
   "/conversions/themes.css?v=v1.0.0",
-  "/keys/style.css?v=v1.0.0",
-  "/conversions/style.css?v=v1.0.0-drawer",
+  "/keys/style.css?v=v1.0.0-logo",
+  "/conversions/style.css?v=v1.0.0-logo",
   "/conversions/theme.js?v=v1.0.0",
   "/manifest.webmanifest",
   "/favicon.ico?v=ye-ivory-1",
   "/apple-touch-icon.png?v=ye-ivory-1",
   "/conversions/cat-icon.svg?v=ye-ivory-1",
+  "/conversions/marui-logo.png?v=ye-logo-1",
   "/conversions/cat-touch-icon.png?v=ye-ivory-1",
   "/conversions/icon-192.png?v=ye-ivory-1",
   "/conversions/icon-512.png?v=ye-ivory-1",
@@ -24,7 +25,7 @@ const CACHE_FIRST_PATTERNS = [
   /^\/favicon\.ico$/,
   /^\/apple-touch-icon\.png$/,
   /^\/conversions\/markdown-it\.js$/,
-  /^\/conversions\/(?:cat-icon\.svg|cat-touch-icon\.png|icon-192\.png|icon-512\.png|icon-maskable-512\.png)$/,
+  /^\/conversions\/(?:cat-icon\.svg|marui-logo\.png|cat-touch-icon\.png|icon-192\.png|icon-512\.png|icon-maskable-512\.png)$/,
 ];
 
 const STATIC_NETWORK_FIRST_PATTERNS = [

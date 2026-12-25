@@ -10,7 +10,6 @@ import android.util.TypedValue;
 import android.view.*;
 import android.widget.*;
 
-import androidx.core.graphics.PathParser;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
@@ -436,8 +435,11 @@ final class Appearance {
             if (b.getId() == R.id.attach) b.setBackground(pill(bgSubtle, border));
             if (b.getId() == R.id.swap) b.setBackground(shape(bgSurface, 24, true));
         }
-        if (v instanceof ImageView i && (v.getId() == R.id.cat || v.getId() == R.id.homeCat))
-            i.setImageBitmap(cat());
+        if (v instanceof ImageView i && (v.getId() == R.id.cat || v.getId() == R.id.homeCat)) {
+            i.setImageResource(R.drawable.marui_logo_cat);
+            int tint = v.getId() == R.id.homeCat ? approvalEmphasis : readable(primary, bgBase, textMain);
+            i.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+        }
         if (v.isClickable() && (v instanceof Button || v instanceof ImageButton)) {
             v.setForeground(
                     new RippleDrawable(
@@ -448,32 +450,5 @@ final class Appearance {
         if (v.isClickable() && !(v instanceof EditText)) v.setFocusable(true);
         if (v instanceof ViewGroup g)
             for (int i = 0; i < g.getChildCount(); i++) paint(g.getChildAt(i));
-    }
-
-    // Prototype Multi-Hue cat mascot (primary head/ears + secondary inner ears/nose + primaryContrast eyes).
-    Bitmap cat() {
-        Bitmap bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bitmap);
-        c.scale(3f, 3f);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(primary);
-        c.drawPath(
-                PathParser.createPathFromPathData(
-                        "M10 18L14 7L22 14H26L34 7L38 18C41 21 42 26 41 31C39 38 32 42 24 42C16"
-                            + " 42 9 38 7 31C6 26 7 21 10 18Z"),
-                p);
-        p.setColor(secondary);
-        c.drawPath(PathParser.createPathFromPathData("M14.5 11L17.5 15H12.5L14.5 11Z"), p);
-        c.drawPath(PathParser.createPathFromPathData("M33.5 11L35.5 15H30.5L33.5 11Z"), p);
-        p.setColor(primaryContrast);
-        c.drawCircle(18f, 26f, 2.3f, p);
-        c.drawCircle(30f, 26f, 2.3f, p);
-        p.setColor(secondary);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(2.2f);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        p.setStrokeJoin(Paint.Join.ROUND);
-        c.drawPath(PathParser.createPathFromPathData("M22 30.5L24 32.5L26 30.5"), p);
-        return bitmap;
     }
 }
