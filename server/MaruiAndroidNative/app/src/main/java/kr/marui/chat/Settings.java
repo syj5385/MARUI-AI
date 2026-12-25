@@ -84,8 +84,10 @@ final class Settings {
         TextView version = new TextView(a);
         version.setTag("muted");
         version.setText("v" + a.appVersion());
+        version.setContentDescription("앱 업데이트 확인");
         version.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         version.setPadding(t.dp(8), t.dp(10), t.dp(4), t.dp(10));
+        version.setOnClickListener(v -> a.updater.checkManual());
         bottomRow.addView(version, new LinearLayout.LayoutParams(-2, -2));
         t.paint(version);
         version.setTextSize(Math.max(12f, t.font * .82f));

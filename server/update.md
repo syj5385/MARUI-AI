@@ -2,6 +2,14 @@
 
 변경한 내용을 작업일 기준 한국 시각(KST)으로 기록합니다. 가장 최근 날짜를 위에 두고, 같은 날짜의 변경은 해당 날짜 아래에 추가합니다.
 
+## 2026-12-25 (KST)
+
+### Android 네이티브 앱 자체 강제 업데이트 배포
+
+- 플레이스토어 없이 `MaruiAndroidNative` APK를 자체 서버 볼륨(`/state/gateway/android-releases`)에서 배포할 수 있도록 공개 API(`GET /v1/android/update`, `GET /v1/android/update/apk`)와 메타데이터 로더(`app/android_updates.py`)를 추가했습니다. 로그인 전·후 모두 조회 및 다운로드할 수 있습니다.
+- 빌드한 APK의 SHA-256 해시와 `release.json`을 원자적으로 생성해 서버 볼륨 또는 실행 중인 `gateway` 컨테이너에 복사 등록하는 CLI 스크립트(`scripts/publish_android_apk.py`, 기본 강제 업데이트)를 추가했습니다.
+- `MaruiAndroidNative` 앱이 접속 시 최신 버전을 자동 확인(설정 최하단 버전 탭 시 수동 확인)하고, 구버전이면 강제 업데이트 팝업을 표시해 진행률과 함께 APK를 내려받고 SHA-256 검증 후 Android 패키지 설치기를 실행하도록 구현했습니다.
+
 ## 2026-12-24 (KST)
 
 ### v1.0.0 · Multi-Hue 11종 테마와 전체 UI/UX 개편

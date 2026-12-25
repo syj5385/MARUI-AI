@@ -1,5 +1,27 @@
 # 마루이 LLMServer
 
+## Android 네이티브 앱 자체 업데이트
+
+플레이스토어 없이 `MaruiAndroidNative` 앱에 최신 APK 업데이트를 직접 배포할 수 있습니다.
+
+- **저장 위치**: Gateway 데이터 볼륨의 `/state/gateway/android-releases` (`ANDROID_RELEASE_DIR` 환경변수로 경로 변경 가능)
+- **공개 엔드포인트** (로그인 전·후 모두 허용):
+  - `GET /v1/android/update`: 최신 `version_code`, `version_name`, `min_supported_version_code`, `force_update`, `release_notes`, `sha256`, `size_bytes`, `download_path`를 반환합니다. 등록된 APK가 없으면 `{"available": false}`를 반환합니다.
+  - `GET /v1/android/update/apk`: 등록된 APK 파일을 `application/vnd.android.package-archive`로 스트리밍 다운로드합니다(`X-APK-SHA256` 헤더 포함).
+- **APK 등록 방법**: 같은 릴리스 서명 키로 서명하고 `versionCode`를 올린 APK를 `scripts/publish_android_apk.py`로 등록합니다. 기본값은 강제 업데이트(`force_update: true`)입니다.
+
+```sh
+# 호스트/마운트 디렉터리에 직접 등록
+python3 scripts/publish_android_apk.py MaruiAndroidNative/app/build/outputs/apk/release/app-release.apk \
+  --version-code 53 --version-name 1.0.1 --notes "안정성 개선 및 버그 수정" \
+  --dest /state/gateway/android-releases
+
+# 실행 중인 gateway 컨테이너 볼륨으로 복사 등록
+python3 scripts/publish_android_apk.py app-release.apk \
+  --version-code 53 --version-name 1.0.1 --notes "안정성 개선 및 버그 수정" \
+  --container llm-gateway-gateway-1
+```
+
 ## 일반 대화와 Instant 기본 지침
 
 새 Gateway 키는 기본 발급, 사용자 지정, 빈 지침 발급에서 같은 핵심 규칙과 상세 문서 8개를 받습니다. 사용자 지정 문구는 입력 원문을 보존하고 핵심 규칙을 한 번 덧붙입니다. AGENTS.md에는 적용 범위, 권한, 결과 확인과 조회 기준을 두고, 예약·알림·보호 파일·도구·시각화의 실행 절차는 instructions/에서 필요한 주제만 읽습니다.

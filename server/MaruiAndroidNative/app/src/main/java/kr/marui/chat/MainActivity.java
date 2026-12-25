@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
     Media media;
     VideoPreview playing;
     LivePreview live;
+    AppUpdater updater;
     volatile int epoch;
     boolean foreground, connected, usageAllowed;
     io.noties.markwon.Markwon markdown;
@@ -95,6 +96,7 @@ public final class MainActivity extends Activity {
         shell = findViewById(R.id.shell);
         panes = findViewById(R.id.panes);
         media = new Media(this);
+        updater = new AppUpdater(this);
         primary = new Chat(this, panes.getChildAt(0));
         login.findViewById(R.id.menu).setVisibility(View.INVISIBLE);
         login.findViewById(R.id.guide).setVisibility(View.VISIBLE);
@@ -125,6 +127,7 @@ public final class MainActivity extends Activity {
         pendingSession = state != null ? state.getString("session", "") : target(getIntent());
         if (state == null) pendingResult = resultTarget(getIntent());
         if (keys.hasKey()) connect(true);
+        updater.checkOnLaunch();
     }
 
     static String resultTarget(Intent i) {
@@ -494,6 +497,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (updater != null && updater.isBlocking()) return;
         if (primary.attachments.dismiss() || secondary != null && secondary.attachments.dismiss()) return;
         if (!dialogs.isEmpty()) {
             dialogs.get(dialogs.size() - 1).onBackPressed();
@@ -521,6 +525,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        if (updater != null) updater.onResume();
         if (connected) {
             media.refreshLimit();
             primary.transcript.previews.resume();
@@ -544,6 +549,7 @@ public final class MainActivity extends Activity {
         primary.detach();
         if (secondary != null) secondary.detach();
         ++epoch;
+        if (updater != null) updater.close();
         closePages();
         ui.removeCallbacksAndMessages(null);
         if (api != null) api.close();
@@ -552,8 +558,16 @@ public final class MainActivity extends Activity {
     }
 
     void closeDialogs() {
-        for (Dialog d : new ArrayList<>(dialogs)) d.dismiss();
+        List<Dialog> keep = new ArrayList<>();
+        for (Dialog d : new ArrayList<>(dialogs)) {
+            if (updater != null && updater.isProtectedDialog(d)) {
+                keep.add(d);
+            } else {
+                d.dismiss();
+            }
+        }
         dialogs.clear();
+        dialogs.addAll(keep);
     }
 
     void closePages() {

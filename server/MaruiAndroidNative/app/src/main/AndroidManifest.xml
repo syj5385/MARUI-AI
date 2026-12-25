@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application android:allowBackup="false" android:label="@string/app_name"
         android:icon="@mipmap/marui_cat_icon" android:roundIcon="@mipmap/marui_cat_icon"
         android:theme="@style/Marui" android:usesCleartextTraffic="false"
@@ -47,5 +48,10 @@
         <service android:name=".MessageService" android:exported="false" android:foregroundServiceType="remoteMessaging" />
         <provider android:name=".ChatImageProvider" android:exported="false"
             android:authorities="${applicationId}.chat-images" android:grantUriPermissions="true" />
+        <provider android:name="androidx.core.content.FileProvider" android:exported="false"
+            android:authorities="${applicationId}.apk-updates" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/apk_update_paths" />
+        </provider>
     </application>
 </manifest>

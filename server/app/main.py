@@ -32,7 +32,7 @@ from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstr
 from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
 from . import skill_review, skill_versions, skill_format, skill_edits, skill_history, session_skills
 from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
-from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language
+from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language, android_updates
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
@@ -3477,6 +3477,28 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get("/health")
     async def health():
         return {"status": "ok"}
+
+    @app.get(android_updates.UPDATE_INFO_PATH, include_in_schema=False)
+    async def android_update_info():
+        loaded = android_updates.load_release(db.path)
+        payload = loaded[0] if loaded is not None else {"available": False}
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get(android_updates.APK_DOWNLOAD_PATH, include_in_schema=False)
+    async def android_update_apk():
+        loaded = android_updates.load_release(db.path)
+        if loaded is None:
+            raise ApiError("android_release_not_found", 404)
+        info, apk_path = loaded
+        return FileResponse(
+            apk_path,
+            media_type="application/vnd.android.package-archive",
+            filename=info["apk_filename"],
+            headers={
+                "Cache-Control": "no-store",
+                "X-APK-SHA256": info["sha256"],
+            },
+        )
 
     @app.get("/ready")
     async def ready(who=Owner):

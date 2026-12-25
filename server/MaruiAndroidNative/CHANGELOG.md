@@ -12,7 +12,9 @@
 
 신규 앱 아이콘 3종(**아이보리**·**세이지**·**블랙**)을 적응형 아이콘과 `activity-alias`로 구성해 **설정 → 화면 및 테마 → 앱 아이콘**에서 직접 선택해 전환할 수 있게 했고, 상단 알림 작은 아이콘(`ic_message`)은 기기의 라이트·다크 테마(`logo-dark` / `logo-light`)에 맞춰 자동 전환되며 알림 큰 아이콘도 선택한 앱 아이콘에 맞춰 표시됩니다. 웹 파비콘·PWA 아이콘은 `app-ivory.png`로 교체했습니다.
 
-Android Robolectric 단위 테스트 127건, `:app:assembleDebug`, `:app:lintDebug`와 웹·서버 회귀 테스트 12건(`test_multihue_themes.py` 10건 + `test_clone_key.py` 2건)을 검증했습니다. 실기기와 운영 서버 배포는 진행하지 않았습니다.
+플레이스토어 없이 자체 Gateway 서버 볼륨(`/state/gateway/android-releases`)에서 최신 APK를 확인·다운로드·설치하는 강제 업데이트 기능(`AppUpdater`, `FileProvider`, `REQUEST_INSTALL_PACKAGES`, `Gateway.androidUpdateInfo`/`downloadApk`)을 추가했습니다. 로그인 전·후 모두 앱 시작 시 자동 확인하며, 설정 하단 버전 표시(`v1.0.0`)를 탭해 수동 확인할 수 있습니다. 다운로드 완료 후 SHA-256 무결성을 검증하고, 미허용 기기에서는 '이 출처 허용' 설정 복귀 시 설치를 자동 재개합니다.
+
+Android Robolectric 단위 테스트 127건, `:app:assembleDebug`, `:app:lintDebug`와 웹·서버 회귀 테스트 12건(`test_multihue_themes.py` 10건 + `test_clone_key.py` 2건)을 검증했습니다. 자체 업데이트 기능은 서버 `android_updates`·`publish_android_apk` Python 로직 및 구문 검증과 Android XML·리소스 정적 검증을 마쳤으며, 원격 VM의 Maven Central HTTP 429 제한과 테스트 패키지 미설치로 `AppUpdaterTest` Gradle 실행, 전체 pytest 및 실기기 설치 검증은 로컬 환경에서 추가 확인이 필요합니다. 실기기와 운영 서버 배포는 진행하지 않았습니다.
 
 ## 0.8.37 · 2026-12-24 (KST)
 
