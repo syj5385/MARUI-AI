@@ -134,35 +134,10 @@ final class Chat {
                 view,
                 R.id.plan,
                 () -> {
-                    if (!sharedSessionId.isEmpty()) {
-                        String cur = prompt.getText().toString();
-                        if (!cur.toLowerCase(Locale.ROOT).contains("@ai")) {
-                            prompt.setText(cur.isEmpty() ? "@ai " : "@ai " + cur);
-                            prompt.setSelection(prompt.getText().length());
-                        }
-                        prompt.requestFocus();
-                        return;
-                    }
                     draft.plan = !draft.plan;
                     if (!sid().isEmpty())
                         a.account.edit().putBoolean("plan-mode:" + sid(), draft.plan).apply();
                     controls();
-                });
-        click(
-                view,
-                R.id.sharedReset,
-                () -> {
-                    if (sharedSessionId.isEmpty()) return;
-                    String targetSid = sharedSessionId;
-                    Page.confirm(
-                            a,
-                            "공유 대화 기록과 AI 세션 문맥을 모두 초기화할까요?",
-                            "초기화",
-                            () ->
-                                    a.run(
-                                            () -> a.api.post("/v1/friends/sessions/" + android.net.Uri.encode(targetSid) + "/reset", obj()),
-                                            ignored -> pollShared(true),
-                                            err -> a.notice(a.error(err))));
                 });
         click(
                 view,
@@ -172,11 +147,6 @@ final class Chat {
                 });
         send.setOnClickListener(
                 v -> {
-                    if (!sharedSessionId.isEmpty()) {
-                        if (collapsed) expand();
-                        else sendShared();
-                        return;
-                    }
                     JSONObject active = active();
                     if (!isService() && stopMode(active)) command(active, "cancel");
                     else if (collapsed) expand();
@@ -208,10 +178,8 @@ final class Chat {
                                             >= 0)) return false;
                     if (id == 4 || e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
                         if (e == null
-                                || e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-                            if (!sharedSessionId.isEmpty()) sendShared();
-                            else submit(true, null, null);
-                        }
+                                || e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0)
+                            submit(true, null, null);
                         return true;
                     }
                     return false;
@@ -354,214 +322,42 @@ final class Chat {
         return t != null && draft.text.trim().isEmpty() && draft.files.isEmpty() && !sending;
     }
 
-    String sharedSessionId = "";
-    String sharedPeerName = "";
-    boolean sharedSending;
-    int sharedPollToken;
+    int sharedSyncToken;
 
-    String sharedSid() {
-        return sharedSessionId;
-    }
-
-    void openShared(String sid, String peerName) {
-        if (sid == null || sid.isEmpty()) return;
-        sharedSessionId = sid;
-        sharedPeerName = peerName == null || peerName.isEmpty() ? "공유 대화" : peerName;
-        sharedSending = false;
-        sharedPollToken++;
-        int token = sharedPollToken;
-        View sharedBar = view.findViewById(R.id.sharedBar);
-        View sharedScroll = view.findViewById(R.id.sharedScroll);
-        if (sharedBar != null) sharedBar.setVisibility(View.VISIBLE);
-        if (sharedScroll != null) sharedScroll.setVisibility(View.VISIBLE);
-        view.findViewById(R.id.history).setVisibility(View.GONE);
-        view.findViewById(R.id.empty).setVisibility(View.GONE);
-        prompt.setText("");
-        controls();
-        pollShared(true);
+    void startSharedSync() {
+        sharedSyncToken++;
+        if (!current.has("shared") || sid().isEmpty()) return;
+        int token = sharedSyncToken;
+        String targetSid = sid();
         Runnable loop =
                 new Runnable() {
                     @Override
                     public void run() {
-                        if (token != sharedPollToken || sharedSessionId.isEmpty()) return;
-                        if (a.foreground) pollShared(false);
+                        if (token != sharedSyncToken || !targetSid.equals(sid())) return;
+                        if (a.foreground && !sending && !loading && active() == null) {
+                            a.run(
+                                    () -> a.api.get(S + "/" + targetSid + "/history?include_incomplete=true"),
+                                    data -> {
+                                        if (token != sharedSyncToken || !targetSid.equals(sid())) return;
+                                        List<JSONObject> latest = rows(data, "data");
+                                        if (latest.isEmpty() && !transcript.items.isEmpty()) {
+                                            open(targetSid);
+                                            return;
+                                        }
+                                        boolean changed = latest.size() != transcript.items.size();
+                                        for (JSONObject item : latest) {
+                                            if (!a.account.getBoolean("replaced:" + str(item, "turn_id"), false)) {
+                                                transcript.upsert(item, false);
+                                            }
+                                        }
+                                        if (changed) controls();
+                                    },
+                                    ignored -> {});
+                        }
                         a.ui.postDelayed(this, 2500);
                     }
                 };
         a.ui.postDelayed(loop, 2500);
-    }
-
-    void leaveShared() {
-        if (sharedSessionId.isEmpty()) return;
-        sharedSessionId = "";
-        sharedPeerName = "";
-        sharedSending = false;
-        sharedPollToken++;
-        View sharedBar = view.findViewById(R.id.sharedBar);
-        View sharedScroll = view.findViewById(R.id.sharedScroll);
-        if (sharedBar != null) sharedBar.setVisibility(View.GONE);
-        if (sharedScroll != null) sharedScroll.setVisibility(View.GONE);
-        view.findViewById(R.id.history).setVisibility(View.VISIBLE);
-        controls();
-    }
-
-    void sendShared() {
-        if (sharedSessionId.isEmpty() || sharedSending) return;
-        String content = prompt.getText().toString().trim();
-        if (content.isEmpty()) return;
-        String targetSid = sharedSessionId;
-        sharedSending = true;
-        controls();
-        a.run(
-                () -> a.api.post("/v1/friends/sessions/" + android.net.Uri.encode(targetSid) + "/messages", obj("content", content)),
-                res -> {
-                    sharedSending = false;
-                    if (!targetSid.equals(sharedSessionId)) return;
-                    prompt.setText("");
-                    String notice = str(res, "ai_notice");
-                    if (!notice.isEmpty()) a.notice(notice);
-                    controls();
-                    pollShared(true);
-                    a.loadFriends();
-                },
-                err -> {
-                    sharedSending = false;
-                    controls();
-                    a.notice(a.error(err));
-                });
-    }
-
-    void pollShared(boolean scrollBottom) {
-        String targetSid = sharedSessionId;
-        if (targetSid.isEmpty()) return;
-        a.run(
-                () -> a.api.get("/v1/friends/sessions/" + android.net.Uri.encode(targetSid)),
-                room -> {
-                    if (!targetSid.equals(sharedSessionId)) return;
-                    renderSharedRoom(room, scrollBottom);
-                },
-                err -> {
-                    if (scrollBottom && targetSid.equals(sharedSessionId)) a.notice(a.error(err));
-                });
-    }
-
-    void renderSharedRoom(JSONObject room, boolean scrollBottom) {
-        Appearance t = a.theme;
-        boolean isMaster = room.optBoolean("is_master");
-        JSONObject master = room.optJSONObject("master");
-        JSONObject peer = room.optJSONObject("peer");
-        if (peer != null && !str(peer, "display_name").isEmpty()) {
-            sharedPeerName = str(peer, "display_name");
-            TextView headerTitle = view.findViewById(R.id.headerTitle);
-            if (headerTitle != null) headerTitle.setText(sharedPeerName);
-        }
-        boolean includeCtx = room.optBoolean("shared_ai_include_context", true);
-        TextView roleBadge = view.findViewById(R.id.sharedRoleBadge);
-        TextView ctxBadge = view.findViewById(R.id.sharedCtxBadge);
-        if (roleBadge != null) {
-            roleBadge.setText(isMaster ? "내 AI 세션 (마스터)" : str(master, "display_name") + " AI 세션");
-        }
-        if (ctxBadge != null) {
-            ctxBadge.setText(includeCtx ? "맥락 포함" : "@ai 멘션만");
-        }
-        LinearLayout box = view.findViewById(R.id.sharedMessages);
-        if (box == null) return;
-        box.removeAllViews();
-        for (JSONObject msg : rows(room, "messages")) {
-            String type = str(msg, "sender_type");
-            String content = str(msg, "content");
-            boolean isSelf = "user".equals(type) && msg.optBoolean("is_self");
-            boolean isAi = "ai".equals(type);
-            if ("system".equals(type)) {
-                TextView sys = new TextView(a);
-                sys.setTag("muted");
-                sys.setGravity(Gravity.CENTER);
-                sys.setText(content);
-                sys.setTextColor(t.textMuted);
-                sys.setTextSize(12.5f);
-                sys.setPadding(t.dp(12), t.dp(5), t.dp(12), t.dp(5));
-                sys.setBackground(t.shape(t.bgSubtle, 999, false));
-                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
-                slp.gravity = Gravity.CENTER_HORIZONTAL;
-                slp.topMargin = t.dp(4);
-                slp.bottomMargin = t.dp(8);
-                box.addView(sys, slp);
-                continue;
-            }
-            LinearLayout item = new LinearLayout(a);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(isSelf ? Gravity.END : Gravity.START);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
-            ilp.topMargin = t.dp(6);
-            ilp.bottomMargin = t.dp(6);
-
-            if (isAi) {
-                TextView aiBody = new TextView(a);
-                aiBody.setTextIsSelectable(true);
-                aiBody.setTextColor(t.textMain);
-                aiBody.setTypeface(t.face);
-                aiBody.setTextSize(15f);
-                aiBody.setLineSpacing(t.dp(3), 1.0f);
-                aiBody.setPadding(t.dp(2), t.dp(2), t.dp(2), t.dp(4));
-                a.markdown.setMarkdown(aiBody, content);
-                item.addView(aiBody, new LinearLayout.LayoutParams(-1, -2));
-                box.addView(item, ilp);
-                continue;
-            }
-
-            if (!isSelf) {
-                TextView sender = new TextView(a);
-                sender.setText(str(msg, "sender_name"));
-                sender.setTextColor(t.textMuted);
-                sender.setTypeface(t.face, Typeface.BOLD);
-                sender.setTextSize(12.5f);
-                sender.setPadding(t.dp(4), 0, t.dp(4), t.dp(3));
-                item.addView(sender);
-            }
-
-            TextView bubble = new TextView(a);
-            bubble.setText(content);
-            bubble.setTextIsSelectable(true);
-            bubble.setTypeface(t.face);
-            bubble.setTextSize(15f);
-            bubble.setTextColor(t.textMain);
-            bubble.setLineSpacing(t.dp(2), 1.0f);
-            bubble.setPadding(t.dp(14), t.dp(10), t.dp(14), t.dp(10));
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            float r = t.dp(16);
-            float small = t.dp(4);
-            if (isSelf) {
-                bg.setCornerRadii(new float[]{r, r, r, r, small, small, r, r});
-                bg.setColor(t.bgSubtle);
-            } else {
-                bg.setCornerRadii(new float[]{r, r, r, r, r, r, small, small});
-                bg.setColor(t.bgSurface);
-            }
-            bg.setStroke(1, t.border);
-            bubble.setBackground(bg);
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
-            item.addView(bubble, blp);
-            box.addView(item, ilp);
-        }
-
-        String activeTurn = str(room, "active_turn_id");
-        if (!activeTurn.isEmpty()) {
-            TextView working = new TextView(a);
-            working.setTextColor(t.textMuted);
-            working.setTypeface(t.face);
-            working.setPadding(t.dp(4), t.dp(6), t.dp(4), t.dp(6));
-            if (room.optBoolean("awaiting_master_approval")) {
-                working.setText(isMaster ? "도구/작업 승인이 필요합니다." : "마스터의 승인을 기다리는 중...");
-            } else {
-                working.setText("AI가 답변을 작성하고 있습니다...");
-            }
-            box.addView(working, new LinearLayout.LayoutParams(-1, -2));
-        }
-
-        if (scrollBottom) {
-            ScrollView sv = view.findViewById(R.id.sharedScroll);
-            if (sv != null) sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
-        }
     }
 
     boolean closed() {
@@ -569,37 +365,6 @@ final class Chat {
     }
 
     void controls() {
-        if (!sharedSessionId.isEmpty()) {
-            view.findViewById(R.id.approvalJump).setVisibility(View.GONE);
-            view.findViewById(R.id.editService).setVisibility(View.GONE);
-            view.findViewById(R.id.serviceNotice).setVisibility(View.GONE);
-            view.findViewById(R.id.empty).setVisibility(View.GONE);
-            view.findViewById(R.id.attach).setVisibility(View.GONE);
-            view.findViewById(R.id.model).setVisibility(View.INVISIBLE);
-            view.findViewById(R.id.note).setVisibility(View.GONE);
-            remote.setVisibility(View.GONE);
-            TextView headerTitle = view.findViewById(R.id.headerTitle);
-            TextView headerBadge = view.findViewById(R.id.headerBadge);
-            if (headerTitle != null) headerTitle.setText(sharedPeerName);
-            if (headerBadge != null) headerBadge.setText("공유 대화");
-            Button plan = view.findViewById(R.id.plan);
-            plan.setVisibility(View.VISIBLE);
-            plan.setText("@ai");
-            plan.setContentDescription("@ai 멘션 삽입");
-            plan.setTextColor(a.theme.primary);
-            plan.setTypeface(a.theme.face, Typeface.BOLD);
-            plan.setBackground(a.theme.pill(a.theme.bgSubtle, a.theme.border));
-            plan.setSelected(false);
-            plan.setEnabled(!sharedSending);
-            prompt.setHint("메시지 입력... (@ai 로 AI 호출)");
-            prompt.setEnabled(!sharedSending);
-            send.setImageResource(R.drawable.ic_send);
-            send.setContentDescription("보내기");
-            send.setEnabled(!sharedSending);
-            send.setAlpha(send.isEnabled() ? 1f : .5f);
-            updateHomeSuggestionsVisibility();
-            return;
-        }
         boolean service = isService(),
                 instant = isInstant(),
                 external = current.optBoolean("marui_execution") && remote.isChecked();
@@ -676,7 +441,8 @@ final class Chat {
         plan.setSelected(draft.plan);
         plan.setEnabled(!external && !sending);
         TextView model = view.findViewById(R.id.model);
-        boolean locked = instant || str(current, "backend").matches("codex|claude");
+        boolean sharedEditable = child(current, "shared").optBoolean("can_change_model");
+        boolean locked = (instant || str(current, "backend").matches("codex|claude")) && !sharedEditable;
         model.setEnabled(!locked && !busy && !closed() && !external);
         String level =
                 draft.reason.isEmpty()
@@ -803,7 +569,6 @@ final class Chat {
     }
 
     void open(String id) {
-        leaveShared();
         if (sending || loading) return;
         if (id.isEmpty()) {
             show(obj(), obj());
@@ -862,6 +627,7 @@ final class Chat {
     private void show(JSONObject s, JSONObject data) {
         detach();
         current = s;
+        startSharedSync();
         loading = false;
         sending = false;
         status("");

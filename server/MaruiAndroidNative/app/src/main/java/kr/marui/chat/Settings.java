@@ -274,12 +274,37 @@ final class Settings {
 
     void modelPicker() {
         Page p = new Page(a, "모델 및 추론 수준", Page.Size.SHEET);
+        boolean sharedEditable = child(c.current, "shared").optBoolean("can_change_model");
         modelFields(
                 p,
                 c.draft.model,
                 c.draft.reason,
-                false,
+                sharedEditable,
                 (model, reason) -> {
+                    if (sharedEditable && !c.sid().isEmpty()) {
+                        String sid = c.sid();
+                        p.save(
+                                () -> api.patch(
+                                        "/v1/friends/sessions/" + Uri.encode(sid) + "/model",
+                                        obj(
+                                                "backend", str(model, "backend", "codex"),
+                                                "model", str(model, "id"),
+                                                "reasoning_effort", reason.isEmpty() ? null : reason)),
+                                updated -> {
+                                    c.draft.selectedModel = true;
+                                    c.draft.model = model;
+                                    c.draft.reason = reason;
+                                    try {
+                                        c.current.put("backend", str(updated, "backend"));
+                                        c.current.put("model", str(updated, "model"));
+                                        c.current.put("reasoning_effort", updated.opt("reasoning_effort"));
+                                    } catch (Exception ignored) {
+                                    }
+                                    c.controls();
+                                    p.close();
+                                });
+                        return;
+                    }
                     c.draft.selectedModel = true;
                     c.draft.model = model;
                     c.draft.reason = reason;

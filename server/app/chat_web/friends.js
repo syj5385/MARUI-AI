@@ -5,15 +5,8 @@
     friends: [],
     incoming: [],
     outgoing: [],
-    activeSessionId: null,
-    activeRoom: null,
-    messages: [],
+    watchedSessionId: null,
     streamAbort: null,
-    streamingTurnId: null,
-    streamingText: "",
-    awaitingMasterApproval: false,
-    sending: false,
-    labLoaded: false,
   };
 
   function node(tag, cls, text) {
@@ -69,19 +62,36 @@
     return `${Math.floor(diff / 86400)}일 전`;
   }
 
-  function renderMarkdown(container, text) {
-    if (window.markdownit) {
-      try {
-        if (!renderMarkdown._md) {
-          renderMarkdown._md = window.markdownit({ html: false, linkify: true, breaks: true });
-        }
-        container.innerHTML = renderMarkdown._md.render(String(text || ""));
-        return;
-      } catch {
-        // Fallback to plain text
+  function closeFriendMenus() {
+    document.querySelectorAll(".friend-row-menu").forEach((m) => m.remove());
+  }
+
+  function openFriendRowMenu(anchor, friend) {
+    closeFriendMenus();
+    const menu = node("div", "list-actions friend-row-menu");
+    const resetBtn = node("button", "plain-button", "대화 초기화");
+    resetBtn.type = "button";
+    resetBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeFriendMenus();
+      void resetSharedSession(friend);
+    });
+    const delBtn = node("button", "plain-button friend-action-danger", "친구 삭제");
+    delBtn.type = "button";
+    delBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeFriendMenus();
+      void removeFriend(friend);
+    });
+    menu.append(resetBtn, delBtn);
+    anchor.parentElement.append(menu);
+    const onOutside = (ev) => {
+      if (!menu.contains(ev.target) && ev.target !== anchor) {
+        menu.remove();
+        document.removeEventListener("click", onOutside, true);
       }
-    }
-    container.textContent = String(text || "");
+    };
+    setTimeout(() => document.addEventListener("click", onOutside, true), 0);
   }
 
   function renderDrawerFriends() {
@@ -100,9 +110,10 @@
       settingsBadge.textContent = String(incomingCount);
     }
     if (empty) empty.hidden = state.friends.length > 0;
+    const activeId = window.getActiveSessionId ? window.getActiveSessionId() : state.watchedSessionId;
     list.replaceChildren(
       ...state.friends.map((f) => {
-        const current = Boolean(state.activeSessionId && state.activeSessionId === f.shared_session_id);
+        const current = Boolean(activeId && activeId === f.shared_session_id);
         const li = node("li", "session-row");
         if (current) li.classList.add("is-current");
         const btn = node("button", "session-button");
@@ -123,9 +134,17 @@
         btn.append(title, meta);
         btn.addEventListener("click", () => {
           window.closeChatSidebar?.();
-          if (f.shared_session_id) void openSharedSession(f.shared_session_id);
+          if (f.shared_session_id) void window.openChatSession?.(f.shared_session_id);
         });
-        li.append(btn);
+        const more = node("button", "plain-icon session-more", "···");
+        more.type = "button";
+        more.setAttribute("aria-label", `${f.friend_name} 더보기`);
+        more.title = "더보기";
+        more.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openFriendRowMenu(more, f);
+        });
+        li.append(btn, more);
         return li;
       }),
     );
@@ -194,12 +213,15 @@
           openBtn.addEventListener("click", () => {
             const dlg = $("chat-settings");
             if (dlg && dlg.open) dlg.close();
-            if (f.shared_session_id) void openSharedSession(f.shared_session_id);
+            if (f.shared_session_id) void window.openChatSession?.(f.shared_session_id);
           });
+          const resetBtn = node("button", "plain-button", "초기화");
+          resetBtn.type = "button";
+          resetBtn.addEventListener("click", () => void resetSharedSession(f));
           const delBtn = node("button", "plain-button friend-action-danger", "삭제");
           delBtn.type = "button";
           delBtn.addEventListener("click", () => void removeFriend(f));
-          actions.append(openBtn, delBtn);
+          actions.append(openBtn, resetBtn, delBtn);
           li.append(info, actions);
           return li;
         }),
@@ -217,7 +239,7 @@
       renderDrawerFriends();
       renderFriendsPanel();
     } catch {
-      // Ignore when not logged in yet
+      // Ignore when not logged in
     }
   }
 
@@ -307,12 +329,26 @@
     }
   }
 
+  async function resetSharedSession(friend) {
+    if (!friend?.shared_session_id) return;
+    if (!confirm(`${friend.friend_name}님과의 공유 대화 기록과 AI 문맥을 모두 초기화할까요?`)) return;
+    showStatus("friends-status", "");
+    try {
+      await api(`/v1/friends/sessions/${encodeURIComponent(friend.shared_session_id)}/reset`, { method: "POST" });
+      await refresh();
+      window.reloadActiveSession?.(friend.shared_session_id, true);
+    } catch (err) {
+      showStatus("friends-status", err.message, true);
+      alert(err.message);
+    }
+  }
+
   async function removeFriend(friend) {
     if (!confirm(`${friend.friend_name}님과의 친구 관계와 공유 대화를 삭제할까요?`)) return;
     showStatus("friends-status", "");
     try {
       await api(`/v1/friends/${encodeURIComponent(friend.friendship_id)}`, { method: "DELETE" });
-      if (state.activeSessionId === friend.shared_session_id) leaveSharedView();
+      if (state.watchedSessionId === friend.shared_session_id) stopSharedWatch();
       await refresh();
     } catch (err) {
       showStatus("friends-status", err.message, true);
@@ -325,7 +361,6 @@
       const data = await api("/v1/settings/lab");
       const toggle = $("lab-shared-context-toggle");
       if (toggle) toggle.checked = Boolean(data.shared_ai_include_context);
-      state.labLoaded = true;
     } catch (err) {
       showStatus("lab-status", err.message, true);
     }
@@ -338,10 +373,6 @@
         method: "PUT",
         body: { shared_ai_include_context: Boolean(includeContext) },
       });
-      if (state.activeRoom && state.activeRoom.is_master) {
-        state.activeRoom.shared_ai_include_context = Boolean(data.shared_ai_include_context);
-        renderSharedHeader();
-      }
       showStatus("lab-status", data.shared_ai_include_context
         ? "공유 대화에서 @ai 호출 시 이전 사람 대화 맥락을 함께 전달합니다."
         : "공유 대화에서 @ai가 포함된 메시지만 AI에 전달합니다.");
@@ -350,95 +381,23 @@
     }
   }
 
-  function closeStream() {
+  function stopSharedWatch() {
+    state.watchedSessionId = null;
     if (state.streamAbort) {
       state.streamAbort.abort();
       state.streamAbort = null;
     }
+    renderDrawerFriends();
   }
 
-  function renderSharedHeader() {
-    const room = state.activeRoom;
-    if (!room) return;
-    const roleBadge = $("shared-role-badge");
-    const ctxBadge = $("shared-context-badge");
-    if (roleBadge) roleBadge.textContent = room.is_master ? "내 AI 세션 (마스터)" : `${room.master.display_name} AI 세션`;
-    if (ctxBadge) ctxBadge.textContent = room.shared_ai_include_context ? "맥락 포함" : "@ai 멘션만";
-    const topTitle = $("topbar-session-title");
-    const topBadge = $("topbar-session-badge");
-    if (topTitle) topTitle.textContent = room.peer.display_name;
-    if (topBadge) topBadge.textContent = "공유 대화";
-  }
-
-  function renderSharedMessages(scrollToBottom = true) {
-    const container = $("shared-messages");
-    if (!container) return;
-    const nodes = [];
-    for (const msg of state.messages) {
-      if (msg.sender_type === "system") {
-        nodes.push(node("div", "shared-system-msg", msg.content));
-        continue;
-      }
-      const isSelf = msg.sender_type === "user" && Boolean(msg.is_self);
-      const isAi = msg.sender_type === "ai";
-      if (isAi) {
-        const article = node("article", "message assistant");
-        const content = node("div", "content markdown-body");
-        renderMarkdown(content, msg.content);
-        article.append(content);
-        nodes.push(article);
-        continue;
-      }
-      if (isSelf) {
-        const article = node("article", "message user");
-        const content = node("div", "content");
-        content.textContent = msg.content;
-        article.append(content);
-        nodes.push(article);
-        continue;
-      }
-      const group = node("div", "shared-peer-group");
-      group.append(node("div", "shared-sender-name", msg.sender_name));
-      const article = node("article", "message peer");
-      const content = node("div", "content");
-      content.textContent = msg.content;
-      article.append(content);
-      group.append(article);
-      nodes.push(group);
+  async function watchSharedSession(sessionId) {
+    if (state.watchedSessionId === sessionId && state.streamAbort) {
+      renderDrawerFriends();
+      return;
     }
-
-    if (state.streamingTurnId) {
-      const article = node("article", "message assistant");
-      const content = node("div", "content markdown-body");
-      if (state.streamingText) {
-        renderMarkdown(content, state.streamingText);
-      } else if (state.awaitingMasterApproval) {
-        content.textContent = state.activeRoom && state.activeRoom.is_master
-          ? "도구/작업 승인이 필요합니다. 승인 후 응답이 이어집니다."
-          : "마스터의 승인을 기다리는 중...";
-      } else {
-        content.textContent = "AI가 답변을 작성하고 있습니다...";
-      }
-      article.append(content);
-      nodes.push(article);
-    }
-
-    container.replaceChildren(...nodes);
-    if (scrollToBottom) {
-      const scroller = $("shared-history");
-      if (scroller) scroller.scrollTop = scroller.scrollHeight;
-    }
-  }
-
-  function upsertMessage(msg) {
-    if (!msg || !msg.message_id) return;
-    const idx = state.messages.findIndex((m) => m.message_id === msg.message_id);
-    if (idx >= 0) state.messages[idx] = msg;
-    else state.messages.push(msg);
-  }
-
-  async function startSharedStream(sessionId) {
-    closeStream();
+    stopSharedWatch();
+    state.watchedSessionId = sessionId;
+    renderDrawerFriends();
     const controller = new AbortController();
     state.streamAbort = controller;
     try {
@@ -451,7 +410,6 @@
       if (!res.ok || !res.body) return;
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
-      let eventType = "message";
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -459,165 +417,26 @@
         const chunks = buffer.split("\n\n");
         buffer = chunks.pop() || "";
         for (const chunk of chunks) {
-          eventType = "message";
-          const dataLines = [];
+          let eventType = "message";
           for (const line of chunk.split("\n")) {
             if (line.startsWith("event:")) eventType = line.slice(6).trim();
-            else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
           }
-          if (!dataLines.length) continue;
-          let payload;
-          try {
-            payload = JSON.parse(dataLines.join("\n"));
-          } catch {
-            continue;
+          if (eventType === "sync" || eventType === "reset") {
+            window.reloadActiveSession?.(sessionId, eventType === "reset");
+            void refresh();
+          } else if (eventType === "closed") {
+            stopSharedWatch();
+            void refresh();
           }
-          handleStreamEvent(sessionId, eventType, payload);
         }
       }
     } catch (err) {
       if (err && err.name === "AbortError") return;
     }
-    if (state.activeSessionId === sessionId && state.streamAbort === controller) {
+    if (state.watchedSessionId === sessionId && state.streamAbort === controller) {
       setTimeout(() => {
-        if (state.activeSessionId === sessionId) void startSharedStream(sessionId);
-      }, 2000);
-    }
-  }
-
-  function handleStreamEvent(sessionId, eventType, payload) {
-    if (state.activeSessionId !== sessionId) return;
-    if (eventType === "message" && payload.message) {
-      upsertMessage(payload.message);
-      if (payload.message.sender_type === "ai" && payload.turn_id === state.streamingTurnId) {
-        state.streamingTurnId = null;
-        state.streamingText = "";
-        state.awaitingMasterApproval = false;
-      }
-      renderSharedMessages(true);
-      void refresh();
-    } else if (eventType === "ai_delta" && payload.text) {
-      state.streamingTurnId = payload.turn_id || state.streamingTurnId;
-      state.streamingText += payload.text;
-      renderSharedMessages(true);
-    } else if (eventType === "ai_status") {
-      state.streamingTurnId = payload.turn_id || state.streamingTurnId;
-      state.awaitingMasterApproval = payload.status === "awaiting_master_approval";
-      renderSharedMessages(true);
-    } else if (eventType === "ai_approval") {
-      state.streamingTurnId = payload.turn_id || state.streamingTurnId;
-      state.awaitingMasterApproval = true;
-      renderSharedMessages(true);
-    } else if (eventType === "ai_done") {
-      state.streamingTurnId = null;
-      state.streamingText = "";
-      state.awaitingMasterApproval = false;
-      renderSharedMessages(true);
-    } else if (eventType === "reset") {
-      state.messages = payload.message ? [payload.message] : [];
-      state.streamingTurnId = null;
-      state.streamingText = "";
-      state.awaitingMasterApproval = false;
-      renderSharedMessages(true);
-      void refresh();
-    } else if (eventType === "closed") {
-      leaveSharedView();
-      void refresh();
-    }
-  }
-
-  async function openSharedSession(sessionId) {
-    const view = $("shared-chat-view");
-    const history = $("history");
-    const composer = $("composer-area");
-    if (!view) return;
-    window.closeChatSidebar?.();
-    showStatus("shared-status", "");
-    try {
-      const room = await api(`/v1/friends/sessions/${encodeURIComponent(sessionId)}`);
-      state.activeSessionId = sessionId;
-      state.activeRoom = room;
-      state.messages = room.messages || [];
-      state.streamingTurnId = room.active_turn_id || null;
-      state.streamingText = "";
-      state.awaitingMasterApproval = Boolean(room.awaiting_master_approval);
-      if (history) history.hidden = true;
-      if (composer) composer.hidden = true;
-      view.hidden = false;
-      renderDrawerFriends();
-      renderSharedHeader();
-      renderSharedMessages(true);
-      void startSharedStream(sessionId);
-      $("shared-prompt")?.focus();
-    } catch (err) {
-      showStatus("shared-status", err.message, true);
-    }
-  }
-
-  function leaveSharedView() {
-    closeStream();
-    state.activeSessionId = null;
-    state.activeRoom = null;
-    state.messages = [];
-    state.streamingTurnId = null;
-    state.streamingText = "";
-    state.awaitingMasterApproval = false;
-    const view = $("shared-chat-view");
-    const history = $("history");
-    const composer = $("composer-area");
-    if (view) view.hidden = true;
-    if (history) history.hidden = false;
-    if (composer) composer.hidden = false;
-    renderDrawerFriends();
-  }
-
-  async function sendSharedMessage() {
-    if (state.sending || !state.activeSessionId) return;
-    const input = $("shared-prompt");
-    if (!input) return;
-    const content = input.value.trim();
-    if (!content) return;
-    state.sending = true;
-    showStatus("shared-status", "");
-    try {
-      const res = await api(`/v1/friends/sessions/${encodeURIComponent(state.activeSessionId)}/messages`, {
-        method: "POST",
-        body: { content },
-      });
-      input.value = "";
-      if (res.message) upsertMessage(res.message);
-      if (res.ai_turn_id) {
-        state.streamingTurnId = res.ai_turn_id;
-        state.streamingText = "";
-        state.awaitingMasterApproval = false;
-      }
-      if (res.ai_notice) showStatus("shared-status", res.ai_notice, true);
-      renderSharedMessages(true);
-      void refresh();
-    } catch (err) {
-      showStatus("shared-status", err.message, true);
-    } finally {
-      state.sending = false;
-      input.focus();
-    }
-  }
-
-  async function resetSharedSession() {
-    if (!state.activeSessionId) return;
-    if (!confirm("공유 대화 기록과 AI 세션 문맥을 모두 초기화할까요?")) return;
-    showStatus("shared-status", "");
-    try {
-      const res = await api(`/v1/friends/sessions/${encodeURIComponent(state.activeSessionId)}/reset`, {
-        method: "POST",
-      });
-      state.messages = res.message ? [res.message] : [];
-      state.streamingTurnId = null;
-      state.streamingText = "";
-      state.awaitingMasterApproval = false;
-      renderSharedMessages(true);
-      void refresh();
-    } catch (err) {
-      showStatus("shared-status", err.message, true);
+        if (state.watchedSessionId === sessionId) void watchSharedSession(sessionId);
+      }, 2500);
     }
   }
 
@@ -635,29 +454,6 @@
         void saveLabSettings(labToggle.checked);
       });
     }
-    const sendBtn = $("shared-send");
-    if (sendBtn) sendBtn.addEventListener("click", () => void sendSharedMessage());
-    const prompt = $("shared-prompt");
-    if (prompt) {
-      prompt.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-          e.preventDefault();
-          void sendSharedMessage();
-        }
-      });
-    }
-    const mentionBtn = $("shared-mention-ai");
-    if (mentionBtn && prompt) {
-      mentionBtn.addEventListener("click", () => {
-        const cur = prompt.value;
-        if (!/(?:^|\s)@ai(?:\s|$)/i.test(cur)) {
-          prompt.value = cur ? `@ai ${cur}` : "@ai ";
-        }
-        prompt.focus();
-      });
-    }
-    const resetBtn = $("shared-reset-btn");
-    if (resetBtn) resetBtn.addEventListener("click", () => void resetSharedSession());
   }
 
   if (document.readyState === "loading") {
@@ -669,8 +465,8 @@
   window.friendsUI = {
     refresh,
     loadLabSettings,
-    openSharedSession,
-    leaveSharedView,
-    isActive: () => Boolean(state.activeSessionId),
+    watchSharedSession,
+    stopSharedWatch,
+    leaveSharedView: stopSharedWatch,
   };
 })();

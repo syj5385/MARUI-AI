@@ -1223,7 +1223,7 @@ function bindSettingsPicker() {
     }
   });
   el("cancel-model-dialog").addEventListener("click", () => dialog.close());
-  el("apply-model-dialog").addEventListener("click", () => {
+  el("apply-model-dialog").addEventListener("click", async () => {
     const modelSelect = el("model");
     const reasonSelect = el("reasoning");
     if (!modelSelect.disabled) {
@@ -1233,6 +1233,24 @@ function bindSettingsPicker() {
         setReasons(targetReason);
       } else {
         reasonSelect.value = targetReason;
+      }
+      if (selected?.shared?.can_change_model) {
+        const picked = selectedModel();
+        if (picked) {
+          try {
+            const updated = await api("/v1/friends/sessions/" + encodeURIComponent(selected.session_id) + "/model", {
+              method: "PATCH",
+              body: JSON.stringify({
+                backend: picked.backend,
+                model: picked.id,
+                reasoning_effort: targetReason || null,
+              }),
+            });
+            selected = { ...selected, ...updated };
+          } catch (error) {
+            showFeedback(describe(error), true);
+          }
+        }
       }
       updateControls();
     }
@@ -1295,8 +1313,9 @@ function updateControls() {
   el("edit-service").hidden = !serviceChannel || selected.status === "closed";
   const locked = selected?.instant || selected?.backend === "codex" || selected?.backend === "claude";
   const closed = ["closed", "expired"].includes(selected?.status);
-  const provider = selected ? models.some((entry) => entry.backend === selected.backend) || agentOptions.length > 0 : !!selectedModel();
-  el("model").disabled = serviceChannel || busy || locked || closed || !provider;
+  const sharedCanChangeModel = Boolean(selected?.shared?.can_change_model);
+  const provider = selected ? models.some((entry) => entry.backend === selected.backend) || agentOptions.length > 0 || sharedCanChangeModel : !!selectedModel();
+  el("model").disabled = serviceChannel || busy || (locked && !sharedCanChangeModel) || closed || !provider;
   el("reasoning").disabled = el("model").disabled || el("reasoning").options.length < 2;
   const button = el("settings-picker");
   button.disabled = el("model").disabled;
@@ -2890,9 +2909,10 @@ function bindMessageCopy(button, text, label) {
   });
 }
 
-function appendMessage(role, content, files = [], timestamp) {
+function appendMessage(role, content, files = [], timestamp, senderLabel = null) {
+  const isHuman = role === "user" || role === "peer";
   const article = node("article", "message " + role);
-  const header = node("header", "", role === "user" ? "나" : names[selected?.backend] || "응답");
+  const header = node("header", "", role === "peer" ? (senderLabel || "친구") : role === "user" ? "나" : names[selected?.backend] || "응답");
   const timeEl = node("time", "message-time");
   const text = node("div", "content");
   renderMessage(text, content);
@@ -2909,7 +2929,7 @@ function appendMessage(role, content, files = [], timestamp) {
     article.append(header, text, footer);
   } else {
     header.append(timeEl);
-    if (role === "user" && content?.trim()) {
+    if (isHuman && content?.trim()) {
       const copy = window.actionIcon(node("button", "message-copy"), "copy", "보낸 내용 복사");
       bindMessageCopy(copy, text, "보낸 내용");
       header.append(copy);
@@ -2917,8 +2937,8 @@ function appendMessage(role, content, files = [], timestamp) {
     article.append(header, text);
   }
   setMessageTime(text, timestamp);
-  if (timestamp && role === "user") article.dataset.turnCreated = timestamp;
-  if (role === "user" && files.length) {
+  if (timestamp && isHuman) article.dataset.turnCreated = timestamp;
+  if (isHuman && files.length) {
     const list = node("ul", "attachment-list");
     for (const file of files) {
       if (file.kind !== "image" || !(file.url || file.frames?.[0])) list.append(node("li", "", file.name));
@@ -3699,7 +3719,8 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
     if (turn.external_request_id) restoredRequests.add(turn.external_request_id);
     let userArticle = null;
     if (turn.input?.content) {
-      userArticle = appendMessage("user", turn.input.content, turn.input.attachments, turn.created_at).parentElement;
+      const msgRole = (turn.sender_owner_id && turn.is_self === false) ? "peer" : "user";
+      userArticle = appendMessage(msgRole, turn.input.content, turn.input.attachments, turn.created_at, turn.sender_name).parentElement;
       if (turn.turn_id) userArticle.dataset.turnId = turn.turn_id;
       if (fragment) fragment.append(userArticle);
       contextMarker(userArticle, turn.context_event);
@@ -3744,6 +3765,11 @@ function closeSidebar() {
   setSidebar(false);
 }
 window.closeChatSidebar = closeSidebar;
+window.openChatSession = (id) => openSession(id);
+window.getActiveSessionId = () => selected?.session_id || null;
+window.reloadActiveSession = (id, force = false) => {
+  if (selected?.session_id === id && (force || !sending)) void openSession(id);
+};
 
 function setSidebar(open, keepHistory = false) {
   const sidebar = el("sidebar");
@@ -3886,7 +3912,6 @@ function renderFirstSetup(setup, sid) {
 }
 
 async function openSession(id) {
-  window.friendsUI?.leaveSharedView();
   const other = panes.other(window);
   if (other && other.visibleSessionId() === id) {
     closeSidebar();
@@ -3900,6 +3925,8 @@ async function openSession(id) {
   if (token !== viewToken) return;
   switchPromptDraft(id);
   selected = session;
+  if (session.shared) window.friendsUI?.watchSharedSession(session.session_id);
+  else window.friendsUI?.stopSharedWatch();
   changeJobSession(selected.session_id);
   if (session.title_pending) void watchTitle(id);
   unreadSessions.delete(session.session_id);
@@ -5076,6 +5103,9 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
     if (state.superseded) {
       state.userEl?.remove();
       state.textEl?.parentElement?.remove();
+    } else if (result.human_only) {
+      state.textEl?.parentElement?.remove();
+      state.indicator?.hide?.();
     } else {
       ensureBubble();
       if (isViewing() && state.raw) {

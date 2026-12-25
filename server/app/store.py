@@ -1147,6 +1147,15 @@ class Store:
                 await self.run("ALTER TABLE clients ADD COLUMN claude_access INTEGER NOT NULL DEFAULT 0 CHECK(claude_access IN (0,1))")
             if not any(row["name"] == "display_name" for row in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN display_name TEXT")
+            turn_cols = {row["name"] for row in await self.all("PRAGMA table_info(turns)")}
+            if "sender_owner_id" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN sender_owner_id TEXT")
+            if "sender_name" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN sender_name TEXT")
+            if "human_only" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN human_only INTEGER NOT NULL DEFAULT 0")
+            if "display_input" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN display_input TEXT")
             from .document_files import recover
             await recover(self)
             self.rollback_actions = ExitStack()

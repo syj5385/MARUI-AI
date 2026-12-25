@@ -319,12 +319,27 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         root.setVisibility(queued ? View.GONE : View.VISIBLE);
         root.getLayoutParams().height = queued ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
         LinearLayout user = root.findViewById(R.id.user), box = root.findViewById(R.id.contentBox);
+        boolean isPeer = !str(t, "sender_owner_id").isEmpty() && !t.optBoolean("is_self", true);
+        boolean humanOnly = t.optBoolean("human_only");
         user.setVisibility(
                 question.isEmpty() && arr(in, "attachments").length() == 0
                         ? View.GONE
                         : View.VISIBLE);
-        user.setBackground(theme.bubbleShape(theme.bgSubtle, true));
-        ((TextView) root.findViewById(R.id.author)).setText("나");
+        LinearLayout.LayoutParams ulp = (LinearLayout.LayoutParams) user.getLayoutParams();
+        ulp.gravity = isPeer ? Gravity.START : Gravity.END;
+        user.setLayoutParams(ulp);
+        if (isPeer) {
+            android.graphics.drawable.GradientDrawable peerBg = new android.graphics.drawable.GradientDrawable();
+            float r = theme.dp(16), small = theme.dp(4);
+            peerBg.setCornerRadii(new float[]{r, r, r, r, r, r, small, small});
+            peerBg.setColor(theme.bgSurface);
+            peerBg.setStroke(1, theme.border);
+            user.setBackground(peerBg);
+            ((TextView) root.findViewById(R.id.author)).setText(str(t, "sender_name", "친구"));
+        } else {
+            user.setBackground(theme.bubbleShape(theme.bgSubtle, true));
+            ((TextView) root.findViewById(R.id.author)).setText("나");
+        }
         ((TextView) root.findViewById(R.id.time)).setText(time(str(t, "created_at")));
         TextView sent = root.findViewById(R.id.requestText);
         StringBuilder names = new StringBuilder();
@@ -339,6 +354,26 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             sent.setTag(R.id.requestText, tid);
         }
         click(root, R.id.copy, () -> a.copy(question));
+        if (humanOnly) {
+            root.findViewById(R.id.sender).setVisibility(View.GONE);
+            View wp = root.findViewById(R.id.workProgress);
+            if (wp != null) wp.setVisibility(View.GONE);
+            root.findViewById(R.id.historyToggle).setVisibility(View.GONE);
+            root.findViewById(R.id.historyItems).setVisibility(View.GONE);
+            root.findViewById(R.id.pendingApprovals).setVisibility(View.GONE);
+            root.findViewById(R.id.workText).setVisibility(View.GONE);
+            box.setVisibility(View.GONE);
+            extra.setVisibility(View.GONE);
+            root.findViewById(R.id.footer).setVisibility(View.GONE);
+            actions.setVisibility(View.GONE);
+            return;
+        }
+        root.findViewById(R.id.sender).setVisibility(View.VISIBLE);
+        root.findViewById(R.id.pendingApprovals).setVisibility(View.VISIBLE);
+        box.setVisibility(View.VISIBLE);
+        extra.setVisibility(View.VISIBLE);
+        root.findViewById(R.id.footer).setVisibility(View.VISIBLE);
+        actions.setVisibility(View.VISIBLE);
         String source = backend(str(c.current, "backend"));
         if (t.has("schedule_result")) source = "예약 실행";
         else if (t.has("job")) source = "도구 실행";
@@ -350,7 +385,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         boolean hasCards = cards.getChildCount() > 0;
         // AI assistant text sits directly on bgBase across full width; cards are reserved for interactive visualizations & secrets.
         box.setBackground(null);
-        box.setPadding(0, theme.dp(4), 0, theme.dp(4));
+        box.setPadding(0, theme.dp(2), 0, theme.dp(2));
         ((MessageLayout) root).setCardPercent(theme.percent);
         work(root, t);
         LinearLayout pending = root.findViewById(R.id.pendingApprovals);
