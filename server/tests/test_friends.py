@@ -72,11 +72,11 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     assert changed.status_code == 200, changed.text
     assert changed.json()["model"] == master_sess["model"]
 
-    # 5. Human-only messages via normal POST /v1/sessions/{sid}/chat
+    # 5. Human-only messages via normal POST /v1/sessions/{sid}/chat with silent=True
     m1 = await client.post(
         f"/v1/sessions/{sid}/chat",
         headers=master_headers,
-        json={"message": "오늘 저녁 뭐 먹을까?"},
+        json={"message": "오늘 저녁 뭐 먹을까?", "silent": True},
     )
     assert m1.status_code == 200
     assert m1.json()["human_only"] is True
@@ -85,7 +85,7 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     m2 = await client.post(
         f"/v1/sessions/{sid}/chat",
         headers=guest_headers,
-        json={"message": "파스타 어때?"},
+        json={"message": "파스타 어때?", "silent": True},
     )
     assert m2.status_code == 200
     assert m2.json()["human_only"] is True
@@ -98,11 +98,11 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     assert guest_hist[0]["is_self"] is False and guest_hist[0]["sender_name"] == "마스터영준"
     assert guest_hist[1]["is_self"] is True
 
-    # 6. invoke_ai=True with lab toggle ON (default) includes prior human context in model input, clean display_input in history
+    # 6. Default (silent=False) with lab toggle ON includes prior silent human context in model input, clean display_input in history
     m3 = await client.post(
         f"/v1/sessions/{sid}/chat",
         headers=guest_headers,
-        json={"message": "강남역 파스타 추천해줘", "invoke_ai": True},
+        json={"message": "강남역 파스타 추천해줘"},
     )
     assert m3.status_code == 200, m3.text
     assert not m3.json().get("human_only")
@@ -123,15 +123,16 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     )
     assert locked.status_code == 409
 
-    # 7. Lab toggle OFF -> invoke_ai=True sends only the triggering message
+    # 7. Lab toggle OFF -> default AI request sends only the triggering message (excluding prior silent messages)
     assert (await client.put("/v1/settings/lab", headers=master_headers, json={"shared_ai_include_context": False})).status_code == 200
-    await client.post(f"/v1/sessions/{sid}/chat", headers=master_headers, json={"message": "맥락 제외 테스트"})
+    await client.post(f"/v1/sessions/{sid}/chat", headers=master_headers, json={"message": "맥락 제외 테스트", "silent": True})
     m4 = await client.post(
         f"/v1/sessions/{sid}/chat",
         headers=guest_headers,
-        json={"message": "단건 질문 테스트", "invoke_ai": True},
+        json={"message": "단건 질문 테스트"},
     )
     assert m4.status_code == 200
+    assert not m4.json().get("human_only")
     tid4 = m4.json()["turn_id"]
     raw_turn2 = await db.one("SELECT input FROM turns WHERE turn_id=?", (tid4,))
     assert "[공유 대화 맥락]" not in raw_turn2["input"]

@@ -41,19 +41,12 @@
                     android:scaleType="fitCenter"
                     android:importantForAccessibility="no" />
                 <TextView
-                    android:id="@+id/headerTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:tag="heading"
-                    android:text="@string/app_name" />
-                <TextView
                     android:id="@+id/headerBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:singleLine="true"
                     android:paddingHorizontal="8dp"
                     android:paddingVertical="2dp"
                     android:tag="badge-sec"

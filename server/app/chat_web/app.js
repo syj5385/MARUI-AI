@@ -1289,44 +1289,39 @@ el("plan-toggle").addEventListener("click", () => {
   updateControls();
 });
 
-function aiEnabled() {
-  return Boolean(selected?.shared) && localStorage.getItem("ai-mode:" + selected.session_id) === "1";
+function silentEnabled() {
+  return Boolean(selected?.shared) && localStorage.getItem("silent-mode:" + selected.session_id) === "1";
 }
-el("ai-toggle")?.addEventListener("click", () => {
+el("silent-toggle")?.addEventListener("click", () => {
   if (!selected?.shared) return;
-  const on = !aiEnabled();
-  localStorage.setItem("ai-mode:" + selected.session_id, on ? "1" : "0");
+  const on = !silentEnabled();
+  localStorage.setItem("silent-mode:" + selected.session_id, on ? "1" : "0");
   updateControls();
 });
 
 function updateControls() {
+  const serviceChannel = isServiceChannel();
+  const showSilent = Boolean(selected?.shared) && !serviceChannel;
+  const silentOn = showSilent && silentEnabled();
+  const silentBtn = el("silent-toggle");
+  if (silentBtn) {
+    silentBtn.hidden = !showSilent;
+    silentBtn.setAttribute("aria-pressed", String(silentOn));
+    silentBtn.classList.toggle("sec-on", silentOn);
+    silentBtn.textContent = "Silent";
+    silentBtn.disabled = sending || useMaruiExecution();
+  }
   const plan = planEnabled();
   const planBtn = el("plan-toggle");
+  planBtn.hidden = silentOn;
   planBtn.setAttribute("aria-pressed", String(plan));
   planBtn.classList.toggle("sec-on", plan);
   planBtn.textContent = "✦ Plan";
   planBtn.disabled = sending || useMaruiExecution();
-  const serviceChannel = isServiceChannel();
-  const aiBtn = el("ai-toggle");
-  if (aiBtn) {
-    const showAi = Boolean(selected?.shared) && !serviceChannel;
-    const aiOn = aiEnabled();
-    aiBtn.hidden = !showAi;
-    aiBtn.setAttribute("aria-pressed", String(aiOn));
-    aiBtn.classList.toggle("sec-on", aiOn);
-    aiBtn.textContent = "✦ AI";
-    aiBtn.disabled = sending || useMaruiExecution();
-  }
   const active = activeTurnFor();
   const busy = isCurrentBusy();
-  const topTitle = el("topbar-session-title");
   const topBadge = el("topbar-session-badge");
   const modeBadge = el("sidebar-mode-badge");
-  if (topTitle) {
-    topTitle.textContent = selected
-      ? (selected.instant ? "Instant" : (selected.name || "일반 대화"))
-      : "마루 AI";
-  }
   if (topBadge) {
     const backendName = selected?.backend ? (names[selected.backend] || selected.backend) : "";
     topBadge.textContent = serviceChannel ? "서비스" : selected?.instant ? "Instant" : (backendName || "온라인");
@@ -5336,8 +5331,9 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       }
     }
     if (token === viewToken) setModelControls();
-    const payload = { message, async: true, plan_mode: planMode };
-    if (targetSession?.shared && aiEnabled()) payload.invoke_ai = true;
+    const silentMode = Boolean(targetSession?.shared) && silentEnabled() && !clarificationTurn;
+    const payload = { message, async: true, plan_mode: silentMode ? false : planMode };
+    if (silentMode) payload.silent = true;
     if (clarificationTurn) payload.reply_to_clarification = clarificationTurn;
     if (autoTitle) payload.auto_title = true;
     if (files.length) payload.attachments = files;

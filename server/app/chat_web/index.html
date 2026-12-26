@@ -19,17 +19,17 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=v1.0.0">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=v1.0.0-friend7">
+  <link rel="stylesheet" href="/conversions/style.css?v=v1.0.0-friend8">
   <script src="/conversions/theme.js?v=v1.0.0"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=v1.0.0-friend8"></script>
+  <script defer src="/conversions/app.js?v=v1.0.0-friend9"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
   <script defer src="/conversions/skills.js?v=skill-review-1"></script>
-  <script defer src="/conversions/friends.js?v=6"></script>
+  <script defer src="/conversions/friends.js?v=7"></script>
 </head>
 <body>
   <header class="topbar chat-topbar">
@@ -37,7 +37,6 @@
     <div class="brand-group">
       <button id="brand-home" class="brand-cat" type="button" aria-label="새 대화 (길게 누르면 개선 요구사항)" title="새 대화 (길게 누르면 개선 요구사항)">
         <span class="logo-cat-mark topbar-logo-cat" aria-hidden="true"></span>
-        <span id="topbar-session-title" class="header-session-title">마루 AI</span>
         <span id="topbar-session-badge" class="badge-sec">온라인</span>
       </button>
     </div>
@@ -222,8 +221,8 @@
                   <button id="attach-file" class="plain-icon attach-icon-btn" type="button" aria-label="파일 첨부" title="파일 첨부"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span>파일 첨부</span></button>
                 </div>
               </div>
+              <button id="silent-toggle" class="pill-btn" type="button" aria-label="Silent 모드. 켜면 AI가 응답하지 않고 친구와만 대화합니다." aria-pressed="false" title="켜고 보내면 AI가 응답하지 않습니다" hidden>Silent</button>
               <button id="plan-toggle" class="pill-btn" type="button" aria-label="Plan 모드. Ubuntu Runner 셸과 문서 변경은 계획 승인 전에도 실행됩니다." aria-pressed="false" title="계획 검토 · Ubuntu Runner 셸과 문서 변경은 승인 전에도 실행 가능">Plan</button>
-              <button id="ai-toggle" class="pill-btn" type="button" aria-label="AI 응답 요청" aria-pressed="false" title="켜고 보내면 AI가 답변합니다" hidden>✦ AI</button>
             </div>
             <div class="send-actions">
               <button id="settings-picker" class="pill-btn settings-trigger" type="button" aria-label="모델과 추론 수준 선택" aria-haspopup="dialog" aria-controls="model-dialog">
@@ -690,11 +689,11 @@
             <h4 class="section-label">공유 대화 AI 맥락 전달</h4>
             <label class="option lab-toggle-row">
               <input id="lab-shared-context-toggle" type="checkbox" checked>
-              <span>AI 버튼 요청 시 직전 사람 간 대화 맥락 함께 전달</span>
+              <span>AI 응답 시 직전 사람 간 대화(Silent) 맥락 함께 전달</span>
             </label>
             <p class="muted option-help">
-              켜짐: 직전 AI 응답 이후 두 사람이 주고받은 메시지를 함께 묶어 마스터 AI 세션에 전달합니다.<br>
-              꺼짐: AI 버튼을 켜고 보낸 메시지 1건만 마스터 AI 세션에 전달합니다.<br>
+              켜짐: 직전 AI 응답 이후 Silent 모드로 두 사람이 주고받은 메시지를 함께 묶어 마스터 AI 세션에 전달합니다.<br>
+              꺼짐: AI에게 보낸 메시지 1건만 마스터 AI 세션에 전달합니다.<br>
               (내가 마스터인 공유 대화방에 즉시 적용됩니다.)
             </p>
           </div>
