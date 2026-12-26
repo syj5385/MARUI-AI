@@ -26,7 +26,8 @@ python3 scripts/publish_android_apk.py app-release.apk \
 
 `main`이 갱신되면 Mac의 self-hosted Runner에서 변경된 Gateway 서비스와 `MaruiAndroidNative`를 배포합니다. 병합 전 PR 검사는 GitHub 호스팅 Runner에서 실행합니다. PR 병합으로만 배포하려면 GitHub에서 `main`에 PR을 요구하는 규칙을 설정합니다.
 
-- 운영 저장소는 기본적으로 `~/Desktop/LLMServer`입니다. 별도 경로는 저장소 변수 `MARUI_REPO_DIR`로 지정합니다. 운영 저장소의 `main`은 작업의 커밋까지 fast-forward할 수 있어야 합니다. `server/`에 커밋되지 않은 변경이 있으면 배포가 중단되므로 개발은 별도 작업 복제본에서 진행합니다. 운영 Compose 목록은 `MARUI_COMPOSE_FILES`로 지정할 수 있습니다.
+- 개발 작업은 `~/Desktop/LLMServer`에서 진행합니다. GitHub Actions와 수동 운영 배포 스크립트는 `~/Desktop/LLMServer-production`을 기본 운영 체크아웃으로 사용합니다. GitHub Actions에서는 저장소 변수 `MARUI_REPO_DIR`로 운영 경로를 지정할 수 있습니다. 운영 체크아웃의 `main`은 배포 커밋까지 fast-forward할 수 있어야 합니다.
+- 운영 Compose 명령은 운영 체크아웃의 `server/`에서 실행합니다. `.env`, `compose.yaml`, `Caddyfile`, Firebase 설정 등 호스트 전용 파일은 운영 체크아웃에서 관리합니다. 운영 Compose 목록은 `MARUI_COMPOSE_FILES`로 지정할 수 있습니다.
 - Runner는 Docker Desktop의 `desktop-linux` 컨텍스트와 로컬 `household-ledger-android-builder:1` 이미지를 사용합니다. 빌더를 바꾸려면 `MARUI_ANDROID_BUILDER_IMAGE`를 설정합니다. 공개 베이스 이미지는 Runner의 해당 작업에서 키체인 없이 가져옵니다. 서명에는 기본적으로 `~/.android/marui-release/` 아래 기존 키와 암호 파일을 사용합니다.
 - APK를 게시할 때 운영 Gateway에서 현재 버전을 조회합니다. `versionCode`와 숫자로 된 `versionName`의 마지막 자리 값을 각각 1 올립니다. 예를 들어 `1.0.17` / `69`는 `1.0.18` / `70`이 됩니다. 첫 게시에는 Gradle 기본값을 사용하며, Gradle 파일에는 버전 증가분을 기록하지 않습니다.
 - 배포는 기존 최소 지원 버전과 강제 업데이트 설정을 유지합니다. 빌드된 APK의 버전과 서명을 검사한 뒤 게시하고, 다운로드 검증을 통과한 버전으로 GitHub Release를 만듭니다.
@@ -517,7 +518,7 @@ Codex, Antigravity, Claude Code를 하나의 HTTPS Gateway로 사용하는 LLM �
 
 로컬 서버 바로가기 · [서버 안내](https://localhost:5447/guides) · [웹 대화](https://localhost:5447/conversions) · [키 관리](https://localhost:5447/keys)
 
-서버 작업 경로는 `~/Desktop/LLMServer/server`입니다. 이 폴더에서 Docker Compose 명령을 실행합니다.
+개발 코드는 `~/Desktop/LLMServer/server`에 있습니다. 운영 Docker Compose 명령은 `~/Desktop/LLMServer-production/server`에서 실행합니다.
 
 Android 채팅 앱은 [MaruiAndroid](../MaruiAndroid/README.md)에서 개발합니다. Android Studio에서 해당 폴더를 열면 됩니다.
 
@@ -922,10 +923,10 @@ Gateway의 BackendManager는 제공자와 인스턴스 이름으로 연결을 �
 
 1. **관리자 키 관리**(`/keys`)에서 새 키를 발급하거나 기존 키의 **수정**을 엽니다. **모델 접근 → Claude Code**를 선택하고 발급 또는 저장합니다.
 2. 발급 결과 또는 키 수정 화면의 **Claude Code 로그인**에서 명령을 복사합니다. 저장 후 창이 닫혔다면 같은 키의 **수정**을 다시 열면 됩니다.
-3. 서버 터미널에서 `LLMServer/server` 폴더로 이동한 뒤 복사한 명령을 실행합니다. 아래 예시의 `OWNER_ID`는 화면에 표시된 `owner_`로 시작하는 식별자입니다. `gw_`로 시작하는 비밀 키를 넣지 마세요.
+3. 서버 터미널에서 `~/Desktop/LLMServer-production/server` 폴더로 이동한 뒤 복사한 명령을 실행합니다. 아래 예시의 `OWNER_ID`는 화면에 표시된 `owner_`로 시작하는 식별자입니다. `gw_`로 시작하는 비밀 키를 넣지 마세요.
 
    ```sh
-   cd ~/Desktop/LLMServer/server
+   cd ~/Desktop/LLMServer-production/server
    docker compose exec claude marui-claude OWNER_ID login
    ```
 
