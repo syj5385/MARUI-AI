@@ -395,6 +395,7 @@ public final class MainActivity extends Activity {
         usageAllowed = false;
         if (secondary != null) closePane(secondary);
         primary.reset();
+        if (media != null) media.clearCache();
         media = new Media(this);
         account = null;
         general = obj();

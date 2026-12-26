@@ -32,7 +32,7 @@ from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstr
 from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
 from . import skill_review, skill_versions, skill_format, skill_edits, skill_history, session_skills
 from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
-from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language, android_updates
+from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language, android_updates, image_thumbs
 from .terminal_activity import activity as terminal_activity
 from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
@@ -4925,7 +4925,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         }), who)
 
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/images/{source}/{position}")
-    async def turn_image(session_id: str, turn_id: str, source: Literal["user", "assistant"], position: int, who=Owner):
+    async def turn_image(session_id: str, turn_id: str, source: Literal["user", "assistant"], position: int, request: Request, thumb: bool = False, who=Owner):
         async with db.lock:
             await session_row_for_member(who["owner_id"], session_id)
             row = await turn_row(session_id, turn_id)
@@ -4939,13 +4939,23 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     image = {"mime": "image/jpeg", "data": base64.b64decode(files[position]["frames"][0])}
         if image is None:
             raise ApiError("image_not_found", 404)
-        return Response(image["data"], media_type=image["mime"], headers={
-            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        body_data, body_mime = image["data"], image["mime"]
+        if thumb:
+            body_data, body_mime = await image_thumbs.get_or_create_thumbnail(
+                db, f"img:{turn_id}:{source}:{position}", turn_id, body_data, body_mime,
+            )
+        cache_hdrs, etag = image_thumbs.cache_headers(request, body_data)
+        headers = {
+            **cache_hdrs,
+            "X-Content-Type-Options": "nosniff",
             "Cross-Origin-Resource-Policy": "same-origin",
-        })
+        }
+        if etag and image_thumbs.etag_matches(request, etag):
+            return Response(status_code=304, headers=headers)
+        return Response(body_data, media_type=body_mime, headers=headers)
 
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/uploads/{position}")
-    async def turn_upload(session_id: str, turn_id: str, position: int, who=Owner):
+    async def turn_upload(session_id: str, turn_id: str, position: int, request: Request, thumb: bool = False, who=Owner):
         async with db.lock:
             await session_row_for_member(who["owner_id"], session_id)
             row = await turn_row(session_id, turn_id)
@@ -4973,13 +4983,26 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         import urllib.parse
         name = item.get("name") or f"attachment-{position}"
         mime = item.get("mime") or mimetypes.guess_type(name)[0] or "application/octet-stream"
+        is_image = mime.startswith("image/")
+        if thumb and is_image:
+            data, mime = await image_thumbs.get_or_create_thumbnail(
+                db, f"upl:{turn_id}:{position}", turn_id, data, mime,
+            )
         encoded_name = urllib.parse.quote(name)
-        return Response(data, media_type=mime, headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
-            "Cache-Control": "private, no-store",
+        headers = {
             "X-Content-Type-Options": "nosniff",
             "Cross-Origin-Resource-Policy": "same-origin",
-        })
+        }
+        if not thumb:
+            headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{encoded_name}"
+        if is_image:
+            cache_hdrs, etag = image_thumbs.cache_headers(request, data)
+            headers.update(cache_hdrs)
+            if etag and image_thumbs.etag_matches(request, etag):
+                return Response(status_code=304, headers=headers)
+        else:
+            headers["Cache-Control"] = "private, no-store"
+        return Response(data, media_type=mime, headers=headers)
 
     preview_base = "/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{position}"
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/live-frame")
@@ -5324,7 +5347,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{position}")
-    async def download_artifact(session_id: str, turn_id: str, position: int, request: Request, preview: bool = False, original_image: bool = False, who=Owner):
+    async def download_artifact(session_id: str, turn_id: str, position: int, request: Request, preview: bool = False, original_image: bool = False, thumb: bool = False, who=Owner):
         async with db.lock:
             await session_row_for_member(who["owner_id"], session_id)
             if re.fullmatch("turn_[0-9a-f]{32}",turn_id):
@@ -5335,7 +5358,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     try:
                         await db.tool_runtime.check(job,for_result=True)
                         files = tool_runtime.attachments(json.loads(db.key_cipher.decrypt(job["result"])),chat=job["channel"] in tool_policy.CHAT_CHANNELS)
-                        if preview or not 0<=position<len(files):
+                        if preview or thumb or not 0<=position<len(files):
                             raise ApiError("artifact_not_found",404)
                         name,data = files[position]
                         return Response(data,media_type="application/octet-stream",headers={
@@ -5343,7 +5366,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     except SheetsMcpError:
                         raise ApiError("artifact_not_found",404)
             await turn_row(session_id, turn_id)
-            if not preview and not original_image:
+            if not preview and not original_image and not thumb:
                 info = await db.one("SELECT name,length(data) AS size FROM reply_artifacts WHERE turn_id=? AND position=?",
                                     (turn_id,position))
                 if info and info["size"] > 1024**2:
@@ -5367,6 +5390,30 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             )
         if artifact is None:
             raise ApiError("artifact_not_found", 404)
+        if thumb:
+            art_mime = artifact["mime"]
+            if not art_mime or not art_mime.startswith("image/"):
+                raise ApiError("preview_unavailable", 404)
+            src_data, src_mime = artifact["data"], art_mime
+            if art_mime == "image/heic":
+                async with conversion_slot:
+                    async with db.lock:
+                        row = await db.one("SELECT converted FROM reply_views WHERE turn_id=? AND position=?", (turn_id, position))
+                    if not row:
+                        raise ApiError("preview_unavailable", 404)
+                    converted = row["converted"]
+                    if converted is None:
+                        try:
+                            converted = await asyncio.to_thread(media_preview.convert, artifact["data"], art_mime)
+                        except (OSError, ValueError) as exc:
+                            raise ApiError("preview_unavailable", 422) from exc
+                        async with db.tx():
+                            await db.run("UPDATE reply_views SET converted=? WHERE turn_id=? AND position=?", (converted, turn_id, position))
+                src_data, src_mime = converted, "image/jpeg"
+            thumb_data, thumb_mime = await image_thumbs.get_or_create_thumbnail(
+                db, f"art:{turn_id}:{position}", turn_id, src_data, src_mime,
+            )
+            return reply_views.preview_response(thumb_data, thumb_mime, request)
         if preview:
             if not artifact["mime"]:
                 raise ApiError("preview_unavailable", 404)
@@ -5392,15 +5439,22 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 return reply_views.preview_response(data, mime, request)
             return reply_views.preview_response(artifact["data"], artifact["mime"], request)
         mime = "application/octet-stream"
+        headers = {
+            "Content-Disposition": artifact_disposition(artifact["name"]),
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        }
         if original_image:
             mime = artifact["mime"]
             if not mime or not mime.startswith("image/"):
                 raise ApiError("preview_unavailable", 404)
-        return Response(artifact["data"], media_type=mime, headers={
-            "Content-Disposition": artifact_disposition(artifact["name"]),
-            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
-            "Cross-Origin-Resource-Policy": "same-origin",
-        })
+            cache_hdrs, etag = image_thumbs.cache_headers(request, artifact["data"])
+            headers.update(cache_hdrs)
+            if etag and image_thumbs.etag_matches(request, etag):
+                return Response(status_code=304, headers=headers)
+        else:
+            headers["Cache-Control"] = "private, no-store"
+        return Response(artifact["data"], media_type=mime, headers=headers)
 
     def merge_turn_inputs(running_row, queued_row):
         def unpack(raw):
