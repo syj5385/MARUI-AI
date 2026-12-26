@@ -4,7 +4,7 @@ set -euo pipefail
 # Build, sign, verify certificate fingerprint, and publish MaruiAndroidNative
 # release APK to the running Gateway container (/state/gateway/android-releases).
 
-REPO_DIR="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer}"
+REPO_DIR="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer-production}"
 SERVER_DIR="${MARUI_SERVER_DIR:-$REPO_DIR/server}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ANDROID_DIR="${MARUI_ANDROID_DIR:-$SERVER_DIR/MaruiAndroidNative}"

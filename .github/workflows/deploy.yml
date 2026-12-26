@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           export MARUI_ANDROID_DIR="$GITHUB_WORKSPACE/server/MaruiAndroidNative"
-          default_firebase="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer}/server/MaruiAndroidNative/app/google-services.json"
+          default_firebase="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer-production}/server/MaruiAndroidNative/app/google-services.json"
           if [[ -z "$MARUI_GOOGLE_SERVICES_JSON" && -f "$default_firebase" ]]; then
             export MARUI_GOOGLE_SERVICES_JSON="$default_firebase"
           fi

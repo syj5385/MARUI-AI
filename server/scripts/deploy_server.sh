@@ -4,7 +4,7 @@ set -euo pipefail
 # Deploy Marui server services on the local macmini host using the existing
 # Docker Compose stack and ops/retain_images.py retention workflow.
 
-REPO_DIR="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer}"
+REPO_DIR="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer-production}"
 SERVER_DIR="${MARUI_SERVER_DIR:-$REPO_DIR/server}"
 COMPOSE_FILES_STR="${MARUI_COMPOSE_FILES:--f compose.yaml -f compose.antigravity.yaml -f compose.fcm.yaml}"
 DEPLOY_BRANCH="${MARUI_DEPLOY_BRANCH:-main}"
