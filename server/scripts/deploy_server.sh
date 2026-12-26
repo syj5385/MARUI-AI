@@ -97,45 +97,70 @@ compose() {
   docker compose "${COMPOSE_ARGS[@]}" "$@"
 }
 
-build_compose() {
-  if [[ -n "$REVISION" && "$BUILD_ONLY" == 0 ]]; then
-    local operating_env="$SERVER_DIR/.env"
-    if [[ -f "$operating_env" ]]; then
-      (cd "$source_repo/server" && compose --env-file "$operating_env" build "$@")
-    else
-      (cd "$source_repo/server" && compose build "$@")
-    fi
-  else
+build_compose() (
+  if [[ -z "$SOURCE_SERVER" ]]; then
     compose build "$@"
+    exit
   fi
-}
 
-if [[ "$BUILD_ONLY" == 1 ]]; then
-  OPERATING_SERVER="$SERVER_DIR"
-  SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  if [[ -n "$REVISION" && "$(git -C "$SERVER_DIR" rev-parse HEAD)" != "$REVISION" ]]; then
-    die "Verification checkout does not match $REVISION."
-  fi
+  local override project=""
   override="$(mktemp "${TMPDIR:-/tmp}/marui-compose.XXXXXX")"
   trap 'rm -f "$override"' EXIT
-  project="marui-verify-$$"
-  cat > "$override" <<EOF
-services:
-  runner-image:
-    image: $project-runner-image
-  tool-image:
-    image: $project-tool-image
-EOF
-  COMPOSE_ARGS+=(-p "$project" -f "$override")
-  if [[ -f "$OPERATING_SERVER/.env" ]]; then
-    COMPOSE_ARGS+=(--env-file "$OPERATING_SERVER/.env")
+  if [[ "$BUILD_ONLY" == 1 ]]; then
+    project="marui-verify-${override##*.}"
+    project="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
+    COMPOSE_ARGS+=(-p "$project")
   fi
+  # Keep the host's Compose files and runtime mounts. Redirect only build
+  # contexts under server/ to the checked-out Git sources.
+  compose config --format json | python3 -c '
+import json
+import sys
+from pathlib import Path
+
+operating, source = (Path(path).resolve() for path in sys.argv[1:3])
+project = sys.argv[3]
+overrides = {}
+for name, service in json.load(sys.stdin)["services"].items():
+    build = service.get("build")
+    if not build:
+        continue
+    override = {}
+    context = Path(build["context"])
+    if context.is_absolute():
+        try:
+            relative = context.resolve().relative_to(operating)
+        except ValueError:
+            pass
+        else:
+            checkout_context = source / relative
+            if not checkout_context.is_dir():
+                sys.exit(f"Build context missing in checkout: {checkout_context}")
+            override["build"] = {"context": str(checkout_context)}
+    if project and service.get("image"):
+        override["image"] = f"{project}-{name}"
+    if override:
+        overrides[name] = override
+json.dump({"services": overrides}, sys.stdout)
+' "$SERVER_DIR" "$SOURCE_SERVER" "$project" > "$override"
+  COMPOSE_ARGS+=(-f "$override")
+  compose build "$@"
+)
+
+SOURCE_SERVER=""
+if [[ -n "$REVISION" || "$BUILD_ONLY" == 1 ]]; then
+  SOURCE_SERVER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+if [[ -n "$REVISION" ]]; then
+  [[ "$(git -C "$SOURCE_SERVER" rev-parse HEAD)" == "$REVISION" ]] || die "Actions checkout does not match $REVISION."
+fi
+
+if [[ "$BUILD_ONLY" == 1 ]]; then
+  log "Using operating Compose configuration for a verification build."
 elif [[ -n "$REVISION" ]]; then
-  source_repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  [[ "$(git -C "$source_repo" rev-parse HEAD)" == "$REVISION" ]] || die "Actions checkout does not match $REVISION."
   [[ "$(git -C "$REPO_DIR" branch --show-current)" == "$DEPLOY_BRANCH" ]] || die "Operating repository must be on $DEPLOY_BRANCH."
   [[ -z "$(git -C "$REPO_DIR" status --porcelain --untracked-files=no -- server)" ]] || die "Operating repository has tracked changes under server/."
-  git -C "$REPO_DIR" fetch --no-tags "$source_repo" "$REVISION"
+  git -C "$REPO_DIR" fetch --no-tags "$SOURCE_SERVER/.." "$REVISION"
   git -C "$REPO_DIR" merge --ff-only "$REVISION"
   [[ "$(git -C "$REPO_DIR" rev-parse HEAD)" == "$REVISION" ]] || die "Operating repository is already ahead of $REVISION."
 elif [[ "$SKIP_GIT_PULL" != "1" ]]; then
@@ -262,7 +287,7 @@ fi
 cd "$SERVER_DIR"
 log "Target build services: ${BUILD_SERVICES[*]}"
 if [[ "$BUILD_ONLY" == 1 ]]; then
-  compose build "${BUILD_SERVICES[@]}"
+  build_compose "${BUILD_SERVICES[@]}"
   log "Verification image build completed."
   exit 0
 fi
