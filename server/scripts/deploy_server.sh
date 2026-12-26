@@ -100,8 +100,16 @@ RETAIN_SERVICES=()
 add_unique() {
   local arr_name="$1"
   local value="$2"
-  local existing
-  eval "for existing in \"\${${arr_name}[@]-}\"; do [[ \"\$existing\" == \"\$value\" ]] && return 0; done"
+  local count existing i
+  eval "count=\${#${arr_name}[@]}"
+  i=0
+  while (( i < count )); do
+    eval "existing=\"\${${arr_name}[$i]}\""
+    if [[ "$existing" == "$value" ]]; then
+      return 0
+    fi
+    i=$((i + 1))
+  done
   eval "${arr_name}+=(\"\$value\")"
 }
 
@@ -196,7 +204,11 @@ fi
 
 cd "$SERVER_DIR"
 log "Target build services: ${BUILD_SERVICES[*]}"
-log "Target retain services: ${RETAIN_SERVICES[*]:-(none)}"
+if [[ ${#RETAIN_SERVICES[@]} -gt 0 ]]; then
+  log "Target retain services: ${RETAIN_SERVICES[*]}"
+else
+  log "Target retain services: (none)"
+fi
 
 # Step 1: Tag currently running verified images for rollback before building
 if [[ ${#RETAIN_SERVICES[@]} -gt 0 ]]; then
@@ -249,18 +261,20 @@ wait_for_container() {
   die "Timed out waiting for $container to become ready."
 }
 
-for svc in "${RETAIN_SERVICES[@]}"; do
-  wait_for_container "$svc"
-done
+if [[ ${#RETAIN_SERVICES[@]} -gt 0 ]]; then
+  for svc in "${RETAIN_SERVICES[@]}"; do
+    wait_for_container "$svc"
+  done
 
-# Extra HTTP /health check inside gateway container when gateway was deployed
-for svc in "${RETAIN_SERVICES[@]}"; do
-  if [[ "$svc" == "gateway" ]]; then
-    log "Verifying gateway /health endpoint inside container..."
-    docker exec llm-gateway-gateway-1 python -c "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5); assert r.status == 200"
-    log "Gateway /health check passed."
-  fi
-done
+  # Extra HTTP /health check inside gateway container when gateway was deployed
+  for svc in "${RETAIN_SERVICES[@]}"; do
+    if [[ "$svc" == "gateway" ]]; then
+      log "Verifying gateway /health endpoint inside container..."
+      docker exec llm-gateway-gateway-1 python -c "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5); assert r.status == 200"
+      log "Gateway /health check passed."
+    fi
+  done
+fi
 
 # Step 5: Prune old versions & trim BuildKit cache only after verification succeeds
 if [[ ${#RETAIN_SERVICES[@]} -gt 0 ]]; then

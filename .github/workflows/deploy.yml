@@ -217,7 +217,14 @@ jobs:
           fi
 
           echo "Creating GitHub Release: tag=$TAG, title=$TITLE, assets=${#ASSETS[@]}"
-          gh release create "$TAG" "${ASSETS[@]}" \
-            --target "${{ github.sha }}" \
-            --title "$TITLE" \
-            --generate-notes
+          if [[ ${#ASSETS[@]} -gt 0 ]]; then
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --target "${{ github.sha }}" \
+              --title "$TITLE" \
+              --generate-notes
+          else
+            gh release create "$TAG" \
+              --target "${{ github.sha }}" \
+              --title "$TITLE" \
+              --generate-notes
+          fi
