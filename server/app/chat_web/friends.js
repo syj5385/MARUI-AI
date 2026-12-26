@@ -348,8 +348,8 @@
         body: { shared_ai_include_context: Boolean(includeContext) },
       });
       showStatus("lab-status", data.shared_ai_include_context
-        ? "공유 대화에서 AI 버튼으로 요청 시 이전 사람 대화 맥락을 함께 전달합니다."
-        : "공유 대화에서 AI 버튼을 켜고 보낸 메시지 1건만 AI에 전달합니다.");
+        ? "공유 대화에서 AI 응답 시 이전 사람 간 대화(Silent) 맥락을 함께 전달합니다."
+        : "공유 대화에서 AI에게 보낸 메시지 1건만 AI에 전달합니다.");
     } catch (err) {
       showStatus("lab-status", err.message, true);
     }

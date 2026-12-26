@@ -554,7 +554,8 @@ class Chat(Strict):
     reply_to_clarification: str | None = Field(None, max_length=128)
     auto_title: bool = False
     plan_mode: bool = False
-    invoke_ai: bool = False
+    silent: bool = False
+    invoke_ai: bool | None = None
     message: Text
     attachments: list[Attachment] = Field(default_factory=list)
     keep_original: bool = False
@@ -4393,7 +4394,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         raise ApiError("service_channel_inactive", 409)
                 tid = await previous(owner, idem)
                 reused_turn = bool(tid)
-                if not tid and shared_meta and not body.invoke_ai:
+                is_silent = body.silent or (body.invoke_ai is False)
+                if not tid and shared_meta and is_silent:
                     now = time.time()
                     tid = uid("turn")
                     encoded_msg = encoded(message)

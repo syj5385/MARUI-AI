@@ -21,7 +21,7 @@ final class Chat {
         boolean firstRequest, selectedModel;
         JSONObject model;
         boolean plan;
-        boolean ai;
+        boolean silent;
         final ArrayList<JSONObject> files = new ArrayList<>();
     }
 
@@ -142,11 +142,11 @@ final class Chat {
                 });
         click(
                 view,
-                R.id.ai,
+                R.id.silent,
                 () -> {
-                    draft.ai = !draft.ai;
+                    draft.silent = !draft.silent;
                     if (!sid().isEmpty())
-                        a.account.edit().putBoolean("ai-mode:" + sid(), draft.ai).apply();
+                        a.account.edit().putBoolean("silent-mode:" + sid(), draft.silent).apply();
                     controls();
                 });
         click(
@@ -392,15 +392,7 @@ final class Chat {
         view.findViewById(R.id.editService)
                 .setVisibility(service && !closed() ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.brand).setContentDescription(a.getString(R.string.app_name));
-        TextView headerTitle = view.findViewById(R.id.headerTitle);
         TextView headerBadge = view.findViewById(R.id.headerBadge);
-        if (headerTitle != null) {
-            String title =
-                    sid().isEmpty()
-                            ? a.getString(R.string.app_name)
-                            : instant ? "Instant" : str(current, "name", "일반 대화");
-            headerTitle.setText(title);
-        }
         if (headerBadge != null) {
             String badgeText =
                     service
@@ -419,9 +411,11 @@ final class Chat {
         view.findViewById(R.id.serviceNotice)
                 .setVisibility(service && !command ? View.VISIBLE : View.GONE);
         boolean commandsOnly = service;
+        boolean showSilent = current.has("shared") && !current.isNull("shared") && !service;
+        boolean silentOn = showSilent && draft.silent;
         int actions = commandsOnly ? View.GONE : View.VISIBLE;
         view.findViewById(R.id.attach).setVisibility(actions);
-        view.findViewById(R.id.plan).setVisibility(actions);
+        view.findViewById(R.id.plan).setVisibility((commandsOnly || silentOn) ? View.GONE : View.VISIBLE);
         view.findViewById(R.id.model).setVisibility(commandsOnly ? View.INVISIBLE : View.VISIBLE);
         int lines =
                 commandsOnly
@@ -439,6 +433,20 @@ final class Chat {
         remote.setVisibility(
                 !service && current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
         remote.setEnabled(!busy);
+        Button silentBtn = view.findViewById(R.id.silent);
+        if (silentBtn != null) {
+            silentBtn.setVisibility(showSilent ? View.VISIBLE : View.GONE);
+            silentBtn.setText("Silent");
+            silentBtn.setContentDescription(silentOn ? "Silent 켜짐" : "Silent 꺼짐");
+            silentBtn.setTextColor(silentOn ? a.theme.secondarySoftReadable : a.theme.textMuted);
+            silentBtn.setTypeface(a.theme.face, silentOn ? Typeface.BOLD : Typeface.NORMAL);
+            silentBtn.setBackground(
+                    silentOn
+                            ? a.theme.pill(a.theme.secondarySoft, a.theme.secondary)
+                            : a.theme.pill(a.theme.bgSubtle, a.theme.border));
+            silentBtn.setSelected(silentOn);
+            silentBtn.setEnabled(!external && !sending);
+        }
         Button plan = view.findViewById(R.id.plan);
         plan.setText("✦ Plan");
         plan.setContentDescription(draft.plan ? "Plan 켜짐" : "Plan 꺼짐");
@@ -450,21 +458,6 @@ final class Chat {
                         : a.theme.pill(a.theme.bgSubtle, a.theme.border));
         plan.setSelected(draft.plan);
         plan.setEnabled(!external && !sending);
-        Button aiBtn = view.findViewById(R.id.ai);
-        if (aiBtn != null) {
-            boolean showAi = current.has("shared") && !current.isNull("shared") && !service;
-            aiBtn.setVisibility(showAi ? View.VISIBLE : View.GONE);
-            aiBtn.setText("✦ AI");
-            aiBtn.setContentDescription(draft.ai ? "AI 요청 켜짐" : "AI 요청 꺼짐");
-            aiBtn.setTextColor(draft.ai ? a.theme.secondarySoftReadable : a.theme.textMuted);
-            aiBtn.setTypeface(a.theme.face, draft.ai ? Typeface.BOLD : Typeface.NORMAL);
-            aiBtn.setBackground(
-                    draft.ai
-                            ? a.theme.pill(a.theme.secondarySoft, a.theme.secondary)
-                            : a.theme.pill(a.theme.bgSubtle, a.theme.border));
-            aiBtn.setSelected(draft.ai);
-            aiBtn.setEnabled(!external && !sending);
-        }
         TextView model = view.findViewById(R.id.model);
         boolean sharedEditable = child(current, "shared").optBoolean("can_change_model");
         boolean locked = (instant || str(current, "backend").matches("codex|claude")) && !sharedEditable;
@@ -668,7 +661,7 @@ final class Chat {
         }
         if (!id.isEmpty()) {
             draft.plan = a.account.getBoolean("plan-mode:" + id, false);
-            draft.ai = a.account.getBoolean("ai-mode:" + id, false);
+            draft.silent = a.account.getBoolean("silent-mode:" + id, false);
         }
         transcript.clear();
         JSONObject setup = child(s, "first_setup");
@@ -875,9 +868,14 @@ final class Chat {
                             target = api.get(p);
                         }
                     }
-                    JSONObject payload = obj("message", sent, "async", true, "plan_mode", d.plan);
-                    if (target.has("shared") && !target.isNull("shared") && d.ai)
-                        payload.put("invoke_ai", true);
+                    boolean silentMode =
+                            target.has("shared")
+                                    && !target.isNull("shared")
+                                    && d.silent
+                                    && previous == null;
+                    JSONObject payload =
+                            obj("message", sent, "async", true, "plan_mode", !silentMode && d.plan);
+                    if (silentMode) payload.put("silent", true);
                     if (d.firstRequest) payload.put("auto_title", true);
                     if (files.length() > 0) payload.put("attachments", files);
                     if (previous != null) payload.put("reply_to_clarification", previous);
