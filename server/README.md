@@ -1,5 +1,27 @@
 # 마루이 LLMServer
 
+## Android 네이티브 앱 자체 업데이트
+
+플레이스토어 없이 `MaruiAndroidNative` 앱에 최신 APK 업데이트를 직접 배포할 수 있습니다.
+
+- **저장 위치**: Gateway 데이터 볼륨의 `/state/gateway/android-releases` (`ANDROID_RELEASE_DIR` 환경변수로 경로 변경 가능)
+- **공개 엔드포인트** (로그인 전·후 모두 허용):
+  - `GET /v1/android/update`: 최신 `version_code`, `version_name`, `min_supported_version_code`, `force_update`, `release_notes`, `sha256`, `size_bytes`, `download_path`를 반환합니다. 등록된 APK가 없으면 `{"available": false}`를 반환합니다.
+  - `GET /v1/android/update/apk`: 등록된 APK 파일을 `application/vnd.android.package-archive`로 스트리밍 다운로드합니다(`X-APK-SHA256` 헤더 포함).
+- **APK 등록 방법**: 같은 릴리스 서명 키로 서명하고 `versionCode`를 올린 APK를 `scripts/publish_android_apk.py`로 등록합니다. 기본값은 강제 업데이트(`force_update: true`)입니다.
+
+```sh
+# 호스트/마운트 디렉터리에 직접 등록
+python3 scripts/publish_android_apk.py MaruiAndroidNative/app/build/outputs/apk/release/app-release.apk \
+  --version-code 53 --version-name 1.0.1 --notes "안정성 개선 및 버그 수정" \
+  --dest /state/gateway/android-releases
+
+# 실행 중인 gateway 컨테이너 볼륨으로 복사 등록
+python3 scripts/publish_android_apk.py app-release.apk \
+  --version-code 53 --version-name 1.0.1 --notes "안정성 개선 및 버그 수정" \
+  --container llm-gateway-gateway-1
+```
+
 ## 일반 대화와 Instant 기본 지침
 
 새 Gateway 키는 기본 발급, 사용자 지정, 빈 지침 발급에서 같은 핵심 규칙과 상세 문서 8개를 받습니다. 사용자 지정 문구는 입력 원문을 보존하고 핵심 규칙을 한 번 덧붙입니다. AGENTS.md에는 적용 범위, 권한, 결과 확인과 조회 기준을 두고, 예약·알림·보호 파일·도구·시각화의 실행 절차는 instructions/에서 필요한 주제만 읽습니다.
@@ -48,7 +70,7 @@ Instant는 최근 대화 30건부터 표시합니다. 맨 위까지 스크롤하
 
 ## 대화 목록과 로그아웃
 
-대화 목록 하단 오른쪽의 **로그아웃**은 목록을 스크롤해도 같은 위치에 있습니다. 설정 첫 화면에서도 **로그아웃**은 메뉴 아래에 고정됩니다.
+대화 목록에서 현재 열어둔 대화는 별도 섹션 없이 **일반 세션** 최상단에 강조 배경과 **열림** 배지로 표시합니다. 설정의 첫 화면 최하단(스크롤 끝) 왼쪽의 빨간 **로그아웃** 텍스트 버튼으로 로그아웃합니다. 중복 배치를 정리해 대화 목록 하단의 로그아웃 버튼은 제거했습니다.
 
 ## 작업 시간 연장
 
@@ -68,9 +90,9 @@ Instant는 최근 대화 30건부터 표시합니다. 맨 위까지 스크롤하
 
 ## 공유 개선 요구사항
 
-로그인 후 대화 상단에서 고양이 옆 **개선 요구!!** 말풍선을 누르면 모든 Gateway 키 사용자가 공유하는 목록이 최신순으로 열립니다. **개선 요구 작성**을 누르고 내용을 입력한 뒤 **등록**을 누르세요. 목록에는 글 번호와 내용, 등록 시각만 표시됩니다. 개인정보나 키는 적지 마세요.
+**설정 → 지원 및 피드백 → 개선 요구사항**(또는 상단 고양이 아이콘 길게 누르기)을 누르면 모든 Gateway 키 사용자가 공유하는 목록이 최신순으로 열립니다. **개선 요구 작성**을 누르고 내용을 입력한 뒤 **등록**을 누르세요. 목록에는 글 번호와 내용, 등록 시각만 표시됩니다. 개인정보나 키는 적지 마세요.
 
-한 번에 1,000자까지 작성할 수 있습니다. 새로고침으로 최신 글을 확인하고 **더 보기**로 이전 글을 읽을 수 있습니다. 뒤로 가면 원래 대화와 초안으로 돌아갑니다. 분할 화면에서는 한 창을 닫아 말풍선을 표시하세요. 고양이 그림은 기존처럼 Instant와 일반 대화를 전환합니다.
+한 번에 1,000자까지 작성할 수 있습니다. 새로고침으로 최신 글을 확인하고 **더 보기**로 이전 글을 읽을 수 있습니다. 뒤로 가면 원래 대화와 초안으로 돌아갑니다. 상단 고양이 아이콘을 짧게 눌러도 별도 동작하지 않습니다.
 
 글은 대화와 별개로 저장되며 작성한 키를 폐기하면 함께 삭제됩니다. 대화 내용은 자동으로 게시되지 않습니다.
 
@@ -269,7 +291,7 @@ build·submit의 자동 수정은 제출별로 정의·시험 예시·소스가 
 
 - 일반·Instant에서는 Ubuntu Runner를 연결하지 않아도 Tool Runner에서 도구를 개발·실행합니다. Ubuntu 셸과 실제 작업공간에는 기존 연결이 필요합니다. 관리형 서비스는 별도 정책을 유지합니다.
 - 모델이 Python 또는 Node.js JavaScript를 선택합니다. `tool_develop`에서 `search`와 `requests`로 기존 도구와 SDK를 확인하고 `build` 또는 `submit`을 사용합니다. 일반·Instant의 기본 저장 범위는 세션입니다. instructions에 사용법과 결과 확인 방법을 적고, 세션 스킬의 라이브러리 전환에는 promote를 사용합니다. 이름이 겹치면 동일 카드에서 새 이름을 입력하거나 교체 가능한 단일 스킬을 교체합니다.
-- 새로운 `packages`는 pip, npm, apt 이름과 버전을 배열로 함께 보냅니다. 한 번의 사용자 동의로 하위 의존성까지 설치합니다. 실행 환경은 키와 패키지 조합별로 유지합니다. 패키지 설치 스크립트도 실행되므로 출처와 버전을 확인하세요. 도구 이미지 생성은 기본 Runner 이미지 빌드 이후 `docker build -t llm-gateway-tool-runtime:dev51 - < ops/Tool.Dockerfile`을 사용합니다.
+- 새로운 `packages`는 pip, npm, apt 이름과 버전을 배열로 함께 보냅니다. 한 번의 사용자 동의로 하위 의존성까지 설치합니다. Runner Controller는 키마다 가장 최근에 만든 패키지 이미지를 보관합니다. 이전 이미지 정리는 분마다 점검하며, 실행이나 준비 중인 작업과 컨테이너가 참조하는 이미지는 보호합니다. 정리된 조합을 다시 쓰려면 설치 승인이 필요합니다. 패키지 설치 스크립트도 실행되므로 출처와 버전을 확인하세요. 도구 이미지 생성은 기본 Runner 이미지 빌드 이후 `docker build -t llm-gateway-tool-runtime:dev51 - < ops/Tool.Dockerfile`을 사용합니다.
 - `verify_live`는 검증된 핸들과 합성 예제 번호만 받아 임시 파일·상태·SQLite 또는 공개 조회를 시험합니다. 모델은 개인정보와 외부 쓰기가 필요한 경우 생략합니다. Tool Runner는 LAN·인터넷에 접속할 수 있어 직접 네트워크 요청의 동작까지 차단하지는 않습니다. 실제 실행은 `run`으로 구분합니다.
 - 설정 → Tool 및 Secret → 스킬 라이브러리 → 기본 설정에서 자동 수정은 0~5회(기본 3회)로 지정합니다. 사용자·SDK 도구 수정 시 라이브러리 변경 사실을 알립니다. 일반 도구의 구성·사용 중지·복원·내보내기는 별도 승인 없이 수행합니다. 패키지 설치, 보관함 가져오기·최적화, SDK별 도구 최초 확인, 계정 사용 조건은 독립적으로 적용합니다.
 - 이전에 올린 암호화 엑셀의 비밀번호를 아직 입력하지 않았다면 같은 대화에서 ‘앞서 첨부한 파일의 보안 입력을 열어 줘’라고 요청하세요. 원본이 남아 있고 사용 가능한 도구와 고정 대상이 하나면 첫 입력 카드가 열립니다. 후보가 여러 개면 도구와 대상을 먼저 확인합니다. 카드 표시만으로 비밀값이 저장되거나 도구가 실행되지 않습니다.
@@ -467,7 +489,15 @@ python3 scripts/gateway_apparmor.py --apply
 
 스키마 47부터 각 키의 스킬 지침, 스크립트, 참조 파일, 리비전을 `gateway-data` 볼륨의 `gateway.sqlite3`에 함께 저장합니다. 기존 서버를 옮길 때는 이 볼륨과 암호화 키가 들어 있는 `key-copy-data`를 함께 안전하게 백업하세요. 첫 시작 시 기존 키별 파일을 읽고 원본과 대조합니다. 이전이 실패하면 원본을 복원한 뒤 다시 시작하세요. 이전에 성공하면 기존 폴더는 읽지 않습니다. 이전 파일은 복구용으로 남기며 직접 편집해도 반영되지 않습니다. 스키마 37 미만의 가계부 DB에서만 `LEGACY_LEDGER_OWNER_ID`로 원래 소유 키를 지정해야 합니다.
 
-설정 → 테마에서 화이트 6종, 라이트 13종, 다크 7종을 선택할 수 있습니다. 흰 배경을 원하면 화이트에서 코발트 블루, 에메랄드, 바이올렛, 라즈베리, 탠저린, 블루 라군 중 하나를 고르세요. 기본값인 시스템 설정은 라이트 모드에서 모노 스톤, 다크 모드에서 로즈우드 엠버를 적용합니다. 직접 선택한 테마는 다음 실행에도 유지됩니다. 모든 테마에서 AI 답변은 대화 배경 위에 바로 표시됩니다.
+설정 → 테마에서 Multi-Hue 라이트 7종(보태니컬 테라코타, 노르딕 앰버, 말차 플럼, 코스탈 코랄, 페이퍼 인디고, 라벤더 세이지, 순백 화이트 바탕의 퓨어 화이트)과 다크 4종(미드나잇 앰버, 포레스트 코퍼, 에스프레소 로즈, 옵시디언 시안) 총 11종을 선택할 수 있습니다. 기본값인 시스템 설정은 라이트 모드에서 보태니컬 테라코타, 다크 모드에서 미드나잇 앰버를 적용하며, 기존 26종 테마 ID는 호환되는 Multi-Hue 테마로 자동 이관됩니다. 직접 선택한 테마는 다음 실행에도 유지됩니다. 빈 대화 첫 화면의 즐겨찾기 명령어 3개는 클릭하면 즉시 실행되고 길게 누르면(웹 우클릭 포함) 버튼 위에 수정·삭제 아이콘 바가 나타나 편집할 수 있으며, 비어 있는 슬롯은 별도의 `+` 아이콘 버튼 없이 `＋ 자주 쓰는 요청 추가` 버튼 자체를 눌러 등록합니다. 초기 대화 화면에서 키보드가 올라오면 즐겨찾기 버튼은 자동으로 숨겨집니다. 작업 내역은 펼쳤을 때도 테두리 상자 없이 깔끔하게 표시되고, 모든 팝업 다이얼로그는 둥근 모서리와 하단 버튼 여백을 적용했습니다. 종료·만료된 대화는 별도 재개 버튼 없이 메시지를 입력하고 전송하면 자동으로 재개 후 처리됩니다. 입력창 `+` 버튼은 `사진 첨부`·`파일 첨부` 세로 메뉴를 열고, 모델·추론 수준은 Bottom Sheet에서 Pill 버튼으로 고릅니다. 모든 설정·캘린더·러너·키 관리 화면은 카드 리스트와 토글 스위치로 통일되어 있으며, 신규 키 로그인과 부트스트랩은 일반 대화 채널에서 진행됩니다. 설정 화면 맨 아래에는 로그아웃과 같은 줄 오른쪽에 앱 버전(`v1.0.0`)이, 그 아래에 저작권 및 개발자 정보가 표시됩니다.
+
+기존 키의 권한·기억문서·스킬·도구 라이브러리·비밀값 보관함(새 키 소유자로 재암호화 및 도구 ID 재매핑)을 모두 복제하면서 초기 `BOOTSTRAP.md`만 넣어 새 키를 만들려면 서버에서 아래 명령을 실행하세요.
+
+```sh
+docker compose exec gateway python -m scripts.clone_key --source-purpose 영준 --purpose 은주
+```
+
+(`IDENTITY.md`·`SOUL.md`·`USER.md`까지 빈 초기 템플릿으로 되돌리려면 `--reset-persona`, 대화형 부트스트랩을 쓰려면 `--bootstrap-mode chat` 옵션을 추가할 수 있습니다.)
 
 Codex, Antigravity, Claude Code를 하나의 HTTPS Gateway로 사용하는 LLM 서버입니다. Codex와 Claude Code는 OpenAI 호환 채팅 API를 제공하고, Antigravity는 로그인한 Google 계정에서 사용할 수 있는 모델과 추론 강도를 대화별로 선택할 수 있습니다. 세 백엔드 모두 세션을 만들어 대화를 이어가거나 응답을 스트리밍하고 진행 중인 요청을 취소할 수 있습니다.
 
@@ -973,7 +1003,7 @@ docker compose restart antigravity
 
 전용 컨트롤러를 사용하는 환경에서는 키 설정의 외부 네트워크 옵션이 인터넷과 LAN 송신 연결을 함께 제어합니다. SSH 명령 전달은 로컬 소켓을 사용합니다. 컨트롤러는 격리된 키별 Docker 네트워크를 만들고, 외부 연결을 켠 키에만 별도 브리지를 연결합니다. `KEY_RUNNER_NETWORK_POOL`은 현장 LAN 및 VPN과 겹치지 않는 주소 대역으로 지정할 수 있습니다. 기본 풀은 `10.240.0.0/12`이고 각 네트워크에는 /29를 할당합니다.
 
-운영 Compose는 `runner-controller`와 `llm-gateway-key-runner:bounded` 이미지를 사용합니다. 키별 러너의 저장공간은 해당 키의 Docker 볼륨에 유지됩니다.
+운영 Compose는 `runner-controller`와 `llm-gateway-key-runner:bounded` 이미지를 사용합니다. 키별 러너의 저장공간은 해당 키의 Docker 볼륨에 유지됩니다. 호스트나 Docker VM 재부팅 후에도 `runner-controller`가 기존 ext4 디스크를 다시 연결하고 loop 볼륨 번호가 바뀐 중지 컨테이너를 자동 재바인딩해 Ubuntu Runner를 기동합니다. 키의 Ubuntu Runner를 끄면 컨테이너만 중지해 저장공간을 보존하고, Gateway 키를 삭제하면 연결된 Ubuntu Runner 컨테이너와 볼륨·네트워크·SSH 키 디렉터리까지 함께 중지·제거합니다.
 
 시험 컨트롤러는 서버 폴더에서 `docker build -t llm-gateway-key-runner:bounded runtime/key-runner`로 만든 이미지를 사용합니다. 호스트의 전용 사용자 디렉터리에 `python -m app.runner_controller --root <절대경로> --namespace <환경이름>`으로 실행하고, 같은 경로를 보는 Gateway에 `KEY_RUNNER_SSH_DIR=<절대경로>`와 `KEY_RUNNER_CONTROL_SOCKET=<절대경로>/control.sock`을 지정합니다. Gateway에는 OpenSSH 클라이언트와 Unix 소켓을 지원하는 nc가 필요합니다.
 
@@ -983,14 +1013,21 @@ docker compose restart antigravity
 
 ## 배포 이미지 보관
 
-서버 호스트에서 운영 배포 직전에 현재 이미지에 복구 태그를 붙이고, 배포와 상태 확인이 모두 성공하면 서비스별로 `latest`와 직전 이미지까지 남깁니다. 실제 배포하는 서비스만 지정하세요. 지원 서비스는 `gateway`, `runner-controller`, `antigravity`입니다.
+서버 호스트에서 운영 배포 직전에 현재 이미지에 복구 태그를 붙이고, 배포와 상태 확인이 모두 성공하면 `--keep 1 --prune-cache 8GB`로 직전 이전 버전 이미지와 dangling(`<none>`) 이미지, 오래된 BuildKit 캐시(최근 8GB 유지)까지 함께 정리합니다. 실제 배포하는 서비스만 지정하세요. 지원 서비스는 `gateway`, `runner-controller`, `antigravity`, `codex`, `claude`입니다.
 
 ```sh
-# 새 이미지를 빌드하기 전
+# 새 이미지를 빌드하기 전 (배포 중 롤백용)
 python3 ops/retain_images.py --save-current gateway runner-controller
 # 배포와 운영 검증 후 미리보기 및 적용
-python3 ops/retain_images.py gateway runner-controller
-python3 ops/retain_images.py --apply gateway runner-controller
+python3 ops/retain_images.py --keep 1 gateway runner-controller
+python3 ops/retain_images.py --apply --keep 1 --prune-cache 8GB gateway runner-controller
 ```
 
-호스트의 배포 절차에서 실행합니다. Docker가 직접 실행한 임의의 빌드를 감시하지 않습니다. 여러 태그는 같은 이미지 ID일 때 한 버전입니다. 가동 또는 중지된 컨테이너가 참조하는 이미지와 롤백 후 더 새로운 이미지는 보존되므로 두 버전을 초과할 수 있습니다. 전체 이미지 정리, 볼륨 삭제, 빌드 캐시 정리는 수행하지 않습니다.
+호스트의 배포 절차에서 실행합니다. 여러 태그는 같은 이미지 ID일 때 한 버전입니다. 가동 또는 중지된 컨테이너가 참조하는 이미지와 롤백 후 더 새로운 이미지는 보존됩니다. 볼륨이나 `bounded` 러너 이미지는 정리하지 않습니다.
+
+---
+
+**Marui AI v1.0.0**  
+© 2026 마루랑 루이. All rights reserved.  
+Developed by 송영준 (Yeongjun Song)
+

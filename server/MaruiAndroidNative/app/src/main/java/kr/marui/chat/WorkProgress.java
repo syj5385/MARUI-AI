@@ -258,7 +258,17 @@ public final class WorkProgress extends LinearLayout {
         if (!id.equals(usageTurn) || active) expanded = false;
         usageTurn = id;
         boolean hasTokens = !active && !tokenSummary(data).isEmpty();
-        if (!active) lines.setText(summary + (expanded && hasTokens ? breakdownText(data) : ""));
+        if (!active && !summary.isEmpty()) {
+            boolean failed = "failed".equals(str(data, "status"));
+            lines.setBackground(null);
+            lines.setTextColor(failed ? t.danger : t.secondarySoftReadable);
+            lines.setPadding(0, t.dp(2), 0, t.dp(4));
+            lines.setText(summary + (expanded && hasTokens ? breakdownText(data) : ""));
+        } else {
+            lines.setBackground(null);
+            lines.setTextColor(t.textMuted);
+            lines.setPadding(0, 0, 0, 0);
+        }
         lines.setOnClickListener(hasTokens ? v -> {
             expanded = !expanded;
             lines.setText(summary + (expanded ? breakdownText(data) : ""));

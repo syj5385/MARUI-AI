@@ -185,14 +185,19 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         String title = a.getString(R.string.work_history_title, count);
         toggle.setText(a.getString(R.string.work_history_toggle, title, open ? "⌄" : "›"));
         toggle.setContentDescription(title);
-        toggle.setTextColor(a.theme.muted);
-        toggle.setTextSize(a.theme.cardFont * .94f);
+        toggle.setTextColor(a.theme.primary);
+        toggle.setBackground(null);
+        toggle.setPadding(0, a.theme.dp(4), a.theme.dp(6), a.theme.dp(4));
+        toggle.setMinHeight(a.theme.dp(32));
+        toggle.setMinimumHeight(a.theme.dp(32));
+        toggle.setTextSize(a.theme.cardFont * .88f);
         toggle.setOnFocusChangeListener((v, focused) -> {
             int underline = android.graphics.Paint.UNDERLINE_TEXT_FLAG;
             int flags = toggle.getPaintFlags();
             toggle.setPaintFlags(focused ? flags | underline : flags & ~underline);
         });
-        toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(a.theme.muted));
+        toggle.setCompoundDrawableTintList(
+                android.content.res.ColorStateList.valueOf(a.theme.primary));
         androidx.core.view.ViewCompat.setStateDescription(toggle, open ? "펼침" : "접힘");
         toggle.setOnClickListener(v -> {
             if (open) expanded.remove(key);
@@ -209,8 +214,10 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             String state = str(entry, "status");
             if (!state.isEmpty()) lines.append(" · ").append(state);
         }
-        list.setTextSize(a.theme.cardFont * .9f);
-        list.setTextColor(a.theme.muted);
+        list.setTextSize(a.theme.cardFont * .86f);
+        list.setTextColor(a.theme.textMuted);
+        list.setBackground(null);
+        list.setPadding(a.theme.dp(4), a.theme.dp(2), a.theme.dp(4), a.theme.dp(10));
         if (!lines.toString().contentEquals(list.getText())) list.setText(lines);
     }
 
@@ -312,26 +319,101 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         root.setVisibility(queued ? View.GONE : View.VISIBLE);
         root.getLayoutParams().height = queued ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
         LinearLayout user = root.findViewById(R.id.user), box = root.findViewById(R.id.contentBox);
+        boolean isPeer = !str(t, "sender_owner_id").isEmpty() && !t.optBoolean("is_self", true);
+        boolean humanOnly = t.optBoolean("human_only");
         user.setVisibility(
                 question.isEmpty() && arr(in, "attachments").length() == 0
                         ? View.GONE
                         : View.VISIBLE);
-        user.setBackground(theme.shape(theme.bubble, 13, true));
-        ((TextView) root.findViewById(R.id.author)).setText("나");
+        LinearLayout.LayoutParams ulp = (LinearLayout.LayoutParams) user.getLayoutParams();
+        ulp.gravity = isPeer ? Gravity.START : Gravity.END;
+        user.setLayoutParams(ulp);
+        if (isPeer) {
+            android.graphics.drawable.GradientDrawable peerBg = new android.graphics.drawable.GradientDrawable();
+            float r = theme.dp(16), small = theme.dp(4);
+            peerBg.setCornerRadii(new float[]{r, r, r, r, r, r, small, small});
+            peerBg.setColor(theme.bgSurface);
+            peerBg.setStroke(1, theme.border);
+            user.setBackground(peerBg);
+            ((TextView) root.findViewById(R.id.author)).setText(str(t, "sender_name", "친구"));
+        } else {
+            user.setBackground(theme.bubbleShape(theme.bgSubtle, true));
+            ((TextView) root.findViewById(R.id.author)).setText("나");
+        }
         ((TextView) root.findViewById(R.id.time)).setText(time(str(t, "created_at")));
         TextView sent = root.findViewById(R.id.requestText);
-        StringBuilder names = new StringBuilder();
-        for (JSONObject f : rows(in, "attachments")) {
-            if (!question.isEmpty() || names.length() > 0) names.append("\n");
-            names.append("📎 ").append(str(f, "name"));
+        LinearLayout userFilesBox = root.findViewById(R.id.userFiles);
+        LinearLayout userPhotosBox = root.findViewById(R.id.userPhotos);
+        if (userFilesBox != null) userFilesBox.removeAllViews();
+        if (userPhotosBox != null) {
+            userPhotosBox.removeAllViews();
+            LinearLayout.LayoutParams plp = (LinearLayout.LayoutParams) userPhotosBox.getLayoutParams();
+            plp.gravity = isPeer ? Gravity.START : Gravity.END;
+            userPhotosBox.setLayoutParams(plp);
         }
+        List<JSONObject> userFiles = rows(in, "attachments");
+        boolean hasFiles = false;
+        boolean hasPhotos = false;
+        for (JSONObject f : userFiles) {
+            if (str(f, "kind").equals("image") && f.has("url")) {
+                if (userPhotosBox != null) {
+                    a.media.thumbnail(userPhotosBox, f);
+                    hasPhotos = true;
+                }
+            } else if (userFilesBox != null) {
+                String fname = str(f, "name", "첨부 파일");
+                String furl = str(f, "url");
+                TextView chip = new TextView(a);
+                chip.setText("📎 " + fname);
+                chip.setTextSize(13f);
+                chip.setTextColor(theme.textMain);
+                chip.setTypeface(theme.face, Typeface.BOLD);
+                chip.setBackground(theme.shape(theme.bgSurface, 10, true));
+                chip.setPadding(theme.dp(10), theme.dp(6), theme.dp(10), theme.dp(6));
+                if (!furl.isEmpty()) {
+                    chip.setOnClickListener(
+                            v ->
+                                    Page.confirm(
+                                            a,
+                                            "\"" + fname + "\" 파일을 저장할까요?",
+                                            "저장",
+                                            () -> a.media.download(furl, fname, false)));
+                }
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+                clp.topMargin = theme.dp(6);
+                userFilesBox.addView(chip, clp);
+                hasFiles = true;
+            }
+        }
+        if (userFilesBox != null) userFilesBox.setVisibility(hasFiles ? View.VISIBLE : View.GONE);
+        if (userPhotosBox != null) userPhotosBox.setVisibility(hasPhotos ? View.VISIBLE : View.GONE);
         // Resetting selectable text also resets its selection during a Plan refresh.
-        String request = question + names;
-        if (!tid.equals(sent.getTag(R.id.requestText)) || !request.contentEquals(sent.getText())) {
-            sent.setText(request);
+        sent.setVisibility(question.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!tid.equals(sent.getTag(R.id.requestText)) || !question.contentEquals(sent.getText())) {
+            sent.setText(question);
             sent.setTag(R.id.requestText, tid);
         }
         click(root, R.id.copy, () -> a.copy(question));
+        if (humanOnly) {
+            root.findViewById(R.id.sender).setVisibility(View.GONE);
+            View wp = root.findViewById(R.id.workProgress);
+            if (wp != null) wp.setVisibility(View.GONE);
+            root.findViewById(R.id.historyToggle).setVisibility(View.GONE);
+            root.findViewById(R.id.historyItems).setVisibility(View.GONE);
+            root.findViewById(R.id.pendingApprovals).setVisibility(View.GONE);
+            root.findViewById(R.id.workText).setVisibility(View.GONE);
+            box.setVisibility(View.GONE);
+            extra.setVisibility(View.GONE);
+            root.findViewById(R.id.footer).setVisibility(View.GONE);
+            actions.setVisibility(View.GONE);
+            return;
+        }
+        root.findViewById(R.id.sender).setVisibility(View.VISIBLE);
+        root.findViewById(R.id.pendingApprovals).setVisibility(View.VISIBLE);
+        box.setVisibility(View.VISIBLE);
+        extra.setVisibility(View.VISIBLE);
+        root.findViewById(R.id.footer).setVisibility(View.VISIBLE);
+        actions.setVisibility(View.VISIBLE);
         String source = backend(str(c.current, "backend"));
         if (t.has("schedule_result")) source = "예약 실행";
         else if (t.has("job")) source = "도구 실행";
@@ -341,10 +423,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         cards.removeAllViews();
         for (JSONObject item : ScheduleCards.items(t)) ScheduleCards.add(c, cards, item);
         boolean hasCards = cards.getChildCount() > 0;
-        // A schedule has its own surface. Restore the usual bubble when this row is recycled.
-        int x = hasCards ? 0 : theme.dp(16), y = hasCards ? 0 : theme.dp(13);
-        box.setBackground(hasCards ? null : theme.shape(theme.surface, 14, true));
-        box.setPadding(x, y, x, y);
+        // AI assistant text sits directly on bgBase across full width; cards are reserved for interactive visualizations & secrets.
+        box.setBackground(null);
+        box.setPadding(0, theme.dp(2), 0, theme.dp(2));
         ((MessageLayout) root).setCardPercent(theme.percent);
         work(root, t);
         LinearLayout pending = root.findViewById(R.id.pendingApprovals);
@@ -419,8 +500,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         List<JSONObject> files = rows(m, "attachments");
         for (JSONObject f : rows(m, "images")) a.media.thumbnail(media, f);
-        for (JSONObject f : rows(in, "attachments"))
-            if (str(f, "kind").equals("image") && f.has("url")) a.media.thumbnail(extra, f);
         boolean expense = false;
         for (JSONObject f : files) {
             if ("shared_expense".equals(str(f, "template"))) {

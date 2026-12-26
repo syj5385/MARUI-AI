@@ -339,7 +339,7 @@ class Pool:
         except TimeoutError:
             status, data = "timeout", None
         except (ValueError, RuntimeError, OSError, EOFError, KeyError, TypeError) as exc:
-            if str(exc) in {"private_output","operation_changed","package_not_approved","environment_budget","output_limit","invalid_result"}:
+            if str(exc) in {"private_output","operation_changed","package_not_approved","package_environment_missing","environment_budget","output_limit","invalid_result"}:
                 data = {"error":str(exc)}
         finally:
             cancel.cancel()
@@ -358,7 +358,12 @@ class Pool:
         state["provisioning"] = True
         from . import tool_packages
         ref=tool_packages.tag(spec["scope"],spec["packages"]) if spec.get("packages") else self.image
-        image = await self.docker("image","inspect",ref,"--format","{{.Id}}")
+        try:
+            image = await self.docker("image","inspect",ref,"--format","{{.Id}}")
+        except RuntimeError as exc:
+            if spec.get("packages") and "no such image" in str(exc).lower():
+                raise ValueError("package_environment_missing") from exc
+            raise
         if state.setdefault("image",image)!=image:
             raise ValueError("image_changed")
         volume = await self.environment(state,name,image)

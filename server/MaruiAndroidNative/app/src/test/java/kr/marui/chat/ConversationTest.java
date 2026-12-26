@@ -183,6 +183,8 @@ public class ConversationTest {
             await(() -> c.isInstant());
             c.prompt.setText("Instant 초안");
             c.view.findViewById(R.id.brand).performClick();
+            assertEquals(first, c.sid());
+            c.open("");
             assertEquals("", c.sid());
             c.prompt.setText("첫 질문");
             f.fail = true;

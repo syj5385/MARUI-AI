@@ -490,6 +490,7 @@
     notify_direct:"대화에서 바로 실행한 도구의 종료 상태를 받습니다. 실행 결과는 대화에서 확인하세요.",
     notify_approval:"대화에서 처리가 필요한 승인 요청을 받습니다. 알림만으로 승인되지 않습니다.",
     notify_requested:"AI에게 요청한 즉시 알림과 예약별로 받기로 한 최종 결과를 받습니다. 자동 실행 결과 설정과 별도로 적용됩니다.",
+    notify_shared:"친구가 공유 대화에 새 메시지를 보냈을 때 알림을 받습니다. Android 앱과 웹 푸시에 모두 적용됩니다.",
     notify_ai:"Instant의 AI 자율 발화 알림을 받습니다.",
     skip_open:"열린 대화에 표시된 예약 결과와 자동 메시지의 알림을 생략합니다. 방해 금지 예외와 별도로 적용됩니다.", failure:"예약이나 도구 실행 실패도 알림으로 받습니다.",
     proactive:"Instant에서 모델이 먼저 말을 걸지 판단하도록 허용합니다. 판단할 때 모델 사용량이 발생합니다.",
@@ -506,9 +507,11 @@
     form.append(receiving, delivery);
 
     function group(column, title) {
-      const block=node("section","notification-group");
-      block.append(node("h3","",title));
-      column.append(block);
+      const wrap=node("div","settings-block");
+      wrap.append(node("h3","section-label",title));
+      const block=node("section","notification-group card-list");
+      wrap.append(block);
+      column.append(wrap);
       return block;
     }
     function note(block, text, key) {
@@ -526,13 +529,30 @@
 
     const types=[
       ["notify_requested","AI 직접 알림"],
+      ["notify_shared","친구 공유 대화"],
       ["notify_schedule","일정 및 예약 메시지"], ["notify_tool","예약 도구 실행 결과"],
       ["notify_direct","즉시 실행 도구 결과"], ["notify_approval","승인 요청"], ["notify_ai","AI 자율 발화"]
     ].filter(([key])=>typeof current[key]==="boolean");
     if (types.length) {
       const kinds=group(receiving,"Android 알림 종류");
       note(kinds,"같은 Gateway 키로 연결한 Android 기기에 적용됩니다.");
-      for (const [key,label] of types) add(kinds,key,label);
+      for (const [key,label] of types) {
+        const input = add(kinds,key,label);
+        if (key==="notify_ai" && current.proactive===false && input) {
+          const row = input.closest(".schedule-option-row");
+          const deep = node("button", "proactive-deeplink", "꺼짐 · 켜러 가기 ›");
+          deep.type = "button";
+          deep.onclick = () => {
+            if (typeof window.showChatSettingsPanel === "function") {
+              void window.showChatSettingsPanel("schedule").then(() => {
+                const tabBtn = document.querySelector('#schedule-tabs [data-tab="ai"]');
+                if (tabBtn) tabBtn.click();
+              });
+            }
+          };
+          if (row) row.append(deep);
+        }
+      }
       if (current.proactive===false && typeof current.notify_ai==="boolean")
         note(kinds,"AI 자율 발화는 현재 꺼져 있습니다.","notify_ai");
     }
@@ -616,11 +636,9 @@
       } else if (typeof value==="boolean") {
         input.type="checkbox";
         input.checked=value;
-        if (key==="proactive" || key==="quiet" || key==="push") {
-          input.className="toggle-switch";
-          input.setAttribute("role","switch");
-          line.classList.add("setting-toggle-row");
-        }
+        input.className="toggle-switch";
+        input.setAttribute("role","switch");
+        line.classList.add("setting-toggle-row");
       }
       else if (limits[key]) {input.type="number";[input.min,input.max]=limits[key];input.required=true;}
       else {input.type="time";input.required=true;}
@@ -636,10 +654,11 @@
       return input;
     }
     controls.id="schedule-options";
-    submit.hidden=false;
-    controls.oninput=()=>{el("schedule-feedback").textContent="";};
-    controls.onsubmit=async e=>{
-      e.preventDefault();
+    submit.hidden=notifications;
+    let savingNotifications = false;
+    async function persistOptions() {
+      if (savingNotifications) return;
+      savingNotifications = true;
       submit.disabled=true;
       const next={...current};
       for(const input of controls.elements) if(input.name) next[input.name]=input.type==="checkbox"?input.checked:input.type==="number"?+input.value:input.value;
@@ -647,9 +666,20 @@
         const preservePush = maruiAndroid || !notifications;
         if (!preservePush && next.push) await enablePush();
         Object.assign(current,await api(base+"/settings"+(preservePush?"?keep_web_push=true":""),"PUT",next));
-        if (controls.isConnected) el("schedule-feedback").textContent="저장했습니다.";
+        if (controls.isConnected) el("schedule-feedback").textContent=notifications ? "즉시 저장했습니다." : "저장했습니다.";
       } catch(e) {window.alert(/[가-힣]/.test(e.message)?e.message:explain(e));}
-      finally {if (controls.isConnected) submit.disabled=false;}
+      finally {
+        savingNotifications = false;
+        if (controls.isConnected) submit.disabled=false;
+      }
+    }
+    controls.oninput=()=>{if (!notifications) el("schedule-feedback").textContent="";};
+    if (notifications) {
+      controls.addEventListener("change", () => { void persistOptions(); });
+    }
+    controls.onsubmit=async e=>{
+      e.preventDefault();
+      await persistOptions();
     };
     body.append(controls);
     if (section==="preferences") bindScheduleDropdowns();

@@ -312,11 +312,21 @@ final class HtmlPreview extends Previews.Card {
                         "accent",
                         color(t.accent),
                         "accentFg",
-                        color(t.onAccent),
+                        color(t.primaryContrast),
                         "accentSoft",
-                        color(t.soft),
+                        color(t.primarySoft),
                         "userBubble",
-                        color(t.bubble)),
+                        color(t.bgSubtle),
+                        "secondary",
+                        color(t.secondary),
+                        "secondaryContrast",
+                        color(t.secondaryContrast),
+                        "secondarySoft",
+                        color(t.secondarySoft),
+                        "danger",
+                        color(t.danger),
+                        "dangerSoft",
+                        color(t.dangerSoft)),
                 "font",
                 switch (t.family) {
                     case "Pretendard" -> "MaruiPretendard, sans-serif";
@@ -332,8 +342,10 @@ final class HtmlPreview extends Previews.Card {
 
     @Override
     void theme() {
+        body.setBackground(a.theme.shape(a.theme.bgSurface, 12, false));
+        body.setClipToOutline(true);
         if (web != null) {
-            web.setBackgroundColor(a.theme.surface);
+            web.setBackgroundColor(a.theme.bgSurface);
             post(palette());
         }
     }

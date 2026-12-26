@@ -29,8 +29,16 @@ fi
 if [ "$current" -lt "$size" ]; then
     truncate -s "$size" rootfs.ext4
 fi
-# Also finish interrupted growth where truncate completed before resize2fs.
+# Recover any dirty journal after an unclean host reboot.
 status=0
 e2fsck -p rootfs.ext4 || status=$?
 [ "$status" -le 1 ] || exit "$status"
-resize2fs rootfs.ext4
+# Only resize when the filesystem is smaller than the backing file (new growth or interrupted growth).
+blocks=$(dumpe2fs -h rootfs.ext4 2>/dev/null | awk -F: '/^Block count:/{gsub(/ /,"",$2); print $2}')
+bsize=$(dumpe2fs -h rootfs.ext4 2>/dev/null | awk -F: '/^Block size:/{gsub(/ /,"",$2); print $2}')
+if [ "$current" -lt "$size" ] || [ -z "$blocks" ] || [ -z "$bsize" ] || [ $((blocks * bsize)) -lt "$size" ]; then
+    status=0
+    e2fsck -f -p rootfs.ext4 || status=$?
+    [ "$status" -le 1 ] || exit "$status"
+    resize2fs rootfs.ext4
+fi

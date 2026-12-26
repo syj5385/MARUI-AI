@@ -43,11 +43,7 @@ final class Sessions {
         click(
                 p.page,
                 R.id.settings,
-                () -> {
-                    p.close();
-                    new Settings(c).show();
-                });
-        click(p.page, R.id.drawerLogout, a::confirmLogout);
+                () -> new Settings(c).show());
         click(
                 p.page,
                 R.id.drawerKeys,
@@ -58,10 +54,7 @@ final class Sessions {
         click(
                 p.page,
                 R.id.updates,
-                () -> {
-                    p.close();
-                    updates(new Page(a, "업데이트 내역"));
-                });
+                () -> updates(new Page(a, "업데이트 내역")));
         try {
             tags = new JSONObject(a.account.getString("tags", "{}"));
         } catch (Exception e) {
@@ -119,6 +112,21 @@ final class Sessions {
         if (calendar!=null) {calendar.draw();return;}
         dismissActions();
         p.body.removeAllViews();
+        p.body.setBackgroundColor(a.theme.bgBase);
+
+        LinearLayout head = new LinearLayout(a);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, 0, 0, a.theme.dp(12));
+        TextView drawerTitle = new TextView(a);
+        drawerTitle.setTag("heading");
+        drawerTitle.setText("대화 세션");
+        head.addView(drawerTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView modeBadge = p.badge(c.isInstant() ? "Instant" : "일반", true);
+        head.addView(modeBadge);
+        p.body.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        a.theme.paint(head);
+
         View shortcuts = p.add(R.layout.item_shortcuts);
         click(
                 shortcuts,
@@ -127,33 +135,194 @@ final class Sessions {
                     p.close();
                     c.open("");
                 });
-        if (!c.sid().isEmpty() && !c.isInstant()) item(c.current);
         List<JSONObject> fixed = new ArrayList<>(),
                 normal = new ArrayList<>(),
                 services = new ArrayList<>();
-        for (JSONObject s : a.sessions)
-            if (!s.optBoolean("instant") && !session(s).equals(c.sid()))
-                (service(s) ? services : s.isNull("pinned_at") ? normal : fixed).add(s);
+        boolean activeShared = c.current.has("shared") && !c.current.isNull("shared");
+        String activeId = !c.sid().isEmpty() && !c.isInstant() && !activeShared ? c.sid() : "";
+        JSONObject activeEntry = null;
+        for (JSONObject s : a.sessions) {
+            if (s.optBoolean("instant") || (s.has("shared") && !s.isNull("shared"))) continue;
+            if (!activeId.isEmpty() && session(s).equals(activeId)) {
+                activeEntry = s;
+                continue;
+            }
+            (service(s) ? services : s.isNull("pinned_at") ? normal : fixed).add(s);
+        }
+        if (!activeId.isEmpty() && activeEntry == null) activeEntry = c.current;
+        fixed.sort((x, y) -> str(y, "pinned_at").compareTo(str(x, "pinned_at")));
+        if (activeEntry != null) {
+            if (service(activeEntry)) services.add(0, activeEntry);
+            else if (!activeEntry.isNull("pinned_at")) fixed.add(0, activeEntry);
+            else normal.add(0, activeEntry);
+        }
         if (!fixed.isEmpty()) {
-            p.heading("고정된 세션");
-            fixed.sort((x, y) -> str(y, "pinned_at").compareTo(str(x, "pinned_at")));
+            p.sectionLabel("고정된 세션");
             fixed.forEach(this::item);
         }
-        p.heading("태그");
-        if (tags.length() == 0) p.text("등록된 태그가 없습니다.").setTextColor(a.theme.muted);
+        p.sectionLabel("태그");
+        if (tags.length() == 0) p.text("등록된 태그가 없습니다.").setTextColor(a.theme.textMuted);
         for (Iterator<String> it = tags.keys(); it.hasNext(); ) {
             String id = it.next();
             JSONObject tag = child(tags, id);
             List<JSONObject> members = new ArrayList<>();
             for (JSONObject s : a.sessions)
                 if (child(tag, "members").optBoolean(session(s))) members.add(s);
-            folder(id, str(tag, "name"), members, Color.parseColor(str(tag, "color", "#556cd6")));
+            folder(id, str(tag, "name"), members, tagColor(tag));
         }
-        p.heading("일반 세션");
-        if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.muted);
+        LinearLayout friendHeader = new LinearLayout(a);
+        friendHeader.setOrientation(LinearLayout.HORIZONTAL);
+        friendHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView friendLabel = new TextView(a);
+        friendLabel.setTag("section-label");
+        friendLabel.setText("친구 공유 대화");
+        friendHeader.addView(friendLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        String manageText = a.incomingFriends > 0 ? "친구 관리 (" + a.incomingFriends + ")" : "친구 관리";
+        Button manageBtn = p.action(friendHeader, manageText, () -> {
+            p.close();
+            new FriendsPanel(a).friends();
+        });
+        manageBtn.setPadding(a.theme.dp(6), a.theme.dp(4), a.theme.dp(2), a.theme.dp(4));
+        LinearLayout.LayoutParams fhlp = new LinearLayout.LayoutParams(-1, -2);
+        fhlp.topMargin = a.theme.dp(10);
+        p.body.addView(friendHeader, fhlp);
+        a.theme.paint(friendHeader);
+        if (a.friends.isEmpty()) p.text("친구가 없습니다.").setTextColor(a.theme.textMuted);
+        a.friends.forEach(this::friendItem);
+
+        p.sectionLabel("일반 세션");
+        if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.textMuted);
         normal.forEach(this::item);
         if (a.nextOffset >= 0) p.row("더 보기", () -> a.loadSessions(a.nextOffset));
         folder("", "서비스 세션", services, a.theme.text);
+    }
+
+    View friendItem(JSONObject f) {
+        LinearLayout row = (LinearLayout) p.add(R.layout.item_session);
+        String sid = str(f, "shared_session_id");
+        String friendName = str(f, "friend_name");
+        String displayName = str(f, "session_name");
+        if (displayName.isEmpty()) displayName = friendName;
+        String pinnedAt = str(f, "pinned_at");
+        String stamp = str(f, "last_message_at");
+        if (stamp.isEmpty()) stamp = str(f, "accepted_at");
+        if (stamp.isEmpty()) stamp = str(f, "created_at");
+        JSONObject sessionLike = obj(
+                "session_id", sid,
+                "name", displayName,
+                "pinned_at", pinnedAt.isEmpty() ? null : pinnedAt,
+                "last_message_at", stamp);
+        boolean active = !sid.isEmpty() && sid.equals(c.sid());
+        TextView name = row.findViewById(R.id.sessionTitle);
+        name.setSingleLine(true);
+        name.setText((pinnedAt.isEmpty() ? "" : "📌 ") + displayName);
+        if (active) {
+            row.setBackground(a.theme.accentLeftCard(a.theme.primarySoft, a.theme.primary, 12));
+            name.setTypeface(a.theme.face, Typeface.BOLD);
+            name.setTextColor(a.theme.textMain);
+            TextView openBadge = p.badge("열림", false);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.setMarginEnd(a.theme.dp(6));
+            int ageIdx = row.indexOfChild(row.findViewById(R.id.age));
+            row.addView(openBadge, Math.max(1, ageIdx), blp);
+            row.setSelected(true);
+        }
+        itemInfo(row.findViewById(R.id.age), sessionLike);
+        LinearLayout dots = row.findViewById(R.id.tagDots);
+        for (Iterator<String> it = tags.keys(); it.hasNext() && dots.getChildCount() < 3; ) {
+            JSONObject tag = child(tags, it.next());
+            if (!child(tag, "members").optBoolean(sid)) continue;
+            View dot = a.getLayoutInflater().inflate(R.layout.item_tag_dot, dots, false);
+            dot.setBackground(a.theme.shape(tagColor(tag), 7, false));
+            dot.setContentDescription(str(tag, "name"));
+            dots.addView(dot);
+        }
+        boolean split = a.secondary == null && a.wide() && !sid.equals(c.sid());
+        View more = row.findViewById(R.id.more);
+        if (more != null) {
+            more.setContentDescription(displayName + " 더보기");
+            more.setOnClickListener(anchor -> showFriendActions(anchor, sessionLike, split));
+        }
+        row.setOnClickListener(v -> {
+            p.close();
+            if (!sid.isEmpty() && !sid.equals(c.sid())) c.open(sid);
+        });
+        return row;
+    }
+
+    private void showFriendActions(View anchor, JSONObject s, boolean split) {
+        dismissActions();
+        String id = session(s);
+        String label = title(s);
+        Appearance t = a.theme;
+        LinearLayout bar = new LinearLayout(a);
+        int pad = t.dp(4);
+        bar.setPadding(pad, pad, pad, pad);
+        bar.setBackground(t.shape(t.surface, 10, true));
+        PopupWindow popup = new PopupWindow(bar);
+        popup.setFocusable(true);
+        if (split)
+            icon(
+                    bar,
+                    popup,
+                    R.drawable.ic_split,
+                    "화면 분할",
+                    t.text,
+                    () -> {
+                        p.close();
+                        a.split(id);
+                    });
+        boolean pinned = !s.isNull("pinned_at");
+        icon(
+                bar,
+                popup,
+                pinned ? R.drawable.ic_pinned : R.drawable.ic_pin,
+                pinned ? "고정 해제" : "상단에 고정",
+                pinned ? t.accent : t.text,
+                () -> pin(id, !pinned));
+        icon(bar, popup, R.drawable.ic_tag, "태그", t.text, () -> editTags(id));
+        icon(bar, popup, R.drawable.ic_edit, "이름 변경", t.text, () -> rename(s));
+        icon(
+                bar,
+                popup,
+                R.drawable.ic_reload,
+                "대화 초기화",
+                t.text,
+                () ->
+                        Page.confirm(
+                                a,
+                                label + "의 공유 대화 기록과 AI 문맥을 모두 초기화할까요?",
+                                "초기화",
+                                () ->
+                                        a.run(
+                                                () -> api.post("/v1/friends/sessions/" + android.net.Uri.encode(id) + "/reset", obj()),
+                                                ignored -> {
+                                                    a.loadFriends();
+                                                    if (id.equals(c.sid())) c.open(id);
+                                                },
+                                                err -> a.notice(a.error(err)))));
+        bar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        popup.setWidth(bar.getMeasuredWidth());
+        popup.setHeight(bar.getMeasuredHeight());
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(t.dp(6));
+        popup.setAnimationStyle(0);
+        popup.setEnterTransition(new Dropdown.Reveal(true));
+        popup.setExitTransition(new Dropdown.Reveal(false));
+        popup.setOnDismissListener(() -> actions = null);
+        actions = popup;
+        popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+    }
+
+    private int tagColor(JSONObject tag) {
+        String raw = str(tag, "color");
+        if (raw.isEmpty()) return a.theme.primary;
+        try {
+            return Color.parseColor(raw);
+        } catch (IllegalArgumentException ignored) {
+            return a.theme.primary;
+        }
     }
 
     void folder(String id, String label, List<JSONObject> values, int color) {
@@ -210,20 +379,30 @@ final class Sessions {
     }
 
     View item(JSONObject s) {
-        View row = p.add(R.layout.item_session);
+        LinearLayout row = (LinearLayout) p.add(R.layout.item_session);
         String id = session(s);
+        boolean active = !id.isEmpty() && id.equals(c.sid());
         TextView name = row.findViewById(R.id.sessionTitle);
         if (!service(s)) name.setSingleLine(true);
         name.setText((s.isNull("pinned_at") ? "" : "📌 ") + title(s));
-        if (id.equals(c.sid())) row.setBackground(a.theme.shape(a.theme.soft, 10, false));
+        if (active) {
+            row.setBackground(a.theme.accentLeftCard(a.theme.primarySoft, a.theme.primary, 12));
+            name.setTypeface(a.theme.face, Typeface.BOLD);
+            name.setTextColor(a.theme.textMain);
+            TextView openBadge = p.badge("열림", false);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.setMarginEnd(a.theme.dp(6));
+            int ageIdx = row.indexOfChild(row.findViewById(R.id.age));
+            row.addView(openBadge, Math.max(1, ageIdx), blp);
+            row.setSelected(true);
+        }
         itemInfo(row.findViewById(R.id.age), s);
         LinearLayout dots = row.findViewById(R.id.tagDots);
         for (Iterator<String> it = tags.keys(); it.hasNext() && dots.getChildCount() < 3; ) {
             JSONObject tag = child(tags, it.next());
             if (!child(tag, "members").optBoolean(id)) continue;
             View dot = a.getLayoutInflater().inflate(R.layout.item_tag_dot, dots, false);
-            dot.setBackground(
-                    a.theme.shape(Color.parseColor(str(tag, "color", "#556cd6")), 7, false));
+            dot.setBackground(a.theme.shape(tagColor(tag), 7, false));
             dot.setContentDescription(str(tag, "name"));
             dots.addView(dot);
         }
@@ -291,13 +470,7 @@ final class Sessions {
         popup.setAnimationStyle(0);
         popup.setEnterTransition(new Dropdown.Reveal(true));
         popup.setExitTransition(new Dropdown.Reveal(false));
-        Drawable previous = anchor.getBackground();
-        anchor.setBackground(t.shape(t.surface, 8, false));
-        popup.setOnDismissListener(
-                () -> {
-                    anchor.setBackground(previous);
-                    actions = null;
-                });
+        popup.setOnDismissListener(() -> actions = null);
         actions = popup;
         popup.showAsDropDown(anchor, 0, 0, Gravity.END);
     }
@@ -347,11 +520,11 @@ final class Sessions {
                                         () -> api.delete(S + "/" + id),
                                         x -> {
                                             a.drafts.remove(id);
-                                            a.closePages();
+                                            confirm.close();
                                             if (a.secondary != null && a.secondary.sid().equals(id))
                                                 a.closePane(a.secondary);
                                             if (a.primary.sid().equals(id))
-                                                a.primary.open("");
+                                                a.primary.openKeepingDrawer("");
                                             a.refresh();
                                         }))
                 .setTextColor(a.theme.red);
@@ -359,14 +532,14 @@ final class Sessions {
 
     void editTags(String sid) {
         Page edit = new Page(a, "태그 설정", Page.Size.COMPACT);
-        Map<String, CheckBox> selected = new HashMap<>();
+        Map<String, Switch> selected = new HashMap<>();
         for (Iterator<String> it = tags.keys(); it.hasNext(); ) {
             String id = it.next();
             JSONObject t = child(tags, id);
-            CheckBox b = edit.check(str(t, "name"), child(t, "members").optBoolean(sid), null);
+            Switch b = edit.check(str(t, "name"), child(t, "members").optBoolean(sid), null);
             tagIcon(
                     ((View) b.getParent()).findViewById(R.id.choiceLabel),
-                    Color.parseColor(str(t, "color", "#556cd6")),
+                    tagColor(t),
                     true);
             selected.put(id, b);
             edit.action(edit.body, "편집", () -> editOne(edit, id, t, sid));

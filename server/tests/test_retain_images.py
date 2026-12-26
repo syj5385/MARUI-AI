@@ -45,3 +45,21 @@ class Tests(unittest.TestCase):
             cli.assert_not_called()
             retain.process("runner-controller",save_current=True)
             cli.assert_called_with("image","tag","sha256:123456789012","llm-gateway-runner-controller:rollback-123456789012")
+
+    def test_keep_one_and_containerd_manifest_match(self):
+        tags = {"sha256:manifestlatest": ["latest"], "sha256:prev": ["rollback-prev"]}
+        created = {"sha256:manifestlatest": "2026-12-25T14:40:00Z", "sha256:prev": "2026-12-25T10:00:00Z"}
+        self.assertEqual(retain.plan(tags, created, set(), keep_count=1), (["sha256:manifestlatest"], ["sha256:prev"]))
+        data = (tags, created)
+        running_line = "sha256:platformchild llm-gateway-runner-controller true running 2026-12-25T14:41:00Z"
+        with patch.object(retain, "inventory", side_effect=[data, data, ({"sha256:manifestlatest": ["latest"]}, {})]), \
+             patch.object(retain, "containers", return_value=set()), \
+             patch.object(retain, "docker", return_value=[running_line]) as cli:
+            retain.process("runner-controller", apply=True, keep_count=1)
+            cli.assert_called_with("image", "rm", "--no-prune", "llm-gateway-runner-controller:rollback-prev")
+
+    def test_prune_dangling_and_cache(self):
+        with patch.object(retain, "docker") as cli:
+            retain.prune_dangling_and_cache("8GB")
+            cli.assert_any_call("image", "prune", "--force")
+            cli.assert_any_call("builder", "prune", "--reserved-space", "8GB", "--force")

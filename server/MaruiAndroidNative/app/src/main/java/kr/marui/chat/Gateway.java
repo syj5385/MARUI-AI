@@ -154,9 +154,77 @@ class Gateway {
         return call(path, "GET", null, null, null, 0, null, max);
     }
 
+    interface ApkProgress {
+        void onProgress(long downloaded, long total);
+    }
+
+    JSONObject androidUpdateInfo() throws Exception {
+        return get("/v1/android/update");
+    }
+
+    String downloadApk(String path, File destination, ApkProgress progress) throws Exception {
+        if (!"/v1/android/update/apk".equals(path))
+            throw new IOException("올바른 업데이트 파일 주소가 아닙니다.");
+        if (closed) throw new IOException("요청이 만료됐습니다.");
+        URL url = new URL(ORIGIN + path);
+        HttpsURLConnection c = openConnection(url);
+        connections.add(c);
+        try {
+            if (closed) throw new InterruptedIOException();
+            c.setInstanceFollowRedirects(false);
+            c.setUseCaches(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(120000);
+            c.setRequestMethod("GET");
+            c.setRequestProperty("Origin", ORIGIN);
+            c.setRequestProperty("X-Chat-Client", "web");
+            c.setRequestProperty("Accept", "application/vnd.android.package-archive, */*");
+            if (cookie != null) c.setRequestProperty("Cookie", cookie);
+            int status = c.getResponseCode();
+            if (status < 200 || status >= 300) {
+                JSONObject error = obj();
+                try {
+                    error =
+                            child(
+                                    new JSONObject(
+                                            new String(
+                                                    read(c.getErrorStream(), 65536),
+                                                    StandardCharsets.UTF_8)),
+                                    "error");
+                } catch (Exception ignored) {
+                }
+                throw new Failure(status, error, Math.min(60, c.getHeaderFieldInt("Retry-After", 0)));
+            }
+            long expected = c.getContentLengthLong();
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            long written = 0;
+            byte[] buffer = new byte[32768];
+            try (InputStream source = c.getInputStream();
+                    FileOutputStream out = new FileOutputStream(destination)) {
+                int n;
+                while ((n = source.read(buffer)) != -1) {
+                    if (closed) throw new InterruptedIOException();
+                    out.write(buffer, 0, n);
+                    digest.update(buffer, 0, n);
+                    written += n;
+                    if (progress != null) progress.onProgress(written, expected);
+                }
+                out.flush();
+            }
+            if (written <= 0 || (expected >= 0 && expected != written))
+                throw new IOException("업데이트 파일 다운로드가 중단됐습니다.");
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
+            return hex.toString();
+        } finally {
+            connections.remove(c);
+            c.disconnect();
+        }
+    }
+
     private void validateDownload(String path) throws IOException {
         if (!path.matches(
-                "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+)(\\?(preview|original_image)=true)?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update[.]md"))
+                "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+)(\\?(preview|original_image)=true)?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update[.]md|/v1/android/update/apk"))
             throw new IOException("올바른 첨부 주소가 아닙니다.");
     }
 

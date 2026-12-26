@@ -24,6 +24,8 @@ final class LivePreview extends Previews.Card {
         tool = file.optBoolean("tool_stream");
         direct = path.matches(Gateway.TURN);
         frame = (ImageView) a.getLayoutInflater().inflate(R.layout.item_live_frame, body, false);
+        frame.setBackground(a.theme.shape(a.theme.bgSubtle, 12, false));
+        frame.setClipToOutline(true);
         body.addView(frame);
         review = (LinearLayout) a.getLayoutInflater().inflate(R.layout.view_choices, body, false);
         body.addView(review);

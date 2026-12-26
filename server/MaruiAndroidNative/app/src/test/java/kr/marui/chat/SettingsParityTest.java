@@ -285,34 +285,56 @@ public class SettingsParityTest {
     }
 
     @Test
-    public void whiteThemesKeepTheirAccentAfterReload() throws Exception {
+    public void allTenMultiHueThemesPersistAndSyncSystemBars() throws Exception {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
-        assertTrue(text(panel.body).contains("화이트"));
-        Set<Integer> accents = new HashSet<>();
+        String bodyText = text(panel.body);
+        assertTrue(bodyText.contains("라이트 (7)"));
+        assertTrue(bodyText.contains("다크 (4)"));
+        Set<Integer> primaries = new HashSet<>();
         int index = 1; // System selection comes first.
+        int lightCount = 0, darkCount = 0;
         for (JSONObject theme : rows(a.theme.labels, "themes")) {
-            if (!"white".equals(str(theme, "group"))) continue;
             View tile = views(panel.body, R.id.themeRow).get(index);
             assertEquals(str(theme, "name"), tile.getContentDescription());
             tile.performClick();
             assertTrue(views(panel.body, R.id.themeRow).get(index++).isSelected());
             Appearance saved = new Appearance(a);
             assertEquals(str(theme, "id"), saved.prefs.getString("marui-chat-theme", ""));
-            assertFalse(saved.dark);
-            assertEquals(Color.WHITE, saved.bg);
-            assertEquals(Color.WHITE, saved.surface);
-            assertEquals(saved.color(theme, "accent"), a.theme.accent);
-            assertEquals(a.theme.accent, saved.accent);
-            assertTrue(accents.add(saved.accent));
-            for (int fg : new int[] {saved.text, saved.muted, saved.accent}) {
-                for (int bg : new int[] {saved.bg, saved.soft, saved.bubble}) {
-                    assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(fg, bg) >= 4.5);
-                }
+            assertEquals(theme.optBoolean("isDark"), saved.dark);
+            if (saved.dark) darkCount++;
+            else lightCount++;
+            assertEquals(saved.color(theme, "bgBase"), saved.bgBase);
+            assertEquals(saved.color(theme, "bgSurface"), saved.bgSurface);
+            assertEquals(saved.color(theme, "bgSubtle"), saved.bgSubtle);
+            assertEquals(saved.color(theme, "primary"), saved.primary);
+            assertEquals(saved.color(theme, "secondary"), saved.secondary);
+            assertEquals(saved.color(theme, "danger"), saved.danger);
+            assertEquals(
+                    saved.bgBase,
+                    ((android.graphics.drawable.ColorDrawable)
+                                    a.getWindow().getDecorView().getBackground())
+                            .getColor());
+            androidx.core.view.WindowInsetsControllerCompat insets =
+                    androidx.core.view.WindowCompat.getInsetsController(
+                            a.getWindow(), a.getWindow().getDecorView());
+            assertEquals(!saved.dark, insets.isAppearanceLightStatusBars());
+            assertEquals(!saved.dark, insets.isAppearanceLightNavigationBars());
+            assertTrue(primaries.add(saved.primary));
+            for (int bg : new int[] {saved.bgBase, saved.bgSurface, saved.bgSubtle}) {
+                assertTrue(
+                        androidx.core.graphics.ColorUtils.calculateContrast(saved.textMain, bg)
+                                >= 4.5);
             }
-            if (index == 2) RenderTest.capture(panel.page, "white-themes");
+            assertTrue(
+                    androidx.core.graphics.ColorUtils.calculateContrast(
+                                    saved.primaryContrast, saved.primary)
+                            >= 4.5);
+            if (index == 2) RenderTest.capture(panel.page, "multihue-themes");
         }
-        assertEquals(6, accents.size());
+        assertEquals(7, lightCount);
+        assertEquals(4, darkCount);
+        assertEquals(11, primaries.size());
     }
 
     @Test
@@ -320,18 +342,21 @@ public class SettingsParityTest {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         RenderTest.capture(panel.page, "themes-grid");
-        assertEquals(27, views(panel.body, R.id.themeRow).size());
+        assertEquals(12, views(panel.body, R.id.themeRow).size());
         assertEquals(2, panel.body.<LinearLayout>findViewById(R.id.swatch).getChildCount());
+        assertNotNull(panel.body.findViewById(R.id.themeSecondary));
         views(panel.body, R.id.themeRow).get(2).performClick();
         assertTrue(views(panel.body, R.id.themeRow).get(2).isSelected());
         panel.page.<TextView>findViewById(R.id.pageTitle).setText("글꼴");
         new DisplaySettings(a).fonts(panel);
         RenderTest.capture(panel.page, "font-options");
+        LinearLayout fontCard = (LinearLayout) panel.body.getChildAt(1);
         for (int i = 1; i <= 3; i++) {
             assertNotNull(a.theme.family(i));
-            panel.body.getChildAt(i + 1).performClick();
+            fontCard.getChildAt(i * 2).performClick();
             assertEquals(Appearance.FONTS[i], new Appearance(a).family);
             assertEquals(a.theme.face, a.primary.prompt.getTypeface());
+            fontCard = (LinearLayout) panel.body.getChildAt(1);
         }
         panel.page.<TextView>findViewById(R.id.pageTitle).setText("채팅창");
         settings.cards(panel);
@@ -350,28 +375,32 @@ public class SettingsParityTest {
     }
 
     @Test
+    public void homeSuggestionChipsFillPromptAndSubmitImmediately() throws Exception {
+        a.models.add(obj("id", "demo", "backend", "codex", "name", "Demo"));
+        a.primary.catalogLoaded();
+        View chip = a.primary.view.findViewById(R.id.suggestion1);
+        assertNotNull(chip);
+        assertNotNull(a.primary.view.findViewById(R.id.suggestion2));
+        assertNotNull(a.primary.view.findViewById(R.id.suggestion3));
+        assertEquals(View.VISIBLE, a.primary.view.findViewById(R.id.homeSuggestions).getVisibility());
+        chip.performClick();
+        await(() -> !server.calls.isEmpty());
+        assertTrue(
+                server.calls.stream()
+                        .anyMatch(call -> call.startsWith("POST " + Gateway.S)));
+    }
+
+    @Test
     public void sessionDropdownAndInlineSchedule() throws Exception {
         settings.memory();
         View memory = top().findViewById(R.id.page);
         RenderTest.capture(memory, "instant-context");
         assertTrue(memory.findViewById(R.id.chevron) instanceof ImageView);
-        assertEquals(3, views(memory, R.id.dropdown).size());
-        Dropdown time = (Dropdown) views(memory, R.id.dropdown).stream()
-                .filter(field -> "컨텍스트 유지 시간".contentEquals(field.getContentDescription()))
-                .findFirst().orElseThrow();
-        assertEquals(10, time.getCount());
-        assertEquals("30분", time.getSelectedItem());
+        assertEquals(1, views(memory, R.id.dropdown).size());
+        assertTrue(text(memory).contains("기억문서"));
+        assertNull(CardTest.find((ViewGroup) memory, "1시간"));
+        assertFalse(text(memory).contains("Instant 대화"));
         assertTrue(server.saved.isEmpty());
-        await(time::isAttachedToWindow);
-        time.performClick();
-        assertNotNull(time.popup);
-        ScrollView menu = (ScrollView) time.popup.getContentView();
-        assertTrue(time.popup.getHeight() <= a.theme.dp(300));
-        assertTrue(((LinearLayout) menu.getChildAt(0)).getChildAt(4).performClick());
-        assertEquals("1시간", time.getSelectedItem());
-        RenderTest.capture(memory, "context-change");
-        await(() -> a.instant.optInt("context_minutes") == 60);
-        assertEquals(16384, a.instant.getInt("context_limit"));
         new Automation(a.primary).preferences(Automation.Section.AI);
         View auto = top().findViewById(R.id.page);
         await(() -> views(auto, R.id.field).size() == 5);
@@ -481,7 +510,7 @@ public class SettingsParityTest {
         find(p.body, "실행 도구").performClick();
         await(() -> find(p.body, "선택") != null);
         find(p.body, "선택").performClick();
-        p.body.<CheckBox>findViewById(R.id.choice).performClick();
+        p.body.<Switch>findViewById(R.id.choice).performClick();
         assertEquals(2, lib.selected.size());
         find(p.footer, "선택한 도구 2개").performClick();
         ViewGroup actions = top().findViewById(R.id.body);

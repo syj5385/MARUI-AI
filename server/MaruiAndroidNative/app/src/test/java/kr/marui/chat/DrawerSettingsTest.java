@@ -176,25 +176,22 @@ public class DrawerSettingsTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(450, TimeUnit.MILLISECONDS);
     }
 
-    private void assertFixedLogout(View panel, int scroller, int footer) {
+    private void assertScrollableBottomLogout(View panel, int scroller, int bodyId, int footer) {
         ScrollView list = panel.findViewById(scroller);
+        ViewGroup body = panel.findViewById(bodyId);
         ViewGroup bar = panel.findViewById(footer);
-        Button logout = CardTest.find(bar, "로그아웃");
+        assertNull(CardTest.find(bar, "로그아웃"));
+        Button logout = CardTest.find(body, "로그아웃");
         assertNotNull(logout);
-        assertTrue(logout.isShown());
-        assertEquals(panel.getHeight(), bar.getBottom());
-        assertTrue(list.getBottom() <= bar.getTop());
-        assertTrue(logout.getWidth() > 0 && logout.getRight() <= bar.getWidth());
-        int[] before = new int[2], after = new int[2];
-        logout.getLocationInWindow(before);
+        assertNull(logout.getBackground());
+        String allText = SettingsParityTest.text(body);
+        assertTrue(allText.contains("v1.0.0"));
+        assertTrue(allText.contains("© 2026 마루랑 루이. All rights reserved."));
+        assertTrue(allText.contains("Developed by 송영준 (Yeongjun Song)"));
         list.scrollTo(0, list.getChildAt(0).getHeight());
         assertTrue(list.getScrollY() > 0);
         assertFalse(list.canScrollVertically(1));
-        logout.getLocationInWindow(after);
-        assertArrayEquals(before, after);
-        list.scrollTo(0, 0);
-        logout.getLocationInWindow(after);
-        assertArrayEquals(before, after);
+        assertTrue(logout.getWidth() > 0 && logout.getLeft() < panel.getWidth() / 2);
     }
 
     @Test
@@ -207,11 +204,7 @@ public class DrawerSettingsTest {
         a.drawer.menu.draw();
         RenderTest.capture(root, "logout-list");
         View panel = a.drawer.panel;
-        assertFixedLogout(panel, R.id.drawerScroll, R.id.bottom);
-        panel.findViewById(R.id.drawerLogout).performClick();
-        CardTest.find(a.dialogs.get(0).findViewById(R.id.decisions), "취소").performClick();
-        idle();
-        assertTrue(a.connected && !api.loggedOut && a.drawer != null);
+        assertNull(CardTest.find((ViewGroup) panel, "로그아웃"));
         panel.findViewById(R.id.settings).performClick();
         idle();
         View settings = a.dialogs.get(0).findViewById(R.id.page);
@@ -219,8 +212,12 @@ public class DrawerSettingsTest {
                 View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(410, View.MeasureSpec.EXACTLY));
         settings.layout(0, 0, 390, 410);
-        assertFixedLogout(settings, R.id.scroll, R.id.decisions);
-        CardTest.find(settings.findViewById(R.id.decisions), "로그아웃").performClick();
+        assertScrollableBottomLogout(settings, R.id.scroll, R.id.body, R.id.decisions);
+        CardTest.find(settings.findViewById(R.id.body), "로그아웃").performClick();
+        CardTest.find(a.dialogs.get(1).findViewById(R.id.decisions), "취소").performClick();
+        idle();
+        assertTrue(a.connected && !api.loggedOut);
+        CardTest.find(settings.findViewById(R.id.body), "로그아웃").performClick();
         CardTest.find(a.dialogs.get(1).findViewById(R.id.decisions), "로그아웃").performClick();
         await(() -> api.loggedOut);
         assertFalse(a.connected);
@@ -330,7 +327,7 @@ public class DrawerSettingsTest {
         p.action("취소", p::close);
         p.action("로그아웃", () -> fail("unexpected logout"));
         int small = measureDialog(360).getHeight();
-        assertTrue(small < 180);
+        assertTrue(small < 210);
         assertEquals(400, p.page.getWidth());
         message.setText(String.join("", Collections.nCopies(80, "긴 확인 내용입니다. ")));
         assertEquals(306, measureDialog(360).getHeight());
@@ -425,26 +422,33 @@ public class DrawerSettingsTest {
         View page = a.dialogs.get(0).findViewById(R.id.page);
         RenderTest.capture(page, "settings-indent");
         LinearLayout body = page.findViewById(R.id.body);
-        int headings = 0, rows = 0;
+        int headings = 0, cards = 0, rows = 0;
+        View firstRow = null;
         for (int i = 0; i < body.getChildCount(); i++) {
             View item = body.getChildAt(i);
             if (item instanceof Button) continue;
             if (item instanceof TextView) {
-                assertEquals(0, item.getPaddingStart());
+                if ("muted".equals(item.getTag())) continue;
+                assertEquals("section-label", item.getTag());
                 headings++;
-            } else {
-                assertEquals(a.theme.dp(16), item.getPaddingStart());
-                assertEquals(0, item.getPaddingEnd());
-                assertEquals(
-                        body.getWidth() - body.getPaddingLeft() - body.getPaddingRight(),
-                        item.getWidth());
-                assertTrue(item.isClickable());
-                rows++;
+            } else if (item instanceof LinearLayout card && "card-list".equals(card.getTag())) {
+                cards++;
+                for (int j = 0; j < card.getChildCount(); j++) {
+                    View row = card.getChildAt(j);
+                    if ("line".equals(row.getTag())) continue;
+                    assertEquals(a.theme.dp(16), row.getPaddingStart());
+                    assertEquals(card.getWidth(), row.getWidth());
+                    assertTrue(row.isClickable());
+                    if (firstRow == null) firstRow = row;
+                    rows++;
+                }
             }
         }
-        assertEquals(4, headings);
-        assertEquals(14, rows);
-        body.getChildAt(1).performClick();
+        assertEquals(5, headings);
+        assertEquals(5, cards);
+        assertEquals(16, rows);
+        assertNotNull(firstRow);
+        firstRow.performClick();
         assertEquals("일반 설정", a.dialogs.get(1).<TextView>findViewById(R.id.pageTitle).getText());
     }
 
@@ -516,7 +520,10 @@ public class DrawerSettingsTest {
         menu.performClick();
         idle();
         c.view.findViewById(R.id.brand).performClick();
-        await(() -> c.sid().isEmpty() && a.drawer == null);
+        idle();
+        assertNotNull(a.drawer);
+        menu.performClick();
+        idle();
         assertNull(a.drawer);
     }
 
@@ -658,11 +665,11 @@ public class DrawerSettingsTest {
         await(() -> p.body.findViewById(R.id.modelDropdown) != null);
         RenderTest.capture(p.page, "general-settings");
         idle();
-        View normal = p.body.getChildAt(1), instant = p.body.getChildAt(2);
+        LinearLayout modelCard = (LinearLayout) p.body.getChildAt(1);
+        assertEquals(1, modelCard.getChildCount());
+        View normal = modelCard.getChildAt(0);
         Dropdown list = normal.findViewById(R.id.modelDropdown);
-        Dropdown quick = instant.findViewById(R.id.modelDropdown);
         assertEquals(3, list.getCount());
-        assertEquals(2, quick.getCount());
         assertEquals(1, list.getSelectedItemPosition());
         assertTrue(api.puts.isEmpty());
         assertTrue(list.performClick());
@@ -680,22 +687,20 @@ public class DrawerSettingsTest {
         await(() -> "claude".equals(str(api.general, "default_backend")) && !p.saving);
         assertTrue(api.general.isNull("default_reasoning_effort"));
         assertEquals("keep", arr(api.general, "disabled_service_ids").getString(0));
-        instant.<LinearLayout>findViewById(R.id.effortTicks).getChildAt(2).performClick();
-        await(() -> "high".equals(str(api.instant, "reasoning_effort")) && !p.saving);
-        assertEquals(16384, api.instant.getInt("context_limit"));
-        assertEquals(30, api.instant.getInt("context_minutes"));
         list.setSelection(0);
         RenderTest.capture(p.page, "auto-model");
         await(() -> api.general.isNull("default_backend") && !p.saving);
         assertFalse(normal.findViewById(R.id.reasoning).isEnabled());
-        Switch master = (Switch) p.body.getChildAt(4);
+        LinearLayout cacheCard = (LinearLayout) p.body.getChildAt(3);
+        Switch master = cacheCard.getChildAt(0).findViewById(R.id.choice);
         master.performClick();
         await(
                 () ->
                         !api.general.optBoolean("service_cache_enabled")
-                                && p.body.getChildCount() > 5
+                                && p.body.getChildCount() > 3
                                 && !p.saving);
-        assertFalse(p.body.getChildAt(5).isEnabled());
+        LinearLayout updatedCacheCard = (LinearLayout) p.body.getChildAt(3);
+        assertFalse(updatedCacheCard.getChildAt(2).findViewById(R.id.choice).isEnabled());
     }
 
     @Test
@@ -725,9 +730,9 @@ public class DrawerSettingsTest {
         RenderTest.capture(root,"result-header");
         c.view.findViewById(R.id.resultInbox).performClick();
         LinearLayout feed=a.dialogs.get(0).findViewById(R.id.body);
-        await(()->feed.getChildCount()>=3);
+        await(()->feed.getChildCount()>=2);
         RenderTest.capture((View)feed.getRootView(),"result-list");
-        feed.getChildAt(1).performClick();
+        ((LinearLayout)feed.getChildAt(1)).getChildAt(0).performClick();
         await(()->!sent.isEmpty());
         assertTrue(sent.get(0).contains("read"));
         assertEquals(View.GONE,c.view.findViewById(R.id.resultBadge).getVisibility());
@@ -739,9 +744,9 @@ public class DrawerSettingsTest {
         a.closePages();
         Page page=new Page(a,"상태 보기");
         RunnerMonitor monitor=new RunnerMonitor(page,false);
-        await(()->monitor.workspace.getChildCount()==3);
+        await(()->monitor.workspace.getChildCount()==1 && ((LinearLayout)monitor.workspace.getChildAt(0)).getChildCount()==3);
         RenderTest.capture(page.page,"runner-maintenance");
-        monitor.workspace.getChildAt(2).performClick();
+        ((LinearLayout)monitor.workspace.getChildAt(0)).getChildAt(2).performClick();
         await(()->sent.size()==2);
         LinearLayout body=a.dialogs.get(1).findViewById(R.id.body);
         await(()->body.getChildCount()>3);
@@ -777,5 +782,178 @@ public class DrawerSettingsTest {
         await(() -> a.models.size() == 2);
         assertEquals("claude", str(a.models.get(1), "backend"));
         assertEquals("sonnet", str(a.models.get(1), "id"));
+    }
+
+    @Test
+    public void thirdFeedbackBatchBehaviors() throws Exception {
+        // 4. Drawer background matches chat canvas bgBase
+        c.view.findViewById(R.id.menu).performClick();
+        await(() -> !a.sessions.isEmpty());
+        idle();
+        assertEquals(View.VISIBLE, a.drawer.getVisibility());
+        assertEquals(a.theme.bgBase, ((android.graphics.drawable.ColorDrawable) a.drawer.menu.p.body.getBackground()).getColor());
+
+        // 6. Opening Settings and closing via X or Back keeps drawer open
+        a.drawer.panel.findViewById(R.id.settings).performClick();
+        idle();
+        assertEquals(1, a.dialogs.size());
+        a.dialogs.get(0).findViewById(R.id.close).performClick();
+        idle();
+        assertTrue(a.dialogs.isEmpty());
+        assertEquals(View.VISIBLE, a.drawer.getVisibility());
+
+        a.drawer.panel.findViewById(R.id.settings).performClick();
+        idle();
+        assertEquals(1, a.dialogs.size());
+        a.onBackPressed();
+        idle();
+        assertTrue(a.dialogs.isEmpty());
+        assertEquals(View.VISIBLE, a.drawer.getVisibility());
+
+        // 8. Vertical attachment menu with icon + label items
+        a.drawer.close(false);
+        idle();
+        LinearLayout attachMenu = c.view.findViewById(R.id.attachMenu);
+        assertEquals(LinearLayout.VERTICAL, attachMenu.getOrientation());
+        assertEquals("사진 첨부", ((TextView) attachMenu.findViewById(R.id.attachMedia)).getText().toString());
+        assertEquals("파일 첨부", ((TextView) attachMenu.findViewById(R.id.attachFile)).getText().toString());
+
+        // 3. Favorite command chips: no inline X when populated; long-press shows Edit & Delete popup above chip
+        c.open("");
+        idle();
+        LinearLayout suggestions = c.view.findViewById(R.id.homeSuggestions);
+        assertEquals(3, suggestions.getChildCount());
+        ViewGroup firstRow = (ViewGroup) suggestions.getChildAt(0);
+        assertEquals(1, firstRow.getChildCount());
+        Button firstChip = firstRow.findViewById(R.id.suggestion1);
+        assertTrue(firstChip.getText().toString().contains("가계부"));
+        assertTrue(firstChip.performLongClick());
+        idle();
+        assertNotNull(c.suggestionActions);
+        assertTrue(c.suggestionActions.isShowing());
+        LinearLayout bar = (LinearLayout) c.suggestionActions.getContentView();
+        assertEquals(2, bar.getChildCount());
+        ImageButton editBtn = (ImageButton) bar.getChildAt(0);
+        ImageButton deleteBtn = (ImageButton) bar.getChildAt(1);
+        assertEquals("수정", editBtn.getContentDescription().toString());
+        assertEquals("삭제", deleteBtn.getContentDescription().toString());
+
+        // Clicking edit opens a rounded popup dialog with transparent decor and bottom footer padding
+        editBtn.performClick();
+        idle();
+        assertEquals(1, a.dialogs.size());
+        android.app.Dialog editDialog = a.dialogs.get(0);
+        View editPage = editDialog.findViewById(R.id.page);
+        View editFooter = editDialog.findViewById(R.id.decisions);
+        assertEquals("dialog-card", editPage.getTag());
+        assertTrue(editPage.getClipToOutline());
+        assertEquals(android.graphics.Color.TRANSPARENT, ((android.graphics.drawable.ColorDrawable) editDialog.getWindow().getDecorView().getBackground()).getColor());
+        assertTrue(editFooter.getPaddingBottom() >= a.theme.dp(16));
+        RenderTest.capture(editPage, "dialog-rounded");
+        editDialog.dismiss();
+        idle();
+
+        // Long-press again and click Delete -> turns slot into clean empty chip (no right-side + button)
+        assertTrue(firstChip.performLongClick());
+        idle();
+        ((LinearLayout) c.suggestionActions.getContentView()).getChildAt(1).performClick();
+        idle();
+        ViewGroup updatedFirstRow = (ViewGroup) suggestions.getChildAt(0);
+        assertEquals(1, updatedFirstRow.getChildCount());
+        Button emptyChip = updatedFirstRow.findViewById(R.id.suggestion1);
+        assertTrue(emptyChip.getText().toString().contains("자주 쓰는 요청 추가"));
+        assertTrue(a.account.contains("home_suggestions_v1"));
+
+        // Opening soft keyboard hides favorite suggestions; closing restores them
+        a.setImeVisible(true);
+        assertEquals(View.GONE, suggestions.getVisibility());
+        a.setImeVisible(false);
+        assertEquals(View.VISIBLE, suggestions.getVisibility());
+    }
+
+    @Test
+    public void appIconPickerSwitchesLauncherAliasesAndNotificationIcon() {
+        new Settings(c).show();
+        View settingsPage = a.dialogs.get(0).findViewById(R.id.page);
+        clickByText(settingsPage, "앱 아이콘");
+        idle();
+
+        assertEquals(2, a.dialogs.size());
+        View iconPage = a.dialogs.get(1).findViewById(R.id.page);
+        assertEquals("앱 아이콘", iconPage.<TextView>findViewById(R.id.pageTitle).getText());
+        assertEquals("ivory", AppIcons.currentId(a));
+        assertEquals(R.drawable.notification_cats, AppIcons.largeNotificationIcon(a));
+
+        clickByText(iconPage, "세이지");
+        idle();
+
+        android.content.pm.PackageManager pm = a.getPackageManager();
+        String pkg = a.getPackageName();
+        assertEquals("sage", AppIcons.currentId(a));
+        assertEquals(R.drawable.app_icon_sage, AppIcons.largeNotificationIcon(a));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherSage")));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherIvory")));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherBlack")));
+
+        clickByText(iconPage, "블랙");
+        idle();
+        assertEquals("black", AppIcons.currentId(a));
+        assertEquals(R.drawable.app_icon_black, AppIcons.largeNotificationIcon(a));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherBlack")));
+
+        clickByText(iconPage, "아이보리");
+        idle();
+        assertEquals("ivory", AppIcons.currentId(a));
+        assertEquals(R.drawable.notification_cats, AppIcons.largeNotificationIcon(a));
+        assertEquals(
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                pm.getComponentEnabledSetting(
+                        new android.content.ComponentName(pkg, "kr.marui.chat.LauncherIvory")));
+
+        // Topbar & chat-center logo cats use the theme-tinted drawable and recolor on theme switch
+        ImageView topCat = c.view.findViewById(R.id.cat);
+        ImageView homeCat = c.view.findViewById(R.id.homeCat);
+        assertNotNull(topCat.getDrawable());
+        assertNotNull(homeCat.getDrawable());
+        assertNotNull(topCat.getColorFilter());
+        assertNotNull(homeCat.getColorFilter());
+        android.graphics.ColorFilter before = topCat.getColorFilter();
+        a.theme.prefs.edit().putString("marui-chat-theme", "obsidian-cyan").apply();
+        a.applyTheme();
+        assertNotNull(topCat.getColorFilter());
+        assertNotEquals(before, topCat.getColorFilter());
+    }
+
+    private static void clickByText(View root, String text) {
+        View target = findByText(root, text);
+        assertNotNull("Expected view with text: " + text, target);
+        while (target != null && !target.isClickable() && target.getParent() instanceof View parent) {
+            target = parent;
+        }
+        assertNotNull(target);
+        assertTrue(target.performClick());
+    }
+
+    private static View findByText(View root, String text) {
+        if (root instanceof TextView tv && text.contentEquals(tv.getText())) return tv;
+        if (root instanceof ViewGroup vg) {
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findByText(vg.getChildAt(i), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 }

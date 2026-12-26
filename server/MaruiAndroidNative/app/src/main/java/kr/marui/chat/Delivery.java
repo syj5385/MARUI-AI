@@ -189,7 +189,7 @@ final class Delivery {
                 NotificationManager.IMPORTANCE_LOW));
         Notification n = new Notification.Builder(c, sound ? MESSAGES : SILENT)
                 .setSmallIcon(R.drawable.ic_message)
-                .setLargeIcon(android.graphics.drawable.Icon.createWithResource(c, R.drawable.notification_cats))
+                .setLargeIcon(android.graphics.drawable.Icon.createWithResource(c, AppIcons.largeNotificationIcon(c)))
                 .setContentTitle("Marui")
                 .setContentText(body).setCategory(Notification.CATEGORY_MESSAGE)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true)

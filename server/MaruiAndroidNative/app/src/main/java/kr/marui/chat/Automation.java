@@ -26,11 +26,12 @@ final class Automation {
 
     void menu() {
         Page p = new Page(a, "예약 및 자동 메시지");
-        p.row("예약 관리", () -> list(""));
-        p.row("AI 자율 발화", () -> preferences(Section.AI));
-        p.row("실행 설정", () -> preferences(Section.EXECUTION));
-        p.row("예약 실행 내역", () -> new ResultCenter(c).list());
-        p.row("실행 기록", () -> history("all", 0));
+        LinearLayout box = p.cardList();
+        p.cardRow(box, "예약 관리", () -> list(""));
+        p.cardRow(box, "AI 자율 발화", () -> preferences(Section.AI));
+        p.cardRow(box, "실행 설정", () -> preferences(Section.EXECUTION));
+        p.cardRow(box, "예약 실행 내역", () -> new ResultCenter(c).list());
+        p.cardRow(box, "실행 기록", () -> history("all", 0));
     }
 
     enum Section {
@@ -139,36 +140,57 @@ final class Automation {
         });
     }
 
-    private void deviceSettings() {
+    private void deviceSettings(Runnable onChanged) {
         Page n = new Page(a, "이 기기에서 앱 알림 설정");
-        n.text(Delivery.status(a));
-        n.text("FCM 등록 전에는 약 20초마다 서버를 확인합니다.");
-        if (Delivery.registered(a)) n.row("테스트 알림", () -> Delivery.test(a));
-        n.row("켜기", () -> { a.alerts(true); n.close(); });
-        n.row("끄기", () -> { a.alerts(false); n.close(); });
-    }
-
-    private void group(Page p, String label) {
-        boolean first = p.body.getChildCount() == 0;
-        if (!first) {
-            View line = new View(a);
-            line.setTag("line");
-            p.t.paint(line);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, p.t.dp(1));
-            params.topMargin = p.t.dp(14);
-            p.body.addView(line, params);
-        }
-        TextView heading = p.heading(label);
-        heading.setPadding(0, p.t.dp(first ? 4 : 16), 0, p.t.dp(6));
-        heading.setTextSize(p.t.font * 1.08f);
-        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        LinearLayout card = n.card();
+        TextView status = new TextView(a);
+        status.setTag("heading");
+        status.setText(Delivery.status(a));
+        card.addView(status);
+        TextView sub = new TextView(a);
+        sub.setTag("muted");
+        sub.setText("FCM 등록 전에는 약 20초마다 서버를 확인합니다.");
+        sub.setPadding(0, n.t.dp(4), 0, n.t.dp(10));
+        card.addView(sub);
+        boolean current = MessageService.enabled(a);
+        boolean[] syncing = {false};
+        Switch[] masterRef = new Switch[1];
+        Button[] testBtnRef = new Button[1];
+        masterRef[0] = n.cardSwitch(card, "이 기기에서 앱 알림 받기", current, on -> {
+            if (syncing[0]) return;
+            a.alerts(on);
+            boolean actual = MessageService.enabled(a);
+            status.setText(Delivery.status(a));
+            if (testBtnRef[0] != null)
+                testBtnRef[0].setVisibility(Delivery.registered(a) ? View.VISIBLE : View.GONE);
+            if (actual != on) {
+                syncing[0] = true;
+                masterRef[0].setChecked(actual);
+                syncing[0] = false;
+            }
+            if (onChanged != null) onChanged.run();
+        });
+        masterRef[0].setContentDescription("이 기기에서 앱 알림 받기");
+        Button testBtn = n.action(card, "테스트 알림 보내기", () -> Delivery.test(a));
+        testBtn.setTag("primary");
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = n.t.dp(12);
+        testBtn.setLayoutParams(blp);
+        testBtn.setVisibility(Delivery.registered(a) ? View.VISIBLE : View.GONE);
+        testBtnRef[0] = testBtn;
+        n.t.paint(card);
+        if (onChanged != null)
+            n.dialog.setOnDismissListener(d -> {
+                a.dialogs.remove(n.dialog);
+                onChanged.run();
+            });
     }
 
     private void hint(Page p, String text) {
         TextView note = p.text(text);
         note.setTag("small");
         p.t.paint(note);
-        note.setPadding(0, 0, 0, p.t.dp(6));
+        note.setPadding(p.t.dp(4), 0, 0, p.t.dp(10));
     }
 
     void notifications() {
@@ -176,52 +198,146 @@ final class Automation {
         p.load(() -> child(api.get(A + "/overview"), "settings"), settings -> {
             Map<String, EditText> inputs = new LinkedHashMap<>();
             Map<String, CompoundButton> flags = new LinkedHashMap<>();
+            boolean[] ready = {false};
+            boolean[] pending = {false};
+            Runnable[] autoSaveRef = new Runnable[1];
+            autoSaveRef[0] =
+                    () -> {
+                        if (!ready[0]) return;
+                        if (p.saving) {
+                            pending[0] = true;
+                            return;
+                        }
+                        pending[0] = false;
+                        try {
+                            JSONObject next = new JSONObject(settings.toString());
+                            for (String key : flags.keySet())
+                                next.put(key, flags.get(key).isChecked());
+                            for (String key : inputs.keySet()) {
+                                String value = inputs.get(key).getText().toString();
+                                if (settings.opt(key) instanceof Number)
+                                    next.put(key, Integer.parseInt(value));
+                                else next.put(key, value);
+                            }
+                            p.save(
+                                    () -> api.put(A + "/settings?keep_web_push=true", next),
+                                    r -> {
+                                        if (pending[0]) autoSaveRef[0].run();
+                                        else a.notice("저장했습니다.");
+                                    });
+                        } catch (Exception e) {
+                            a.notice("시간과 숫자 입력을 확인하세요.");
+                        }
+                    };
+            Runnable autoSave = autoSaveRef[0];
+            LinearLayout[] activeCard = {null};
             BiConsumer<String, String> option = (key, label) -> {
                 if (settings.opt(key) instanceof Boolean)
-                    flags.put(key, p.check(label, settings.optBoolean(key), null));
+                    flags.put(
+                            key,
+                            p.cardSwitch(
+                                    activeCard[0],
+                                    label,
+                                    settings.optBoolean(key),
+                                    on -> autoSave.run()));
             };
 
-            group(p, "알림 수신");
-            p.row("이 기기에서 앱 알림 설정", this::deviceSettings);
+            p.sectionLabel("알림 수신");
+            LinearLayout deviceCard = p.cardList();
+            View[] deviceRowRef = new View[1];
+            Runnable refreshDeviceRow = () -> {
+                if (deviceRowRef[0] == null) return;
+                TextView badge = deviceRowRef[0].findViewById(R.id.detail);
+                if (badge != null) {
+                    badge.setText(Delivery.registered(a) ? "FCM 등록됨" : Delivery.status(a));
+                    badge.setVisibility(View.VISIBLE);
+                }
+            };
+            deviceRowRef[0] =
+                    p.cardRow(
+                            deviceCard,
+                            "이 기기에서 앱 알림 설정",
+                            "",
+                            Delivery.registered(a) ? "FCM 등록됨" : Delivery.status(a),
+                            Delivery.registered(a),
+                            () -> deviceSettings(refreshDeviceRow));
 
-            if (settings.has("notify_requested") || settings.has("notify_schedule") || settings.has("notify_tool")
+            if (settings.has("notify_requested") || settings.has("notify_shared")
+                    || settings.has("notify_schedule") || settings.has("notify_tool")
                     || settings.has("notify_direct") || settings.has("notify_approval") || settings.has("notify_ai")) {
-                group(p, "Android 알림 종류");
-                hint(p, "같은 Gateway 키로 연결한 Android 기기에 적용됩니다.");
+                p.sectionLabel("Android 알림 종류");
+                activeCard[0] = p.cardList();
                 option.accept("notify_requested", "AI 직접 알림");
+                option.accept("notify_shared", "친구 공유 대화");
                 option.accept("notify_schedule", "일정 및 예약 메시지");
                 option.accept("notify_tool", "예약 도구 실행 결과");
                 option.accept("notify_direct", "즉시 실행 도구 결과");
                 option.accept("notify_approval", "승인 요청");
                 option.accept("notify_ai", "AI 자율 발화");
-                if (settings.has("notify_ai") && !settings.optBoolean("proactive"))
-                    hint(p, "AI 자율 발화는 현재 꺼져 있습니다. ‘예약 및 자동 메시지’에서 켤 수 있습니다.");
+                if (settings.has("notify_ai") && !settings.optBoolean("proactive")) {
+                    p.cardRow(
+                            activeCard[0],
+                            "AI 자율 발화 · 꺼짐",
+                            "현재 꺼져 있음",
+                            "켜러 가기 ›",
+                            true,
+                            () -> preferences(Section.AI));
+                }
+                hint(p, "같은 Gateway 키로 연결한 Android 기기에 즉시 적용됩니다.");
             }
 
-            group(p, "소리와 미리보기");
+            p.sectionLabel("소리와 미리보기");
+            activeCard[0] = p.cardList();
             option.accept("sound", "알림 소리");
             option.accept("preview", "내용 미리보기");
 
-            group(p, "알림 조건");
+            p.sectionLabel("알림 조건");
+            activeCard[0] = p.cardList();
             option.accept("failure", "실패 알림 포함");
             option.accept("skip_open", "확인한 메시지 알림 생략");
             hint(p, "켜면 열어 둔 대화에 표시된 예약 결과와 자동 메시지는 읽음으로 처리돼 알림이 생략될 수 있습니다.");
 
-            group(p, "방해 금지");
+            p.sectionLabel("방해 금지");
+            LinearLayout quietCard = p.card();
             Switch quiet = p.toggle("방해 금지 사용", settings.optBoolean("quiet"), null);
+            p.body.removeView(quiet);
+            quietCard.addView(quiet);
             flags.put("quiet", quiet);
-            int firstDetail = p.body.getChildCount();
-            hint(p, "한국 시간 기준으로 예약 실행과 알림을 제한합니다.");
-            inputs.put("quiet_start", p.inline("시작 시간", str(settings, "quiet_start"), false));
-            inputs.put("quiet_end", p.inline("종료 시간", str(settings, "quiet_end"), false));
+            int firstDetail = quietCard.getChildCount();
+            TextView qHint = new TextView(a);
+            qHint.setTag("small");
+            qHint.setText("한국 시간 기준으로 예약 실행과 알림을 제한합니다.");
+            qHint.setPadding(0, p.t.dp(4), 0, p.t.dp(6));
+            quietCard.addView(qHint);
+            EditText qStart = p.inline("시작 시간", str(settings, "quiet_start"), false);
+            View qStartRow = (View) qStart.getParent();
+            p.body.removeView(qStartRow);
+            quietCard.addView(qStartRow);
+            inputs.put("quiet_start", qStart);
+            EditText qEnd = p.inline("종료 시간", str(settings, "quiet_end"), false);
+            View qEndRow = (View) qEnd.getParent();
+            p.body.removeView(qEndRow);
+            quietCard.addView(qEndRow);
+            inputs.put("quiet_end", qEnd);
+            activeCard[0] = quietCard;
             option.accept("exception", "직접 예약한 작업과 알림 허용");
-            hint(p, "켜면 이 시간에도 직접 예약한 작업을 실행합니다. ‘확인한 메시지 알림 생략’은 그대로 적용됩니다.");
+            TextView exHint = new TextView(a);
+            exHint.setTag("small");
+            exHint.setText("켜면 이 시간에도 직접 예약한 작업을 실행합니다. ‘확인한 메시지 알림 생략’은 그대로 적용됩니다.");
+            exHint.setPadding(0, p.t.dp(4), 0, 0);
+            quietCard.addView(exHint);
+            p.t.paint(quietCard);
             Runnable showDetails = () -> {
-                for (int i = firstDetail; i < p.body.getChildCount(); i++)
-                    p.body.getChildAt(i).setVisibility(quiet.isChecked() ? View.VISIBLE : View.GONE);
+                for (int i = firstDetail; i < quietCard.getChildCount(); i++)
+                    quietCard.getChildAt(i).setVisibility(quiet.isChecked() ? View.VISIBLE : View.GONE);
             };
-            quiet.setOnCheckedChangeListener((button, enabled) -> showDetails.run());
+            quiet.setOnCheckedChangeListener(
+                    (button, enabled) -> {
+                        showDetails.run();
+                        autoSave.run();
+                    });
             showDetails.run();
+            ready[0] = true;
             saveOptions(p, settings, flags, inputs, null);
         });
     }
@@ -234,7 +350,7 @@ final class Automation {
                 result -> {
                     if (!sid.isEmpty()) {
                         JSONObject channel = child(result, "channel");
-                        CheckBox enabled = p.check("예약 사용", channel.optBoolean("enabled"), null),
+                        Switch enabled = p.check("예약 사용", channel.optBoolean("enabled"), null),
                                 push = p.check("푸시 허용", channel.optBoolean("push"), null);
                         CompoundButton.OnCheckedChangeListener listener =
                                 (button, value) -> {
@@ -442,7 +558,7 @@ final class Automation {
                                                                             "입력값 (JSON)",
                                                                             "{}",
                                                                             32000);
-                                                            CheckBox clock =
+                                                            Switch clock =
                                                                     input.check(
                                                                             "실행 시각을 입력값에 반영",
                                                                             false,
@@ -510,7 +626,7 @@ final class Automation {
                             i -> repeat[0] = repeats.get(i));
                     EditText interval =
                             p.input("반복 간격 (분)", str(item, "interval_minutes", "60"), 6);
-                    List<CheckBox> days = new ArrayList<>();
+                    List<Switch> days = new ArrayList<>();
                     String weeks = "월화수목금토일";
                     p.heading("요일 선택");
                     for (int i = 0; i < 7; i++)

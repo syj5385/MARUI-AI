@@ -18,7 +18,7 @@ final class VaultLinkEditor {
     private final String toolId;
     private final Page page;
     private final List<JSONObject> scopes, accounts;
-    private final Map<String, CheckBox> schedules = new LinkedHashMap<>();
+    private final Map<String, Switch> schedules = new LinkedHashMap<>();
     private final Set<String> initial = new LinkedHashSet<>();
     private final List<View> freshFields = new ArrayList<>();
     private final Map<String, String> mapping = new LinkedHashMap<>();
@@ -241,7 +241,7 @@ final class VaultLinkEditor {
     private void submit() {
         if (page.saving || !valid()) return;
         Set<String> selected = new LinkedHashSet<>();
-        for (Map.Entry<String, CheckBox> e : schedules.entrySet())
+        for (Map.Entry<String, Switch> e : schedules.entrySet())
             if (e.getValue().isChecked()) selected.add(e.getKey());
         JSONObject body = obj();
         if (!policy.apply(body)) return;

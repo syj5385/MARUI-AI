@@ -6,8 +6,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:id="@+id/header"
-        android:minHeight="50dp"
-        android:tag="surface"
+        android:minHeight="52dp"
+        android:tag="bg"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingHorizontal="6dp">
@@ -25,19 +25,40 @@
             android:layout_weight="1"
             android:gravity="center"
             android:orientation="horizontal">
-            <FrameLayout
+            <LinearLayout
                 android:id="@+id/brand"
-                android:layout_width="44dp"
-                android:layout_height="48dp"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp"
                 android:focusable="true"
                 android:clickable="true">
                 <ImageView
                     android:id="@+id/cat"
                     android:layout_width="34dp"
-                    android:layout_height="34dp"
-                    android:layout_gravity="center"
+                    android:layout_height="24dp"
+                    android:scaleType="fitCenter"
                     android:importantForAccessibility="no" />
-            </FrameLayout>
+                <TextView
+                    android:id="@+id/headerTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:tag="heading"
+                    android:text="@string/app_name" />
+                <TextView
+                    android:id="@+id/headerBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="2dp"
+                    android:tag="badge-sec"
+                    android:text="온라인" />
+            </LinearLayout>
             <TextView
                 android:id="@+id/speech"
                 android:layout_width="wrap_content"

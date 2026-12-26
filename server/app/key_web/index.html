@@ -3,18 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#F4F4F5">
+  <meta name="theme-color" content="#F7F5F0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Marui AI">
+  <meta name="author" content="송영준 (Yeongjun Song)">
+  <meta name="copyright" content="© 2026 마루랑 루이. All rights reserved.">
   <title>Gateway 키 관리 · Marui 인공지능</title>
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-  <link rel="icon" href="/conversions/cat-touch-icon.png?v=santa-cats" type="image/png" sizes="180x180">
-  <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=santa-cats" sizes="180x180">
-  <link rel="stylesheet" href="/keys/style.css?v=log-storage-1">
-  <script src="/conversions/theme.js?v=white-1"></script>
+  <link rel="icon" href="/favicon.ico?v=ye-ivory-1" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" type="image/png" sizes="180x180">
+  <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
+  <link rel="stylesheet" href="/conversions/themes.css?v=v1.0.0">
+  <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
+  <script src="/conversions/theme.js?v=v1.0.0"></script>
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
@@ -26,18 +29,7 @@
       <button id="logout" class="plain-button key-logout-btn" type="button" hidden>로그아웃</button>
     </div>
     <a class="brand-cat" href="/keys" aria-label="Gateway 키 관리" title="Gateway 키 관리">
-      <svg aria-hidden="true" viewBox="0 0 64 64" width="34" height="34">
-        <path class="cat-body" d="M9.5 29.5 8 9.6c-.1-1.6 1.7-2.6 3-1.6l11.6 8.6a27 27 0 0 1 18.8 0L53 8c1.3-1 3.1 0 3 1.6l-1.5 19.9c2 3.3 3 6.9 3 10.6C57.5 51.3 46 58 32 58S6.5 51.3 6.5 40.1c0-3.7 1-7.3 3-10.6Z"/>
-        <path class="cat-ear" d="m13 14.6 7.4 5.6a28 28 0 0 0-6.6 5.4Zm38 0-7.4 5.6a28 28 0 0 1 6.6 5.4Z"/>
-        <ellipse class="cat-eye" cx="22.5" cy="36" rx="3.6" ry="4.4"/>
-        <ellipse class="cat-eye" cx="41.5" cy="36" rx="3.6" ry="4.4"/>
-        <circle class="cat-shine" cx="23.8" cy="34.4" r="1.3"/>
-        <circle class="cat-shine" cx="42.8" cy="34.4" r="1.3"/>
-        <ellipse class="cat-cheek" cx="15.5" cy="44" rx="3.6" ry="2.3"/>
-        <ellipse class="cat-cheek" cx="48.5" cy="44" rx="3.6" ry="2.3"/>
-        <path class="cat-nose" d="M29.6 41.8h4.8c.8 0 1.2.9.7 1.5l-2.4 2.3a1 1 0 0 1-1.4 0l-2.4-2.3c-.5-.6-.1-1.5.7-1.5Z"/>
-        <path class="cat-line" d="M32 46c0 2.4-1.8 3.8-4 3.8m4-3.8c0 2.4 1.8 3.8 4 3.8"/>
-      </svg>
+      <span class="logo-cat-mark topbar-logo-cat" aria-hidden="true"></span>
       <span class="cat-speech" aria-hidden="true">키 관리</span>
     </a>
     <nav class="key-topbar-actions" aria-label="주요 메뉴">
@@ -140,6 +132,8 @@
     <p id="dialog-status" class="feedback" role="status" hidden></p>
     <form id="issue-form" hidden class="decision-form">
       <div class="decision-body fields">
+        <label for="display-name">이름 (친구 검색·공유 대화 표시용)</label>
+        <input id="display-name" name="display_name" type="text" maxlength="120" placeholder="예: 홍길동" required>
         <label for="purpose">사용처</label>
         <input id="purpose" name="purpose" type="text" maxlength="120" placeholder="예: Android 테스트 앱" required>
         <fieldset>
@@ -207,6 +201,8 @@
 
     <form id="edit-form" hidden class="decision-form">
       <div class="decision-body fields">
+        <label for="edit-display-name">이름 (친구 검색·공유 대화 표시용)</label>
+        <input id="edit-display-name" type="text" maxlength="120" placeholder="예: 홍길동">
         <div id="edit-key-settings">
           <label for="edit-purpose">사용처</label>
           <input id="edit-purpose" type="text" maxlength="120" required>
@@ -285,5 +281,9 @@
       <button id="fullscreen-editor-done" class="button primary" type="button">완료</button>
     </footer>
   </dialog>
+  <footer class="settings-credits" aria-label="저작권 및 개발자 정보" style="margin:24px auto 20px;text-align:center;color:var(--text-muted);font-size:.78rem;line-height:1.5;">
+    <p style="margin:0;">Marui AI v1.0.0 · © 2026 마루랑 루이. All rights reserved.</p>
+    <p style="margin:0;">Developed by 송영준 (Yeongjun Song)</p>
+  </footer>
 </body>
 </html>

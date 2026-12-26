@@ -47,6 +47,13 @@ CREATE TABLE IF NOT EXISTS android_chat_alerts (
     turn_id TEXT UNIQUE NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
     preview TEXT
 );
+CREATE TABLE IF NOT EXISTS android_shared_alerts (
+    event_id INTEGER PRIMARY KEY REFERENCES android_events(id) ON DELETE CASCADE,
+    recipient_owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
+    sender_name TEXT NOT NULL,
+    preview TEXT
+);
+CREATE INDEX IF NOT EXISTS android_shared_by_recipient ON android_shared_alerts(recipient_owner_id,event_id);
 CREATE TRIGGER IF NOT EXISTS android_notice AFTER INSERT ON notification_events BEGIN
     INSERT INTO android_events(session_id,created,notice,turn_id)
     SELECT session_id,NEW.created,NEW.id,NEW.turn_id FROM turns WHERE turn_id=NEW.turn_id;
@@ -123,9 +130,23 @@ class Sender:
         return "unavailable"
 
 
+async def enqueue_shared_alert(db, session_id: str, turn_id: str, recipient_owner_id: str, sender_name: str, preview_text: str):
+    preview = (preview_text or "").strip()[:120]
+    row = await db.one(
+        "INSERT INTO android_events(session_id,created,turn_id) VALUES(?,?,?) RETURNING id",
+        (session_id, time.time(), turn_id),
+    )
+    await db.run(
+        "INSERT INTO android_shared_alerts(event_id,recipient_owner_id,sender_name,preview) VALUES(?,?,?,?)",
+        (row["id"], recipient_owner_id, sender_name, preview),
+    )
+
+
 async def latest(db, owner):
     return (await db.one("""SELECT COALESCE(MAX(e.id),0) AS id FROM android_events e
-        JOIN sessions s USING(session_id) WHERE s.owner_id=?""", (owner,)))["id"]
+        JOIN sessions s USING(session_id)
+        LEFT JOIN android_shared_alerts sa ON sa.event_id=e.id
+        WHERE (s.owner_id=? AND sa.event_id IS NULL) OR sa.recipient_owner_id=?""", (owner, owner)))["id"]
 
 
 async def page(service, owner, after):
@@ -141,6 +162,7 @@ async def page(service, owner, after):
         n.failed,a.kind,a.seen,CASE WHEN ? THEN substr(t.output,1,120) END AS preview,
         pref.enabled AS requested,pref.custom,pref.preview AS requested_preview,
         alert.event_id AS chat_alert,alert.preview AS chat_preview,
+        sa.event_id AS shared_alert,sa.sender_name AS shared_sender,sa.preview AS shared_preview,
         ja.job_id AS requested_job,ja.preview AS job_preview,
         j.status AS job_status,neg.job_id AS negative
         FROM android_events e JOIN sessions s USING(session_id)
@@ -152,10 +174,12 @@ async def page(service, owner, after):
         LEFT JOIN session_notifications src ON src.session_id=r.source_session_id
         LEFT JOIN schedule_alerts pref ON pref.turn_id=n.turn_id
         LEFT JOIN android_chat_alerts alert ON alert.event_id=e.id
+        LEFT JOIN android_shared_alerts sa ON sa.event_id=e.id
         LEFT JOIN android_job_alerts ja ON ja.job_id=e.job
         LEFT JOIN tool_jobs j ON j.job_id=e.job
         LEFT JOIN skill_negative_results neg ON neg.job_id=j.job_id
-        WHERE s.owner_id=? AND e.id>? ORDER BY e.id LIMIT 50""", (cfg.preview, owner, after))
+        WHERE ((s.owner_id=? AND sa.event_id IS NULL) OR sa.recipient_owner_id=?) AND e.id>?
+        ORDER BY e.id LIMIT 50""", (cfg.preview, owner, owner, after))
     data = []
     for r in rows:
         if not r["allowed"] or r["ephemeral"] or r["status"] in ("closed","unavailable") or r["created"] < now-3600:
@@ -164,7 +188,12 @@ async def page(service, owner, after):
         if (quiet(cfg, now) or quiet(cfg, r["created"])) and (not cfg.exception or not r["notice"] or kind == "proactive"):
             continue
         failed = r["failed"]
-        if r["chat_alert"]:
+        if r["shared_alert"]:
+            if not cfg.notify_shared:
+                continue
+            sender_name = r["shared_sender"] or "친구"
+            text = f"{sender_name}: {r['shared_preview']}" if (cfg.preview and r["shared_preview"]) else f"{sender_name}님이 새 메시지를 보냈습니다."
+        elif r["chat_alert"]:
             if not cfg.notify_requested:
                 continue
             text = (cfg.preview and r["chat_preview"]) or "AI 알림이 도착했습니다."
@@ -217,7 +246,9 @@ async def dispatch(service, sender):
         devices = await db.all("""SELECT d.* FROM android_devices d JOIN clients c USING(owner_id)
             WHERE c.enabled AND d.key_hash=c.token_hash AND d.retry<=? AND EXISTS (
                 SELECT 1 FROM android_events e JOIN sessions s USING(session_id)
-                WHERE s.owner_id=d.owner_id AND e.id>d.cursor) ORDER BY d.retry LIMIT 32""", (time.time(),))
+                LEFT JOIN android_shared_alerts sa ON sa.event_id=e.id
+                WHERE ((s.owner_id=d.owner_id AND sa.event_id IS NULL) OR sa.recipient_owner_id=d.owner_id)
+                  AND e.id>d.cursor) ORDER BY d.retry LIMIT 32""", (time.time(),))
 
     async def deliver(device):
         async with db.lock:

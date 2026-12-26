@@ -49,14 +49,24 @@ public class KnowledgeTest {
             };
             new Settings(a.primary).documents(base);
             View root = a.dialogs.get(0).getWindow().getDecorView();
-            await(() -> find(root,file) != null);
+            String label = modern ? "travel.md" : file;
+            await(() -> find(root, label) != null);
             String message = Shadows.shadowOf(root).innerText();
             assertEquals(modern,message.contains("날짜별 일지"));
             assertEquals(modern,message.contains("description"));
             assertEquals(modern,message.contains("자동 기억 선택에서 제외"));
             assertEquals(!modern,message.contains("MEMORY.md"));
-            View target = find(root,file);
+            View target = find(root, label);
             while (!target.isClickable()) target = (View)target.getParent();
+            if (modern) {
+                assertEquals(file, String.valueOf(target.getContentDescription()));
+                assertEquals(View.GONE, target.getVisibility());
+                View folder = find(root, "knowledge/");
+                assertNotNull(folder);
+                while (!folder.isClickable()) folder = (View) folder.getParent();
+                folder.performClick();
+                assertEquals(View.VISIBLE, target.getVisibility());
+            }
             target.performClick();
             await(() -> a.dialogs.size()==2 && Shadows.shadowOf(a.dialogs.get(1).getWindow().getDecorView()).innerText().contains("기록 확인"));
             assertEquals(modern, Shadows.shadowOf(a.dialogs.get(1).getWindow().getDecorView()).innerText().contains("여행 정보"));

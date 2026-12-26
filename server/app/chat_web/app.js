@@ -936,7 +936,7 @@ function renderQueuedTurns() {
   const hasRunning = activeTurnsFor(sid).some((state) => state.status === "running" && !state.superseded);
   box.replaceChildren(...queued.map((state, index) => {
     const row = node("div", "queued-turn-item");
-    const badge = node("span", "queued-turn-badge", `${index + 1} queued`);
+    const badge = node("span", "queued-turn-badge", `대기 ${index + 1}`);
     const rawText = (state.input?.content || "").replace(/\s+/g, " ").trim();
     const attachCount = state.input?.attachments?.length || 0;
     const summary = rawText || (attachCount ? `첨부 ${attachCount}개` : "대기 중인 요청");
@@ -1024,6 +1024,7 @@ function useMaruiExecution() {
 }
 
 function available() {
+  if (selected?.shared?.can_change_model) return models;
   return selected?.backend === "antigravity" && agentOptions.some((item) => item.category === "model")
     ? agentOptions.find((item) => item.category === "model").choices.map((entry) => ({
       backend: "antigravity", id: entry.value, name: entry.name,
@@ -1169,11 +1170,12 @@ function renderModelDialog() {
   const select = el("model");
   list.replaceChildren();
   for (const option of select.options) {
-    const choice = node("button", "button setting-option", option.text);
+    const active = option.value === draftModelValue;
+    const choice = node("button", "pill-tab setting-option" + (active ? " active" : ""), option.text);
     choice.type = "button";
     choice.disabled = select.disabled;
     choice.setAttribute("role", "radio");
-    choice.setAttribute("aria-checked", String(option.value === draftModelValue));
+    choice.setAttribute("aria-checked", String(active));
     choice.addEventListener("click", () => {
       if (select.disabled || draftModelValue === option.value) return;
       draftModelValue = option.value;
@@ -1222,7 +1224,7 @@ function bindSettingsPicker() {
     }
   });
   el("cancel-model-dialog").addEventListener("click", () => dialog.close());
-  el("apply-model-dialog").addEventListener("click", () => {
+  el("apply-model-dialog").addEventListener("click", async () => {
     const modelSelect = el("model");
     const reasonSelect = el("reasoning");
     if (!modelSelect.disabled) {
@@ -1232,6 +1234,30 @@ function bindSettingsPicker() {
         setReasons(targetReason);
       } else {
         reasonSelect.value = targetReason;
+      }
+      if (selected?.shared?.can_change_model) {
+        const picked = selectedModel();
+        if (picked) {
+          try {
+            const updated = await api(
+              "/v1/friends/sessions/" + encodeURIComponent(selected.session_id) + "/model",
+              "PATCH",
+              {
+                backend: picked.backend,
+                model: picked.id,
+                reasoning_effort: targetReason || null,
+              },
+            );
+            selected = { ...selected, ...updated };
+            if (selected.backend !== "antigravity") agentOptions = [];
+            setModelControls();
+          } catch (error) {
+            setModelControls();
+            showFeedback(describe(error), true);
+          }
+        }
+        dialog.close();
+        return;
       }
       updateControls();
     }
@@ -1263,21 +1289,60 @@ el("plan-toggle").addEventListener("click", () => {
   updateControls();
 });
 
+function aiEnabled() {
+  return Boolean(selected?.shared) && localStorage.getItem("ai-mode:" + selected.session_id) === "1";
+}
+el("ai-toggle")?.addEventListener("click", () => {
+  if (!selected?.shared) return;
+  const on = !aiEnabled();
+  localStorage.setItem("ai-mode:" + selected.session_id, on ? "1" : "0");
+  updateControls();
+});
+
 function updateControls() {
   const plan = planEnabled();
-  el("plan-toggle").setAttribute("aria-pressed", String(plan));
-  el("plan-toggle").disabled = sending || useMaruiExecution();
+  const planBtn = el("plan-toggle");
+  planBtn.setAttribute("aria-pressed", String(plan));
+  planBtn.classList.toggle("sec-on", plan);
+  planBtn.textContent = "✦ Plan";
+  planBtn.disabled = sending || useMaruiExecution();
   const serviceChannel = isServiceChannel();
+  const aiBtn = el("ai-toggle");
+  if (aiBtn) {
+    const showAi = Boolean(selected?.shared) && !serviceChannel;
+    const aiOn = aiEnabled();
+    aiBtn.hidden = !showAi;
+    aiBtn.setAttribute("aria-pressed", String(aiOn));
+    aiBtn.classList.toggle("sec-on", aiOn);
+    aiBtn.textContent = "✦ AI";
+    aiBtn.disabled = sending || useMaruiExecution();
+  }
   const active = activeTurnFor();
   const busy = isCurrentBusy();
+  const topTitle = el("topbar-session-title");
+  const topBadge = el("topbar-session-badge");
+  const modeBadge = el("sidebar-mode-badge");
+  if (topTitle) {
+    topTitle.textContent = selected
+      ? (selected.instant ? "Instant" : (selected.name || "일반 대화"))
+      : "마루 AI";
+  }
+  if (topBadge) {
+    const backendName = selected?.backend ? (names[selected.backend] || selected.backend) : "";
+    topBadge.textContent = serviceChannel ? "서비스" : selected?.instant ? "Instant" : (backendName || "온라인");
+  }
+  if (modeBadge) {
+    modeBadge.textContent = selected?.instant ? "Instant" : serviceChannel ? "서비스" : "일반";
+  }
   el("attachments").hidden = serviceChannel || !attachments.length;
   el("model-note").hidden = serviceChannel;
   el("service-channel-note").hidden = !serviceChannel;
   el("edit-service").hidden = !serviceChannel || selected.status === "closed";
   const locked = selected?.instant || selected?.backend === "codex" || selected?.backend === "claude";
   const closed = ["closed", "expired"].includes(selected?.status);
-  const provider = selected ? models.some((entry) => entry.backend === selected.backend) || agentOptions.length > 0 : !!selectedModel();
-  el("model").disabled = serviceChannel || busy || locked || closed || !provider;
+  const sharedCanChangeModel = Boolean(selected?.shared?.can_change_model);
+  const provider = selected ? models.some((entry) => entry.backend === selected.backend) || agentOptions.length > 0 || sharedCanChangeModel : !!selectedModel();
+  el("model").disabled = serviceChannel || busy || (locked && !sharedCanChangeModel) || closed || !provider;
   el("reasoning").disabled = el("model").disabled || el("reasoning").options.length < 2;
   const button = el("settings-picker");
   button.disabled = el("model").disabled;
@@ -1289,7 +1354,7 @@ function updateControls() {
   button.setAttribute("aria-label", "모델과 추론 수준 선택 · " + model + " · " + reasonLabel);
   const remote = useMaruiExecution();
   const hasDraft = Boolean(el("prompt").value.trim() || attachments.length);
-  const commandsOnly = serviceChannel || (closed && !remote);
+  const commandsOnly = serviceChannel;
   const prompt = el("prompt");
   if (el("composer").classList.contains("commands-only") !== commandsOnly) {
     el("composer").classList.toggle("commands-only", commandsOnly);
@@ -1298,7 +1363,7 @@ function updateControls() {
   }
   if (commandsOnly) prompt.placeholder = "명령어 입력 (/)";
   el("marui-execution-enabled").disabled = busy;
-  el("attach-picker").disabled = serviceChannel || sending || closed || !provider || remote;
+  el("attach-picker").disabled = serviceChannel || sending || !provider || remote;
   el("attach-media").disabled = !allowsImages();
   if (openPicker && el(openPicker + "-picker").disabled) closePicker();
   prompt.disabled = Boolean(remote && busy);
@@ -1306,16 +1371,19 @@ function updateControls() {
   const command = matchingCommands().length > 0;
   el("send").disabled = prompt.disabled || sending ||
     (!command && (commandsOnly || selected?.status === "unavailable" || !provider));
-  el("resume").hidden = serviceChannel || !closed || !provider;
-  el("resume").disabled = busy;
+  el("resume").hidden = true;
+  el("resume").disabled = true;
   const canStop = !serviceChannel && Boolean(active?.cancellable) && !hasDraft;
   el("send").hidden = canStop;
   el("stop").hidden = !canStop;
   el("rename").disabled = false;
   el("fork").disabled = busy || closed || !provider;
-  el("model-note").textContent = claudeSelected()
-    ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "일반 설정에서 Instant 모델을 변경할 수 있습니다." : locked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
-    : selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : locked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
+  const modelLocked = locked && !sharedCanChangeModel;
+  el("model-note").textContent = selected?.shared
+    ? (sharedCanChangeModel ? "" : "대화 초기화 후 모델과 추론 수준을 변경할 수 있습니다.")
+    : claudeSelected()
+      ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "일반 설정에서 Instant 모델을 변경할 수 있습니다." : modelLocked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
+      : selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : modelLocked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
   for (const retryBtn of el("messages").querySelectorAll(".retry-turn")) retryBtn.disabled = busy;
 }
 
@@ -1394,9 +1462,10 @@ function renderMemoryTree(container, names, selectedName, onSelect) {
       const li = node("li");
       const folder = node("button", "memory-tree-folder");
       folder.type = "button";
-      folder.setAttribute("aria-expanded", "true");
+      folder.setAttribute("aria-expanded", "false");
       folder.append(svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"], 14), node("span", "", dirName));
       const nested = node("ul");
+      nested.hidden = true;
       folder.addEventListener("click", () => {
         nested.hidden = !nested.hidden;
         folder.setAttribute("aria-expanded", String(!nested.hidden));
@@ -1471,7 +1540,7 @@ function renderSessionItem(session) {
   const sessionTagIds = getSessionTagIds(session.session_id);
   if (sessionTagIds.length) {
     const dots = node("span", "session-tag-dots");
-    for (const tagId of sessionTagIds) {
+    for (const tagId of sessionTagIds.slice(0, 3)) {
       const tag = tagStore.tags.find((entry) => entry.id === tagId);
       if (!tag) continue;
       const dot = node("span", "session-tag-dot");
@@ -1479,7 +1548,11 @@ function renderSessionItem(session) {
       dot.title = tag.name;
       dots.append(dot);
     }
-    if (dots.childElementCount) title.prepend(dots);
+    if (dots.childElementCount) meta.append(dots);
+  }
+  const current = session.session_id === selected?.session_id;
+  if (current) {
+    meta.append(node("span", "badge-pri session-current-badge", "열림"));
   }
   const sessionTurns = activeTurnsFor(session.session_id);
   if (sessionTurns.length) {
@@ -1488,8 +1561,7 @@ function renderSessionItem(session) {
     meta.append(node("span", "session-activity running", label));
   } else if (unreadSessions.has(session.session_id)) {
     meta.append(node("span", "session-activity", "답변 완료"));
-  }
-  if (session.last_message_at) {
+  } else if (session.last_message_at) {
     const age = node("time", "session-age", sessionAge(session.last_message_at));
     age.dateTime = session.last_message_at;
     meta.append(age);
@@ -1498,7 +1570,9 @@ function renderSessionItem(session) {
   button.addEventListener("click", () => run(() => openSession(session.session_id)));
   const item = node("li", "session-row");
   const service = isServiceChannel(session);
-  const current = session.session_id === selected?.session_id;
+  if (current) {
+    item.classList.add("is-current");
+  }
   if (service && current) {
     item.append(button);
     return item;
@@ -1520,7 +1594,7 @@ function renderSessionItem(session) {
     menu.classList.add("split-only");
     trigger.setAttribute("aria-label", (session.name || "서비스 세션") + " 더보기");
   } else {
-    appendSessionActions(actions, menu, session);
+    appendSessionActions(actions, menu, session, session._sharedFriend || null);
   }
   menu.append(trigger, actions);
   menu.addEventListener("toggle", () => {
@@ -1533,7 +1607,15 @@ function renderSessionItem(session) {
   return item;
 }
 
-function appendSessionActions(actions, menu, session) {
+window.renderSharedSessionRow = (friend) => renderSessionItem({
+  session_id: friend.shared_session_id,
+  name: friend.session_name || friend.friend_name,
+  pinned_at: friend.pinned_at || null,
+  last_message_at: friend.last_message_at || friend.accepted_at || friend.created_at,
+  _sharedFriend: friend,
+});
+
+function appendSessionActions(actions, menu, session, sharedFriend = null) {
   const pinLabel = session.pinned_at ? "고정 해제" : "상단에 고정";
   const pin = node("button", "plain-icon list-action-icon" + (session.pinned_at ? " is-pinned" : ""));
   pin.setAttribute("aria-label", pinLabel);
@@ -1549,18 +1631,18 @@ function appendSessionActions(actions, menu, session) {
   rename.setAttribute("aria-label", "이름 변경");
   rename.title = "이름 변경";
   rename.append(svgIcon(["M12 20h9", "M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"], 15));
-  const remove = node("button", "plain-icon list-action-icon delete-action");
-  remove.setAttribute("aria-label", "삭제");
-  remove.title = "삭제";
-  remove.append(svgIcon(["M3.75 6.75h16.5", "M9 6.75V4.5h6v2.25", "M6 6.75l1 13h10l1-13", "M10 10.5v5.75", "M14 10.5v5.75"], 15));
-  pin.type = tagBtn.type = rename.type = remove.type = "button";
+  pin.type = tagBtn.type = rename.type = "button";
   pin.addEventListener("click", () => {
     menu.open = false;
     void run(async () => {
       const updated = await api(sessionsAPI + "/" + encodeURIComponent(session.session_id), "PATCH", { pinned: !session.pinned_at });
       if (selected?.session_id === updated.session_id) selected.pinned_at = updated.pinned_at;
-      remember(updated);
-      await loadSessions();
+      if (sharedFriend) {
+        await window.friendsUI?.refresh();
+      } else {
+        remember(updated);
+        await loadSessions();
+      }
     });
   });
   tagBtn.addEventListener("click", () => {
@@ -1571,6 +1653,24 @@ function appendSessionActions(actions, menu, session) {
     menu.open = false;
     openRename(session);
   });
+  if (sharedFriend) {
+    const reset = node("button", "plain-icon list-action-icon");
+    reset.type = "button";
+    reset.setAttribute("aria-label", "대화 초기화");
+    reset.title = "대화 초기화";
+    reset.append(svgIcon(["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5"], 15));
+    reset.addEventListener("click", () => {
+      menu.open = false;
+      void window.friendsUI?.resetSharedSession(sharedFriend);
+    });
+    actions.append(pin, tagBtn, rename, reset);
+    return;
+  }
+  const remove = node("button", "plain-icon list-action-icon delete-action");
+  remove.type = "button";
+  remove.setAttribute("aria-label", "삭제");
+  remove.title = "삭제";
+  remove.append(svgIcon(["M3.75 6.75h16.5", "M9 6.75V4.5h6v2.25", "M6 6.75l1 13h10l1-13", "M10 10.5v5.75", "M14 10.5v5.75"], 15));
   remove.addEventListener("click", () => {
     menu.open = false;
     editingSession = session;
@@ -1611,21 +1711,28 @@ function renderTagFolders(conversations) {
 
 function renderSessions() {
   const activeId = selected?.session_id || null;
-  const activeSession = activeId && !selected?.instant
+  const activeSession = activeId && !selected?.instant && !selected?.shared
     ? (sessions.find((session) => session.session_id === activeId) || selected)
     : null;
-  const conversations = sessions.filter((session) => !session.instant && !isServiceChannel(session));
+  const conversations = sessions.filter((session) => !session.instant && !session.shared && !isServiceChannel(session));
   const pinned = conversations
     .filter((session) => Boolean(session.pinned_at) && session.session_id !== activeId)
     .sort((first, second) => (Date.parse(second.pinned_at) || 0) - (Date.parse(first.pinned_at) || 0));
   const regular = conversations.filter((session) => !session.pinned_at && session.session_id !== activeId);
   const services = sessions.filter((session) => isServiceChannel(session) && session.session_id !== activeId);
-  el("active-session-group").hidden = !activeSession;
-  el("active-session-list").replaceChildren(...(activeSession ? [renderSessionItem(activeSession)] : []));
+  if (activeSession) {
+    if (isServiceChannel(activeSession)) services.unshift(activeSession);
+    else if (activeSession.pinned_at) pinned.unshift(activeSession);
+    else regular.unshift(activeSession);
+  }
+  el("active-session-group").hidden = true;
+  el("active-session-list").replaceChildren();
   el("pinned-sessions-group").hidden = pinned.length === 0;
   el("pinned-session-list").replaceChildren(...pinned.map(renderSessionItem));
   el("no-sessions").hidden = regular.length > 0;
   el("no-service-sessions").hidden = services.length > 0;
+  const serviceCount = el("service-session-count");
+  if (serviceCount) serviceCount.textContent = String(services.length);
   el("more-sessions").hidden = nextOffset === null;
   el("session-list").replaceChildren(...regular.map(renderSessionItem));
   renderTagFolders(conversations);
@@ -1634,6 +1741,10 @@ function renderSessions() {
 }
 
 function remember(session) {
+  if (session?.shared) {
+    renderSessions();
+    return;
+  }
   const index = sessions.findIndex((item) => item.session_id === session.session_id);
   if (index === -1) sessions.unshift(session);
   else sessions[index] = { ...sessions[index], ...session };
@@ -1648,6 +1759,7 @@ async function loadSessions(offset = 0) {
   for (const item of page.data) if (item.title_pending) void watchTitle(item.session_id);
   nextOffset = page.next_offset;
   renderSessions();
+  if (offset === 0) void window.friendsUI?.refresh();
 }
 
 function sessionUrl(id) {
@@ -1693,9 +1805,8 @@ function renderDetails() {
   changeJobSession(selected?.session_id || null);
   const serviceChannel = isServiceChannel();
   const instant = Boolean(selected?.instant);
-  const action = instant ? "새 일반 대화" : "Instant로 이동";
-  el("brand-home").title = action;
-  el("brand-home").setAttribute("aria-label", action);
+  el("brand-home").title = "마루이";
+  el("brand-home").setAttribute("aria-label", "마루이");
   el("instant-clear").hidden = !instant;
   el("info-channel-type").textContent = instant ? "Instant 대화" : serviceChannel ? "서비스 채널" : "일반 대화";
   el("marui-execution").hidden = serviceChannel || !selected?.marui_execution;
@@ -1866,7 +1977,8 @@ function appendImages(article, files, assistant) {
     previews.set(button, item);
     if (file.frames?.[0]) {
       const bytes = Uint8Array.from(atob(file.frames[0]), (character) => character.charCodeAt(0));
-      item.src = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+      item.blob = new Blob([bytes], { type: "image/jpeg" });
+      item.src = URL.createObjectURL(item.blob);
       preview.src = item.src;
       preview.hidden = false;
       label.hidden = true;
@@ -2026,8 +2138,7 @@ function appendInteractiveControls(entry, file, frame) {
     }
     const scope=dest.temporary;
     box.append(node("p","secure-destination",dest.name+" · "+dest.target));
-    if(scope)box.append(node("strong","",scope.name?"대상 파일 · "+scope.name:"이 대화의 대상 · "+dest.target),
-      node("p","muted","이 대상에만 임시로 연결합니다. 보관함에 등록하지 않으며 "+(scope.name?"파일이나 ":"")+"대화 기록을 삭제하면 함께 삭제됩니다."));
+    if(scope?.name)box.append(node("strong","","대상 파일 · "+scope.name));
     box.append(begin,form);
     if (dest.stored) stored(dest);
     return box;
@@ -2773,7 +2884,7 @@ async function openImage(item) {
       }
       if (viewedImage !== item || !viewer.open) return;
     }
-    el("image-save").hidden = el("image-share").hidden = !item.assistant;
+    el("image-save").hidden = el("image-share").hidden = false;
   } catch {
     if (viewedImage === item && viewer.open) notice("image-status", "사진을 불러오지 못했습니다. 닫은 뒤 다시 열어 주세요.");
   }
@@ -2781,7 +2892,7 @@ async function openImage(item) {
 
 async function imageAction(action) {
   const item = viewedImage;
-  if (!item?.assistant) return;
+  if (!item) return;
   if (maruiAndroid) {
     if (item.file.kind === "file" && !navigator.userAgent.includes("MaruiAndroidArtifactImages")) {
       if (action === "save" && nativeFileDownloads) top.location.assign("/conversions/file-action?" + new URLSearchParams({ file: item.file.url }));
@@ -2859,9 +2970,10 @@ function bindMessageCopy(button, text, label) {
   });
 }
 
-function appendMessage(role, content, files = [], timestamp) {
+function appendMessage(role, content, files = [], timestamp, senderLabel = null) {
+  const isHuman = role === "user" || role === "peer";
   const article = node("article", "message " + role);
-  const header = node("header", "", role === "user" ? "나" : names[selected?.backend] || "응답");
+  const header = node("header", "", role === "peer" ? (senderLabel || "친구") : role === "user" ? "나" : names[selected?.backend] || "응답");
   const timeEl = node("time", "message-time");
   const text = node("div", "content");
   renderMessage(text, content);
@@ -2878,7 +2990,7 @@ function appendMessage(role, content, files = [], timestamp) {
     article.append(header, text, footer);
   } else {
     header.append(timeEl);
-    if (role === "user" && content?.trim()) {
+    if (isHuman && content?.trim()) {
       const copy = window.actionIcon(node("button", "message-copy"), "copy", "보낸 내용 복사");
       bindMessageCopy(copy, text, "보낸 내용");
       header.append(copy);
@@ -2886,16 +2998,52 @@ function appendMessage(role, content, files = [], timestamp) {
     article.append(header, text);
   }
   setMessageTime(text, timestamp);
-  if (timestamp && role === "user") article.dataset.turnCreated = timestamp;
-  if (role === "user" && files.length) {
+  if (timestamp && isHuman) article.dataset.turnCreated = timestamp;
+  if (isHuman && files.length) {
     const list = node("ul", "attachment-list");
     for (const file of files) {
-      if (file.kind !== "image" || !(file.url || file.frames?.[0])) list.append(node("li", "", file.name));
+      if (file.kind !== "image" || !(file.url || file.frames?.[0])) {
+        const li = node("li");
+        if (file.url) {
+          const btn = node("button", "attachment-file-btn", "📎 " + file.name);
+          btn.type = "button";
+          btn.addEventListener("click", async () => {
+            if (!confirm(`"${file.name}" 파일을 저장할까요?`)) return;
+            try {
+              const res = await request(file.url);
+              const blob = await res.blob();
+              const href = URL.createObjectURL(blob);
+              const link = node("a");
+              link.href = href;
+              link.download = file.name;
+              document.body.append(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(href), 5000);
+            } catch (err) {
+              showFeedback(describe(err), true);
+            }
+          });
+          li.append(btn);
+        } else {
+          li.textContent = "📎 " + file.name;
+        }
+        list.append(li);
+      }
     }
     if (list.childElementCount) article.append(list);
   }
-  appendImages(article, files, role === "assistant");
   el("messages").append(article);
+  if (isHuman) {
+    const holder = node("div", "human-below-images is-" + role);
+    appendImages(holder, files, false);
+    if (holder.childElementCount) {
+      article._attachedMedia = holder;
+      el("messages").append(holder);
+    }
+  } else {
+    appendImages(article, files, true);
+  }
   el("welcome").hidden = true;
   return text;
 }
@@ -3238,6 +3386,9 @@ function syncVisualViewport() {
   document.body.style.setProperty("--viewport-offset-top", `${appOpen ? offsetTop : 0}px`);
   const keyboardOpen = window.innerHeight - vv.height > 120;
   document.body.classList.toggle("keyboard-open", keyboardOpen);
+  if (keyboardOpen) {
+    el("welcome-suggestions")?.querySelectorAll(".suggestion-popover").forEach((p) => p.remove());
+  }
   if (appOpen && window.scrollY !== 0) {
     window.scrollTo(0, 0);
   }
@@ -3374,8 +3525,217 @@ function clearTranscript() {
   el("welcome").querySelector("h2").textContent = serviceChannel ? "서비스 실행 기록" : pickWelcomeHeading();
   el("welcome").querySelector("p").textContent = serviceChannel ? "스킬이 전달한 작업과 결과를 이곳에서 확인합니다."
     : selected?.instant ? "Instant · 간단한 질문이나 요청을 바로 보내세요." : "모델과 추론 수준을 고른 뒤 질문을 보내세요.";
+  const suggestions = el("welcome-suggestions");
+  if (suggestions) suggestions.hidden = serviceChannel;
   setPromptCollapsed(false);
   usage = null;
+}
+
+{
+  const HOME_SUGGESTIONS_KEY = "marui-home-suggestions-v1";
+  const DEFAULT_HOME_SUGGESTIONS = [
+    { label: "📊 이번 달 가계부 요약", prompt: "이번 달 가계부 내역을 요약해 줘." },
+    { label: "📅 오늘 일정 · 예약 확인", prompt: "오늘 예정된 일정과 예약 내역을 알려줘." },
+    { label: "🖥️ Ubuntu Runner 상태", prompt: "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘." },
+  ];
+  let editingSuggestionIndex = -1;
+
+  function loadHomeSuggestions() {
+    try {
+      const raw = localStorage.getItem(HOME_SUGGESTIONS_KEY);
+      if (!raw) return DEFAULT_HOME_SUGGESTIONS.map((item) => ({ ...item }));
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length === 3) {
+        return parsed.map((item) => (item && typeof item.label === "string" && item.label.trim()
+          ? { label: item.label.trim(), prompt: (typeof item.prompt === "string" && item.prompt.trim()) ? item.prompt.trim() : item.label.trim() }
+          : null));
+      }
+    } catch {}
+    return DEFAULT_HOME_SUGGESTIONS.map((item) => ({ ...item }));
+  }
+
+  function saveHomeSuggestions(items) {
+    try {
+      localStorage.setItem(HOME_SUGGESTIONS_KEY, JSON.stringify(items));
+    } catch {}
+  }
+
+  let homeSuggestions = loadHomeSuggestions();
+
+  function openSuggestionEditor(index) {
+    const dialog = el("suggestion-dialog");
+    if (!dialog) return;
+    editingSuggestionIndex = index;
+    const current = homeSuggestions[index];
+    el("suggestion-dialog-title").textContent = current ? "자주 쓰는 요청 편집" : "자주 쓰는 요청 추가";
+    el("suggestion-label-input").value = current?.label || "";
+    el("suggestion-prompt-input").value = current?.prompt || "";
+    dialog.showModal();
+    el("suggestion-label-input").focus();
+  }
+
+  let openSuggestionPopoverIndex = -1;
+  let longPressTimer = null;
+  let suppressNextChipClick = false;
+
+  function dismissSuggestionPopover() {
+    openSuggestionPopoverIndex = -1;
+    el("welcome-suggestions")?.querySelectorAll(".suggestion-popover").forEach((p) => p.remove());
+  }
+
+  function showSuggestionPopover(row, index) {
+    dismissSuggestionPopover();
+    openSuggestionPopoverIndex = index;
+    const popover = node("div", "suggestion-popover");
+    popover.setAttribute("role", "toolbar");
+    popover.setAttribute("aria-label", "자주 쓰는 요청 작업");
+
+    const editBtn = node("button", "plain-icon suggestion-pop-btn");
+    editBtn.type = "button";
+    editBtn.dataset.slot = String(index);
+    editBtn.dataset.action = "edit";
+    editBtn.setAttribute("aria-label", "수정");
+    editBtn.title = "수정";
+    editBtn.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+
+    const deleteBtn = node("button", "plain-icon suggestion-pop-btn is-danger");
+    deleteBtn.type = "button";
+    deleteBtn.dataset.slot = String(index);
+    deleteBtn.dataset.action = "delete";
+    deleteBtn.setAttribute("aria-label", "삭제");
+    deleteBtn.title = "삭제";
+    deleteBtn.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+
+    popover.append(editBtn, deleteBtn);
+    row.append(popover);
+  }
+
+  function renderHomeSuggestions() {
+    dismissSuggestionPopover();
+    const container = el("welcome-suggestions");
+    if (!container) return;
+    container.replaceChildren();
+    homeSuggestions.forEach((item, index) => {
+      const row = node("div", "suggestion-row");
+      const chip = node("button", "pill-btn suggestion-chip" + (item ? "" : " is-empty"));
+      chip.type = "button";
+      chip.dataset.slot = String(index);
+      if (item) {
+        chip.textContent = item.label;
+        chip.dataset.prompt = item.prompt;
+        chip.title = item.prompt;
+        row.append(chip);
+      } else {
+        chip.textContent = "＋ 자주 쓰는 요청 추가";
+        chip.dataset.empty = "1";
+        row.append(chip);
+      }
+      container.append(row);
+    });
+  }
+
+  const suggestions = el("welcome-suggestions");
+  if (suggestions) {
+    renderHomeSuggestions();
+    const clearLongPress = () => {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+    suggestions.addEventListener("pointerdown", (event) => {
+      const chip = event.target.closest(".suggestion-chip");
+      if (!chip || chip.dataset.empty === "1") return;
+      const index = Number(chip.dataset.slot);
+      if (!Number.isInteger(index)) return;
+      clearLongPress();
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        suppressNextChipClick = true;
+        showSuggestionPopover(chip.closest(".suggestion-row"), index);
+      }, 450);
+    });
+    for (const ev of ["pointerup", "pointercancel", "pointerleave", "pointermove"]) {
+      suggestions.addEventListener(ev, clearLongPress);
+    }
+    suggestions.addEventListener("click", (event) => {
+      const popBtn = event.target.closest(".suggestion-pop-btn");
+      if (popBtn) {
+        const index = Number(popBtn.dataset.slot);
+        dismissSuggestionPopover();
+        if (!Number.isInteger(index) || index < 0 || index > 2) return;
+        if (popBtn.dataset.action === "delete") {
+          homeSuggestions[index] = null;
+          saveHomeSuggestions(homeSuggestions);
+          renderHomeSuggestions();
+        } else if (popBtn.dataset.action === "edit") {
+          openSuggestionEditor(index);
+        }
+        return;
+      }
+      const actionBtn = event.target.closest(".suggestion-action-btn");
+      if (actionBtn) {
+        const index = Number(actionBtn.dataset.slot);
+        if (!Number.isInteger(index) || index < 0 || index > 2) return;
+        openSuggestionEditor(index);
+        return;
+      }
+      const chip = event.target.closest(".suggestion-chip");
+      if (!chip || sending || isServiceChannel()) return;
+      if (suppressNextChipClick) {
+        suppressNextChipClick = false;
+        return;
+      }
+      dismissSuggestionPopover();
+      const index = Number(chip.dataset.slot);
+      if (chip.dataset.empty === "1") {
+        if (Number.isInteger(index)) openSuggestionEditor(index);
+        return;
+      }
+      const text = chip.dataset.prompt || chip.textContent.trim();
+      if (!text) return;
+      const promptInput = el("prompt");
+      promptInput.value = text;
+      updateControls();
+      void run(() => sendMessage(text));
+    });
+    suggestions.addEventListener("contextmenu", (event) => {
+      const chip = event.target.closest(".suggestion-chip");
+      if (!chip || chip.dataset.empty === "1") return;
+      const index = Number(chip.dataset.slot);
+      if (!Number.isInteger(index)) return;
+      event.preventDefault();
+      showSuggestionPopover(chip.closest(".suggestion-row"), index);
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (openSuggestionPopoverIndex >= 0 && !event.target.closest(".suggestion-row")) {
+        dismissSuggestionPopover();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && openSuggestionPopoverIndex >= 0) dismissSuggestionPopover();
+    });
+  }
+  const suggestionDialog = el("suggestion-dialog");
+  if (suggestionDialog) {
+    el("cancel-suggestion")?.addEventListener("click", () => suggestionDialog.close());
+    el("suggestion-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const label = el("suggestion-label-input").value.trim();
+      if (!label || editingSuggestionIndex < 0 || editingSuggestionIndex > 2) return;
+      const prompt = el("suggestion-prompt-input").value.trim() || label;
+      homeSuggestions[editingSuggestionIndex] = { label, prompt };
+      saveHomeSuggestions(homeSuggestions);
+      renderHomeSuggestions();
+      suggestionDialog.close();
+    });
+  }
+  const mascotBtn = el("welcome-mascot-btn");
+  if (mascotBtn) {
+    mascotBtn.addEventListener("click", () => {
+      showFeedback("골골골... 🐾 오늘도 같이 정리해 볼까요?");
+    });
+  }
 }
 
 async function loadHistory(token = viewToken) {
@@ -3456,13 +3816,20 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
     if (turn.external_request_id) restoredRequests.add(turn.external_request_id);
     let userArticle = null;
     if (turn.input?.content) {
-      userArticle = appendMessage("user", turn.input.content, turn.input.attachments, turn.created_at).parentElement;
-      if (turn.turn_id) userArticle.dataset.turnId = turn.turn_id;
-      if (fragment) fragment.append(userArticle);
+      const msgRole = (turn.sender_owner_id && turn.is_self === false) ? "peer" : "user";
+      userArticle = appendMessage(msgRole, turn.input.content, turn.input.attachments, turn.created_at, turn.sender_name).parentElement;
+      if (turn.turn_id) {
+        userArticle.dataset.turnId = turn.turn_id;
+        if (userArticle._attachedMedia) userArticle._attachedMedia.dataset.turnId = turn.turn_id;
+      }
+      if (fragment) {
+        fragment.append(userArticle);
+        if (userArticle._attachedMedia) fragment.append(userArticle._attachedMedia);
+      }
       contextMarker(userArticle, turn.context_event);
     }
-    if (turn.message?.content || turn.message?.images?.length || turn.message?.attachments?.length
-        || retryable.has(turn.status) || turn.notices?.length || turn.work_history?.items?.length) {
+    if (!turn.human_only && (turn.message?.content || turn.message?.images?.length || turn.message?.attachments?.length
+        || retryable.has(turn.status) || turn.notices?.length || turn.work_history?.items?.length)) {
       const text = appendMessage("assistant", turn.message?.content || "", turn.message?.images, responseTime(turn));
       if (fragment) fragment.append(text.parentElement);
       if (turn.turn_id) text.parentElement.dataset.turnId = turn.turn_id;
@@ -3500,6 +3867,12 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
 function closeSidebar() {
   setSidebar(false);
 }
+window.closeChatSidebar = closeSidebar;
+window.openChatSession = (id) => openSession(id);
+window.getActiveSessionId = () => selected?.session_id || null;
+window.reloadActiveSession = (id, force = false) => {
+  if (selected?.session_id === id && (force || !sending)) void openSession(id);
+};
 
 function setSidebar(open, keepHistory = false) {
   const sidebar = el("sidebar");
@@ -3655,6 +4028,8 @@ async function openSession(id) {
   if (token !== viewToken) return;
   switchPromptDraft(id);
   selected = session;
+  if (session.shared) window.friendsUI?.watchSharedSession(session.session_id);
+  else window.friendsUI?.stopSharedWatch();
   changeJobSession(selected.session_id);
   if (session.title_pending) void watchTitle(id);
   unreadSessions.delete(session.session_id);
@@ -3740,7 +4115,7 @@ async function openSession(id) {
   }
 }
 
-function newSession() {
+function newSession({ keepSidebar = false } = {}) {
   const token = ++viewToken;
   void api(firstSetupPath).then(setup => {
     if (token === viewToken && !selected && setup.defaults) renderFirstSetup(setup, null);
@@ -3752,7 +4127,7 @@ function newSession() {
   syncSessionHistory();
   agentOptions = [];
   clearTranscript();
-  closeSidebar();
+  if (!keepSidebar) closeSidebar();
   refreshPromptPlaceholder();
   setModelControls();
   renderDetails();
@@ -4831,6 +5206,9 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
     if (state.superseded) {
       state.userEl?.remove();
       state.textEl?.parentElement?.remove();
+    } else if (result.human_only) {
+      state.textEl?.parentElement?.remove();
+      state.indicator?.hide?.();
     } else {
       ensureBubble();
       if (isViewing() && state.raw) {
@@ -4930,24 +5308,36 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
         renderDetails();
       }
       remember(targetSession);
-    } else if (targetSession.backend === "antigravity" && model && !activeTurnsFor(targetSession.session_id).length) {
-      const settings = {};
-      if (model.id !== targetSession.model) settings.model = model.id;
-      const currentReason = agentOptions.find((item) => item.category === "reasoning")?.current_value || targetSession.reasoning_effort;
-      const preferred = reasoning || agentReasoning?.current_value;
-      if (preferred && preferred !== currentReason) settings.reasoning = preferred;
-      if (Object.keys(settings).length) {
-        const updatedOptions = (await api(sessionPath(targetSession.session_id) + "/options", "PATCH", settings)).data;
-        targetSession = await api(sessionPath(targetSession.session_id));
+    } else {
+      if (!targetSession.instant && !isServiceChannel() && ["closed", "expired"].includes(targetSession.status)) {
+        const resumed = await api(sessionPath(targetSession.session_id) + "/resume", "POST");
+        targetSession = { ...targetSession, ...resumed };
         if (token === viewToken && selected?.session_id === targetSession.session_id) {
-          agentOptions = updatedOptions;
           selected = targetSession;
+          renderDetails();
         }
         remember(targetSession);
+      }
+      if (targetSession.backend === "antigravity" && model && !activeTurnsFor(targetSession.session_id).length) {
+        const settings = {};
+        if (model.id !== targetSession.model) settings.model = model.id;
+        const currentReason = agentOptions.find((item) => item.category === "reasoning")?.current_value || targetSession.reasoning_effort;
+        const preferred = reasoning || agentReasoning?.current_value;
+        if (preferred && preferred !== currentReason) settings.reasoning = preferred;
+        if (Object.keys(settings).length) {
+          const updatedOptions = (await api(sessionPath(targetSession.session_id) + "/options", "PATCH", settings)).data;
+          targetSession = await api(sessionPath(targetSession.session_id));
+          if (token === viewToken && selected?.session_id === targetSession.session_id) {
+            agentOptions = updatedOptions;
+            selected = targetSession;
+          }
+          remember(targetSession);
+        }
       }
     }
     if (token === viewToken) setModelControls();
     const payload = { message, async: true, plan_mode: planMode };
+    if (targetSession?.shared && aiEnabled()) payload.invoke_ai = true;
     if (clarificationTurn) payload.reply_to_clarification = clarificationTurn;
     if (autoTitle) payload.auto_title = true;
     if (files.length) payload.attachments = files;
@@ -4960,12 +5350,24 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       attachments = [];
       drawAttachments();
     }
+    const sentFiles = turn.input?.attachments?.length ? turn.input.attachments : files;
+    if (turn.human_only) {
+      if (token === viewToken && selected?.session_id === targetSession.session_id) {
+        const userEl = appendMessage("user", message, sentFiles, turn.created_at).parentElement;
+        if (turn.turn_id) userEl.dataset.turnId = turn.turn_id;
+        scrollToEnd();
+        if (!keepOpen && !clarificationTurn) setPromptCollapsed(true);
+      }
+      recordSessionMessage(targetSession.session_id, turn.created_at);
+      sending = false;
+      return;
+    }
     let userEl = null;
     let textEl = null;
     const isFollowupQueued = activeTurnsFor(targetSession.session_id).some((item) => !item.superseded);
     if (token === viewToken && selected?.session_id === targetSession.session_id) {
       if (!isFollowupQueued) {
-        userEl = appendMessage("user", message, files, turn.created_at).parentElement;
+        userEl = appendMessage("user", message, sentFiles, turn.created_at).parentElement;
         textEl = appendMessage("assistant", "");
         scrollToEnd();
       }
@@ -5632,7 +6034,7 @@ el("login-form").addEventListener("submit", async (event) => {
   }
 });
 
-const logoutButtons = [el("logout"), el("settings-logout")];
+const logoutButtons = [el("logout"), el("settings-logout")].filter(Boolean);
 async function logout() {
   if (logoutButtons.some(button => button.disabled)) return;
   for (const button of logoutButtons) button.disabled = true;
@@ -5822,7 +6224,8 @@ el("rename-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const name = el("session-name").value.trim();
   if (!name) return;
-  const id = editingSession.session_id;
+  const target = editingSession;
+  const id = target.session_id;
   el("rename-dialog").close();
   void run(async () => {
     const session = await api(sessionsAPI + "/" + encodeURIComponent(id), "PATCH", { name });
@@ -5830,7 +6233,11 @@ el("rename-form").addEventListener("submit", (event) => {
       selected = { ...selected, ...session };
       renderDetails();
     }
-    remember(session);
+    if (target._sharedFriend || selected?.shared_chat) {
+      await window.friendsUI?.refresh();
+    } else {
+      remember(session);
+    }
   });
 });
 el("cancel-delete").addEventListener("click", () => el("delete-dialog").close());
@@ -5846,7 +6253,7 @@ el("delete-form").addEventListener("submit", (event) => {
       saveTagStore();
     }
     if (nextOffset !== null) nextOffset = sessions.length;
-    if (selected?.session_id === id) newSession();
+    if (selected?.session_id === id) newSession({ keepSidebar: true });
     else renderSessions();
     showFeedback(result.antigravity_history_deleted === false
       ? "Gateway 대화를 삭제했습니다. Antigravity 원본 삭제는 확인되지 않았습니다."
@@ -5888,13 +6295,15 @@ el("delete-form").addEventListener("submit", (event) => {
     }
   }
 
-  el("show-improvements").onclick = () => {
+  function openImprovements() {
     if (el("app").hidden || el("app").inert) return;
     closePicker();
+    if (el("chat-settings").open) el("chat-settings").close();
     page.showModal();
-    replaceSidebarOrPush(page.id);
+    pushModalHistory(page.id);
     void load();
-  };
+  }
+  el("show-improvements").onclick = openImprovements;
   el("improvement-back").onclick = () => page.close();
   page.onclose = () => {
     generation++;
@@ -5942,18 +6351,36 @@ el("delete-form").addEventListener("submit", (event) => {
       save.disabled = cancel.disabled = field.readOnly = false;
     }
   };
+
+  // Long-pressing the cat mascot opens Improvements (DESIGN_GUIDE.md §3.1).
+  let longPressTimer = null;
+  let suppressBrandClick = false;
+  const brandBtn = el("brand-home");
+  const clearLongPress = () => {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+  };
+  brandBtn.addEventListener("pointerdown", event => {
+    if (event.button && event.button !== 0) return;
+    clearLongPress();
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      suppressBrandClick = true;
+      openImprovements();
+    }, 550);
+  });
+  brandBtn.addEventListener("pointerup", clearLongPress);
+  brandBtn.addEventListener("pointerleave", clearLongPress);
+  brandBtn.addEventListener("pointercancel", clearLongPress);
+  brandBtn.addEventListener("click", event => {
+    if (suppressBrandClick) {
+      suppressBrandClick = false;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+    }
+  }, true);
 })();
 
-el("brand-home").addEventListener("click", () => {
-  if (el("app").hidden || el("app").inert) return;
-  closePicker();
-  for (const id of ["fullscreen-editor", "service-editor", "usage-dialog", "details", "model-dialog", "tag-dialog", "chat-settings"]) {
-    if (el(id).open) el(id).close();
-  }
-  showFeedback();
-  newSession();
-  el("prompt").blur();
-});
+// Topbar cat icon click is intentionally a no-op (use drawer "+ 새 대화 시작" for new chat).
 el("show-sessions").addEventListener("click", () => {
   const sidebar = el("sidebar");
   const open = !sidebar.classList.contains("open");
@@ -6085,7 +6512,7 @@ function bindUsageDialog() {
     if (dialog.open) return;
     mode.setAttribute("aria-checked", "false");
     dialog.showModal();
-    replaceSidebarOrPush("usage-dialog");
+    pushModalHistory("usage-dialog");
     void loadUsage();
   };
 }
@@ -6094,7 +6521,7 @@ function openDetails() {
   const dialog = el("details");
   if (dialog.open) return;
   dialog.showModal();
-  replaceSidebarOrPush("details");
+  pushModalHistory("details");
 }
 el("close-details").addEventListener("click", () => el("details").close());
 el("details").addEventListener("click", (event) => {
@@ -6234,6 +6661,7 @@ el("apply-tag-dialog").addEventListener("click", () => {
     else delete tagStore.bindings[tagDialogSession.session_id];
     saveTagStore();
     renderSessions();
+    void window.friendsUI?.refresh();
   }
   el("tag-dialog").close();
 });
@@ -6262,7 +6690,7 @@ let serviceDrafts = {};
 
 const settingsTitles = {
   common: "일반 설정",
-  general: "일반 & Instant 대화 세션",
+  general: "대화 세션",
   service: "서비스 세션",
   skill: "스킬 라이브러리",
   library: "스킬 라이브러리",
@@ -6275,16 +6703,31 @@ const settingsTitles = {
   conversation: "채팅창",
   schedule: "예약 및 자동 메시지",
   notifications: "알림 설정",
+  friends: "친구 관리",
+  lab: "실험실",
 };
 const defaultSettingsPanel = "common";
 let currentSettingsPanel = null;
+
+let themeFilter = "all";
+
+function updateThemeDescription() {
+  const desc = el("theme-description");
+  if (!desc || !window.chatTheme) return;
+  const active = window.chatTheme.getTheme(window.chatTheme.current());
+  const prefix = window.chatTheme.current() === "auto" ? "시스템 설정 · " : "";
+  desc.textContent = active ? `${prefix}${active.name} — ${active.description}` : "";
+}
 
 function themeSwatch(themeId) {
   const swatch = node("span", "theme-swatch");
   window.chatTheme.paint(swatch, themeId);
   const side = node("span");
   const main = node("span");
-  main.append(node("i"), node("i"));
+  const subtle = node("i", "swatch-subtle");
+  const primary = node("i", "swatch-primary");
+  const secondary = node("i", "swatch-secondary");
+  main.append(subtle, primary, secondary);
   swatch.append(side, main);
   return swatch;
 }
@@ -6294,19 +6737,30 @@ function renderThemeOptions() {
   if (!container) return;
   const { presets, systemThemes, current } = window.chatTheme;
   container.replaceChildren();
-  addOption({ id: "auto", name: "시스템 설정", split: Object.values(systemThemes) });
-  for (const [group, title] of [["white", "화이트"], ["light", "라이트"], ["dark", "다크"]]) {
+  if (themeFilter === "all") {
+    addOption({ id: "auto", name: "시스템 설정", split: Object.values(systemThemes) });
+  }
+  const lightCount = presets.filter((entry) => entry.mode === "light").length;
+  const darkCount = presets.filter((entry) => entry.mode === "dark").length;
+  const groups = themeFilter === "light"
+    ? [["light", `라이트 (${lightCount})`]]
+    : themeFilter === "dark"
+      ? [["dark", `다크 (${darkCount})`]]
+      : [["light", `라이트 (${lightCount})`], ["dark", `다크 (${darkCount})`]];
+  for (const [group, title] of groups) {
     container.append(node("strong", "theme-group-title", title));
     for (const entry of presets) {
-      if ((entry.group ?? entry.mode) === group) addOption(entry);
+      if (entry.mode === group) addOption(entry);
     }
   }
+  updateThemeDescription();
 
   function addOption(entry) {
     const button = node("button", "theme-option");
     button.type = "button";
     button.setAttribute("role", "radio");
     button.setAttribute("aria-checked", String(current() === entry.id));
+    if (entry.description) button.title = entry.description;
     if (entry.split) {
       const split = node("span", "theme-swatch-split");
       for (const part of entry.split) split.append(themeSwatch(part));
@@ -6321,10 +6775,23 @@ function renderThemeOptions() {
   }
 }
 
+for (const tab of document.querySelectorAll("#theme-filter-tabs [data-theme-filter]")) {
+  tab.addEventListener("click", () => {
+    themeFilter = tab.dataset.themeFilter || "all";
+    for (const btn of document.querySelectorAll("#theme-filter-tabs [data-theme-filter]")) {
+      const active = btn === tab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    }
+    renderThemeOptions();
+  });
+}
+
 window.addEventListener("marui-theme-change", () => {
   for (const option of document.querySelectorAll("#theme-options [data-choice]")) {
     option.setAttribute("aria-checked", String(option.dataset.choice === window.chatTheme.current()));
   }
+  updateThemeDescription();
 });
 
 function syncSettingsHeader() {
@@ -6389,6 +6856,8 @@ async function showChatSettingsPanel(panel) {
   if (runner) return window.runnerFiles.enter(panel);
   if (panel === "schedule") return window.scheduleUI.enter();
   if (panel === "notifications") return window.scheduleUI.notifications();
+  if (panel === "friends") return window.friendsUI?.refresh();
+  if (panel === "lab") return window.friendsUI?.loadLabSettings();
   if (panel === "common") {
     await loadCommonSettings();
     return;
@@ -6407,12 +6876,6 @@ async function showChatSettingsPanel(panel) {
     notice("general-settings-status");
     void loadWorkspaceTree(false);
     void loadMemoryWriteLanguage();
-    if (!instantConfig) {
-      try {
-        instantConfig = await api(sessionsAPI + "/instant", "POST");
-        renderInstantSettings();
-      } catch (error) { notice("instant-model-status", describe(error), true); }
-    }
     return;
   }
   const list = el("managed-service-list");
@@ -6916,7 +7379,7 @@ el("show-chat-settings").addEventListener("click", () => {
   const dialog = el("chat-settings");
   if (dialog.open) return;
   dialog.showModal();
-  replaceSidebarOrPush("chat-settings");
+  pushModalHistory("chat-settings");
   if (!compactSettings.matches) {
     void showChatSettingsPanel(defaultSettingsPanel);
     el(defaultSettingsPanel + "-settings-panel").scrollTop = 0;
@@ -6966,6 +7429,17 @@ el("general-settings-nav").addEventListener("click", () => void showChatSettings
 el("display-settings-nav").addEventListener("click", () => void showChatSettingsPanel("display"));
 el("theme-settings-nav").addEventListener("click", () => void showChatSettingsPanel("theme"));
 el("conversation-settings-nav").addEventListener("click", () => void showChatSettingsPanel("conversation"));
+el("friends-settings-nav")?.addEventListener("click", () => void showChatSettingsPanel("friends"));
+el("lab-settings-nav")?.addEventListener("click", () => void showChatSettingsPanel("lab"));
+el("open-friends-manage")?.addEventListener("click", () => {
+  closeSidebar();
+  const dlg = el("chat-settings");
+  if (dlg && !dlg.open) {
+    pushModalHistory("chat-settings");
+    dlg.showModal();
+  }
+  void showChatSettingsPanel("friends");
+});
 let commonSettingsState = {
   service_cache_enabled: true,
   service_session_cache_enabled: true,
@@ -7176,7 +7650,30 @@ el("instant-clear").onclick = () => run(async () => {
   el("details").close();
   await openInstant();
 });
-el("open-general").onclick = () => newSession();
+el("open-general").onclick = () => {
+  window.friendsUI?.leaveSharedView();
+  newSession();
+};
+function renderInstantPills(select, hostId) {
+  const host = el(hostId);
+  if (!host) return;
+  host.replaceChildren(...Array.from(select.options, (opt) => {
+    const active = opt.value === select.value;
+    const pill = node("button", "pill-tab" + (active ? " active" : ""), opt.text);
+    pill.type = "button";
+    pill.disabled = select.disabled;
+    pill.setAttribute("role", "radio");
+    pill.setAttribute("aria-checked", String(active));
+    pill.addEventListener("click", () => {
+      if (select.disabled || select.value === opt.value) return;
+      select.value = opt.value;
+      dropdowns.get(select)?.();
+      renderInstantPills(select, hostId);
+      void saveInstant("context");
+    });
+    return pill;
+  }));
+}
 function renderInstantSettings() {
   if (!instantConfig) return;
   const config = instantConfig;
@@ -7185,6 +7682,8 @@ function renderInstantSettings() {
   // Assigning select.value directly does not emit a change event.
   dropdowns.get(minutes)();
   dropdowns.get(limitSelect)();
+  renderInstantPills(minutes, "instant-minutes-pills");
+  renderInstantPills(limitSelect, "instant-limit-pills");
   instantModel.replaceChildren(...models.map(m => new Option(names[m.backend] + " · " + m.name, m.backend + ":" + m.id)));
   instantModel.value = config.backend + ":" + config.model;
   if (!instantModel.value) instantModel.add(new Option(config.model, config.backend + ":" + config.model, true, true));
@@ -7298,6 +7797,8 @@ minutes.onchange = limitSelect.onchange = () => void saveInstant("context");
     const label = slider.value + " px";
     el("font-value").value = label;
     slider.setAttribute("aria-valuetext", label);
+    const preview = el("font-size-preview");
+    if (preview) preview.style.fontSize = slider.value + "px";
   }
   function applyFontSize() {
     const size = Number(slider.value);
@@ -8977,8 +9478,7 @@ function vaultMapping(host,tool,item,previous) {
 function temporaryBind(host,data,tool,save) {
   const form=node("form","vault-editor");
   form.autocomplete="off";
-  form.append(node("strong","",tool.name+" · "+tool.version.slice(0,10)));
-  form.append(node("p","muted",tool.local_file?"현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 암호를 받으며 실행 중 외부·LAN 통신은 차단됩니다.":"현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 원문을 받아 외부·LAN으로 전송할 수 있습니다."));
+  form.append(node("strong","",tool.name));
   const take=vaultValues(form,tool.fields);
   const status=node("p","muted");
   status.setAttribute("role","status");
@@ -8986,7 +9486,7 @@ function temporaryBind(host,data,tool,save) {
   cancel.type="button";
   const submit=node("button","","임시 연결하고 계속");
   submit.type="submit";
-  form.append(node("p","muted","같은 대상의 기존 임시 입력을 교체하고 남은 요청을 이어갑니다. 실행할 때마다 사용 승인을 받습니다."),status,cancel,submit);
+  form.append(status,cancel,submit);
   form.onsubmit=async event=>{
     event.preventDefault();
     if(submit.disabled)return;
@@ -9004,9 +9504,11 @@ function temporaryBind(host,data,tool,save) {
 function vaultBind(host,data,tool,save,options={}) {
   const form=node("form","vault-editor");
   form.autocomplete="off";
-  form.append(node("strong","",tool.name+" · "+tool.version.slice(0,10)));
-  vaultWarning(form);
-  for(const f of tool.fields)form.append(node("small","muted",f.label+" · "+f.purpose));
+  form.append(node("strong","",options.card?tool.name:tool.name+" · "+tool.version.slice(0,10)));
+  if(!options.card){
+    vaultWarning(form);
+    for(const f of tool.fields)form.append(node("small","muted",f.label+" · "+f.purpose));
+  }
   const area=options.card?null:vaultField(form,"사용 범위","chat",tool.scopes.map(s=>[s.id,s.name]));
   const target=vaultField(form,"대상 ID · "+tool.target,options.target||"");
   target.required=true;
@@ -9060,7 +9562,6 @@ function vaultBind(host,data,tool,save,options={}) {
   }
   impact();
   const status=node("p","muted");status.setAttribute("role","status");
-  if(options.card)form.append(node("p","muted","저장 후 이 대화에서 남은 요청을 이어갑니다. 선택한 비밀값 사용 방식은 이 도구와 대상에 적용되며 도구 실행 승인은 별도입니다."));
   const btn=node("button","",options.card?"저장하고 이어서 진행":"저장 및 연결");btn.type="submit";
   form.append(affected,status,btn);
   form.addEventListener("change",()=>{status.textContent="";});
@@ -9692,6 +10193,76 @@ const sdkBrowser = (() => {
     }
   }
 
+  let allBuiltins = [];
+  let activeNs = "all";
+  let queryText = "";
+  const searchInput = el("sdk-search");
+  const nsTabs = el("sdk-ns-tabs");
+
+  function sdkNamespace(name) {
+    const parts = String(name || "").split(".");
+    return parts.length >= 3 ? parts[1] : "core";
+  }
+
+  function renderSdkList() {
+    const q = queryText.trim().toLowerCase();
+    const filtered = allBuiltins.filter(item => {
+      if (activeNs !== "all" && sdkNamespace(item.name) !== activeNs) return false;
+      if (!q) return true;
+      return item.name.toLowerCase().includes(q)
+        || String(item.summary || item.description || "").toLowerCase().includes(q);
+    });
+    if (!filtered.length) {
+      list.replaceChildren(node("p", "muted", "일치하는 SDK 함수가 없습니다."));
+      selectFirst = null;
+      return;
+    }
+    list.replaceChildren(...filtered.map(item => {
+      const button = node("button", "settings-nav-item", item.name);
+      button.type = "button";
+      button.dataset.sdk = item.name;
+      button.setAttribute("aria-controls", detail.id);
+      if (selected && selected.dataset.sdk === item.name) {
+        button.setAttribute("aria-current", "true");
+        selected = button;
+      }
+      button.onclick = () => select(button, item);
+      return button;
+    }));
+    selectFirst = () => {
+      if (list.firstElementChild && filtered[0]) select(list.firstElementChild, filtered[0]);
+    };
+  }
+
+  function renderNsTabs() {
+    if (!nsTabs) return;
+    const seen = new Set();
+    const groups = ["all"];
+    for (const item of allBuiltins) {
+      const ns = sdkNamespace(item.name);
+      if (!seen.has(ns)) { seen.add(ns); groups.push(ns); }
+    }
+    nsTabs.replaceChildren(...groups.map(ns => {
+      const btn = node("button", "pill-tab" + (ns === activeNs ? " active" : ""), ns === "all" ? "전체" : ns);
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", String(ns === activeNs));
+      btn.onclick = () => {
+        activeNs = ns;
+        renderNsTabs();
+        renderSdkList();
+      };
+      return btn;
+    }));
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      queryText = searchInput.value;
+      renderSdkList();
+    });
+  }
+
   async function enter() {
     const status = node("p", "muted", "SDK 목록을 불러오는 중…");
     status.role = "status";
@@ -9701,20 +10272,16 @@ const sdkBrowser = (() => {
     try {
       const {items} = await api("/v1/tool-library/sdk");
       if (!status.isConnected) return;
-      const builtins = items.filter(item => item.kind === "builtin");
-      if (!builtins.length) {
+      allBuiltins = items.filter(item => item.kind === "builtin");
+      if (!allBuiltins.length) {
         status.textContent = "등록된 내장 SDK가 없습니다.";
         return;
       }
-      list.replaceChildren(...builtins.map(item => {
-        const button = node("button", "settings-nav-item", item.name);
-        button.type = "button";
-        button.dataset.sdk = item.name;
-        button.setAttribute("aria-controls", detail.id);
-        button.onclick = () => select(button, item);
-        return button;
-      }));
-      selectFirst = () => select(list.firstElementChild, builtins[0]);
+      activeNs = "all";
+      queryText = "";
+      if (searchInput) searchInput.value = "";
+      renderNsTabs();
+      renderSdkList();
       list.scrollTop = 0;
       layout();
     } catch (error) {
@@ -9728,6 +10295,11 @@ const sdkBrowser = (() => {
     delete dialog.dataset.sdkView;
     selectFirst = null;
     selected = null;
+    allBuiltins = [];
+    activeNs = "all";
+    queryText = "";
+    if (searchInput) searchInput.value = "";
+    if (nsTabs) nsTabs.replaceChildren();
     list.replaceChildren();
     detail.replaceChildren();
     backButton.setAttribute("aria-label", "설정 목록으로 돌아가기");
@@ -9738,16 +10310,17 @@ const sdkBrowser = (() => {
     if (!fromHistory) popModalHistoryFor([inDetail ? "sdk-detail" : "chat-settings-panel"]);
     if (inDetail) {
       const previous = selected;
-      previous.removeAttribute("aria-current");
+      if (previous) previous.removeAttribute("aria-current");
       selected = null;
       layout();
-      previous.focus();
+      if (previous) previous.focus();
       return;
     }
     if (compactSettings.matches) setSettingsView(null);
     else void showChatSettingsPanel(defaultSettingsPanel);
     el("sdk-settings-nav").focus();
   }
+  window.showChatSettingsPanel = showChatSettingsPanel;
   return {enter, layout, reset, back};
 })();
 
@@ -10235,19 +10808,28 @@ const resultCenter=(()=>{
         },"danger-text"));
       }
       for(const item of data.data){
-        const row=node("div","center-row");
-        const check=node("input");check.type="checkbox";check.setAttribute("aria-label",item.title+" 선택");
+        const row=node("div","center-row list-row");
+        const check=node("input","toggle-switch");check.type="checkbox";check.setAttribute("role","switch");check.setAttribute("aria-label",item.title+" 선택");
         check.onchange=()=>{
           if(check.checked&&chosen.size>=100){check.checked=false;note.textContent="한 번에 100건까지 선택하세요.";return;}
           if(check.checked)chosen.add(item.turn_id);else chosen.delete(item.turn_id);
           remove.disabled=!chosen.size;
         };
         const open=control("",()=>detail(item.turn_id,()=>list(filter,back)),"center-entry");
-        open.append(node("small",item.failed?"error":"muted",(item.seen?"":"● 읽지 않음 · ")+(item.failed?"실패":"완료")+" · "+when(item.ready)+(item.files?" · 첨부":"")),
-          node("strong","",item.title),node("span","",item.summary));
+        const head=node("div","center-entry-head");
+        head.append(node("strong","",item.title), node("span",item.failed?"badge-danger":"badge-sec",item.failed?"실패":"성공"));
+        open.append(head, node("small","muted tabular",(item.seen?"":"● 읽지 않음 · ")+when(item.ready)+(item.files?" · 첨부":"")),
+          node("span","",item.summary));
         row.append(check,open);feed.append(row);
       }
-      if(!feed.childElementCount)feed.append(node("p","muted","표시할 예약 실행 내역이 없습니다."));
+      if(!feed.childElementCount){
+        feed.className="center-feed";
+        const empty=node("div","card empty-state-card");
+        empty.append(node("div","empty-state-icon","📭"),node("strong","","표시할 예약 실행 내역이 없습니다"),node("p","muted","예약된 도구나 자동 메시지가 실행되면 여기에 기록됩니다."));
+        feed.append(empty);
+      } else {
+        feed.className="center-feed card-list";
+      }
       before=data.before;
       if(before)body.append(more);else more.remove();
     }

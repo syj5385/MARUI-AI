@@ -37,8 +37,8 @@ final class RunnerMonitor {
         t = p.t;
         api = a.api;
         slots = jobs;
-        fill = ColorUtils.blendARGB(t.dark ? 0xff51d6bc : 0xff0d9488, t.accent, .22f);
-        track = ColorUtils.blendARGB(t.muted, t.surface, .81f);
+        fill = t.primary;
+        track = t.bgSubtle;
         p.clear();
         refresh =
                 p.bar(jobs ? "공용 실행 슬롯" : "Ubuntu Runner 저장공간", this::load, null)
@@ -110,12 +110,27 @@ final class RunnerMonitor {
                                 if (data.optBoolean("manage")) {
                                     String channel = child(data,"channels").optBoolean("general") ? "general" : "instant";
                                     ResultCenter center = new ResultCenter(a.primary);
-                                    for (String label : new String[]{"워크스페이스 파일 관리","워크스페이스 비우기","러너 완전 초기화"}) {
-                                        Button b=p.action(workspace,label,()->{
-                                            if (label.equals("워크스페이스 파일 관리")) center.files(channel,"",false,0);
-                                            else center.maintain(channel,label.equals("러너 완전 초기화"),this::load);
+                                    LinearLayout actions = new LinearLayout(a);
+                                    actions.setOrientation(LinearLayout.HORIZONTAL);
+                                    LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+                                    alp.topMargin = t.dp(10);
+                                    workspace.addView(actions, alp);
+                                    String[] labels = {"워크스페이스 파일 관리", "워크스페이스 비우기", "러너 완전 초기화"};
+                                    String[] shortLabels = {"파일 관리", "비우기", "완전 초기화"};
+                                    for (int i = 0; i < labels.length; i++) {
+                                        String label = labels[i];
+                                        Button b = p.action(actions, shortLabels[i], () -> {
+                                            if (label.equals("워크스페이스 파일 관리")) center.files(channel, "", false, 0);
+                                            else center.maintain(channel, label.equals("러너 완전 초기화"), this::load);
                                         });
-                                        if (label.equals("러너 완전 초기화")) b.setTextColor(t.red);
+                                        b.setContentDescription(label);
+                                        b.setTag(i == 0 ? "btn-outline" : "danger-btn");
+                                        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -2, 1);
+                                        if (i > 0) blp.setMarginStart(t.dp(8));
+                                        b.setLayoutParams(blp);
+                                        b.setSingleLine(true);
+                                        b.setTextSize(t.font * .86f);
+                                        t.paint(b);
                                     }
                                 }
                                 done("");
@@ -206,7 +221,8 @@ final class RunnerMonitor {
             button.setEnabled(enabled);
             button.setText(on ? "연결 켜짐" : "연결 꺼짐");
             button.setTextSize(t.font * .9f);
-            dot(button, on ? fill : track);
+            button.setTextColor(on ? t.secondaryReadable : t.textMuted);
+            dot(button, on ? t.secondary : track);
             button.setOnCheckedChangeListener(
                     (v, value) -> {
                         revision++;

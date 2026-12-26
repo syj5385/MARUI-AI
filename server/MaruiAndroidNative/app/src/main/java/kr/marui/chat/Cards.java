@@ -108,9 +108,6 @@ final class Cards {
                         if (!secure.isNull("temporary")) {
                             String file = str(child(secure, "temporary"), "name");
                             if (!file.isEmpty()) page.text("대상 파일 · " + file);
-                            page.text(
-                                    "이 대화의 대상에만 임시로 연결합니다. 보관함에 등록하지 않으며 파일이나 대화 기록을 삭제하면 함께"
-                                            + " 삭제됩니다.");
                         }
                         if (secure.optBoolean("stored")) {
                             if (page.inline != null) {
@@ -119,7 +116,9 @@ final class Cards {
                             } else stored(page, path, secure);
                             return;
                         }
-                        page.action(page.body, "보안 입력 열기", () -> challenge(page, path));
+                        Button openBtn = page.action(page.body, "보안 입력 열기", () -> challenge(page, path));
+                        openBtn.setTag("primary");
+                        a.theme.paint(openBtn);
                         return;
                     }
                     for (JSONObject action : rows(info, "actions")) {
@@ -204,20 +203,14 @@ final class Cards {
                 data -> {
                     if (p.inline != null) p.inline.anchor();
                     JSONObject tool = child(data, "tool");
+                    String version = str(tool, "version");
                     p.heading("🔒 보안 입력");
                     p.text(str(tool, "name") + " · " + str(data, "target"));
-                    String version = str(tool, "version");
-                    p.text(str(tool, "name") + " · " + version.substring(0, Math.min(10, version.length())));
                     if (!data.isNull("temporary")) {
                         temporary(p, path, data, tool);
                         return;
                     }
-                    p.text("입력한 값은 이 키의 보관함에 암호화해 영구 저장합니다. 수정과 삭제는 설정에서만 가능합니다. 승인된 도구와 패키지는 원문을 받아 외부·LAN으로 전송할 수 있습니다. 접속 대상 제한은 없습니다.");
                     JSONArray defs = arr(tool, "fields");
-                    for (JSONObject f : rows(defs))
-                        p.text(str(f, "label") + " · " + str(f, "purpose"));
-                    p.text("대상 ID · " + str(tool, "target"));
-                    p.text(str(data, "target"));
                     List<String> labels = new ArrayList<>();
                     labels.add("새 계정 등록");
                     for (JSONObject account : rows(data, "items")) labels.add(str(account, "label"));
@@ -234,7 +227,6 @@ final class Cards {
                     Map<String, EditText> inputs = fields(p, defs, true);
                     for (int i = start; i < p.body.getChildCount(); i++) fresh.add(p.body.getChildAt(i));
                     VaultLinks.Policy policy = new VaultLinks.Policy(p, obj("mode", "ask"));
-                    p.text("저장 후 이 대화에서 남은 요청을 이어갑니다. 선택한 비밀값 사용 방식은 이 도구와 대상에 적용되며 도구 실행 승인은 별도입니다.");
                     cancel(p, path, inputs);
                     p.action("저장하고 이어서 진행", () -> {
                         if (p.saving) return;
@@ -286,12 +278,7 @@ final class Cards {
     void temporary(Page p, String path, JSONObject data, JSONObject tool) {
         String file = str(child(data, "temporary"), "name");
         if (!file.isEmpty()) p.text("대상 파일 · " + file);
-        p.text(
-                tool.optBoolean("local_file")
-                        ? "현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 암호를 받으며 실행 중 외부·LAN 통신은 차단됩니다."
-                        : "현재 대화에만 암호화해 저장합니다. 승인한 도구와 패키지가 원문을 받아 외부·LAN으로 전송할 수 있습니다.");
         Map<String, EditText> inputs = fields(p, arr(tool, "fields"), true);
-        p.text("같은 대상의 기존 임시 입력을 교체하고 남은 요청을 이어갑니다. 실행할 때마다 사용 승인을 받습니다.");
         cancel(p, path, inputs);
         p.action("임시 연결하고 계속", () -> {
                     if (p.saving || !valid(arr(tool, "fields"), inputs)) return;

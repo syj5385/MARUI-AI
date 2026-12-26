@@ -23,6 +23,7 @@ REASONS={
     "gateway_capability_pending": ("필요한 기능이 현재 Gateway SDK에 없습니다.","requests에서 모듈과 대체 SDK를 확인하고 해결할 수 없으면 필요한 서버 기능을 설명하세요."),
     "skill_operation_denied": ("이 채널에 제공되지 않은 작업을 요청했습니다.","requests의 SDK 목록과 도구의 선언을 대조하세요."),
     "package_install_declined": ("패키지 설치 승인을 받지 못했습니다. 거절되거나 대기 시간이 만료됐을 수 있습니다.","같은 설치를 반복하지 말고 기존 모듈로 해결할 수 있는지 확인하세요."),
+    "package_environment_missing": ("도구에 필요한 패키지 환경이 없습니다.","도구를 다시 실행하기 전에 현재 버전과 패키지 설치 승인 여부를 확인하세요. 승인 화면을 제공할 수 있는 원래 대화에서 진행하세요."),
     "package_install_failed": ("독립 실행 환경에 의존성을 설치하지 못했습니다.","패키지 이름·버전, 저장소 연결과 디스크 상태를 확인하세요."),
     "invalid_tool_dependencies": ("설치할 패키지 규격이 잘못되었습니다.","pip, npm, apt별 이름과 버전을 배열로 보내세요."),
     "tool_test_failed": ("격리 실행 결과가 테스트 조건과 맞지 않습니다.","suite·path·differences·other_failures와 원본 규격을 확인하세요. expected는 전체 일치입니다. 동적 응답은 핵심 값과 생성 필드를 assertions로 검증하고 기존 시험을 약화하지 마세요."),

@@ -25,9 +25,10 @@ final class SecurePreview extends Previews.Card {
     }
 
     @Override void theme() {
-        int pad = a.theme.dp(14);
+        int pad = a.theme.dp(16);
         root.setPadding(pad, pad, pad, pad);
-        root.setBackground(a.theme.shape(a.theme.surface, 14, true));
+        root.setBackground(a.theme.shape(a.theme.bgSurface, 16, true));
+        root.setClipToOutline(true);
     }
 
     @Override void resume() {

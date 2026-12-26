@@ -137,21 +137,29 @@ final class Tools {
                                                                         });
                                                             }));
                             });
-                    if (skills.length() == 0) p.text("등록된 스킬이 없습니다.");
+                    if (skills.length() == 0) {
+                        p.emptyCard("🧩", "등록된 스킬이 없습니다.", "오른쪽 위 + 버튼으로 새 스킬을 추가하거나 ZIP/폴더에서 가져올 수 있습니다.");
+                        return;
+                    }
+                    LinearLayout listCard = p.cardList();
                     for (int i = 0; i < skills.length(); i++) {
                         int index = i;
                         JSONObject item = skills.optJSONObject(i);
                         String name = str(item, "name", "새 스킬");
                         JSONObject info = child(child(data, "skill_info"), str(item, "id"));
+                        String originCode = str(info, "origin");
                         String origin =
-                                switch (str(info, "origin")) {
+                                switch (originCode) {
                                     case "builtin" -> "기본 제공";
                                     case "import" -> "사용자 설치";
                                     case "tool" -> "AI 개발";
                                     case "unknown" -> "출처 미확인";
                                     default -> "직접 작성";
                                 };
-                        p.row(
+                        boolean isBuiltin = "builtin".equals(originCode);
+                        String badgeText = isBuiltin ? "기본" : "설치";
+                        p.cardRow(
+                                listCard,
                                 name,
                                 origin
                                         + " · 실행 도구 "
@@ -159,6 +167,8 @@ final class Tools {
                                         + "개 · 파일 "
                                         + (1 + arr(item, "files").length())
                                         + "개",
+                                badgeText,
+                                !isBuiltin,
                                 () -> skill(p, data, index));
                     }
                 });
@@ -623,42 +633,169 @@ final class Tools {
         p.load(
                 () -> api.get(L + "/sdk"),
                 r -> {
-                    for (JSONObject item : rows(r, "items"))
-                        if ("builtin".equals(str(item, "kind")))
-                            p.row(
-                                    str(item, "name"),
-                                    () -> {
-                                        Page info = new Page(a, str(item, "name"));
-                                        info.text(str(item, "description"));
-                                        for (String key :
-                                                new String[] {
-                                                    "channels", "scope", "policy", "contract"
-                                                }) if (item.has(key)) info.text(str(item, key));
-                                        if (item.has("first_use"))
-                                            info.text(
-                                                    item.optBoolean("first_use")
-                                                            ? "최초 실행 확인 대상입니다."
-                                                            : "최초 실행 확인 대상이 아닙니다.");
-                                    });
+                    List<JSONObject> builtins = new ArrayList<>();
+                    LinkedHashSet<String> namespaces = new LinkedHashSet<>();
+                    namespaces.add("전체");
+                    for (JSONObject item : rows(r, "items")) {
+                        if (!"builtin".equals(str(item, "kind"))) continue;
+                        builtins.add(item);
+                        String[] parts = str(item, "name").split("\\.");
+                        namespaces.add(parts.length >= 3 ? parts[1] : "core");
+                    }
+                    EditText search = p.input("", "", 80);
+                    search.setHint("SDK 함수 검색 (예: gateway.file)…");
+                    HorizontalScrollView scroller = new HorizontalScrollView(a);
+                    scroller.setHorizontalScrollBarEnabled(false);
+                    LinearLayout pills = new LinearLayout(a);
+                    pills.setOrientation(LinearLayout.HORIZONTAL);
+                    scroller.addView(pills, new ViewGroup.LayoutParams(-2, -2));
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+                    slp.topMargin = p.t.dp(12);
+                    slp.bottomMargin = p.t.dp(14);
+                    p.body.addView(scroller, slp);
+                    LinearLayout listHost = p.add(R.layout.item_vertical);
+                    String[] activeNs = {"전체"};
+                    List<Button> pillBtns = new ArrayList<>();
+                    Runnable renderList =
+                            () -> {
+                                listHost.removeAllViews();
+                                String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+                                List<JSONObject> filtered = new ArrayList<>();
+                                for (JSONObject item : builtins) {
+                                    String name = str(item, "name");
+                                    String[] parts = name.split("\\.");
+                                    String ns = parts.length >= 3 ? parts[1] : "core";
+                                    if (!"전체".equals(activeNs[0]) && !ns.equals(activeNs[0]))
+                                        continue;
+                                    if (!q.isEmpty()
+                                            && !name.toLowerCase(Locale.ROOT).contains(q)
+                                            && !str(item, "description")
+                                                    .toLowerCase(Locale.ROOT)
+                                                    .contains(q)) continue;
+                                    filtered.add(item);
+                                }
+                                if (filtered.isEmpty()) {
+                                    LinearLayout empty = p.card(listHost);
+                                    empty.setGravity(Gravity.CENTER_HORIZONTAL);
+                                    TextView msg = new TextView(a);
+                                    msg.setTag("muted");
+                                    msg.setText("일치하는 SDK 함수가 없습니다.");
+                                    empty.addView(msg);
+                                    p.t.paint(empty);
+                                    return;
+                                }
+                                LinearLayout card = p.cardList(listHost);
+                                for (JSONObject item : filtered) {
+                                    String name = str(item, "name");
+                                    View row =
+                                            p.cardRow(
+                                                    card,
+                                                    name,
+                                                    "",
+                                                    "",
+                                                    false,
+                                                    () -> {
+                                                        Page info = new Page(a, name);
+                                                        LinearLayout detailCard = info.card();
+                                                        TextView desc = new TextView(a);
+                                                        desc.setText(str(item, "description"));
+                                                        detailCard.addView(desc);
+                                                        for (String key :
+                                                                new String[] {
+                                                                    "channels",
+                                                                    "scope",
+                                                                    "policy",
+                                                                    "contract"
+                                                                }) {
+                                                            if (item.has(key)) {
+                                                                TextView extra = new TextView(a);
+                                                                extra.setTag("muted");
+                                                                extra.setText(str(item, key));
+                                                                extra.setPadding(0, p.t.dp(6), 0, 0);
+                                                                detailCard.addView(extra);
+                                                            }
+                                                        }
+                                                        if (item.has("first_use")) {
+                                                            TextView firstUse = new TextView(a);
+                                                            firstUse.setTag("muted");
+                                                            firstUse.setText(
+                                                                    item.optBoolean("first_use")
+                                                                            ? "최초 실행 확인 대상입니다."
+                                                                            : "최초 실행 확인 대상이 아닙니다.");
+                                                            firstUse.setPadding(0, p.t.dp(6), 0, 0);
+                                                            detailCard.addView(firstUse);
+                                                        }
+                                                        info.t.paint(detailCard);
+                                                    });
+                                    TextView lbl = row.findViewById(R.id.label);
+                                    lbl.setTypeface(android.graphics.Typeface.MONOSPACE);
+                                }
+                            };
+                    int idx = 0;
+                    for (String ns : namespaces) {
+                        Button btn =
+                                (Button)
+                                        a.getLayoutInflater()
+                                                .inflate(R.layout.item_tab, pills, false);
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                        if (idx++ > 0) lp.setMarginStart(p.t.dp(6));
+                        pills.addView(btn, lp);
+                        btn.setText(ns);
+                        p.t.paint(btn);
+                        pillBtns.add(btn);
+                        btn.setOnClickListener(
+                                v -> {
+                                    activeNs[0] = ns;
+                                    for (Button b : pillBtns) {
+                                        boolean on = b == btn;
+                                        b.setSelected(on);
+                                        b.setTextColor(on ? p.t.primaryContrast : p.t.textMuted);
+                                        b.setBackground(
+                                                on
+                                                        ? p.t.pill(p.t.primary, 0)
+                                                        : p.t.pill(p.t.bgSurface, p.t.border));
+                                    }
+                                    renderList.run();
+                                });
+                    }
+                    search.addTextChangedListener(
+                            new android.text.TextWatcher() {
+                                public void beforeTextChanged(
+                                        CharSequence s, int a1, int b1, int c1) {}
+
+                                public void onTextChanged(
+                                        CharSequence s, int a1, int b1, int c1) {
+                                    renderList.run();
+                                }
+
+                                public void afterTextChanged(android.text.Editable s) {}
+                            });
+                    if (!pillBtns.isEmpty()) pillBtns.get(0).performClick();
+                    else renderList.run();
                 });
     }
 
     void vault() {
         Page p = new Page(a, "Secret 및 Key");
+        LinearLayout card = p.cardList();
         for (VaultSettings.Section section : VaultSettings.Section.values())
-            p.row(section.title, () -> new VaultSettings(a, section).load());
+            p.cardRow(card, section.title, () -> new VaultSettings(a, section).load());
     }
 
     void runner() {
         Page p = new Page(a, "Task Runner");
-        p.row("상태 보기", () -> runnerStatus(new Page(a, "상태 보기")));
+        LinearLayout card = p.cardList();
+        p.cardRow(card, "상태 보기", () -> runnerStatus(new Page(a, "상태 보기")));
         for (boolean usage : new boolean[] {false, true})
-            p.row(
+            p.cardRow(
+                    card,
                     usage ? "폴더별 용량" : "파일 탐색기",
                     () -> {
                         Page channels = new Page(a, "접속 채널");
+                        LinearLayout chCard = channels.cardList();
                         for (String key : new String[] {"general", "instant"})
-                            channels.row(
+                            channels.cardRow(
+                                    chCard,
                                     key.equals("general") ? "일반 대화" : "Instant",
                                     () -> {
                                         if (!usage) files(key, "", 0);
@@ -673,12 +810,16 @@ final class Tools {
                                                                             "channel", key)),
                                                     r -> {
                                                         JSONObject groups = child(r, "groups");
+                                                        LinearLayout gCard = d.cardList();
                                                         for (Iterator<String> iter = groups.keys();
                                                                 iter.hasNext(); ) {
                                                             String folder = iter.next();
-                                                            d.row(
+                                                            d.cardRow(
+                                                                    gCard,
                                                                     folder,
                                                                     groups.optLong(folder) + " B",
+                                                                    "",
+                                                                    false,
                                                                     () -> files(key, folder, 0));
                                                         }
                                                     });

@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
     Media media;
     VideoPreview playing;
     LivePreview live;
+    AppUpdater updater;
     volatile int epoch;
     boolean foreground, connected, usageAllowed;
     io.noties.markwon.Markwon markdown;
@@ -68,6 +69,10 @@ public final class MainActivity extends Activity {
                                             | WindowInsetsCompat.Type.ime()
                                             | WindowInsetsCompat.Type.displayCutout());
                     v.setPadding(p.left, p.top, p.right, p.bottom);
+                    boolean ime =
+                            insets.isVisible(WindowInsetsCompat.Type.ime())
+                                    || insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0;
+                    setImeVisible(ime);
                     return insets;
                 });
         markdown =
@@ -91,6 +96,7 @@ public final class MainActivity extends Activity {
         shell = findViewById(R.id.shell);
         panes = findViewById(R.id.panes);
         media = new Media(this);
+        updater = new AppUpdater(this);
         primary = new Chat(this, panes.getChildAt(0));
         login.findViewById(R.id.menu).setVisibility(View.INVISIBLE);
         login.findViewById(R.id.guide).setVisibility(View.VISIBLE);
@@ -121,6 +127,7 @@ public final class MainActivity extends Activity {
         pendingSession = state != null ? state.getString("session", "") : target(getIntent());
         if (state == null) pendingResult = resultTarget(getIntent());
         if (keys.hasKey()) connect(true);
+        updater.checkOnLaunch();
     }
 
     static String resultTarget(Intent i) {
@@ -334,8 +341,26 @@ public final class MainActivity extends Activity {
         nextOffset = page.optInt("next_offset", -1);
     }
 
+    final List<JSONObject> friends = new ArrayList<>();
+    int incomingFriends;
+
     void refresh() {
         loadSessions(0);
+        loadFriends();
+    }
+
+    void loadFriends() {
+        Gateway client = api;
+        if (client == null) return;
+        run(
+                () -> client.get("/v1/friends"),
+                data -> {
+                    friends.clear();
+                    friends.addAll(rows(data, "friends"));
+                    incomingFriends = rows(data, "incoming").size();
+                    if (drawer != null) drawer.menu.draw();
+                },
+                ignored -> {});
     }
 
     void loadSessions(int offset) {
@@ -461,8 +486,12 @@ public final class MainActivity extends Activity {
             drawer.menu.draw();
         }
         if (secondary != null) secondary.restyle();
+        int screenWidth = getResources().getConfiguration().screenWidthDp;
         for (Dialog dialog : dialogs) {
-            theme.window(dialog.getWindow());
+            DialogPanel panel = dialog.findViewById(R.id.page);
+            Page owner = panel == null ? null : (Page) panel.getTag(R.id.page);
+            boolean fullscreen = owner != null && owner.isFullscreen(screenWidth);
+            theme.dialogWindow(dialog.getWindow(), fullscreen);
             theme.paint(dialog.findViewById(android.R.id.content));
         }
     }
@@ -486,7 +515,12 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (updater != null && updater.isBlocking()) return;
         if (primary.attachments.dismiss() || secondary != null && secondary.attachments.dismiss()) return;
+        if (!dialogs.isEmpty()) {
+            dialogs.get(dialogs.size() - 1).onBackPressed();
+            return;
+        }
         if (drawer != null) {
             drawer.close(true);
             return;
@@ -509,6 +543,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        if (updater != null) updater.onResume();
         if (connected) {
             media.refreshLimit();
             primary.transcript.previews.resume();
@@ -532,6 +567,7 @@ public final class MainActivity extends Activity {
         primary.detach();
         if (secondary != null) secondary.detach();
         ++epoch;
+        if (updater != null) updater.close();
         closePages();
         ui.removeCallbacksAndMessages(null);
         if (api != null) api.close();
@@ -539,10 +575,40 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    void closeDialogs() {
+        List<Dialog> keep = new ArrayList<>();
+        for (Dialog d : new ArrayList<>(dialogs)) {
+            if (updater != null && updater.isProtectedDialog(d)) {
+                keep.add(d);
+            } else {
+                d.dismiss();
+            }
+        }
+        dialogs.clear();
+        dialogs.addAll(keep);
+    }
+
     void closePages() {
         if (drawer != null) drawer.close(false);
-        for (Dialog d : new ArrayList<>(dialogs)) d.dismiss();
-        dialogs.clear();
+        closeDialogs();
+    }
+
+    boolean imeVisible;
+
+    void setImeVisible(boolean visible) {
+        if (imeVisible == visible) return;
+        imeVisible = visible;
+        if (primary != null) primary.updateHomeSuggestionsVisibility();
+        if (secondary != null) secondary.updateHomeSuggestionsVisibility();
+    }
+
+    String appVersion() {
+        try {
+            String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (name != null && !name.isEmpty()) return name;
+        } catch (Exception ignored) {
+        }
+        return "1.0.0";
     }
 
     void keyboard(boolean show) {

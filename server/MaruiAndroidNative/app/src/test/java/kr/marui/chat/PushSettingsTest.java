@@ -4,6 +4,7 @@ import static kr.marui.chat.ConversationTest.await;
 import static kr.marui.chat.Json.obj;
 import static org.junit.Assert.*;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -32,11 +33,31 @@ public class PushSettingsTest {
         }
     }
 
-    static View item(LinearLayout body,String title) {
-        for (int i=0; i<body.getChildCount(); i++) {
-            View row=body.getChildAt(i);
-            TextView label=row.findViewById(R.id.label);
-            if (label!=null && title.contentEquals(label.getText())) return row;
+    static View item(ViewGroup body, String title) {
+        for (int i = 0; i < body.getChildCount(); i++) {
+            View child = body.getChildAt(i);
+            Object tag = child.getTag();
+            if (child instanceof ViewGroup group
+                    && ("card".equals(tag) || "card-list".equals(tag))) {
+                View nested = item(group, title);
+                if (nested != null) return nested;
+                continue;
+            }
+            TextView label = child.findViewById(R.id.label);
+            if (label != null && title.contentEquals(label.getText())) return child;
+        }
+        return null;
+    }
+
+    static Switch findSwitch(ViewGroup root, String desc) {
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (child instanceof Switch sw && desc.contentEquals(sw.getContentDescription()))
+                return sw;
+            if (child instanceof ViewGroup group) {
+                Switch nested = findSwitch(group, desc);
+                if (nested != null) return nested;
+            }
         }
         return null;
     }
@@ -110,7 +131,7 @@ public class PushSettingsTest {
             new Settings(a.primary).show();
             item(a.dialogs.get(0).findViewById(R.id.body),"알림 설정").performClick();
             LinearLayout body = a.dialogs.get(1).findViewById(R.id.body);
-            await(() -> body.getChildCount()>12);
+            await(() -> item(body,"시작 시간")!=null);
             assertNotNull(item(body,"이 기기에서 앱 알림 설정"));
             assertNotNull(item(body,"시작 시간"));
             assertNull(item(body,"실행 기록 보관 기간 (일)"));
@@ -133,26 +154,22 @@ public class PushSettingsTest {
             quiet.performClick();
             assertEquals(View.VISIBLE,item(body,"시작 시간").getVisibility());
             assertEquals("23:00",item(body,"시작 시간").<EditText>findViewById(R.id.field).getText().toString());
+            Delivery.prefs(a).edit().putBoolean("enabled", true).apply();
             item(body,"이 기기에서 앱 알림 설정").performClick();
-            assertNotNull(item(a.dialogs.get(2).findViewById(R.id.body),"켜기"));
+            Switch deviceSwitch = findSwitch(a.dialogs.get(2).findViewById(R.id.body),"이 기기에서 앱 알림 받기");
+            assertNotNull(deviceSwitch);
+            assertTrue(deviceSwitch.isChecked());
             a.dialogs.get(2).dismiss();
-            boolean clicked = false;
-            for (int i=0; i<body.getChildCount(); i++) {
-                CheckBox option=body.getChildAt(i).findViewById(R.id.choice);
-                if (option!=null && "AI 직접 알림".contentEquals(option.getContentDescription())) {
-                    assertTrue(option.isChecked());
-                    option.performClick();
-                }
-                if (option!=null && "즉시 실행 도구 결과".contentEquals(option.getContentDescription())) {
-                    assertFalse(option.isChecked());
-                    option.performClick();
-                    clicked = true;
-                }
-            }
-            assertTrue(clicked);
-            LinearLayout actions = a.dialogs.get(1).findViewById(R.id.decisions);
-            actions.getChildAt(actions.getChildCount()-1).performClick();
-            await(() -> server.saved!=null);
+            Switch directAlert = findSwitch(body, "AI 직접 알림");
+            assertNotNull(directAlert);
+            assertTrue(directAlert.isChecked());
+            directAlert.performClick();
+            await(() -> server.saved!=null && !server.saved.optBoolean("notify_requested", true));
+            Switch directTool = findSwitch(body, "즉시 실행 도구 결과");
+            assertNotNull(directTool);
+            assertFalse(directTool.isChecked());
+            directTool.performClick();
+            await(() -> server.saved!=null && server.saved.optBoolean("notify_direct"));
             assertTrue(server.saved.getBoolean("notify_direct"));
             assertFalse(server.saved.getBoolean("notify_requested"));
             assertTrue(server.saved.getBoolean("skip_open"));

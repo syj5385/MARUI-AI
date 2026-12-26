@@ -26,12 +26,18 @@ final class ModelPreference {
     boolean dragging;
 
     ModelPreference(Page page, Settings settings, boolean instant) {
+        this(page, page.body, settings, instant);
+    }
+
+    ModelPreference(Page page, LinearLayout parent, Settings settings, boolean instant) {
         this.page = page;
         this.settings = settings;
         this.instant = instant;
         prefix = instant ? "" : "default_";
         title = instant ? "Instant 대화" : "일반 대화";
-        View row = page.add(R.layout.item_model_preference);
+        View row = page.a.getLayoutInflater().inflate(R.layout.item_model_preference, parent, false);
+        parent.addView(row);
+        page.t.paint(row);
         ((TextView) row.findViewById(R.id.modelChannel)).setText(title);
         models = row.findViewById(R.id.modelDropdown);
         models.setContentDescription(title + " 기본 모델");

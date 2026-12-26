@@ -59,6 +59,8 @@
 
 ### 배포 이미지 보관
 
-- 프로젝트에서 직접 빌드하는 서비스별로 `latest` 포함 두 버전만 보관한다. 빌드 직전에 `python3 ops/retain_images.py --save-current gateway runner-controller`로 현재 정상 이미지의 복구 태그를 확보한다. 명령에는 실제로 배포할 서비스만 넣는다. Antigravity를 빌드하는 경우 `antigravity`를 지정한다.
-- 배포와 운영 검증에 성공한 뒤 `python3 ops/retain_images.py --apply gateway runner-controller`로 해당 서비스의 이전 이미지를 정리한다. 옵션을 생략하면 미리보기다. 한 이미지 ID에 여러 태그가 있으면 한 버전으로 센다. 실패·롤백 중이거나 최신 이미지가 가동되지 않으면 정리하지 않는다.
-- 실행 중·중지된 컨테이너 참조, 다른 저장소, bounded 러너, 볼륨과 빌드 캐시를 보호한다. 강제 삭제와 Docker 전체 정리를 사용하지 않는다. 정리 후 보관한 버전과 정상 가동 여부를 확인한다.
+- 키별 `marui-deps-*` 이미지는 Runner Controller가 분마다 점검하고 가장 최근에 만든 이미지를 보관한다. 준비·실행 중인 작업, 설치 확인 직후의 환경, 컨테이너 참조는 보호한다. 정리된 조합은 원래 대화에서 설치 승인을 다시 받는다.
+
+- 프로젝트에서 직접 빌드하는 서비스는 빌드 직전에 `python3 ops/retain_images.py --save-current gateway runner-controller`로 배포 중 롤백용 복구 태그를 확보한다. 명령에는 실제로 배포할 서비스만 넣는다. Antigravity를 빌드하는 경우 `antigravity`를 지정한다.
+- 배포와 운영 검증에 성공한 뒤 `python3 ops/retain_images.py --apply --keep 1 --prune-cache 8GB gateway runner-controller`로 해당 서비스의 직전 이전 버전 이미지까지 정리하고, 태그 없는 dangling(`<none>`) 이미지와 오래된 BuildKit 캐시(최근 8GB 유지)를 함께 정리한다. 옵션을 생략하면 미리보기다. 한 이미지 ID에 여러 태그가 있으면 한 버전으로 센다. 실패·롤백 중이거나 최신 이미지가 가동되지 않으면 정리하지 않는다.
+- 실행 중·중지된 컨테이너 참조, 다른 저장소, bounded 러너와 볼륨은 보호한다. `docker system prune --volumes` 같은 Docker 전체 정리는 사용하지 않는다. 정리 후 정상 가동 여부를 확인한다.

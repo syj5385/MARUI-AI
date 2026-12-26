@@ -1,6 +1,8 @@
 [project]
 name = "codex-llm-gateway"
 version = "1.0.0"
+description = "Marui AI Gateway · © 2026 마루랑 루이. All rights reserved."
+authors = [{ name = "송영준 (Yeongjun Song)" }]
 requires-python = ">=3.11"
 dynamic = ["dependencies"]
 

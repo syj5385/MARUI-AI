@@ -693,6 +693,38 @@ CREATE TABLE IF NOT EXISTS markdown_grants(
  root TEXT REFERENCES turns(turn_id) ON DELETE CASCADE, registration TEXT, path TEXT,
  PRIMARY KEY(root,registration,path)
 );
+CREATE TABLE IF NOT EXISTS friendships (
+    friendship_id TEXT PRIMARY KEY,
+    requester_owner_id TEXT NOT NULL REFERENCES clients(owner_id) ON DELETE CASCADE,
+    addressee_owner_id TEXT NOT NULL REFERENCES clients(owner_id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected')),
+    shared_session_id TEXT UNIQUE REFERENCES sessions(session_id) ON DELETE SET NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    accepted_at REAL
+);
+CREATE INDEX IF NOT EXISTS friendships_requester ON friendships(requester_owner_id, status);
+CREATE INDEX IF NOT EXISTS friendships_addressee ON friendships(addressee_owner_id, status);
+CREATE TABLE IF NOT EXISTS shared_messages (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT UNIQUE NOT NULL,
+    friendship_id TEXT NOT NULL REFERENCES friendships(friendship_id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    sender_type TEXT NOT NULL CHECK(sender_type IN ('user','ai','system')),
+    sender_owner_id TEXT REFERENCES clients(owner_id) ON DELETE SET NULL,
+    sender_name TEXT NOT NULL,
+    content TEXT NOT NULL,
+    turn_id TEXT REFERENCES turns(turn_id) ON DELETE SET NULL,
+    ai_triggered INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shared_messages_session ON shared_messages(session_id, seq);
+CREATE UNIQUE INDEX IF NOT EXISTS shared_messages_turn_ai ON shared_messages(turn_id) WHERE sender_type='ai' AND turn_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS lab_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients(owner_id) ON DELETE CASCADE,
+    shared_ai_include_context INTEGER NOT NULL DEFAULT 1 CHECK(shared_ai_include_context IN (0, 1)),
+    updated_at REAL NOT NULL
+);
 """
 
 SCHEMA_VERSION = 55
@@ -1113,6 +1145,17 @@ class Store:
                 await self.run("PRAGMA user_version=55")
             if not any(row["name"] == "claude_access" for row in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN claude_access INTEGER NOT NULL DEFAULT 0 CHECK(claude_access IN (0,1))")
+            if not any(row["name"] == "display_name" for row in await self.all("PRAGMA table_info(clients)")):
+                await self.run("ALTER TABLE clients ADD COLUMN display_name TEXT")
+            turn_cols = {row["name"] for row in await self.all("PRAGMA table_info(turns)")}
+            if "sender_owner_id" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN sender_owner_id TEXT")
+            if "sender_name" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN sender_name TEXT")
+            if "human_only" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN human_only INTEGER NOT NULL DEFAULT 0")
+            if "display_input" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN display_input TEXT")
             from .document_files import recover
             await recover(self)
             self.rollback_actions = ExitStack()

@@ -130,7 +130,7 @@ window.runnerFiles=(()=>{
       const on=Boolean(data?.enabled && data.channels[channel]);
       toggle.checked=on;
       toggle.disabled=!data?.enabled;
-      el(channel+"-runner-state").textContent=data?(on?"연결 켜짐":"연결 꺼짐"):"확인 중";
+      el(channel+"-runner-state").textContent=data?(on?"● 연결 켜짐":"● 연결 꺼짐"):"확인 중";
       toggle.closest("label").classList.toggle("connected",on);
     }
   }
@@ -166,7 +166,7 @@ window.runnerFiles=(()=>{
     const ratio=used/total;
     const percent=new Intl.NumberFormat("ko-KR",{style:"percent",maximumFractionDigits:1}).format(ratio);
     const head=node("div","disk-head");
-    head.append(node("strong","",percent),node("span","muted","총 "+fmt(total)));
+    head.append(node("strong","tabular",percent),node("span","muted tabular","총 "+fmt(total)));
     const meter=node("progress","disk-meter");
     meter.max=total;meter.value=used;
     meter.setAttribute("aria-label","Ubuntu Runner 저장공간 사용률");
@@ -178,9 +178,9 @@ window.runnerFiles=(()=>{
     if (reserved>0) chart.append(node("small","muted","시스템 예약 공간 "+fmt(reserved)+" 제외"));
     if(allowed){
       const connection=channels.find(k=>el(k+"-runner").checked);
-      const box=node("div","settings-group");
-      for(const [label,mode] of [["워크스페이스 파일 관리","files"],["워크스페이스 비우기","empty"],["러너 완전 초기화","reset"]]){
-        const b=node("button","settings-nav-item",label);b.type="button";
+      const box=node("div","runner-action-row");
+      for(const [label,mode,cls] of [["파일 관리","files","btn-outline"],["비우기","empty","btn-danger"],["완전 초기화","reset","btn-danger"]]){
+        const b=node("button",cls,label);b.type="button";
         b.onclick=()=>mode==="files"?locationView(connection,false):maintenance(mode,connection,b);
         box.append(b);
       }

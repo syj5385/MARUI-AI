@@ -22,7 +22,7 @@ final class Page {
     final View page;
     final Appearance t;
     boolean saving;
-    enum Size { NORMAL, COMPACT, EXPANDED }
+    enum Size { NORMAL, COMPACT, EXPANDED, SHEET }
     private final Size size;
     private int loadVersion;
 
@@ -76,7 +76,7 @@ final class Page {
                 page,
                 R.id.close,
                 () -> {
-                    if (!saving) a.closePages();
+                    if (!saving) a.closeDialogs();
                 });
         footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         dialog.setOnDismissListener(d -> a.dialogs.remove(dialog));
@@ -85,38 +85,89 @@ final class Page {
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         a.dialogs.add(dialog);
-        if (size != Size.EXPANDED) {
+        if (size == Size.SHEET) {
+            page.setTag("sheet");
+            page.findViewById(R.id.back).setVisibility(View.GONE);
+            page.findViewById(R.id.pageTitle).setPadding(t.dp(18), 0, 0, 0);
             page.findViewById(R.id.pageHeader).getLayoutParams().height = t.dp(48);
-            body.setPadding(t.dp(16), t.dp(8), t.dp(16), t.dp(8));
-            footer.setPadding(t.dp(8), 0, t.dp(8), t.dp(4));
+            LinearLayout root = (LinearLayout) page;
+            View handle = new View(a);
+            handle.setBackground(t.pill(t.border, 0));
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(t.dp(38), t.dp(4));
+            hlp.gravity = Gravity.CENTER_HORIZONTAL;
+            hlp.topMargin = t.dp(10);
+            hlp.bottomMargin = t.dp(2);
+            root.addView(handle, 0, hlp);
+            body.setPadding(t.dp(18), t.dp(6), t.dp(18), t.dp(12));
+            footer.setPadding(t.dp(18), t.dp(4), t.dp(18), t.dp(16));
+        } else if (size == Size.COMPACT) {
+            page.findViewById(R.id.pageHeader).getLayoutParams().height = t.dp(52);
+            body.setPadding(t.dp(16), t.dp(12), t.dp(16), t.dp(12));
+            footer.setPadding(t.dp(16), t.dp(8), t.dp(16), t.dp(16));
+        } else {
+            page.findViewById(R.id.pageHeader).getLayoutParams().height = t.dp(52);
+            body.setPadding(t.dp(16), t.dp(14), t.dp(16), t.dp(16));
+            footer.setPadding(t.dp(16), t.dp(8), t.dp(16), t.dp(16));
         }
         resize(a, dialog);
         dialog.show();
         t.paint(page);
-        t.window(window);
+        t.dialogWindow(window, isFullscreen(a.getResources().getConfiguration().screenWidthDp));
+    }
+
+    boolean isFullscreen(int screenWidth) {
+        return (size == Size.NORMAL || size == Size.EXPANDED) && screenWidth <= 640;
     }
 
     static void resize(MainActivity a, Dialog d) {
         Window w = d.getWindow();
         int width = a.getResources().getConfiguration().screenWidthDp;
-        w.setGravity(Gravity.CENTER);
         int height = a.getResources().getConfiguration().screenHeightDp;
         DialogPanel panel = d.findViewById(R.id.page);
         if (panel == null) return;
         Page owner = (Page) panel.getTag(R.id.page);
-        boolean expanded = owner.size == Size.EXPANDED;
-        boolean floating = !expanded || width > 640;
+        if (owner.size == Size.SHEET) {
+            w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            int side = width > 560 ? a.theme.dp(480) : WindowManager.LayoutParams.MATCH_PARENT;
+            panel.setMaxHeight(a.theme.dp(Math.min(640, Math.round(height * .82f))));
+            w.setLayout(side, WindowManager.LayoutParams.WRAP_CONTENT);
+            panel.setTag("sheet");
+            panel.setBackground(a.theme.topRounded(a.theme.bgSurface, 22, a.theme.border));
+            panel.setClipToOutline(true);
+            panel.setOutlineProvider(
+                    new ViewOutlineProvider() {
+                        @Override
+                        public void getOutline(View view, Outline outline) {
+                            outline.setRoundRect(
+                                    0,
+                                    0,
+                                    view.getWidth(),
+                                    view.getHeight() + a.theme.dp(22),
+                                    a.theme.dp(22));
+                        }
+                    });
+            panel.invalidateOutline();
+            a.theme.dialogWindow(w, false);
+            return;
+        }
+        w.setGravity(Gravity.CENTER);
+        boolean fullscreenPage = owner.isFullscreen(width);
+        boolean floating = !fullscreenPage;
         int side = floating
                 ? a.theme.dp(owner.widthDp(width))
                 : WindowManager.LayoutParams.MATCH_PARENT;
         int high = WindowManager.LayoutParams.WRAP_CONTENT;
-        if (expanded) {
-            high = floating ? a.theme.dp(Math.min(height - 32, 736))
-                            : WindowManager.LayoutParams.MATCH_PARENT;
+        if (fullscreenPage) {
+            high = WindowManager.LayoutParams.MATCH_PARENT;
+        } else if (owner.size == Size.EXPANDED) {
+            high = a.theme.dp(Math.min(height - 32, 736));
         } else {
             panel.setMaxHeight(a.theme.dp(Math.min(680, Math.round(height * .85f))));
         }
         w.setLayout(side, high);
+        panel.setTag(floating ? "dialog-card" : "bg");
+        if (floating) panel.setBackground(a.theme.shape(a.theme.bgSurface, 20, true));
+        else panel.setBackgroundColor(a.theme.bgBase);
         panel.setClipToOutline(floating);
         panel.setOutlineProvider(
                 floating
@@ -133,11 +184,13 @@ final class Page {
                         }
                         : ViewOutlineProvider.BACKGROUND);
         panel.invalidateOutline();
+        a.theme.dialogWindow(w, fullscreenPage);
     }
 
     private int widthDp(int screenWidth) {
         int limit = switch (size) {
             case COMPACT -> 400;
+            case SHEET -> 480;
             case NORMAL -> 600;
             case EXPANDED -> 940;
         };
@@ -171,23 +224,23 @@ final class Page {
     }
 
     void tabs(List<String> names, IntConsumer onSelect) {
-        LinearLayout nav = add(R.layout.item_vertical);
-        persistentHeader = nav;
+        HorizontalScrollView scroller = new HorizontalScrollView(a);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setPadding(0, 0, 0, t.dp(8));
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        scroller.addView(row, new ViewGroup.LayoutParams(-2, -2));
+        body.addView(scroller, new LinearLayout.LayoutParams(-1, -2));
+        persistentHeader = scroller;
         List<Button> buttons = tabButtons;
         buttons.clear();
-        int width = widthDp(a.getResources().getConfiguration().screenWidthDp);
-        int perRow = Math.max(2, Math.min(names.size(), (width - 32) / Math.max(83, t.font * 5)));
-        LinearLayout row = null;
         for (int i = 0; i < names.size(); i++) {
-            if (i % perRow == 0) {
-                row =
-                        (LinearLayout)
-                                a.getLayoutInflater().inflate(R.layout.item_horizontal, nav, false);
-                nav.addView(row);
-            }
             int index = i;
             Button button = (Button) a.getLayoutInflater().inflate(R.layout.item_tab, row, false);
-            row.addView(button);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) lp.setMarginStart(t.dp(6));
+            row.addView(button, lp);
             buttons.add(button);
             button.setText(names.get(i));
             t.paint(button);
@@ -198,11 +251,11 @@ final class Page {
                             boolean current = b == button;
                             b.setSelected(current);
                             b.setTypeface(t.face, current ? Typeface.BOLD : Typeface.NORMAL);
-                            b.setTextColor(current ? t.approvalAction : t.muted);
-                            android.graphics.drawable.GradientDrawable mark =
-                                    t.shape(current ? t.accent : t.border, 0, false);
-                            mark.setBounds(0, 0, t.dp(48), t.dp(current ? 2 : 1));
-                            b.setCompoundDrawables(null, null, null, mark);
+                            b.setTextColor(current ? t.primaryContrast : t.textMuted);
+                            b.setBackground(
+                                    current
+                                            ? t.shape(t.primary, 999, false)
+                                            : t.shape(t.bgSurface, 999, true));
                         }
                         clear();
                         page.<ScrollView>findViewById(R.id.scroll).scrollTo(0, 0);
@@ -235,6 +288,196 @@ final class Page {
         v.setTypeface(t.face, Typeface.BOLD);
         v.setPadding(0, t.dp(18), 0, t.dp(6));
         return v;
+    }
+
+    TextView sectionLabel(String label) {
+        TextView v = text(label);
+        v.setTag("section-label");
+        t.paint(v);
+        v.setPadding(t.dp(4), t.dp(body.getChildCount() <= 1 ? 2 : 16), 0, t.dp(8));
+        if (android.os.Build.VERSION.SDK_INT >= 28) v.setAccessibilityHeading(true);
+        return v;
+    }
+
+    LinearLayout card() {
+        return card(body);
+    }
+
+    LinearLayout card(LinearLayout parent) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setTag("card");
+        box.setPadding(t.dp(16), t.dp(16), t.dp(16), t.dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = t.dp(14);
+        parent.addView(box, lp);
+        t.paint(box);
+        return box;
+    }
+
+    LinearLayout cardList() {
+        return cardList(body);
+    }
+
+    LinearLayout cardList(LinearLayout parent) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setTag("card-list");
+        box.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = t.dp(14);
+        parent.addView(box, lp);
+        t.paint(box);
+        return box;
+    }
+
+    void divider(LinearLayout parent) {
+        View line = new View(a);
+        line.setTag("line");
+        parent.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, t.dp(1))));
+        t.paint(line);
+    }
+
+    TextView badge(String text, boolean secondary) {
+        TextView v = new TextView(a);
+        v.setTag(secondary ? "badge-sec" : "badge-pri");
+        v.setText(text);
+        v.setPadding(t.dp(9), t.dp(3), t.dp(9), t.dp(3));
+        t.paint(v);
+        return v;
+    }
+
+    TextView dangerBadge(String text) {
+        TextView v = new TextView(a);
+        v.setTag("badge-danger");
+        v.setText(text);
+        v.setPadding(t.dp(9), t.dp(3), t.dp(9), t.dp(3));
+        t.paint(v);
+        return v;
+    }
+
+    View cardRow(
+            LinearLayout card,
+            String name,
+            String detail,
+            String badgeText,
+            boolean badgeSecondary,
+            Runnable action) {
+        if (card.getChildCount() > 0) divider(card);
+        LinearLayout v = (LinearLayout) a.getLayoutInflater().inflate(R.layout.item_setting, card, false);
+        v.setPadding(t.dp(16), t.dp(2), t.dp(14), t.dp(2));
+        ((TextView) v.findViewById(R.id.label)).setText(name);
+        TextView hint = v.findViewById(R.id.detail);
+        hint.setText(detail);
+        if (detail == null || detail.isEmpty()) hint.setVisibility(View.GONE);
+        if (badgeText != null && !badgeText.isEmpty()) {
+            TextView mark = badge(badgeText, badgeSecondary);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.setMarginStart(t.dp(8));
+            v.addView(mark, v.getChildCount() - 1, blp);
+        }
+        if (action == null) v.findViewById(R.id.chevron).setVisibility(View.GONE);
+        else v.setOnClickListener(b -> action.run());
+        card.addView(v);
+        t.paint(v);
+        return v;
+    }
+
+    View cardRow(LinearLayout card, String name, Runnable action) {
+        return cardRow(card, name, "", "", false, action);
+    }
+
+    Switch cardSwitch(LinearLayout card, String label, boolean value, Consumer<Boolean> fn) {
+        if (card.getChildCount() > 0) divider(card);
+        LinearLayout row = (LinearLayout) a.getLayoutInflater().inflate(R.layout.item_choice, card, false);
+        row.setPadding(t.dp(16), t.dp(4), t.dp(16), t.dp(4));
+        row.<TextView>findViewById(R.id.choiceLabel).setText(label);
+        Switch b = row.findViewById(R.id.choice);
+        b.setContentDescription(label);
+        b.setChecked(value);
+        b.jumpDrawablesToCurrentState();
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.setOnClickListener(
+                v -> {
+                    if (b.isEnabled()) b.performClick();
+                });
+        if (fn != null) b.setOnCheckedChangeListener((v, on) -> fn.accept(on));
+        card.addView(row);
+        t.paint(row);
+        return b;
+    }
+
+    HorizontalScrollView pillRow(
+            LinearLayout parent, List<String> labels, int selectedIndex, IntConsumer onSelect) {
+        HorizontalScrollView scroller = new HorizontalScrollView(a);
+        scroller.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        scroller.addView(row, new ViewGroup.LayoutParams(-2, -2));
+        List<Button> buttons = new ArrayList<>();
+        Runnable[] sync = {null};
+        int[] current = {Math.max(0, Math.min(selectedIndex, Math.max(0, labels.size() - 1)))};
+        sync[0] =
+                () -> {
+                    for (int i = 0; i < buttons.size(); i++) {
+                        Button b = buttons.get(i);
+                        boolean active = i == current[0];
+                        b.setSelected(active);
+                        b.setTypeface(t.face, active ? Typeface.BOLD : Typeface.NORMAL);
+                        b.setTextColor(active ? t.primaryContrast : t.textMuted);
+                        b.setBackground(
+                                active
+                                        ? t.pill(t.primary, 0)
+                                        : t.pill(t.bgSurface, t.border));
+                    }
+                };
+        for (int i = 0; i < labels.size(); i++) {
+            int idx = i;
+            Button b = (Button) a.getLayoutInflater().inflate(R.layout.item_tab, row, false);
+            b.setText(labels.get(i));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) lp.setMarginStart(t.dp(6));
+            row.addView(b, lp);
+            t.paint(b);
+            buttons.add(b);
+            b.setOnClickListener(
+                    v -> {
+                        current[0] = idx;
+                        sync[0].run();
+                        if (onSelect != null) onSelect.accept(idx);
+                    });
+        }
+        sync[0].run();
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = t.dp(4);
+        slp.bottomMargin = t.dp(8);
+        parent.addView(scroller, slp);
+        return scroller;
+    }
+
+    LinearLayout emptyCard(String icon, String title, String detail) {
+        LinearLayout box = card();
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(t.dp(16), t.dp(36), t.dp(16), t.dp(36));
+        TextView emo = new TextView(a);
+        emo.setText(icon);
+        emo.setTextSize(28);
+        emo.setGravity(Gravity.CENTER);
+        box.addView(emo);
+        TextView head = new TextView(a);
+        head.setTag("heading");
+        head.setText(title);
+        head.setGravity(Gravity.CENTER);
+        head.setPadding(0, t.dp(8), 0, t.dp(4));
+        box.addView(head);
+        TextView sub = new TextView(a);
+        sub.setTag("muted");
+        sub.setText(detail);
+        sub.setGravity(Gravity.CENTER);
+        box.addView(sub);
+        t.paint(box);
+        return box;
     }
 
     View row(String name, String detail, Runnable action) {
@@ -271,10 +514,10 @@ final class Page {
         return button;
     }
 
-    CheckBox check(String label, boolean value, Consumer<Boolean> fn) {
+    Switch check(String label, boolean value, Consumer<Boolean> fn) {
         LinearLayout row = add(R.layout.item_choice);
         row.<TextView>findViewById(R.id.choiceLabel).setText(label);
-        CheckBox b = row.findViewById(R.id.choice);
+        Switch b = row.findViewById(R.id.choice);
         b.setContentDescription(label);
         b.setChecked(value);
         b.jumpDrawablesToCurrentState();
@@ -308,6 +551,18 @@ final class Page {
             String unit,
             boolean live,
             IntConsumer onChange) {
+        return slider(title, min, max, value, unit, live, null, onChange);
+    }
+
+    SeekBar slider(
+            String title,
+            int min,
+            int max,
+            int value,
+            String unit,
+            boolean live,
+            IntConsumer onPreview,
+            IntConsumer onChange) {
         View v = add(R.layout.item_slider);
         TextView label = v.findViewById(R.id.value);
         ((TextView) v.findViewById(R.id.label)).setText(title);
@@ -328,8 +583,10 @@ final class Page {
                     }
 
                     public void onProgressChanged(SeekBar b, int pos, boolean user) {
-                        label.setText((min + pos) + unit);
-                        if (user && (live || !dragging)) onChange.accept(min + pos);
+                        int current = min + pos;
+                        label.setText(current + unit);
+                        if (onPreview != null) onPreview.accept(current);
+                        if (user && (live || !dragging)) onChange.accept(current);
                     }
 
                     public void onStopTrackingTouch(SeekBar b) {

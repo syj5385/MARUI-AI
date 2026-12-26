@@ -6,7 +6,12 @@
         android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
         android:paddingStart="0dp" android:paddingEnd="8dp" android:paddingVertical="6dp"
         android:importantForAccessibility="no"/>
-    <CheckBox android:id="@+id/choice"
+    <Switch android:id="@+id/choice"
         android:layout_width="wrap_content" android:layout_height="48dp"
+        android:switchMinWidth="42dp"
+        android:thumb="@drawable/switch_thumb"
+        android:track="@drawable/switch_track"
+        android:splitTrack="false"
+        android:showText="false"
         android:saveEnabled="false"/>
 </LinearLayout>

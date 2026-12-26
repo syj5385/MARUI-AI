@@ -21,6 +21,7 @@ final class Chat {
         boolean firstRequest, selectedModel;
         JSONObject model;
         boolean plan;
+        boolean ai;
         final ArrayList<JSONObject> files = new ArrayList<>();
     }
 
@@ -33,7 +34,7 @@ final class Chat {
     final HistoryLayout history;
     final Transcript transcript;
     final ImageButton send;
-    final CheckBox remote;
+    final Switch remote;
     JSONObject current = obj();
     Draft draft = new Draft();
     private final Map<String, RunWatcher> watchers = new HashMap<>();
@@ -93,20 +94,19 @@ final class Chat {
                     if (a.drawer != null && a.drawer.menu.c == this && a.drawer.menu.calendar == null) a.drawer.close(true);
                     else new Sessions(this).show();
                 });
-        click(
-                view,
-                R.id.brand,
-                () -> {
-                    if (a.drawer != null) a.drawer.close(true);
-                    open("");
-                });
-        // The login screen shares this header but never constructs a Chat.
-        view.findViewById(R.id.speech).setVisibility(View.VISIBLE);
-        click(view, R.id.speech, () -> {
-            if (a.drawer != null) a.drawer.close(true);
-            a.keyboard(false);
-            new Improvements(a).refresh();
-        });
+        View brandView = view.findViewById(R.id.brand);
+        brandView.setOnClickListener(null);
+        brandView.setClickable(false);
+        // Topbar stays uncluttered: long-press the cat mascot (or open Settings) for Improvements.
+        view.findViewById(R.id.speech).setVisibility(View.GONE);
+        view.findViewById(R.id.brand)
+                .setOnLongClickListener(
+                        v -> {
+                            if (a.drawer != null) a.drawer.close(true);
+                            a.keyboard(false);
+                            new Improvements(a).refresh();
+                            return true;
+                        });
         click(view, R.id.resultInbox, () -> {
             if (a.drawer != null) a.drawer.close(true);
             new ResultCenter(this).list();
@@ -124,6 +124,11 @@ final class Chat {
                     if (a.drawer != null) a.drawer.close(true);
                     new Settings(this).editCurrentService();
                 });
+        click(
+                view,
+                R.id.homeMascot,
+                () -> a.notice("골골골... 🐾 오늘도 같이 정리해 볼까요?"));
+        renderSuggestions();
         attachments = new AttachmentMenu(this);
         click(view, R.id.model, () -> new Settings(this).modelPicker());
         click(
@@ -133,6 +138,15 @@ final class Chat {
                     draft.plan = !draft.plan;
                     if (!sid().isEmpty())
                         a.account.edit().putBoolean("plan-mode:" + sid(), draft.plan).apply();
+                    controls();
+                });
+        click(
+                view,
+                R.id.ai,
+                () -> {
+                    draft.ai = !draft.ai;
+                    if (!sid().isEmpty())
+                        a.account.edit().putBoolean("ai-mode:" + sid(), draft.ai).apply();
                     controls();
                 });
         click(
@@ -207,8 +221,20 @@ final class Chat {
         return generation == stamp && a.connected && view.getParent() != null;
     }
 
+    private boolean keepDrawer;
+
+    void openKeepingDrawer(String id) {
+        keepDrawer = true;
+        try {
+            open(id);
+        } finally {
+            keepDrawer = false;
+        }
+    }
+
     void restyle() {
         controls();
+        renderSuggestions();
         commands.restyle();
         attachments.dismiss();
         transcript.notifyDataSetChanged();
@@ -217,9 +243,11 @@ final class Chat {
 
     void detach() {
         SessionDrawer overlay = view.findViewById(R.id.drawerOverlay);
-        if (overlay.menu != null || !a.connected || a.isFinishing()) overlay.close(false);
+        if (!keepDrawer && (overlay.menu != null || !a.connected || a.isFinishing()))
+            overlay.close(false);
         commands.dismiss();
         attachments.dismiss();
+        dismissSuggestionActions();
         transcript.previews.clear();
         generation++;
         before = 0;
@@ -304,6 +332,44 @@ final class Chat {
         return t != null && draft.text.trim().isEmpty() && draft.files.isEmpty() && !sending;
     }
 
+    int sharedSyncToken;
+
+    void startSharedSync() {
+        sharedSyncToken++;
+        if (!current.has("shared") || sid().isEmpty()) return;
+        int token = sharedSyncToken;
+        String targetSid = sid();
+        Runnable loop =
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (token != sharedSyncToken || !targetSid.equals(sid())) return;
+                        if (a.foreground && !sending && !loading && active() == null) {
+                            a.run(
+                                    () -> a.api.get(S + "/" + targetSid + "/history?include_incomplete=true"),
+                                    data -> {
+                                        if (token != sharedSyncToken || !targetSid.equals(sid())) return;
+                                        List<JSONObject> latest = rows(data, "data");
+                                        if (latest.isEmpty() && !transcript.items.isEmpty()) {
+                                            open(targetSid);
+                                            return;
+                                        }
+                                        boolean changed = latest.size() != transcript.items.size();
+                                        for (JSONObject item : latest) {
+                                            if (!a.account.getBoolean("replaced:" + str(item, "turn_id"), false)) {
+                                                transcript.upsert(item, false);
+                                            }
+                                        }
+                                        if (changed) controls();
+                                    },
+                                    ignored -> {});
+                        }
+                        a.ui.postDelayed(this, 2500);
+                    }
+                };
+        a.ui.postDelayed(loop, 2500);
+    }
+
     boolean closed() {
         return str(current, "status").matches("expired|closed");
     }
@@ -325,15 +391,34 @@ final class Chat {
         }
         view.findViewById(R.id.editService)
                 .setVisibility(service && !closed() ? View.VISIBLE : View.GONE);
-        String target = instant ? "새 일반 대화" : "Instant로 이동";
-        view.findViewById(R.id.brand).setContentDescription(target);
+        view.findViewById(R.id.brand).setContentDescription(a.getString(R.string.app_name));
+        TextView headerTitle = view.findViewById(R.id.headerTitle);
+        TextView headerBadge = view.findViewById(R.id.headerBadge);
+        if (headerTitle != null) {
+            String title =
+                    sid().isEmpty()
+                            ? a.getString(R.string.app_name)
+                            : instant ? "Instant" : str(current, "name", "일반 대화");
+            headerTitle.setText(title);
+        }
+        if (headerBadge != null) {
+            String badgeText =
+                    service
+                            ? "서비스"
+                            : instant
+                                    ? "Instant"
+                                    : !str(current, "backend").isEmpty()
+                                            ? backend(str(current, "backend"))
+                                            : "온라인";
+            headerBadge.setText(badgeText);
+        }
         int width = a.getResources().getConfiguration().screenWidthDp;
         view.findViewById(R.id.closePane)
                 .setVisibility(a.secondary == null ? View.GONE : View.VISIBLE);
         boolean command = commands.matches();
         view.findViewById(R.id.serviceNotice)
                 .setVisibility(service && !command ? View.VISIBLE : View.GONE);
-        boolean commandsOnly = service || (closed() && !external);
+        boolean commandsOnly = service;
         int actions = commandsOnly ? View.GONE : View.VISIBLE;
         view.findViewById(R.id.attach).setVisibility(actions);
         view.findViewById(R.id.plan).setVisibility(actions);
@@ -355,45 +440,82 @@ final class Chat {
                 !service && current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
         remote.setEnabled(!busy);
         Button plan = view.findViewById(R.id.plan);
-        plan.setTextColor(draft.plan ? a.theme.accent : a.theme.muted);
-        plan.setBackground(draft.plan ? a.theme.shape(a.theme.soft, 10, false) : null);
+        plan.setText("✦ Plan");
+        plan.setContentDescription(draft.plan ? "Plan 켜짐" : "Plan 꺼짐");
+        plan.setTextColor(draft.plan ? a.theme.secondarySoftReadable : a.theme.textMuted);
+        plan.setTypeface(a.theme.face, draft.plan ? Typeface.BOLD : Typeface.NORMAL);
+        plan.setBackground(
+                draft.plan
+                        ? a.theme.pill(a.theme.secondarySoft, a.theme.secondary)
+                        : a.theme.pill(a.theme.bgSubtle, a.theme.border));
         plan.setSelected(draft.plan);
         plan.setEnabled(!external && !sending);
+        Button aiBtn = view.findViewById(R.id.ai);
+        if (aiBtn != null) {
+            boolean showAi = current.has("shared") && !current.isNull("shared") && !service;
+            aiBtn.setVisibility(showAi ? View.VISIBLE : View.GONE);
+            aiBtn.setText("✦ AI");
+            aiBtn.setContentDescription(draft.ai ? "AI 요청 켜짐" : "AI 요청 꺼짐");
+            aiBtn.setTextColor(draft.ai ? a.theme.secondarySoftReadable : a.theme.textMuted);
+            aiBtn.setTypeface(a.theme.face, draft.ai ? Typeface.BOLD : Typeface.NORMAL);
+            aiBtn.setBackground(
+                    draft.ai
+                            ? a.theme.pill(a.theme.secondarySoft, a.theme.secondary)
+                            : a.theme.pill(a.theme.bgSubtle, a.theme.border));
+            aiBtn.setSelected(draft.ai);
+            aiBtn.setEnabled(!external && !sending);
+        }
         TextView model = view.findViewById(R.id.model);
-        boolean locked = instant || str(current, "backend").matches("codex|claude");
+        boolean sharedEditable = child(current, "shared").optBoolean("can_change_model");
+        boolean locked = (instant || str(current, "backend").matches("codex|claude")) && !sharedEditable;
         model.setEnabled(!locked && !busy && !closed() && !external);
         String level =
                 draft.reason.isEmpty()
                         ? "기본값"
                         : str(child(a.theme.labels, "effortNames"), draft.reason, draft.reason);
-        model.setText(str(draft.model, "name", str(draft.model, "id", "모델")) + "\n" + level);
-        model.setContentDescription("모델 및 추론 수준 · " + model.getText());
+        String shortModel =
+                str(draft.model, "name", str(draft.model, "id", "모델"))
+                        .replaceFirst("(?i)^GPT[- ](\\d+(?:\\.\\d+)*)(?:[- ])(.+)$", "$1 $2");
+        android.text.SpannableStringBuilder modelText =
+                new android.text.SpannableStringBuilder(shortModel);
+        modelText.append("\n");
+        int reasonStart = modelText.length();
+        modelText.append(level).append(" ▾");
+        modelText.setSpan(
+                new android.text.style.RelativeSizeSpan(.78f),
+                reasonStart,
+                modelText.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        modelText.setSpan(
+                new android.text.style.ForegroundColorSpan(a.theme.textMuted),
+                reasonStart,
+                modelText.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        model.setText(modelText);
+        model.setContentDescription("모델 및 추론 수준 · " + shortModel + " · " + level);
+        model.setBackground(a.theme.shape(a.theme.bgSubtle, 14, true));
+        model.setTextColor(a.theme.textMain);
         TextView note = view.findViewById(R.id.note);
         note.setText(
-                instant
-                        ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다."
-                        : locked
-                                ? backend(str(current, "backend"))
-                                        + " 모델과 추론 수준은 새 대화에서 선택할 수 있습니다."
-                                : "");
+                locked
+                        ? backend(str(current, "backend"))
+                                + " 모델과 추론 수준은 새 대화에서 선택할 수 있습니다."
+                        : "");
         note.setVisibility(
                 !commandsOnly && lines > 1 && note.length() > 0 ? View.VISIBLE : View.GONE);
-        view.findViewById(R.id.attach).setEnabled(!external && !sending && !closed());
+        view.findViewById(R.id.attach).setEnabled(!external && !sending);
         attachments.update();
         prompt.setEnabled(!sending && !loading && (!external || !busy));
         boolean stop = !service && stopMode(active);
-        boolean resume = !service && closed() && !external && draft.text.trim().isEmpty();
-        send.setImageResource(
-                stop ? R.drawable.ic_stop : resume ? R.drawable.ic_resume : R.drawable.ic_send);
+        send.setImageResource(stop ? R.drawable.ic_stop : R.drawable.ic_send);
         send.setContentDescription(
                 stop
                         ? "응답 중지"
-                        : collapsed ? "입력창 열기" : resume ? "대화 재개" : command ? "명령어 실행" : "보내기");
+                        : collapsed ? "입력창 열기" : command ? "명령어 실행" : "보내기");
         send.setEnabled(
                 prompt.isEnabled()
                         && (command
                                 || collapsed
-                                || resume
                                 || stop
                                 || !commandsOnly && !str(current, "status").equals("unavailable")));
         send.setAlpha(send.isEnabled() ? 1f : .5f);
@@ -403,6 +525,7 @@ final class Chat {
                         !loading && !service && transcript.items.isEmpty()
                                 ? View.VISIBLE
                                 : View.GONE);
+        updateHomeSuggestionsVisibility();
     }
 
     private boolean showFiles;
@@ -529,6 +652,7 @@ final class Chat {
     private void show(JSONObject s, JSONObject data) {
         detach();
         current = s;
+        startSharedSync();
         loading = false;
         sending = false;
         status("");
@@ -542,7 +666,10 @@ final class Chat {
             draft.selectedModel = false;
             applyModel();
         }
-        if (!id.isEmpty()) draft.plan = a.account.getBoolean("plan-mode:" + id, false);
+        if (!id.isEmpty()) {
+            draft.plan = a.account.getBoolean("plan-mode:" + id, false);
+            draft.ai = a.account.getBoolean("ai-mode:" + id, false);
+        }
         transcript.clear();
         JSONObject setup = child(s, "first_setup");
         if (!id.isEmpty() && !isService() && !setup.has("defaults")) a.general.remove("first_setup");
@@ -634,7 +761,7 @@ final class Chat {
     }
 
     boolean canClarify() {
-        return !sending && !loading && send.isEnabled() && !closed() && !isService()
+        return !sending && !loading && send.isEnabled() && !isService()
                 && active() == null && !str(current, "status").equals("unavailable");
     }
 
@@ -642,17 +769,6 @@ final class Chat {
         if (sending || loading || !send.isEnabled()) return;
         if (reply == null && commands.execute()) return;
         if (isService() || str(current, "status").equals("unavailable")) return;
-        if (closed() && !remote.isChecked()) {
-            if (!draft.text.trim().isEmpty()) return;
-            String p = path();
-            int stamp = generation;
-            a.run(
-                    () -> a.api.post(p + "/resume", null),
-                    x -> {
-                        if (alive(stamp)) open(sid());
-                    });
-            return;
-        }
         Draft d = draft;
         boolean external = remote.isChecked() && reply == null;
         String message = reply == null ? prompt.getText().toString().trim() : reply;
@@ -731,6 +847,15 @@ final class Chat {
                                 });
                     }
                     String p = S + "/" + session(target);
+                    if (!fresh && !external && str(target, "status").matches("expired|closed")) {
+                        target = api.post(p + "/resume", null);
+                        JSONObject resumed = target;
+                        a.onUi(
+                                ticket,
+                                () -> {
+                                    if (alive(stamp)) current = resumed;
+                                });
+                    }
                     if (external) {
                         JSONObject receipt =
                                 api.post(
@@ -751,6 +876,8 @@ final class Chat {
                         }
                     }
                     JSONObject payload = obj("message", sent, "async", true, "plan_mode", d.plan);
+                    if (target.has("shared") && !target.isNull("shared") && d.ai)
+                        payload.put("invoke_ai", true);
                     if (d.firstRequest) payload.put("auto_title", true);
                     if (files.length() > 0) payload.put("attachments", files);
                     if (previous != null) payload.put("reply_to_clarification", previous);
@@ -760,7 +887,8 @@ final class Chat {
                                     "POST",
                                     Media.Upload.prepare(a.getContentResolver(), payload, files),
                                     request);
-                    turn.put("input", obj("content", sent, "attachments", files));
+                    if (!turn.has("input") || turn.isNull("input"))
+                        turn.put("input", obj("content", sent, "attachments", files));
                     return obj("session", target, "turn", turn);
                 },
                 r -> {
@@ -783,7 +911,7 @@ final class Chat {
                         JSONObject turn = child(r, "turn");
                         transcript.upsert(turn, true);
                         queue();
-                        watch(str(turn, "turn_id"));
+                        if (!turn.optBoolean("human_only")) watch(str(turn, "turn_id"));
                     }
                     if (!keep && reply == null) collapse(true);
                     else if (keep) prompt.requestFocus();
@@ -827,25 +955,55 @@ final class Chat {
     void queue() {
         LinearLayout q = view.findViewById(R.id.queue);
         q.removeAllViews();
+        Appearance t = a.theme;
         int n = 0;
-        for (JSONObject t : transcript.items) {
-            if (!running(t)) continue;
-            if (n++ == 0 || !"queued".equals(str(t, "status"))) continue;
+        for (JSONObject item : transcript.items) {
+            if (!running(item)) continue;
+            if (n++ == 0 || !"queued".equals(str(item, "status"))) continue;
             LinearLayout row =
                     (LinearLayout) a.getLayoutInflater().inflate(R.layout.item_session, q, false);
-            q.addView(row);
-            a.theme.paint(row);
-            ((TextView) row.findViewById(R.id.sessionTitle))
-                    .setText((n - 1) + " queued · " + str(child(t, "input"), "content"));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.bottomMargin = t.dp(6);
+            q.addView(row, rlp);
+            t.paint(row);
+            row.setBackground(t.shape(t.bgSurface, 14, true));
+            row.setPadding(t.dp(10), t.dp(6), t.dp(6), t.dp(6));
+
+            TextView badge = new TextView(a);
+            badge.setText("대기 " + (n - 1));
+            badge.setTextSize(11f);
+            badge.setTypeface(t.face, Typeface.BOLD);
+            badge.setTextColor(t.primary);
+            badge.setBackground(t.shape(t.primarySoft, 999, false));
+            badge.setPadding(t.dp(8), t.dp(3), t.dp(8), t.dp(3));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.setMarginEnd(t.dp(4));
+            row.addView(badge, 0, blp);
+
+            TextView titleView = row.findViewById(R.id.sessionTitle);
+            String promptText = str(child(item, "input"), "content").trim();
+            titleView.setText(promptText.isEmpty() ? "첨부 파일" : promptText);
+            titleView.setSingleLine(true);
+            titleView.setMinHeight(t.dp(32));
+            titleView.setTextSize(t.font * .86f);
+            titleView.setTextColor(t.textMain);
+
             TextView now = row.findViewById(R.id.age);
             now.setText("즉시 보내기");
-            now.setTextColor(a.theme.accent);
-            now.setOnClickListener(v -> command(t, "send-now"));
+            now.setTextSize(12f);
+            now.setTypeface(t.face, Typeface.BOLD);
+            now.setTextColor(t.primary);
+            now.setBackground(t.shape(t.primarySoft, 999, false));
+            now.setPadding(t.dp(10), t.dp(5), t.dp(10), t.dp(5));
+            now.setOnClickListener(v -> command(item, "send-now"));
+
             ImageButton cancel = row.findViewById(R.id.more);
             cancel.setImageResource(R.drawable.ic_close);
+            cancel.setColorFilter(t.textMuted);
             cancel.setContentDescription("대기 취소");
-            cancel.setOnClickListener(v -> command(t, "cancel"));
+            cancel.setOnClickListener(v -> command(item, "cancel"));
         }
+        q.setVisibility(q.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         controls();
     }
 
@@ -963,9 +1121,224 @@ final class Chat {
 
     void catalogLoaded() {
         showSetupIfNeeded();
+        renderSuggestions();
         commands.suggest();
         if (!draft.selectedModel && !sending) applyModel();
         controls();
+    }
+
+    private static final String SUGGESTIONS_KEY = "home_suggestions_v1";
+    private static final String[][] DEFAULT_SUGGESTIONS = {
+        {"📊 이번 달 가계부 요약", "이번 달 가계부 내역을 요약해 줘."},
+        {"📅 오늘 일정 · 예약 확인", "오늘 예정된 일정과 예약 내역을 알려줘."},
+        {"🖥️ Ubuntu Runner 상태", "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘."}
+    };
+
+    private List<String[]> loadSuggestions() {
+        List<String[]> slots = new ArrayList<>(3);
+        String raw = a.account == null ? null : a.account.getString(SUGGESTIONS_KEY, null);
+        if (raw != null) {
+            try {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < 3; i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item != null && !str(item, "prompt").trim().isEmpty()) {
+                        String promptText = str(item, "prompt").trim();
+                        String label = str(item, "label").trim();
+                        slots.add(new String[] {label.isEmpty() ? promptText : label, promptText});
+                    } else {
+                        slots.add(null);
+                    }
+                }
+                return slots;
+            } catch (Exception ignored) {
+            }
+        }
+        for (String[] def : DEFAULT_SUGGESTIONS) slots.add(new String[] {def[0], def[1]});
+        return slots;
+    }
+
+    private void saveSuggestions(List<String[]> slots) {
+        if (a.account == null) return;
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < 3; i++) {
+            String[] entry = i < slots.size() ? slots.get(i) : null;
+            if (entry == null) arr.put(JSONObject.NULL);
+            else arr.put(obj("label", entry[0], "prompt", entry[1]));
+        }
+        a.account.edit().putString(SUGGESTIONS_KEY, arr.toString()).apply();
+    }
+
+    PopupWindow suggestionActions;
+
+    void dismissSuggestionActions() {
+        if (suggestionActions != null) {
+            suggestionActions.dismiss();
+            suggestionActions = null;
+        }
+    }
+
+    void showSuggestionActions(View anchor, int index) {
+        dismissSuggestionActions();
+        Appearance t = a.theme;
+        LinearLayout bar = new LinearLayout(a);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        int pad = t.dp(4);
+        bar.setPadding(pad, pad, pad, pad);
+        bar.setBackground(t.shape(t.bgSurface, 12, true));
+
+        PopupWindow popup = new PopupWindow(bar);
+        popup.setFocusable(true);
+
+        ImageButton editBtn = new ImageButton(a);
+        editBtn.setBackground(null);
+        editBtn.setPadding(0, 0, 0, 0);
+        editBtn.setImageResource(R.drawable.ic_edit);
+        editBtn.setContentDescription("수정");
+        editBtn.setTooltipText("수정");
+        editBtn.setOnClickListener(
+                v -> {
+                    popup.dismiss();
+                    editSuggestion(index);
+                });
+        t.paint(editBtn);
+        editBtn.setColorFilter(t.textMain);
+
+        ImageButton deleteBtn = new ImageButton(a);
+        deleteBtn.setBackground(null);
+        deleteBtn.setPadding(0, 0, 0, 0);
+        deleteBtn.setImageResource(R.drawable.ic_remove_item);
+        deleteBtn.setContentDescription("삭제");
+        deleteBtn.setTooltipText("삭제");
+        deleteBtn.setOnClickListener(
+                v -> {
+                    popup.dismiss();
+                    List<String[]> next = loadSuggestions();
+                    next.set(index, null);
+                    saveSuggestions(next);
+                    renderSuggestions();
+                });
+        t.paint(deleteBtn);
+        deleteBtn.setColorFilter(t.danger);
+
+        int btnSize = t.dp(44);
+        bar.addView(editBtn, new LinearLayout.LayoutParams(btnSize, btnSize));
+        bar.addView(deleteBtn, new LinearLayout.LayoutParams(btnSize, btnSize));
+
+        bar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int w = bar.getMeasuredWidth();
+        int h = bar.getMeasuredHeight();
+        popup.setWidth(w);
+        popup.setHeight(h);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(t.dp(6));
+        popup.setAnimationStyle(0);
+        popup.setOnDismissListener(() -> {
+            if (suggestionActions == popup) suggestionActions = null;
+        });
+        suggestionActions = popup;
+        int xOff = (anchor.getWidth() - w) / 2;
+        int yOff = -(anchor.getHeight() + h + t.dp(6));
+        popup.showAsDropDown(anchor, xOff, yOff);
+    }
+
+    void renderSuggestions() {
+        dismissSuggestionActions();
+        LinearLayout host = view.findViewById(R.id.homeSuggestions);
+        if (host == null) return;
+        host.removeAllViews();
+        Appearance t = a.theme;
+        List<String[]> slots = loadSuggestions();
+        int[] ids = {R.id.suggestion1, R.id.suggestion2, R.id.suggestion3};
+        for (int i = 0; i < 3; i++) {
+            final int index = i;
+            String[] entry = slots.get(i);
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+            if (i < 2) rlp.bottomMargin = t.dp(8);
+
+            Button chip =
+                    (Button) a.getLayoutInflater().inflate(R.layout.item_action, row, false);
+            chip.setId(ids[i]);
+            chip.setAllCaps(false);
+            chip.setGravity(Gravity.CENTER);
+            chip.setMinHeight(t.dp(36));
+            chip.setMinimumHeight(t.dp(36));
+            chip.setPadding(t.dp(14), t.dp(6), t.dp(14), t.dp(6));
+            chip.setMaxLines(1);
+            chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            chip.setMaxWidth(t.dp(260));
+
+            if (entry != null) {
+                chip.setTag("pill-surface");
+                chip.setText(entry[0]);
+                chip.setOnClickListener(
+                        v -> {
+                            dismissSuggestionActions();
+                            if (sending || isService()) return;
+                            prompt.setText(entry[1]);
+                            submit(false, null, null);
+                        });
+                chip.setOnLongClickListener(
+                        v -> {
+                            showSuggestionActions(chip, index);
+                            return true;
+                        });
+                row.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+                host.addView(row, rlp);
+                t.paint(row);
+            } else {
+                chip.setTag("pill");
+                chip.setText("＋ 자주 쓰는 요청 추가");
+                chip.setOnClickListener(v -> editSuggestion(index));
+                row.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+                host.addView(row, rlp);
+                t.paint(row);
+                chip.setTextColor(t.textMuted);
+            }
+        }
+        updateHomeSuggestionsVisibility();
+    }
+
+    void updateHomeSuggestionsVisibility() {
+        View host = view.findViewById(R.id.homeSuggestions);
+        if (host == null) return;
+        boolean show = !a.imeVisible;
+        if (!show) dismissSuggestionActions();
+        host.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private void editSuggestion(int index) {
+        List<String[]> slots = loadSuggestions();
+        String[] currentEntry = slots.get(index);
+        Page edit = new Page(a, currentEntry == null ? "자주 쓰는 요청 추가" : "자주 쓰는 요청 편집", Page.Size.COMPACT);
+        EditText labelInput = edit.input("버튼 이름 (선택)", currentEntry == null ? "" : currentEntry[0], 60);
+        EditText promptInput = edit.input("요청 내용", currentEntry == null ? "" : currentEntry[1], 1000);
+        promptInput.setSingleLine(false);
+        promptInput.setMinLines(2);
+        edit.action("취소", edit::close);
+        Button saveBtn =
+                edit.action(
+                        "저장",
+                        () -> {
+                            String promptText = promptInput.getText().toString().trim();
+                            if (promptText.isEmpty()) {
+                                promptInput.setError("요청 내용을 입력하세요.");
+                                promptInput.requestFocus();
+                                return;
+                            }
+                            String label = labelInput.getText().toString().trim();
+                            List<String[]> next = loadSuggestions();
+                            next.set(index, new String[] {label.isEmpty() ? promptText : label, promptText});
+                            saveSuggestions(next);
+                            edit.close();
+                            renderSuggestions();
+                        });
+        saveBtn.setTag("primary");
+        a.theme.paint(saveBtn);
     }
 
     void update(JSONObject turn) {

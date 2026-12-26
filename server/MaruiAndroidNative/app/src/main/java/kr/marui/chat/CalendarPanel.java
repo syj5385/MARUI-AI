@@ -82,10 +82,10 @@ final class CalendarPanel {
         if (changed) refresh();
     }
 
-    LinearLayout line() {
+    LinearLayout line(LinearLayout parent) {
         LinearLayout v = new LinearLayout(a);
         v.setGravity(Gravity.CENTER_VERTICAL);
-        p.body.addView(v, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(v, new LinearLayout.LayoutParams(-1, -2));
         return v;
     }
 
@@ -115,12 +115,37 @@ final class CalendarPanel {
     }
 
     void filter(LinearLayout row, String title, String field) {
-        CheckBox box = new CheckBox(a);
+        boolean isTools = field.equals("tools");
+        boolean checked = data == null || data.optBoolean(field);
+        Switch box = (Switch) a.getLayoutInflater().inflate(R.layout.item_switch, row, false);
         box.setText(title);
         theme.paint(box);
-        box.setMinHeight(theme.dp(44));
+        if (isTools) {
+            int[][] states = {{android.R.attr.state_checked}, {}};
+            box.setTrackTintList(
+                    new android.content.res.ColorStateList(
+                            states, new int[] {theme.secondary, theme.bgSubtle}));
+            box.setThumbTintList(
+                    new android.content.res.ColorStateList(
+                            states,
+                            new int[] {
+                                theme.secondaryContrast,
+                                theme.dark ? theme.textMain : theme.bgSurface
+                            }));
+        }
+        android.graphics.drawable.GradientDrawable dot =
+                theme.shape(isTools ? theme.secondary : theme.primary, 99, false);
+        dot.setBounds(0, 0, theme.dp(8), theme.dp(8));
+        box.setCompoundDrawablesRelative(dot, null, null, null);
+        box.setCompoundDrawablePadding(theme.dp(6));
+        box.setBackground(null);
+        box.setPadding(theme.dp(2), theme.dp(4), theme.dp(2), theme.dp(4));
+        box.setSwitchPadding(theme.dp(8));
+        box.setMinHeight(theme.dp(40));
+        box.setTextSize(theme.font * .9f);
+        box.setTextColor(checked ? theme.textMain : theme.textMuted);
         box.setEnabled(data != null && !filtering);
-        box.setChecked(data == null || data.optBoolean(field));
+        box.setChecked(checked);
         box.setOnCheckedChangeListener(
                 (button, on) -> {
                     if (filtering || data == null) return;
@@ -154,7 +179,9 @@ final class CalendarPanel {
                                 }
                             });
                 });
-        row.addView(box, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        if (isTools) lp.setMarginStart(theme.dp(24));
+        row.addView(box, lp);
     }
 
     boolean matches(JSONObject item, LocalDate d) {
@@ -169,23 +196,28 @@ final class CalendarPanel {
     void draw() {
         if (!p.open()) return;
         p.body.removeAllViews();
-        LinearLayout top = line();
+        p.body.setBackgroundColor(theme.bgBase);
+        LinearLayout top = line(p.body);
         TextView title = cell(top, "캘린더", null);
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         title.setTypeface(theme.face, Typeface.BOLD);
+        title.setTextSize(theme.font * 1.08f);
         icon(
                 top,
                 R.drawable.ic_add,
                 "추가",
                 () -> {
-                    Page add = new Page(a, "추가");
-                    add.row(
+                    Page add = new Page(a, "추가", Page.Size.COMPACT);
+                    LinearLayout addCard = add.cardList();
+                    add.cardRow(
+                            addCard,
                             "개인 일정 추가",
                             () -> {
                                 add.close();
                                 edit(null, "all");
                             });
-                    add.row(
+                    add.cardRow(
+                            addCard,
                             "도구 실행 예약",
                             () -> {
                                 add.close();
@@ -194,23 +226,34 @@ final class CalendarPanel {
                             });
                 });
         icon(top, R.drawable.ic_close, "캘린더 닫기", p::close);
-        LinearLayout nav = line();
+
+        LinearLayout calCard = p.card();
+        LinearLayout nav = line(calCard);
         icon(nav, R.drawable.ic_back, "이전 달", () -> select(day.withDayOfMonth(1).minusMonths(1)));
-        cell(nav, day.getYear() + "년 " + day.getMonthValue() + "월", null)
-                .setTypeface(theme.face, Typeface.BOLD);
+        TextView monthLabel = cell(nav, day.getYear() + "년 " + day.getMonthValue() + "월", null);
+        monthLabel.setTypeface(theme.face, Typeface.BOLD);
         icon(nav, R.drawable.ic_back, "다음 달", () -> select(day.withDayOfMonth(1).plusMonths(1)));
         nav.getChildAt(2).setRotation(180);
-        p.action(nav, "오늘", () -> select(LocalDate.now(KST)));
-        LinearLayout filters = line();
+        Button todayBtn = p.action(nav, "오늘", () -> select(LocalDate.now(KST)));
+        todayBtn.setTag("pill");
+        theme.paint(todayBtn);
+
+        LinearLayout filters = line(calCard);
+        filters.setPadding(0, theme.dp(8), 0, theme.dp(10));
         filter(filters, "개인 일정", "personal");
         filter(filters, "도구 예약", "tools");
-        LinearLayout week = line();
+
+        LinearLayout week = line(calCard);
         for (String s : "일월화수목금토".split(""))
-            if (!s.isEmpty()) cell(week, s, null).setTextColor(theme.muted);
+            if (!s.isEmpty()) {
+                TextView wd = cell(week, s, null);
+                wd.setTextColor(theme.textMuted);
+                wd.setTextSize(theme.font * .82f);
+            }
         int offset = day.withDayOfMonth(1).getDayOfWeek().getValue() % 7;
         List<JSONObject> items = rows(data, "items");
         for (int i = 0; i < ((offset + day.lengthOfMonth() + 6) / 7) * 7; i++) {
-            if (i % 7 == 0) week = line();
+            if (i % 7 == 0) week = line(calCard);
             int n = i - offset + 1;
             if (n < 1 || n > day.lengthOfMonth()) {
                 cell(week, "", null);
@@ -223,28 +266,64 @@ final class CalendarPanel {
                     if (str(x, "kind").equals("tool")) tool = true;
                     else event = true;
                 }
-            TextView v =
-                    cell(week, n + "\n" + (event ? "•" : "") + (tool ? "▪" : ""), () -> select(d));
+            android.text.SpannableStringBuilder cellText =
+                    new android.text.SpannableStringBuilder(n + "\n");
+            if (event) {
+                int start = cellText.length();
+                cellText.append("•");
+                cellText.setSpan(
+                        new android.text.style.ForegroundColorSpan(
+                                day.equals(d) ? theme.primaryContrast : theme.primary),
+                        start,
+                        cellText.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (tool) {
+                int start = cellText.length();
+                cellText.append("•");
+                cellText.setSpan(
+                        new android.text.style.ForegroundColorSpan(
+                                day.equals(d) ? theme.primaryContrast : theme.secondary),
+                        start,
+                        cellText.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            TextView v = cell(week, "", () -> select(d));
+            v.setText(cellText);
             v.setContentDescription(d + (event ? " 개인 일정" : "") + (tool ? " 도구 예약" : ""));
             v.setSelected(day.equals(d));
             if (day.equals(d)) {
-                v.setBackground(theme.shape(theme.accent, 12, false));
-                v.setTextColor(theme.onAccent);
+                v.setBackground(theme.shape(theme.primary, 12, false));
+                v.setTextColor(theme.primaryContrast);
+                v.setTypeface(theme.face, Typeface.BOLD);
             } else if (d.equals(LocalDate.now(KST)))
-                v.setBackground(theme.shape(theme.soft, 12, true));
+                v.setBackground(theme.shape(theme.primarySoft, 12, true));
         }
-        p.heading(
+
+        LinearLayout agendaCard = p.card();
+        TextView agendaTitle = new TextView(a);
+        agendaTitle.setTag("heading");
+        agendaTitle.setText(
                 day.getMonthValue()
                         + "월 "
                         + day.getDayOfMonth()
                         + "일 · "
                         + "일월화수목금토".charAt(day.getDayOfWeek().getValue() % 7)
                         + "요일");
+        agendaTitle.setPadding(0, 0, 0, theme.dp(10));
+        agendaCard.addView(agendaTitle);
+        theme.paint(agendaTitle);
+
         if (data == null) {
-            p.text("불러오는 중…");
+            TextView loading = new TextView(a);
+            loading.setTag("muted");
+            loading.setText("불러오는 중…");
+            agendaCard.addView(loading);
+            theme.paint(loading);
             return;
         }
         boolean empty = true;
+        int rowCount = 0;
         for (JSONObject item : items)
             if (matches(item, day)) {
                 empty = false;
@@ -256,10 +335,33 @@ final class CalendarPanel {
                                         : start.startsWith(day.toString())
                                                 ? start.substring(11)
                                                 : "계속";
+                if (rowCount++ > 0) p.divider(agendaCard);
                 String label = (tool ? "▪ " : "• ") + time + "  " + str(item, "title");
-                p.row(label, detail(item), () -> details(item));
+                LinearLayout v =
+                        (LinearLayout)
+                                a.getLayoutInflater().inflate(R.layout.item_setting, agendaCard, false);
+                v.setPadding(theme.dp(4), theme.dp(4), theme.dp(2), theme.dp(4));
+                v.<TextView>findViewById(R.id.label).setText(label);
+                TextView det = v.findViewById(R.id.detail);
+                String dStr = detail(item);
+                det.setText(dStr);
+                if (dStr.isEmpty()) det.setVisibility(View.GONE);
+                TextView mark = p.badge(tool ? "도구 예약" : "개인 일정", tool);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+                blp.setMarginStart(theme.dp(8));
+                v.addView(mark, v.getChildCount() - 1, blp);
+                v.setOnClickListener(view -> details(item));
+                agendaCard.addView(v);
+                theme.paint(v);
             }
-        if (empty) p.text("표시할 일정이 없습니다.");
+        if (empty) {
+            TextView none = new TextView(a);
+            none.setTag("muted");
+            none.setText("표시할 일정이 없습니다.");
+            none.setPadding(0, theme.dp(6), 0, theme.dp(4));
+            agendaCard.addView(none);
+            theme.paint(none);
+        }
     }
 
     String detail(JSONObject item) {
