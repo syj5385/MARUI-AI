@@ -359,8 +359,10 @@ async def run(service,turn,signal,args):
         if op in ("list","search"):
             items=[]
             query=args.get("query","")
-            if not isinstance(query,str) or (op=="search" and not query.strip()):
+            if not isinstance(query,str):
                 fail()
+            if op == "search" and not query.strip():
+                fail("document_search_query_required")
             if op == "search" and name is not None and not isinstance(name, str):
                 fail()
             for key in md.files(root):

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app import service_documents
+from app import markdown_edit, service_documents, tool_schema
 from app.general_context import DEFAULT_DOCUMENTS
 from test_gateway import KEY, OTHER, server, session
 
@@ -171,6 +171,25 @@ async def test_earlier_sources_and_reset(server):
     async with db.tx():
         await db.run("INSERT INTO document_resets SELECT turn_id FROM turns WHERE session_id=? ORDER BY ordinal DESC LIMIT 1",(path.split("/")[-1],))
     assert "error" in await via_model(action="source",ref=ref)
+
+
+async def test_search_requires_non_blank_query_and_keeps_other_actions_available(server):
+    call, _, _ = await editor(server)
+    path = "knowledge/household.md"
+    server.gateway.db.general_context.write_markdown("first", path, "# 생활비\n저장된 보고 기준")
+    schema = markdown_edit.SPEC["inputSchema"]
+    tool_schema.validate(schema)
+    search = dict(action="search", scope="shared", path=path)
+    for invalid in ({}, {"query": ""}, {"query": " \t\n\u3000"}):
+        assert not tool_schema.matches(search | invalid, schema)
+        assert (await call("search", path, **invalid))["error"] == "document_search_query_required"
+
+    assert tool_schema.matches(search | {"query": "생활비"}, schema)
+    match, = (await call("search", path, query="생활비"))["files"]
+    assert match["path"] == path and "생활비" in match["excerpt"]
+    for action, args in (("list", {}), ("read", {"path": path}), ("read_many", {"paths": [path]})):
+        assert tool_schema.matches(dict(action=action, scope="shared", **args), schema)
+        assert "error" not in await call(action, **args)
 
 
 async def test_read_many_budget_errors_and_edit_gate(server):

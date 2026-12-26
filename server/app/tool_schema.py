@@ -5,8 +5,9 @@ from .sheets_mcp_client import SheetsMcpError
 KINDS = {"string":(str,), "object":(dict,), "array":(list,), "boolean":(bool,),
          "integer":(int,), "number":(int,float), "null":(type(None),)}
 LIMITS = {"minLength","maxLength","minItems","maxItems","minProperties","maxProperties"}
+NON_BLANK_PATTERN = r"\S"
 KEYS = LIMITS | {"type","properties","required","additionalProperties","items","enum","const",
-                 "minimum","maximum","description","title","default","examples","anyOf","oneOf"}
+                 "minimum","maximum","description","title","default","examples","anyOf","oneOf","pattern"}
 
 
 def validate(schema, depth=0):
@@ -14,6 +15,8 @@ def validate(schema, depth=0):
         if not test:
             raise SheetsMcpError("unsupported_tool_schema")
     require(isinstance(schema,dict) and depth<=16 and not set(schema)-KEYS)
+    # The non-blank constraint is supported without running arbitrary regular expressions.
+    require("pattern" not in schema or schema["pattern"] == NON_BLANK_PATTERN)
     if "type" in schema:
         types = schema["type"] if isinstance(schema["type"],list) else [schema["type"]]
         require(types and all(isinstance(t,str) and t in KINDS for t in types))
@@ -53,6 +56,8 @@ def matches(value, schema):
         return (type(value) is int or math.isfinite(value)) and schema.get("minimum",value)<=value<=schema.get("maximum",value)
     unit = {str:"Length",list:"Items",dict:"Properties"}.get(type(value))
     if unit and not schema.get("min"+unit,0)<=len(value)<=schema.get("max"+unit,len(value)):
+        return False
+    if isinstance(value, str) and schema.get("pattern") == NON_BLANK_PATTERN and not value.strip():
         return False
     if isinstance(value,list):
         return all(matches(v,schema.get("items",{})) for v in value)

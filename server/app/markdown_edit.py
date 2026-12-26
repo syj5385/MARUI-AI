@@ -1,14 +1,19 @@
 """One document protocol in personal and delegated conversations."""
 from .service_tools import tool_spec
-from . import document_metadata
+from . import document_metadata, tool_schema
 
 NAME="markdown_document"
+SEARCH_QUERY_GUIDANCE = (
+    "Search requires a non-blank literal query, even if path is known. "
+    "Use list for document names or read with the exact path for the body. "
+    "If document_search_query_required is returned, supply a meaningful term or choose list or read."
+)
 SEARCH_FIRST = (
     "When looking up remembered facts or preferences, use markdown_document action=search with the relevant "
     "query first, and pass the exact path if known. Each match provides up to 240 characters. "
     "Use sufficient excerpts directly. Read the relevant body only if excerpts are insufficient, "
     "the user requests the body, or a procedure or edit requires the original text. "
-    "A failed or incomplete search does not establish absence."
+    "A failed or incomplete search does not establish absence. " + SEARCH_QUERY_GUIDANCE
 )
 TOOL_DISCOVERY_ORDER = (
     "When a request needs shared memory and tool discovery, use tool_search with the exact tool name "
@@ -30,6 +35,7 @@ FIELDS={
                    "required":["result_id","fields"],"additionalProperties":False},
 }
 WRITE=["create","update","move","delete","restore"]
+OTHER_ACTIONS = ["guide","list","read","read_many","history","sources","source","delegate","apply",*WRITE]
 CHANGE={"type":"object","properties":{"action":{"type":"string","enum":WRITE},**FIELDS},
         "required":["action","path"],"additionalProperties":False}
 SPEC=tool_spec(NAME,
@@ -44,16 +50,22 @@ SPEC=tool_spec(NAME,
     "Follow the key’s memory save language for new durable wording and preserve existing text, quotes, and evidence. "
     "Authorized writes commit immediately without separate document approval. Check saved revisions and reread on conflict.",
     {"type":"object","properties":{
-        "action":{"type":"string","enum":["guide","list","read","read_many","search","history","sources","source","delegate","apply",*WRITE]},
+        "action":{"type":"string","enum":["search",*OTHER_ACTIONS]},
         "scope":{"type":"string","enum":["shared","service"]},
         "service_id":{"type":"string","description":"Use listed id for service scope or delegate. Receiving services omit it."},
         **FIELDS,"changes":{"type":"array","items":CHANGE},
         "paths":{"type":"array","items":{"type":"string"},"description":"Exact shared document paths for read_many or delegate, or topic names for guide."},
-        "query":{"type":"string","description":"Literal search term. Optionally pass path to search only that document."},
+        "query":{"type":"string","description":"Required for search. Use a literal term with at least one non-whitespace character. Path only limits where the tool searches."},
         "offset":{"type":"integer","minimum":0},
         "reason":{"type":"string","description":"Short user-facing change reason, no private details."},
         "ref":{"type":"string","description":"Reference from sources, for source or a write grounded in earlier discussion."},
-    },"required":["action","scope"],"additionalProperties":False})
+    },"required":["action","scope"],"additionalProperties":False,
+     "anyOf":[
+         {"type":"object","properties":{"action":{"type":"string","const":"search"},
+                                         "query":{"type":"string","minLength":1,"pattern":tool_schema.NON_BLANK_PATTERN}},
+          "required":["query"]},
+         {"type":"object","properties":{"action":{"type":"string","enum":OTHER_ACTIONS}}},
+     ]})
 
 def personal_spec(context, owner):
     if not context.uses_knowledge(owner):
