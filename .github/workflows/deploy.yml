@@ -1,0 +1,223 @@
+name: Deploy Server, Build APK & Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      deploy_server:
+        description: "Deploy server Docker Compose services"
+        type: boolean
+        default: true
+      deploy_apk:
+        description: "Build, sign, verify, and publish MaruiAndroidNative APK"
+        type: boolean
+        default: false
+      services:
+        description: "Optional explicit compose services (space-separated, e.g. 'gateway runner-controller')"
+        type: string
+        default: ""
+      release_notes:
+        description: "Optional custom release notes for the APK update dialog"
+        type: string
+        default: ""
+      create_release:
+        description: "Create a GitHub Release after deployment succeeds"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy on macmini & Publish Release
+    runs-on: [self-hosted, macOS, X64]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed components
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          CHANGED_FILE="$RUNNER_TEMP/changed-files.txt"
+          : > "$CHANGED_FILE"
+
+          GRADLE_FILE="server/MaruiAndroidNative/app/build.gradle.kts"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$GRADLE_FILE" | head -n 1)"
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$GRADLE_FILE" | head -n 1)"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            SERVER_CHANGED="${{ inputs.deploy_server }}"
+            APK_CHANGED="${{ inputs.deploy_apk }}"
+            CREATE_RELEASE="${{ inputs.create_release }}"
+          else
+            BEFORE="${{ github.event.before }}"
+            AFTER="${{ github.sha }}"
+            if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+                BEFORE="$(git rev-parse HEAD~1)"
+              else
+                BEFORE=""
+              fi
+            fi
+
+            if [[ -n "$BEFORE" ]]; then
+              git diff --name-only "$BEFORE" "$AFTER" > "$CHANGED_FILE"
+            else
+              git ls-tree -r --name-only HEAD > "$CHANGED_FILE"
+            fi
+
+            echo "Changed files:"
+            cat "$CHANGED_FILE"
+
+            SERVER_CHANGED="false"
+            APK_CHANGED="false"
+
+            while IFS= read -r file; do
+              [[ -z "$file" ]] && continue
+              case "$file" in
+                server/MaruiAndroidNative/app/*|server/MaruiAndroidNative/gradle/*|server/MaruiAndroidNative/*.gradle*|server/MaruiAndroidNative/gradle.properties)
+                  APK_CHANGED="true"
+                  ;;
+                server/MaruiAndroidNative/*)
+                  # Docs/screenshots only under MaruiAndroidNative do not require APK rebuild
+                  ;;
+                server/app/*|server/antigravity/*|server/runtime/*|server/ops/*|server/scripts/*|server/docs/guideline/*|server/Dockerfile|server/compose*.yaml|server/requirements*.txt|server/codex.toml|server/update.md)
+                  SERVER_CHANGED="true"
+                  ;;
+              esac
+            done < "$CHANGED_FILE"
+
+            if [[ "$SERVER_CHANGED" == "true" || "$APK_CHANGED" == "true" ]]; then
+              CREATE_RELEASE="true"
+            else
+              CREATE_RELEASE="false"
+            fi
+          fi
+
+          echo "server_changed=$SERVER_CHANGED" >> "$GITHUB_OUTPUT"
+          echo "apk_changed=$APK_CHANGED" >> "$GITHUB_OUTPUT"
+          echo "create_release=$CREATE_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "changed_file=$CHANGED_FILE" >> "$GITHUB_OUTPUT"
+
+          echo "Summary: server_changed=$SERVER_CHANGED, apk_changed=$APK_CHANGED, create_release=$CREATE_RELEASE (app v${VERSION_NAME} / ${VERSION_CODE})"
+
+      - name: Deploy server services
+        if: steps.changes.outputs.server_changed == 'true'
+        shell: bash
+        env:
+          MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
+          MARUI_COMPOSE_FILES: ${{ vars.MARUI_COMPOSE_FILES || '' }}
+        run: |
+          set -euo pipefail
+          unset MARUI_REPO_DIR_ARG
+          [[ -z "${MARUI_REPO_DIR:-}" ]] && unset MARUI_REPO_DIR
+          [[ -z "${MARUI_COMPOSE_FILES:-}" ]] && unset MARUI_COMPOSE_FILES
+
+          EXPLICIT_SERVICES="${{ inputs.services || '' }}"
+          if [[ -n "$EXPLICIT_SERVICES" ]]; then
+            bash server/scripts/deploy_server.sh --services "$EXPLICIT_SERVICES"
+          elif [[ -s "${{ steps.changes.outputs.changed_file }}" ]]; then
+            bash server/scripts/deploy_server.sh --changed-files-file "${{ steps.changes.outputs.changed_file }}"
+          else
+            bash server/scripts/deploy_server.sh
+          fi
+
+      - name: Sync operating repo for APK-only deploy
+        if: steps.changes.outputs.server_changed != 'true' && steps.changes.outputs.apk_changed == 'true'
+        shell: bash
+        env:
+          MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
+        run: |
+          set -euo pipefail
+          REPO_DIR="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer}"
+          git -C "$REPO_DIR" fetch origin main
+          git -C "$REPO_DIR" pull --ff-only origin main
+
+      - name: Build, sign, verify, and publish Android APK
+        if: steps.changes.outputs.apk_changed == 'true'
+        shell: bash
+        env:
+          MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
+          MARUI_KEYSTORE_PATH: ${{ secrets.MARUI_KEYSTORE_PATH || '' }}
+          MARUI_KEYSTORE_PASSWORD: ${{ secrets.MARUI_KEYSTORE_PASSWORD || '' }}
+          MARUI_KEY_ALIAS: ${{ secrets.MARUI_KEY_ALIAS || '' }}
+          MARUI_KEY_PASSWORD: ${{ secrets.MARUI_KEY_PASSWORD || '' }}
+          MARUI_GOOGLE_SERVICES_JSON: ${{ secrets.MARUI_GOOGLE_SERVICES_JSON || '' }}
+        run: |
+          set -euo pipefail
+          [[ -z "${MARUI_REPO_DIR:-}" ]] && unset MARUI_REPO_DIR
+
+          NOTES_FILE="$RUNNER_TEMP/apk-release-notes.txt"
+          CUSTOM_NOTES="${{ inputs.release_notes || '' }}"
+          if [[ -n "$CUSTOM_NOTES" ]]; then
+            printf '%s\n' "$CUSTOM_NOTES" > "$NOTES_FILE"
+          else
+            git log -1 --pretty=format:'%s' > "$NOTES_FILE"
+          fi
+
+          bash server/scripts/build_and_publish_apk.sh \
+            --notes-file "$NOTES_FILE" \
+            --output-dir "$RUNNER_TEMP/apk-release"
+
+      - name: Create GitHub Release
+        if: steps.changes.outputs.create_release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          command -v gh >/dev/null 2>&1 || { echo "gh CLI is not installed on runner." >&2; exit 1; }
+
+          SERVER_CHANGED="${{ steps.changes.outputs.server_changed }}"
+          APK_CHANGED="${{ steps.changes.outputs.apk_changed }}"
+          VERSION_NAME="${{ steps.changes.outputs.version_name }}"
+          VERSION_CODE="${{ steps.changes.outputs.version_code }}"
+          RUN_NUM="${{ github.run_number }}"
+          KST_DATE="$(TZ=Asia/Seoul date +%Y.%m.%d)"
+
+          ASSETS=()
+          if [[ "$APK_CHANGED" == "true" ]]; then
+            BASE_TAG="v${VERSION_NAME}"
+            if ! git rev-parse -q --verify "refs/tags/${BASE_TAG}" >/dev/null; then
+              TAG="$BASE_TAG"
+            elif ! git rev-parse -q --verify "refs/tags/${BASE_TAG}-b${VERSION_CODE}" >/dev/null; then
+              TAG="${BASE_TAG}-b${VERSION_CODE}"
+            else
+              TAG="${BASE_TAG}-b${VERSION_CODE}-${RUN_NUM}"
+            fi
+
+            if [[ "$SERVER_CHANGED" == "true" ]]; then
+              TITLE="${TAG} (Server + Android)"
+            else
+              TITLE="${TAG} (Android)"
+            fi
+
+            shopt -s nullglob
+            for f in "$RUNNER_TEMP/apk-release/"*.apk "$RUNNER_TEMP/apk-release/"*.sha256; do
+              ASSETS+=("$f")
+            done
+            shopt -u nullglob
+          else
+            TAG="server-${KST_DATE}-${RUN_NUM}"
+            TITLE="Server ${KST_DATE} (#${RUN_NUM})"
+          fi
+
+          echo "Creating GitHub Release: tag=$TAG, title=$TITLE, assets=${#ASSETS[@]}"
+          gh release create "$TAG" "${ASSETS[@]}" \
+            --target "${{ github.sha }}" \
+            --title "$TITLE" \
+            --generate-notes
