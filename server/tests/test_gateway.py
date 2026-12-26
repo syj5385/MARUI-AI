@@ -4041,9 +4041,10 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
         assert db.general_context.instructions("b") == "적용 후 편집"
         assert db.general_context.instructions("c") == ""
         from app import memory_language
-        from app.general_context import MEMORY_SEARCH_RULE
+        from app.general_context import MEMORY_SEARCH_RULE, MEMORY_TOOL_ORDER_RULE
         prior = merge_shared_rules(originals["a"], (memory_language.RULE,), heading="## Memory save language")
         prior = merge_shared_rules(prior, (MEMORY_SEARCH_RULE,), heading="## Memory retrieval")
+        prior = merge_shared_rules(prior, (MEMORY_TOOL_ORDER_RULE,), heading="## Memory retrieval")
         assert db.general_context.instructions("a") == merge_shared_rules(prior)
         # Subsequent releases add only new rules and respect an earlier manual removal.
         from app.general_context import SHARED_REVISIONS

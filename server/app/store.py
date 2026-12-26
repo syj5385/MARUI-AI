@@ -1214,6 +1214,7 @@ class Store:
         for revision, rule, heading in (
             (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
             (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
+            (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
         ):
             if revision in revisions:
                 continue
