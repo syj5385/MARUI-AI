@@ -7,6 +7,7 @@
 ### 개발 폴더와 운영 배포 체크아웃 분리
 
 - GitHub Actions와 운영 배포 스크립트가 `~/Desktop/LLMServer-production`을 사용하도록 바꿨습니다. 개발은 `~/Desktop/LLMServer`에서 계속할 수 있습니다.
+- 운영 체크아웃으로 첫 Gateway 배포를 완료했습니다. 기존 Docker 볼륨을 연결한 상태에서 웹 채팅과 Codex 응답을 확인했습니다.
 
 ## 2026-12-26 (KST)
 
