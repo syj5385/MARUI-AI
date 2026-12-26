@@ -468,4 +468,22 @@ button.plain-icon > svg { flex: none; pointer-events: none; }
   background-color: var(--approval-emphasis, var(--primary));
 }
 
+main:has(#signin:not([hidden])) .page-head {
+  text-align: center;
+}
+
+body > .settings-credits {
+  width: min(62rem, 100%);
+  margin: 24px auto 20px;
+  padding: 0 clamp(1rem, 4vw, 2rem);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+body > .settings-credits p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
 

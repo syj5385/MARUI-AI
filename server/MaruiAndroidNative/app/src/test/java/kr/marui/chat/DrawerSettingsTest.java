@@ -5,6 +5,7 @@ import static kr.marui.chat.Json.*;
 
 import static org.junit.Assert.*;
 
+import android.content.pm.PackageManager;
 import android.os.Looper;
 import android.view.*;
 import android.widget.*;
@@ -176,7 +177,8 @@ public class DrawerSettingsTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(450, TimeUnit.MILLISECONDS);
     }
 
-    private void assertScrollableBottomLogout(View panel, int scroller, int bodyId, int footer) {
+    private void assertScrollableBottomLogout(View panel, int scroller, int bodyId, int footer)
+            throws PackageManager.NameNotFoundException {
         ScrollView list = panel.findViewById(scroller);
         ViewGroup body = panel.findViewById(bodyId);
         ViewGroup bar = panel.findViewById(footer);
@@ -185,7 +187,8 @@ public class DrawerSettingsTest {
         assertNotNull(logout);
         assertNull(logout.getBackground());
         String allText = SettingsParityTest.text(body);
-        assertTrue(allText.contains("v1.0.0"));
+        String versionName = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
+        assertTrue(allText.contains("v" + versionName));
         assertTrue(allText.contains("© 2026 마루랑 루이. All rights reserved."));
         assertTrue(allText.contains("Developed by 송영준 (Yeongjun Song)"));
         list.scrollTo(0, list.getChildAt(0).getHeight());
