@@ -165,6 +165,12 @@ final class Media {
         return "첨부";
     }
 
+    static final long CACHE_TTL_MS = 8L * 60L * 60L * 1000L;
+    static final long THUMB_DISK_LIMIT = 30L * 1024L * 1024L;
+    static final long FULL_DISK_LIMIT = 100L * 1024L * 1024L;
+    static final String BUCKET_THUMBS = "img_thumbs";
+    static final String BUCKET_FULL = "img_full";
+
     final android.util.LruCache<String, Bitmap> thumbnails =
             new android.util.LruCache<String, Bitmap>(16 * 1024 * 1024) {
                 @Override
@@ -173,8 +179,133 @@ final class Media {
                 }
             };
 
+    final android.util.LruCache<String, Bitmap> fullImages =
+            new android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+                @Override
+                protected int sizeOf(String key, Bitmap bitmap) {
+                    return bitmap.getAllocationByteCount();
+                }
+            };
+
+    private final Object diskCacheLock = new Object();
+
     Media(MainActivity a) {
         this.a = a;
+        if (a.pool != null) a.pool.execute(this::sweepExpiredDiskCache);
+    }
+
+    private File diskCacheDir(String bucket) {
+        File dir = new File(a.getCacheDir(), bucket);
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private File diskCacheFile(String bucket, String key) {
+        try {
+            byte[] digest =
+                    java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(key.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : digest) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
+            return new File(diskCacheDir(bucket), hex + ".bin");
+        } catch (Exception e) {
+            return new File(diskCacheDir(bucket), Integer.toHexString(key.hashCode()) + ".bin");
+        }
+    }
+
+    byte[] readDiskCache(String bucket, String key) {
+        synchronized (diskCacheLock) {
+            File file = diskCacheFile(bucket, key);
+            if (!file.isFile()) return null;
+            if (System.currentTimeMillis() - file.lastModified() > CACHE_TTL_MS) {
+                file.delete();
+                return null;
+            }
+            try (FileInputStream in = new FileInputStream(file)) {
+                return Gateway.read(in, 16 * 1024 * 1024);
+            } catch (IOException e) {
+                file.delete();
+                return null;
+            }
+        }
+    }
+
+    private void writeDiskCache(String bucket, String key, byte[] data, long limitBytes) {
+        if (data == null || data.length == 0 || data.length > limitBytes) return;
+        synchronized (diskCacheLock) {
+            File target = diskCacheFile(bucket, key);
+            File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(data);
+                out.flush();
+            } catch (IOException e) {
+                tmp.delete();
+                return;
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete();
+                return;
+            }
+            target.setLastModified(System.currentTimeMillis());
+            pruneBucketLocked(bucket, limitBytes);
+        }
+    }
+
+    private void pruneBucketLocked(String bucket, long limitBytes) {
+        File dir = new File(a.getCacheDir(), bucket);
+        File[] files = dir.listFiles();
+        if (files == null || files.length == 0) return;
+        long now = System.currentTimeMillis();
+        ArrayList<File> alive = new ArrayList<>(files.length);
+        long total = 0;
+        for (File f : files) {
+            if (!f.isFile()) continue;
+            if (f.getName().endsWith(".tmp") || now - f.lastModified() > CACHE_TTL_MS) {
+                f.delete();
+                continue;
+            }
+            alive.add(f);
+            total += f.length();
+        }
+        if (total <= limitBytes) return;
+        alive.sort(Comparator.comparingLong(File::lastModified));
+        for (File f : alive) {
+            if (total <= limitBytes) break;
+            long len = f.length();
+            if (f.delete()) total -= len;
+        }
+    }
+
+    void sweepExpiredDiskCache() {
+        synchronized (diskCacheLock) {
+            pruneBucketLocked(BUCKET_THUMBS, THUMB_DISK_LIMIT);
+            pruneBucketLocked(BUCKET_FULL, FULL_DISK_LIMIT);
+        }
+    }
+
+    void clearCache() {
+        thumbnails.evictAll();
+        fullImages.evictAll();
+        Runnable wipe =
+                () -> {
+                    synchronized (diskCacheLock) {
+                        for (String bucket : new String[] {BUCKET_THUMBS, BUCKET_FULL}) {
+                            File dir = new File(a.getCacheDir(), bucket);
+                            File[] files = dir.listFiles();
+                            if (files != null) for (File f : files) f.delete();
+                        }
+                    }
+                };
+        if (a.pool != null) a.pool.execute(wipe);
+        else wipe.run();
+    }
+
+    private byte[] fetchCachedBytes(String bucket, String path, long limitBytes) throws Exception {
+        byte[] cached = readDiskCache(bucket, path);
+        if (cached != null) return cached;
+        byte[] data = a.api.download(path, 16 * 1024 * 1024);
+        writeDiskCache(bucket, path, data, limitBytes);
+        return data;
     }
 
     void pick(Chat chat, boolean photo) {
@@ -222,7 +353,13 @@ final class Media {
                         try (OutputStream out =
                                 a.getContentResolver().openOutputStream(data.getData(), "w")) {
                             if (out == null) throw new IOException("저장할 수 없습니다.");
-                            client.save(path, out);
+                            byte[] cached = readDiskCache(BUCKET_FULL, path);
+                            if (cached != null) {
+                                out.write(cached);
+                                out.flush();
+                            } else {
+                                client.save(path, out);
+                            }
                         }
                         return true;
                     },
@@ -413,7 +550,8 @@ final class Media {
         String path = str(f, "url");
         if (path.isEmpty()) return;
         boolean attachment = path.contains("/artifacts/");
-        String preview = path + (attachment ? "?preview=true" : "");
+        String thumbUrl = path + (attachment ? "?preview=true&thumb=true" : "?thumb=true");
+        String fullUrl = path + (attachment ? "?preview=true" : "");
         FrameLayout card = new FrameLayout(a);
         card.setBackground(a.theme.shape(a.theme.bgSurface, 12, true));
         int pad = a.theme.dp(4);
@@ -434,22 +572,32 @@ final class Media {
         image.setClipToOutline(true);
         card.addView(image);
         container.addView(card, clp);
-        Bitmap cached = thumbnails.get(preview);
+        Bitmap cached = thumbnails.get(thumbUrl);
         if (cached != null) image.setImageBitmap(cached);
         else
             a.run(
-                    () -> decode(a.api.download(preview, 16 * 1024 * 1024), 640),
+                    () -> decode(fetchCachedBytes(BUCKET_THUMBS, thumbUrl, THUMB_DISK_LIMIT), 640),
                     b -> {
-                        thumbnails.put(preview, b);
+                        thumbnails.put(thumbUrl, b);
                         image.setImageBitmap(b);
                     });
         image.setOnClickListener(
                 v -> {
                     Page page = new Page(a, str(f, "name", "사진"), Page.Size.EXPANDED);
                     ImageView full = page.add(R.layout.item_image);
-                    a.run(
-                            () -> decode(a.api.download(preview, 16 * 1024 * 1024), 1600),
-                            full::setImageBitmap);
+                    Bitmap cachedFull = fullImages.get(fullUrl);
+                    if (cachedFull != null) {
+                        full.setImageBitmap(cachedFull);
+                    } else {
+                        Bitmap placeholder = thumbnails.get(thumbUrl);
+                        if (placeholder != null) full.setImageBitmap(placeholder);
+                        a.run(
+                                () -> decode(fetchCachedBytes(BUCKET_FULL, fullUrl, FULL_DISK_LIMIT), 1600),
+                                b -> {
+                                    fullImages.put(fullUrl, b);
+                                    full.setImageBitmap(b);
+                                });
+                    }
                     String original = path + (attachment ? "?original_image=true" : "");
                     page.action(
                             "저장", () -> download(original, str(f, "name", "photo.jpg"), false));
@@ -479,7 +627,7 @@ final class Media {
             }
             return;
         }
-        a.run(() -> a.api.download(path, 16 * 1024 * 1024), data -> {
+        a.run(() -> fetchCachedBytes(BUCKET_FULL, path, FULL_DISK_LIMIT), data -> {
             try {
                 Uri uri = ChatImageProvider.stage(a, name, data);
                 a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
