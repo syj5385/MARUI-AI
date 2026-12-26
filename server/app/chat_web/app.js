@@ -1171,7 +1171,7 @@ function renderModelDialog() {
   list.replaceChildren();
   for (const option of select.options) {
     const active = option.value === draftModelValue;
-    const choice = node("button", "pill-tab setting-option" + (active ? " active" : ""), option.text);
+    const choice = node("button", "pill-tab" + (active ? " active" : ""), option.text);
     choice.type = "button";
     choice.disabled = select.disabled;
     choice.setAttribute("role", "radio");
@@ -1214,6 +1214,10 @@ function bindSettingsPicker() {
     draftReasoningIndex = Math.max(0, reasonSelect.selectedIndex);
     renderModelDialog();
     dialog.showModal();
+    requestAnimationFrame(() => {
+      el("model-dialog-list")?.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+      el("reasoning-slider-ticks")?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+    });
     pushModalHistory("model-dialog");
   });
   slider.addEventListener("input", () => {
