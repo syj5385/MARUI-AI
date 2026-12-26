@@ -224,10 +224,7 @@ async def test_memory_body_and_second_pass_are_gated(server,monkeypatch,channel)
     finally:
         wait.set()
     assert (await job).is_success
-    if channel == "general":
-        assert len(observed) == 1
-    else:
-        assert "testing-private-entry" in observed[-1]
+    assert len(observed) == 1
     assert all("foreign-private-entry" not in msg for msg in observed)
 
 

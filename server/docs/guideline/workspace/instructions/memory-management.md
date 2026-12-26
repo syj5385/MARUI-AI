@@ -7,7 +7,8 @@ description: "Read, save, correct, and delete memories, and write topic descript
 ## Choosing documents
 
 - General and Instant use scope=shared. Each managed service has its own scope=service workspace. To edit only a service's documents, specify service_id and work there directly. Send only needed excerpts when delegating. If a service needs a shared file, use markdown_document(action=delegate, scope=shared, service_id=…, paths=[…]) with the listed service ID and exact paths.
-- Use markdown_document(action=read_many, scope=shared, paths=[…]) for up to five exact topic paths and 16,000 characters of body text per call. Inspect missing and errors. Continue truncated files with read(path, offset=next_offset). Reuse current text, reread after changes or context loss, and disregard deleted text. Verify conclusions against the body. A failed or incomplete lookup cannot establish absence.
+- Search remembered facts and preferences with markdown_document(action=search, scope=shared, query=…, path=… if known). Use an excerpt directly when it establishes the answer or the needed value. Read the body when excerpts are insufficient, the user asks for it, or the task needs original text for a procedure or edit. A failed or incomplete search cannot establish absence.
+- When several bodies are needed, use markdown_document(action=read_many, scope=shared, paths=[…]) for up to five exact topic paths and 16,000 characters of body text per call. Inspect missing and errors. Continue truncated files with read(path, offset=next_offset). Disregard deleted text and reread after changes or context loss.
 
 | Content | Destination |
 | --- | --- |

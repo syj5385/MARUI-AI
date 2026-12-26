@@ -3,6 +3,13 @@ from .service_tools import tool_spec
 from . import document_metadata
 
 NAME="markdown_document"
+SEARCH_FIRST = (
+    "When looking up remembered facts or preferences, use markdown_document action=search with the relevant "
+    "query first, and pass the exact path if known. Each match provides up to 240 characters. "
+    "Use sufficient excerpts directly. Read the relevant body only if excerpts are insufficient, "
+    "the user requests the body, or a procedure or edit requires the original text. "
+    "A failed or incomplete search does not establish absence."
+)
 FIELDS={
     "path":{"type":"string","description":"Relative .md path within the specified workspace. Directories are implicit."},
     "expected_revision":{"type":"string","description":"Latest read revision, or 'missing' for a deleted path when restoring."},
@@ -20,7 +27,7 @@ CHANGE={"type":"object","properties":{"action":{"type":"string","enum":WRITE},**
 SPEC=tool_spec(NAME,
     "Read and manage Markdown instructions, memory, and references. "
     "Use scope=shared for General and Instant documents. Choose relevant procedures in instructions/ "
-    "and look up preferences/ or knowledge/ only when needed. Use list/search to find exact paths. "
+    "and look up preferences/ or knowledge/ only when needed. " + SEARCH_FIRST + " "
     "Use read for one file, or read_many with 1–5 exact topic paths and up to 16,000 body characters per call. "
     "Check missing/errors and continue with read(path,offset=next_offset). "
     "Use guide with 1–5 advertised topic names for turn-specific procedures. "
@@ -34,7 +41,8 @@ SPEC=tool_spec(NAME,
         "service_id":{"type":"string","description":"Use listed id for service scope or delegate. Receiving services omit it."},
         **FIELDS,"changes":{"type":"array","items":CHANGE},
         "paths":{"type":"array","items":{"type":"string"},"description":"Exact shared document paths for read_many or delegate, or topic names for guide."},
-        "query":{"type":"string"},"offset":{"type":"integer","minimum":0},
+        "query":{"type":"string","description":"Literal search term. Optionally pass path to search only that document."},
+        "offset":{"type":"integer","minimum":0},
         "reason":{"type":"string","description":"Short user-facing change reason, no private details."},
         "ref":{"type":"string","description":"Reference from sources, for source or a write grounded in earlier discussion."},
     },"required":["action","scope"],"additionalProperties":False})
@@ -56,7 +64,8 @@ for durable facts and instructions/<topic>.md for procedures. Use a short non-se
 Keep existing sources authoritative, never migrate or duplicate personal rules without a request.
 Personal conversations use shared or service with the exact listed service_id. Receivers omit service_id.
 Use sources then source(ref) for referenced same-chat agreements or materials. Only user intent authorizes changes.
-Reuse complete current bodies in context. For several missing topics call read_many once (scope=shared,
+""" + SEARCH_FIRST + """
+For several bodies still needed call read_many once (scope=shared,
 paths in instructions/, preferences/, knowledge/). Check errors and missing. Read before edits in this
 request, even for reused files. Follow next_offset via read(path,offset) before full replacement. Use expected_revision for changes, no revision for create.
 Use apply(changes) for coupled edits such as a new reference and a relative link from AGENTS.md. Use list/search

@@ -93,7 +93,7 @@ async def test_general_one_pass(server,monkeypatch):
     assert len(seen)==1
     assert {"file":"knowledge/test.md","metadata":{"description":"여행 정보"}} in seen[0]["topic_catalog"]
     assert not any(t in str(seen) for t in ("선택된 자료","무관한 자료","개인 본문"))
-    assert reads == [["knowledge/test.md"]]
+    assert reads == []
     assert not await server.gateway.db.one("SELECT 1 FROM schedules")
 
 
@@ -113,6 +113,7 @@ async def test_cookie_and_new_blank_session(server):
 
 async def test_card_restart_and_instructions(tmp_path):
     from app import keys, first_setup
+    from app.general_context import MEMORY_SEARCH_REVISION, MEMORY_SEARCH_RULE
     from app.store import Store
     db = Store(tmp_path)
     await db.open()
@@ -122,9 +123,20 @@ async def test_card_restart_and_instructions(tmp_path):
             async with db.tx():
                 owner,_ = await keys.issue(db, "test",default_instructions=custom)
                 saved[owner] = db.general_context.instructions(owner)
+                assert saved[owner].splitlines().count(MEMORY_SEARCH_RULE) == 1
                 assert "defaults" in await first_setup.view(db,owner)
                 await first_setup.save(db,owner,first_setup.Submission(name="나비"))
                 await keys.rotate(db,owner)
+        async with db.tx():
+            db.general_context.write_instructions(owner, "기존 키의 개인 지침")
+            await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
+                         (owner, MEMORY_SEARCH_REVISION))
+        await db.close()
+        await db.open()
+        upgraded = db.general_context.instructions(owner)
+        assert upgraded.startswith("기존 키의 개인 지침")
+        assert upgraded.splitlines().count(MEMORY_SEARCH_RULE) == 1
+        saved[owner] = upgraded
         await db.close()
         await db.open()
         for owner, text in saved.items():
@@ -195,7 +207,7 @@ async def test_topic_reuse_and_invalidation(server,monkeypatch):
         if method=="thread/inject_items":
             for item in params["items"]:
                 text=item["content"][0]["text"]
-                if text.startswith("Gateway requested general memory"):
+                if text.startswith("Gateway memory search hints"):
                     seen.append(json.loads(text.split("\n",1)[1]))
         return await original(conn,method,params)
     monkeypatch.setattr(Connection,"call",capture)
@@ -204,27 +216,25 @@ async def test_topic_reuse_and_invalidation(server,monkeypatch):
         r=await server.post(session+"/chat",headers=headers,json={"message":msg})
         assert r.is_success, r.text
         return seen[0] if seen else {}
-    assert len((await ask())["files"])==2
-    second=await ask()
-    assert second["reused"]==[a,b] and not second["files"]
+    assert await ask() == {"paths": [a, b]}
+    await ask("fixture-document "+json.dumps(dict(scope="shared",action="search",path=b,query="beta")))
+    assert await ask() == {"paths": [a, b]}
     write(b,"new beta")
-    changed=await ask()
-    assert changed["reused"]==[a] and changed["invalidated"]==[b]
-    assert len(changed["files"])==1 and "new beta" in changed["files"][0]["content"]
+    assert await ask() == {"paths": [a, b], "invalidated": [b]}
+    await ask("fixture-document "+json.dumps(dict(scope="shared",action="read",path=b)))
     ctx.markdown_path(owner,b).unlink()
-    assert (await ask())["invalidated"]==[b]
+    assert await ask() == {"paths": [a], "invalidated": [b]}
     write(b,"beta")
     other="/v1/sessions/"+(await server.post("/v1/sessions",headers=headers,json={})).json()["session_id"]
-    assert len((await ask(session=other))["files"])==2
+    assert await ask(session=other) == {"paths": [a, b]}
     await ask("test-context:compact")
-    assert len((await ask())["files"])==2
+    assert await ask() == {"paths": [a, b]}
     write(a,"x"*17000)
-    assert (await ask())["files"][0]["truncated"]
-    assert (await ask())["files"][0]["truncated"]
+    assert await ask() == {"paths": [a, b]}
     selected.clear()
     write(a,"short")
     args=dict(scope="shared",action="read_many",paths=[a,b])
     await ask("fixture-document "+json.dumps(args))
     selected.extend([a,b])
     result=await ask()
-    assert result["reused"]==[a,b] and not result["files"]
+    assert result == {"paths": [a, b]}

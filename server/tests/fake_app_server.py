@@ -167,7 +167,20 @@ for line in sys.stdin:
         if "write_after_read" in context:
             memory_call(thread,turn,"general_memory_write",context["write_after_read"],reply="조명 이름을 확인했습니다.")
             continue
-        if context.get("lookup"):
+        if context.get("saved_device"):
+            if context.get("searched_body"):
+                source = output["content"]
+            else:
+                match, = output["files"]
+                source = match["excerpt"]
+                if not re.search(r"마루이방 조명 \| ([\w-]+)", source):
+                    memory_call(thread, turn, "markdown_document", {
+                        "action": "read", "scope": "shared", "path": match["path"],
+                    }, saved_device=True, searched_body=True)
+                    continue
+            device = re.search(r"마루이방 조명 \| ([\w-]+)", source)[1]
+            reply = json.dumps({"mode": "control", "device": device, "command": "off"})
+        elif context.get("lookup"):
             reply = json.dumps({"lookup": output, "agent": key_instructions.get(thread)}, ensure_ascii=False)
         elif context.get("write_reference"):
             reply = json.dumps(output)
@@ -312,7 +325,7 @@ for line in sys.stdin:
                 cache_payload[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Gateway relevant general memories"):
                 recent_memories[thread] = json.loads(instruction.split("\n", 1)[1])
-            elif instruction.startswith("Gateway requested general memory"):
+            elif instruction.startswith("Gateway memory search hints"):
                 requested_memories[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Gateway credential continuation"):
                 assert "unfinished portion" in instruction
@@ -679,8 +692,15 @@ for line in sys.stdin:
                  "tool": "marui_terminal", "arguments": {"command": "pwd"}})
             continue
         if "markdown_document" in dynamic_tool_names.get(thread, set()):
+            if text == "마루이방 조명 꺼봐" and lookup:
+                assert lookup == {"paths": ["knowledge/smart-home-devices.md"]}
+                send(id=rid, result=result)
+                memory_call(thread, turn, "markdown_document", {
+                    "action": "search", "scope": "shared", "path": lookup["paths"][0], "query": "마루이방 조명",
+                }, saved_device=True)
+                continue
             if text == "침실 조명 이름은 은하등이다.":
-                assert "별빛등" in lookup["files"][0]["content"]
+                assert lookup["paths"] == ["MEMORY.md"]
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_write", {
                     "topic": "MEMORY", "rule": text, "evidence": text, "replaces": "침실 조명 이름은 별빛등이다.",

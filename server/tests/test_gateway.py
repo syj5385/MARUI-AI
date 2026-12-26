@@ -3072,7 +3072,7 @@ async def test_document_catalog_does_not_load_unselected_files(server):
     assert (await gateway.general_context_for_turn(turn))[3] is None
     assert "물을 하루" not in str(turn["document_context"])
     turn["selected_topics"]=["MEMORY.md","../private.md"]
-    assert "물을 하루" in str((await gateway.general_context_for_turn(turn))[3])
+    assert (await gateway.general_context_for_turn(turn, use_tools=True))[3] == {"paths": ["MEMORY.md"]}
 
 
 @pytest.mark.asyncio
@@ -3100,11 +3100,52 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
     async def ask(message):
         response = await server.post(path + "/chat", headers=KEY, json={"message":message})
         return json.loads(response.json()["message"]["content"])
-    files = (await ask("봄 식물 돌봄"))["lookup"]["files"]
-    assert [f["name"] for f in files] == ["MEMORY.md"]
-    assert "튤립" in files[0]["content"]
+    assert (await ask("봄 식물 돌봄"))["lookup"] == {"paths": ["MEMORY.md"]}
     cache = await ask("test-cache-payload")
     assert [c["reply"] for c in cache] == ["서울 강남구"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("needs_body", [False, True])
+async def test_smart_home_saved_id_searches_before_reading_body(server, monkeypatch, needs_body):
+    from app import schedules, service_documents
+
+    context = server.gateway.db.general_context
+    document = "knowledge/smart-home-devices.md"
+    device_id = "test-saved-light-id"
+    intro = "unclear reference to 마루이방 조명\n" if needs_body else ""
+    context.write_markdown("first", document, "---\ndescription: Smart home devices\n---\n"
+                           + "unrelated opening\n" * 30 + intro + "unrelated passage\n" * 30
+                           + f"| 마루이방 조명 | {device_id} |\n")
+    context.write_markdown("first", "knowledge/other.md", "| 마루이방 조명 | another-light |\n")
+    context.write_markdown("second", document, f"| 마루이방 조명 | other-owner-light |\n")
+
+    async def classify(*args, **kwargs):
+        return json.dumps({"action": "none", "topics": [document]})
+
+    calls = []
+    run = service_documents.run
+
+    async def observe(service, turn, signal, args):
+        result = await run(service, turn, signal, args)
+        calls.append((args, result))
+        return result
+
+    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
+    monkeypatch.setattr(service_documents, "run", observe)
+    path = await session(server)
+    response = await server.post(path + "/chat", headers=KEY, json={"message": "마루이방 조명 꺼봐"})
+    assert response.is_success
+    assert json.loads(response.json()["message"]["content"]) == {
+        "mode": "control", "device": device_id, "command": "off",
+    }
+    assert [args["action"] for args, _ in calls] == (["search", "read"] if needs_body else ["search"])
+    args, result = calls[0]
+    assert args["action"] == "search" and args["path"] == document
+    match, = result["files"]
+    assert match["offset"] > 0 and len(match["excerpt"]) <= 240
+    assert "other-owner-light" not in match["excerpt"]
+    assert (device_id in match["excerpt"]) != needs_body
 
 @pytest.mark.asyncio
 async def test_guidance_edit_preserves_markdown_and_other_settings(server):
@@ -4000,7 +4041,9 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
         assert db.general_context.instructions("b") == "적용 후 편집"
         assert db.general_context.instructions("c") == ""
         from app import memory_language
+        from app.general_context import MEMORY_SEARCH_RULE
         prior = merge_shared_rules(originals["a"], (memory_language.RULE,), heading="## Memory save language")
+        prior = merge_shared_rules(prior, (MEMORY_SEARCH_RULE,), heading="## Memory retrieval")
         assert db.general_context.instructions("a") == merge_shared_rules(prior)
         # Subsequent releases add only new rules and respect an earlier manual removal.
         from app.general_context import SHARED_REVISIONS
