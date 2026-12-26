@@ -284,7 +284,11 @@ if [[ -n "$OUTPUT_DIR" ]]; then
   cp "$SIGNED_APK" "$OUTPUT_DIR/$APK_BASENAME"
   (
     cd "$OUTPUT_DIR"
-    shasum -a 256 "$APK_BASENAME" > "${APK_BASENAME}.sha256"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "$APK_BASENAME"
+    else
+      shasum -a 256 "$APK_BASENAME"
+    fi > "${APK_BASENAME}.sha256"
   )
   log "Saved release artifacts to $OUTPUT_DIR/$APK_BASENAME"
 fi

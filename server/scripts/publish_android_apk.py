@@ -206,14 +206,21 @@ def publish_to_container(
             check=True,
         )
         source = """
-import os, sys, tempfile
+import hashlib, json, os, sys, tempfile
 from pathlib import Path
 
 target = Path(sys.argv[1])
+manifest = sys.stdin.buffer.read()
+metadata = json.loads(manifest)
+apk = target.parent / metadata["apk_filename"]
+with apk.open("rb") as stream:
+    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+if apk.stat().st_size != metadata["size_bytes"] or digest != metadata["sha256"]:
+    sys.exit("The copied APK does not match the release manifest.")
 fd, stage = tempfile.mkstemp(prefix=".release-", dir=target.parent)
 try:
     with os.fdopen(fd, "wb") as stream:
-        stream.write(sys.stdin.buffer.read())
+        stream.write(manifest)
     os.chmod(stage, 0o644)
     os.replace(stage, target)
 finally:
