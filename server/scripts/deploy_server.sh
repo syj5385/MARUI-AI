@@ -97,6 +97,19 @@ compose() {
   docker compose "${COMPOSE_ARGS[@]}" "$@"
 }
 
+build_compose() {
+  if [[ -n "$REVISION" && "$BUILD_ONLY" == 0 ]]; then
+    local operating_env="$SERVER_DIR/.env"
+    if [[ -f "$operating_env" ]]; then
+      (cd "$source_repo/server" && compose --env-file "$operating_env" build "$@")
+    else
+      (cd "$source_repo/server" && compose build "$@")
+    fi
+  else
+    compose build "$@"
+  fi
+}
+
 if [[ "$BUILD_ONLY" == 1 ]]; then
   OPERATING_SERVER="$SERVER_DIR"
   SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -269,7 +282,7 @@ fi
 
 # Step 2: Build target services
 log "Building services: ${BUILD_SERVICES[*]}"
-compose build "${BUILD_SERVICES[@]}"
+build_compose "${BUILD_SERVICES[@]}"
 
 # Step 3: Recreate/start target services
 log "Starting updated services: ${UP_SERVICES[*]}"
@@ -281,9 +294,9 @@ for svc in "${UP_SERVICES[@]}"; do
 done
 
 if [[ "$HAS_INIT_IMAGE" == "1" ]]; then
-  compose up -d "${UP_SERVICES[@]}"
+  compose up -d --no-build "${UP_SERVICES[@]}"
 else
-  compose up -d --no-deps "${UP_SERVICES[@]}"
+  compose up -d --no-build --no-deps "${UP_SERVICES[@]}"
 fi
 
 # Step 4: Wait for healthchecks on deployed retainable services
