@@ -14,6 +14,10 @@ on:
         description: "Build, sign, verify, and publish MaruiAndroidNative APK"
         type: boolean
         default: false
+      verify_only:
+        description: "Build and verify selected components without deploying"
+        type: boolean
+        default: false
       services:
         description: "Optional explicit compose services (space-separated, e.g. 'gateway runner-controller')"
         type: string
@@ -32,24 +36,39 @@ permissions:
 
 concurrency:
   group: production-deploy
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy:
     name: Deploy on macmini & Publish Release
     runs-on: [self-hosted, macOS, X64]
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 45
+    env:
+      MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
+      VERIFY_ONLY: ${{ inputs.verify_only || false }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - name: Configure Docker for the runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin:$PATH"
+          config="$(mktemp -d "$RUNNER_TEMP/marui-docker.XXXXXX")"
+          endpoint="$(docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}')"
+          printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{}},"cliPluginsExtraDirs":["/Applications/Docker.app/Contents/Resources/cli-plugins"]}' > "$config/config.json"
+          printf 'MARUI_CI_DOCKER_CONFIG=%s\nMARUI_CI_DOCKER_HOST=%s\n' "$config" "$endpoint" >> "$GITHUB_ENV"
+
       - name: Detect changed components
         id: changes
         shell: bash
         run: |
           set -euo pipefail
-          CHANGED_FILE="$RUNNER_TEMP/changed-files.txt"
+          CHANGED_FILE="$(mktemp "$RUNNER_TEMP/marui-changes.XXXXXX")"
           : > "$CHANGED_FILE"
 
           GRADLE_FILE="server/MaruiAndroidNative/app/build.gradle.kts"
@@ -88,7 +107,9 @@ jobs:
             while IFS= read -r file; do
               [[ -z "$file" ]] && continue
               case "$file" in
-                server/MaruiAndroidNative/app/*|server/MaruiAndroidNative/gradle/*|server/MaruiAndroidNative/*.gradle*|server/MaruiAndroidNative/gradle.properties)
+                server/MaruiAndroidNative/app/src/test/*|server/MaruiAndroidNative/app/src/androidTest/*)
+                  ;;
+                server/MaruiAndroidNative/app/*|server/MaruiAndroidNative/gradle/*|server/MaruiAndroidNative/*.gradle*|server/MaruiAndroidNative/gradle.properties|server/MaruiAndroidNative/gradlew)
                   APK_CHANGED="true"
                   ;;
                 server/MaruiAndroidNative/*)
@@ -118,62 +139,53 @@ jobs:
         if: steps.changes.outputs.server_changed == 'true'
         shell: bash
         env:
-          MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
           MARUI_COMPOSE_FILES: ${{ vars.MARUI_COMPOSE_FILES || '' }}
+          CHANGED_FILE: ${{ steps.changes.outputs.changed_file }}
+          EXPLICIT_SERVICES: ${{ inputs.services || '' }}
         run: |
           set -euo pipefail
-          unset MARUI_REPO_DIR_ARG
-          [[ -z "${MARUI_REPO_DIR:-}" ]] && unset MARUI_REPO_DIR
-          [[ -z "${MARUI_COMPOSE_FILES:-}" ]] && unset MARUI_COMPOSE_FILES
-
-          EXPLICIT_SERVICES="${{ inputs.services || '' }}"
+          args=()
+          if [[ "$VERIFY_ONLY" == true ]]; then args+=(--build-only); fi
           if [[ -n "$EXPLICIT_SERVICES" ]]; then
-            bash server/scripts/deploy_server.sh --services "$EXPLICIT_SERVICES"
-          elif [[ -s "${{ steps.changes.outputs.changed_file }}" ]]; then
-            bash server/scripts/deploy_server.sh --changed-files-file "${{ steps.changes.outputs.changed_file }}"
+            args+=(--services "$EXPLICIT_SERVICES")
+          elif [[ -s "$CHANGED_FILE" ]]; then
+            args+=(--changed-files-file "$CHANGED_FILE")
           else
-            bash server/scripts/deploy_server.sh
+            args+=(--services gateway)
           fi
-
-      - name: Sync operating repo for APK-only deploy
-        if: steps.changes.outputs.server_changed != 'true' && steps.changes.outputs.apk_changed == 'true'
-        shell: bash
-        env:
-          MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
-        run: |
-          set -euo pipefail
-          REPO_DIR="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer}"
-          git -C "$REPO_DIR" fetch origin main
-          git -C "$REPO_DIR" pull --ff-only origin main
+          bash server/scripts/deploy_server.sh --revision "$GITHUB_SHA" "${args[@]}"
 
       - name: Build, sign, verify, and publish Android APK
         if: steps.changes.outputs.apk_changed == 'true'
         shell: bash
         env:
-          MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
+          MARUI_ANDROID_BUILDER_IMAGE: ${{ vars.MARUI_ANDROID_BUILDER_IMAGE || 'household-ledger-android-builder:1' }}
           MARUI_KEYSTORE_PATH: ${{ secrets.MARUI_KEYSTORE_PATH || '' }}
           MARUI_KEYSTORE_PASSWORD: ${{ secrets.MARUI_KEYSTORE_PASSWORD || '' }}
           MARUI_KEY_ALIAS: ${{ secrets.MARUI_KEY_ALIAS || '' }}
           MARUI_KEY_PASSWORD: ${{ secrets.MARUI_KEY_PASSWORD || '' }}
           MARUI_GOOGLE_SERVICES_JSON: ${{ secrets.MARUI_GOOGLE_SERVICES_JSON || '' }}
+          CUSTOM_NOTES: ${{ inputs.release_notes || '' }}
         run: |
           set -euo pipefail
-          [[ -z "${MARUI_REPO_DIR:-}" ]] && unset MARUI_REPO_DIR
-
+          export MARUI_ANDROID_DIR="$GITHUB_WORKSPACE/server/MaruiAndroidNative"
+          default_firebase="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer}/server/MaruiAndroidNative/app/google-services.json"
+          if [[ -z "$MARUI_GOOGLE_SERVICES_JSON" && -f "$default_firebase" ]]; then
+            export MARUI_GOOGLE_SERVICES_JSON="$default_firebase"
+          fi
           NOTES_FILE="$RUNNER_TEMP/apk-release-notes.txt"
-          CUSTOM_NOTES="${{ inputs.release_notes || '' }}"
           if [[ -n "$CUSTOM_NOTES" ]]; then
             printf '%s\n' "$CUSTOM_NOTES" > "$NOTES_FILE"
           else
             git log -1 --pretty=format:'%s' > "$NOTES_FILE"
           fi
 
-          bash server/scripts/build_and_publish_apk.sh \
-            --notes-file "$NOTES_FILE" \
-            --output-dir "$RUNNER_TEMP/apk-release"
+          args=(--notes-file "$NOTES_FILE" --output-dir "$RUNNER_TEMP/apk-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+          if [[ "$VERIFY_ONLY" == true ]]; then args+=(--skip-publish); fi
+          bash server/scripts/build_and_publish_apk.sh "${args[@]}"
 
       - name: Create GitHub Release
-        if: steps.changes.outputs.create_release == 'true'
+        if: steps.changes.outputs.create_release == 'true' && env.VERIFY_ONLY != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -207,7 +219,7 @@ jobs:
             fi
 
             shopt -s nullglob
-            for f in "$RUNNER_TEMP/apk-release/"*.apk "$RUNNER_TEMP/apk-release/"*.sha256; do
+            for f in "$RUNNER_TEMP/apk-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/"*.apk "$RUNNER_TEMP/apk-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/"*.sha256; do
               ASSETS+=("$f")
             done
             shopt -u nullglob
@@ -228,3 +240,8 @@ jobs:
               --title "$TITLE" \
               --generate-notes
           fi
+
+      - name: Clean up Docker configuration
+        if: always() && env.MARUI_CI_DOCKER_CONFIG != ''
+        shell: bash
+        run: rm -rf -- "$MARUI_CI_DOCKER_CONFIG"

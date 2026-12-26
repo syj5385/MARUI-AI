@@ -31,6 +31,40 @@ CONTAINER_DEST = "/state/gateway/android-releases"
 _BADGING_RE = re.compile(
     r"package:\s+name='([^']+)'\s+versionCode='(\d+)'\s+versionName='([^']+)'"
 )
+UPDATE_URL = "http://127.0.0.1:8000/v1/android/update"
+
+
+def gateway_release(container: str) -> dict:
+    source = "import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=5).read())"
+    return json.loads(subprocess.check_output(["docker", "exec", container, "python", "-c", source, UPDATE_URL]))
+
+
+def require_newer(release: dict, version_code: int) -> None:
+    current = release.get("version_code", 0)
+    if version_code <= current or version_code < 1:
+        raise ValueError(f"versionCode {version_code} must be greater than the deployed versionCode {current}.")
+
+
+def verify_gateway_download(container: str, manifest: dict) -> None:
+    source = """
+import hashlib, json, sys, urllib.request
+
+url, expected = sys.argv[1], json.loads(sys.argv[2])
+with urllib.request.urlopen(url, timeout=5) as response:
+    update = json.load(response)
+if not update.get("available") or any(update.get(key) != value for key, value in expected.items()):
+    sys.exit("Gateway update metadata does not match the published APK.")
+digest = hashlib.sha256()
+size = 0
+with urllib.request.urlopen(url + "/apk", timeout=30) as response:
+    for chunk in iter(lambda: response.read(1024 * 1024), b""):
+        digest.update(chunk)
+        size += len(chunk)
+if size != expected["size_bytes"] or digest.hexdigest() != expected["sha256"]:
+    sys.exit("Gateway APK download does not match its expected size and SHA-256.")
+"""
+    expected = {key: manifest[key] for key in ("version_code", "version_name", "size_bytes", "sha256")}
+    subprocess.run(["docker", "exec", container, "python", "-c", source, UPDATE_URL, json.dumps(expected)], check=True)
 
 
 def _sha256(path: Path) -> str:
@@ -171,10 +205,25 @@ def publish_to_container(
             ["docker", "cp", str(stage_dir / apk_filename), f"{container}:{container_dir}/{apk_filename}"],
             check=True,
         )
-        subprocess.run(
-            ["docker", "cp", str(stage_dir / "release.json"), f"{container}:{container_dir}/release.json"],
-            check=True,
-        )
+        source = """
+import os, sys, tempfile
+from pathlib import Path
+
+target = Path(sys.argv[1])
+fd, stage = tempfile.mkstemp(prefix=".release-", dir=target.parent)
+try:
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(sys.stdin.buffer.read())
+    os.chmod(stage, 0o644)
+    os.replace(stage, target)
+finally:
+    Path(stage).unlink(missing_ok=True)
+"""
+        with (stage_dir / "release.json").open("rb") as stream:
+            subprocess.run(
+                ["docker", "exec", "-i", container, "python", "-c", source, f"{container_dir}/release.json"],
+                stdin=stream, check=True,
+            )
         return manifest
 
 
@@ -182,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Publish a MaruiAndroidNative APK to the Gateway release volume."
     )
-    parser.add_argument("apk", type=Path, help="Path to the signed APK file.")
+    parser.add_argument("apk", type=Path, nargs="?", help="Path to the signed APK file.")
     parser.add_argument("--version-code", type=int, help="Android versionCode (auto-detected if aapt2 is available).")
     parser.add_argument("--version-name", type=str, help="Android versionName (auto-detected if aapt2 is available).")
     parser.add_argument("--app-id", type=str, default=None, help=f"Android applicationId (default: {DEFAULT_APP_ID}).")
@@ -216,7 +265,23 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Keep previous APK files in --dest instead of removing them.",
     )
+    parser.add_argument("--require-newer", type=int, help="Check a proposed versionCode against the running Gateway.")
+    parser.add_argument("--automated-release", action="store_true",
+                        help="Require a newer version, preserve update policy and verify the Gateway download.")
     args = parser.parse_args(argv)
+
+    if args.require_newer is not None:
+        if not args.container:
+            parser.error("--require-newer requires --container.")
+        try:
+            require_newer(gateway_release(args.container), args.require_newer)
+        except ValueError as error:
+            parser.error(str(error))
+        return 0
+    if not args.apk:
+        parser.error("A signed APK is required.")
+    if args.automated_release and not args.container:
+        parser.error("--automated-release requires --container.")
 
     apk_path = args.apk.expanduser().resolve()
     if not apk_path.is_file():
@@ -238,6 +303,14 @@ def main(argv: list[str] | None = None) -> int:
 
     min_code = args.min_version_code if args.min_version_code is not None else version_code
     force_update = not args.optional
+    if args.automated_release:
+        current = gateway_release(args.container)
+        try:
+            require_newer(current, version_code)
+        except ValueError as error:
+            parser.error(str(error))
+        min_code = current.get("min_supported_version_code", 1)
+        force_update = not args.optional and current.get("force_update", False)
 
     if args.container:
         manifest = publish_to_container(
@@ -251,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
             force_update=force_update,
             release_notes=notes,
         )
+        if args.automated_release:
+            verify_gateway_download(args.container, manifest)
     else:
         manifest = publish_to_dir(
             apk_path,

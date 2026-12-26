@@ -444,9 +444,9 @@ public class DrawerSettingsTest {
                 }
             }
         }
-        assertEquals(5, headings);
-        assertEquals(5, cards);
-        assertEquals(16, rows);
+        assertEquals(6, headings);
+        assertEquals(6, cards);
+        assertEquals(18, rows);
         assertNotNull(firstRow);
         firstRow.performClick();
         assertEquals("일반 설정", a.dialogs.get(1).<TextView>findViewById(R.id.pageTitle).getText());

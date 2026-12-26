@@ -9,8 +9,7 @@ SERVER_DIR="${MARUI_SERVER_DIR:-$REPO_DIR/server}"
 COMPOSE_FILES_STR="${MARUI_COMPOSE_FILES:--f compose.yaml -f compose.antigravity.yaml -f compose.fcm.yaml}"
 DEPLOY_BRANCH="${MARUI_DEPLOY_BRANCH:-main}"
 HEALTH_TIMEOUT_SEC="${MARUI_HEALTH_TIMEOUT_SEC:-90}"
-RETAIN_KEEP="${MARUI_RETAIN_KEEP:-1}"
-RETAIN_PRUNE_CACHE="${MARUI_RETAIN_PRUNE_CACHE:-8GB}"
+RETAIN_KEEP="${MARUI_RETAIN_KEEP:-2}"
 SKIP_GIT_PULL="${MARUI_SKIP_GIT_PULL:-0}"
 
 # Load optional host-local overrides (e.g. ~/.config/marui-deploy.env)
@@ -18,6 +17,10 @@ DEPLOY_ENV_FILE="${MARUI_DEPLOY_ENV:-$HOME/.config/marui-deploy.env}"
 if [[ -f "$DEPLOY_ENV_FILE" ]]; then
   # shellcheck disable=SC1090
   source "$DEPLOY_ENV_FILE"
+fi
+if [[ -n "${MARUI_CI_DOCKER_CONFIG:-}" ]]; then
+  export DOCKER_CONFIG="$MARUI_CI_DOCKER_CONFIG" DOCKER_HOST="$MARUI_CI_DOCKER_HOST"
+  unset DOCKER_CONTEXT
 fi
 
 # Ensure Homebrew / Docker Desktop binaries are on PATH for non-interactive runner shells
@@ -40,12 +43,16 @@ Options:
   --services LIST            Explicit space-separated compose services to build & deploy.
   --changed-files-file PATH  Newline-separated list of repo-relative changed file paths.
   --skip-git-pull            Skip git fetch/pull in MARUI_REPO_DIR.
+  --revision SHA            Build the specified commit from the Actions checkout.
+  --build-only              Build separate verification images without restarting services.
   -h, --help                 Show this help message.
 EOF
 }
 
 EXPLICIT_SERVICES=""
 CHANGED_FILES_FILE=""
+REVISION=""
+BUILD_ONLY=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -61,6 +68,15 @@ while [[ $# -gt 0 ]]; do
       SKIP_GIT_PULL="1"
       shift
       ;;
+    --revision)
+      [[ $# -ge 2 && "$2" =~ ^[0-9a-f]{40}$ ]] || die "--revision requires a full Git SHA."
+      REVISION="$2"
+      shift 2
+      ;;
+    --build-only)
+      BUILD_ONLY=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -71,7 +87,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -d "$SERVER_DIR" ]] || die "Server directory not found: $SERVER_DIR"
 command -v docker >/dev/null 2>&1 || die "docker command not found in PATH"
 command -v python3 >/dev/null 2>&1 || die "python3 command not found in PATH"
 
@@ -82,7 +97,35 @@ compose() {
   docker compose "${COMPOSE_ARGS[@]}" "$@"
 }
 
-if [[ "$SKIP_GIT_PULL" != "1" ]]; then
+if [[ "$BUILD_ONLY" == 1 ]]; then
+  OPERATING_SERVER="$SERVER_DIR"
+  SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  if [[ -n "$REVISION" && "$(git -C "$SERVER_DIR" rev-parse HEAD)" != "$REVISION" ]]; then
+    die "Verification checkout does not match $REVISION."
+  fi
+  override="$(mktemp "${TMPDIR:-/tmp}/marui-compose.XXXXXX")"
+  trap 'rm -f "$override"' EXIT
+  project="marui-verify-$$"
+  cat > "$override" <<EOF
+services:
+  runner-image:
+    image: $project-runner-image
+  tool-image:
+    image: $project-tool-image
+EOF
+  COMPOSE_ARGS+=(-p "$project" -f "$override")
+  if [[ -f "$OPERATING_SERVER/.env" ]]; then
+    COMPOSE_ARGS+=(--env-file "$OPERATING_SERVER/.env")
+  fi
+elif [[ -n "$REVISION" ]]; then
+  source_repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  [[ "$(git -C "$source_repo" rev-parse HEAD)" == "$REVISION" ]] || die "Actions checkout does not match $REVISION."
+  [[ "$(git -C "$REPO_DIR" branch --show-current)" == "$DEPLOY_BRANCH" ]] || die "Operating repository must be on $DEPLOY_BRANCH."
+  [[ -z "$(git -C "$REPO_DIR" status --porcelain --untracked-files=no -- server)" ]] || die "Operating repository has tracked changes under server/."
+  git -C "$REPO_DIR" fetch --no-tags "$source_repo" "$REVISION"
+  git -C "$REPO_DIR" merge --ff-only "$REVISION"
+  [[ "$(git -C "$REPO_DIR" rev-parse HEAD)" == "$REVISION" ]] || die "Operating repository is already ahead of $REVISION."
+elif [[ "$SKIP_GIT_PULL" != "1" ]]; then
   log "Updating repository in $REPO_DIR ($DEPLOY_BRANCH)..."
   git -C "$REPO_DIR" fetch origin "$DEPLOY_BRANCH"
   CURRENT_BRANCH="$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD)"
@@ -91,6 +134,7 @@ if [[ "$SKIP_GIT_PULL" != "1" ]]; then
   fi
   git -C "$REPO_DIR" pull --ff-only origin "$DEPLOY_BRANCH"
 fi
+[[ -d "$SERVER_DIR" ]] || die "Server directory not found: $SERVER_DIR"
 
 # Determine which compose services need rebuild/redeploy
 BUILD_SERVICES=()
@@ -204,6 +248,11 @@ fi
 
 cd "$SERVER_DIR"
 log "Target build services: ${BUILD_SERVICES[*]}"
+if [[ "$BUILD_ONLY" == 1 ]]; then
+  compose build "${BUILD_SERVICES[@]}"
+  log "Verification image build completed."
+  exit 0
+fi
 if [[ ${#RETAIN_SERVICES[@]} -gt 0 ]]; then
   log "Target retain services: ${RETAIN_SERVICES[*]}"
 else
@@ -279,7 +328,9 @@ fi
 # Step 5: Prune old versions & trim BuildKit cache only after verification succeeds
 if [[ ${#RETAIN_SERVICES[@]} -gt 0 ]]; then
   log "Cleaning up old images via ops/retain_images.py..."
-  python3 ops/retain_images.py --apply --keep "$RETAIN_KEEP" --prune-cache "$RETAIN_PRUNE_CACHE" "${RETAIN_SERVICES[@]}"
+  if ! python3 ops/retain_images.py --apply --keep "$RETAIN_KEEP" "${RETAIN_SERVICES[@]}"; then
+    log "WARNING: Image cleanup failed after the deployment passed its health checks."
+  fi
 fi
 
 log "Server deployment completed successfully."

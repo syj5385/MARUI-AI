@@ -22,6 +22,15 @@ python3 scripts/publish_android_apk.py app-release.apk \
   --container llm-gateway-gateway-1
 ```
 
+## GitHub Actions 배포
+
+`main`이 갱신되면 Mac의 self-hosted Runner에서 변경된 Gateway 서비스와 `MaruiAndroidNative`를 배포합니다. 병합 전 PR 검사는 GitHub 호스팅 Runner에서 실행합니다. PR 병합으로만 배포하려면 GitHub에서 `main`에 PR을 요구하는 규칙을 설정합니다.
+
+- 운영 저장소는 기본적으로 `~/Desktop/LLMServer`입니다. 별도 경로는 저장소 변수 `MARUI_REPO_DIR`로 지정합니다. 운영 저장소의 `main`은 작업의 커밋까지 fast-forward할 수 있어야 합니다. 운영 Compose 목록은 `MARUI_COMPOSE_FILES`로 지정할 수 있습니다.
+- Runner는 Docker Desktop의 `desktop-linux` 컨텍스트와 로컬 `household-ledger-android-builder:1` 이미지를 사용합니다. 빌더를 바꾸려면 `MARUI_ANDROID_BUILDER_IMAGE`를 설정합니다. 공개 베이스 이미지는 Runner의 해당 작업에서 키체인 없이 가져옵니다. 서명에는 기본적으로 `~/.android/marui-release/` 아래 기존 키와 암호 파일을 사용합니다.
+- 앱 배포 PR에서 `app/build.gradle.kts`의 `versionCode`를 운영 버전보다 높이고 `versionName`을 갱신합니다. 배포는 기존 최소 지원 버전과 강제 업데이트 설정을 유지하며, 서버의 업데이트 응답과 내려받은 APK를 검사합니다.
+- Actions의 **Run workflow**에서 **Build and verify selected components without deploying**를 선택하면 별도 Gateway 검증 이미지를 빌드하거나 단위 테스트와 서명 검증을 실행합니다. 운영 컨테이너 재시작, APK 게시, GitHub Release 생성을 건너뜁니다.
+
 ## 일반 대화와 Instant 기본 지침
 
 새 Gateway 키는 기본 발급, 사용자 지정, 빈 지침 발급에서 같은 핵심 규칙과 상세 문서 8개를 받습니다. 사용자 지정 문구는 입력 원문을 보존하고 핵심 규칙을 한 번 덧붙입니다. AGENTS.md에는 적용 범위, 권한, 결과 확인과 조회 기준을 두고, 예약·알림·보호 파일·도구·시각화의 실행 절차는 instructions/에서 필요한 주제만 읽습니다.
