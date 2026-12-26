@@ -313,6 +313,7 @@ def guidance(catalog):
 
 
 def preview_response(data, mime, request):
+    from . import image_thumbs
     headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
                "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin"}
     if mime == "text/html":
@@ -321,6 +322,11 @@ def preview_response(data, mime, request):
         if request.headers.get("sec-fetch-dest") != "iframe":
             return Response(status_code=403, headers=headers)
         return Response(data + PREVIEW_LAYOUT, media_type=mime, headers=headers)
+    if mime and mime.startswith("image/"):
+        cache_hdrs, etag = image_thumbs.cache_headers(request, data)
+        headers.update(cache_hdrs)
+        if etag and image_thumbs.etag_matches(request, etag):
+            return Response(status_code=304, headers=headers)
     headers["Accept-Ranges"] = "bytes"
     value = request.headers.get("range", "")
     if not value.startswith("bytes="):

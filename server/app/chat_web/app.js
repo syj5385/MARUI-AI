@@ -1929,21 +1929,92 @@ function renderMessage(target, source) {
   appendYoutubePlayers(target);
 }
 
+const IMAGE_MEM_CACHE_MAX = 48;
+const imageMemCache = new Map();
+const imageMemPending = new Map();
+
+function appendUrlQuery(url, query) {
+  return url + (url.includes("?") ? "&" : "?") + query;
+}
+
+function getCachedImage(key) {
+  const entry = imageMemCache.get(key);
+  if (!entry) return null;
+  imageMemCache.delete(key);
+  imageMemCache.set(key, entry);
+  return entry;
+}
+
+function putCachedImage(key, blob) {
+  const existing = imageMemCache.get(key);
+  if (existing) {
+    imageMemCache.delete(key);
+    if (existing.src?.startsWith("blob:")) URL.revokeObjectURL(existing.src);
+  }
+  const entry = { blob, src: URL.createObjectURL(blob) };
+  imageMemCache.set(key, entry);
+  const activeSrc = el("full-image")?.src;
+  while (imageMemCache.size > IMAGE_MEM_CACHE_MAX) {
+    let evictedKey = null;
+    for (const [k, v] of imageMemCache) {
+      if (v.src !== activeSrc) { evictedKey = k; break; }
+    }
+    if (!evictedKey) break;
+    const old = imageMemCache.get(evictedKey);
+    imageMemCache.delete(evictedKey);
+    if (old?.src?.startsWith("blob:")) URL.revokeObjectURL(old.src);
+  }
+  return entry;
+}
+
+function clearImageMemCache() {
+  for (const entry of imageMemCache.values()) {
+    if (entry.src?.startsWith("blob:")) URL.revokeObjectURL(entry.src);
+  }
+  imageMemCache.clear();
+  imageMemPending.clear();
+}
+
+async function fetchCachedImage(cacheKey, url, signal) {
+  const cached = getCachedImage(cacheKey);
+  if (cached) return cached;
+  let pending = imageMemPending.get(cacheKey);
+  if (!pending) {
+    pending = (async () => {
+      const response = await request(url, { signal });
+      const blob = await response.blob();
+      return putCachedImage(cacheKey, blob);
+    })().finally(() => {
+      imageMemPending.delete(cacheKey);
+    });
+    imageMemPending.set(cacheKey, pending);
+  }
+  return pending;
+}
+
 async function loadImage(item) {
   if (!item) return;
-  if (item.src) return item.src;
+  if (item.thumbSrc) return item.thumbSrc;
   if (item.pending) return item.pending;
+  const thumbKey = "thumb:" + item.file.url;
+  const cached = getCachedImage(thumbKey);
+  if (cached) {
+    item.thumbSrc = cached.src;
+    item.preview.src = cached.src;
+    item.preview.hidden = false;
+    item.label.hidden = true;
+    return cached.src;
+  }
   item.pending = (async () => {
     try {
       item.label.textContent = "불러오는 중";
-      const response = await request(item.file.url, { signal: item.controller.signal });
-      item.blob = await response.blob();
+      const entry = await fetchCachedImage(thumbKey, appendUrlQuery(item.file.url, "thumb=true"), item.controller.signal);
       if (item.controller.signal.aborted) return;
-      item.src = URL.createObjectURL(item.blob);
-      item.preview.src = item.src;
+      item.thumbSrc = entry.src;
+      item.preview.src = entry.src;
       item.preview.hidden = false;
       item.label.hidden = true;
-      return item.src;
+      return entry.src;
     } catch (error) {
       item.label.textContent = "다시 불러오기";
       throw error;
@@ -1973,8 +2044,10 @@ function appendImages(article, files, assistant) {
     if (file.frames?.[0]) {
       const bytes = Uint8Array.from(atob(file.frames[0]), (character) => character.charCodeAt(0));
       item.blob = new Blob([bytes], { type: "image/jpeg" });
-      item.src = URL.createObjectURL(item.blob);
-      preview.src = item.src;
+      item.inlineSrc = URL.createObjectURL(item.blob);
+      item.thumbSrc = item.inlineSrc;
+      item.src = item.inlineSrc;
+      preview.src = item.inlineSrc;
       preview.hidden = false;
       label.hidden = true;
     } else lazyImages.observe(button);
@@ -2802,15 +2875,28 @@ function appendDownloads(article, files = [], eager = true) {
           }
         });
       }
-      preview.src = file.url + "?preview=true";
       if (file.preview === "image") {
+        const thumbKey = "thumb:" + file.url;
+        const cachedThumb = getCachedImage(thumbKey);
+        if (cachedThumb) {
+          preview.src = cachedThumb.src;
+        } else {
+          void fetchCachedImage(thumbKey, appendUrlQuery(file.url, "preview=true&thumb=true")).then((entry) => {
+            if (entry) preview.src = entry.src;
+          }).catch(() => {
+            preview.src = file.url + "?preview=true";
+          });
+        }
         const button = node("button", "file-image-preview");
         button.type = "button";
         button.setAttribute("aria-label", label + " 전체화면 보기");
         button.append(preview);
         button.addEventListener("click", () => void openImage({ file, assistant: true, controller: new AbortController() }));
         entry.append(button);
-      } else entry.append(preview);
+      } else {
+        preview.src = file.url + "?preview=true";
+        entry.append(preview);
+      }
       if (file.preview === "interactive" && file.inline) {
         const target = node("div", "card-status");
         target.setAttribute("role", "status");
@@ -2864,18 +2950,35 @@ async function openImage(item) {
   el("full-image").alt = item.file.name;
   el("image-save").hidden = el("image-share").hidden = true;
   notice("image-status");
+  const placeholderSrc = item.thumbSrc || (item.file.url ? getCachedImage("thumb:" + item.file.url)?.src : "");
+  if (placeholderSrc) el("full-image").src = placeholderSrc;
   viewer.showModal();
   if (embeddedChat) pushModalHistory("image-viewer");
   try {
     const attachment = item.file.kind === "file";
-    const src = attachment ? item.file.url + "?preview=true" : await loadImage(item);
-    if (!src || viewedImage !== item || !viewer.open) return;
-    el("full-image").src = src;
+    let fullEntry = null;
+    if (attachment) {
+      fullEntry = await fetchCachedImage("full:" + item.file.url, appendUrlQuery(item.file.url, "preview=true"), item.controller.signal);
+    } else if (item.file.url) {
+      fullEntry = await fetchCachedImage("full:" + item.file.url, item.file.url, item.controller.signal);
+    } else if (item.src && item.blob) {
+      fullEntry = { src: item.src, blob: item.blob };
+    }
+    if (!fullEntry?.src || viewedImage !== item || !viewer.open) return;
+    el("full-image").src = fullEntry.src;
+    item.src = fullEntry.src;
+    item.blob = fullEntry.blob;
     if (attachment) {
       await el("full-image").decode();
       if (!maruiAndroid) {
-        const response = await request(item.file.url + "?original_image=true", { signal: item.controller.signal });
-        item.blob = await response.blob();
+        const origEntry = await fetchCachedImage(
+          "orig:" + item.file.url,
+          appendUrlQuery(item.file.url, "original_image=true"),
+          item.controller.signal,
+        );
+        if (viewedImage !== item || !viewer.open) return;
+        item.blob = origEntry.blob;
+        item.origSrc = origEntry.src;
       }
       if (viewedImage !== item || !viewer.open) return;
     }
@@ -2900,7 +3003,7 @@ async function imageAction(action) {
   if (!item.blob) return;
   if (action === "save") {
     const link = node("a");
-    link.href = item.file.kind === "file" ? item.file.url : item.src;
+    link.href = item.origSrc || item.src || item.file.url;
     link.download = item.file.name;
     document.body.append(link);
     link.click();
@@ -3509,7 +3612,7 @@ function clearTranscript() {
   for (const [button, item] of previews) {
     lazyImages.unobserve(button);
     item.controller.abort();
-    if (item.src?.startsWith("blob:")) URL.revokeObjectURL(item.src);
+    if (item.inlineSrc?.startsWith("blob:")) URL.revokeObjectURL(item.inlineSrc);
   }
   previews.clear();
   el("messages").replaceChildren();
@@ -6035,6 +6138,7 @@ async function logout() {
   if (logoutButtons.some(button => button.disabled)) return;
   for (const button of logoutButtons) button.disabled = true;
   try {
+    clearImageMemCache();
     await api("/v1/browser/logout", "POST");
     top.location.reload();
   } catch (error) {

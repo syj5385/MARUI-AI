@@ -224,7 +224,7 @@ class Gateway {
 
     private void validateDownload(String path) throws IOException {
         if (!path.matches(
-                "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+)(\\?(preview|original_image)=true)?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update[.]md|/v1/android/update/apk"))
+                "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+|uploads/[0-9]+)(\\?(preview=true(&thumb=true)?|original_image=true|thumb=true))?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update[.]md|/v1/android/update/apk"))
             throw new IOException("올바른 첨부 주소가 아닙니다.");
     }
 
@@ -411,6 +411,7 @@ class Gateway {
             c.setRequestMethod(method);
             c.setRequestProperty("Origin", ORIGIN);
             c.setRequestProperty("X-Chat-Client", "web");
+            c.setRequestProperty("X-Marui-Client", "android-native");
             c.setRequestProperty(
                     "Accept",
                     sink != null ? "text/event-stream" : max > 0 ? "*/*" : "application/json");

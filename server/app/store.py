@@ -278,6 +278,13 @@ CREATE TABLE IF NOT EXISTS reply_images (
     position INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
     PRIMARY KEY(turn_id, position)
 );
+CREATE TABLE IF NOT EXISTS image_thumbs (
+    cache_key TEXT PRIMARY KEY,
+    turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS reply_artifacts (
     turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
     position INTEGER NOT NULL, name TEXT NOT NULL, data BLOB NOT NULL,
