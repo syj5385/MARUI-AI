@@ -3,6 +3,8 @@ plugins {
     id("com.google.gms.google-services") version "4.4.3" apply false
 }
 
+val robolectricMavenCache = gradle.gradleUserHomeDir.resolve("caches/robolectric-maven")
+
 android {
     namespace = "kr.marui.chat"
     compileSdk = 35
@@ -11,13 +13,14 @@ android {
         applicationId = "kr.marui.chat.nativeapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 52
-        versionName = "1.0.0"
+        versionCode = 69
+        versionName = "1.0.17"
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+            it.systemProperty("maven.repo.local", robolectricMavenCache.absolutePath)
             it.maxHeapSize = "1400m"
         }
     }
