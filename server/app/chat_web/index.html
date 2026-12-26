@@ -19,12 +19,12 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=v1.0.0">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=v1.0.0-friend9">
+  <link rel="stylesheet" href="/conversions/style.css?v=v1.0.0-model-sheet1">
   <script src="/conversions/theme.js?v=v1.0.0"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/app.js?v=v1.0.0-friend9"></script>
+  <script defer src="/conversions/app.js?v=v1.0.0-model-sheet1"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
@@ -507,28 +507,25 @@
       <button type="button" id="tool-restore-apply" class="primary">복원</button>
     </footer>
   </dialog>
-  <dialog id="model-dialog" class="decision-dialog model-dialog sheet-dialog" aria-labelledby="model-dialog-title">
+  <dialog id="model-dialog" class="model-dialog sheet-dialog" aria-labelledby="model-dialog-title">
     <div class="sheet-handle" aria-hidden="true"></div>
-    <header class="skill-panel-head settings-head sheet-head">
+    <header class="sheet-head">
       <h2 id="model-dialog-title" tabindex="-1" autofocus>모델 및 추론 수준</h2>
+      <button id="cancel-model-dialog" class="plain-icon sheet-close-btn" type="button" aria-label="닫기" title="닫기" data-action-icon="close"></button>
     </header>
-    <div class="decision-body sheet-body">
+    <div class="sheet-body">
       <div class="model-dialog-section">
         <h3 class="section-label">모델</h3>
         <div id="model-dialog-list" class="model-dialog-list pill-tabs" role="radiogroup" aria-label="모델 선택"></div>
       </div>
       <div class="model-dialog-section">
-        <div class="editor-label-row">
-          <label for="reasoning-slider" class="section-label">추론 강도</label>
-          <strong id="reasoning-slider-value" class="reasoning-slider-value badge-pri"></strong>
-        </div>
+        <label for="reasoning-slider" class="section-label">추론 강도</label>
         <input id="reasoning-slider" class="reasoning-slider visually-hidden" type="range" min="0" max="0" step="1" value="0">
         <div id="reasoning-slider-ticks" class="reasoning-slider-ticks pill-tabs"></div>
       </div>
     </div>
-    <footer class="model-dialog-footer decision-actions sheet-footer">
-      <button id="cancel-model-dialog" class="btn-outline model-dialog-action" type="button">취소</button>
-      <button id="apply-model-dialog" class="btn-primary model-dialog-action apply" type="button">적용하기</button>
+    <footer class="sheet-footer">
+      <button id="apply-model-dialog" class="sheet-apply-btn" type="button">적용하기</button>
     </footer>
   </dialog>
 
