@@ -3033,8 +3033,17 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
     }
     if (list.childElementCount) article.append(list);
   }
-  appendImages(article, files, role === "assistant");
   el("messages").append(article);
+  if (isHuman) {
+    const holder = node("div", "human-below-images is-" + role);
+    appendImages(holder, files, false);
+    if (holder.childElementCount) {
+      article._attachedMedia = holder;
+      el("messages").append(holder);
+    }
+  } else {
+    appendImages(article, files, true);
+  }
   el("welcome").hidden = true;
   return text;
 }
@@ -3809,8 +3818,14 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
     if (turn.input?.content) {
       const msgRole = (turn.sender_owner_id && turn.is_self === false) ? "peer" : "user";
       userArticle = appendMessage(msgRole, turn.input.content, turn.input.attachments, turn.created_at, turn.sender_name).parentElement;
-      if (turn.turn_id) userArticle.dataset.turnId = turn.turn_id;
-      if (fragment) fragment.append(userArticle);
+      if (turn.turn_id) {
+        userArticle.dataset.turnId = turn.turn_id;
+        if (userArticle._attachedMedia) userArticle._attachedMedia.dataset.turnId = turn.turn_id;
+      }
+      if (fragment) {
+        fragment.append(userArticle);
+        if (userArticle._attachedMedia) fragment.append(userArticle._attachedMedia);
+      }
       contextMarker(userArticle, turn.context_event);
     }
     if (!turn.human_only && (turn.message?.content || turn.message?.images?.length || turn.message?.attachments?.length
