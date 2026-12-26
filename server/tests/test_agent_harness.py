@@ -62,7 +62,7 @@ async def test_only_visible_documents_authorize_corrections(tmp_path, instant):
     g=Gateway.__new__(Gateway)
     g.db=SimpleNamespace(general_context=s)
     turn={"owner_id":"first","input":json.dumps("test"),"instant":instant}
-    await g.general_context_for_turn(turn,use_tools=True)
+    await g.general_context_for_turn(turn)
     messages = general_base_messages(None, "", use_tools=True, **turn["document_context"])
     text = "".join(messages.values())
     assert "instant-private" in text and "personality" in text and "setup-private" not in text
@@ -89,15 +89,13 @@ def test_draft_merge_keeps_permission_blocks_and_veto(tmp_path):
         assert store.instructions(owner) == old
 
 
-def test_selected_memory_prompt_keeps_complete_evidence_and_truncation_metadata():
-    from app.service import requested_memory_context
+def test_selected_memory_prompt_uses_search_hints_and_invalidates_stale_text():
+    from app.service import selected_memory_context
 
-    result = {"index": "# 장기기억 색인\n- home\n- other\n", "missing": ["absent.md"],
-              "files": [{"name": "MEMORY.md", "content": OLD, "truncated": True,
-                         "omitted_entries": 2, "reason": "budget", "read_separately": "MEMORY.md"}]}
-    rendered = json.loads(requested_memory_context(result).split("\n", 1)[1])
-    assert rendered == {"files": result["files"], "missing": result["missing"]}
-    assert "index" in result  # Direct tool and settings responses still carry the original index.
+    result = {"paths": ["MEMORY.md"], "invalidated": ["knowledge/home.md"]}
+    guidance, rendered = selected_memory_context(result).split("\n", 1)
+    assert "search" in guidance and "insufficient" in guidance
+    assert json.loads(rendered) == result
 
 
 @pytest.mark.parametrize("phrase", ["이번만", "이번에만", "이번 한 번만", "이번 답변만"])

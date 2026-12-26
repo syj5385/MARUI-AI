@@ -1204,20 +1204,27 @@ class Store:
         return row["rules"] if row else ""
 
     async def apply_shared_instructions(self, owner_id, *, template_seeded=False):
+        from . import document_files, general_context as gc
+
         self.general_context.ensure_documents(owner_id)
         await self.run("INSERT OR IGNORE INTO workspace_setup(owner_id) VALUES (?)", (owner_id,))
         # Record the revision even when already present, so later personal edits survive restart.
         applied = await self.all("SELECT revision FROM key_instruction_updates WHERE owner_id=?", (owner_id,))
-        if all(item["revision"] != memory_language.REVISION for item in applied):
-            from . import document_files
+        revisions = {item["revision"] for item in applied}
+        for revision, rule, heading in (
+            (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
+            (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
+        ):
+            if revision in revisions:
+                continue
             context = self.general_context
             original = context.markdown(owner_id, AGENTS)
             if original is not None:
-                updated = merge_shared_rules(original, (memory_language.RULE,), heading="## Memory save language")
+                updated = merge_shared_rules(original, (rule,), heading=heading)
                 if updated != original:
                     document_files.publish(self, context.scope(owner_id), {AGENTS: original}, {AGENTS: updated})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
-                           (owner_id, memory_language.REVISION))
+                           (owner_id, revision))
         pending = dict(SHARED_REVISIONS)
         for item in applied:
             pending.pop(item["revision"], None)
@@ -1226,7 +1233,6 @@ class Store:
         # The split template supersedes historical rules. Record them once so
         # startup won't append the old inline text to the new AGENTS.md.
         if not template_seeded:
-            from . import document_files, general_context as gc
             context = self.general_context
             # An existing owner's only new rule must not rewrite legacy or personal text.
             if list(pending.values()) != [gc.BATCH_RULE]:

@@ -88,6 +88,8 @@ ENGLISH_SHARED_RULES = tuple(
     if line.startswith("- ")
 )
 ENGLISH_BATCH_RULE, = (rule for rule in ENGLISH_SHARED_RULES if "action=read_many" in rule)
+MEMORY_SEARCH_RULE, = (rule for rule in ENGLISH_SHARED_RULES if "search first with markdown_document" in rule)
+MEMORY_SEARCH_REVISION = "memory-search-first-v1"
 SHARED_RULES = tuple(line for line in _shared_section.splitlines() if line.startswith("- ")) + (BATCH_RULE,)
 SHARED_REVISIONS = {hashlib.sha256(("workspace-v1:" + rule).encode()).hexdigest(): rule for rule in SHARED_RULES}
 # Wording changed only for future keys. Respect keys that already received or edited this rule.

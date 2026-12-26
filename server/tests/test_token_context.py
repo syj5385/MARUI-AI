@@ -223,8 +223,8 @@ async def test_topic_index_is_scoped_bounded_and_selective(server):
     assert "Research" in catalog and "marker" not in catalog and "Private" not in catalog
     assert ctx.topic_catalog("first")[0]=={"file":name,"purpose":"Research"}
     t["selected_topics"]=[name,"AGENTS.md","../secret"]
-    selected=(await server.gateway.general_context_for_turn(t))[3]
-    assert len(selected["files"])==1 and "personal_marker" in str(selected) and "other_marker" not in str(selected)
+    selected=(await server.gateway.general_context_for_turn(t, use_tools=True))[3]
+    assert selected == {"paths": [name]}
     for i in range(50):
         ctx.write_markdown("first",f"knowledge/{i}.md","body only")
     assert len(ctx.subject_index("first"))==32

@@ -274,7 +274,7 @@ async def test_antigravity_acp_session_lifecycle(tmp_path, monkeypatch):
                             response = f'<<<MARUI_FILE {token} {{"name":"data.bin","encoding":"base64"}}\nAAEC\n<<<END_MARUI_FILE {token}>>>'
                         if text == "장기기억을 읽을 수 있어?":
                             lookup = next(block["text"] for block in params["prompt"][1:]
-                                          if block["text"].startswith("Gateway requested general memory"))
+                                          if block["text"].startswith("Gateway memory search hints"))
                             response = lookup.split("\n", 1)[1]
                         if text == "check-key-instructions":
                             response = applied_instructions.get(sid) or "NO_INSTRUCTIONS"

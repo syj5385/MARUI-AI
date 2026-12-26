@@ -361,7 +361,11 @@ async def run(service,turn,signal,args):
             query=args.get("query","")
             if not isinstance(query,str) or (op=="search" and not query.strip()):
                 fail()
+            if op == "search" and name is not None and not isinstance(name, str):
+                fail()
             for key in md.files(root):
+                if op == "search" and name is not None and key != name:
+                    continue
                 if not row and key.startswith("memory/") and db.general_context.uses_knowledge(owner):
                     continue
                 if allowed is not None and key not in allowed:
@@ -377,7 +381,13 @@ async def run(service,turn,signal,args):
                 if op=="list" and not row and key.startswith(meta.FOLDERS) and db.general_context.uses_knowledge(owner):
                     excerpt=meta.description(text) or ""
                 items.append(dict(path=key,revision=md.revision(text),offset=index,excerpt=excerpt))
-            return {"files":items[offset:offset+40],"next_offset":offset+40 if len(items)>offset+40 else None}
+            results = items[offset:offset+40]
+            if op == "search" and scope == "shared" and (versions := turn.get("_topic_versions")) is not None:
+                for item in results:
+                    path, revision = item["path"], item["revision"]
+                    if versions.get(path, (None, False))[0] != revision:
+                        versions[path] = (revision, False)
+            return {"files":results,"next_offset":offset+40 if len(items)>offset+40 else None}
         if op in ("read","history"):
             if not isinstance(name,str) or (allowed is not None and name not in allowed):
                 fail()

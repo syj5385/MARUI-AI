@@ -62,8 +62,8 @@ async def test_dynamic_metadata_and_journal_exclusion(server):
     assert ctx.relevant(owner,"secret_journal")==[]
     for mode in (False,True):
         turn=dict(owner_id=owner,input=json.dumps("자동차"),instant=mode,selected_topics=[journal,path])
-        _,index,_,picked,_=await server.gateway.general_context_for_turn(turn)
-        assert [q["name"] for q in picked["files"]]==[path]
+        _,index,_,picked,_=await server.gateway.general_context_for_turn(turn, use_tools=True)
+        assert picked=={"paths":[path]}
         info=turn["document_context"]["catalog"]
         assert {"file":path,"metadata":{"description":"차량 정보"}} in info
         assert not any(s in str(info)+index for s in (journal,"secret_journal","private-body","Unrelated title","purpose"))
