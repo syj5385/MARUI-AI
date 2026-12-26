@@ -490,6 +490,7 @@
     notify_direct:"대화에서 바로 실행한 도구의 종료 상태를 받습니다. 실행 결과는 대화에서 확인하세요.",
     notify_approval:"대화에서 처리가 필요한 승인 요청을 받습니다. 알림만으로 승인되지 않습니다.",
     notify_requested:"AI에게 요청한 즉시 알림과 예약별로 받기로 한 최종 결과를 받습니다. 자동 실행 결과 설정과 별도로 적용됩니다.",
+    notify_shared:"친구가 공유 대화에 새 메시지를 보냈을 때 알림을 받습니다. Android 앱과 웹 푸시에 모두 적용됩니다.",
     notify_ai:"Instant의 AI 자율 발화 알림을 받습니다.",
     skip_open:"열린 대화에 표시된 예약 결과와 자동 메시지의 알림을 생략합니다. 방해 금지 예외와 별도로 적용됩니다.", failure:"예약이나 도구 실행 실패도 알림으로 받습니다.",
     proactive:"Instant에서 모델이 먼저 말을 걸지 판단하도록 허용합니다. 판단할 때 모델 사용량이 발생합니다.",
@@ -528,6 +529,7 @@
 
     const types=[
       ["notify_requested","AI 직접 알림"],
+      ["notify_shared","친구 공유 대화"],
       ["notify_schedule","일정 및 예약 메시지"], ["notify_tool","예약 도구 실행 결과"],
       ["notify_direct","즉시 실행 도구 결과"], ["notify_approval","승인 요청"], ["notify_ai","AI 자율 발화"]
     ].filter(([key])=>typeof current[key]==="boolean");

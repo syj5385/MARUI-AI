@@ -4030,7 +4030,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if isinstance(value, dict):
             return {"role": "user", "content": value["message"], "attachments": [
                 image_reference(session_id, row["turn_id"], "user", position, file["name"])
-                if file["kind"] == "image" else {"name": file["name"], "kind": file["kind"]}
+                if file["kind"] == "image" else {
+                    "name": file["name"],
+                    "kind": file["kind"],
+                    "url": f"/v1/sessions/{session_id}/turns/{row['turn_id']}/uploads/{position}",
+                }
                 for position, file in enumerate(value["attachments"])
             ]}
         return {"role": "user", "content": value} if value is not None else None
@@ -4388,6 +4392,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     if connection["session_id"] != session_id:
                         raise ApiError("service_channel_inactive", 409)
                 tid = await previous(owner, idem)
+                reused_turn = bool(tid)
                 if not tid and shared_meta and not body.invoke_ai:
                     now = time.time()
                     tid = uid("turn")
@@ -4556,6 +4561,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 )
         if shared_meta:
             friends_broker.publish(session_id, "sync", {"turn_id": tid})
+            if not reused_turn:
+                from . import android_push as _android_push, schedule_push as _schedule_push
+                peer_owner = shared_meta["peer_owner_id"]
+                sender_name = shared_meta["my_name"]
+                async with db.tx():
+                    await _android_push.enqueue_shared_alert(db, session_id, tid, peer_owner, sender_name, body.message)
+                service.wake.set()
+                asyncio.create_task(
+                    _schedule_push.send_shared_web_push(db, peer_owner, session_id, sender_name, body.message)
+                )
         if human_only_turn is not None:
             if body.stream:
                 async def human_stream():
@@ -4566,7 +4581,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             return streaming(session_stream(session_id, tid), tid)
         if body.asynchronous:
             async with db.lock:
-                result = await current_turn(await turn_row(session_id, tid), viewer_owner=owner)
+                row = await turn_row(session_id, tid)
+                result = dict(await current_turn(row, viewer_owner=owner), input=turn_input_payload(session_id, row))
             return JSONResponse(result, 202, headers={"X-Turn-ID": tid})
         _row, result = await wait_turn(session_id, tid)
         return JSONResponse(result, headers={"X-Turn-ID": tid})
@@ -4923,6 +4939,43 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("image_not_found", 404)
         return Response(image["data"], media_type=image["mime"], headers={
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        })
+
+    @app.get("/v1/sessions/{session_id}/turns/{turn_id}/uploads/{position}")
+    async def turn_upload(session_id: str, turn_id: str, position: int, who=Owner):
+        async with db.lock:
+            await session_row_for_member(who["owner_id"], session_id)
+            row = await turn_row(session_id, turn_id)
+            raw = row.get("display_input") or row["input"]
+            value = json.loads(raw) if raw else None
+            files = value["attachments"] if isinstance(value, dict) else []
+            item = files[position] if 0 <= position < len(files) else None
+            data = None
+            if item:
+                upload_id = item.get("upload_id")
+                if upload_id:
+                    stored = await db.one(
+                        "SELECT data FROM chat_uploads WHERE turn_id=? AND upload_id=?",
+                        (turn_id, upload_id),
+                    )
+                    if stored is not None:
+                        data = stored["data"]
+                elif item.get("text") is not None:
+                    data = item["text"].encode("utf-8")
+                elif item.get("kind") == "image" and item.get("frames"):
+                    data = base64.b64decode(item["frames"][0])
+        if item is None or data is None:
+            raise ApiError("attachment_not_found", 404)
+        import mimetypes
+        import urllib.parse
+        name = item.get("name") or f"attachment-{position}"
+        mime = item.get("mime") or mimetypes.guess_type(name)[0] or "application/octet-stream"
+        encoded_name = urllib.parse.quote(name)
+        return Response(data, media_type=mime, headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
             "Cross-Origin-Resource-Policy": "same-origin",
         })
 

@@ -63,6 +63,7 @@ class Settings(Strict):
     notify_approval: bool = True
     notify_ai: bool = True
     notify_requested: bool = True
+    notify_shared: bool = True
 
 
 class Spec(Strict):

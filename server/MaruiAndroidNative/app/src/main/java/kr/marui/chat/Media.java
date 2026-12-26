@@ -415,16 +415,22 @@ final class Media {
         boolean attachment = path.contains("/artifacts/");
         String preview = path + (attachment ? "?preview=true" : "");
         FrameLayout card = new FrameLayout(a);
-        card.setBackground(a.theme.shape(a.theme.bgSurface, 16, true));
-        int pad = a.theme.dp(8);
+        card.setBackground(a.theme.shape(a.theme.bgSurface, 12, true));
+        int pad = a.theme.dp(4);
         card.setPadding(pad, pad, pad, pad);
         card.setClipToOutline(true);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-        clp.topMargin = a.theme.dp(8);
+        int screenW = a.getResources().getDisplayMetrics().widthPixels;
+        int halfBubble = Math.max(
+                a.theme.dp(110),
+                Math.round((screenW - a.theme.dp(32)) * a.theme.percent / 200f));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(halfBubble, -2);
+        clp.topMargin = a.theme.dp(6);
         ImageView image =
                 (ImageView) a.getLayoutInflater().inflate(R.layout.item_image, card, false);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         image.setContentDescription(str(f, "name", "사진"));
-        image.setBackground(a.theme.shape(a.theme.bgSubtle, 12, false));
+        image.setBackground(a.theme.shape(a.theme.bgSubtle, 10, false));
         image.setClipToOutline(true);
         card.addView(image);
         container.addView(card, clp);
@@ -444,13 +450,11 @@ final class Media {
                     a.run(
                             () -> decode(a.api.download(preview, 16 * 1024 * 1024), 1600),
                             full::setImageBitmap);
-                    if (!path.contains("/images/user/")) {
-                        String original = path + (attachment ? "?original_image=true" : "");
-                        page.action(
-                                "저장", () -> download(original, str(f, "name", "photo.jpg"), false));
-                        page.action(
-                                "공유", () -> download(original, str(f, "name", "photo.jpg"), true));
-                    }
+                    String original = path + (attachment ? "?original_image=true" : "");
+                    page.action(
+                            "저장", () -> download(original, str(f, "name", "photo.jpg"), false));
+                    page.action(
+                            "공유", () -> download(original, str(f, "name", "photo.jpg"), true));
                 });
     }
 

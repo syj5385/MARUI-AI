@@ -121,3 +121,37 @@ async def send_pending(db):
                         await db.run("DELETE FROM push_devices WHERE owner_id=? AND endpoint=?", (owner, device["endpoint"]))
             except Exception:
                 continue
+
+
+async def send_shared_web_push(db, recipient_owner_id: str, session_id: str, sender_name: str, preview_text: str):
+    now = time.time()
+    async with db.lock:
+        cfg = await config(db, recipient_owner_id)
+        if not cfg.push or not cfg.notify_shared or quiet(cfg, now):
+            return
+        devices = await db.all("""SELECT d.* FROM push_devices d JOIN clients c USING(owner_id)
+            LEFT JOIN chat_logins l ON l.session_hash=d.login WHERE d.owner_id=? AND c.enabled=1
+            AND (d.login IS NULL OR (l.expires_at>? AND l.key_hash=c.token_hash))""", (recipient_owner_id, now))
+        if not devices:
+            return
+        key = await identity(db)
+    preview = (preview_text or "").strip()[:120]
+    body = f"{sender_name}: {preview}" if cfg.preview and preview else f"{sender_name}님이 새 메시지를 보냈습니다."
+    payload = {"body": body, "url": "/conversions?session=" + session_id, "silent": not cfg.sound}
+    for device in devices:
+        try:
+            await webpush_async(
+                json.loads(device["subscription"]),
+                data=encoded(payload),
+                vapid_private_key=key,
+                vapid_claims={"sub": os.getenv("VAPID_SUBJECT", "https://localhost")},
+                ttl=3600,
+                timeout=10,
+            )
+        except WebPushException as exc:
+            if getattr(exc.response, "status", None) in (404, 410):
+                async with db.tx():
+                    await db.run("DELETE FROM push_devices WHERE owner_id=? AND endpoint=?", (recipient_owner_id, device["endpoint"]))
+        except Exception:
+            continue
+

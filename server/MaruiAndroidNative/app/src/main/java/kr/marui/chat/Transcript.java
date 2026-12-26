@@ -342,15 +342,46 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         ((TextView) root.findViewById(R.id.time)).setText(time(str(t, "created_at")));
         TextView sent = root.findViewById(R.id.requestText);
-        StringBuilder names = new StringBuilder();
-        for (JSONObject f : rows(in, "attachments")) {
-            if (!question.isEmpty() || names.length() > 0) names.append("\n");
-            names.append("📎 ").append(str(f, "name"));
+        LinearLayout userAttachments = root.findViewById(R.id.userAttachments);
+        if (userAttachments != null) userAttachments.removeAllViews();
+        List<JSONObject> userFiles = rows(in, "attachments");
+        boolean hasUserAttachments = false;
+        if (userAttachments != null) {
+            for (JSONObject f : userFiles) {
+                if (str(f, "kind").equals("image") && f.has("url")) {
+                    a.media.thumbnail(userAttachments, f);
+                    hasUserAttachments = true;
+                } else {
+                    String fname = str(f, "name", "첨부 파일");
+                    String furl = str(f, "url");
+                    TextView chip = new TextView(a);
+                    chip.setText("📎 " + fname);
+                    chip.setTextSize(13f);
+                    chip.setTextColor(theme.textMain);
+                    chip.setTypeface(theme.face, Typeface.BOLD);
+                    chip.setBackground(theme.shape(theme.bgSurface, 10, true));
+                    chip.setPadding(theme.dp(10), theme.dp(6), theme.dp(10), theme.dp(6));
+                    if (!furl.isEmpty()) {
+                        chip.setOnClickListener(
+                                v ->
+                                        Page.confirm(
+                                                a,
+                                                "\"" + fname + "\" 파일을 저장할까요?",
+                                                "저장",
+                                                () -> a.media.download(furl, fname, false)));
+                    }
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+                    clp.topMargin = theme.dp(6);
+                    userAttachments.addView(chip, clp);
+                    hasUserAttachments = true;
+                }
+            }
+            userAttachments.setVisibility(hasUserAttachments ? View.VISIBLE : View.GONE);
         }
         // Resetting selectable text also resets its selection during a Plan refresh.
-        String request = question + names;
-        if (!tid.equals(sent.getTag(R.id.requestText)) || !request.contentEquals(sent.getText())) {
-            sent.setText(request);
+        sent.setVisibility(question.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!tid.equals(sent.getTag(R.id.requestText)) || !question.contentEquals(sent.getText())) {
+            sent.setText(question);
             sent.setTag(R.id.requestText, tid);
         }
         click(root, R.id.copy, () -> a.copy(question));
@@ -460,8 +491,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         List<JSONObject> files = rows(m, "attachments");
         for (JSONObject f : rows(m, "images")) a.media.thumbnail(media, f);
-        for (JSONObject f : rows(in, "attachments"))
-            if (str(f, "kind").equals("image") && f.has("url")) a.media.thumbnail(extra, f);
         boolean expense = false;
         for (JSONObject f : files) {
             if ("shared_expense".equals(str(f, "template"))) {

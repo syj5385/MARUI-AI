@@ -165,6 +165,48 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     guest_delete = await client.delete(f"/v1/sessions/{sid}", headers=guest_headers)
     assert guest_delete.status_code == 404
 
+    # 9. Shared notification setting (notify_shared) + Android shared alert delivery
+    ov = (await client.get("/v1/sessions/automation/overview", headers=guest_headers)).json()
+    assert ov["settings"]["notify_shared"] is True
+    # Ensure quiet hours don't block the test
+    s_on = {**ov["settings"], "quiet": False, "notify_shared": True, "preview": True}
+    assert (await client.put("/v1/sessions/automation/settings?keep_web_push=true", headers=guest_headers, json=s_on)).status_code == 200
+    cursor = (await client.get("/v1/sessions/automation/android/notifications", headers=guest_headers)).json()["cursor"]
+    sent_notif = await client.post(
+        f"/v1/sessions/{sid}/chat",
+        headers=master_headers,
+        json={"message": "알림 테스트 메시지"},
+    )
+    assert sent_notif.status_code == 200
+    events_on = (await client.get(f"/v1/sessions/automation/android/notifications?after={cursor}", headers=guest_headers)).json()
+    assert any("마스터영준" in item["body"] and "알림 테스트 메시지" in item["body"] for item in events_on["data"])
+
+    # Disable notify_shared -> peer alert filtered out
+    s_off = {**s_on, "notify_shared": False}
+    assert (await client.put("/v1/sessions/automation/settings?keep_web_push=true", headers=guest_headers, json=s_off)).status_code == 200
+    cursor2 = events_on["cursor"]
+    assert (await client.post(f"/v1/sessions/{sid}/chat", headers=master_headers, json={"message": "알림 꺼짐 테스트"})).status_code == 200
+    events_off = (await client.get(f"/v1/sessions/automation/android/notifications?after={cursor2}", headers=guest_headers)).json()
+    assert events_off["data"] == []
+
+    # 10. User file attachment download endpoint (/uploads/{position}) works for both master & guest
+    import base64
+    file_b64 = base64.b64encode(b"hello marui file").decode()
+    up_res = await client.post(
+        f"/v1/sessions/{sid}/chat",
+        headers=master_headers,
+        json={
+            "message": "파일 확인해줘",
+            "attachments": [{"name": "memo.txt", "kind": "text", "data": file_b64}],
+        },
+    )
+    assert up_res.status_code == 200, up_res.text
+    att_url = up_res.json()["input"]["attachments"][0]["url"]
+    assert "/uploads/0" in att_url
+    dl = await client.get(att_url, headers=guest_headers)
+    assert dl.status_code == 200
+    assert dl.content == b"hello marui file"
+
 
 def test_ai_mention_regex():
     assert friends.has_ai_mention("@ai 안녕") is True

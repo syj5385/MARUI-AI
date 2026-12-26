@@ -1977,7 +1977,8 @@ function appendImages(article, files, assistant) {
     previews.set(button, item);
     if (file.frames?.[0]) {
       const bytes = Uint8Array.from(atob(file.frames[0]), (character) => character.charCodeAt(0));
-      item.src = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+      item.blob = new Blob([bytes], { type: "image/jpeg" });
+      item.src = URL.createObjectURL(item.blob);
       preview.src = item.src;
       preview.hidden = false;
       label.hidden = true;
@@ -2883,7 +2884,7 @@ async function openImage(item) {
       }
       if (viewedImage !== item || !viewer.open) return;
     }
-    el("image-save").hidden = el("image-share").hidden = !item.assistant;
+    el("image-save").hidden = el("image-share").hidden = false;
   } catch {
     if (viewedImage === item && viewer.open) notice("image-status", "사진을 불러오지 못했습니다. 닫은 뒤 다시 열어 주세요.");
   }
@@ -2891,7 +2892,7 @@ async function openImage(item) {
 
 async function imageAction(action) {
   const item = viewedImage;
-  if (!item?.assistant) return;
+  if (!item) return;
   if (maruiAndroid) {
     if (item.file.kind === "file" && !navigator.userAgent.includes("MaruiAndroidArtifactImages")) {
       if (action === "save" && nativeFileDownloads) top.location.assign("/conversions/file-action?" + new URLSearchParams({ file: item.file.url }));
@@ -3001,7 +3002,34 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
   if (isHuman && files.length) {
     const list = node("ul", "attachment-list");
     for (const file of files) {
-      if (file.kind !== "image" || !(file.url || file.frames?.[0])) list.append(node("li", "", file.name));
+      if (file.kind !== "image" || !(file.url || file.frames?.[0])) {
+        const li = node("li");
+        if (file.url) {
+          const btn = node("button", "attachment-file-btn", "📎 " + file.name);
+          btn.type = "button";
+          btn.addEventListener("click", async () => {
+            if (!confirm(`"${file.name}" 파일을 저장할까요?`)) return;
+            try {
+              const res = await request(file.url);
+              const blob = await res.blob();
+              const href = URL.createObjectURL(blob);
+              const link = node("a");
+              link.href = href;
+              link.download = file.name;
+              document.body.append(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(href), 5000);
+            } catch (err) {
+              showFeedback(describe(err), true);
+            }
+          });
+          li.append(btn);
+        } else {
+          li.textContent = "📎 " + file.name;
+        }
+        list.append(li);
+      }
     }
     if (list.childElementCount) article.append(list);
   }
@@ -5307,9 +5335,10 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       attachments = [];
       drawAttachments();
     }
+    const sentFiles = turn.input?.attachments?.length ? turn.input.attachments : files;
     if (turn.human_only) {
       if (token === viewToken && selected?.session_id === targetSession.session_id) {
-        const userEl = appendMessage("user", message, files, turn.created_at).parentElement;
+        const userEl = appendMessage("user", message, sentFiles, turn.created_at).parentElement;
         if (turn.turn_id) userEl.dataset.turnId = turn.turn_id;
         scrollToEnd();
         if (!keepOpen && !clarificationTurn) setPromptCollapsed(true);
@@ -5323,7 +5352,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     const isFollowupQueued = activeTurnsFor(targetSession.session_id).some((item) => !item.superseded);
     if (token === viewToken && selected?.session_id === targetSession.session_id) {
       if (!isFollowupQueued) {
-        userEl = appendMessage("user", message, files, turn.created_at).parentElement;
+        userEl = appendMessage("user", message, sentFiles, turn.created_at).parentElement;
         textEl = appendMessage("assistant", "");
         scrollToEnd();
       }

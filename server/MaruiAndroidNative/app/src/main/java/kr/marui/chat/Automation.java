@@ -262,11 +262,13 @@ final class Automation {
                             Delivery.registered(a),
                             () -> deviceSettings(refreshDeviceRow));
 
-            if (settings.has("notify_requested") || settings.has("notify_schedule") || settings.has("notify_tool")
+            if (settings.has("notify_requested") || settings.has("notify_shared")
+                    || settings.has("notify_schedule") || settings.has("notify_tool")
                     || settings.has("notify_direct") || settings.has("notify_approval") || settings.has("notify_ai")) {
                 p.sectionLabel("Android 알림 종류");
                 activeCard[0] = p.cardList();
                 option.accept("notify_requested", "AI 직접 알림");
+                option.accept("notify_shared", "친구 공유 대화");
                 option.accept("notify_schedule", "일정 및 예약 메시지");
                 option.accept("notify_tool", "예약 도구 실행 결과");
                 option.accept("notify_direct", "즉시 실행 도구 결과");

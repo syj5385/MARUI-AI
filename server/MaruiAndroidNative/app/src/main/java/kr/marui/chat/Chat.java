@@ -887,7 +887,8 @@ final class Chat {
                                     "POST",
                                     Media.Upload.prepare(a.getContentResolver(), payload, files),
                                     request);
-                    turn.put("input", obj("content", sent, "attachments", files));
+                    if (!turn.has("input") || turn.isNull("input"))
+                        turn.put("input", obj("content", sent, "attachments", files));
                     return obj("session", target, "turn", turn);
                 },
                 r -> {
