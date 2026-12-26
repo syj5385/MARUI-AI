@@ -32,6 +32,7 @@ _BADGING_RE = re.compile(
     r"package:\s+name='([^']+)'\s+versionCode='(\d+)'\s+versionName='([^']+)'"
 )
 UPDATE_URL = "http://127.0.0.1:8000/v1/android/update"
+MAX_VERSION_CODE = 2_100_000_000
 
 
 def gateway_release(container: str) -> dict:
@@ -43,6 +44,25 @@ def require_newer(release: dict, version_code: int) -> None:
     current = release.get("version_code", 0)
     if version_code <= current or version_code < 1:
         raise ValueError(f"versionCode {version_code} must be greater than the deployed versionCode {current}.")
+
+
+def next_release_version(release: dict, initial_code: int, initial_name: str) -> tuple[int, str]:
+    if release.get("available") is False:
+        if 1 <= initial_code <= MAX_VERSION_CODE and re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", initial_name):
+            return initial_code, initial_name
+        raise ValueError("The initial APK version in Gradle is invalid.")
+
+    code = release.get("version_code")
+    name = release.get("version_name")
+    if release.get("available") is not True or type(code) is not int or not 1 <= code < MAX_VERSION_CODE:
+        raise ValueError("The Gateway did not return an incrementable Android versionCode.")
+    if not isinstance(name, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", name):
+        raise ValueError("The deployed Android versionName must contain only dot-separated numbers.")
+    prefix, dot, last = name.rpartition(".")
+    next_name = f"{prefix}{dot}{int(last) + 1}"
+    if len(next_name) > 64:
+        raise ValueError("The next Android versionName exceeds the Gateway's 64-character limit.")
+    return code + 1, next_name
 
 
 def verify_gateway_download(container: str, manifest: dict) -> None:
@@ -273,9 +293,21 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep previous APK files in --dest instead of removing them.",
     )
     parser.add_argument("--require-newer", type=int, help="Check a proposed versionCode against the running Gateway.")
+    parser.add_argument("--next-release-version", action="store_true",
+                        help="Print the next Gateway version as 'code name', using the given version for the first release.")
     parser.add_argument("--automated-release", action="store_true",
                         help="Require a newer version, preserve update policy and verify the Gateway download.")
     args = parser.parse_args(argv)
+
+    if args.next_release_version:
+        if not args.container or args.version_code is None or args.version_name is None:
+            parser.error("--next-release-version requires --container, --version-code and --version-name.")
+        try:
+            code, name = next_release_version(gateway_release(args.container), args.version_code, args.version_name)
+        except (ValueError, subprocess.CalledProcessError) as error:
+            parser.error(f"Could not resolve the next APK version: {error}")
+        print(code, name)
+        return 0
 
     if args.require_newer is not None:
         if not args.container:

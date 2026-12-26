@@ -202,7 +202,7 @@ Instant는 최근 대화 30건부터 표시합니다. 맨 위까지 스크롤하
 
 디버그 APK는 `app/build/outputs/apk/debug/app-debug.apk`에 생성된다. 서명 키를 프로젝트에 포함하지 않는다. 배포용 서명과 업데이트 정책은 별도다.
 
-서버 자동 배포를 포함하는 PR에서는 `versionCode`를 운영 APK보다 높이고 `versionName`을 갱신한다. 서명과 배포 전 검증은 [GitHub Actions 배포](../README.md#github-actions-배포)를 따른다.
+자동 게시용 릴리스 빌드는 운영 Gateway의 현재 `versionCode`와 `versionName`으로 다음 버전을 정한다. 디버그 빌드와 배포 없이 검증하는 빌드는 Gradle 기본값을 사용한다. 서명과 배포 전 검증은 [GitHub Actions 배포](../README.md#github-actions-배포)를 따른다.
 
 서버 주소는 기존 Android 앱과 같은 `Gateway.ORIGIN`이다. 서버 교체 시 `res/xml/network_security_config.xml`의 허용 호스트 및 `res/raw/caddy_root_ca.crt` 공개 CA도 함께 확인한다. 로그인 화면에서 키 발급과 서버 안내를 누르면 외부 브라우저가 열린다. 로그인 성공 후 Android Keystore로 암호화한 키로 자동 연결한다. 앱 알림은 설정 → 알림 설정에서 별도로 켠다.
 

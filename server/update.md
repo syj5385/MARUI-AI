@@ -4,6 +4,15 @@
 
 ## 2026-12-26 (KST)
 
+### 이미지가 포함된 긴 Codex 대화 재개 복구
+
+- Codex 대화를 다시 열거나 분기할 때 스레드 메타데이터만 받아오도록 변경했습니다. 이미지가 포함된 전체 기록이 RPC 크기 한도를 넘어 연결이 끊기던 문제를 해결했으며, 기존 대화 기록은 그대로 사용합니다.
+
+### GitHub Actions APK 배포 버전 자동 증가
+
+- 게시용 APK의 `versionCode`와 숫자형 `versionName`의 마지막 값을 운영 Gateway의 배포 버전에서 각각 1 올립니다. 첫 게시와 검증 전용 빌드는 Gradle 기본 버전을 사용합니다.
+- APK에 실제로 들어간 버전과 서명을 검증하고, Gateway 게시와 다운로드 검증을 통과한 버전으로 GitHub Release를 생성합니다.
+
 ### Mac GitHub Actions 빌드와 배포 수정
 
 - Docker Desktop 빌드에서 macOS 로그인 키체인 의존성을 제거했습니다. Gateway와 Android는 병합된 커밋을 빌드하며, 수동 실행에 별도 빌드·서명 검증 모드를 추가했습니다.

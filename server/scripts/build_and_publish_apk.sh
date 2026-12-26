@@ -6,6 +6,7 @@ set -euo pipefail
 
 REPO_DIR="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer}"
 SERVER_DIR="${MARUI_SERVER_DIR:-$REPO_DIR/server}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ANDROID_DIR="${MARUI_ANDROID_DIR:-$SERVER_DIR/MaruiAndroidNative}"
 GATEWAY_CONTAINER="${MARUI_GATEWAY_CONTAINER:-llm-gateway-gateway-1}"
 EXPECTED_CERT_SHA256="14c291a0af307ef73dcd3a9f59b75b02dc14f4d04f3225e5301f82d9626493bf"
@@ -133,10 +134,15 @@ done
 GRADLE_FILE="$ANDROID_DIR/app/build.gradle.kts"
 VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$GRADLE_FILE")"
 VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$GRADLE_FILE")"
-[[ "$VERSION_CODE" =~ ^[0-9]+$ && "$VERSION_NAME" =~ ^[A-Za-z0-9._+-]+$ ]] || die "Invalid release version in $GRADLE_FILE."
 if [[ "$SKIP_PUBLISH" != "1" ]]; then
-  python3 "$SERVER_DIR/scripts/publish_android_apk.py" --container "$GATEWAY_CONTAINER" --require-newer "$VERSION_CODE"
+  resolved_version="$(python3 "$SCRIPT_DIR/publish_android_apk.py" --container "$GATEWAY_CONTAINER" \
+    --next-release-version --version-code "$VERSION_CODE" --version-name "$VERSION_NAME")"
+  read -r VERSION_CODE VERSION_NAME <<< "$resolved_version"
+elif [[ -n "${MARUI_APK_BUILD_VERSION_CODE:-}" || -n "${MARUI_APK_BUILD_VERSION_NAME:-}" ]]; then
+  VERSION_CODE="${MARUI_APK_BUILD_VERSION_CODE:-}"
+  VERSION_NAME="${MARUI_APK_BUILD_VERSION_NAME:-}"
 fi
+[[ "$VERSION_CODE" =~ ^[0-9]+$ && "$VERSION_NAME" =~ ^[A-Za-z0-9._+-]+$ ]] || die "Invalid APK build version."
 
 # A Mac deployment can use the installed Linux Android SDK image.
 if [[ -n "${MARUI_ANDROID_BUILDER_IMAGE:-}" ]]; then
@@ -153,7 +159,7 @@ if [[ -n "${MARUI_ANDROID_BUILDER_IMAGE:-}" ]]; then
     --mount "type=bind,src=$ANDROID_DIR,dst=/src,readonly"
     --mount "type=bind,src=$WORK_DIR/output,dst=/out"
     --mount "type=bind,src=$KEYSTORE_PATH,dst=/run/marui-keystore,readonly"
-    --mount "type=bind,src=$SERVER_DIR/scripts/build_and_publish_apk.sh,dst=/build-apk.sh,readonly"
+    --mount "type=bind,src=$SCRIPT_DIR/build_and_publish_apk.sh,dst=/build-apk.sh,readonly"
     --mount "type=volume,src=${MARUI_ANDROID_GRADLE_VOLUME:-llm-gateway-android-gradle},dst=/root/.gradle"
   )
   if [[ -n "${MARUI_KEYSTORE_PASSWORD:-}" ]]; then
@@ -169,6 +175,7 @@ if [[ -n "${MARUI_ANDROID_BUILDER_IMAGE:-}" ]]; then
   log "Building and signing with $MARUI_ANDROID_BUILDER_IMAGE..."
   docker run --rm "${mounts[@]}" \
     -e MARUI_KEYSTORE_PASSWORD -e MARUI_KEY_PASSWORD -e "MARUI_KEY_ALIAS=$KEY_ALIAS" \
+    -e "MARUI_APK_BUILD_VERSION_CODE=$VERSION_CODE" -e "MARUI_APK_BUILD_VERSION_NAME=$VERSION_NAME" \
     -e "MARUI_SKIP_TESTS=$SKIP_TESTS" "$MARUI_ANDROID_BUILDER_IMAGE" bash -euo pipefail -c '
       mkdir /work
       tar -C /src --exclude=./.gradle --exclude=./app/build --exclude=./build --exclude=./local.properties -cf - . |
@@ -225,12 +232,13 @@ KEY_PASSWORD="${MARUI_KEY_PASSWORD:-${ANDROID_KEY_PASSWORD:-$KEYSTORE_PASSWORD}}
 
 # Build release APK (and run unit tests unless skipped)
 cd "$ANDROID_DIR"
+GRADLE_ARGS=("--no-daemon" "-PmaruiReleaseVersionCode=$VERSION_CODE" "-PmaruiReleaseVersionName=$VERSION_NAME")
 if [[ "$SKIP_TESTS" != "1" ]]; then
   log "Running Gradle unit tests and release build..."
-  ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+  ./gradlew "${GRADLE_ARGS[@]}" :app:testDebugUnitTest :app:assembleRelease
 else
   log "Running Gradle release build (skipping unit tests)..."
-  ./gradlew --no-daemon :app:assembleRelease
+  ./gradlew "${GRADLE_ARGS[@]}" :app:assembleRelease
 fi
 
 RELEASE_OUT_DIR="$ANDROID_DIR/app/build/outputs/apk/release"
@@ -242,6 +250,11 @@ elif [[ -f "$RELEASE_OUT_DIR/app-release.apk" ]]; then
 else
   die "Release APK not found in $RELEASE_OUT_DIR"
 fi
+
+APK_BADGING="$("$BUILD_TOOLS_DIR/aapt2" dump badging "$RAW_APK")"
+EXPECTED_PACKAGE="package: name='kr.marui.chat.nativeapp' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
+[[ "$APK_BADGING" == "$EXPECTED_PACKAGE "* || "$APK_BADGING" == "$EXPECTED_PACKAGE"$'\n'* ]] \
+  || die "The built APK does not contain the expected package and version."
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -297,7 +310,7 @@ fi
 if [[ "$SKIP_PUBLISH" != "1" ]]; then
   log "Publishing APK into container $GATEWAY_CONTAINER..."
   PUBLISH_CMD=(
-    python3 "$SERVER_DIR/scripts/publish_android_apk.py"
+    python3 "$SCRIPT_DIR/publish_android_apk.py"
     "$SIGNED_APK"
     --version-code "$VERSION_CODE"
     --version-name "$VERSION_NAME"
@@ -313,6 +326,10 @@ if [[ "$SKIP_PUBLISH" != "1" ]]; then
     PUBLISH_CMD+=(--notes "$NOTES")
   fi
   "${PUBLISH_CMD[@]}"
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'version_code=%s\nversion_name=%s\n' "$VERSION_CODE" "$VERSION_NAME" >> "$GITHUB_OUTPUT"
+  fi
+  log "APK build and publish completed successfully."
+else
+  log "APK build verification completed successfully."
 fi
-
-log "APK build and publish completed successfully."

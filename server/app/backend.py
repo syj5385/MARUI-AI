@@ -403,7 +403,8 @@ class Codex:
             elif tools:
                 params["dynamicTools"] = [TERMINAL_SPEC]
         if old:
-            params["threadId"] = old
+            # The provider retains the conversation. Only the thread ID is used here.
+            params.update(threadId=old, excludeTurns=True)
             method = "thread/fork" if fork else "thread/resume"
         else:
             params["ephemeral"] = ephemeral

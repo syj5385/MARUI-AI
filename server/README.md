@@ -26,10 +26,15 @@ python3 scripts/publish_android_apk.py app-release.apk \
 
 `main`이 갱신되면 Mac의 self-hosted Runner에서 변경된 Gateway 서비스와 `MaruiAndroidNative`를 배포합니다. 병합 전 PR 검사는 GitHub 호스팅 Runner에서 실행합니다. PR 병합으로만 배포하려면 GitHub에서 `main`에 PR을 요구하는 규칙을 설정합니다.
 
-- 운영 저장소는 기본적으로 `~/Desktop/LLMServer`입니다. 별도 경로는 저장소 변수 `MARUI_REPO_DIR`로 지정합니다. 운영 저장소의 `main`은 작업의 커밋까지 fast-forward할 수 있어야 합니다. 운영 Compose 목록은 `MARUI_COMPOSE_FILES`로 지정할 수 있습니다.
+- 운영 저장소는 기본적으로 `~/Desktop/LLMServer`입니다. 별도 경로는 저장소 변수 `MARUI_REPO_DIR`로 지정합니다. 운영 저장소의 `main`은 작업의 커밋까지 fast-forward할 수 있어야 합니다. `server/`에 커밋되지 않은 변경이 있으면 배포가 중단되므로 개발은 별도 작업 복제본에서 진행합니다. 운영 Compose 목록은 `MARUI_COMPOSE_FILES`로 지정할 수 있습니다.
 - Runner는 Docker Desktop의 `desktop-linux` 컨텍스트와 로컬 `household-ledger-android-builder:1` 이미지를 사용합니다. 빌더를 바꾸려면 `MARUI_ANDROID_BUILDER_IMAGE`를 설정합니다. 공개 베이스 이미지는 Runner의 해당 작업에서 키체인 없이 가져옵니다. 서명에는 기본적으로 `~/.android/marui-release/` 아래 기존 키와 암호 파일을 사용합니다.
-- 앱 배포 PR에서 `app/build.gradle.kts`의 `versionCode`를 운영 버전보다 높이고 `versionName`을 갱신합니다. 배포는 기존 최소 지원 버전과 강제 업데이트 설정을 유지하며, 서버의 업데이트 응답과 내려받은 APK를 검사합니다.
-- Actions의 **Run workflow**에서 **Build and verify selected components without deploying**를 선택하면 별도 Gateway 검증 이미지를 빌드하거나 단위 테스트와 서명 검증을 실행합니다. 운영 컨테이너 재시작, APK 게시, GitHub Release 생성을 건너뜁니다.
+- APK를 게시할 때 운영 Gateway에서 현재 버전을 조회합니다. `versionCode`와 숫자로 된 `versionName`의 마지막 자리 값을 각각 1 올립니다. 예를 들어 `1.0.17` / `69`는 `1.0.18` / `70`이 됩니다. 첫 게시에는 Gradle 기본값을 사용하며, Gradle 파일에는 버전 증가분을 기록하지 않습니다.
+- 배포는 기존 최소 지원 버전과 강제 업데이트 설정을 유지합니다. 빌드된 APK의 버전과 서명을 검사한 뒤 게시하고, 다운로드 검증을 통과한 버전으로 GitHub Release를 만듭니다.
+- Actions의 **Run workflow**에서 **Build and verify selected components without deploying**를 선택하면 별도 Gateway 검증 이미지를 빌드하거나 Gradle 기본 버전으로 단위 테스트와 서명 검증을 실행합니다. 운영 컨테이너 재시작, APK 게시, GitHub Release 생성을 건너뜁니다.
+
+## Codex 대화 재개
+
+Gateway는 기존 대화를 재개하거나 분기할 때 Codex에서 스레드 메타데이터만 받아옵니다. Codex에 보관된 대화 기록은 이어서 사용하며, Gateway에 이미지가 포함된 전체 기록을 다시 전송할 필요가 없습니다.
 
 ## 일반 대화와 Instant 기본 지침
 
