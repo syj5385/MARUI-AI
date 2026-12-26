@@ -98,6 +98,19 @@ def test_selected_memory_prompt_uses_search_hints_and_invalidates_stale_text():
     assert json.loads(rendered) == result
 
 
+def test_tool_discovery_order_reaches_model_in_shared_chats():
+    from app.markdown_edit import TOOL_DISCOVERY_ORDER
+    from app.service import general_base_messages
+    from app.tool_library import COMMON_SPECS
+
+    messages = general_base_messages(None, "", documents={}, catalog=[])
+    assert TOOL_DISCOVERY_ORDER in "\n".join(messages.values())
+    assert "alongside the memory search when the name is already known" in TOOL_DISCOVERY_ORDER
+    assert "search memory first" in TOOL_DISCOVERY_ORDER
+    search = next(spec for spec in COMMON_SPECS if spec["name"] == "tool_search")
+    assert "search that memory before searching the tool catalog" in search["description"]
+
+
 @pytest.mark.parametrize("phrase", ["이번만", "이번에만", "이번 한 번만", "이번 답변만"])
 def test_one_turn_scope_blocks_memory_without_disabling_future_turns(phrase):
     from app.general_instructions import visible_request,memory_veto

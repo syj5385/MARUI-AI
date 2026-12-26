@@ -10,6 +10,14 @@ SEARCH_FIRST = (
     "the user requests the body, or a procedure or edit requires the original text. "
     "A failed or incomplete search does not establish absence."
 )
+TOOL_DISCOVERY_ORDER = (
+    "When a request needs shared memory and tool discovery, use tool_search with the exact tool name "
+    "alongside the memory search when the name is already known and the searches are independent. "
+    "Submit both in one parallel batch when supported. "
+    "When the tool name is unknown and memory might identify it, search memory first, then search "
+    "for the exact tool name in the excerpt or use its shortest distinctive service name. "
+    "Use the normal tool discovery flow if memory does not identify the tool."
+)
 FIELDS={
     "path":{"type":"string","description":"Relative .md path within the specified workspace. Directories are implicit."},
     "expected_revision":{"type":"string","description":"Latest read revision, or 'missing' for a deleted path when restoring."},
