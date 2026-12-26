@@ -30,6 +30,18 @@ android {
     }
 }
 
+val releaseVersionCode = providers.gradleProperty("maruiReleaseVersionCode").map(String::toInt)
+val releaseVersionName = providers.gradleProperty("maruiReleaseVersionName")
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { output ->
+            if (releaseVersionCode.isPresent) output.versionCode.set(releaseVersionCode)
+            if (releaseVersionName.isPresent) output.versionName.set(releaseVersionName)
+        }
+    }
+}
+
 dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
