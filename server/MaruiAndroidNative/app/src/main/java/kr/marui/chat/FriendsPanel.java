@@ -98,6 +98,7 @@ final class FriendsPanel {
                 data -> {
                     p.body.setBackgroundColor(t.bgBase);
                     JSONObject me = data.optJSONObject("me");
+                    if (a.account != null) a.account.edit().putString("profile_display_name",str(me,"display_name")).apply();
                     p.bar("새로고침", () -> loadFriendsPage(p, lastQuery), null);
 
                     // 1. 내 표시 이름 프로필 카드

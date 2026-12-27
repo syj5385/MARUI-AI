@@ -18,6 +18,7 @@ import java.util.*;
 final class Chat {
     static final class Draft {
         String text = "", reason = "", idempotency, createKey, signature;
+        int widgetId;
         boolean firstRequest, selectedModel;
         JSONObject model;
         boolean plan;
@@ -259,6 +260,7 @@ final class Chat {
     }
 
     void reset() {
+        replyWidget=0;
         detach();
         current = obj();
         draft = new Draft();
@@ -914,6 +916,12 @@ final class Chat {
                         pollRemote(request, stamp);
                     } else {
                         JSONObject turn = child(r, "turn");
+                        if(d.widgetId>0 && fresh) {
+                            widgetTurn=str(turn,"turn_id");
+                            replyWidget=d.widgetId;
+                            d.widgetId=0;
+                            widgetResult(turn);
+                        }
                         transcript.upsert(turn, true);
                         queue();
                         if (!turn.optBoolean("human_only")) watch(str(turn, "turn_id"));
@@ -1346,7 +1354,23 @@ final class Chat {
         a.theme.paint(saveBtn);
     }
 
+    private String widgetTurn="";
+    private int replyWidget;
+
+    void privateWidgetTurn(String id) {
+        if(widgetTurn.equals(id)) replyWidget=0;
+    }
+
+    private void widgetResult(JSONObject turn) {
+        if(replyWidget==0 || widgetTurn.isEmpty() || !widgetTurn.equals(str(turn,"turn_id"))
+                || !"completed".equals(str(turn,"status")))return;
+        if(!isInstant() && !isService() && current.isNull("shared") && !a.account.getBoolean("mobile:"+widgetTurn,false))
+            RequestWidget.reply(a,replyWidget,str(child(turn,"message"),"content"));
+        replyWidget=0;
+    }
+
     void update(JSONObject turn) {
+        widgetResult(turn);
         if (hidden.contains(str(turn, "turn_id"))) return;
         transcript.upsert(turn, true);
         queue();

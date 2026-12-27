@@ -241,12 +241,17 @@ final class MobileStore {
 
     private JSONArray select(String kind, JSONObject f, JSONObject grant) throws Exception {
         JSONObject cfg = get("settings");
-        long floor = Math.max(f.optLong("from"),cutoff(cfg,kind,System.currentTimeMillis())+1);
+        long now=System.currentTimeMillis();
+        boolean combined=grant==null && "all".equals(kind);
+        long floor=Math.max(f.optLong("from"),combined?0:cutoff(cfg,kind,now)+1);
         int skip = Math.max(0,f.optInt("offset"));
         int limit = Math.min(grant == null ? 200 : 50, f.optInt("limit",50));
         JSONArray list = new JSONArray();
-        try (Cursor r = db.rawQuery("SELECT id,at,source,direction,body FROM records WHERE hidden=0 AND kind=? AND at>=? AND at<? ORDER BY at DESC,id",
-                new String[]{kind,String.valueOf(floor),String.valueOf(f.optLong("to",Long.MAX_VALUE))})) {
+        String end=String.valueOf(f.optLong("to",Long.MAX_VALUE));
+        String[] args=combined?new String[]{String.valueOf(floor),end}:new String[]{kind,String.valueOf(floor),end};
+        String sql="SELECT id,at,source,direction,body,kind FROM records WHERE hidden=0 "
+                +(combined?"":"AND kind=? ")+"AND at>=? AND at<? ORDER BY at DESC,id";
+        try (Cursor r = db.rawQuery(sql,args)) {
             while (list.length()<limit && r.moveToNext()) {
                 String id=r.getString(0), src=r.getString(2), dir=r.getString(3), body=r.getString(4);
                 if (grant!=null) {
@@ -255,9 +260,15 @@ final class MobileStore {
                     if (kind.equals("sms")) src = protect(cfg,src,true);
                     if (body==null || src==null) continue;
                 }
-                if (!src.equals(str(f,"source",src)) || !dir.equals(str(f,"direction",dir))
+                String actual=r.getString(5);
+                if(combined && r.getLong(1)<=cutoff(cfg,actual,now))continue;
+                String source=str(f,"source",src);
+                if(combined && actual.equals("sms") && f.has("source"))source=phone(source);
+                if (!src.equals(source) || !dir.equals(str(f,"direction",dir))
                         || !id.equals(str(f,"id",id)) || !body.contains(str(f,"query")) || skip-- > 0) continue;
-                list.put(obj("id",id,"at",r.getLong(1),"source",src,"direction",dir,"body",body));
+                JSONObject record=obj("id",id,"at",r.getLong(1),"source",src,"direction",dir,"body",body);
+                if (grant==null) record.put("kind",actual);
+                list.put(record);
             }
         }
         return list;
@@ -272,6 +283,14 @@ final class MobileStore {
     }
 
     synchronized int remove(String kind, Set<String> ids, String source, String scope) throws Exception {
+        if ("all".equals(kind) && scope==null && ids!=null) {
+            db.beginTransaction();
+            try {
+                int count=remove("sms",ids,source,null)+remove("notification",ids,source,null);
+                db.setTransactionSuccessful();
+                return count;
+            } finally { db.endTransaction(); }
+        }
         JSONObject grant = scope==null ? null : get("grant:"+scope);
         if (grant!=null && (!grant.optBoolean(kind+"Delete") || ids==null)) throw new SecurityException();
         db.beginTransaction();

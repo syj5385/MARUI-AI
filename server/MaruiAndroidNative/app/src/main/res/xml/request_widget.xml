@@ -1,0 +1,9 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="280dp" android:minHeight="140dp"
+    android:targetCellWidth="4" android:targetCellHeight="2"
+    android:minResizeWidth="260dp" android:minResizeHeight="138dp"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"
+    android:initialLayout="@layout/widget_loading"
+    android:configure="kr.marui.chat.WidgetSettings"
+    android:widgetFeatures="reconfigurable"
+    android:updatePeriodMillis="0" />

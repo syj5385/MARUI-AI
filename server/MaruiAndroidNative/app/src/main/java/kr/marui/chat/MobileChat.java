@@ -88,18 +88,20 @@ final class MobileChat {
         String turn=watcher.id, kind=str(result,"delete");
         List<JSONObject> items=rows(result,"items");
         if (items.isEmpty()) {respond(task,turn,token,obj("count",0));return;}
-        Page p=new Page(a,"수집 기록 삭제");
+        Page p=new Page(a,"수집 기록 삭제",Page.Size.SHEET);
+        MobileUi ui=new MobileUi(p);
+        ui.note("","선택된 복사본은 이 기기의 모든 키에서 삭제됩니다. 원래 문자와 알림은 유지됩니다.");
         Set<String> ids=new HashSet<>();
         for (JSONObject row:items) {
             ids.add(str(row,"id"));
-            p.text(str(row,"source")+"\n"+str(row,"body"));
+            ui.note(str(row,"source"),str(row,"body"));
         }
         boolean[] decided={false};
         p.dialog.setOnCancelListener(dialog->{
             if (!decided[0]) respond(task,turn,token,obj("error","mobile_cancelled"));
         });
-        p.action("취소",p.dialog::cancel);
-        p.action(ids.size()+"건 삭제",()->{
+        ui.action("취소","btn-outline",p.dialog::cancel);
+        ui.action(ids.size()+"건 삭제","danger-btn",()->{
             if (!watcher.live() || !scope.equals(a.mobileScope)) {p.close();return;}
             decided[0]=true;
             p.close();
@@ -116,12 +118,34 @@ final class MobileChat {
     void show() {
         if (!eligible()) return;
         Page p=new Page(a,"스마트폰 데이터 · 기기 전용");
-        p.text("처음 조회하면 이전 대화를 포함해 이 대화 전체가 이 기기 전용으로 전환됩니다. 허용한 기록은 선택한 모델에 전달될 수 있습니다.");
-        EditText goal=p.input("질문","",4000);
-        EditText skill=p.input("연결할 스킬 ID · 선택","",120);
-        p.row("이 기기의 최근 결과",this::history);
-        p.action("닫기",p::close);
-        p.action("질문하기",()->{
+        MobileUi u=new MobileUi(p);
+        u.note("📱 기기 전용 대화 전환 안내","처음 조회하면 이전 대화를 포함해 이 대화 전체가 이 기기 전용으로 전환됩니다. 허용한 기록은 선택한 모델에 전달될 수 있습니다.");
+        LinearLayout questions=u.group("");
+        EditText goal=u.field(questions,"질문","수집된 알림과 문자를 바탕으로 궁금한 내용을 물어보세요…","",4000);
+        goal.setSingleLine(false);
+        goal.setMinLines(4);
+        goal.setGravity(android.view.Gravity.TOP);
+        questions.setPadding(u.t.dp(4),0,u.t.dp(4),u.t.dp(12));
+        u.chips(questions,Arrays.asList("💳 이번 주 결제 요약","📦 택배 알림 정리"),
+                value->goal.setText(value.contains("결제")?"이번 주 결제 문자를 요약해 줘":"오늘 온 택배 알림을 정리해 줘"));
+        LinearLayout skills=u.group("");
+        EditText skill=u.field(skills,"연결할 스킬 ID · 선택","스킬 ID","",120);
+        skills.setPadding(u.t.dp(4),0,u.t.dp(4),u.t.dp(12));
+        LinearLayout suggestions=u.box(skills,false,0);
+        u.chips(suggestions,Collections.singletonList("설치한 스킬 보기"),ignored->{
+            Gateway api=a.api;
+            p.save(()->api.get(Tools.SK),data->{
+                List<String> ids=new ArrayList<>();
+                for(JSONObject item:rows(data,"skills"))
+                    if(!str(item,"id").isEmpty())ids.add(str(item,"id"));
+                if(ids.isEmpty()){a.notice("설치한 스킬이 없습니다.");return;}
+                suggestions.removeAllViews();
+                u.chips(suggestions,ids,skill::setText);
+            });
+        });
+        p.cardRow(u.group(""),"이 기기의 최근 결과","최근 조회된 기기 전용 분석 내역","",false,this::history);
+        u.action("닫기","btn-outline",p::close);
+        u.action("질문하기","primary",()->{
             String question=MobileSettings.value(goal);
             if (question.isEmpty()) return;
             MobileTask task=new MobileTask(a,a.api,scope,sid,obj("goal",question,"skill",MobileSettings.value(skill)));
@@ -136,16 +160,18 @@ final class MobileChat {
     }
 
     void confirmDelete(MobileTask task,JSONObject result) {
-        Page p=new Page(a,"수집 기록 삭제");
+        Page p=new Page(a,"수집 기록 삭제",Page.Size.SHEET);
+        MobileUi ui=new MobileUi(p);
+        ui.note("","선택된 복사본은 이 기기의 모든 키에서 삭제됩니다. 원래 문자와 알림은 유지됩니다.");
         String kind=str(result,"delete");
         Set<String> ids=new HashSet<>();
         for (JSONObject r:rows(result,"items")) {
             ids.add(str(r,"id"));
-            p.text(str(r,"source")+"\n"+str(r,"body"));
+            ui.note(str(r,"source"),str(r,"body"));
         }
         if (ids.isEmpty()) p.text("삭제할 기록이 없습니다.");
-        p.action("취소",p::close);
-        if(!ids.isEmpty()) p.action(ids.size()+"건 삭제",()->p.save(()->{
+        ui.action("취소","btn-outline",p::close);
+        if(!ids.isEmpty()) ui.action(ids.size()+"건 삭제","danger-btn",()->p.save(()->{
             task.current();
             task.request("bind",null);
             return MobileStore.open(a).remove(kind,ids,null,scope);
@@ -157,22 +183,26 @@ final class MobileChat {
         Gateway api=a.api;
         MobileTask task=new MobileTask(a,api,scope,sid,obj("goal","history"));
         p.load(()->task.request("history",null),data->{
-            p.row("서버 기록 자동 삭제",data.optInt("days")==0?"사용 안 함":data.optInt("days")+"일 미접속 시",()->{
-                Page q=new Page(a,"서버 기록 자동 삭제");
-                q.text("이 기기의 스마트폰 데이터 작업에 적용합니다. 앱을 삭제하지 않아도 장기간 사용하지 않으면 서버 기록이 삭제됩니다.");
+            MobileUi ui=new MobileUi(p);
+            LinearLayout list=ui.group("기록 관리");
+            p.cardRow(list,"서버 기록 자동 삭제",data.optInt("days")==0?"사용 안 함":data.optInt("days")+"일 미접속 시","",false,()->{
+                Page q=new Page(a,"서버 기록 자동 삭제",Page.Size.SHEET);
+                MobileUi editUi=new MobileUi(q);
+                editUi.note("","이 기기의 스마트폰 데이터 작업에 적용합니다. 앱을 삭제하지 않아도 장기간 사용하지 않으면 서버 기록이 삭제됩니다.");
                 EditText days=q.input("미접속 일수 · 0은 사용 안 함",String.valueOf(data.optInt("days")),6);
                 q.select("빠른 선택",Arrays.asList("직접 입력","30일","60일","90일","180일","사용 안 함"),0,
                         i->{if(i!=0) days.setText(String.valueOf(new int[]{0,30,60,90,180,0}[i]));});
-                q.action("저장",()->{
+                editUi.save(()->{
                     String n=MobileSettings.value(days);
                     if(!n.matches("[0-9]{1,6}")){a.notice("일수를 확인하세요.");return;}
                     MobileTask edit=new MobileTask(a,api,scope,sid,obj("goal","settings","days",Integer.parseInt(n)));
                     q.save(()->edit.request("retention",null),ok->{q.close();p.close();history();});
                 });
             });
-            p.row("단말에 저장된 최근 결과",()->a.run(()->MobileStore.open(a).get("last:"+scope+":"+sid),this::display));
-            for(JSONObject r:rows(data,"items")) p.row(android.text.format.DateFormat.format("yyyy-MM-dd HH:mm",r.optLong("at")).toString(),
-                    str(r,"answer"),()->display(r));
+            p.cardRow(list,"단말에 저장된 최근 결과",()->a.run(()->MobileStore.open(a).get("last:"+scope+":"+sid),this::display));
+            LinearLayout results=ui.group("최근 결과");
+            for(JSONObject r:rows(data,"items")) p.cardRow(results,android.text.format.DateFormat.format("yyyy-MM-dd HH:mm",r.optLong("at")).toString(),
+                    str(r,"answer"),"",false,()->display(r));
         });
     }
 
@@ -181,10 +211,12 @@ final class MobileChat {
     }
 
     void render(Page p,JSONObject result) {
-        p.text(str(result,"answer","아직 결과가 없습니다."));
+        MobileUi u=new MobileUi(p);
+        u.note("기기 전용 결과",str(result,"answer","아직 결과가 없습니다."));
+        LinearLayout refs=u.group("");
         int index=0;
         for (JSONObject ref:rows(result,"refs"))
-            p.row((++index)+" · "+("sms".equals(str(ref,"kind"))?"문자":"알림")+" 원문 보기",()->{
+            p.cardRow(refs,(++index)+" · "+("sms".equals(str(ref,"kind"))?"문자":"알림")+" 원문 보기",()->{
                 Page detail=new Page(a,"수집 기록");
                 detail.load(()->{
                     MobileStore db=MobileStore.open(a);

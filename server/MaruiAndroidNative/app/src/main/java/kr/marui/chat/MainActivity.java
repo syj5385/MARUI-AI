@@ -131,6 +131,34 @@ public final class MainActivity extends Activity {
         updater.checkOnLaunch();
     }
 
+    private boolean openWidget() {
+        Intent intent=getIntent();
+        if(!RequestWidget.OPEN.equals(intent.getAction())) return false;
+        intent.setAction(null);
+        int id=intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,0);
+        if(!RequestWidget.owns(this,id)) return false;
+        JSONObject cfg=RequestWidget.read(this,id);
+        String text=RequestWidget.request(cfg,intent.getIntExtra("slot",-1));
+        closePages();
+        if(secondary!=null) closePane(secondary);
+        primary.backToNewChat();
+        Runnable fill=()->{
+            primary.draft.widgetId=id;
+            primary.prompt.setText(text);
+            primary.prompt.setSelection(text.length());
+            primary.prompt.requestFocus();
+            keyboard(true);
+        };
+        if(!primary.draft.text.isEmpty() || !primary.draft.files.isEmpty()) {
+            if(!text.isEmpty())Page.confirm(this,"새 채팅에 작성 중인 내용이 있습니다. 첨부를 비우고 위젯 요청으로 바꿀까요?","바꾸기",()->{
+                primary.draft.files.clear();
+                primary.files();
+                fill.run();
+            });
+        } else fill.run();
+        return true;
+    }
+
     static String resultTarget(Intent i) {
         String id = i.getStringExtra("result");
         return id != null && id.matches("turn_[0-9a-f]{32}") ? id : "";
@@ -171,6 +199,7 @@ public final class MainActivity extends Activity {
         setIntent(i);
         pendingSession = target(i);
         pendingResult = resultTarget(i);
+        if (connected && openWidget()) return;
         openResult();
         if (connected && !pendingSession.isEmpty()) {
             closePages();
@@ -260,7 +289,7 @@ public final class MainActivity extends Activity {
         String initial = pendingSession;
         pendingSession = "";
         primary.open(initial);
-        if (initial.isEmpty()) {
+        if (!openWidget() && initial.isEmpty()) {
             Consumer<String> openDefault = primary.initialGeneral();
             run(() -> client.get(S + "/latest-general"),
                     data -> {
@@ -399,6 +428,7 @@ public final class MainActivity extends Activity {
     }
 
     void logout() {
+        RequestWidget.refresh(this,true);
         mobileScope = "";
         ++epoch;
         connected = false;
@@ -498,6 +528,7 @@ public final class MainActivity extends Activity {
 
     void applyTheme() {
         theme.load();
+        RequestWidget.refresh(this,false);
         theme.window(getWindow());
         theme.paint(findViewById(R.id.root));
         findViewById(R.id.swap).setVisibility(secondary == null ? View.GONE : View.VISIBLE);
