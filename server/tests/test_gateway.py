@@ -224,6 +224,25 @@ async def test_scheduled_connected_service(server, monkeypatch, outcome):
 
 
 @pytest.mark.asyncio
+async def test_schedule_card_notification(server):
+    path = await session(server, model="test")
+    other = await session(server, model="test")
+    url = path + "/schedules"
+    spec = dict(title="카드", content="알림", at="2099-01-01T00:00:00Z", repeat="daily", limit=3)
+    item = (await server.post(url, headers=KEY, json=spec)).json()
+    suffix = "/" + item["schedule_id"]
+    await server.post(url + suffix + "/pause", headers=KEY)
+    before = (await server.get(url, headers=KEY)).json()["data"][0]
+    assert before["status"] == "paused" and before["notify"] is True
+    route = suffix + "/notification"
+    for prefix, headers in [(other + "/schedules", KEY), (url, OTHER)]:
+        assert (await server.put(prefix + route, headers=headers, json={"notify": False})).status_code == 404
+    assert (await server.put(url + route, headers=KEY, json={"notify": "false"})).status_code == 422
+    assert (await server.put(url + route, headers=KEY, json={"notify": False})).is_success
+    assert (await server.get(url, headers=KEY)).json()["data"] == [dict(before, notify=False)]
+
+
+@pytest.mark.asyncio
 async def test_session_schedules(server):
     path = await session(server, model="test")
     other = await session(server, model="test")

@@ -1271,6 +1271,10 @@ async def handle_chat(service, turn):
     return True
 
 
+class ScheduleNotification(Strict):
+    notify: bool = Field(strict=True)
+
+
 class Channel(Strict):
     enabled: bool = True
     push: bool = True
@@ -1483,6 +1487,17 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
             raise error("invalid_schedule",422,"Runner 파일을 확인할 수 없습니다.") from None
         except ValueError as exc:
             raise error("invalid_schedule",422,str(exc)) from None
+
+    @app.put(path + "/{key}/notification")
+    async def notification(session_id: str, key: str, body: ScheduleNotification, who=owner_dependency):
+        async with db.tx():
+            await session_row(who["owner_id"], session_id)
+            changed = await db.run("""UPDATE schedules SET spec=json_set(spec,'$.notify',json(?))
+                WHERE session_id=? AND schedule_id=? AND status IN ('active','paused')""",
+                (encoded(body.notify), session_id, key))
+            if not changed:
+                raise error("schedule_not_found", 404)
+        return body
 
     @app.post(path + "/{key}/{verb}")
     async def change(session_id: str, key: str, verb: str,request:Request, who=owner_dependency):

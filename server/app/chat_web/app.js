@@ -6519,15 +6519,8 @@ async function showSchedules() {
       pending.textContent = "이 세션에 등록된 예약이 없습니다.";
       return;
     }
-    const list = node("ol");
-    const format = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
-    for (const item of items) {
-      const when = item.status === "paused" ? "일시정지" : format.format(new Date(item.next_run_at)) + " (한국 시간)";
-      const row = node("li");
-      row.append(node("small", "", when + " · " + (item.repeat_label || "한 번")), node("div", "", item.content));
-      window.scheduleUI?.actions(row, item);
-      list.append(row);
-    }
+    const list = node("div","schedule-list");
+    for (const item of items) window.scheduleUI.card(list,item);
     results.replaceChildren(list);
   } catch {
     if (!pending.isConnected || sid !== selected?.session_id) return;

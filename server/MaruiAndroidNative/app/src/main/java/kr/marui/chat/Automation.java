@@ -385,36 +385,11 @@ final class Automation {
                     }
                     p.row("＋ 예약 추가", () -> edit(sid, null, p));
                     if (arr(result, "data").length() == 0) p.text("등록된 예약이 없습니다.");
-                    for (JSONObject item : rows(result, "data")) {
-                        String name = str(item, "title"),
-                                when =
-                                        str(item, "status").equals("paused")
-                                                ? "일시정지"
-                                                : Transcript.time(str(item, "next_run_at"));
-                        p.row(
-                                name,
-                                when + " · " + str(item, "repeat_label", "한 번"),
-                                () -> {
-                                    Page detail = new Page(a, name);
-                                    detail.text(str(item, "content"));
-                                    detail.text(when);
-                                    if (!item.isNull("notify"))
-                                        detail.text(item.optBoolean("notify") ? "예약 결과 알림 받기" : "예약 결과 알림 받지 않기");
-                                    detail.row(
-                                            "수정",
-                                            () -> {
-                                                detail.close();
-                                                edit(sid, item, p);
-                                            });
-                                    for (String verb : new String[] {toggle(item), "run", "delete"}) {
-                                        detail.row(actionLabel(verb), () -> confirmAction(item, verb, () -> {
-                                            detail.close();
-                                            p.close();
-                                            list(sid);
-                                        }));
-                                    }
-                                });
-                    }
+                    LinearLayout list = new LinearLayout(a);
+                    list.setOrientation(LinearLayout.VERTICAL);
+                    p.body.addView(list, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    for (JSONObject item : rows(result, "data"))
+                        ScheduleCards.add(c,list,item,p,sid);
                 });
     }
 

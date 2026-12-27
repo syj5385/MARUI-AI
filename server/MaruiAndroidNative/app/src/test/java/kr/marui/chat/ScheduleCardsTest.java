@@ -21,7 +21,7 @@ public class ScheduleCardsTest {
     static JSONObject sample(String id) {
         return obj("session_id", SID, "schedule_id", id, "title", "인사",
                 "content", "안녕하세요, 영준님!", "notify", true, "status", "active",
-                "at", "2026-12-23T00:27:12+09:00", "next_run_at", "2026-12-22T15:27:12Z",
+                "at", "2026-12-23T00:27:12+09:00", "next_run_at", java.time.Instant.now().plusSeconds(1800).toString(),
                 "kind", "message", "repeat", "once", "repeat_label", "한 번");
     }
 
@@ -32,8 +32,10 @@ public class ScheduleCardsTest {
 
         @Override JSONObject request(String url, String method, Object body, String key) throws Exception {
             if (url.equals(A + "/overview"))
-                return obj("settings", obj("notify_requested", true),
+                return obj("data", new JSONArray().put(item), "settings", obj("notify_requested", true),
                         "sessions", new JSONArray().put(obj("session_id", SID, "instant", true)));
+            if (url.equals(PATH + "/one/notification") && method.equals("PUT"))
+                return item.put("notify", ((JSONObject) body).getBoolean("notify"));
             if (url.equals(PATH)) return obj("data", item == null ? new JSONArray() :
                     new JSONArray().put(new JSONObject(item.toString())));
             if (url.equals(PATH + "/one") && method.equals("PUT"))
@@ -81,6 +83,28 @@ public class ScheduleCardsTest {
         return null;
     }
 
+    @Test public void managementUsesSameControlsAndUpdatesOnlyNotifications() throws Exception {
+        assertEquals("대기 중", ScheduleCards.remaining(0));
+        assertEquals("1분 뒤 · 대기 중", ScheduleCards.remaining(1));
+        assertEquals("1일 2시간 뒤 · 대기 중", ScheduleCards.remaining(26*3600000L));
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            setup(a);
+            Server server = (Server)a.api;
+            server.item.put("repeat","daily").put("repeat_label","매일");
+            new Automation(a.primary).list("");
+            View body = a.dialogs.get(0).findViewById(R.id.body);
+            await(() -> named(body,"일시정지") != null);
+            View alert = named(body,"실행 결과 알림");
+            LinearLayout card = (LinearLayout)alert.getParent().getParent();
+            assertTrue(((TextView)card.getChildAt(1)).getText().toString().contains("매일 반복"));
+            card.getChildAt(1).performClick();
+            alert.performClick();
+            await(() -> !server.item.optBoolean("notify"));
+            assertEquals(0,server.runs);
+        }
+    }
+
     @Test public void renderBatchAndRecycle() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a = controller.get();
@@ -90,14 +114,19 @@ public class ScheduleCardsTest {
             LinearLayout cards = root.findViewById(R.id.scheduleCards);
             assertEquals(1, cards.getChildCount());
             LinearLayout card = (LinearLayout) cards.getChildAt(0);
-            assertTrue(((TextView) card.getChildAt(2)).getText().toString()
-                    .contains("2026. 12. 23. 오전 12:27 (한국 시간)\n결과 · 예약 실행 내역 · 예약 결과 알림 받기"));
+            LinearLayout head = (LinearLayout) card.getChildAt(0);
+            assertEquals("30분 뒤 · 대기 중", ((TextView) head.getChildAt(1)).getText().toString());
+            assertEquals(View.GONE,card.getChildAt(2).getVisibility());
+            card.getChildAt(1).performClick();
+            assertEquals(View.VISIBLE,card.getChildAt(2).getVisibility());
+            assertNotNull(named(card,"실행 결과 알림"));
+            card.getChildAt(1).performClick();
             for (String label : new String[]{"수정", "일시정지", "지금 실행", "삭제"}) {
                 View button = named(card, label);
-                assertEquals(48, button.getWidth());
-                assertEquals(48, button.getHeight());
+                assertTrue(button.getWidth() >= 40);
+                assertTrue(button.getHeight() >= 40);
                 assertTrue(button.isFocusable());
-                assertNull(button.getBackground());
+                assertNotNull(button.getBackground());
             }
             a.theme.prefs.edit().putString("marui-chat-theme", "midnight-amber").apply();
             a.applyTheme();
