@@ -599,6 +599,11 @@ for line in sys.stdin:
             memory_call(thread,turn,"tool_call",dict(tool_id=data["tool_id"],version=data["version"],
                         arguments={"device":data["target"]}),write_reference=True)
             continue
+        if text.startswith("schedule-device-probe "):
+            assert "mobile_schedule" in dynamic_tool_names[thread], dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"mobile_schedule",json.loads(text.split(" ",1)[1]),write_reference=True)
+            continue
         if text.startswith("mobile-probe "):
             assert "sms_list" in dynamic_tool_names[thread], dynamic_tool_names[thread]
             send(id=rid,result=result)

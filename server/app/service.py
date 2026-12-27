@@ -976,7 +976,7 @@ class Gateway:
                 (arguments.get("service"), arguments.get("connector"), arguments.get("tool")) ==
                 ("gateway", "progress", task_progress.NAME)):
             name, arguments = task_progress.NAME, arguments.get("arguments")
-        if name in mobile_contract.DESCRIPTIONS:
+        if name in mobile_contract.DESCRIPTIONS or name == mobile_contract.SCHEDULE:
             return await mobile_chat.invoke(self, turn, signal, name, arguments)
         if name == notification_tool.NAME:
             return await notification_tool.send(self, turn, signal, arguments)
@@ -1408,6 +1408,8 @@ class Gateway:
                         "Default to notify=true without asking, even if older preferences say to ask. Use false only for an explicit opt-out in this request. "
                         "Keep a delayed check with its original task using review.follow_after_seconds and one step. Do not execute future commands now. "
                         "Check saved IDs, report missing details or failed registration. Never duplicate an app timer.")
+                if mobile_contract.SCHEDULE_SPEC in mobile_chat.specs(self, turn):
+                    turn["phase_guidance"] = (turn.get("phase_guidance") or "") + " " + mobile_contract.SCHEDULE_GUIDE
                 if turn.get("setup_pending") and not turn.get("instant_reset"):
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + (
                         " The following prior first-meeting request was paused. Only continue if the current user "
@@ -1588,9 +1590,9 @@ class Gateway:
                     runner_signature += ":memory-"+tool_library.fingerprint([GENERAL_MEMORY_TOOLS, document_spec,notification_tool.SPEC,schedule_spec,*calendar_contract.SPECS])
                     runner_signature += ":alert:" + str(bool(turn.get("requested_alert")))
                     runner_signature += ":sdk-v2:"+str(bool(can_approve_general_tools(client) and not turn.get("automation_kind")))
-                native_chat = mobile_chat.available(self, turn)
+                native_chat = mobile_chat.specs(self, turn)
                 if native_chat:
-                    runner_signature += ":native-" + tool_library.fingerprint(mobile_contract.CHAT_SPECS)
+                    runner_signature += ":native-" + tool_library.fingerprint(native_chat)
                 restore_history = (turn["service_tool_signature"] == REBUILD_THREAD
                                    and general_session_message(turn) is not None and not turn.get("instant"))
                 if (general_session_message(turn) is not None and not turn.get("instant") and turn["codex_thread_id"]
@@ -1677,7 +1679,7 @@ class Gateway:
                         and can_approve_general_tools(client)):
                     dynamic_tools.extend([secure_actions.SPEC,notification_tool.SPEC,schedule_spec,*calendar_contract.SPECS])
                 if use_memory_tools and native_chat:
-                    dynamic_tools.extend(mobile_contract.CHAT_SPECS)
+                    dynamic_tools.extend(native_chat)
                 if use_memory_tools and turn.get("requested_alert") and not turn["read_only_plan"] and can_approve_general_tools(client):
                     dynamic_tools.append(notification_tool.SPEC)
                 if runner_connected:
@@ -2404,7 +2406,7 @@ class Gateway:
                     if general_tools and not turn.get("automation_kind") and not turn.get("marui_request_id"):
                         specs.extend([secure_actions.SPEC,notification_tool.SPEC,schedule_contract.SPEC,*calendar_contract.SPECS])
                     if general_tools and mobile_chat.available(self, turn):
-                        specs.extend(mobile_contract.CHAT_SPECS)
+                        specs.extend(mobile_chat.specs(self, turn))
                     if general_tools and turn.get("requested_alert"):
                         specs.append(notification_tool.SPEC)
                     specs.extend(v["spec"] for v in links.values())

@@ -238,4 +238,24 @@ public class MobileDesignTest {
             RenderTest.capture(previews,"mobile-pill-spacing");
         }
     }
+
+    @Test public void scheduleConfirmationDoesNotSaveOnDisplayOrDismissal() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            a.api=new ConversationTest.Fake();
+            a.primary.current=obj("session_id",ConversationTest.first);
+            JSONObject args=obj("kind","both","clock","23:30","title","하루 요약",
+                    "goal","오늘 수집된 앱 알림과 문자를 함께 정리해 줘","repeat","daily");
+            JSONObject call=obj("schedule_id",java.util.UUID.randomUUID().toString(),"call","test","arguments",args);
+            RunWatcher watcher=new RunWatcher(a.primary,"test",0,()->{});
+            MobileSchedules schedules=new MobileSchedules(a.primary);
+            schedules.confirmFromChat(watcher,new MobileTask(a,a.api,"",ConversationTest.first,obj()),call);
+            View root=a.dialogs.get(0).findViewById(R.id.page);
+            assertNotNull(DrawerSettingsTest.findByText(root,"매일 23:30 · 한국 시간"));
+            assertNotNull(DrawerSettingsTest.findByText(root,"예약 저장"));
+            RenderTest.capture(root,"mobile-schedule");
+            DrawerSettingsTest.clickByText(root,"취소");
+            assertTrue(((ConversationTest.Fake)a.api).calls.isEmpty());
+        }
+    }
 }

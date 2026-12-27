@@ -131,6 +131,7 @@ async def test_shared_rule_once(tmp_path,initial):
     try:
         current=db.general_context.instructions(owner)
         assert current.count(general_context.MOBILE_RULE)==1
+        assert current.count(general_context.MOBILE_SCHEDULE_RULE)==1
         if initial:
             assert initial in current
     finally:
@@ -282,6 +283,7 @@ async def test_mobile_rule_upgrade_preserves_personal_text(server):
         await db.apply_shared_instructions("first")
     value=db.general_context.instructions("first")
     assert "개인 문구\n"+gc.MOBILE_RULE+"\n사용자 설정" in value
+    assert value.count(gc.MOBILE_SCHEDULE_RULE)==1
     assert gc.LEGACY_MOBILE_RULE not in value and value.count(gc.MOBILE_RULE)==1
 
 
@@ -363,3 +365,134 @@ async def test_schedule_options_require_native_proof_and_allowed_tools(server):
                      ("friend", "first", "second", "accepted", path.split("/")[-1], 1, 1, 1))
     shared = await server.get(endpoint, headers=native_headers(key, endpoint, "GET"))
     assert shared.status_code == 200 and "device_tools" not in shared.json()
+
+
+@pytest.mark.parametrize("repeat", ["once","daily"])
+async def test_chat_schedule_confirmation_and_receipt(server, repeat):
+    import asyncio
+    key = ec.generate_private_key(ec.SECP256R1())
+    path = await session(server, model="test")
+    url = path+"/chat"
+    headers = {**KEY, "X-Marui-Client":"android-native"}
+    proof = signed(url, key, method="POST", path=url, native_chat=1, mobile_schedule=1)
+    args = dict(kind="both", repeat=repeat, clock="23:30", title="하루 요약", goal="today", notify=True)
+    if repeat=="once":
+        from datetime import datetime, timedelta
+        from app.schedules import KST
+        args["date"]=(datetime.now(KST)+timedelta(days=1)).date().isoformat()
+    resp = await server.post(url, headers={**headers,"X-Marui-Proof":json.dumps(proof)},
+                             json={"message":"schedule-device-probe "+json.dumps(args),"async":True})
+    tid = resp.json()["turn_id"]
+    endpoint = path+"/turns/"+tid+"/events"
+    stream = asyncio.create_task(server.get(endpoint+"?work=true",headers=native_headers(key,endpoint,"GET")))
+    async def post(action, **extra):
+        return await server.post(path+"/mobile",headers=headers,json=signed(path,key,action=action,turn=tid,**extra))
+    try:
+        async with asyncio.timeout(12):
+            while True:
+                channel = server.gateway.mobile_channels.get(tid)
+                if channel and channel.pending:
+                    call, future = next(iter(channel.pending.values()))
+                    if call.get("sent"):
+                        break
+                if stream.done():
+                    pytest.fail((await stream).text[-800:])
+                await asyncio.sleep(.02)
+        assert call["name"]=="mobile_schedule" and call["arguments"]==args
+        token = call["call"]
+        receipt = dict(saved=True,id=call["schedule_id"])
+        assert (await post("chat_result",call=token,result=receipt)).status_code==403
+        assert not future.done()
+        spec = dict(id=receipt["id"],clock="23:30",hours=6,missed=2,multiple=1,notify=True)
+        if repeat=="once":
+            spec["date"]=args["date"]
+        params = dict(scheduled=True,schedule=spec,kind="both")
+        assert (await post("bind",call="wrong",**params)).status_code==403
+        assert (await post("bind",call=token,**dict(params,kind="sms"))).status_code==403
+        assert not await server.gateway.db.one("SELECT 1 FROM mobile_schedules")
+        binding = await post("bind",call=token,**params)
+        assert binding.status_code==200,binding.text
+        assert (await post("chat_result",call=token,result=receipt)).status_code==200
+        result=await asyncio.wait_for(stream,10)
+        assert "turn.completed" in result.text and result.text.count("event: mobile.call")==1
+        assert await server.gateway.db.one("SELECT 1 FROM mobile_schedules WHERE clock='23:30'")
+        assert not await server.gateway.db.one("SELECT 1 FROM scheduled_tool_runs")
+        assert (await server.get(path+"/history",headers=KEY)).status_code==404
+        history=await server.get(path+"/history",headers=native_headers(key,path+"/history","GET"))
+        assert "this_phone" in history.text and receipt["id"] in history.text
+    finally:
+        stream.cancel()
+        await asyncio.gather(stream,return_exceptions=True)
+
+
+async def test_schedule_unsupported_disabled_and_cancelled(server):
+    import asyncio
+    from app import mobile_chat
+    path=await session(server)
+    service=server.gateway
+    turn=dict(turn_id="fixture",owner_id="first",session_id=path.split("/")[-1])
+    channel=service.mobile_channels["fixture"]=mobile_chat.Channel("first",turn["session_id"],"device")
+    signal=asyncio.Event()
+    args=dict(title="요약",kind="both",repeat="daily",clock="23:30",goal="review")
+    async def invoke(**changes):
+        return await mobile_chat.invoke(service,turn,signal,"mobile_schedule",dict(args,**changes))
+    assert "mobile_schedule" not in [s["name"] for s in mobile_chat.specs(service,turn)]
+    assert not (await invoke())[0]
+    channel.scheduling=True
+    async with service.db.tx():
+        await service.db.run("INSERT INTO automation_settings(owner_id,config) VALUES(?,?)",
+                             ("first",json.dumps({"chat":False})))
+    assert not (await invoke())[0]
+    async with service.db.tx():
+        await service.db.run("DELETE FROM automation_settings WHERE owner_id=?",("first",))
+    assert not (await invoke(clock="25:30"))[0]
+    assert not (await invoke(repeat="once"))[0]
+    assert not (await invoke(repeat="once", date="2000-01-01"))[0]
+    assert not (await invoke(date="2099-01-01"))[0]
+    async with service.db.tx():
+        await service.db.run("INSERT INTO tool_rules VALUES(?,?,?)",
+                             ("first",1,json.dumps({"gateway.sms_list":{"key":"disabled"}})))
+    assert not (await invoke())[0]
+    task=asyncio.create_task(invoke(kind="notification"))
+    async with asyncio.timeout(3):
+        while not channel.pending:
+            await asyncio.sleep(.02)
+    call=channel.next_event("device")
+    async with service.db.tx():
+        future, result = await mobile_chat.reply(service,"first",turn["session_id"],"device",
+            dict(turn="fixture",call=call["call"],action="chat_result",result=dict(error="mobile_cancelled")))
+        future.set_result(result)
+    assert not (await task)[0]
+    assert not (await invoke(kind="notification"))[0]
+    assert not await service.db.one("SELECT 1 FROM mobile_sessions")
+    assert not await service.db.one("SELECT 1 FROM mobile_schedules")
+    service.mobile_channels.pop("fixture")
+
+
+async def test_one_time_schedule_only_accepts_confirmed_kst_occurrence(server,monkeypatch):
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    from app import scheduled_tools
+    from app.schedules import KST
+    path = await session(server)
+    key = ec.generate_private_key(ec.SECP256R1())
+    headers = {**KEY,"X-Marui-Client":"android-native"}
+    target = (datetime.now(KST)+timedelta(days=1)).replace(hour=1,minute=50,second=0,microsecond=0)
+    due = int(target.timestamp())
+    params = dict(kind="sms",scheduled=True,schedule=dict(
+        id=str(uuid4()),clock="01:50",date=target.date().isoformat(),hours=6,missed=2,multiple=1,notify=True))
+    async def post(action, at):
+        return await server.post(path+"/mobile",headers=headers,json=signed(
+            path,key,action=action,due=at,**params))
+    async def model(service,turn,text,*,instructions):
+        assert instructions==mobile_data.PLAN
+        return '{"calls":[{"name":"sms_list","arguments":{}}],"preview":true}'
+    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    bound = await post("bind",due)
+    assert bound.status_code==200, bound.text
+    params["revision"]=bound.json()["revision"]
+    monkeypatch.setattr(scheduled_tools,"time",SimpleNamespace(time=lambda:due+86400))
+    assert (await post("plan",due-60)).status_code==403
+    assert (await post("plan",due)).status_code==200
+    assert (await post("plan",due)).status_code==403
+    assert (await post("plan",due+86400)).status_code==403

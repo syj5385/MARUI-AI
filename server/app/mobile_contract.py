@@ -1,6 +1,6 @@
 """Native-only operations for signed general chat and device-initiated schedules."""
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .service_tools import tool_spec
 
 
@@ -36,3 +36,40 @@ CHAT_SPECS = [tool_spec(name, text + " 이 기기의 일반 대화에서 직접 
     "from과 to는 밀리초 단위 시각, source는 전화번호 또는 앱 패키지명입니다. "
     "목록 원문은 단말의 ‘기록 보기’로 표시합니다. 내용 확인·요약·계산이 필요하면 analysis에 구체적인 분석 목표를 넣으세요. "
     "결과가 불확실한 삭제를 반복하지 마세요.", ChatQuery.model_json_schema()) for name,text in DESCRIPTIONS.items()]
+
+
+class ScheduleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=80)
+    kind: Literal["sms", "notification", "both"]
+    clock: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    goal: str = Field(min_length=1, max_length=1600)
+    notify: bool = True
+    repeat: Literal["once", "daily"]
+    date: str | None = Field(None, pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+    @model_validator(mode="after")
+    def validate_date(self):
+        if (self.repeat == "once") != (self.date is not None):
+            raise ValueError("A date is required only for a one-time review.")
+        if self.date:
+            from datetime import datetime
+            from .schedules import KST
+            if datetime.fromisoformat(self.date+"T"+self.clock).replace(tzinfo=KST) <= datetime.now(KST):
+                raise ValueError("The selected time has passed.")
+        return self
+
+
+SCHEDULE = "mobile_schedule"
+SCHEDULE_GUIDE = (
+    "For an explicit one-time or daily review of collected smartphone SMS or app notifications, use mobile_schedule "
+    "only when available in signed Android general chat. Never substitute schedule_tools or a reminder. "
+    "Propose a read-only review on this phone, never execute it now. Use clock HH:mm KST, "
+    "repeat=once with a future date YYYY-MM-DD in KST or repeat=daily without date. "
+    "Never convert one-time to daily. Ask if timing is unclear. Use kind sms, notification or both, title and goal in the user's language, notify=true unless declined. "
+    "The normal window is the prior 24 hours. No deletion or external writes. "
+    "The user must confirm on the phone. Only saved=true confirms registration. "
+    "On cancellation stop. If uncertain, check 예약 관리 on the phone and never retry automatically."
+)
+SCHEDULE_SPEC = tool_spec(SCHEDULE, "스마트폰 문자·앱 알림 한 번 또는 매일 분석 예약. " + SCHEDULE_GUIDE,
+                          ScheduleRequest.model_json_schema())

@@ -36,6 +36,10 @@ final class MobileChat {
         MobileTask task=new MobileTask(a,a.api,scope,sid,obj());
         String token=str(call,"call");
         String turn=watcher.id;
+        if ("mobile_schedule".equals(str(call,"name"))) {
+            new MobileSchedules(chat).confirmFromChat(watcher,task,call);
+            return;
+        }
         a.run(()->{
             task.current();
             JSONObject collected=task.collect(obj("calls",new JSONArray().put(call)),false);

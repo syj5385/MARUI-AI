@@ -116,6 +116,7 @@ async def device_proof(db, request):
         nonce = digest(encoded([device, data["nonce"]]))
         if not await db.run("INSERT OR IGNORE INTO mobile_nonces VALUES(?,?)",(nonce, now+300)):
             return ""
+        request.state.mobile_schedule = data.get("mobile_schedule") == 1
         request.state.mobile_tools = data.get("native_chat") == 1
         return device
     except Exception:
@@ -198,6 +199,9 @@ def routes(app, service, principal, error):
                     if any(k+"_list" not in names for k in kinds):
                         raise PermissionError
                     if data.get("scheduled"):
+                        if data["action"] == "bind" and "call" in data:
+                            from . import mobile_chat
+                            await mobile_chat.authorize_binding(service, owner, session_id, device, data)
                         await scheduled_tools.device_schedule(db, owner, session_id, device, data, revision)
                     reads={k+"_list" for k in kinds}
                     specs = [s for s in specs if s["name"]=="mobile_summary" or s["name"] in reads
