@@ -70,12 +70,13 @@
     <include layout="@layout/view_work_progress" />
     <Button android:id="@+id/historyToggle" style="@style/Action"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:minHeight="44dp" android:paddingHorizontal="0dp" android:visibility="gone"
+        android:minHeight="32dp" android:paddingHorizontal="0dp" android:paddingVertical="2dp"
+        android:visibility="gone"
         android:tag="muted" android:drawableStart="@drawable/ic_work_list"
         android:drawablePadding="7dp" android:gravity="start|center_vertical"/>
     <TextView android:id="@+id/historyItems" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:visibility="gone" android:tag="muted"
-        android:paddingStart="4dp" android:paddingEnd="4dp" android:paddingBottom="12dp"
+        android:paddingStart="4dp" android:paddingEnd="4dp" android:paddingBottom="10dp"
         android:lineSpacingMultiplier="1.25"/>
     <LinearLayout android:id="@+id/pendingApprovals" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:orientation="vertical" />
@@ -111,22 +112,22 @@
         android:layout_height="wrap_content"
         android:id="@+id/footer"
         android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:gravity="start|center_vertical">
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:id="@+id/answerTime"
             android:maxLines="1"
-            android:ellipsize="start"
-            android:layout_weight="1"
+            android:ellipsize="end"
+            android:layout_marginEnd="2dp"
             android:tag="small"
             android:text=""
-            android:gravity="end" />
+            android:gravity="start" />
         <ImageButton
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:id="@+id/copyAnswer"
-            android:padding="10dp"
+            android:padding="9dp"
             android:contentDescription="@string/copy_answer_contentdescription"
             android:background="@null"
             android:src="@drawable/ic_copy" />
