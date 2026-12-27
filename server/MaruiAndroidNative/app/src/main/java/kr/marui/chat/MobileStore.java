@@ -86,24 +86,34 @@ final class MobileStore {
         }
     }
 
-    synchronized void ingest(String kind, String origin, long at, String source, String direction,
+    enum Outcome { ADDED, DUPLICATE, DELETED, PROTECTED, FILTERED }
+
+    synchronized Outcome ingest(String kind, String origin, long at, String source, String direction,
                              String text, boolean ongoing, boolean manual, boolean restore) throws Exception {
         JSONObject cfg = get("settings");
         if (!collect(cfg,kind,source,direction,ongoing) || text.trim().isEmpty()
-                || at <= cutoff(cfg,kind,System.currentTimeMillis())) return;
-        if (kind.equals("sms") && !manual && at < cfg.optLong("since"+direction,Long.MAX_VALUE)) return;
+                || at <= cutoff(cfg,kind,System.currentTimeMillis())) return Outcome.FILTERED;
+        if (kind.equals("sms") && !manual && at < cfg.optLong("since"+direction,Long.MAX_VALUE)) return Outcome.FILTERED;
         String body = protect(cfg,text,false);
         String label = kind.equals("sms") ? protect(cfg,source,false) : source;
-        if (body == null || label == null) return;
+        if (body == null || label == null) return Outcome.PROTECTED;
         String tag = hash(kind + ":" + origin);
+        // All mutations share this store monitor. Do not infer an insert from a global count.
+        try (Cursor prior = db.rawQuery("SELECT hidden FROM records WHERE origin=?", new String[]{tag})) {
+            if (prior.moveToFirst()) {
+                if (prior.getInt(0) == 0) return Outcome.DUPLICATE;
+                if (!restore) return Outcome.DELETED;
+            }
+        }
         // Never replace a visible record's opaque ID. Re-import and tombstone removal are atomic.
         db.beginTransaction();
         try {
             if (restore && kind.equals("sms"))
                 db.execSQL("DELETE FROM records WHERE hidden=1 AND origin=?", new Object[]{tag});
-            db.execSQL("INSERT OR IGNORE INTO records VALUES(?,?,?,?,?,?,?,0)",
+            db.execSQL("INSERT INTO records VALUES(?,?,?,?,?,?,?,0)",
                     new Object[]{UUID.randomUUID().toString(),tag,kind,at,label,direction,body});
             db.setTransactionSuccessful();
+            return Outcome.ADDED;
         } finally {
             db.endTransaction();
         }

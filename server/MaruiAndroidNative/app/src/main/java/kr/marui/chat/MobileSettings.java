@@ -48,6 +48,10 @@ final class MobileSettings {
     }
 
     void save(Page p, String key, JSONObject value) {
+        save(p, key, value, () -> {});
+    }
+
+    void save(Page p, String key, JSONObject value, Runnable after) {
         p.save(() -> {
             MobileStore db=MobileStore.open(a);
             synchronized(db) {
@@ -61,7 +65,7 @@ final class MobileSettings {
             }
             MobileWorker.schedule(a);
             return true;
-        }, ok -> p.close());
+        }, ok -> { p.close(); after.run(); });
     }
 
     void stop(Page p, JSONObject patch, String kind, String source) {
@@ -143,20 +147,32 @@ final class MobileSettings {
         EditText exclude=p.input("제외 번호 · 항상 우선",str(saved,"exclude"),4000);
         Switch[] dirs=new Switch[4];
         for (int i=0;i<4;i++) dirs[i]=p.toggle(TITLES[i],saved.optBoolean(DIRECTIONS[i],false),null);
-        p.action("저장",()->{
+        boolean grant=form.has("notificationRead");
+        java.util.function.Consumer<Boolean> submit=importAfterSave->{
             set(form,"smsAll",all.isChecked());
-            set(form,"smsAllow",phone(value(allow)));
-            set(form,"exclude",phone(value(exclude)));
-            boolean grant=form.has("notificationRead");
+            set(form,"smsAllow",phoneList(value(allow)));
+            set(form,"exclude",phoneList(value(exclude)));
+            boolean anyDirection=false;
             for (int i=0;i<4;i++) {
                 String d=DIRECTIONS[i];
                 set(form,d,dirs[i].isChecked());
+                anyDirection |= dirs[i].isChecked();
                 if (!grant && (!saved.optBoolean(d) || !saved.optBoolean("sms")))
                     set(form,"since"+d,System.currentTimeMillis());
             }
-            if (!grant && saved.optBoolean("sms") && !form.optBoolean("sms")) stop(p,form,"sms",null);
+            if (importAfterSave) {
+                if (!form.optBoolean("sms")) { a.notice("문자 수집을 먼저 켜세요."); return; }
+                if (!anyDirection) { a.notice("수신 SMS 등 가져올 문자 유형을 선택하세요."); return; }
+                if (!all.isChecked() && str(form,"smsAllow").isEmpty()) {
+                    a.notice("허용 번호를 입력하거나 전체 번호 허용을 선택하세요.");
+                    return;
+                }
+                save(p,"settings",form,this::importMessages);
+            } else if (!grant && saved.optBoolean("sms") && !form.optBoolean("sms")) stop(p,form,"sms",null);
             else save(p,grant?"grant:"+scope:"settings",form);
-        });
+        };
+        if (!grant) p.action("저장 후 가져오기",()->submit.accept(true));
+        p.action("저장",()->submit.accept(false));
     }
 
     void messages() {
@@ -167,8 +183,7 @@ final class MobileSettings {
                 if (!ok) a.requestPermissions(new String[]{Manifest.permission.READ_SMS},417);
             });
             p.row("문자 보관 기간",()->retention("sms"));
-            p.row("과거 문자 가져오기",this::importMessages);
-            p.text("먼저 저장한 뒤 필요한 경우 과거 문자를 가져오세요. 주기적으로 문자함을 확인하며 RCS와 첨부파일은 제외합니다.");
+            p.text("과거 문자는 아래에서 ‘저장 후 가져오기’를 누르세요. 긴 문자는 수신 MMS 텍스트를 켜야 합니다. RCS와 첨부파일은 제외됩니다.");
             JSONObject form=obj("sms",cfg.optBoolean("sms"));
             p.toggle("문자 수집",cfg.optBoolean("sms"),v->set(form,"sms",v));
             phoneRules(p,form,cfg);
@@ -195,10 +210,21 @@ final class MobileSettings {
                 MobileStore db=MobileStore.open(a);
                 JSONObject cfg=db.get("settings");
                 if (!cfg.optBoolean("sms")) throw new java.io.IOException("먼저 문자 수집을 켜고 저장하세요.");
-                int before=db.count("sms",Long.MAX_VALUE);
-                MobileWorker.scan(a,db,Math.max(from,cutoff(cfg,"sms",System.currentTimeMillis())),Math.min(to-1,System.currentTimeMillis()),true,include);
-                return db.count("sms",Long.MAX_VALUE)-before;
-            },n->{a.notice(n+"건 추가"); p.close();});
+                long now=System.currentTimeMillis();
+                long first=Math.max(from,cutoff(cfg,"sms",now)+1);
+                long last=Math.min(to-1,now);
+                if (first>last) return "선택한 기간이 보관 기간을 벗어났습니다. 문자 보관 기간과 날짜를 확인하세요.";
+                MobileWorker.Report report=MobileWorker.scan(a,db,first,last,true,include);
+                return report.details(cfg);
+            },message->{
+                p.clear();
+                p.text(message);
+                p.action("닫기",p::close);
+                p.action("수집 기록 보기",()->{
+                    p.close();
+                    results(new Page(a,"문자 기록"),"sms",obj("from",from,"to",to),0);
+                });
+            });
         });
     }
 
