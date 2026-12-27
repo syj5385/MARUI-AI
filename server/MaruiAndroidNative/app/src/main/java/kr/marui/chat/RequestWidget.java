@@ -146,9 +146,15 @@ public final class RequestWidget extends AppWidgetProvider {
                 return cell(icon+"     1순위",title,empty?"위젯 설정":"새 대화에서 확인",t.primary,t.primaryContrast,target,false);
             boolean accent=i==1&&(layout==0||layout==2),first=i==0&&layout==2;
             boolean inline=layout>=2;
-            return cell(inline?"":icon,inline?icon+" "+title:title,"",
+            RemoteViews tile=cell(inline?"":icon,inline?icon+" "+title:title,"",
                     accent?t.secondarySoft:first?t.primarySoft:t.bgBase,
                     accent?t.secondarySoftReadable:first?t.approvalEmphasis:t.textMain,target,layout==2);
+            if(layout==2) {
+                // Insets leave an 8dp gap without shrinking the clickable cell.
+                tile.setViewPadding(R.id.widget_cell,t.dp(4),t.dp(5),t.dp(4),t.dp(3));
+                tile.setViewPadding(R.id.cell_line,t.dp(4),0,t.dp(4),0);
+            }
+            return tile;
         }
 
         RemoteViews group(boolean row,RemoteViews... children) {
@@ -175,6 +181,8 @@ public final class RequestWidget extends AppWidgetProvider {
             edit.setContentDescription(R.id.widget_cell,"위젯 설정");
             root.addView(R.id.widget_edit,edit);
             RemoteViews input=cell("",layout==3?"메시지 입력":"마루이에게 바로 묻기…","",t.bgBase,t.textMuted,-1,true);
+            // Leave room for the 24dp arrow even at the minimum widget height.
+            if(layout==2)input.setViewPadding(R.id.widget_cell,t.dp(4),0,t.dp(4),t.dp(3));
             int body=R.id.widget_body;
             if(layout==0) {
                 root.addView(body,group(true,group(false,button(0)),group(false,group(true,input),
