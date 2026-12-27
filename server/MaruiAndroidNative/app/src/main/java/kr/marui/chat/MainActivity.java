@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     volatile Gateway api;
     Appearance theme;
     GatewayKeyStore keys;
+    String mobileScope = "";
     SharedPreferences account;
     JSONObject instant = obj(), general = obj();
     private View login, shell;
@@ -232,6 +233,8 @@ public final class MainActivity extends Activity {
     }
 
     void startChat(Gateway client, String scope) {
+        mobileScope = scope;
+        if (new java.io.File(getNoBackupFilesDir(),"mobile.db").exists()) MobileSchedules.wake(this,0);
         connected = true;
         account = getSharedPreferences("account_" + scope, MODE_PRIVATE);
         models.clear();
@@ -380,6 +383,7 @@ public final class MainActivity extends Activity {
     }
 
     void logout() {
+        mobileScope = "";
         ++epoch;
         connected = false;
         closePages();

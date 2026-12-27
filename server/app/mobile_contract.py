@@ -1,0 +1,28 @@
+"""Native-only operations. These contracts are never bound to ordinary chat runners."""
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
+from .service_tools import tool_spec
+
+
+class Query(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, populate_by_name=True)
+    start: int | None = Field(None, alias="from", ge=0)
+    to: int | None = Field(None, ge=1)
+    source: str | None = Field(None, max_length=240)
+    direction: Literal["receivedSms", "sentSms", "receivedMms", "sentMms"] | None = None
+    query: str | None = Field(None, max_length=200)
+    id: str | None = Field(None, max_length=64)
+    limit: int = Field(30, ge=1, le=50)
+    offset: int = Field(0, ge=0, le=100000)
+
+
+DESCRIPTIONS = {
+    "notification_list": "허용한 앱 알림을 패키지명·기간·본문으로 조회합니다.",
+    "sms_list": "허용한 SMS와 MMS 텍스트를 상대 번호·방향·기간으로 조회합니다.",
+    "notification_delete": "단말에서 선택을 확인한 앱 알림 복사본만 삭제합니다.",
+    "sms_delete": "단말에서 선택을 확인한 문자 복사본만 삭제합니다. 실제 문자함은 변경하지 않습니다.",
+    "mobile_summary": "허용된 앱 알림과 문자 출처별 수집 건수를 확인합니다.",
+}
+SPECS = [tool_spec(name, text + " 해당 Android 설치에서 시작한 개인 작업 전용입니다. "
+                   "키와 단말 권한이 모두 필요합니다. 실패나 누락을 빈 결과로 해석하지 마세요.",
+                   Query.model_json_schema()) for name, text in DESCRIPTIONS.items()]

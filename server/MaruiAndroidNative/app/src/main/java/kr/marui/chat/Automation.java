@@ -28,6 +28,7 @@ final class Automation {
         Page p = new Page(a, "예약 및 자동 메시지");
         LinearLayout box = p.cardList();
         p.cardRow(box, "예약 관리", () -> list(""));
+        p.cardRow(box, "스마트폰 도구 예약", () -> new MobileSchedules(c).list());
         p.cardRow(box, "AI 자율 발화", () -> preferences(Section.AI));
         p.cardRow(box, "실행 설정", () -> preferences(Section.EXECUTION));
         p.cardRow(box, "예약 실행 내역", () -> new ResultCenter(c).list());

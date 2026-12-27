@@ -533,6 +533,8 @@ async def tick(service, *, deliver_tools=True):
     async with db.tx():
         from . import calendar_events
         await calendar_events.alerts(service,now)
+        await db.run("DELETE FROM mobile_installations WHERE days>0 AND seen+days*86400<=?",(now,))
+        await db.run("DELETE FROM mobile_nonces WHERE expires<=?",(now,))
         await scheduled_tools.expire(db,now)
         await scheduled_tools.resume_legacy(db)
         await scheduled_tools.collect(db)
@@ -1416,7 +1418,8 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
             owner = who["owner_id"]
             unread = await db.all("""SELECT DISTINCT t.session_id FROM automation_messages a JOIN turns t USING(turn_id)
                 JOIN sessions s USING(session_id) WHERE owner_id=? AND a.ready IS NOT NULL AND seen=0
-                AND NOT EXISTS (SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id)""", (owner,))
+                AND NOT EXISTS (SELECT 1 FROM mobile_sessions ms WHERE ms.session_id=s.session_id AND ms.device<>?)
+                AND NOT EXISTS (SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id)""", (owner,who.get("mobile_device","")))
             rows = await db.all("""SELECT t.*,a.ready FROM automation_messages a JOIN turns t USING(turn_id)
                 JOIN sessions s USING(session_id) WHERE owner_id=? AND t.session_id=? AND
                 NOT EXISTS (SELECT 1 FROM schedule_outbox o WHERE o.turn_id=t.turn_id) AND

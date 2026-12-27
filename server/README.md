@@ -1050,3 +1050,6 @@ python3 ops/retain_images.py --apply --keep 1 --prune-cache 8GB gateway runner-c
 © 2026 마루랑 루이. All rights reserved.  
 Developed by 송영준 (Yeongjun Song)
 
+## 스마트폰 데이터
+
+Android 네이티브 앱의 설정에서 앱 알림, SMS와 MMS 텍스트 수집을 선택하고 키별 AI 권한을 설정합니다. 일반·Instant 대화의 `/mobile`에서 이 기기 전용 조회를 시작합니다. 공유 대화와 웹은 지원하지 않습니다. [설정 방법과 지원 범위](docs/MOBILE_IMPLEMENTATION.md)를 확인하세요.

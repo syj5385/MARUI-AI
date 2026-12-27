@@ -174,6 +174,7 @@ class Gateway {
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
             c.setConnectTimeout(15000);
+            MobileTask.prove(c,"GET");
             c.setReadTimeout(120000);
             c.setRequestMethod("GET");
             c.setRequestProperty("Origin", ORIGIN);
@@ -259,6 +260,7 @@ class Gateway {
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
             c.setConnectTimeout(10000);
+            MobileTask.prove(c,live ? "POST":"GET");
             c.setReadTimeout(live ? 16000 : 45000);
             c.setRequestMethod(live ? "POST" : "GET");
             c.setRequestProperty("Origin", ORIGIN);
@@ -407,8 +409,9 @@ class Gateway {
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
             c.setConnectTimeout(10000);
-            c.setReadTimeout(path.endsWith("/runner/maintenance") ? 180000 : sink == null ? 30000 : 45000);
+            c.setReadTimeout((path.endsWith("/runner/maintenance") || path.endsWith("/mobile")) ? 180000 : sink == null ? 30000 : 45000);
             c.setRequestMethod(method);
+            MobileTask.prove(c,method);
             c.setRequestProperty("Origin", ORIGIN);
             c.setRequestProperty("X-Chat-Client", "web");
             c.setRequestProperty("X-Marui-Client", "android-native");

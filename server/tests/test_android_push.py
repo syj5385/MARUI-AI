@@ -325,13 +325,20 @@ async def test_schedule_alert_on_by_default_unless_declined(server,monkeypatch,n
     sid=(await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
     path="/v1/sessions/"+sid if instant else await session(server,model="test")
     await settings(server,preview=True,notify_schedule=not notify)
-    async def classify(service,turn,text,**kwargs):
-        assert "default to notify=true" in kwargs["instructions"]
-        spec=dict(title="보고서",content="완료 보고",delay_seconds=60)
-        if not notify:
-            spec["notify"]=False
-        return json.dumps(dict(action="create",spec=spec))
-    monkeypatch.setattr(schedules.instant,"auxiliary",classify)
+    spec=dict(title="보고서",content="완료 보고",delay_seconds=60)
+    if not notify:
+        spec["notify"]=False
+    if instant:
+        async def classify(service,turn,text,**kwargs):
+            assert "default to notify=true" in kwargs["instructions"]
+            return json.dumps(dict(action="create",spec=spec))
+        monkeypatch.setattr(schedules.instant,"auxiliary",classify)
+    else:
+        # General chat classifies intent first, then the main model creates the schedule.
+        from test_gateway import schedule_model
+        from app.schedule_contract import SPEC
+        assert "default to notify=true" in SPEC["description"]
+        schedule_model(monkeypatch,dict(action="create",specs=[spec]))
     message="1분 후 보고서" if notify else "1분 후 보고서, 알림은 보내지 마"
     r=await server.post(path+"/chat",headers=KEY,json={"message":message})
     card=r.json()["schedule"]
