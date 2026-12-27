@@ -33,8 +33,22 @@ final class MobilePolicy {
         }
     }
 
-    static String phone(String s) {
-        return s.replaceAll("[ ()-]", "").replaceFirst("^\\+82", "0");
+    static String phone(String value) {
+        String compact = value.replaceAll("[\\s()\\p{Z}\\p{Pd}]", "");
+        if (!compact.startsWith("+82")) return compact;
+        String domestic = compact.substring(3);
+        // 15xx/16xx/18xx service numbers have no domestic trunk prefix.
+        if (domestic.matches("1[568][0-9]{6}") || domestic.startsWith("0")) return domestic;
+        return "0" + domestic;
+    }
+
+    static String phoneList(String value) {
+        StringJoiner result = new StringJoiner(",");
+        for (String part : value.split("[,，\\r\\n]")) {
+            String normalized = phone(part);
+            if (!normalized.isEmpty()) result.add(normalized);
+        }
+        return result.toString();
     }
 
     static long cutoff(JSONObject cfg, String kind, long now) {
@@ -50,8 +64,10 @@ final class MobilePolicy {
 
     static boolean allowed(JSONObject rules, String kind, String source, String direction) {
         if (kind.equals("sms")) {
-            if (!rules.optBoolean(direction) || source.isEmpty()) return false;
-            if (contains(str(rules, "exclude"), source)) return false;
+            String number = phone(source);
+            if (!rules.optBoolean(direction) || number.isEmpty()) return false;
+            if (contains(phoneList(str(rules, "exclude")), number)) return false;
+            return rules.optBoolean("smsAll") || contains(phoneList(str(rules, "smsAllow")), number);
         }
         return rules.optBoolean(kind + "All") || contains(str(rules, kind + "Allow"), source);
     }
