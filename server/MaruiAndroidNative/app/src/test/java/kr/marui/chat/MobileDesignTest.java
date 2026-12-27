@@ -85,6 +85,16 @@ public class MobileDesignTest {
             assertNull(DrawerSettingsTest.findByText(apps.body,"갤러리"));
             assertNotNull(DrawerSettingsTest.findByText(apps.body,"달력"));
             RenderTest.capture(apps.page,"mobile-apps");
+            View search=apps.body.findViewById(R.id.field);
+            View list=apps.body.getChildAt(apps.body.getChildCount()-1);
+            for(String label:new String[]{"전체 2","수집 중 1"}) {
+                View button=DrawerSettingsTest.findByText(apps.body,label);
+                android.graphics.Rect bounds=new android.graphics.Rect();
+                button.getDrawingRect(bounds);
+                apps.body.offsetDescendantRectToMyCoords(button,bounds);
+                assertEquals(a.theme.dp(8),bounds.top-search.getBottom());
+                assertEquals(a.theme.dp(8),list.getTop()-bounds.bottom);
+            }
             Page grants=new Page(a,"Gateway 키별 접근 권한");
             settings.renderGrants(grants,obj("notificationAll",true,"smsAll",true));
             RenderTest.capture(grants.page,"mobile-grants");
