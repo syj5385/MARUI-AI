@@ -36,7 +36,6 @@ final class MobileChat {
         MobileTask task=new MobileTask(a,a.api,scope,sid,obj());
         String token=str(call,"call");
         String turn=watcher.id;
-        a.notice("스마트폰 기록을 사용하면 이 대화 전체가 이 기기 전용으로 바뀝니다.");
         a.run(()->{
             task.current();
             JSONObject collected=task.collect(obj("calls",new JSONArray().put(call)),false);
