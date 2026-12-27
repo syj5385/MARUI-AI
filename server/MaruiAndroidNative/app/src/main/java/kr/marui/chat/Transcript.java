@@ -465,6 +465,12 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             label(extra, str(child(theme.labels, "errors"), str(t, "error"), str(t, "error")))
                     .setTextColor(theme.red);
         if (!str(t, "backend_message").isEmpty()) label(extra, str(t, "backend_message"));
+        if (a.account!=null && a.account.getBoolean("mobile:"+tid,false)
+                && !c.isInstant() && !c.isService() && c.current.isNull("shared")) {
+            TextView records=label(extra,"이 기기에서 기록 보기");
+            records.setTextColor(theme.approvalAction);
+            records.setOnClickListener(v->new MobileChat(c).openRecords(tid));
+        }
         if (t.has("job")) job(extra, child(t, "job"));
         if (jobs.containsKey(tid))
             for (JSONObject job : jobs.get(tid)) {

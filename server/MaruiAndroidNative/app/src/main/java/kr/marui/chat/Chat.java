@@ -808,7 +808,6 @@ final class Chat {
         boolean instant = isInstant();
         Gateway api = a.api;
         JSONObject source = current;
-        String localScope = a.mobileScope;
         sending = true;
         controls();
         status("전송 중…");
@@ -869,16 +868,6 @@ final class Chat {
                             target = api.get(p);
                         }
                     }
-                    if (reply==null && previous==null && files.length()==0 && target.isNull("shared")
-                            && !d.plan && !external && !localScope.isEmpty() && message.length()<=4000
-                            && new java.io.File(a.getNoBackupFilesDir(),"mobile.db").exists()) {
-                        JSONObject grant=MobileStore.open(a).get("grant:"+localScope);
-                        if (grant.optBoolean("route") && (grant.optBoolean("notificationRead") || grant.optBoolean("smsRead"))) {
-                            MobileTask task=new MobileTask(a,api,localScope,session(target),obj("goal",message));
-                            if (task.request("route",null).optBoolean("mobile"))
-                                return obj("session",target,"mobileQuestion",message);
-                        }
-                    }
                     boolean silentMode =
                             target.has("shared")
                                     && !target.isNull("shared")
@@ -912,11 +901,6 @@ final class Chat {
                         prompt.setHint(sample("promptPlaceholders"));
                         d.files.clear();
                         files();
-                    }
-                    if (r.has("mobileQuestion")) {
-                        controls();
-                        new MobileChat(this).show(str(r,"mobileQuestion"));
-                        return;
                     }
                     if (r.has("remote")) {
                         sending = true;

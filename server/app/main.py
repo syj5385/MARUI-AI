@@ -3488,12 +3488,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         await db.event(result, "turn.queued", request_id=result["request_id"])
         return tid
 
-    async def events(sid, tid, cursor=0, work=None):
+    async def events(sid, tid, cursor=0, work=None, device=None):
         heartbeat = time.monotonic() + SSE_HEARTBEAT
         while True:
             async with db.lock:
                 turn = await db.one("SELECT status FROM turns WHERE session_id=? AND turn_id=?", (sid, tid))
                 if not turn:
+                    return
+                if device is not None and await db.one(
+                        "SELECT 1 FROM mobile_sessions WHERE session_id=? AND device<>?",(sid,device)):
                     return
                 rows = await db.all(
                     "SELECT * FROM events WHERE turn_id=? AND sequence>? ORDER BY sequence LIMIT 64", (tid, cursor),
@@ -3504,6 +3507,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             for row in rows:
                 cursor = row["sequence"]
                 yield row
+            if device and (channel := service.mobile_channels.get(tid)):
+                if channel.session == sid and (call := channel.next_event(device)):
+                    yield {"event_type":"mobile.call", "payload":encoded(call)}
             if work and work.history:
                 yield {"event_type": "work.history", "payload": encoded(work.history)}
                 work.history = None
@@ -3517,9 +3523,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not rows:
                 await asyncio.sleep(0.12)
 
-    async def session_stream(sid, tid, cursor=0, work=None):
-        async for row in events(sid, tid, cursor, work):
-            if row and row["event_type"] in ("work.jobs", "work.history"):
+    async def session_stream(sid, tid, cursor=0, work=None, device=""):
+        async for row in events(sid, tid, cursor, work, device):
+            if row and row["event_type"] in ("work.jobs", "work.history", "mobile.call"):
                 yield f"event: {row['event_type']}\ndata: {row['payload']}\n\n"
             elif row:
                 yield f"id: {row['sequence']}\nevent: {row['event_type']}\ndata: {row['payload']}\n\n"
@@ -4125,7 +4131,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     from . import calendar_events, friends
     friends_broker = friends.SharedBroker()
     calendar_events.routes(app,db,Owner)
-    from . import mobile_data
+    from . import mobile_chat, mobile_data
     mobile_data.routes(app, service, Owner, ApiError)
     schedules.routes(app, service, Owner, session_row, current_turn, ApiError, forward_schedule)
     friends.routes(
@@ -4572,6 +4578,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     if not relay and session["marui_seen_at"] is None:
                         await db.run("UPDATE turns SET plan_mode=? WHERE turn_id=?", (int(body.plan_mode),tid))
                     await remember(owner, idem, tid)
+                    if (not shared_meta and not relay and not session["instant"] and not body.plan_mode
+                            and not session["managed_service_id"] and not session["service_connection_id"]
+                            and body.asynchronous and who.get("mobile_device") and getattr(request.state,"mobile_tools",False)):
+                        service.mobile_channels[tid] = mobile_chat.Channel(owner, session_id, who["mobile_device"])
+                        db.rollback_actions.callback(service.mobile_channels.pop,tid,None)
                     service.received[tid] = request.state.received
                     service.wake.set()
             if title_fallback:
@@ -5550,6 +5561,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if row["status"] == "queued":
                 await service.finish(row, "cancelled", error="cancelled", http_status=409)
                 service.received.pop(turn_id, None)
+                service.mobile_channels.pop(turn_id,None)
             elif row["status"] == "running":
                 await db.run("UPDATE turns SET cancel_requested=1 WHERE turn_id=?", (turn_id,))
                 signal = service.cancel_signals.get(turn_id)
@@ -5721,7 +5733,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if last_event_id > (cursor["seq"] or 0):
                 raise ApiError("invalid_event_cursor", 400)
         return streaming(session_stream(session_id, turn_id, last_event_id,
-                          task_progress.LiveJobs(session["owner_id"]) if work else None), turn_id)
+                          task_progress.LiveJobs(session["owner_id"]) if work else None, who.get("mobile_device","")), turn_id)
 
     @app.post("/v1/chat/completions")
     async def completion(request: Request, body: Completion, who=Owner):

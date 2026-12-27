@@ -70,7 +70,7 @@ final class ChatCommands {
         items.removeAllViews();
         for (Command command : Command.values()) {
             if (!command.name.startsWith(prefix)
-                    || command == Command.MOBILE && (chat.sid().isEmpty() || chat.isService() || !chat.current.isNull("shared"))
+                    || command == Command.MOBILE && (chat.sid().isEmpty() || chat.isInstant() || chat.isService() || !chat.current.isNull("shared"))
                     || command == Command.USAGE && !chat.a.usageAllowed) continue;
             TextView row =
                     (TextView)

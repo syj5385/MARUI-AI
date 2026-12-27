@@ -13,7 +13,7 @@ from weakref import WeakValueDictionary
 import aiohttp
 
 from . import work_history, document_files
-from . import context_guides, usage_meter, notification_tool, plan_lookup, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, instant, chat_plan, plan_review, markdown_edit, workspace_files, development
+from . import mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, plan_lookup, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, instant, chat_plan, plan_review, markdown_edit, workspace_files, development
 from .antigravity import PRODUCT_GUIDE
 from .approvals import Approvals, proposal
 from . import key_runner, reply_views, interactive_view, reply_preferences, memory_language
@@ -236,6 +236,7 @@ class Gateway:
         self.title_slots = asyncio.Semaphore(2)
         self.cancel_signals = {}
         self.received = {}
+        self.mobile_channels = {}
         self.session_locks = WeakValueDictionary()
         self.worker = None
         self.service_workers = []
@@ -975,6 +976,8 @@ class Gateway:
                 (arguments.get("service"), arguments.get("connector"), arguments.get("tool")) ==
                 ("gateway", "progress", task_progress.NAME)):
             name, arguments = task_progress.NAME, arguments.get("arguments")
+        if name in mobile_contract.DESCRIPTIONS:
+            return await mobile_chat.invoke(self, turn, signal, name, arguments)
         if name == notification_tool.NAME:
             return await notification_tool.send(self, turn, signal, arguments)
         if name in calendar_contract.NAMES:
@@ -1451,6 +1454,9 @@ class Gateway:
             if preview is not None:
                 preview.cancel()
                 await asyncio.gather(preview, return_exceptions=True)
+            channel = self.mobile_channels.pop(turn_id, None)
+            if channel:
+                channel.close()
             self.approvals.clear(turn_id)
             self.running.pop(turn_id, None)
             self.cancel_signals.pop(turn_id, None)
@@ -1582,6 +1588,9 @@ class Gateway:
                     runner_signature += ":memory-"+tool_library.fingerprint([GENERAL_MEMORY_TOOLS, document_spec,notification_tool.SPEC,schedule_spec,*calendar_contract.SPECS])
                     runner_signature += ":alert:" + str(bool(turn.get("requested_alert")))
                     runner_signature += ":sdk-v2:"+str(bool(can_approve_general_tools(client) and not turn.get("automation_kind")))
+                native_chat = mobile_chat.available(self, turn)
+                if native_chat:
+                    runner_signature += ":native-" + tool_library.fingerprint(mobile_contract.CHAT_SPECS)
                 restore_history = (turn["service_tool_signature"] == REBUILD_THREAD
                                    and general_session_message(turn) is not None and not turn.get("instant"))
                 if (general_session_message(turn) is not None and not turn.get("instant") and turn["codex_thread_id"]
@@ -1667,6 +1676,8 @@ class Gateway:
                 if (use_memory_tools and interactive and not turn["read_only_plan"] and not turn.get("automation_kind")
                         and can_approve_general_tools(client)):
                     dynamic_tools.extend([secure_actions.SPEC,notification_tool.SPEC,schedule_spec,*calendar_contract.SPECS])
+                if use_memory_tools and native_chat:
+                    dynamic_tools.extend(mobile_contract.CHAT_SPECS)
                 if use_memory_tools and turn.get("requested_alert") and not turn["read_only_plan"] and can_approve_general_tools(client):
                     dynamic_tools.append(notification_tool.SPEC)
                 if runner_connected:
@@ -2392,6 +2403,8 @@ class Gateway:
                         specs.append(tool_development.SPEC)
                     if general_tools and not turn.get("automation_kind") and not turn.get("marui_request_id"):
                         specs.extend([secure_actions.SPEC,notification_tool.SPEC,schedule_contract.SPEC,*calendar_contract.SPECS])
+                    if general_tools and mobile_chat.available(self, turn):
+                        specs.extend(mobile_contract.CHAT_SPECS)
                     if general_tools and turn.get("requested_alert"):
                         specs.append(notification_tool.SPEC)
                     specs.extend(v["spec"] for v in links.values())

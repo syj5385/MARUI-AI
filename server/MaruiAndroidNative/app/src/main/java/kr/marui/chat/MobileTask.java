@@ -51,8 +51,9 @@ final class MobileTask {
         try {
             KeyStore ks=KeyStore.getInstance("AndroidKeyStore");
             ks.load(null);
-            if (ks.containsAlias(ALIAS)) {
-                JSONObject proof=sign(obj("path",android.net.Uri.decode(path),"method",method,
+            boolean chat = method.equals("POST") && path.endsWith("/chat");
+            if (chat || ks.containsAlias(ALIAS)) {
+                JSONObject proof=sign(obj("native_chat",chat ? 1 : 0,"path",android.net.Uri.decode(path),"method",method,
                         "time",System.currentTimeMillis()/1000,"nonce",UUID.randomUUID().toString()));
                 connection.setRequestProperty("X-Marui-Proof",proof.toString());
             }
@@ -91,6 +92,16 @@ final class MobileTask {
         return response;
     }
 
+    void respond(String turn,String call,JSONObject result,boolean check) throws Exception {
+        current();
+        JSONObject data=obj("session",sid,"turn",turn,"call",call,"result",result,
+                "goal","chat","action",check?"chat_check":"chat_result",
+                "time",System.currentTimeMillis()/1000,"nonce",UUID.randomUUID().toString());
+        if (data.toString().getBytes(StandardCharsets.UTF_8).length>145000)
+            set(data,"result",obj("error","mobile_too_large"));
+        api.post(Gateway.S+"/"+sid+"/mobile",sign(data));
+    }
+
     static String kind(String op) {
         if (op.startsWith("sms_")) return "sms";
         if (op.startsWith("notification_")) return "notification";
@@ -103,16 +114,24 @@ final class MobileTask {
         JSONObject plan=request("plan",null);
         set(job,"ticket",str(plan,"ticket"));
         set(job,"revision",str(plan,"revision"));
+        JSONObject collected=collect(plan,scheduled);
+        if (collected.has("delete")) return collected;
+        return review(plan,arr(collected,"results"),arr(collected,"refs"));
+    }
+
+    JSONObject collect(JSONObject plan,boolean scheduled) throws Exception {
         JSONArray results=new JSONArray(),refs=new JSONArray();
-        boolean preview=plan.optBoolean("preview");
         MobileStore store=MobileStore.open(context);
         for (JSONObject call:rows(plan,"calls")) {
             current();
             String op=str(call,"name");
             JSONObject filter=child(call,"arguments");
+            if (op.startsWith("sms_") && filter.has("source"))
+                set(filter,"source",MobilePolicy.phone(str(filter,"source")));
             if (op.endsWith("_delete")) {
                 if (scheduled || arr(plan,"calls").length()!=1)
                     throw new IOException("삭제 범위를 직접 확인해야 합니다.");
+                if (!store.get("grant:"+scope).optBoolean(kind(op)+"Delete")) throw new SecurityException();
                 JSONArray candidates=store.read(scope,kind(op),filter);
                 return obj("delete",kind(op),"items",candidates);
             }
@@ -137,6 +156,11 @@ final class MobileTask {
                         "possibly_more",data.length()==filter.optInt("limit",30)));
             }
         }
+        return obj("results",results,"refs",refs);
+    }
+
+    private JSONObject review(JSONObject plan,JSONArray results,JSONArray refs) throws Exception {
+        boolean preview=plan.optBoolean("preview");
         String answer=str(plan,"message");
         if (results.length()==0) {
             if(answer.isEmpty()) answer="조회 가능한 범위를 확인하세요.";
