@@ -41,6 +41,27 @@ public class MobileDesignTest {
         }
     }
 
+    @Test public void fontScaleAppliesToAllLayouts() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            LinearLayout list=new LinearLayout(a);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setBackgroundColor(a.theme.bgSubtle);
+            for(int percent:new int[]{80,130})for(int i=0;i<4;i++) {
+                JSONObject cfg=obj("layout",i,"fontPercent",percent);
+                View view=new RequestWidget.Panel(a,13,cfg).render().apply(a,list);
+                assertEquals(13*percent/100f,view.<TextView>findViewById(R.id.widget_title).getTextSize(),.1f);
+                assertEquals(11*percent/100f,view.findViewById(R.id.widget_status)
+                        .<TextView>findViewById(R.id.cell_label).getTextSize(),.1f);
+                list.addView(view,new LinearLayout.LayoutParams(-1,195));
+                if(i==3) {
+                    RenderTest.capture(list,"mobile-font-"+percent);
+                    list.removeAllViews();
+                }
+            }
+        }
+    }
+
     @Test public void settingsAndHiddenFieldsPreserveValues() throws Exception {
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a=controller.get();
@@ -138,10 +159,19 @@ public class MobileDesignTest {
                 EditText label=findField(root,"버튼 이름"),prompt=findField(root,"요청 내용");
                 label.setText("테스트");
                 prompt.setText("확인하고 전송");
+                SeekBar slider=(SeekBar)root.findViewWithTag("widget-font");
+                assertEquals(2,slider.getProgress());
+                slider.setProgress(5);
+                assertEquals(16.9f,root.<TextView>findViewById(R.id.widget_title).getTextSize(),.1f);
+                DrawerSettingsTest.clickByText(root,"기본값");
+                assertEquals(2,slider.getProgress());
+                slider.setProgress(4);
                 RenderTest.capture(root,"mobile-editor");
                 DrawerSettingsTest.clickByText(root,"저장");
                 assertTrue(settings.isFinishing());
             }
+            assertEquals(120,RequestWidget.fontPercent(RequestWidget.read(a,15)));
+            assertEquals(100,RequestWidget.fontPercent(RequestWidget.read(a,16)));
             assertEquals("확인하고 전송",RequestWidget.request(RequestWidget.read(a,15),0));
             new RequestWidget.Panel(a,15,RequestWidget.read(a,15)).tap(0).send();
             Intent tap=Shadows.shadowOf(a).getNextStartedActivity();

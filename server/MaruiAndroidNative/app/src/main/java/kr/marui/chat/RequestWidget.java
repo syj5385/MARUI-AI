@@ -83,14 +83,22 @@ public final class RequestWidget extends AppWidgetProvider {
         save(c,id,cfg);
     }
 
+    static final int MIN_FONT=80, MAX_FONT=130, FONT_STEP=10;
+
+    static int fontPercent(JSONObject cfg) {
+        int percent=cfg.optInt("fontPercent",100);
+        return percent>=MIN_FONT && percent<=MAX_FONT && percent%FONT_STEP==0 ? percent : 100;
+    }
+
     static final class Panel {
         final Context c;
         final String pkg;
-        final int id,layout;
+        final int id,layout,font;
         final JSONObject cfg;
         final Appearance t;
         Panel(Context context,int widgetId,JSONObject data) {
             c=context; pkg=c.getPackageName(); id=widgetId; cfg=data;
+            font=fontPercent(cfg);
             layout=cfg.optInt("layout"); t=new Appearance(c);
         }
 
@@ -107,6 +115,10 @@ public final class RequestWidget extends AppWidgetProvider {
             return PendingIntent.getActivity(c,0,i,flags);
         }
 
+        void size(RemoteViews views,int viewId,int baseSp) {
+            views.setTextViewTextSize(viewId,android.util.TypedValue.COMPLEX_UNIT_SP,baseSp*font/100f);
+        }
+
         RemoteViews cell(String icon,String label,String detail,int bg,int fg,int action,boolean round) {
             RemoteViews v=new RemoteViews(pkg,R.layout.widget_cell);
             if(round)v.setImageViewResource(R.id.cell_background,R.drawable.widget_round_24);
@@ -120,16 +132,18 @@ public final class RequestWidget extends AppWidgetProvider {
             v.setViewVisibility(R.id.send_circle,action==-1?View.VISIBLE:View.GONE);
             v.setInt(R.id.send_circle,"setColorFilter",t.primary);
             v.setTextColor(R.id.cell_send,t.primaryContrast);
-            if(layout==2 && action>=0) v.setTextViewTextSize(R.id.cell_label,android.util.TypedValue.COMPLEX_UNIT_SP,11);
+            int labelSp=action<0 || layout==2 ? 11 : 12;
+            size(v,R.id.cell_icon,12);
+            size(v,R.id.cell_detail,10);
             if(layout==0 && action==0) {
-                v.setTextViewTextSize(R.id.cell_label,android.util.TypedValue.COMPLEX_UNIT_SP,14);
+                labelSp=14;
                 v.setViewPadding(R.id.cell_icon,0,0,0,t.dp(10));
                 v.setInt(R.id.cell_label,"setMaxLines",2);
             }
             v.setTextColor(R.id.cell_icon,fg);
             v.setTextColor(R.id.cell_label,fg);
             v.setTextColor(R.id.cell_detail,fg);
-            if(action<0)v.setTextViewTextSize(R.id.cell_label,android.util.TypedValue.COMPLEX_UNIT_SP,11);
+            size(v,R.id.cell_label,labelSp);
             if(action==-2 || action==-3 || action==-4 && icon.isEmpty() || layout==2 && action>=0)
                 v.setInt(R.id.cell_label,"setGravity",Gravity.CENTER);
             if(action!=-4)v.setOnClickPendingIntent(R.id.widget_cell,tap(action));
@@ -170,10 +184,11 @@ public final class RequestWidget extends AppWidgetProvider {
             if(layout==2)root.setInt(R.id.widget_background,"setImageAlpha",235);
             else root.setInt(R.id.widget_background,"setImageAlpha",255);
             root.setTextViewText(R.id.widget_title,"마루이 AI");
+            size(root,R.id.widget_title,13);
             root.setTextColor(R.id.widget_title,t.textMain);
             root.setOnClickPendingIntent(R.id.widget_title,tap(-1));
             int deck=cfg.optInt("deck");
-            root.setViewPadding(R.id.widget_status,layout==1?0:t.dp(42),0,0,0);
+            root.setViewPadding(R.id.widget_status,layout==1?0:t.dp(font>100?24:42),0,0,0);
             String status=layout==1?str(cfg,"deck"+deck,DECKS[deck])+" "+(deck+1)+"/3 ↻":"대기 중";
             for(int part:new int[]{R.id.widget_status,R.id.widget_edit,R.id.widget_body})root.removeAllViews(part);
             root.addView(R.id.widget_status,cell("",status,"",t.secondarySoft,t.secondarySoftReadable,layout==1?-3:-4,true));

@@ -60,6 +60,7 @@ public final class WidgetSettings extends Activity {
             int position=i;
             choices[i]=button((LinearLayout)form.getChildAt(form.getChildCount()-1),RequestWidget.LAYOUTS[i],()->select(position));
         }
+        fontControl();
         TextView note=heading(form,"버튼을 누르면 새 대화에 요청을 채웁니다. 내용을 확인한 뒤 직접 전송하세요.");
         note.setTextSize(14);
         note.setTextColor(t.textMuted);
@@ -109,6 +110,36 @@ public final class WidgetSettings extends Activity {
         t.paint(save);
         preview.setOnCheckedChangeListener((v,on)->draw());
         select(layout);
+    }
+
+    private void fontControl() {
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        form.addView(row);
+        TextView label=heading(row,"위젯 글자 크기");
+        label.setLayoutParams(new LinearLayout.LayoutParams(0,-2,2));
+        SeekBar slider=new SeekBar(this);
+        slider.setTag("widget-font");
+        slider.setContentDescription("위젯 글자 크기");
+        slider.setMax((RequestWidget.MAX_FONT-RequestWidget.MIN_FONT)/RequestWidget.FONT_STEP);
+        int initial=RequestWidget.fontPercent(cfg);
+        slider.setProgress((initial-RequestWidget.MIN_FONT)/RequestWidget.FONT_STEP);
+        slider.setMinimumHeight(t.dp(44));
+        slider.setKeyProgressIncrement(1);
+        t.paint(slider);
+        form.addView(slider,new LinearLayout.LayoutParams(-1,-2));
+        button(row,"기본값",()->slider.setProgress((100-RequestWidget.MIN_FONT)/RequestWidget.FONT_STEP));
+        label.setText("위젯 글자 크기  "+initial+"%");
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar,int progress,boolean fromUser) {
+                int percent=RequestWidget.MIN_FONT+progress*RequestWidget.FONT_STEP;
+                set(cfg,"fontPercent",percent);
+                label.setText("위젯 글자 크기  "+percent+"%");
+                draw();
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
     }
 
     private TextView heading(LinearLayout parent,String title) {
