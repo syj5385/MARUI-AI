@@ -281,7 +281,7 @@ public class ScheduleCardsTest {
             await(() -> findByText(tools, "문자 조회") != null);
             assertNull(findByText(tools, "앱 알림 조회"));
             clickByText(tools, "문자 조회");
-            assertNotNull(named(edit, "매일 실행할 시각 · HH:mm"));
+            assertNotNull(named(edit, "실행할 시각 · HH:mm"));
             assertEquals("저녁 확인", ((EditText) named(edit, "예약 이름")).getText().toString());
             assertEquals(0, ((Server) a.api).runs);
         }

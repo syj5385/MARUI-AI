@@ -743,6 +743,7 @@ class DeviceSchedule(BaseModel):
     multiple: int = Field(ge=0, le=2)
     hours: int = Field(ge=1, le=9999)
     notify: bool
+    date: str | None = Field(None, pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
 async def device_schedule(db, owner, sid, device, data, revision):
@@ -752,8 +753,17 @@ async def device_schedule(db, owner, sid, device, data, revision):
     if data["action"] == "unbind":
         await db.run("DELETE FROM mobile_schedules WHERE owner=? AND device=? AND sid=? AND id=?",row)
         return
+    if spec.date:
+        from datetime import datetime
+        from .schedules import KST
+        occurrence = datetime.fromisoformat(spec.date+"T"+spec.clock).replace(tzinfo=KST).timestamp()
+        if data["action"] == "bind":
+            if occurrence <= time.time():
+                raise PermissionError
+        elif data.get("due") != occurrence:
+            raise PermissionError
     review = Review(goal=data["goal"],max_steps=0)
-    fingerprint = digest(encoded([spec.model_dump(),data["kind"],review.goal,revision,data.get("skill")]))
+    fingerprint = digest(encoded([spec.model_dump(exclude_none=True),data["kind"],review.goal,revision,data.get("skill")]))
     if data["action"] == "bind":
         await db.run("""INSERT INTO mobile_schedules(owner, device, sid, id, binding, clock)
             VALUES(?,?,?,?,?,?) ON CONFLICT(owner,device,sid,id)

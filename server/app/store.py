@@ -1238,6 +1238,7 @@ class Store:
         for revision, rule, heading in (
             (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
             ("native-mobile-v2", gc.MOBILE_RULE, "## Smartphone privacy"),
+            ("native-mobile-schedule-v1", gc.MOBILE_SCHEDULE_RULE, "## Smartphone privacy"),
             (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
             (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
         ):

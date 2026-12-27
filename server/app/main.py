@@ -4581,7 +4581,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     if (not shared_meta and not relay and not session["instant"] and not body.plan_mode
                             and not session["managed_service_id"] and not session["service_connection_id"]
                             and body.asynchronous and who.get("mobile_device") and getattr(request.state,"mobile_tools",False)):
-                        service.mobile_channels[tid] = mobile_chat.Channel(owner, session_id, who["mobile_device"])
+                        service.mobile_channels[tid] = mobile_chat.Channel(
+                            owner, session_id, who["mobile_device"],
+                            scheduling=getattr(request.state, "mobile_schedule", False))
                         db.rollback_actions.callback(service.mobile_channels.pop,tid,None)
                     service.received[tid] = request.state.received
                     service.wake.set()

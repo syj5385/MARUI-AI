@@ -5,6 +5,7 @@ from contextvars import ContextVar
 _current = ContextVar("work_entry", default=None)
 
 LABELS = {
+    "mobile_schedule": "스마트폰 분석 예약",
     "sms_list":"문자 조회", "sms_delete":"문자 복사본 삭제", "notification_list":"앱 알림 조회",
     "notification_delete":"알림 복사본 삭제", "mobile_summary":"스마트폰 수집 현황",
     "tool_search": "사용 가능한 도구 검색", "tool_describe": "도구 사용법 확인",

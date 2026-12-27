@@ -2,6 +2,7 @@
 import asyncio
 from dataclasses import dataclass, field
 import secrets
+from uuid import uuid4
 
 from . import mobile_contract, tool_policy
 from .store import encoded
@@ -13,6 +14,8 @@ class Channel:
     session: str
     device: str
     pending: dict = field(default_factory=dict)
+    scheduling: bool = False
+    proposed: bool = False
 
     def next_event(self, device):
         if device != self.device:
@@ -35,6 +38,26 @@ def available(service, turn):
                     "service_task_id", "managed_service_id", "service_connection_id", "marui_request_id")))
 
 
+def specs(service, turn):
+    if not available(service, turn):
+        return []
+    if service.mobile_channels[turn["turn_id"]].scheduling:
+        return [*mobile_contract.CHAT_SPECS, mobile_contract.SCHEDULE_SPEC]
+    return mobile_contract.CHAT_SPECS
+
+
+async def schedule_allowed(db, channel, kind):
+    from .schedules import config
+    settings = await config(db, channel.owner)
+    if not channel.scheduling or not settings.enabled or not settings.chat:
+        return False
+    if await db.one("SELECT 1 FROM session_notifications WHERE session_id=? AND enabled=0", (channel.session,)):
+        return False
+    policy = await tool_policy.settings(db, channel.owner)
+    kinds = ("sms", "notification") if kind == "both" else (kind,)
+    return all(tool_policy.mode(policy, "gateway."+k+"_list", "general") != "disabled" for k in kinds)
+
+
 async def allowed(db, channel, name):
     row = await db.one("""SELECT 1 FROM sessions s JOIN clients c USING(owner_id)
         WHERE s.session_id=? AND s.owner_id=? AND c.enabled=1 AND s.instant=0 AND s.ephemeral=0
@@ -44,6 +67,26 @@ async def allowed(db, channel, name):
         (channel.session, channel.owner, channel.device))
     return bool(row and tool_policy.mode(await tool_policy.settings(db, channel.owner),
                                          "gateway."+name, "general") != "disabled")
+
+
+async def authorize_binding(service, owner, sid, device, data):
+    """Check the pending user confirmation inside the existing bind transaction."""
+    channel = service.mobile_channels.get(data["turn"])
+    if not channel or (owner, sid, device) != (channel.owner, channel.session, channel.device):
+        raise PermissionError
+    payload, future = channel.pending.get(data["call"], (None, None))
+    spec = data["schedule"]
+    if (not payload or not payload.get("sent") or future.done()
+            or payload["name"] != mobile_contract.SCHEDULE
+            or payload["schedule_id"] != spec["id"]
+            or not await allowed(service.db, channel, mobile_contract.SCHEDULE)
+            or not await schedule_allowed(service.db, channel, data["kind"])):
+        raise PermissionError
+    args = payload["arguments"]
+    if (args["kind"] != data["kind"] or args["goal"] != data["goal"]
+            or args["clock"] != spec["clock"] or args["notify"] != spec["notify"]
+            or args.get("date") != spec.get("date") or data.get("skill")):
+        raise PermissionError
 
 
 async def reply(service, owner, sid, device, data):
@@ -59,6 +102,13 @@ async def reply(service, owner, sid, device, data):
         raise ValueError
     if data["action"] == "chat_check" and not payload["name"].endswith("_delete"):
         raise PermissionError
+    if "error" not in result and payload["name"] == mobile_contract.SCHEDULE:
+        args = payload["arguments"]
+        if (result.get("saved") is not True or result.get("id") != payload["schedule_id"]
+                or not await service.db.one(
+                    "SELECT 1 FROM mobile_schedules WHERE owner=? AND device=? AND sid=? AND id=? AND clock=?",
+                    (owner, device, sid, payload["schedule_id"], args["clock"]))):
+            raise PermissionError
     if "error" not in result:
         await service.db.run("INSERT OR IGNORE INTO mobile_sessions VALUES(?,?)", (sid, device))
     return future, result
@@ -67,10 +117,14 @@ async def reply(service, owner, sid, device, data):
 async def invoke(service, turn, signal, name, arguments):
     if not available(service, turn) or signal.is_set():
         return tool_policy.denied()
+    schedule = name == mobile_contract.SCHEDULE
     try:
-        query = mobile_contract.ChatQuery.model_validate(arguments)
-        if query.to is not None and (query.start or 0) >= query.to:
-            raise ValueError
+        if schedule:
+            query = mobile_contract.ScheduleRequest.model_validate(arguments)
+        else:
+            query = mobile_contract.ChatQuery.model_validate(arguments)
+            if query.to is not None and (query.start or 0) >= query.to:
+                raise ValueError
     except ValueError:
         return tool_policy.denied("invalid_tool_arguments")
     tid = turn["turn_id"]
@@ -78,14 +132,23 @@ async def invoke(service, turn, signal, name, arguments):
     async with service.db.lock:
         if not await allowed(service.db, channel, name):
             return tool_policy.denied()
+        if schedule:
+            if channel.proposed or turn.get("_schedule_written"):
+                return tool_policy.denied("mobile_schedule_already_requested")
+            if not await schedule_allowed(service.db, channel, query.kind):
+                return tool_policy.denied("mobile_schedule_unavailable")
+            channel.proposed = True
+            turn["_mobile_schedule_proposed"] = True
     token = secrets.token_urlsafe(24)
     future = asyncio.get_running_loop().create_future()
-    payload = dict(call=token, name=name, analyze=bool(query.analysis),
+    payload = dict(call=token, name=name, analyze=not schedule and bool(query.analysis),
                    arguments=query.model_dump(by_alias=True, exclude_none=True, exclude={"analysis"}))
+    if schedule:
+        payload["schedule_id"] = str(uuid4())
     channel.pending[token] = (payload, future)
     cancelled = asyncio.create_task(signal.wait())
     try:
-        done, _ = await asyncio.wait((cancelled, future), timeout=90, return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait((cancelled, future), timeout=180 if schedule else 90, return_when=asyncio.FIRST_COMPLETED)
         if signal.is_set() or future not in done:
             return False, encoded({"error":"mobile_unconfirmed", "retry":False})
         result = future.result()
@@ -93,6 +156,11 @@ async def invoke(service, turn, signal, name, arguments):
             code = result["error"]
             return tool_policy.denied(code if code in ("mobile_permission_denied", "mobile_cancelled",
                 "mobile_too_large", "mobile_session_ended") else "mobile_unconfirmed")
+        if schedule:
+            turn["_schedule_written"] = True
+            return True, encoded(dict(saved=True, schedule_id=payload["schedule_id"], kind=query.kind,
+                                      clock=query.clock, timezone="Asia/Seoul", repeat=query.repeat, date=query.date,
+                                      notify=query.notify, location="this_phone"))
         count = result["count"]
         if type(count) is not int or count < 0:
             raise ValueError

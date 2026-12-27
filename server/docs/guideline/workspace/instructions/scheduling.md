@@ -6,6 +6,8 @@ description: "Set up, change, pause, or cancel future tasks and events, check ti
 
 ## Choose the operation
 
+- For a scheduled review of Android notifications or SMS use mobile_schedule when available in private general chat. Confirm the KST date and time for a single run, or the time for daily runs. Only saved=true after phone confirmation establishes registration. The originating phone manages the schedule and results. Do not create a server reminder as a fallback or retry an uncertain registration.
+
 - Schedule only on a clear request for a future reminder or action. Interpret relative dates in prior messages from the date they were sent. Clarify ambiguous times, recurrence, or targets. Preserve conditions outside the requested change and distinguish pausing from canceling.
 - Use the goal and current key and session instructions to choose a reminder, AI task, service task, or direct tool run. For smart-home tasks, use the requested route. If a connected tool or Gateway is specified, check schedule_tools list and the targets, capabilities, accounts, and inputs. Submit up to 24 entries at once in create.specs, including start and end actions and required intervals. Avoid immediate or duplicate execution on another route.
 - Registered executable tools can run on a schedule from a linked conversation with required inputs, accounts, and permissions. Use an AI task for instructions-only skills. Optimization applies to AI-authored development skills. Vault import and optimization execution require separate approvals.

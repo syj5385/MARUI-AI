@@ -540,6 +540,8 @@ class Dispatch:
                         details["constraints"]["approval"] = "none"
                     elif key in {"markdown_document","send_notification"}:
                         details["constraints"]["approval"]="none"
+                    elif key=="mobile_schedule":
+                        details["constraints"]["approval"]="confirm_on_originating_phone"
                     elif key=="tool_secure_input":
                         details["constraints"]["approval"] = "single_use"
                 return True, encoded(details)

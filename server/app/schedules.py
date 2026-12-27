@@ -865,6 +865,9 @@ async def prepare_classification(service, session, text, turn):
     now = datetime.now(KST)
     service_channel = bool(session["managed_service_id"] or session["service_connection_id"])
     instructions = INTENT if lean else INSTRUCTIONS
+    if not lean and turn and not service_channel and not session["instant"]:
+        instructions += ("\nFor requests to review collected Android SMS or app notifications at a future time, "
+                         "return action=none so the chat model can check device scheduling. Never create a Gateway timer for this.")
     data = {"now": now.isoformat(timespec="minutes") if lean else now.isoformat(), "request": text}
     if not lean:
         data.update(services=targets, service_channel=service_channel,
@@ -1153,6 +1156,8 @@ async def _agent_tool(service,turn,arguments):
                         extra = {"instructions":SPEC["description"]}
                 return True,encoded({**extra,"now":datetime.now(KST).isoformat(),"tools":choices,
                     "schedules":public_schedules(existing)})
+            if turn.get("_mobile_schedule_proposed"):
+                raise ValueError("이 기기의 예약 확인 요청을 이미 보냈습니다. 중복 등록하지 마세요.")
             if turn.get("_schedule_written") or await db.one("SELECT 1 FROM automation_cards WHERE turn_id=?",(turn["turn_id"],)):
                 raise ValueError("이미 예약을 등록했습니다. 재등록하지 말고 목록을 확인하세요.")
         now=datetime.now(KST)

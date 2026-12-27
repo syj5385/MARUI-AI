@@ -565,7 +565,7 @@ final class Automation {
                                         r -> {
                                             List<String> kinds=MobileSchedules.available(arr(r,"device_tools"));
                                             if (item==null && calendarAt==null && !selected.isEmpty()) for (String type:kinds) {
-                                                tools.row(MobileSchedules.label(type),"이 스마트폰 · 매일",()->{
+                                                tools.row(MobileSchedules.label(type),"이 스마트폰 · 한 번 또는 매일",()->{
                                                     JSONObject seed=obj("kind",type,"session",selected,
                                                             "title",name.getText().toString().trim(),"goal",content[0],
                                                             "notify",alert[0]!=2);

@@ -50,4 +50,25 @@ public class MobilePolicyTest {
         assertArrayEquals(new long[]{0,0,DAY*6},MobileSchedules.range(j,now));
         assertNull(MobileSchedules.range(j,DAY));
     }
+
+    @Test public void chatSchedulePreservesTypeAndOneTimeDeadline() throws Exception {
+        JSONObject args=obj("kind","both","clock","23:30","title","요약","goal","기록 검토","repeat","daily");
+        JSONObject call=obj("schedule_id",java.util.UUID.randomUUID().toString(),"call","ticket","arguments",args);
+        JSONObject daily=MobileSchedules.proposal("sid","turn",call);
+        assertEquals("daily",str(MobileSchedules.card(daily),"repeat"));
+        assertFalse(MobileSchedules.canRead(obj("smsRead",true),"both"));
+        assertTrue(MobileSchedules.canRead(obj("smsRead",true,"notificationRead",true),"both"));
+        args.put("repeat","once");
+        assertThrows(IllegalArgumentException.class,()->MobileSchedules.proposal("sid","turn",call));
+        args.put("date","2030-05-01").put("clock","01:50");
+        JSONObject once=MobileSchedules.proposal("sid","turn",call);
+        long due=MobileSchedules.start(str(once,"date"),str(once,"clock"),0);
+        assertEquals(java.time.Instant.parse("2030-04-30T16:50:00Z").toEpochMilli(),due);
+        once.put("next",due);
+        assertEquals("once",str(MobileSchedules.card(once),"repeat"));
+        assertNull(MobileSchedules.range(once,due-1));
+        assertArrayEquals(new long[]{due-DAY,due,0},MobileSchedules.range(once,due+60000));
+        assertArrayEquals(new long[]{0,0,0},MobileSchedules.range(once,due+DAY));
+        assertThrows(java.time.DateTimeException.class,()->MobileSchedules.start("2030-05-01","01:50",due));
+    }
 }
