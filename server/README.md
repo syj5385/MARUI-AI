@@ -29,7 +29,7 @@ python3 scripts/publish_android_apk.py app-release.apk \
 - 개발 작업은 `~/Desktop/LLMServer`에서 진행합니다. GitHub Actions와 수동 운영 배포 스크립트는 `~/Desktop/LLMServer-production`을 기본 운영 체크아웃으로 사용합니다. GitHub Actions에서는 저장소 변수 `MARUI_REPO_DIR`로 운영 경로를 지정할 수 있습니다. 운영 체크아웃의 `main`은 배포 커밋까지 fast-forward할 수 있어야 합니다.
 - 운영 Compose 명령은 운영 체크아웃의 `server/`에서 실행합니다. `.env`, `compose.yaml`, `Caddyfile`, Firebase 설정 등 호스트 전용 파일은 운영 체크아웃에서 관리합니다. 운영 Compose 목록은 `MARUI_COMPOSE_FILES`로 지정할 수 있습니다.
 - Runner는 Docker Desktop의 `desktop-linux` 컨텍스트와 로컬 `household-ledger-android-builder:1` 이미지를 사용합니다. 빌더를 바꾸려면 `MARUI_ANDROID_BUILDER_IMAGE`를 설정합니다. 공개 베이스 이미지는 Runner의 해당 작업에서 키체인 없이 가져옵니다. 서명에는 기본적으로 `~/.android/marui-release/` 아래 기존 키와 암호 파일을 사용합니다.
-- APK를 게시할 때 운영 Gateway에서 현재 버전을 조회합니다. `versionCode`와 숫자로 된 `versionName`의 마지막 자리 값을 각각 1 올립니다. 예를 들어 `1.0.17` / `69`는 `1.0.18` / `70`이 됩니다. 첫 게시에는 Gradle 기본값을 사용하며, Gradle 파일에는 버전 증가분을 기록하지 않습니다.
+- APK를 게시할 때 운영 Gateway에서 현재 버전을 조회합니다. `versionCode`와 숫자로 된 `versionName`의 마지막 자리 값을 각각 1 올립니다. Gradle에 운영 버전보다 높은 주·부 버전의 `x.y.0`을 지정하면 해당 버전으로 시작합니다. `1.1.0` / `79` 다음은 `1.1.1` / `80`입니다. 첫 게시에는 Gradle 기본값을 사용하며, Gradle 파일에는 버전 증가분을 기록하지 않습니다.
 - 배포는 기존 최소 지원 버전과 강제 업데이트 설정을 유지합니다. 빌드된 APK의 버전과 서명을 검사한 뒤 게시하고, 다운로드 검증을 통과한 버전으로 GitHub Release를 만듭니다.
 - Actions의 **Run workflow**에서 **Build and verify selected components without deploying**를 선택하면 별도 Gateway 검증 이미지를 빌드하거나 Gradle 기본 버전으로 단위 테스트와 서명 검증을 실행합니다. 운영 컨테이너 재시작, APK 게시, GitHub Release 생성을 건너뜁니다.
 

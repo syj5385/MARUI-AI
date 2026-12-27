@@ -13,8 +13,8 @@ android {
         applicationId = "kr.marui.chat.nativeapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 69
-        versionName = "1.0.17"
+        versionCode = 79
+        versionName = "1.1.0"
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
