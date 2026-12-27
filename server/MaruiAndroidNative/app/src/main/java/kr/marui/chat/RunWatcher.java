@@ -112,6 +112,7 @@ final class RunWatcher {
                             (seq, type, raw) -> {
                                 if (stopped) return false;
                                 if (seq==0 && type.equals("mobile.call")) {
+                                    a.ui.post(()->chat.privateWidgetTurn(id));
                                     JSONObject call = new JSONObject(raw);
                                     a.ui.post(() -> {
                                         if (live() && a.foreground && api == a.api)

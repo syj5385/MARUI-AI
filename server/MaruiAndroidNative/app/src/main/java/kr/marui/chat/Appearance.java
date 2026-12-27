@@ -97,7 +97,7 @@ final class Appearance {
         LEGACY.put("rosewood-amber", "espresso-rose");
     }
 
-    final MainActivity app;
+    final Context app;
     final SharedPreferences prefs;
     final JSONObject labels;
     String themeId = DEFAULT_LIGHT;
@@ -157,7 +157,7 @@ final class Appearance {
         return app.getResources().getFont(RESOURCES[index]);
     }
 
-    Appearance(MainActivity a) {
+    Appearance(Context a) {
         app = a;
         prefs = a.getSharedPreferences("display", Context.MODE_PRIVATE);
         try {
@@ -440,6 +440,7 @@ final class Appearance {
             if (t instanceof Button && !(t instanceof CompoundButton)) {
                 t.setStateListAnimator(null);
                 if (!tag.equals("primary")
+                        && !tag.equals("secondary-soft")
                         && !tag.equals("danger-btn")
                         && !tag.equals("btn-outline")
                         && !tag.equals("pill")

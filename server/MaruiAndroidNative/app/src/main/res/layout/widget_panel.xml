@@ -1,0 +1,24 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_background" android:src="@drawable/widget_round_24"
+        android:scaleType="fitXY" android:importantForAccessibility="no"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:padding="10dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="32dp"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@mipmap/marui_cat_icon" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:paddingStart="6dp" android:paddingEnd="2dp"
+                android:textSize="13sp" android:maxLines="1" android:textStyle="bold" android:ellipsize="end"/>
+            <FrameLayout android:id="@+id/widget_status" android:layout_width="104dp"
+                android:layout_height="match_parent"/>
+            <FrameLayout android:id="@+id/widget_edit" android:layout_width="36dp"
+                android:layout_height="match_parent" android:layout_marginStart="4dp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/widget_body" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="3dp"
+            android:orientation="vertical"/>
+    </LinearLayout>
+</FrameLayout>

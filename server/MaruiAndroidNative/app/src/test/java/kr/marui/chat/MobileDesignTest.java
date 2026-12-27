@@ -1,0 +1,164 @@
+package kr.marui.chat;
+
+import static kr.marui.chat.Json.*;
+import static org.junit.Assert.*;
+import android.view.*;
+import android.appwidget.*;
+import android.content.*;
+import android.widget.*;
+import org.json.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+
+@RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk=35,qualifiers="ko-rKR-w390dp-h844dp-mdpi")
+public class MobileDesignTest {
+    @Test public void layoutsRenderAndOnlyExposeLabels() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            JSONArray items=new JSONArray();
+            for(String title:new String[]{"침실 스탠드 끄기","집 상태 확인","오늘 일정","이번 주 결제","취침 모드"})
+                items.put(obj("label",title,"prompt","private request","icon","💡"));
+            LinearLayout list=new LinearLayout(a);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setBackgroundColor(a.theme.bgSubtle);
+            for(int i=0;i<4;i++) {
+                JSONObject cfg=obj("layout",i,"items",items);
+                assertEquals("private request",RequestWidget.request(cfg,0));
+                assertEquals("",RequestWidget.request(cfg,RequestWidget.slots(i)));
+                RemoteViews panel=new RequestWidget.Panel(a,13,cfg).render();
+                View view=panel.apply(a,list);
+                assertNotNull(DrawerSettingsTest.findByText(view,(i>=2?"💡 ":"")+"침실 스탠드 끄기"));
+                assertNull(DrawerSettingsTest.findByText(view,"private request"));
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,195);
+                lp.setMargins(8,8,8,8);
+                list.addView(view,lp);
+            }
+            RenderTest.capture(list,"mobile-widgets");
+        }
+    }
+
+    @Test public void settingsAndHiddenFieldsPreserveValues() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            a.mobileScope="sample-1";
+            MobileSettings settings=new MobileSettings(a.primary);
+            JSONObject data=obj("settings",obj("sms",true,"apps",obj("one",true)),"sms",19,"size","57.34 kB");
+            Page hub=new Page(a,"스마트폰 데이터");
+            settings.renderHub(hub,data);
+            RenderTest.capture(hub.page,"mobile-hub");
+            Page storage=new Page(a,"저장 공간 관리");
+            settings.renderStorage(storage,data);
+            RenderTest.capture(storage.page,"mobile-storage");
+            Page privacy=new Page(a,"민감정보 보호");
+            MobileUi ui=new MobileUi(privacy);
+            LinearLayout group=ui.group("");
+            int[] state={-1};
+            for(String name:MobilePolicy.LABELS)ui.privacy(group,name,2,i->state[0]=i);
+            assertEquals(2,state[0]);
+            DrawerSettingsTest.clickByText(group,"원문 유지");
+            assertEquals(3,state[0]);
+            ui.save(()->{});
+            RenderTest.capture(privacy.page,"mobile-privacy");
+            Page sms=new Page(a,"문자 수집");
+            settings.renderMessages(sms,obj("sms",true,"smsAllow","0123","receivedSms",true));
+            View field=(View)DrawerSettingsTest.findByText(sms.body,"0123").getParent();
+            DrawerSettingsTest.clickByText(sms.body,"전체 번호 허용");
+            assertEquals(View.GONE,field.getVisibility());
+            DrawerSettingsTest.clickByText(sms.body,"전체 번호 허용");
+            assertEquals(View.VISIBLE,field.getVisibility());
+            assertNotNull(DrawerSettingsTest.findByText(field,"0123"));
+            field.setAlpha(1);
+            RenderTest.capture(sms.page,"mobile-sms");
+            DrawerSettingsTest.clickByText(sms.body,"문자 보관 기간");
+            View sheet=a.dialogs.get(a.dialogs.size()-1).findViewById(R.id.page);
+            assertNotNull(DrawerSettingsTest.findByText(sheet,"180일"));
+            assertNotNull(DrawerSettingsTest.findByText(sheet,"선택됨"));
+            DrawerSettingsTest.clickByText(sheet,"취소");
+            Page apps=new Page(a,"앱 알림 수집");
+            settings.renderApps(apps,java.util.Map.of("example.one","갤러리","example.two","달력"),
+                    obj("apps",obj("example.two",true)));
+            DrawerSettingsTest.clickByText(apps.body,"수집 중 1");
+            assertNull(DrawerSettingsTest.findByText(apps.body,"갤러리"));
+            assertNotNull(DrawerSettingsTest.findByText(apps.body,"달력"));
+            RenderTest.capture(apps.page,"mobile-apps");
+            Page grants=new Page(a,"Gateway 키별 접근 권한");
+            settings.renderGrants(grants,obj("notificationAll",true,"smsAll",true));
+            RenderTest.capture(grants.page,"mobile-grants");
+            a.primary.current=obj("session_id",ConversationTest.first);
+            new MobileChat(a.primary).show();
+            RenderTest.capture(a.dialogs.get(a.dialogs.size()-1).findViewById(R.id.page),"mobile-ask");
+            settings.records();
+            View page=a.dialogs.get(a.dialogs.size()-1).findViewById(R.id.page);
+            DrawerSettingsTest.clickByText(page,"앱 알림");
+            RenderTest.capture(page,"mobile-search");
+            for(JSONObject theme:rows(a.theme.labels,"themes")) {
+                a.theme.prefs.edit().putString("marui-chat-theme",str(theme,"id")).apply();
+                a.theme.load();
+                Page panel=new Page(a,"민감정보 보호");
+                settings.renderPrivacy(panel,obj());
+                assertNotNull(DrawerSettingsTest.findByText(panel.body,"금액"));
+                if(a.theme.dark)RenderTest.capture(panel.page,"mobile-dark");
+                panel.close();
+            }
+        }
+    }
+
+    @Test public void configAndTapFillNewDraftWithoutGatewayCall() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            a.connected=true;
+            a.account=a.getSharedPreferences("widget-test",0);
+            ConversationTest.Fake api=new ConversationTest.Fake();
+            a.api=api;
+            a.primary.current=obj("session_id",ConversationTest.first);
+            AppWidgetProviderInfo info=new AppWidgetProviderInfo();
+            info.provider=new ComponentName(a,RequestWidget.class);
+            info.initialLayout=R.layout.widget_loading;
+            var host=Shadows.shadowOf(AppWidgetManager.getInstance(a));
+            host.addBoundWidget(15,info);
+            Intent config=new Intent(a,WidgetSettings.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,15);
+            try(var editor=Robolectric.buildActivity(WidgetSettings.class,config).setup()) {
+                WidgetSettings settings=editor.get();
+                View root=settings.findViewById(android.R.id.content);
+                assertFalse(settings.isFinishing());
+                EditText label=findField(root,"버튼 이름"),prompt=findField(root,"요청 내용");
+                label.setText("테스트");
+                prompt.setText("확인하고 전송");
+                RenderTest.capture(root,"mobile-editor");
+                DrawerSettingsTest.clickByText(root,"저장");
+                assertTrue(settings.isFinishing());
+            }
+            assertEquals("확인하고 전송",RequestWidget.request(RequestWidget.read(a,15),0));
+            new RequestWidget.Panel(a,15,RequestWidget.read(a,15)).tap(0).send();
+            Intent tap=Shadows.shadowOf(a).getNextStartedActivity();
+            assertNotNull(tap);
+            a.onNewIntent(tap);
+            assertEquals("",a.primary.sid());
+            assertEquals("확인하고 전송",a.primary.prompt.getText().toString());
+            assertTrue(api.calls.isEmpty());
+            JSONObject deck=RequestWidget.read(a,15);
+            set(deck,"layout",1);
+            RequestWidget.save(a,15,deck);
+            RequestWidget widget=new RequestWidget();
+            for(int next:new int[]{1,2,0}) {
+                widget.onReceive(a,new Intent(RequestWidget.NEXT).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,15));
+                assertEquals(next,RequestWidget.read(a,15).getInt("deck"));
+            }
+            widget.onDeleted(a,new int[]{15});
+            assertEquals("",RequestWidget.request(RequestWidget.read(a,15),0));
+        }
+    }
+
+    private EditText findField(View v,String name) {
+        if(v instanceof EditText e && name.contentEquals(e.getHint()))return e;
+        if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++) {
+            EditText result=findField(g.getChildAt(i),name);
+            if(result!=null)return result;
+        }
+        return null;
+    }
+}
