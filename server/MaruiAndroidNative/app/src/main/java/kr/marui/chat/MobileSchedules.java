@@ -73,9 +73,15 @@ final class MobileSchedules {
         Page p=new Page(a,"도구 예약 · 이 기기");
         EditText title=p.input("예약 이름",str(saved,"title"),80);
         EditText clock=p.input("매일 실행할 시각 · 한국 시간",str(saved,"clock","23:00"),5);
-        int[] choices={str(saved,"kind").equals("sms")?1:0,saved.optInt("missed",2),saved.optInt("multiple",1)};
-        p.select("조회 도구",Arrays.asList("앱 알림","문자"),choices[0],i->choices[0]=i);
-        EditText goal=p.input("AI 검토 목표",str(saved,"goal"),4000);
+        int[] choices={str(saved,"kind").equals("both")?2:str(saved,"kind").equals("sms")?1:0,saved.optInt("missed",2),saved.optInt("multiple",1)};
+        p.select("조회 도구",Arrays.asList("앱 알림","문자","앱 알림과 문자"),choices[0],i->choices[0]=i);
+        String[] goal={str(saved,"goal")};
+        TextView preview=p.text(Markdown.display(goal[0]));
+        p.row("AI 검토 목표 편집",()->Page.edit(a,"AI 검토 목표",goal[0],1600,(editor,text)->{
+            goal[0]=text.trim();
+            editor.close();
+            preview.setText(Markdown.display(goal[0]));
+        }));
         EditText skill=p.input("연결할 스킬 ID · 선택",str(saved,"skill"),120);
         p.select("놓친 예약 처리",MISSED,choices[1],i->choices[1]=i);
         EditText hours=p.input("지연 허용 시간",str(saved,"hours","6"),4);
@@ -84,6 +90,13 @@ final class MobileSchedules {
         if(saved.has("next")) {
             p.text("최근 상태 · "+str(saved,"state","대기"));
             if(saved.has("result")) p.row("최근 실행 결과",()->mobile.display(child(saved,"result")));
+            if(!saved.optBoolean("paused")) p.row("지금 실행",()->{
+                JSONObject once=obj("goal",str(saved,"goal"),"skill",str(saved,"skill"),
+                        "from",System.currentTimeMillis()-DAY,"due",System.currentTimeMillis(),
+                        "kind",str(saved,"kind"),"revision",str(saved,"revision"),"manual",true);
+                MobileTask task=new MobileTask(a,a.api,mobile.scope,str(saved,"session"),once);
+                p.save(()->task.run(true),mobile::display);
+            });
             if(!saved.optBoolean("paused")) p.row("일시정지",()->{
                 set(saved,"paused",true);
                 persist(parent,p,id,saved,false);
@@ -96,11 +109,11 @@ final class MobileSchedules {
             long next;
             try {next=first(value(clock),System.currentTimeMillis());}
             catch(DateTimeException invalid){a.notice("시각을 HH:mm 형식으로 입력하세요.");return;}
-            if(value(title).isEmpty() || value(goal).isEmpty() || !value(hours).matches("[1-9][0-9]{0,3}")) {
+            if(value(title).isEmpty() || goal[0].isEmpty() || !value(hours).matches("[1-9][0-9]{0,3}")) {
                 a.notice("이름, 검토 목표와 허용 시간을 확인하세요.");return;
             }
-            JSONObject j=obj("title",value(title),"clock",value(clock),"kind",choices[0]==0?"notification":"sms",
-                    "goal",value(goal),"session",str(saved,"session",mobile.sid),"skill",value(skill),
+            JSONObject j=obj("id",id,"title",value(title),"clock",value(clock),"kind",new String[]{"notification","sms","both"}[choices[0]],
+                    "goal",goal[0],"session",str(saved,"session",mobile.sid),"skill",value(skill),
                     "missed",choices[1],"multiple",choices[2],"hours",Integer.parseInt(value(hours)),
                     "notify",notify.isChecked(),"next",next);
             persist(parent,p,id,j,true);
@@ -110,6 +123,10 @@ final class MobileSchedules {
     void persist(Page parent,Page p,String id,JSONObject job,boolean bind) {
         p.save(()->{
             MobileStore db=MobileStore.open(a);
+            if(!bind) {
+                JSONObject old=child(db.get(storage),id);
+                if(old.has("id")) new MobileTask(a,a.api,mobile.scope,str(old,"session"),old).request("unbind",null);
+            }
             if(bind) {
                 MobileTask t=new MobileTask(a,a.api,mobile.scope,str(job,"session"),job);
                 job.put("revision",t.request("bind",null).getString("revision"));
@@ -125,6 +142,11 @@ final class MobileSchedules {
             }
             return true;
         },ok->{p.close();parent.close();list();});
+    }
+
+    static long floor(JSONObject cfg,String kind) {
+        if (kind.equals("both")) return Math.max(floor(cfg,"sms"),floor(cfg,"notification"));
+        return cutoff(cfg,kind,System.currentTimeMillis());
     }
 
     static synchronized void tick(Context c,MobileStore db) throws Exception {
@@ -143,10 +165,12 @@ final class MobileSchedules {
             boolean pause=false,retry=false;
             if(window[1]!=0) {
                 String kind=str(j,"kind");
-                if (c.getSharedPreferences("local_health",0).getBoolean(kind,false)) {
+                android.content.SharedPreferences health=c.getSharedPreferences("local_health",0);
+                if (health.getBoolean(kind,false) || kind.equals("both")
+                        && (health.getBoolean("notification",false) || health.getBoolean("sms",false))) {
                     status="수집 공백 · 확인 필요";
                     pause=true;
-                } else if(window[0]<cutoff(db.get("settings"),kind,System.currentTimeMillis())) {
+                } else if(window[0]<floor(db.get("settings"),kind)) {
                     status="보관 기간 초과 · 확인 필요";
                     pause=true;
                 } else {

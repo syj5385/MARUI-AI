@@ -47,7 +47,7 @@ async def test_private_approval_and_replay(server,monkeypatch):
     assert reply.json()["calls"][0]["arguments"]["limit"]==2
     review=dict(action="review",ticket=reply.json()["ticket"],
                 results=[{"name":"sms_list","rows":["synthetic-private-source"]}])
-    assert (await server.post(url,headers=headers,json=signed(path,**review))).status_code==403
+    assert (await server.post(url,headers=headers,json=signed(path,**review))).status_code==404
     res=await server.post(url,headers=headers,json=signed(path,key=k,**review))
     assert (await server.post(url,headers=headers,json=signed(path,key=k,**review))).status_code==403
     assert res.json()["answer"]=="1건"
@@ -147,6 +147,8 @@ async def test_session_transition_and_proof(server,monkeypatch):
     r=await server.post(path+"/mobile",headers=headers,json=signed(path,key=key,action="plan",private=True))
     assert r.status_code==200, r.text
     assert (await server.get(path+"/history",headers=KEY)).status_code==404
+    assert (await server.get("/v1/sessions/automation/overview",headers=KEY)).json()["sessions"]==[]
+    assert (await server.get("/v1/sessions/automation/tools/"+path.split("/")[-1],headers=KEY)).status_code==404
     assert (await server.get(path,headers=headers)).status_code==404
     assert (await server.get("/v1/sessions",headers=KEY)).json()["data"]==[]
     assert (await server.get("/v1/sessions/latest-general",headers=KEY)).json()["session_id"] is None
@@ -155,3 +157,64 @@ async def test_session_transition_and_proof(server,monkeypatch):
     h={**KEY,"X-Marui-Proof":proof}
     assert (await server.get(path,headers=h)).status_code==200
     assert (await server.get(path,headers=h)).status_code==404
+
+
+async def test_scheduled_read_is_device_owned_and_once_only(server, monkeypatch):
+    path=await session(server)
+    url=path+"/mobile"
+    key=ec.generate_private_key(ec.SECP256R1())
+    headers={**KEY,"X-Marui-Client":"android-native"}
+    schedule=dict(id=str(uuid4()),clock="18:30",hours=6,missed=2,multiple=1,notify=True)
+    params=dict(scheduled=True,schedule=schedule,kind="both",due=int(time.time()))
+    async def send(action,device=key,**extra):
+        return await server.post(url,headers=headers,json=signed(path,key=device,action=action,**params,**extra))
+    async def model(service,turn,text,*,instructions):
+        if instructions==mobile_data.PLAN:
+            assert all(not t["name"].endswith("delete") for t in json.loads(text)["tools"])
+            return '{"calls":[{"name":"sms_list","arguments":{}}]}'
+        return "1건"
+    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    assert (await send("plan")).status_code==403
+    binding=await send("bind")
+    assert binding.status_code==200, binding.text
+    params["revision"]=binding.json()["revision"]
+    assert (await send("plan",ec.generate_private_key(ec.SECP256R1()))).status_code==403
+    reply=await send("plan")
+    assert reply.status_code==200,reply.text
+    result=await send("review",ticket=reply.json()["ticket"],results=[{"name":"sms_list","rows":[]}])
+    assert result.status_code==200,result.text
+    assert (await send("plan")).status_code==403
+    params["due"]+=1
+    schedule["hours"]=10
+    assert (await send("plan")).status_code==403
+    assert (await send("unbind")).status_code==200
+    assert not await server.gateway.db.one("SELECT 1 FROM mobile_schedules")
+
+
+async def test_cookie_web_cannot_read_private_history(server,monkeypatch):
+    path=await session(server)
+    web={"Origin":"https://test","X-Chat-Client":"web"}
+    login=await server.post("https://test/v1/browser/login",headers={**KEY,**web})
+    assert login.status_code==200
+    async def model(*args,**kwargs):
+        return '{"calls":[{"name":"sms_list","arguments":{}}],"preview":true}'
+    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    native={**web,"X-Marui-Client":"android-native"}
+    response=await server.post("https://test"+path+"/mobile",headers=native,json=signed(path,action="plan"))
+    assert response.status_code==200,response.text
+    assert (await server.get("https://test"+path+"/history",headers=web)).status_code==404
+    assert (await server.get("https://test/v1/sessions",headers=web)).json()["data"]==[]
+
+
+async def test_router_sees_only_question_and_no_record(server, monkeypatch):
+    path=await session(server)
+    async def route(service,turn,text,*,instructions):
+        assert instructions==mobile_data.ROUTE
+        assert json.loads(text)==dict(request="today")
+        return '{"mobile":true}'
+    monkeypatch.setattr(mobile_data.instant,"auxiliary",route)
+    res=await server.post(path+"/mobile",headers={**KEY,"X-Marui-Client":"android-native"},
+                          json=signed(path,action="route"))
+    assert res.json()=={"mobile":True}
+    assert not await server.gateway.db.one("SELECT 1 FROM mobile_sessions")
+    assert not await server.gateway.db.one("SELECT 1 FROM mobile_results")

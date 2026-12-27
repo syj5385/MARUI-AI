@@ -984,7 +984,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 device = await mobile_data.device_proof(db, request)
                 match["mobile_device"] = device
                 if route != "mobile":
-                    await mobile_data.require_access(db, sid or request.query_params.get("sid"), device, ApiError)
+                    await mobile_data.require_access(db, sid or request.path_params.get("sid") or request.query_params.get("sid"), device, ApiError)
                 if request.url.path.startswith("/v1/sessions/instant"):
                     private = await db.one("""SELECT 1 FROM sessions s JOIN mobile_sessions m USING(session_id)
                         WHERE s.owner_id=? AND s.instant=1 AND m.device<>?""",(match["owner_id"],device))

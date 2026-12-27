@@ -518,6 +518,14 @@ final class Automation {
                                 tools.load(
                                         () -> api.get(A + "/tools/" + selected),
                                         r -> {
+                                            if (item == null && selected.equals(c.sid()) && !c.isService()
+                                                    && c.current.isNull("shared")) {
+                                                tools.row("스마트폰 데이터", "이 기기에서 일일 검토 예약", () -> {
+                                                    tools.close();
+                                                    p.close();
+                                                    new MobileSchedules(c).list();
+                                                });
+                                            }
                                             for (JSONObject value : rows(r, "data"))
                                                 tools.row(
                                                         str(value, "name"),

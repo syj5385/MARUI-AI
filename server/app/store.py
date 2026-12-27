@@ -736,6 +736,13 @@ CREATE TABLE IF NOT EXISTS mobile_installations(
     device TEXT NOT NULL, seen INTEGER NOT NULL, days INTEGER NOT NULL DEFAULT 30,
     PRIMARY KEY(owner,device)
 );
+CREATE TABLE IF NOT EXISTS mobile_schedules(
+    owner TEXT NOT NULL, device TEXT NOT NULL,
+    sid TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    id TEXT NOT NULL, binding TEXT NOT NULL, clock TEXT NOT NULL, last_due INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(owner,device,sid,id),
+    FOREIGN KEY(owner,device) REFERENCES mobile_installations(owner,device) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS mobile_results(
     owner TEXT NOT NULL, device TEXT NOT NULL,
     sid TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,

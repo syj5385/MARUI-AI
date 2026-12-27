@@ -27,7 +27,6 @@ final class MobileSettings {
 
     void show() {
         Page p=new Page(a,"스마트폰 데이터");
-        p.text("수집 기록은 이 기기에 암호화해 보관합니다. 로그아웃해도 수집은 계속됩니다. AI를 사용하면 허용한 데이터가 선택한 외부 모델에 전달될 수 있습니다.");
         p.load(() -> {
             MobileStore store=MobileStore.open(a);
             store.expire(System.currentTimeMillis());
@@ -100,8 +99,22 @@ final class MobileSettings {
             p.row("알림 접근 권한",enabled?"허용됨":"설정에서 허용",()->a.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
             p.row("알림 보관 기간",()->retention("notification"));
             p.text("선택한 앱만 수집합니다. 앱 이름을 눌러 수집을 설정하세요.");
+            EditText search=p.input("앱 이름이나 패키지 검색","",150);
+            List<android.view.View> displayed=new ArrayList<>();
             for (Map.Entry<String,String> entry:names.entrySet())
-                p.row(entry.getValue(),entry.getKey(),()->app(entry.getKey(),entry.getValue()));
+                displayed.add(p.row(entry.getValue(),entry.getKey(),()->app(entry.getKey(),entry.getValue())));
+            search.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+                public void onTextChanged(CharSequence s,int start,int before,int count) {}
+                public void afterTextChanged(android.text.Editable text) {
+                    String q=text.toString().trim().toLowerCase(Locale.ROOT);
+                    int i=0;
+                    for (Map.Entry<String,String> entry:names.entrySet()) {
+                        boolean matches=(entry.getValue()+" "+entry.getKey()).toLowerCase(Locale.ROOT).contains(q);
+                        displayed.get(i++).setVisibility(matches?android.view.View.VISIBLE:android.view.View.GONE);
+                    }
+                }
+            });
         });
     }
 
@@ -194,6 +207,8 @@ final class MobileSettings {
         p.load(()->MobileStore.open(a).get("grant:"+scope),cfg->{
             p.text("현재 로그인한 키에 적용합니다. 다른 키는 직접 로그인해 설정하세요. AI가 삭제하면 다른 키에서도 사라집니다.");
             JSONObject form=obj("notificationRead",cfg.optBoolean("notificationRead"));
+            p.toggle("일반·Instant 질문에서 스마트폰 도구 제안",cfg.optBoolean("route"),v->set(form,"route",v));
+            p.text("켜면 일반 텍스트 질문마다 현재 모델을 한 번 더 호출합니다. 기록은 제안을 확인한 뒤 조회합니다.");
             String[] flags={"notificationRead","notificationDelete","smsRead","smsDelete","notificationAll"};
             String[] labels={"알림 조회","알림 삭제","문자 조회","문자 삭제","모든 수집 앱 허용"};
             for (int i=0;i<flags.length;i++) {
@@ -296,6 +311,21 @@ final class MobileSettings {
                     },detail::text);
                 });
             }
+            if (list.length()>0) p.row("검색 조건에 해당하는 기록 모두 삭제",()->{
+                String snapshot=f.toString();
+                p.save(()->{
+                    MobileStore db=MobileStore.open(a);
+                    Set<String> selected=new HashSet<>();
+                    JSONObject filter=new JSONObject(snapshot).put("limit",200);
+                    for(int i=0;;i+=200) {
+                        JSONArray page=db.manage(kind,filter.put("offset",i));
+                        for(JSONObject item:rows(page)) selected.add(str(item,"id"));
+                        if(page.length()<200) break;
+                    }
+                    return selected;
+                },selected->Page.confirm(a,selected.size()+"건을 삭제할까요?","삭제",
+                        ()->p.save(()->MobileStore.open(a).remove(kind,selected,null,null),n->results(p,kind,f,0))));
+            });
             if(offset>0) p.row("이전",()->results(p,kind,f,offset-50));
             if(list.length()==50) p.row("다음",()->results(p,kind,f,offset+50));
             p.action("선택 삭제",()->{

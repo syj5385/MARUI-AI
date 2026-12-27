@@ -25,11 +25,13 @@ final class MobileChat {
         return true;
     }
 
-    void show() {
+    void show() { show(""); }
+
+    void show(String initial) {
         if (!eligible()) return;
         Page p=new Page(a,"스마트폰 데이터 · 기기 전용");
         p.text("처음 조회하면 이전 대화를 포함해 이 대화 전체가 이 기기 전용으로 전환됩니다. 허용한 기록은 선택한 모델에 전달될 수 있습니다.");
-        EditText goal=p.input("질문","",4000);
+        EditText goal=p.input("질문",initial,4000);
         EditText skill=p.input("연결할 스킬 ID · 선택","",120);
         p.row("이 기기의 최근 결과",this::history);
         p.action("닫기",p::close);

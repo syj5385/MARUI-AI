@@ -77,8 +77,14 @@ final class MobileTask {
         if(job.has("refs")) set(body,"refs",job.getJSONArray("refs"));
         set(body,"ticket",str(job,"ticket"));
         set(body,"kind",str(job,"kind"));
-        set(body,"scheduled",job.has("kind"));
-        set(body,"private",!job.has("kind"));
+        set(body,"scheduled",job.has("kind") && !job.optBoolean("manual"));
+        set(body,"manual",job.optBoolean("manual"));
+        if(job.has("kind") && !job.optBoolean("manual")) {
+            JSONObject descriptor=obj();
+            for(String k:new String[]{"id","clock","missed","multiple","hours","notify"}) set(descriptor,k,job.get(k));
+            set(body,"schedule",descriptor);
+        }
+
         if (results!=null) set(body,"results",results);
         JSONObject response=api.post(Gateway.S+"/"+sid+"/mobile",sign(body));
         current();
@@ -93,6 +99,7 @@ final class MobileTask {
 
     JSONObject run(boolean scheduled) throws Exception {
         if (!job.has("due")) set(job,"due",System.currentTimeMillis());
+
         JSONObject plan=request("plan",null);
         set(job,"ticket",str(plan,"ticket"));
         set(job,"revision",str(plan,"revision"));
@@ -112,7 +119,7 @@ final class MobileTask {
             boolean summary=op.equals("mobile_summary");
             String[] types=summary?new String[]{"sms","notification"}:new String[]{kind(op)};
             for (String type:types) {
-                if (scheduled && !str(job,"kind").equals(type)) continue;
+                if (scheduled && !str(job,"kind").equals("both") && !str(job,"kind").equals(type)) continue;
                 if (summary && !store.get("grant:"+scope).optBoolean(type+"Read")) continue;
                 if (scheduled) {
                     set(filter,"from",Math.max(job.getLong("from"),filter.optLong("from")));
@@ -140,6 +147,10 @@ final class MobileTask {
                 throw new IOException("기간이나 대상을 좁혀 주세요.");
             set(job,"refs",refs);
             answer=str(request("review",results),"answer");
+            for(JSONObject batch:rows(results)) if (batch.optBoolean("possibly_more")) {
+                answer+="\n일부 기록만 검토했을 수 있습니다. 기간이나 대상을 좁혀 확인하세요.";
+                break;
+            }
             for (JSONObject set:rows(results)) for (JSONObject record:rows(set,"rows")) {
                 String body=str(record,"body").trim();
                 if (!body.isEmpty() && answer.contains(body)) answer="원문은 이 기기에서만 확인할 수 있습니다.";

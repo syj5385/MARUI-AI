@@ -1264,7 +1264,7 @@ async def test_chat_attachments(server):
     assert response.status_code == 200, response.text
     history = (await server.get(path + "/history", headers=KEY)).json()["data"]
     assert history[0]["input"]["attachments"] == [
-        {"name": "source.txt", "kind": "text"},
+        {"name": "source.txt", "kind": "text", "url": f"{path}/turns/{response.json()['turn_id']}/uploads/0"},
         {"name": "photo.jpg", "kind": "image", "url": f"{path}/turns/{response.json()['turn_id']}/images/user/1"},
     ]
     images = response.json()["message"]["images"]
@@ -1274,6 +1274,13 @@ async def test_chat_attachments(server):
         assert data.headers["content-type"] == "image/jpeg"
         assert data.content == base64.b64decode("/9j//9k=")
     assert "/9j/" not in str(history) and "file body" not in str(history)
+    # Existing attachment URLs must stop working outside the installation after conversion.
+    async with server.gateway.db.tx():
+        await server.gateway.db.run("INSERT INTO mobile_sessions VALUES(?,?)", (path.split("/")[-1],"private"))
+    for file in history[0]["input"]["attachments"] + images:
+        assert (await server.get(file["url"],headers=KEY)).status_code==404
+    async with server.gateway.db.tx():
+        await server.gateway.db.run("DELETE FROM mobile_sessions WHERE device='private'")
     bad = {"message": "bad", "attachments": [{"kind": "image", "name": "bad.jpg", "frames": ["invalid-data"]}]}
     assert (await server.post(path + "/chat", headers=KEY, json=bad)).status_code == 422
 
