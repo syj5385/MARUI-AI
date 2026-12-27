@@ -342,3 +342,24 @@ async def test_legacy_toggle_cannot_block_normal_chat(server,monkeypatch):
     result = await server.post(path+"/mobile", headers={**KEY,"X-Marui-Client":"android-native"},
                                json=signed(path,action="route"))
     assert result.json()=={"mobile":False}
+
+
+async def test_schedule_options_require_native_proof_and_allowed_tools(server):
+    path = await session(server)
+    endpoint = "/v1/sessions/automation/tools/" + path.split("/")[-1]
+    key = ec.generate_private_key(ec.SECP256R1())
+    web = await server.get(endpoint, headers=KEY)
+    assert web.status_code == 200 and "device_tools" not in web.json()
+    native = await server.get(endpoint, headers=native_headers(key, endpoint, "GET"))
+    assert native.json()["device_tools"] == ["notification", "sms"]
+    db = server.gateway.db
+    async with db.tx():
+        await db.run("INSERT INTO tool_rules VALUES(?,?,?)",
+                     ("first", 1, json.dumps({"gateway.sms_list": {"key": "disabled"}})))
+    restricted = await server.get(endpoint, headers=native_headers(key, endpoint, "GET"))
+    assert restricted.json()["device_tools"] == ["notification"]
+    async with db.tx():
+        await db.run("INSERT INTO friendships VALUES(?,?,?,?,?,?,?,?)",
+                     ("friend", "first", "second", "accepted", path.split("/")[-1], 1, 1, 1))
+    shared = await server.get(endpoint, headers=native_headers(key, endpoint, "GET"))
+    assert shared.status_code == 200 and "device_tools" not in shared.json()

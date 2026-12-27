@@ -138,14 +138,19 @@ public final class MainActivity extends Activity {
 
     private void openResult() {
         String task=getIntent().getStringExtra("mobile");
-        if (connected && task!=null && task.matches("[0-9a-f-]{36}")) {
+        if (connected && task!=null && task.matches("[0-9a-f-]{36}(:[0-9]{1,19})?")) {
             getIntent().removeExtra("mobile");
             String scope=mobileScope;
-            run(()->child(MobileStore.open(this).get("schedule:"+scope),task),
-                    entry->{
-                        if (entry.has("result") && scope.equals(mobileScope))
-                            new MobileChat(primary).display(child(entry,"result"));
-                    });
+            run(()->{
+                MobileStore store=MobileStore.open(this);
+                store.schedules(scope);
+                // Older notifications only identify the schedule.
+                if (task.length() == 36) return store.latestRun(scope, task);
+                return store.notificationRun(scope, task.substring(0,36), task.substring(37));
+            },seq->{
+                if (seq>0 && scope.equals(mobileScope))
+                    new ResultCenter(primary).detail("local:"+seq,null);
+            });
             return;
         }
         if (!connected || pendingResult.isEmpty()) return;
@@ -544,6 +549,14 @@ public final class MainActivity extends Activity {
         if (primary.commands.dismiss() || secondary != null && secondary.commands.dismiss()) return;
         if (secondary != null) {
             closePane(secondary);
+            return;
+        }
+        if (connected && imeVisible) {
+            WindowCompat.getInsetsController(getWindow(), primary.view).hide(WindowInsetsCompat.Type.ime());
+            return;
+        }
+        if (connected && !primary.sid().isEmpty()) {
+            primary.backToNewChat();
             return;
         }
         super.onBackPressed();

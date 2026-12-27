@@ -1318,7 +1318,17 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
     async def tools_for_schedule(sid:str,who=owner_dependency):
         async with db.lock:
             await session_row(who["owner_id"],sid)
-            return {"data":await scheduled_tools.choices(db,who["owner_id"],sid)}
+            result = {"data":await scheduled_tools.choices(db,who["owner_id"],sid)}
+            if who.get("mobile_device"):
+                from . import mobile_data
+                try:
+                    _, _, specs, _, _ = await mobile_data.context(db, who["owner_id"], sid, None)
+                except PermissionError:
+                    return result
+                names = {spec["name"] for spec in specs}
+                result["device_tools"] = [kind for kind in ("notification", "sms")
+                                          if kind + "_list" in names]
+            return result
 
     @app.post(BASE+"/occurrences/{rid}/deliver")
     async def redeliver(rid:str,target:str|None=None,who=owner_dependency):

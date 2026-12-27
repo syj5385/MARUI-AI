@@ -44,11 +44,15 @@ final class ScheduleCards {
     }
 
     static void add(Chat c, LinearLayout parent, JSONObject item, Page page, String filter) {
-        insert(c, parent, item, page, filter, -1, false);
+        insert(c, parent, item, page, filter, -1, false, null, null);
+    }
+
+    static void device(Chat c,LinearLayout parent,JSONObject job,Page page,String filter,Runnable reload) {
+        insert(c,parent,MobileSchedules.card(job),page,filter,-1,false,job,reload);
     }
 
     private static void insert(Chat c, LinearLayout parent, JSONObject item, Page page, String filter,
-                               int index, boolean expanded) {
+                               int index, boolean expanded, JSONObject local, Runnable reloadLocal) {
         String sid = session(item), id = str(item, "schedule_id");
         if (sid.isEmpty() || id.isEmpty()) return;
         Appearance t = c.a.theme;
@@ -123,7 +127,8 @@ final class ScheduleCards {
         } catch (DateTimeParseException ignored) {
             line(details, t, "실행 시각 미정", 4);
         }
-        line(details, t, kind, 4);
+        line(details, t, kind + (local == null ? " · Gateway" : " · 이 스마트폰"), 4);
+        if (local != null && local.has("state")) line(details,t,str(local,"state"),4);
         TextView chip = line(details, t, (tool.isEmpty() ? "" : tool + " · ") + id.substring(Math.max(0,id.length()-8)), 4);
         chip.setTypeface(Typeface.MONOSPACE);
         chip.setBackground(t.shape(t.bgSubtle, 6, false));
@@ -141,6 +146,10 @@ final class ScheduleCards {
             Runnable render = () -> notify.setText("실행 결과 알림  " + (item.optBoolean("notify") ? "🔔 켜짐" : "🔕 꺼짐"));
             render.run();
             notify.setOnClickListener(v -> {
+                if (local!=null) {
+                    new MobileSchedules(c).edit(local,reloadLocal);
+                    return;
+                }
                 boolean next = !item.optBoolean("notify");
                 v.setEnabled(false);
                 c.a.run(() -> automation.api.put(Gateway.S + "/" + sid + "/schedules/" + id + "/notification", obj("notify",next)),
@@ -188,7 +197,12 @@ final class ScheduleCards {
                     long now = System.currentTimeMillis();
                     if (!paused && due > 0 && due <= now && now >= nextCheck) {
                         nextCheck = now + 15000;
-                        if (page == null) refresh(c.a,sid);
+                        if (local!=null) {
+                            c.a.run(()->child(MobileStore.open(c.a).schedules(c.a.mobileScope),id),current->{
+                                if (card.isAttachedToWindow() && !current.toString().equals(local.toString()))
+                                    reloadLocal.run();
+                            },error->nextCheck=System.currentTimeMillis()+60000);
+                        } else if (page == null) refresh(c.a,sid);
                         else c.a.run(() -> automation.api.get(Gateway.S + "/" + sid + "/schedules").getJSONArray("data"), list -> {
                             if (!card.isAttachedToWindow()) return;
                             int position = parent.indexOfChild(card);
@@ -197,7 +211,7 @@ final class ScheduleCards {
                                 if (str(item,"next_run_at").equals(str(current,"next_run_at"))
                                         && str(item,"status").equals(str(current,"status"))) return;
                                 parent.removeView(card);
-                                insert(c,parent,current,page,filter,position,details.getVisibility()==View.VISIBLE);
+                                insert(c,parent,current,page,filter,position,details.getVisibility()==View.VISIBLE,null,null);
                                 return;
                             }
                             parent.removeView(card);
@@ -226,6 +240,17 @@ final class ScheduleCards {
         actions.addView(first, WRAP_CONTENT, WRAP_CONTENT);
         actions.addView(last, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1));
         String toggle = Automation.toggle(item);
+        if (local != null) {
+            MobileSchedules device=new MobileSchedules(c);
+            button(first,t,paused ? R.drawable.ic_resume : R.drawable.ic_schedule_pause,
+                    Automation.actionLabel(toggle),t.text,()->device.action(local,toggle,reloadLocal));
+            button(first,t,R.drawable.ic_edit,"수정",t.text,()->device.edit(local,reloadLocal));
+            button(last,t,R.drawable.ic_remove_item,"삭제",t.red,()->device.action(local,"delete",reloadLocal));
+            last.addView(new Space(c.a),new LinearLayout.LayoutParams(0,0,1));
+            button(last,t,R.drawable.ic_schedule_run,"지금 실행",t.approvalEmphasis,
+                    ()->device.action(local,"run",reloadLocal));
+            return;
+        }
         button(first,t,paused ? R.drawable.ic_resume : R.drawable.ic_schedule_pause,Automation.actionLabel(toggle),t.text, () -> automation.confirmAction(item,toggle,reload));
         button(first,t,R.drawable.ic_edit,"수정",t.text, () -> automation.edit(page == null ? sid : filter,item,page));
         button(last,t,R.drawable.ic_remove_item,"삭제",t.red, () -> automation.confirmAction(item,"delete",reload));

@@ -177,7 +177,10 @@ final class MobileChat {
     }
 
     void display(JSONObject result) {
-        Page p=new Page(a,"기기 전용 결과");
+        render(new Page(a,"기기 전용 결과"),result);
+    }
+
+    void render(Page p,JSONObject result) {
         p.text(str(result,"answer","아직 결과가 없습니다."));
         int index=0;
         for (JSONObject ref:rows(result,"refs"))

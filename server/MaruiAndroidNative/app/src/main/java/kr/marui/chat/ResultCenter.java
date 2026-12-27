@@ -28,11 +28,13 @@ final class ResultCenter {
     final Chat c;
     final MainActivity a;
     final Gateway api;
+    final String scope;
 
     ResultCenter(Chat chat) {
         c = chat;
         a = c.a;
         api = a.api;
+        scope = a.mobileScope;
     }
 
     static void badge(Chat chat, int n) {
@@ -59,8 +61,8 @@ final class ResultCenter {
         headerActions.setGravity(Gravity.CENTER_VERTICAL);
         headerActions.setTag("result-header-actions");
         header.addView(headerActions, header.indexOfChild(p.page.findViewById(R.id.close)));
-        p.tabs(List.of("전체", "읽지 않음", "실패"),
-                index -> load(p, headerActions, List.of("all", "unread", "failed").get(index), 0));
+        p.tabs(List.of("전체", "읽지 않음", "실패", "스마트폰"),
+                index -> load(p, headerActions, List.of("all", "unread", "failed", "device").get(index), 0));
     }
 
     private Button headerAction(LinearLayout host, String title, boolean danger, Runnable onClick) {
@@ -85,41 +87,79 @@ final class ResultCenter {
     }
 
     void load(Page p, LinearLayout headerActions, String category, long before) {
-        String path = INBOX + "?category=" + category + (before == 0 ? "" : "&before=" + before);
+        load(p,headerActions,category,before,Long.MAX_VALUE);
+    }
+
+    static List<JSONObject> merge(List<JSONObject> gateway,List<JSONObject> local) {
+        List<JSONObject> combined=new ArrayList<>();
+        for (JSONObject item : gateway)
+            if (!str(item, "turn_id").startsWith("local:")) combined.add(item);
+        combined.addAll(local);
+        combined.sort(Comparator.comparingLong((JSONObject r)->r.optLong("ready")).reversed());
+        return combined;
+    }
+
+    void load(Page p, LinearLayout headerActions, String category, long before, long upper) {
+        boolean deviceOnly="device".equals(category);
+        String path=INBOX+"?category="+category+(before==0?"":"&before="+before);
         headerActions.removeAllViews();
-        p.load(() -> api.get(path), result -> {
-            badge(c, result.optInt("unread"));
-            List<JSONObject> items = rows(result, "data");
-            Runnable refresh = () -> load(p, headerActions, category, 0);
-            if (items.isEmpty()) {
-                p.emptyCard(
-                        "📭",
-                        "표시할 예약 실행 내역이 없습니다.",
-                        "예약된 도구나 자동 메시지가 실행되면 여기에 기록됩니다.");
-            } else {
-                for (JSONObject row : items) {
-                    addResultCard(p, row, refresh);
+        p.load(()->{
+            JSONObject result=deviceOnly?obj():api.get(path);
+            List<JSONObject> remote=rows(result,"data");
+            long lower=!result.isNull("before") && !remote.isEmpty()
+                    ? Math.min(upper,remote.get(remote.size()-1).optLong("ready")):0;
+            List<JSONObject> local=new ArrayList<>();
+            long seq=0;
+            if (MobileStore.exists(a,scope)) {
+                MobileStore store=MobileStore.open(a);
+                synchronized(store) {
+                    store.schedules(scope);
+                    seq=store.latestRun(scope,null);
+                    local=store.runRows(scope,category,upper,lower);
+                    set(result,"deviceUnread",store.unreadRuns(scope));
                 }
             }
-            if (!result.isNull("before"))
-                p.row("다음 목록", () -> load(p, headerActions, category, result.optLong("before")));
-            if (before > 0) p.row("처음으로", refresh);
-            long through = result.optLong("through");
-            headerActions.removeAllViews();
-            if (through == 0) return;
-            headerAction(headerActions, "모두 읽음", false,
-                    () -> change(p, obj("action", "read", "through", through), refresh));
-            if ("all".equals(category))
-                headerAction(headerActions, "전체 삭제", true,
-                        () -> remove(p, obj("through", through), refresh));
+            set(result,"localThrough",seq);
+            set(result,"boundary",lower);
+            return android.util.Pair.create(result,merge(remote,local));
+        },loaded->{
+            JSONObject result=loaded.first;
+            if (!deviceOnly) badge(c,result.optInt("unread")+result.optInt("deviceUnread"));
+            List<JSONObject> items=loaded.second;
+            Runnable refresh=()->load(p,headerActions,category,0);
+            if(items.isEmpty()) p.emptyCard("📭","표시할 예약 실행 내역이 없습니다.",
+                    "예약된 도구나 자동 메시지가 실행되면 여기에 기록됩니다.");
+            for(JSONObject row:items) addResultCard(p,row,refresh);
+            if(!result.isNull("before"))
+                p.row("다음 목록",()->load(p,headerActions,category,result.optLong("before"),result.optLong("boundary")));
+            if(before>0) p.row("처음으로",refresh);
+            long through=result.optLong("through"), local=result.optLong("localThrough");
+            if(through==0 && local==0) return;
+            headerAction(headerActions,"모두 읽음",false,()->bulk(p,through,local,false,refresh));
+            if("all".equals(category) || deviceOnly)
+                headerAction(headerActions,"전체 삭제",true,()->Page.confirm(a,
+                        (deviceOnly?"이 스마트폰의":"Gateway와 이 스마트폰의")+" 예약 실행 결과를 모두 삭제할까요? 예약은 유지됩니다.",
+                        "삭제",()->bulk(p,through,local,true,refresh)));
         });
+    }
+
+    private void bulk(Page p,long through,long local,boolean delete,Runnable refresh) {
+        p.save(()->{
+            if (through>0) {
+                JSONObject command=obj("action",delete?"delete":"read","through",through);
+                if(delete) set(command,"confirm",true);
+                api.post(INBOX,command);
+            }
+            if(local>0) MobileStore.open(a).updateRuns(scope,local,true,delete);
+            return true;
+        },ok->refresh.run());
     }
 
     private void addResultCard(Page p, JSONObject row, Runnable refresh) {
         Appearance t = p.t;
         String id = str(row, "turn_id");
         boolean failed = row.optInt("failed") != 0;
-        String caption = (row.optInt("seen") == 0 ? "● 읽지 않음 · " : "")
+        String caption = (id.startsWith("local:") ? "스마트폰 · " : "") + (row.optInt("seen") == 0 ? "● 읽지 않음 · " : "")
                 + (failed ? "실패" : "완료") + " · " + when(row, "ready")
                 + (row.optInt("files") > 0 ? " · 첨부" : "");
 
@@ -256,6 +296,13 @@ final class ResultCenter {
     }
 
     void deleteItemDirect(Page p, String id, Runnable after) {
+        if (id.startsWith("local:")) {
+            p.save(()->{
+                MobileStore.open(a).updateRuns(scope,Long.parseLong(id.substring(6)),false,true);
+                return true;
+            },ok->after.run());
+            return;
+        }
         JSONObject body = obj("action", "delete", "confirm", true, "ids", new JSONArray().put(id));
         p.save(() -> api.post(INBOX, body), r -> {
             badge(c, r.optInt("unread"));
@@ -277,6 +324,19 @@ final class ResultCenter {
     }
 
     void detail(String id, Runnable back) {
+        if(id.startsWith("local:")) {
+            Page local=new Page(a,"예약 실행 결과 · 스마트폰");
+            local.load(()->MobileStore.open(a).openRun(scope,Long.parseLong(id.substring(6))),result->{
+                new MobileChat(c).render(local,result);
+                local.dialog.setOnDismissListener(d->{
+                    a.dialogs.remove(local.dialog);
+                    if(back!=null) back.run();
+                });
+                local.action("결과 삭제",()->Page.confirm(a,"이 기기의 실행 결과를 삭제할까요? 예약은 유지됩니다.",
+                        "삭제",()->deleteItemDirect(local,id,local::close)));
+            });
+            return;
+        }
         Page p=new Page(a,"예약 실행 결과");
         p.load(()->api.get(INBOX+"/"+id),result->{
             p.text((result.optInt("failed")>0?"실패":"완료")+" · "+when(result,"ready"));

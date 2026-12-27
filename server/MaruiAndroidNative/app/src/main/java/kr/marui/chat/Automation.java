@@ -28,11 +28,10 @@ final class Automation {
         Page p = new Page(a, "예약 및 자동 메시지");
         LinearLayout box = p.cardList();
         p.cardRow(box, "예약 관리", () -> list(""));
-        p.cardRow(box, "스마트폰 도구 예약", () -> new MobileSchedules(c).list());
         p.cardRow(box, "AI 자율 발화", () -> preferences(Section.AI));
         p.cardRow(box, "실행 설정", () -> preferences(Section.EXECUTION));
         p.cardRow(box, "예약 실행 내역", () -> new ResultCenter(c).list());
-        p.cardRow(box, "실행 기록", () -> history("all", 0));
+        p.cardRow(box, "Gateway 실행 기록", () -> history("all", 0));
     }
 
     enum Section {
@@ -345,10 +344,19 @@ final class Automation {
 
     void list(String sid) {
         Page p = new Page(a, "예약 관리");
+        loadList(p,sid,0);
+    }
+
+    void loadList(Page p,String sid,int selected) {
         String path = S + "/" + sid + "/schedules";
+        MobileSchedules mobile = new MobileSchedules(c);
         p.load(
-                () -> api.get(sid.isEmpty() ? A + "/overview" : path),
-                result -> {
+                () -> {
+                    JSONObject remote = api.get(sid.isEmpty() ? A + "/overview" : path);
+                    return android.util.Pair.create(remote, mobile.load(sid));
+                },
+                loaded -> {
+                    JSONObject result=loaded.first;
                     if (!sid.isEmpty()) {
                         JSONObject channel = child(result, "channel");
                         Switch enabled = p.check("예약 사용", channel.optBoolean("enabled"), null),
@@ -384,14 +392,49 @@ final class Automation {
                                                 });
                                 });
                     }
-                    p.row("＋ 예약 추가", () -> edit(sid, null, p));
-                    if (arr(result, "data").length() == 0) p.text("등록된 예약이 없습니다.");
+                    p.row("＋ 예약 추가", () -> edit(sid, null, p,null,()->loadList(p,sid,0)));
+                    int[] selection={selected};
+                    LinearLayout filters=new LinearLayout(a);
+                    p.body.addView(filters);
+
                     LinearLayout list = new LinearLayout(a);
                     list.setOrientation(LinearLayout.VERTICAL);
                     p.body.addView(list, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                    for (JSONObject item : rows(result, "data"))
-                        ScheduleCards.add(c,list,item,p,sid);
+                    Runnable render=()->{
+                        list.removeAllViews();
+                        // Device provenance is kept outside server-provided JSON.
+                        List<JSONObject> display = new ArrayList<>();
+                        Map<JSONObject,JSONObject> local=new IdentityHashMap<>();
+                        if (selection[0]!=2) display.addAll(rows(result,"data"));
+                        if (selection[0]!=1) for (JSONObject job:loaded.second) {
+                            JSONObject card=MobileSchedules.card(job);
+                            local.put(card,job);
+                            display.add(card);
+                        }
+                        display.sort(Comparator.comparingLong(Automation::nextMillis));
+                        for(JSONObject row:display) {
+                            if(local.containsKey(row))
+                                ScheduleCards.device(c,list,local.get(row),p,sid,()->loadList(p,sid,selection[0]));
+                            else ScheduleCards.add(c,list,row,p,sid);
+                        }
+                        if (display.isEmpty()) {
+                            TextView empty=new TextView(a);
+                            empty.setText("등록된 예약이 없습니다.");
+                            list.addView(empty);
+                            a.theme.paint(empty);
+                        }
+                    };
+                    p.pillRow(filters,Arrays.asList("전체","Gateway","스마트폰"),selected,i->{
+                        selection[0]=i;
+                        render.run();
+                    });
+                    render.run();
                 });
+    }
+
+    static long nextMillis(JSONObject item) {
+        try { return Instant.parse(str(item,"next_run_at",str(item,"at"))).toEpochMilli(); }
+        catch (DateTimeException ignored) { return Long.MAX_VALUE; }
     }
 
     static String toggle(JSONObject item) {
@@ -466,7 +509,7 @@ final class Automation {
                     }
                     String[] kind = {str(item, "kind", calendarAt==null?"message":"tool")};
                     List<String> types = Arrays.asList("message", "ai", "service", "tool");
-                    p.select(
+                    Dropdown typePicker=p.select(
                             "실행 유형",
                             Arrays.asList("단순 메시지", "AI 작업", "서비스 실행", "도구 직접 실행"),
                             types.indexOf(kind[0]),
@@ -508,6 +551,8 @@ final class Automation {
                                                 preview.setText(Markdown.display(s));
                                                 editor.close();
                                             }));
+                    TextView location=p.text("실행 위치 · Gateway");
+                    EditText[] firstTime={null};
                     JSONObject[] tool = {item == null ? null : item.optJSONObject("tool")};
                     String[] toolSid = {target[0]};
                     p.row(
@@ -518,12 +563,25 @@ final class Automation {
                                 tools.load(
                                         () -> api.get(A + "/tools/" + selected),
                                         r -> {
-                                            if (item == null && selected.equals(c.sid()) && !c.isService()
-                                                    && c.current.isNull("shared")) {
-                                                tools.row("스마트폰 데이터", "이 기기에서 일일 검토 예약", () -> {
+                                            List<String> kinds=MobileSchedules.available(arr(r,"device_tools"));
+                                            if (item==null && calendarAt==null && !selected.isEmpty()) for (String type:kinds) {
+                                                tools.row(MobileSchedules.label(type),"이 스마트폰 · 매일",()->{
+                                                    JSONObject seed=obj("kind",type,"session",selected,
+                                                            "title",name.getText().toString().trim(),"goal",content[0],
+                                                            "notify",alert[0]!=2);
+                                                    try {
+                                                        LocalDateTime entered=LocalDateTime.parse(firstTime[0].getText());
+                                                        set(seed,"clock",entered.toLocalTime().toString());
+                                                    } catch(DateTimeException invalid) {
+                                                        a.notice("첫 실행 시각을 확인하세요.");
+                                                        return;
+                                                    }
                                                     tools.close();
-                                                    p.close();
-                                                    new MobileSchedules(c).list();
+                                                    new MobileSchedules(c).editor(p,seed,kinds,()->{
+                                                        if (saved!=null) saved.run();
+                                                        else if (parent!=null && parent.open()) loadList(parent,sid,0);
+                                                        else list(sid);
+                                                    });
                                                 });
                                             }
                                             for (JSONObject value : rows(r, "data"))
@@ -569,6 +627,9 @@ final class Automation {
                                                                                             clock
                                                                                                     .isChecked());
                                                                             toolSid[0] = selected;
+                                                                            typePicker.setSelection(types.indexOf("tool"));
+                                                                            kind[0]="tool";
+                                                                            location.setText("실행 위치 · Gateway · "+str(value,"name"));
                                                                             input.close();
                                                                             tools.close();
                                                                         } catch (JSONException e) {
@@ -592,6 +653,7 @@ final class Automation {
                                     "첫 실행 기준 (한국 시간, YYYY-MM-DDTHH:mm)",
                                     at.substring(0, Math.min(16, at.length())),
                                     16);
+                    firstTime[0]=date;
                     List<String> repeats =
                             Arrays.asList(
                                     "once",
@@ -696,7 +758,7 @@ final class Automation {
     }
 
     void history(String category, long before) {
-        Page p = new Page(a, "실행 기록");
+        Page p = new Page(a, "Gateway 실행 기록");
         p.load(
                 () ->
                         api.get(
@@ -746,7 +808,7 @@ final class Automation {
                                     () ->
                                             Page.confirm(
                                                     a,
-                                                    "모든 세션의 실행 기록을 영구 삭제할까요? 예약과 대화 메시지는 유지됩니다.",
+                                                    "Gateway의 모든 세션 실행 기록을 영구 삭제할까요? 예약과 대화 메시지는 유지됩니다.",
                                                     "삭제",
                                                     () ->
                                                             p.save(
