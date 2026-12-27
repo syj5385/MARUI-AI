@@ -52,7 +52,7 @@ final class MobileTask {
             KeyStore ks=KeyStore.getInstance("AndroidKeyStore");
             ks.load(null);
             boolean chat = method.equals("POST") && path.endsWith("/chat");
-            if (chat || ks.containsAlias(ALIAS)) {
+            if (chat || path.startsWith(Gateway.A+"/tools/") || ks.containsAlias(ALIAS)) {
                 JSONObject proof=sign(obj("native_chat",chat ? 1 : 0,"path",android.net.Uri.decode(path),"method",method,
                         "time",System.currentTimeMillis()/1000,"nonce",UUID.randomUUID().toString()));
                 connection.setRequestProperty("X-Marui-Proof",proof.toString());

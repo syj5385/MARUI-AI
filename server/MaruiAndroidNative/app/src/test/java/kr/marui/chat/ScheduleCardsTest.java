@@ -2,6 +2,8 @@ package kr.marui.chat;
 
 import static kr.marui.chat.ConversationTest.await;
 import static kr.marui.chat.Json.*;
+import static kr.marui.chat.DrawerSettingsTest.clickByText;
+import static kr.marui.chat.DrawerSettingsTest.findByText;
 import static org.junit.Assert.*;
 
 import android.view.*;
@@ -31,6 +33,8 @@ public class ScheduleCardsTest {
         volatile String marker;
 
         @Override JSONObject request(String url, String method, Object body, String key) throws Exception {
+            if (url.equals(A + "/tools/" + SID))
+                return obj("data", new JSONArray(), "device_tools", new JSONArray().put("sms"));
             if (url.equals(A + "/overview"))
                 return obj("data", new JSONArray().put(item), "settings", obj("notify_requested", true),
                         "sessions", new JSONArray().put(obj("session_id", SID, "instant", true)));
@@ -219,6 +223,67 @@ public class ScheduleCardsTest {
             }
             assertNotNull(server.marker);
             assertEquals(1, server.runs);
+        }
+    }
+
+    @Test public void keyboardThenNewChatThenExit() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            setup(a);
+            a.primary.current = obj("session_id", SID, "backend", "codex");
+            a.primary.prompt.setText("draft");
+            var draft = a.primary.draft;
+            a.setImeVisible(true);
+            a.onBackPressed();
+            assertEquals(SID, a.primary.sid());
+            a.setImeVisible(false);
+            a.onBackPressed();
+            assertEquals("", a.primary.sid());
+            assertEquals("draft", draft.text);
+            assertEquals("", a.primary.prompt.getText().toString());
+            assertFalse(a.isFinishing());
+            a.onBackPressed();
+            assertTrue(a.isFinishing());
+        }
+    }
+
+    @Test public void deviceOptionsAndMergedHistory() {
+        assertEquals(java.util.List.of("sms"), MobileSchedules.available(new JSONArray().put("sms")));
+        assertEquals(java.util.List.of("sms", "notification", "both"),
+                MobileSchedules.available(new JSONArray().put("sms").put("notification").put("sms_delete")));
+        JSONObject job = obj("session", SID, "kind", "sms", "paused", true);
+        JSONObject jobs = obj("a",job,"b",obj("session","other"));
+        assertEquals(java.util.List.of(job), MobileSchedules.localRows(jobs,SID));
+        assertEquals(2, MobileSchedules.localRows(jobs,"").size());
+        assertEquals("paused", MobileSchedules.card(job).optString("status"));
+        JSONObject a=obj("ready",1), b=obj("ready",2), c=obj("ready",3);
+        assertEquals(java.util.List.of(c,b,a), ResultCenter.merge(java.util.List.of(c,a),java.util.List.of(b)));
+    }
+
+    @Test public void filtersAndDeviceEditorShareManagement() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            setup(a);
+            a.primary.current = obj("session_id", SID, "backend", "codex");
+            new Automation(a.primary).list("");
+            View body = a.dialogs.get(0).findViewById(R.id.body);
+            await(() -> named(body, "일시정지") != null);
+            clickByText(body, "스마트폰");
+            assertNull(named(body, "일시정지"));
+            clickByText(body, "Gateway");
+            assertNotNull(named(body, "일시정지"));
+            clickByText(body, "＋ 예약 추가");
+            View edit = a.dialogs.get(1).findViewById(R.id.body);
+            await(() -> named(edit, "예약 이름") != null);
+            ((EditText) named(edit, "예약 이름")).setText("저녁 확인");
+            clickByText(edit, "도구 직접 실행 설정");
+            View tools = a.dialogs.get(2).findViewById(R.id.body);
+            await(() -> findByText(tools, "문자 조회") != null);
+            assertNull(findByText(tools, "앱 알림 조회"));
+            clickByText(tools, "문자 조회");
+            assertNotNull(named(edit, "매일 실행할 시각 · HH:mm"));
+            assertEquals("저녁 확인", ((EditText) named(edit, "예약 이름")).getText().toString());
+            assertEquals(0, ((Server) a.api).runs);
         }
     }
 }

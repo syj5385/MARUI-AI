@@ -941,7 +941,7 @@ public class DrawerSettingsTest {
         assertNotEquals(before, topCat.getColorFilter());
     }
 
-    private static void clickByText(View root, String text) {
+    static void clickByText(View root, String text) {
         View target = findByText(root, text);
         assertNotNull("Expected view with text: " + text, target);
         while (target != null && !target.isClickable() && target.getParent() instanceof View parent) {
@@ -951,7 +951,7 @@ public class DrawerSettingsTest {
         assertTrue(target.performClick());
     }
 
-    private static View findByText(View root, String text) {
+    static View findByText(View root, String text) {
         if (root instanceof TextView tv && text.contentEquals(tv.getText())) return tv;
         if (root instanceof ViewGroup vg) {
             for (int i = 0; i < vg.getChildCount(); i++) {

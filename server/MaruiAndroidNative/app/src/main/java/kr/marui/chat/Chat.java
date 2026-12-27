@@ -586,6 +586,13 @@ final class Chat {
         return a.models.isEmpty() ? null : a.models.get(0);
     }
 
+    void backToNewChat() {
+        // Invalidate the previous pane's callbacks without cancelling the Gateway turn.
+        prompt.clearFocus();
+        show(obj(), obj());
+        showSetupIfNeeded();
+    }
+
     void open(String id) {
         if (sending || loading) return;
         if (id.isEmpty()) {
@@ -1352,8 +1359,20 @@ final class Chat {
         String id = sid();
         String url = A + "/messages?sid=" + id + "&after=" + cursor;
         Gateway client = a.api;
+        String scope = a.mobileScope;
         a.run(
-                () -> client.get(url),
+                () -> {
+                    JSONObject response=client.get(url);
+                    if (MobileStore.exists(a,scope)) {
+                        try {
+                            long unread = MobileStore.open(a).unreadRuns(scope);
+                            set(response, "inbox_unread", response.optLong("inbox_unread") + unread);
+                        } catch (Exception ignored) {
+                            // Local storage errors must not interrupt chat delivery.
+                        }
+                    }
+                    return response;
+                },
                 result -> {
                     if (!alive(stamp)) return;
                     polling = false;

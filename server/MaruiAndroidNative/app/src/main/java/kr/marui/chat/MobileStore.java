@@ -64,6 +64,8 @@ final class MobileStore {
         } finally {
             Arrays.fill(key, (byte) 0);
         }
+        db.execSQL("CREATE TABLE IF NOT EXISTS device_runs(seq INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,task TEXT NOT NULL,kind TEXT NOT NULL,title TEXT,ready INTEGER NOT NULL,failed INTEGER NOT NULL,seen INTEGER DEFAULT 0,payload TEXT NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS device_runs_time ON device_runs(scope,ready DESC)");
         db.execSQL("CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,origin TEXT UNIQUE,kind TEXT,at INTEGER,source TEXT,direction TEXT,body TEXT,hidden INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX IF NOT EXISTS records_time ON records(kind,at)");
@@ -79,8 +81,115 @@ final class MobileStore {
         db.execSQL("INSERT OR REPLACE INTO config VALUES(?,?)", new Object[]{name,value.toString()});
     }
 
+    static boolean exists(Context c, String scope) {
+        return scope!=null && !scope.isEmpty() && new File(c.getNoBackupFilesDir(),"mobile.db").exists();
+    }
+
+    // Earlier versions kept one latest result inside each schedule. Move it once,
+    // without re-registering or executing the schedule, even when the inbox opens first.
+    synchronized JSONObject schedules(String scope) throws Exception {
+        String storage="schedule:"+scope;
+        JSONObject jobs=get(storage);
+        List<JSONObject> previous = new ArrayList<>();
+        for (Iterator<String> it = jobs.keys(); it.hasNext();) {
+            JSONObject job = child(jobs, it.next());
+            if (job.optJSONObject("result") != null) previous.add(job);
+        }
+        if (!previous.isEmpty()) {
+            db.beginTransaction();
+            try {
+                for (JSONObject job : previous) {
+                    recordRun(scope, job, job.getJSONObject("result"), false);
+                    job.remove("result");
+                }
+                put(storage, jobs);
+                expireRuns(get("settings"), System.currentTimeMillis());
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        }
+        return jobs;
+    }
+
+    synchronized void recordRun(String scope,JSONObject job,JSONObject result,boolean failed) {
+        db.execSQL("INSERT INTO device_runs(scope,task,kind,title,ready,failed,payload) VALUES(?,?,?,?,?,?,?)",
+                new Object[]{scope,str(job,"id"),str(job,"kind"),str(job,"title"),result.optLong("at",System.currentTimeMillis())/1000,
+                        failed?1:0,result.toString()});
+    }
+
+    synchronized void finishRun(String scope,JSONObject jobs,JSONObject job,JSONObject result,boolean failed) {
+        db.beginTransaction();
+        try {
+            if(result!=null) recordRun(scope,job,result,failed);
+            put("schedule:"+scope,jobs);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    synchronized long notificationRun(String scope, String task, String seq) {
+        try (Cursor r = db.rawQuery("SELECT seq FROM device_runs WHERE scope=? AND task=? AND seq=?",
+                new String[]{scope, task, seq})) {
+            return r.moveToFirst() ? r.getLong(0) : 0;
+        }
+    }
+
+    synchronized long unreadRuns(String scope) {
+        try (Cursor r = db.rawQuery("SELECT COUNT(*) FROM device_runs WHERE scope=? AND seen=0", new String[]{scope})) {
+            r.moveToFirst();
+            return r.getLong(0);
+        }
+    }
+
+    synchronized long latestRun(String scope,String task) {
+        String sql="SELECT COALESCE(MAX(seq),0) FROM device_runs WHERE scope=?";
+        String[] args={scope};
+        if(task!=null) {
+            sql+=" AND task=?";
+            args=new String[]{scope,task};
+        }
+        try (Cursor r=db.rawQuery(sql,args)) {r.moveToFirst();return r.getLong(0);}
+    }
+
+    synchronized List<JSONObject> runRows(String scope,String category,long upper,long lower) throws Exception {
+        String filter="failed".equals(category)?" AND failed=1":"unread".equals(category)?" AND seen=0":"";
+        List<JSONObject> list=new ArrayList<>();
+        try (Cursor r=db.rawQuery("SELECT seq,title,ready,seen,failed,payload FROM device_runs WHERE scope=? AND ready<? AND ready>=?"
+                +filter+" ORDER BY ready DESC,seq DESC",new String[]{scope,String.valueOf(upper),String.valueOf(lower)})) {
+            while (r.moveToNext()) {
+                String text=str(new JSONObject(r.getString(5)),"answer");
+                list.add(obj("turn_id","local:"+r.getLong(0),"title",r.getString(1),"ready",r.getLong(2),
+                        "seen",r.getInt(3),"failed",r.getInt(4),"summary",text.substring(0,Math.min(140,text.length()))));
+            }
+        }
+        return list;
+    }
+
+    synchronized void updateRuns(String scope,long seq,boolean through,boolean delete) {
+        String op=delete?"DELETE FROM device_runs":"UPDATE device_runs SET seen=1";
+        db.execSQL(op+" WHERE scope=? AND seq"+(through?"<=?":"=?"),new Object[]{scope,seq});
+    }
+
+    synchronized JSONObject openRun(String scope,long seq) throws Exception {
+        try (Cursor r=db.rawQuery("SELECT payload FROM device_runs WHERE scope=? AND seq=?",
+                new String[]{scope,String.valueOf(seq)})) {
+            if(!r.moveToFirst()) throw new IOException("이 기기의 실행 결과를 찾을 수 없습니다.");
+            JSONObject result=new JSONObject(r.getString(0));
+            updateRuns(scope,seq,false,false);
+            return result;
+        }
+    }
+
+    private void expireRuns(JSONObject cfg, long now) {
+        for (String kind : new String[]{"sms", "notification"}) {
+            db.execSQL("DELETE FROM device_runs WHERE kind IN (?, 'both') AND ready<=?",
+                    new Object[]{kind, cutoff(cfg, kind, now) / 1000});
+        }
+    }
+
     synchronized void expire(long now) throws Exception {
         JSONObject cfg = get("settings");
+        expireRuns(cfg, now);
         for (String kind : new String[]{"sms","notification"}) {
             db.execSQL("DELETE FROM records WHERE kind=? AND at<=?",new Object[]{kind,cutoff(cfg,kind,now)});
         }
