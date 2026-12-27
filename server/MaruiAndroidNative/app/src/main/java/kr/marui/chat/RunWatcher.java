@@ -111,6 +111,14 @@ final class RunWatcher {
                             cursor.get(),
                             (seq, type, raw) -> {
                                 if (stopped) return false;
+                                if (seq==0 && type.equals("mobile.call")) {
+                                    JSONObject call = new JSONObject(raw);
+                                    a.ui.post(() -> {
+                                        if (live() && a.foreground && api == a.api)
+                                            new MobileChat(chat).tool(this, call);
+                                    });
+                                    return true;
+                                }
                                 if (type.equals("work.history")) return history(raw);
                                 if (type.equals("work.jobs")) {
                                     JSONArray jobs = new JSONObject(raw).getJSONArray("jobs");

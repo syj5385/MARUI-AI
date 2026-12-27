@@ -233,8 +233,7 @@ final class MobileSettings {
         p.load(()->MobileStore.open(a).get("grant:"+scope),cfg->{
             p.text("현재 로그인한 키에 적용합니다. 다른 키는 직접 로그인해 설정하세요. AI가 삭제하면 다른 키에서도 사라집니다.");
             JSONObject form=obj("notificationRead",cfg.optBoolean("notificationRead"));
-            p.toggle("일반·Instant 질문에서 스마트폰 도구 제안",cfg.optBoolean("route"),v->set(form,"route",v));
-            p.text("켜면 일반 텍스트 질문마다 현재 모델을 한 번 더 호출합니다. 기록은 제안을 확인한 뒤 조회합니다.");
+            p.text("일반 대화에서 바로 사용할 수 있습니다. 기록을 사용한 대화는 이 기기 전용으로 바뀝니다.");
             String[] flags={"notificationRead","notificationDelete","smsRead","smsDelete","notificationAll"};
             String[] labels={"알림 조회","알림 삭제","문자 조회","문자 삭제","모든 수집 앱 허용"};
             for (int i=0;i<flags.length;i++) {

@@ -206,15 +206,139 @@ async def test_cookie_web_cannot_read_private_history(server,monkeypatch):
     assert (await server.get("https://test/v1/sessions",headers=web)).json()["data"]==[]
 
 
-async def test_router_sees_only_question_and_no_record(server, monkeypatch):
-    path=await session(server)
-    async def route(service,turn,text,*,instructions):
-        assert instructions==mobile_data.ROUTE
-        assert json.loads(text)==dict(request="today")
-        return '{"mobile":true}'
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",route)
+def native_headers(key, endpoint, method="POST"):
+    proof = signed(endpoint, key=key, method=method, path=endpoint, native_chat=1)
+    return {**KEY,"X-Marui-Client":"android-native","X-Marui-Proof":json.dumps(proof)}
+
+
+@pytest.mark.parametrize("analyze",[False,True])
+async def test_general_chat_device_tool_round_trip(server,monkeypatch,analyze):
+    import asyncio
+    key=ec.generate_private_key(ec.SECP256R1())
+    path=await session(server, model="test")
+    url=path+"/chat"
+    async def review(service,session,text,*,instructions):
+        assert instructions == mobile_data.REVIEW and "private-marker" in text
+        return "summary-only"
+    monkeypatch.setattr(mobile_data.instant,"auxiliary",review)
+    args={"analysis":"요약"} if analyze else {}
+    resp=await server.post(url,headers=native_headers(key,url),json={"message":"mobile-probe "+json.dumps(args),"async":True})
+    assert resp.status_code in (200,202),resp.text
+    tid=resp.json()["turn_id"]
+    endpoint=path+"/turns/"+tid+"/events"
+    stream=asyncio.create_task(server.get(endpoint+"?work=true",headers=native_headers(key,endpoint,"GET")))
+    try:
+        async with asyncio.timeout(10):
+            while True:
+                channel=server.gateway.mobile_channels.get(tid)
+                if channel and channel.pending:
+                    call,future=next(iter(channel.pending.values()))
+                    if call.get("sent"):
+                        break
+                if stream.done():
+                    pytest.fail((await stream).text[:500])
+                await asyncio.sleep(.02)
+        assert call["name"]=="sms_list" and call["analyze"] is analyze
+        body=dict(action="chat_result",turn=tid,call=call["call"],result={"count":2,"more":False})
+        if analyze:
+            body["result"]["rows"]=[{"body":"private-marker"},{"body":"second-marker"}]
+        mobile=path+"/mobile"
+        headers={**KEY,"X-Marui-Client":"android-native"}
+        assert (await server.post(mobile,headers=headers,json=signed(path,**body))).status_code==403
+        assert not future.done()
+        res=await server.post(mobile,headers=headers,json=signed(path,key=key,**body))
+        assert res.status_code==200,res.text
+        result=await asyncio.wait_for(stream,10)
+        assert result.text.count("event: mobile.call")==1
+        assert "turn.completed" in result.text, result.text[-500:]
+        assert (await server.get(path+"/history",headers=KEY)).status_code==404
+        history=await server.get(path+"/history",headers=native_headers(key,path+"/history","GET"))
+        assert "local_records" in history.text, history.text[:500]
+        if analyze:
+            assert "summary-only" in history.text
+            assert "private-marker" not in history.text+result.text
+        assert not await server.gateway.db.one("SELECT 1 FROM events WHERE event_type='mobile.call'")
+        assert tid not in server.gateway.mobile_channels
+    finally:
+        stream.cancel()
+        await asyncio.gather(stream,return_exceptions=True)
+
+
+async def test_instant_has_no_mobile_tools(server):
+    sid=(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+    path="/v1/sessions/"+sid
     res=await server.post(path+"/mobile",headers={**KEY,"X-Marui-Client":"android-native"},
-                          json=signed(path,action="route"))
-    assert res.json()=={"mobile":True}
-    assert not await server.gateway.db.one("SELECT 1 FROM mobile_sessions")
-    assert not await server.gateway.db.one("SELECT 1 FROM mobile_results")
+                          json=signed(path,action="plan"))
+    assert res.status_code==403
+
+
+
+async def test_mobile_rule_upgrade_preserves_personal_text(server):
+    from app import general_context as gc
+    db=server.gateway.db
+    db.general_context.write_instructions("first","개인 문구\n"+gc.LEGACY_MOBILE_RULE+"\n사용자 설정")
+    async with db.tx():
+        await db.apply_shared_instructions("first")
+        await db.apply_shared_instructions("first")
+    value=db.general_context.instructions("first")
+    assert "개인 문구\n"+gc.MOBILE_RULE+"\n사용자 설정" in value
+    assert gc.LEGACY_MOBILE_RULE not in value and value.count(gc.MOBILE_RULE)==1
+
+
+async def test_recheck_mobile_deletion_and_expire_on_cancellation(server):
+    import asyncio
+    from app import mobile_chat
+    path = await session(server)
+    sid = path.split("/")[-1]
+    service = server.gateway
+    key = ec.generate_private_key(ec.SECP256R1())
+    device,_ = mobile_data.verify(signed(path,key),time.time())
+    turn = dict(turn_id="fixture",owner_id="first",session_id=sid)
+    channel = service.mobile_channels["fixture"] = mobile_chat.Channel("first",sid,device)
+    for flag in ("instant","automation_kind","managed_service_id","service_connection_id","read_only_plan"):
+        assert not mobile_chat.available(service,dict(turn,**{flag:True}))
+    stop = asyncio.Event()
+    task = asyncio.create_task(mobile_chat.invoke(service,turn,stop,"sms_delete",{"query":"example"}))
+    try:
+        async with asyncio.timeout(3):
+            while not channel.pending:
+                await asyncio.sleep(.02)
+        assert channel.next_event("other") is None
+        call=channel.next_event(device)
+        assert channel.next_event(device) is None
+        async with service.db.tx():
+            await service.db.run("INSERT INTO tool_rules VALUES(?,?,?)",
+                ("first",1,json.dumps({"gateway.sms_delete":{"key":"disabled"}})))
+        check=signed(path,key,action="chat_check",turn="fixture",call=call["call"],result={})
+        assert (await server.post(path+"/mobile",headers={**KEY,"X-Marui-Client":"android-native"},
+                                  json=check)).status_code==403
+        assert not await service.db.one("SELECT 1 FROM mobile_sessions")
+    finally:
+        stop.set()
+        ok,feedback=await task
+        assert not ok and json.loads(feedback)["retry"] is False
+        assert not channel.pending
+        service.mobile_channels.pop("fixture")
+
+
+async def test_shared_session_cannot_call_even_if_channel_survives(server):
+    from app import mobile_chat
+    path = await session(server)
+    sid = path.split("/")[-1]
+    db=server.gateway.db
+    channel = mobile_chat.Channel("first",sid,"device")
+    async with db.tx():
+        assert await mobile_chat.allowed(db,channel,"sms_list")
+        await db.run("INSERT INTO friendships VALUES(?,?,?,?,?,?,?,?)",
+                     ("friend","first","second","accepted",sid,1,1,1))
+        assert not await mobile_chat.allowed(db,channel,"sms_list")
+
+
+async def test_legacy_toggle_cannot_block_normal_chat(server,monkeypatch):
+    path=await session(server)
+    async def fail(*args,**kwargs):
+        pytest.fail("legacy proposal issued an extra model call")
+    monkeypatch.setattr(mobile_data.instant,"auxiliary",fail)
+    result = await server.post(path+"/mobile", headers={**KEY,"X-Marui-Client":"android-native"},
+                               json=signed(path,action="route"))
+    assert result.json()=={"mobile":False}

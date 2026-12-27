@@ -18,7 +18,7 @@ final class EventStream {
                 // consume the next numbered delta, approval or completion.
                 if (data.length() > 0
                         && id == 0
-                        && (type.equals("work.jobs") || type.equals("work.reports") || type.equals("work.history"))) {
+                        && (type.equals("mobile.call") || type.equals("work.jobs") || type.equals("work.reports") || type.equals("work.history"))) {
                     if (!sink.event(0, type, data.toString())) break;
                 } else if (data.length() > 0 && id > cursor) {
                     cursor = id;

@@ -1,4 +1,4 @@
-"""Native-only operations. These contracts are never bound to ordinary chat runners."""
+"""Native-only operations for signed general chat and device-initiated schedules."""
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from .service_tools import tool_spec
@@ -26,3 +26,13 @@ DESCRIPTIONS = {
 SPECS = [tool_spec(name, text + " 해당 Android 설치에서 시작한 개인 작업 전용입니다. "
                    "키와 단말 권한이 모두 필요합니다. 실패나 누락을 빈 결과로 해석하지 마세요.",
                    Query.model_json_schema()) for name, text in DESCRIPTIONS.items()]
+
+
+class ChatQuery(Query):
+    analysis: str | None = Field(None, min_length=1, max_length=1000)
+
+
+CHAT_SPECS = [tool_spec(name, text + " 이 기기의 일반 대화에서 직접 호출합니다. "
+    "from과 to는 밀리초 단위 시각, source는 전화번호 또는 앱 패키지명입니다. "
+    "목록 원문은 단말의 ‘기록 보기’로 표시합니다. 내용 확인·요약·계산이 필요하면 analysis에 구체적인 분석 목표를 넣으세요. "
+    "결과가 불확실한 삭제를 반복하지 마세요.", ChatQuery.model_json_schema()) for name,text in DESCRIPTIONS.items()]

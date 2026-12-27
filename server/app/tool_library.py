@@ -18,7 +18,7 @@ from .tool_history import fingerprint
 
 log = logging.getLogger(__name__)
 
-NATIVE = [*mobile_contract.SPECS, *GENERAL_MEMORY_TOOLS, notification_tool.SPEC, schedule_contract.SPEC, *calendar_contract.SPECS, secure_actions.SPEC, markdown_edit.SPEC, task_progress.SPEC, key_runner.SPEC, TERMINAL_SPEC]
+NATIVE = [*mobile_contract.CHAT_SPECS, *GENERAL_MEMORY_TOOLS, notification_tool.SPEC, schedule_contract.SPEC, *calendar_contract.SPECS, secure_actions.SPEC, markdown_edit.SPEC, task_progress.SPEC, key_runner.SPEC, TERMINAL_SPEC]
 JSON_RESULTS = (
     "In JavaScript decode each Gateway JSON result before reading fields or storing it. "
     "`const d = typeof raw === 'string' ? JSON.parse(raw) : raw`. "

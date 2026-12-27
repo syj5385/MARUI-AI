@@ -31,6 +31,7 @@ public class LiveProgressTest {
                 "id: 5\n"
                         + "event: message.delta\n"
                         + "data: repeated\n\n"
+                        + "event: mobile.call\ndata: {}\n\n"
                         + "event: work.jobs\n"
                         + "data: {\"jobs\":[]}\n\n"
                         + "event: work.history\ndata: {}\n\n"
@@ -46,7 +47,7 @@ public class LiveProgressTest {
                         new BufferedReader(new StringReader(frames)),
                         5,
                         (id, type, raw) -> seen.add(id + "-" + type)));
-        assertEquals(Arrays.asList("0-work.jobs", "0-work.history", "0-work.reports", "6-message.delta"), seen);
+        assertEquals(Arrays.asList("0-mobile.call", "0-work.jobs", "0-work.history", "0-work.reports", "6-message.delta"), seen);
     }
 
     @Test

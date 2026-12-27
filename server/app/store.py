@@ -1237,7 +1237,7 @@ class Store:
         revisions = {item["revision"] for item in applied}
         for revision, rule, heading in (
             (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
-            ("native-mobile-v1", gc.MOBILE_RULE, "## Smartphone privacy"),
+            ("native-mobile-v2", gc.MOBILE_RULE, "## Smartphone privacy"),
             (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
             (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
         ):
@@ -1246,7 +1246,12 @@ class Store:
             context = self.general_context
             original = context.markdown(owner_id, AGENTS)
             if original is not None:
-                updated = merge_shared_rules(original, (rule,), heading=heading)
+                base = original
+                if rule == gc.MOBILE_RULE:
+                    base = "".join(line.replace(gc.LEGACY_MOBILE_RULE, rule)
+                                   if line.strip() == gc.LEGACY_MOBILE_RULE else line
+                                   for line in original.splitlines(keepends=True))
+                updated = merge_shared_rules(base, (rule,), heading=heading)
                 if updated != original:
                     document_files.publish(self, context.scope(owner_id), {AGENTS: original}, {AGENTS: updated})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",

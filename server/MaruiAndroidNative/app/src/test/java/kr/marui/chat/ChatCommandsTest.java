@@ -92,6 +92,11 @@ public class ChatCommandsTest {
         chat.current=obj("session_id",first,"instant",true);
         chat.prompt.setText("/mobile");
         chat.submit(false,null,null);
+        assertTrue(a.dialogs.isEmpty());
+        assertTrue(api.calls.isEmpty());
+        chat.current=obj("session_id",first);
+        chat.prompt.setText("/mobile");
+        chat.submit(false,null,null);
         assertEquals("스마트폰 데이터 · 기기 전용",title());
         assertTrue(api.calls.isEmpty());
     }
