@@ -4,10 +4,18 @@ import static kr.marui.chat.Gateway.*;
 import static kr.marui.chat.Json.*;
 import static kr.marui.chat.Tools.RPATH;
 
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.text.format.Formatter;
+import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewOutlineProvider;
 import android.widget.*;
+import androidx.core.graphics.ColorUtils;
 import org.json.*;
 
 import java.time.*;
@@ -16,6 +24,7 @@ import java.util.*;
 
 final class ResultCenter {
     static final String INBOX = A + "/inbox", STORAGE = G + "/storage";
+    static final float SWIPE_DELETE_RATIO = 0.38f;
     final Chat c;
     final MainActivity a;
     final Gateway api;
@@ -44,61 +53,219 @@ final class ResultCenter {
 
     void list() {
         Page p = new Page(a, "예약 실행 내역");
-        p.tabs(List.of("전체","읽지 않음","실패"),
-                index -> load(p, List.of("all","unread","failed").get(index), 0));
+        LinearLayout header = p.page.findViewById(R.id.pageHeader);
+        LinearLayout headerActions = new LinearLayout(a);
+        headerActions.setOrientation(LinearLayout.HORIZONTAL);
+        headerActions.setGravity(Gravity.CENTER_VERTICAL);
+        headerActions.setTag("result-header-actions");
+        header.addView(headerActions, header.indexOfChild(p.page.findViewById(R.id.close)));
+        p.tabs(List.of("전체", "읽지 않음", "실패"),
+                index -> load(p, headerActions, List.of("all", "unread", "failed").get(index), 0));
     }
 
-    void load(Page p, String category, long before) {
+    private Button headerAction(LinearLayout host, String title, boolean danger, Runnable onClick) {
+        Appearance t = a.theme;
+        Button b = new Button(a);
+        b.setAllCaps(false);
+        b.setText(title);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(t.dp(36));
+        b.setMinimumHeight(t.dp(36));
+        b.setPadding(t.dp(8), t.dp(4), t.dp(8), t.dp(4));
+        b.setBackground(null);
+        b.setStateListAnimator(null);
+        b.setTag(danger ? "danger" : "action");
+        b.setOnClickListener(v -> onClick.run());
+        host.addView(b, new LinearLayout.LayoutParams(-2, -2));
+        t.paint(b);
+        b.setTextSize(Math.max(12f, t.font * .8f));
+        b.setTypeface(t.face, Typeface.BOLD);
+        return b;
+    }
+
+    void load(Page p, LinearLayout headerActions, String category, long before) {
         String path = INBOX + "?category=" + category + (before == 0 ? "" : "&before=" + before);
+        headerActions.removeAllViews();
         p.load(() -> api.get(path), result -> {
             badge(c, result.optInt("unread"));
-            Set<String> chosen = new LinkedHashSet<>();
-            List<JSONObject> items = rows(result,"data");
-            Runnable refresh = () -> load(p,category,0);
+            List<JSONObject> items = rows(result, "data");
+            Runnable refresh = () -> load(p, headerActions, category, 0);
             if (items.isEmpty()) {
                 p.emptyCard(
                         "📭",
                         "표시할 예약 실행 내역이 없습니다.",
                         "예약된 도구나 자동 메시지가 실행되면 여기에 기록됩니다.");
             } else {
-                LinearLayout listCard = p.cardList();
                 for (JSONObject row : items) {
-                    String id = str(row,"turn_id");
-                    boolean failed = row.optInt("failed") != 0;
-                    String caption = (row.optInt("seen")==0 ? "● 읽지 않음 · " : "")
-                            + (failed ? "실패" : "완료") + " · " + when(row,"ready")
-                            + (row.optInt("files")>0 ? " · 첨부" : "");
-                    View item =
-                            p.cardRow(
-                                    listCard,
-                                    str(row, "title"),
-                                    caption + "\n" + str(row, "summary"),
-                                    failed ? "실패" : "성공",
-                                    !failed,
-                                    () -> detail(id, refresh));
-                    if (failed && item instanceof LinearLayout ll && ll.getChildCount() >= 2) {
-                        View badgeView = ll.getChildAt(ll.getChildCount() - 2);
-                        badgeView.setTag("badge-danger");
-                        p.t.paint(badgeView);
-                    }
-                    p.cardSwitch(listCard, "선택", false, b -> { if (b) chosen.add(id); else chosen.remove(id); });
+                    addResultCard(p, row, refresh);
                 }
             }
-            if (!result.isNull("before")) p.row("다음 목록", () -> load(p,category,result.optLong("before")));
-            if (before > 0) p.row("처음으로",refresh);
+            if (!result.isNull("before"))
+                p.row("다음 목록", () -> load(p, headerActions, category, result.optLong("before")));
+            if (before > 0) p.row("처음으로", refresh);
             long through = result.optLong("through");
-            if (through==0) return;
-            p.action("모두 읽음", () -> change(p,obj("action","read","through",through),refresh));
-            p.action("선택 삭제", () -> {
-                if(chosen.isEmpty()) { a.notice("삭제할 결과를 선택하세요."); return; }
-                remove(p,obj("ids",new JSONArray(chosen)),refresh);
-            });
-            if ("all".equals(category)) p.action("전체 삭제", () -> remove(p,obj("through",through),refresh));
+            headerActions.removeAllViews();
+            if (through == 0) return;
+            headerAction(headerActions, "모두 읽음", false,
+                    () -> change(p, obj("action", "read", "through", through), refresh));
+            if ("all".equals(category))
+                headerAction(headerActions, "전체 삭제", true,
+                        () -> remove(p, obj("through", through), refresh));
+        });
+    }
+
+    private void addResultCard(Page p, JSONObject row, Runnable refresh) {
+        Appearance t = p.t;
+        String id = str(row, "turn_id");
+        boolean failed = row.optInt("failed") != 0;
+        String caption = (row.optInt("seen") == 0 ? "● 읽지 않음 · " : "")
+                + (failed ? "실패" : "완료") + " · " + when(row, "ready")
+                + (row.optInt("files") > 0 ? " · 첨부" : "");
+
+        FrameLayout wrapper = new FrameLayout(a);
+        wrapper.setClipToOutline(true);
+        wrapper.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), t.dp(16));
+            }
+        });
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
+        wlp.bottomMargin = t.dp(10);
+        p.body.addView(wrapper, wlp);
+
+        LinearLayout deleteBg = new LinearLayout(a);
+        deleteBg.setOrientation(LinearLayout.HORIZONTAL);
+        deleteBg.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        deleteBg.setPadding(t.dp(16), 0, t.dp(20), 0);
+        deleteBg.setBackground(t.shape(t.danger, 16, false));
+        ImageView trash = new ImageView(a);
+        trash.setImageResource(R.drawable.ic_remove_item);
+        trash.setColorFilter(Color.WHITE);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(t.dp(18), t.dp(18));
+        iconLp.setMarginEnd(t.dp(6));
+        deleteBg.addView(trash, iconLp);
+        TextView deleteLabel = new TextView(a);
+        deleteLabel.setText("삭제");
+        deleteLabel.setTextColor(Color.WHITE);
+        deleteLabel.setTypeface(t.face, Typeface.BOLD);
+        deleteLabel.setTextSize(Math.max(12f, t.font * .86f));
+        deleteBg.addView(deleteLabel, new LinearLayout.LayoutParams(-2, -2));
+        wrapper.addView(deleteBg, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout card = (LinearLayout) a.getLayoutInflater().inflate(R.layout.item_setting, wrapper, false);
+        card.setTag("card");
+        card.setPadding(t.dp(16), t.dp(12), t.dp(14), t.dp(12));
+        TextView titleView = card.findViewById(R.id.label);
+        titleView.setText(str(row, "title"));
+        titleView.setTypeface(t.face, Typeface.BOLD);
+        TextView detailView = card.findViewById(R.id.detail);
+        String summary = str(row, "summary");
+        detailView.setText(summary.isEmpty() ? caption : caption + "\n" + summary);
+        TextView badgeView = failed ? p.dangerBadge("실패") : p.badge("성공", true);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+        blp.setMarginStart(t.dp(8));
+        card.addView(badgeView, card.getChildCount() - 1, blp);
+        card.setOnClickListener(v -> detail(id, refresh));
+        wrapper.addView(card, new FrameLayout.LayoutParams(-1, -2));
+        t.paint(card);
+        titleView.setTypeface(t.face, Typeface.BOLD);
+
+        attachSwipeDelete(p, card, titleView, detailView, id, refresh);
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void attachSwipeDelete(
+            Page p,
+            LinearLayout card,
+            TextView titleView,
+            TextView detailView,
+            String id,
+            Runnable refresh) {
+        Appearance t = p.t;
+        int slop = ViewConfiguration.get(a).getScaledTouchSlop();
+        float[] down = {0f, 0f};
+        boolean[] dragging = {false};
+        boolean[] deleted = {false};
+
+        Runnable resetAppearance = () -> {
+            card.setBackground(t.shape(t.bgSurface, 16, true));
+            titleView.setTextColor(t.textMain);
+            detailView.setTextColor(t.textMuted);
+        };
+
+        card.setOnTouchListener((v, event) -> {
+            if (deleted[0] || p.saving) return false;
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> {
+                    down[0] = event.getRawX();
+                    down[1] = event.getRawY();
+                    dragging[0] = false;
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE -> {
+                    float dx = event.getRawX() - down[0];
+                    float dy = event.getRawY() - down[1];
+                    if (!dragging[0] && dx < -slop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                        dragging[0] = true;
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if (!dragging[0]) return false;
+                    float tx = Math.min(0f, dx);
+                    v.setTranslationX(tx);
+                    float threshold = Math.max(t.dp(96), v.getWidth() * SWIPE_DELETE_RATIO);
+                    float ratio = Math.min(1f, Math.abs(tx) / threshold);
+                    int fill = ColorUtils.blendARGB(t.bgSurface, t.danger, ratio * 0.9f);
+                    int stroke = ColorUtils.blendARGB(t.border, t.danger, ratio);
+                    card.setBackground(t.strokeShape(fill, 16, stroke));
+                    titleView.setTextColor(ColorUtils.blendARGB(t.textMain, Color.WHITE, ratio));
+                    detailView.setTextColor(ColorUtils.blendARGB(t.textMuted, Color.WHITE, ratio));
+                    return true;
+                }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
+                    if (dragging[0]) {
+                        dragging[0] = false;
+                        float threshold = Math.max(t.dp(96), v.getWidth() * SWIPE_DELETE_RATIO);
+                        boolean trigger = event.getActionMasked() == MotionEvent.ACTION_UP
+                                && Math.abs(v.getTranslationX()) >= threshold;
+                        if (trigger) {
+                            deleted[0] = true;
+                            v.animate()
+                                    .translationX(-Math.max(v.getWidth(), t.dp(320)))
+                                    .alpha(0f)
+                                    .setDuration(180)
+                                    .withEndAction(() -> deleteItemDirect(p, id, refresh))
+                                    .start();
+                        } else {
+                            v.animate().translationX(0f).setDuration(180).start();
+                            resetAppearance.run();
+                        }
+                        return true;
+                    }
+                    if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                        v.performClick();
+                        return true;
+                    }
+                    return false;
+                }
+            }
+            return false;
+        });
+    }
+
+    void deleteItemDirect(Page p, String id, Runnable after) {
+        JSONObject body = obj("action", "delete", "confirm", true, "ids", new JSONArray().put(id));
+        p.save(() -> api.post(INBOX, body), r -> {
+            badge(c, r.optInt("unread"));
+            a.notice("예약 실행 내역을 삭제했습니다.");
+            after.run();
         });
     }
 
     void change(Page p, JSONObject body, Runnable after) {
-        p.save(() -> api.post(INBOX,body), r -> {badge(c,r.optInt("unread"));after.run();});
+        p.save(() -> api.post(INBOX, body), r -> { badge(c, r.optInt("unread")); after.run(); });
     }
 
     void remove(Page p, JSONObject body, Runnable after) {

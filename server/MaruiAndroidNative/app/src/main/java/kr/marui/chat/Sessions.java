@@ -113,6 +113,8 @@ final class Sessions {
         dismissActions();
         p.body.removeAllViews();
         p.body.setBackgroundColor(a.theme.bgBase);
+        int pad = a.theme.dp(16);
+        p.body.setPadding(pad, pad, pad, pad);
 
         LinearLayout head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);

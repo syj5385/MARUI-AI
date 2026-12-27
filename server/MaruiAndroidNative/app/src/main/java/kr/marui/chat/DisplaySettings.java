@@ -166,20 +166,30 @@ final class DisplaySettings {
         p.text("원하는 앱 아이콘을 선택하면 홈 화면과 앱 서랍에 적용됩니다.")
                 .setTextColor(t.textMuted);
         String current = AppIcons.currentId(a);
-        LinearLayout row = new LinearLayout(a);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-        rlp.topMargin = t.dp(10);
-        rlp.bottomMargin = t.dp(12);
-        p.body.addView(row, rlp);
 
+        LinearLayout grid = new LinearLayout(a);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
+        glp.topMargin = t.dp(10);
+        glp.bottomMargin = t.dp(12);
+        p.body.addView(grid, glp);
+
+        int cols = 3;
+        LinearLayout row = null;
         for (int i = 0; i < AppIcons.OPTIONS.length; i++) {
+            if (i % cols == 0) {
+                row = new LinearLayout(a);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+                if (i > 0) rlp.topMargin = t.dp(10);
+                grid.addView(row, rlp);
+            }
             AppIcons.Option option = AppIcons.OPTIONS[i];
             boolean selected = option.id.equals(current);
             LinearLayout tile = new LinearLayout(a);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER_HORIZONTAL);
-            tile.setPadding(t.dp(10), t.dp(14), t.dp(10), t.dp(14));
+            tile.setPadding(t.dp(8), t.dp(12), t.dp(8), t.dp(12));
             tile.setBackground(outline(selected));
             tile.setClickable(true);
             tile.setFocusable(true);
@@ -187,19 +197,19 @@ final class DisplaySettings {
             tile.setContentDescription(option.label + " 앱 아이콘");
             ViewCompat.setStateDescription(tile, selected ? "선택됨" : "선택 안 됨");
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
-            if (i > 0) tlp.setMarginStart(t.dp(10));
+            if (i % cols > 0) tlp.setMarginStart(t.dp(10));
             row.addView(tile, tlp);
 
             FrameLayout iconFrame = new FrameLayout(a);
-            int iconSize = t.dp(72);
-            iconFrame.setBackground(t.shape(Color.TRANSPARENT, 18, true));
-            iconFrame.setForeground(t.shape(Color.TRANSPARENT, 18, true));
+            int iconSize = t.dp(64);
+            iconFrame.setBackground(t.shape(Color.TRANSPARENT, 16, true));
+            iconFrame.setForeground(t.shape(Color.TRANSPARENT, 16, true));
             iconFrame.setClipToOutline(true);
             iconFrame.setOutlineProvider(
                     new ViewOutlineProvider() {
                         @Override
                         public void getOutline(View view, Outline outline) {
-                            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), t.dp(18));
+                            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), t.dp(16));
                         }
                     });
             ImageView preview = new ImageView(a);
@@ -213,7 +223,7 @@ final class DisplaySettings {
             label.setText(option.label);
             label.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
-            llp.topMargin = t.dp(10);
+            llp.topMargin = t.dp(8);
             tile.addView(label, llp);
             t.paint(label);
             label.setTextColor(selected ? t.primary : t.textMain);
@@ -224,7 +234,7 @@ final class DisplaySettings {
             state.setText(selected ? "✓ 사용 중" : "선택");
             state.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-            slp.topMargin = t.dp(4);
+            slp.topMargin = t.dp(3);
             tile.addView(state, slp);
             t.paint(state);
             if (selected) {
@@ -244,6 +254,17 @@ final class DisplaySettings {
                                 .show();
                     });
         }
+        if (row != null) {
+            int rem = AppIcons.OPTIONS.length % cols;
+            if (rem != 0) {
+                for (int k = rem; k < cols; k++) {
+                    View spacer = new View(a);
+                    LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, 1, 1f);
+                    spLp.setMarginStart(t.dp(10));
+                    row.addView(spacer, spLp);
+                }
+            }
+        }
 
         p.text("런처에 따라 새 아이콘 반영까지 잠시 걸리거나 앱 화면이 다시 열릴 수 있습니다.\n상단 알림 아이콘은 기기의 라이트·다크 테마에 맞춰 자동으로 전환됩니다.")
                 .setTextColor(t.textMuted);
@@ -258,6 +279,10 @@ final class DisplaySettings {
             desc.setTag("subtle");
             t.paint(desc);
             desc.setPadding(t.dp(12), t.dp(10), t.dp(12), t.dp(10));
+        }
+        String current = Appearance.normalizeThemeId(t.prefs.getString("marui-chat-theme", "auto"));
+        if ("pure-white".equals(current)) {
+            addPureWhiteAccentCard(p);
         }
         LinearLayout grid = p.add(R.layout.item_vertical);
         int[] columns = {0};
@@ -278,6 +303,191 @@ final class DisplaySettings {
                     if (r - l != oldR - oldL) v.post(render);
                 });
         render.run();
+    }
+
+    private void addPureWhiteAccentCard(Page p) {
+        String activeHex = t.pureWhiteAccent();
+        LinearLayout card = p.card();
+        LinearLayout header = new LinearLayout(a);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = new TextView(a);
+        heading.setTag("heading");
+        heading.setText("퓨어 화이트 포인트 색");
+        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView hexBadge = p.badge(activeHex, false);
+        header.addView(hexBadge);
+        card.addView(header);
+
+        TextView hint = new TextView(a);
+        hint.setTag("muted");
+        hint.setText("원하는 포인트 색을 고르거나 직접 색상 코드를 입력할 수 있습니다.");
+        hint.setPadding(0, t.dp(4), 0, t.dp(10));
+        card.addView(hint);
+
+        int cols = 4;
+        LinearLayout row = null;
+        for (int i = 0; i < Appearance.PURE_WHITE_ACCENTS.length; i++) {
+            if (i % cols == 0) {
+                row = new LinearLayout(a);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+                if (i > 0) rlp.topMargin = t.dp(8);
+                card.addView(row, rlp);
+            }
+            String hex = Appearance.PURE_WHITE_ACCENTS[i][0];
+            String name = Appearance.PURE_WHITE_ACCENTS[i][1];
+            boolean selected = hex.equalsIgnoreCase(activeHex);
+            int color = Color.parseColor(hex);
+
+            LinearLayout item = new LinearLayout(a);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setPadding(t.dp(4), t.dp(6), t.dp(4), t.dp(6));
+            item.setBackground(selected ? outline(true) : null);
+            item.setClickable(true);
+            item.setFocusable(true);
+            item.setContentDescription("포인트 색 " + name);
+            ViewCompat.setStateDescription(item, selected ? "선택됨" : "선택 안 됨");
+
+            FrameLayout dot = new FrameLayout(a);
+            dot.setBackground(t.pill(color, selected ? t.textMain : t.border));
+            if (selected) {
+                TextView check = new TextView(a);
+                check.setText("✓");
+                check.setTextColor(
+                        androidx.core.graphics.ColorUtils.calculateLuminance(color) > 0.52
+                                ? Color.parseColor("#111827")
+                                : Color.WHITE);
+                check.setGravity(Gravity.CENTER);
+                check.setTypeface(t.face, Typeface.BOLD);
+                check.setTextSize(13f);
+                dot.addView(check, new FrameLayout.LayoutParams(-1, -1));
+            }
+            item.addView(dot, new LinearLayout.LayoutParams(t.dp(30), t.dp(30)));
+
+            TextView lbl = new TextView(a);
+            lbl.setTag("small");
+            lbl.setText(name);
+            lbl.setGravity(Gravity.CENTER);
+            lbl.setPadding(0, t.dp(4), 0, 0);
+            item.addView(lbl);
+
+            item.setOnClickListener(
+                    v -> {
+                        t.setPureWhiteAccent(hex);
+                        a.applyTheme();
+                        themes(p);
+                    });
+            row.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+
+        Button customBtn =
+                p.action(card, "직접 색 고르기 (RGB · HEX)", () -> openCustomAccentPicker(p));
+        customBtn.setTag("btn-outline");
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.topMargin = t.dp(12);
+        customBtn.setLayoutParams(clp);
+        t.paint(card);
+    }
+
+    private void openCustomAccentPicker(Page parentPage) {
+        Page dlg = new Page(a, "포인트 색 직접 선택", Page.Size.COMPACT);
+        int initial = Color.parseColor(t.pureWhiteAccent());
+        int[] rgb = {Color.red(initial), Color.green(initial), Color.blue(initial)};
+
+        LinearLayout previewBox = new LinearLayout(a);
+        previewBox.setOrientation(LinearLayout.HORIZONTAL);
+        previewBox.setGravity(Gravity.CENTER_VERTICAL);
+        previewBox.setPadding(t.dp(14), t.dp(12), t.dp(14), t.dp(12));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+        plp.bottomMargin = t.dp(12);
+        dlg.body.addView(previewBox, plp);
+
+        TextView previewLabel = new TextView(a);
+        previewLabel.setText("미리보기 · " + t.pureWhiteAccent());
+        previewLabel.setTypeface(t.face, Typeface.BOLD);
+        previewLabel.setTextSize(t.font * .95f);
+        previewBox.addView(previewLabel);
+
+        EditText hexField = dlg.input("HEX 코드 (#RRGGBB)", t.pureWhiteAccent(), 7);
+        boolean[] syncing = {false};
+        SeekBar[] bars = new SeekBar[3];
+
+        Runnable updatePreview =
+                () -> {
+                    int color = Color.rgb(rgb[0], rgb[1], rgb[2]);
+                    String hex = String.format(Locale.ROOT, "#%02X%02X%02X", rgb[0], rgb[1], rgb[2]);
+                    previewBox.setBackground(t.shape(color, 12, false));
+                    double lum = androidx.core.graphics.ColorUtils.calculateLuminance(color);
+                    previewLabel.setTextColor(lum > 0.52 ? Color.parseColor("#111827") : Color.WHITE);
+                    previewLabel.setText("미리보기 · " + hex);
+                    if (!syncing[0]) {
+                        syncing[0] = true;
+                        hexField.setText(hex);
+                        hexField.setSelection(hex.length());
+                        syncing[0] = false;
+                    }
+                };
+
+        String[] names = {"빨강 (R)", "초록 (G)", "파랑 (B)"};
+        for (int i = 0; i < 3; i++) {
+            int channel = i;
+            bars[i] =
+                    dlg.slider(
+                            names[i],
+                            0,
+                            255,
+                            rgb[i],
+                            "",
+                            true,
+                            val -> {
+                                rgb[channel] = val;
+                                updatePreview.run();
+                            });
+        }
+        updatePreview.run();
+
+        hexField.addTextChangedListener(
+                new android.text.TextWatcher() {
+                    public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                    public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                    public void afterTextChanged(android.text.Editable s) {
+                        if (syncing[0]) return;
+                        String norm = Appearance.normalizeHex(s.toString());
+                        if (norm.isEmpty()) return;
+                        int color = Color.parseColor(norm);
+                        syncing[0] = true;
+                        rgb[0] = Color.red(color);
+                        rgb[1] = Color.green(color);
+                        rgb[2] = Color.blue(color);
+                        for (int i = 0; i < 3; i++) bars[i].setProgress(rgb[i]);
+                        previewBox.setBackground(t.shape(color, 12, false));
+                        double lum = androidx.core.graphics.ColorUtils.calculateLuminance(color);
+                        previewLabel.setTextColor(
+                                lum > 0.52 ? Color.parseColor("#111827") : Color.WHITE);
+                        previewLabel.setText("미리보기 · " + norm);
+                        syncing[0] = false;
+                    }
+                });
+
+        dlg.action("취소", dlg::close);
+        Button applyBtn =
+                dlg.action(
+                        "적용",
+                        () -> {
+                            String norm = Appearance.normalizeHex(hexField.getText().toString());
+                            if (norm.isEmpty()) {
+                                a.notice("올바른 6자리 HEX 색상을 입력하세요. 예: #2563EB");
+                                return;
+                            }
+                            t.setPureWhiteAccent(norm);
+                            dlg.close();
+                            a.applyTheme();
+                            themes(parentPage);
+                        });
+        applyBtn.setTag("primary");
+        t.paint(applyBtn);
     }
 
     private void populate(Page p, LinearLayout grid, int columns) {
@@ -352,8 +562,11 @@ final class DisplaySettings {
         item.findViewById(R.id.themeRule).setBackgroundColor(t.color(theme, "border"));
         item.findViewById(R.id.themeBubble)
                 .setBackground(t.shape(t.color(theme, "bgSubtle"), 4, false));
-        item.findViewById(R.id.themeAccent)
-                .setBackground(t.shape(t.color(theme, "primary"), 12, false));
+        int primaryColor =
+                "pure-white".equals(str(theme, "id"))
+                        ? Color.parseColor(t.pureWhiteAccent())
+                        : t.color(theme, "primary");
+        item.findViewById(R.id.themeAccent).setBackground(t.shape(primaryColor, 12, false));
         View sec = item.findViewById(R.id.themeSecondary);
         if (sec != null) sec.setBackground(t.shape(t.color(theme, "secondary"), 12, false));
     }

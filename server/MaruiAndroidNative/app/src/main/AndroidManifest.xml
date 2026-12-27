@@ -20,6 +20,38 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
+        <activity-alias android:name="kr.marui.chat.LauncherWhite" android:targetActivity=".MainActivity"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/marui_icon_white" android:roundIcon="@mipmap/marui_icon_white">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="kr.marui.chat.LauncherSky" android:targetActivity=".MainActivity"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/marui_icon_sky" android:roundIcon="@mipmap/marui_icon_sky">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="kr.marui.chat.LauncherPeach" android:targetActivity=".MainActivity"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/marui_icon_peach" android:roundIcon="@mipmap/marui_icon_peach">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="kr.marui.chat.LauncherLavender" android:targetActivity=".MainActivity"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/marui_icon_lavender" android:roundIcon="@mipmap/marui_icon_lavender">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
         <activity-alias android:name="kr.marui.chat.LauncherSage" android:targetActivity=".MainActivity"
             android:enabled="false" android:exported="true"
             android:icon="@mipmap/marui_icon_sage" android:roundIcon="@mipmap/marui_icon_sage">

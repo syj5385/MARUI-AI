@@ -21,6 +21,42 @@ import java.util.*;
 final class Appearance {
     static final String DEFAULT_LIGHT = "botanical-terracotta";
     static final String DEFAULT_DARK = "midnight-amber";
+    static final String PURE_WHITE_ACCENT_KEY = "marui-pure-white-accent";
+    static final String PURE_WHITE_DEFAULT_ACCENT = "#1F2937";
+    static final String[][] PURE_WHITE_ACCENTS = {
+        {"#1F2937", "차콜"},
+        {"#2563EB", "블루"},
+        {"#2F6F4E", "그린"},
+        {"#0D9488", "틸"},
+        {"#6D4AFF", "바이올렛"},
+        {"#DB2777", "로즈"},
+        {"#D97706", "앰버"},
+        {"#DC2626", "레드"},
+    };
+
+    static String normalizeHex(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim().toUpperCase(Locale.ROOT);
+        if (s.startsWith("#")) s = s.substring(1);
+        if (s.length() != 6) return "";
+        for (int i = 0; i < 6; i++) {
+            char ch = s.charAt(i);
+            boolean hex = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F');
+            if (!hex) return "";
+        }
+        return "#" + s;
+    }
+
+    String pureWhiteAccent() {
+        String saved = normalizeHex(prefs.getString(PURE_WHITE_ACCENT_KEY, ""));
+        return saved.isEmpty() ? PURE_WHITE_DEFAULT_ACCENT : saved;
+    }
+
+    void setPureWhiteAccent(String hex) {
+        String normalized = normalizeHex(hex);
+        if (normalized.isEmpty()) return;
+        prefs.edit().putString(PURE_WHITE_ACCENT_KEY, normalized).apply();
+    }
 
     private static final Map<String, String> LEGACY = new HashMap<>();
 
@@ -179,6 +215,16 @@ final class Appearance {
         secondarySoft = color(t, "secondarySoft");
         danger = color(t, "danger");
         dangerSoft = color(t, "dangerSoft");
+
+        if ("pure-white".equals(themeId)) {
+            String custom = normalizeHex(prefs.getString(PURE_WHITE_ACCENT_KEY, ""));
+            if (!custom.isEmpty()) {
+                primary = Color.parseColor(custom);
+                double lum = androidx.core.graphics.ColorUtils.calculateLuminance(primary);
+                primaryContrast = lum > 0.52 ? Color.parseColor("#111827") : Color.WHITE;
+                primarySoft = androidx.core.graphics.ColorUtils.blendARGB(primary, Color.WHITE, 0.88f);
+            }
+        }
 
         // Keep legacy aliases strictly bound to the 14 Multi-Hue tokens
         bg = bgBase;

@@ -734,8 +734,10 @@ public class DrawerSettingsTest {
         c.view.findViewById(R.id.resultInbox).performClick();
         LinearLayout feed=a.dialogs.get(0).findViewById(R.id.body);
         await(()->feed.getChildCount()>=2);
+        LinearLayout header=a.dialogs.get(0).findViewById(R.id.pageHeader);
+        assertNotNull(header.findViewWithTag("result-header-actions"));
         RenderTest.capture((View)feed.getRootView(),"result-list");
-        ((LinearLayout)feed.getChildAt(1)).getChildAt(0).performClick();
+        ((ViewGroup)feed.getChildAt(1)).getChildAt(1).performClick();
         await(()->!sent.isEmpty());
         assertTrue(sent.get(0).contains("read"));
         assertEquals(View.GONE,c.view.findViewById(R.id.resultBadge).getVisibility());

@@ -3,7 +3,7 @@ package kr.marui.chat;
 import android.content.*;
 import android.content.pm.PackageManager;
 
-/** Manages selectable Android launcher app icons (Ivory, Sage, Black) via activity-alias switching. */
+/** Manages selectable Android launcher app icons via activity-alias switching. */
 final class AppIcons {
     static final String PREF_KEY = "marui-app-icon";
     static final String DEFAULT_ID = "ivory";
@@ -23,6 +23,10 @@ final class AppIcons {
 
     static final Option[] OPTIONS = {
         new Option("ivory", "아이보리", "kr.marui.chat.LauncherIvory", R.drawable.app_icon_ivory, R.drawable.notification_cats),
+        new Option("white", "화이트", "kr.marui.chat.LauncherWhite", R.drawable.app_icon_white, R.drawable.app_icon_white),
+        new Option("sky", "스카이", "kr.marui.chat.LauncherSky", R.drawable.app_icon_sky, R.drawable.app_icon_sky),
+        new Option("peach", "피치", "kr.marui.chat.LauncherPeach", R.drawable.app_icon_peach, R.drawable.app_icon_peach),
+        new Option("lavender", "라벤더", "kr.marui.chat.LauncherLavender", R.drawable.app_icon_lavender, R.drawable.app_icon_lavender),
         new Option("sage", "세이지", "kr.marui.chat.LauncherSage", R.drawable.app_icon_sage, R.drawable.app_icon_sage),
         new Option("black", "블랙", "kr.marui.chat.LauncherBlack", R.drawable.app_icon_black, R.drawable.app_icon_black),
     };
