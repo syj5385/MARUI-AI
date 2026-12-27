@@ -171,4 +171,41 @@ public class MobileDesignTest {
         }
         return null;
     }
+
+    private android.graphics.Rect bounds(ViewGroup body, View cell) {
+        View bg=cell.findViewById(R.id.cell_background);
+        android.graphics.Rect rect=new android.graphics.Rect();
+        bg.getDrawingRect(rect);
+        body.offsetDescendantRectToMyCoords(bg,rect);
+        return rect;
+    }
+
+    @Test public void pillFlowSpacingAtMinimumAndNormalSize() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            LinearLayout previews=new LinearLayout(a);
+            previews.setOrientation(LinearLayout.VERTICAL);
+            previews.setBackgroundColor(a.theme.bgSubtle);
+            for(int width:new int[]{260,390}) {
+                int height=width==260?138:180;
+                View panel=new RequestWidget.Panel(a,13,obj("layout",2)).render().apply(a,previews);
+                previews.addView(panel,new LinearLayout.LayoutParams(width,height));
+                panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));
+                panel.layout(0,0,width,height);
+                ViewGroup body=panel.findViewById(R.id.widget_body);
+                ViewGroup first=(ViewGroup)body.getChildAt(1);
+                var input=bounds(body,body.getChildAt(0));
+                var left=bounds(body,first.getChildAt(0));
+                assertEquals(8,left.top-input.bottom);
+                assertEquals(8,bounds(body,first.getChildAt(1)).left-left.right);
+                assertEquals(8,bounds(body,body.getChildAt(2)).top-left.bottom);
+                assertTrue(input.height()>=24);
+                TextView label=first.findViewById(R.id.cell_label);
+                assertEquals(0,label.getLayout().getEllipsisCount(0));
+                assertTrue(label.getHeight()>=label.getLayout().getHeight());
+            }
+            RenderTest.capture(previews,"mobile-pill-spacing");
+        }
+    }
 }
