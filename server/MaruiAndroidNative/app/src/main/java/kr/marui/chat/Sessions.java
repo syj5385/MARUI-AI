@@ -113,6 +113,8 @@ final class Sessions {
         dismissActions();
         p.body.removeAllViews();
         p.body.setBackgroundColor(a.theme.bgBase);
+        int pad = a.theme.dp(16);
+        p.body.setPadding(pad, pad, pad, pad);
 
         LinearLayout head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -215,7 +217,7 @@ final class Sessions {
         boolean active = !sid.isEmpty() && sid.equals(c.sid());
         TextView name = row.findViewById(R.id.sessionTitle);
         name.setSingleLine(true);
-        name.setText((pinnedAt.isEmpty() ? "" : "📌 ") + displayName);
+        name.setText(displayName);
         if (active) {
             row.setBackground(a.theme.accentLeftCard(a.theme.primarySoft, a.theme.primary, 12));
             name.setTypeface(a.theme.face, Typeface.BOLD);
@@ -384,7 +386,7 @@ final class Sessions {
         boolean active = !id.isEmpty() && id.equals(c.sid());
         TextView name = row.findViewById(R.id.sessionTitle);
         if (!service(s)) name.setSingleLine(true);
-        name.setText((s.isNull("pinned_at") ? "" : "📌 ") + title(s));
+        name.setText(title(s));
         if (active) {
             row.setBackground(a.theme.accentLeftCard(a.theme.primarySoft, a.theme.primary, 12));
             name.setTypeface(a.theme.face, Typeface.BOLD);

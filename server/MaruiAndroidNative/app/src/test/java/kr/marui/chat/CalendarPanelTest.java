@@ -107,11 +107,18 @@ public class CalendarPanelTest {
     }
 
     View find(View root, String name) {
-        if (name.contentEquals(String.valueOf(root.getContentDescription()))
-                || root instanceof TextView t && name.contentEquals(t.getText())) return root;
+        return find(root, name, View.class);
+    }
+
+    View find(View root, String name, Class<? extends View> type) {
+        if (type.isInstance(root)
+                && (name.contentEquals(String.valueOf(root.getContentDescription()))
+                        || root instanceof TextView t && name.contentEquals(t.getText()))) {
+            return root;
+        }
         if (root instanceof ViewGroup group)
             for (int i = 0; i < group.getChildCount(); i++) {
-                View v = find(group.getChildAt(i), name);
+                View v = find(group.getChildAt(i), name, type);
                 if (v != null) return v;
             }
         return null;
@@ -128,6 +135,13 @@ public class CalendarPanelTest {
         v.performClick();
     }
 
+    void tapFilterCheckbox(String name) {
+        View checkbox = find(dialog(), name, CheckBox.class);
+        assertNotNull(name, checkbox);
+        assertTrue(name, checkbox.isEnabled());
+        checkbox.performClick();
+    }
+
     @Test
     public void monthAndFilters() throws Exception {
         chat.view.findViewById(R.id.calendar).performClick();
@@ -141,18 +155,22 @@ public class CalendarPanelTest {
         LocalDate next = panel.day.plusMonths(1).withDayOfMonth(1);
         tap(drawer, "다음 달");
         await(() -> panel.data != null && next.equals(panel.day));
-        assertNotNull(find(drawer, "▪ 09:00  전등"));
-        tap(drawer, "도구 예약");
+        assertNotNull(find(drawer, "전등"));
+        tap(drawer, "표시 항목");
+        tapFilterCheckbox("도구 예약");
         await(() -> !tools && !panel.filtering);
-        assertNull(find(drawer, "▪ 09:00  전등"));
+        tap(dialog(), "닫기");
+        assertNull(find(drawer, "전등"));
         tap(drawer, "추가");
         tap(dialog(), "개인 일정 추가");
         ((EditText) dialog().findViewById(R.id.field)).setText("병원");
         tap(dialog(), "저장");
-        await(() -> find(drawer, "• 09:00  병원") != null);
-        tap(drawer, "개인 일정");
+        await(() -> find(drawer, "병원") != null);
+        tap(drawer, "표시 항목");
+        tapFilterCheckbox("개인 일정");
         await(() -> !personal && !panel.filtering);
-        assertNull(find(drawer, "• 09:00  병원"));
+        tap(dialog(), "닫기");
+        assertNull(find(drawer, "병원"));
         tap(drawer, "캘린더 닫기");
         assertNull(a.drawer);
         chat.view.findViewById(R.id.menu).performClick();

@@ -6850,6 +6850,44 @@ function renderThemeOptions() {
       if (entry.mode === group) addOption(entry);
     }
   }
+  if (current() === "pure-white" && window.chatTheme.pureWhitePresets) {
+    const accentBox = node("div", "pure-white-accent-box");
+    accentBox.style.cssText = "grid-column:1/-1;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg-surface);margin-bottom:4px;";
+    const header = node("div");
+    header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;";
+    const titleEl = node("strong", "", "퓨어 화이트 포인트 색");
+    const activeHex = window.chatTheme.pureWhiteAccent();
+    const hexPill = node("span", "", activeHex);
+    hexPill.style.cssText = "font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--primary-soft);color:var(--primary);";
+    header.append(titleEl, hexPill);
+
+    const swatchRow = node("div");
+    swatchRow.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:8px;";
+    for (const preset of window.chatTheme.pureWhitePresets) {
+      const btn = node("button");
+      btn.type = "button";
+      btn.title = `${preset.name} (${preset.hex})`;
+      btn.setAttribute("aria-label", `포인트 색 ${preset.name}`);
+      const isSelected = preset.hex.toUpperCase() === activeHex.toUpperCase();
+      btn.style.cssText = `width:28px;height:28px;border-radius:999px;background:${preset.hex};border:${isSelected ? "2px solid var(--text-main)" : "1px solid var(--border)"};cursor:pointer;padding:0;`;
+      btn.addEventListener("click", () => window.chatTheme.setPureWhiteAccent(preset.hex));
+      swatchRow.append(btn);
+    }
+
+    const customWrap = node("label");
+    customWrap.style.cssText = "display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;font-weight:600;color:var(--text-muted);cursor:pointer;";
+    const colorInput = document.createElement("input");
+    colorInput.type = "color";
+    colorInput.value = activeHex;
+    colorInput.setAttribute("aria-label", "포인트 색 직접 선택");
+    colorInput.style.cssText = "width:28px;height:28px;border:none;background:transparent;cursor:pointer;padding:0;";
+    colorInput.addEventListener("input", () => window.chatTheme.setPureWhiteAccent(colorInput.value));
+    customWrap.append(colorInput, document.createTextNode("직접 선택"));
+    swatchRow.append(customWrap);
+
+    accentBox.append(header, swatchRow);
+    container.append(accentBox);
+  }
   updateThemeDescription();
 
   function addOption(entry) {
@@ -6885,10 +6923,7 @@ for (const tab of document.querySelectorAll("#theme-filter-tabs [data-theme-filt
 }
 
 window.addEventListener("marui-theme-change", () => {
-  for (const option of document.querySelectorAll("#theme-options [data-choice]")) {
-    option.setAttribute("aria-checked", String(option.dataset.choice === window.chatTheme.current()));
-  }
-  updateThemeDescription();
+  renderThemeOptions();
 });
 
 function syncSettingsHeader() {

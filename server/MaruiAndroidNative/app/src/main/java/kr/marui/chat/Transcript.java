@@ -408,17 +408,18 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             actions.setVisibility(View.GONE);
             return;
         }
-        root.findViewById(R.id.sender).setVisibility(View.VISIBLE);
+        TextView senderView = root.findViewById(R.id.sender);
         root.findViewById(R.id.pendingApprovals).setVisibility(View.VISIBLE);
         box.setVisibility(View.VISIBLE);
         extra.setVisibility(View.VISIBLE);
         root.findViewById(R.id.footer).setVisibility(View.VISIBLE);
         actions.setVisibility(View.VISIBLE);
-        String source = backend(str(c.current, "backend"));
+        String source = "";
         if (t.has("schedule_result")) source = "예약 실행";
         else if (t.has("job")) source = "도구 실행";
-        else if (t.has("context_event")) source += " · " + str(t, "context_event");
-        ((TextView) root.findViewById(R.id.sender)).setText(source);
+        else if (t.has("context_event")) source = str(t, "context_event");
+        senderView.setText(source);
+        senderView.setVisibility(source.isEmpty() ? View.GONE : View.VISIBLE);
         LinearLayout cards = root.findViewById(R.id.scheduleCards);
         cards.removeAllViews();
         for (JSONObject item : ScheduleCards.items(t)) ScheduleCards.add(c, cards, item);

@@ -273,9 +273,54 @@ for (const type of ["gesturestart", "gesturechange"]) {
     return ink;
   }
 
+  const pureWhiteAccentKey = "marui-pure-white-accent";
+  const pureWhiteDefaultAccent = "#1F2937";
+  const pureWhitePresets = [
+    { hex: "#1F2937", name: "차콜" },
+    { hex: "#2563EB", name: "블루" },
+    { hex: "#2F6F4E", name: "그린" },
+    { hex: "#0D9488", name: "틸" },
+    { hex: "#6D4AFF", name: "바이올렛" },
+    { hex: "#DB2777", name: "로즈" },
+    { hex: "#D97706", name: "앰버" },
+    { hex: "#DC2626", name: "레드" },
+  ];
+
+  function normalizeHex(raw) {
+    if (typeof raw !== "string") return "";
+    const cleaned = raw.trim().toUpperCase().replace(/^#/, "");
+    return /^[0-9A-F]{6}$/.test(cleaned) ? `#${cleaned}` : "";
+  }
+
+  function blendHex(hexA, hexB, ratio) {
+    return "#" + [1, 3, 5].map(i => {
+      const a = parseInt(hexA.slice(i, i + 2), 16);
+      const b = parseInt(hexB.slice(i, i + 2), 16);
+      return Math.round(a * (1 - ratio) + b * ratio).toString(16).padStart(2, "0");
+    }).join("").toUpperCase();
+  }
+
+  function getPureWhiteAccent() {
+    try {
+      const savedAccent = normalizeHex(localStorage.getItem(pureWhiteAccentKey) || "");
+      return savedAccent || pureWhiteDefaultAccent;
+    } catch {
+      return pureWhiteDefaultAccent;
+    }
+  }
+
+  function effectiveTokens(theme) {
+    if (theme.id !== "pure-white") return theme.tokens;
+    const custom = getPureWhiteAccent();
+    if (custom === pureWhiteDefaultAccent) return theme.tokens;
+    const contrast = luminance(custom) > 0.52 ? "#111827" : "#FFFFFF";
+    const soft = blendHex(custom, "#FFFFFF", 0.88);
+    return { ...theme.tokens, primary: custom, primaryContrast: contrast, primarySoft: soft };
+  }
+
   function paint(element, id) {
     const theme = byId.get(id) || byId.get(defaultThemeId);
-    const t = theme.tokens;
+    const t = effectiveTokens(theme);
     element.setAttribute("data-theme", theme.id);
     element.dataset.mode = theme.mode;
     element.style.colorScheme = theme.mode;
@@ -286,7 +331,7 @@ for (const type of ["gesturestart", "gesturechange"]) {
     const a = luminance(t.primary), b = luminance(t.primarySoft);
     const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     element.style.setProperty("--active-text", contrast >= 4.5 ? "var(--primary)" : "var(--link)");
-    return theme;
+    return { ...theme, tokens: t };
   }
 
   function apply(id, persist) {
@@ -309,21 +354,33 @@ for (const type of ["gesturestart", "gesturechange"]) {
     window.dispatchEvent(new Event("marui-theme-change"));
   }
 
+  function setPureWhiteAccent(hex) {
+    const normalized = normalizeHex(hex);
+    if (!normalized) return;
+    try { localStorage.setItem(pureWhiteAccentKey, normalized); } catch { /* Storage may be unavailable. */ }
+    apply(choice, false);
+  }
+
   let saved = null;
   try { saved = localStorage.getItem(storageKey); } catch { /* Use the system theme. */ }
   apply(saved, saved !== null && normalize(saved) !== saved);
   prefersDark.addEventListener("change", () => { if (choice === "auto") apply(choice, false); });
   window.addEventListener("storage", event => {
-    if (event.key === storageKey || event.key === null) apply(event.newValue, false);
+    if (event.key === storageKey || event.key === pureWhiteAccentKey || event.key === null) {
+      apply(event.key === storageKey ? event.newValue : choice, false);
+    }
   });
   window.chatTheme = {
     defaultThemeId,
     presets,
+    pureWhitePresets,
     systemThemes,
     paint,
     resolve,
     getTheme: id => byId.get(resolve(id)) || byId.get(defaultThemeId),
     current: () => choice,
     set: id => apply(id, true),
+    pureWhiteAccent: getPureWhiteAccent,
+    setPureWhiteAccent,
   };
 })();
