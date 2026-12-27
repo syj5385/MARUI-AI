@@ -60,6 +60,10 @@ def next_release_version(release: dict, initial_code: int, initial_name: str) ->
         raise ValueError("The deployed Android versionName must contain only dot-separated numbers.")
     prefix, dot, last = name.rpartition(".")
     next_name = f"{prefix}{dot}{int(last) + 1}"
+    # Gradle can start a new major/minor series. Keep the deployed code monotonic.
+    if re.fullmatch(r"[0-9]+\.[0-9]+\.0", initial_name) and name.count(".") == 2:
+        if tuple(map(int, initial_name.split(".")[:2])) > tuple(map(int, name.split(".")[:2])):
+            next_name = initial_name
     if len(next_name) > 64:
         raise ValueError("The next Android versionName exceeds the Gateway's 64-character limit.")
     return code + 1, next_name

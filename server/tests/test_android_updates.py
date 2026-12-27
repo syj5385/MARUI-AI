@@ -18,6 +18,17 @@ INFO_URL = "/v1/android/update"
 APK_URL = "/v1/android/update/apk"
 
 
+@pytest.mark.parametrize("code,name,expected", [
+    (78, "1.0.26", (79, "1.1.0")),
+    (79, "1.1.0", (80, "1.1.1")),
+    (80, "1.1.1", (81, "1.1.2")),
+    (105, "1.10.0", (106, "1.10.1")),
+])
+async def test_android_release_series(code, name, expected):
+    release = {"available": True, "version_code": code, "version_name": name}
+    assert publish_android_apk.next_release_version(release, 79, "1.1.0") == expected
+
+
 async def test_android_update_absent_and_publish_flow(server, tmp_path):
     # Before any APK is published, endpoint reports unavailable without auth errors.
     info = await server.get(INFO_URL)

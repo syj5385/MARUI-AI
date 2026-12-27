@@ -234,7 +234,11 @@ final class MobileSettings {
         };
         Runnable filters=()->{
             tabs.removeAllViews();
-            p.pillRow(tabs,Arrays.asList("전체 "+names.size(),"수집 중 "+enabled(apps)),only[0]?1:0,i->{only[0]=i==1;draw.run();});
+            HorizontalScrollView filtersRow=p.pillRow(tabs,
+                    Arrays.asList("전체 "+names.size(),"수집 중 "+enabled(apps)),
+                    only[0]?1:0,i->{only[0]=i==1;draw.run();});
+            LinearLayout.LayoutParams margins=(LinearLayout.LayoutParams)filtersRow.getLayoutParams();
+            margins.topMargin=margins.bottomMargin;
             draw.run();
         };
         repaint[0]=filters;
