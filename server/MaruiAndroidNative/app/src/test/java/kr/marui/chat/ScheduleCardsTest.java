@@ -9,6 +9,7 @@ import static org.junit.Assert.*;
 import android.view.*;
 import android.widget.*;
 import org.json.*;
+import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
@@ -284,6 +285,58 @@ public class ScheduleCardsTest {
             assertNotNull(named(edit, "실행할 시각 · HH:mm"));
             assertEquals("저녁 확인", ((EditText) named(edit, "예약 이름")).getText().toString());
             assertEquals(0, ((Server) a.api).runs);
+        }
+    }
+
+    @Test public void deviceCardAndLocalResultsSurviveReloadAndDeletion() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            JSONObject turn=setup(a);
+            a.mobileScope="test";
+            a.primary.current=obj("session_id",SID,"backend","codex");
+            turn.remove("schedule");
+            turn.put("input",obj("content","매일 23:30에 문자와 앱 알림을 정리해 줘"));
+            turn.put("message",obj("content","매일 23:30에 이 스마트폰에서 분석하도록 예약했어요."));
+            turn.put("created_at","2026-12-22T15:27:00Z");
+            Transcript t=a.primary.transcript;
+            t.upsert(turn,true);
+            JSONObject job=obj("session",SID,"id","test-id","title","하루 요약","kind","both",
+                    "originTurn","t","next",MobileSchedules.first("23:30",System.currentTimeMillis()),"goal","알림과 문자 정리");
+            long stamp=java.time.Instant.parse("2026-12-23T14:30:06Z").getEpochSecond();
+            var result=new DeviceTimeline.Result(17,stamp,"하루 요약",false,"오늘 수집된 문자는 4건, 앱 알림은 12건이에요.");
+            t.device.apply(new DeviceTimeline.Snapshot(1,List.of(job),List.of(result)));
+            View root=a.findViewById(R.id.root);
+            RenderTest.capture(root,"mobile-schedule-chat");
+            View card=root.findViewById(R.id.scheduleCards);
+            for(String label:new String[]{"수정","일시정지","지금 실행","삭제"})assertNotNull(named(card,label));
+            assertNotNull(findByText(root,"실행 결과 상세 보기"));
+            assertEquals(1,t.find("local:17"));
+            assertEquals(0,t.lastConversationIndex());
+            assertFalse(turn.has("schedule"));
+            JSONObject paused=new JSONObject(job.toString()).put("paused",true);
+            t.device.apply(new DeviceTimeline.Snapshot(2,List.of(paused),List.of(result)));
+            RenderTest.capture(root,"mobile-schedule-paused");
+            assertNotNull(named(root.findViewById(R.id.scheduleCards),"재개"));
+            assertEquals(2,t.items.size());
+            t.clear();
+            t.upsert(turn,true);
+            t.upsert(obj("turn_id","later","created_at","2026-12-24T15:00:00Z","status","completed"),true);
+            var failure=new DeviceTimeline.Result(18,stamp+1,"하루 요약",true,"권한 확인 필요");
+            t.device.apply(new DeviceTimeline.Snapshot(3,List.of(),List.of(result,failure)));
+            assertNull(t.device.card("t"));
+            assertEquals(1,t.find("local:17"));
+            assertEquals(2,t.find("local:18"));
+            assertEquals(3,t.find("later"));
+            t.device.apply(new DeviceTimeline.Snapshot(4,List.of(),List.of(failure)));
+            t.device.apply(new DeviceTimeline.Snapshot(3,List.of(job),List.of(result)));
+            assertEquals(-1,t.find("local:17"));
+            assertEquals(1,t.find("local:18"));
+            t.clear();
+            a.primary.current.put("shared",obj());
+            t.device.apply(new DeviceTimeline.Snapshot(5,List.of(job),List.of(result)));
+            assertTrue(t.items.isEmpty());
+            assertNull(t.device.card("t"));
+            assertEquals(0,((Server)a.api).runs);
         }
     }
 }

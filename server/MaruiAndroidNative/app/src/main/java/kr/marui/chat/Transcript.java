@@ -23,7 +23,14 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     }
 
     final List<JSONObject> items = new ArrayList<>();
+    final DeviceTimeline device=new DeviceTimeline(this);
     int scheduleVersion;
+
+    int lastConversationIndex() {
+        int i=items.size()-1;
+        while(i>=0 && items.get(i) instanceof DeviceTimeline.Result)i--;
+        return i;
+    }
     private final Map<String, List<JSONObject>> jobs = new HashMap<>();
     private final Set<String> expanded = new HashSet<>();
     private ClarificationForm clarification;
@@ -48,6 +55,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     void clear() {
         clarification = null;
         items.clear();
+        device.clear();
         scheduleVersion++;
         reviews.clear();
         expanded.clear();
@@ -69,7 +77,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         if (!running(item) && jobs.containsKey(id))
             jobs.get(id).removeIf(j -> j.has("background") && !j.optBoolean("background"));
         if (index < 0) {
-            int last = items.size() - 1;
+            int last = lastConversationIndex();
             items.add(item);
             if (last >= 0 && child(items.get(last), "message").has("clarification")) {
                 clarification = null;
@@ -415,7 +423,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         root.findViewById(R.id.footer).setVisibility(View.VISIBLE);
         actions.setVisibility(View.VISIBLE);
         String source = "";
-        if (t.has("schedule_result")) source = "예약 실행";
+        if (t instanceof DeviceTimeline.Result run)
+            source = (run.failed ? "스마트폰 예약 실패 · " : "스마트폰 예약 실행 · ") + run.title;
+        else if (t.has("schedule_result")) source = "예약 실행";
         else if (t.has("job")) source = "도구 실행";
         else if (t.has("context_event")) source = str(t, "context_event");
         senderView.setText(source);
@@ -423,6 +433,8 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         LinearLayout cards = root.findViewById(R.id.scheduleCards);
         cards.removeAllViews();
         for (JSONObject item : ScheduleCards.items(t)) ScheduleCards.add(c, cards, item);
+        JSONObject deviceJob=device.card(tid);
+        if(deviceJob!=null)ScheduleCards.device(c,cards,deviceJob,null,c.sid(),device::refresh);
         boolean hasCards = cards.getChildCount() > 0;
         // AI assistant text sits directly on bgBase across full width; cards are reserved for interactive visualizations & secrets.
         box.setBackground(null);
@@ -449,7 +461,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         String copy = finalText(t);
         JSONObject q = m.optJSONObject("clarification");
-        boolean asking = q != null && !tid.isEmpty() && pos == items.size() - 1
+        boolean asking = q != null && !tid.isEmpty() && pos == lastConversationIndex()
                 && state.equals("completed") && !c.isService();
         LinearLayout host = root.findViewById(R.id.clarification);
         host.setVisibility(asking ? View.VISIBLE : View.GONE);
@@ -465,6 +477,11 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             label(extra, str(child(theme.labels, "errors"), str(t, "error"), str(t, "error")))
                     .setTextColor(theme.red);
         if (!str(t, "backend_message").isEmpty()) label(extra, str(t, "backend_message"));
+        if(t instanceof DeviceTimeline.Result) {
+            TextView detail=label(extra,"실행 결과 상세 보기");
+            detail.setTextColor(theme.approvalAction);
+            detail.setOnClickListener(v->new ResultCenter(c).detail(tid,device::refresh));
+        }
         if (a.account!=null && a.account.getBoolean("mobile:"+tid,false)
                 && !c.isInstant() && !c.isService() && c.current.isNull("shared")) {
             TextView records=label(extra,"이 기기에서 기록 보기");

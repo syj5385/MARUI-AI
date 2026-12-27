@@ -1429,7 +1429,7 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
         return {"deleted": count}
 
     @app.get(BASE + "/messages")
-    async def messages(sid: str = "", after: float = 0, who=owner_dependency):
+    async def messages(sid: str = "", after: float = 0, device_links: bool = False, who=owner_dependency):
         async with db.lock:
             owner = who["owner_id"]
             unread = await db.all("""SELECT DISTINCT t.session_id FROM automation_messages a JOIN turns t USING(turn_id)
@@ -1441,8 +1441,20 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
                 NOT EXISTS (SELECT 1 FROM schedule_outbox o WHERE o.turn_id=t.turn_id) AND
                 NOT EXISTS(SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id) AND (a.seen=0 OR a.ready>?) AND a.ready IS NOT NULL ORDER BY a.ready,t.ordinal LIMIT 100""",
                 (owner, sid, after))
-            return {"inbox_unread":await result_inbox.unread(db,owner),"unread": [r["session_id"] for r in unread], "data": [
+            result = {"inbox_unread":await result_inbox.unread(db,owner),"unread": [r["session_id"] for r in unread], "data": [
                 dict(await current_turn(row), ready=row["ready"]) for row in rows]}
+
+            # Upgrade old encrypted inbox entries by ID, without transferring any result content.
+            if device_links and sid and who.get("mobile_device"):
+                links = await db.all("""SELECT m.id FROM mobile_schedules m
+                    JOIN mobile_sessions p ON p.session_id=m.sid AND p.device=m.device
+                    JOIN sessions s ON s.session_id=m.sid AND s.owner_id=m.owner
+                    WHERE m.owner=? AND m.device=? AND m.sid=? AND s.instant=0 AND s.ephemeral=0
+                    AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM friendships WHERE shared_session_id=m.sid)""",
+                    (owner, who["mobile_device"], sid))
+                result["device_schedule_ids"] = [row["id"] for row in links]
+            return result
 
     @app.post(BASE + "/seen")
     async def seen(body: list[str], who=owner_dependency):

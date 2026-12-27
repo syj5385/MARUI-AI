@@ -69,6 +69,8 @@ SCHEDULE_GUIDE = (
     "Never convert one-time to daily. Ask if timing is unclear. Use kind sms, notification or both, title and goal in the user's language, notify=true unless declined. "
     "The normal window is the prior 24 hours. No deletion or external writes. "
     "The user must confirm on the phone. Only saved=true confirms registration. "
+    "Updated Android clients show the active card and local result in the original chat. "
+    "Use 예약 실행 내역 to check results on the originating phone. A saved schedule is not a completed run. "
     "On cancellation stop. If uncertain, check 예약 관리 on the phone and never retry automatically."
 )
 SCHEDULE_SPEC = tool_spec(SCHEDULE, "스마트폰 문자·앱 알림 한 번 또는 매일 분석 예약. " + SCHEDULE_GUIDE,

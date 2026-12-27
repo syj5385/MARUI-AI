@@ -19,6 +19,7 @@ import org.json.*;
 final class MobileStore {
     private static MobileStore instance;
     private final SQLiteDatabase db;
+    private long timelineVersion;
     private static final String ALIAS = "marui.mobile.db.v1";
 
     static synchronized MobileStore open(Context c) throws Exception {
@@ -65,6 +66,12 @@ final class MobileStore {
             Arrays.fill(key, (byte) 0);
         }
         db.execSQL("CREATE TABLE IF NOT EXISTS device_runs(seq INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,task TEXT NOT NULL,kind TEXT NOT NULL,title TEXT,ready INTEGER NOT NULL,failed INTEGER NOT NULL,seen INTEGER DEFAULT 0,payload TEXT NOT NULL)");
+        boolean missingSession;
+        try(Cursor columns=db.rawQuery("SELECT * FROM device_runs LIMIT 0",null)) {
+            missingSession=columns.getColumnIndex("sid")<0;
+        }
+        if(missingSession)db.execSQL("ALTER TABLE device_runs ADD COLUMN sid TEXT NOT NULL DEFAULT ''");
+        db.execSQL("CREATE INDEX IF NOT EXISTS device_runs_session ON device_runs(scope,sid,ready,seq)");
         db.execSQL("CREATE INDEX IF NOT EXISTS device_runs_time ON device_runs(scope,ready DESC)");
         db.execSQL("CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,origin TEXT UNIQUE,kind TEXT,at INTEGER,source TEXT,direction TEXT,body TEXT,hidden INTEGER NOT NULL DEFAULT 0)");
@@ -79,6 +86,7 @@ final class MobileStore {
 
     synchronized void put(String name, JSONObject value) {
         db.execSQL("INSERT OR REPLACE INTO config VALUES(?,?)", new Object[]{name,value.toString()});
+        if(name.startsWith("schedule:"))timelineVersion++;
     }
 
     static boolean exists(Context c, String scope) {
@@ -113,9 +121,40 @@ final class MobileStore {
     }
 
     synchronized void recordRun(String scope,JSONObject job,JSONObject result,boolean failed) {
-        db.execSQL("INSERT INTO device_runs(scope,task,kind,title,ready,failed,payload) VALUES(?,?,?,?,?,?,?)",
+        db.execSQL("INSERT INTO device_runs(scope,task,kind,title,ready,failed,payload,sid) VALUES(?,?,?,?,?,?,?,?)",
                 new Object[]{scope,str(job,"id"),str(job,"kind"),str(job,"title"),result.optLong("at",System.currentTimeMillis())/1000,
-                        failed?1:0,result.toString()});
+                        failed?1:0,result.toString(),str(job,"session")});
+        timelineVersion++;
+    }
+
+    // Earlier inbox entries only kept the random task ID. Never match by title or time.
+    synchronized void linkLegacyRuns(String scope,String sid,JSONArray tasks) {
+        if(scope.isEmpty() || sid.isEmpty() || tasks.length()==0)return;
+        db.beginTransaction();
+        try {
+            for(int i=0;i<tasks.length();i++) {
+                String id=tasks.optString(i);
+                if(id.matches("[0-9a-f-]{36}"))
+                    db.execSQL("UPDATE device_runs SET sid=? WHERE scope=? AND sid='' AND task=?",
+                            new Object[]{sid,scope,id});
+            }
+            db.setTransactionSuccessful();
+            timelineVersion++;
+        } finally {db.endTransaction();}
+    }
+
+    synchronized DeviceTimeline.Snapshot timeline(String scope,String sid,long previous) throws Exception {
+        if(scope.isEmpty() || sid.isEmpty() || previous==timelineVersion)return null;
+        List<JSONObject> jobs=MobileSchedules.localRows(schedules(scope),sid);
+        List<DeviceTimeline.Result> runs=new ArrayList<>();
+        try(Cursor r=db.rawQuery("SELECT seq,ready,title,failed,payload FROM device_runs "+
+                "WHERE scope=? AND sid=? ORDER BY ready,seq",new String[]{scope,sid})) {
+            while(r.moveToNext()) {
+                String answer=str(new JSONObject(r.getString(4)),"answer","결과가 없습니다.");
+                runs.add(new DeviceTimeline.Result(r.getLong(0),r.getLong(1),r.getString(2),r.getInt(3)!=0,answer));
+            }
+        }
+        return new DeviceTimeline.Snapshot(timelineVersion,jobs,runs);
     }
 
     synchronized void finishRun(String scope,JSONObject jobs,JSONObject job,JSONObject result,boolean failed) {
@@ -168,6 +207,7 @@ final class MobileStore {
     synchronized void updateRuns(String scope,long seq,boolean through,boolean delete) {
         String op=delete?"DELETE FROM device_runs":"UPDATE device_runs SET seen=1";
         db.execSQL(op+" WHERE scope=? AND seq"+(through?"<=?":"=?"),new Object[]{scope,seq});
+        if(delete)timelineVersion++;
     }
 
     synchronized JSONObject openRun(String scope,long seq) throws Exception {
@@ -181,6 +221,7 @@ final class MobileStore {
     }
 
     private void expireRuns(JSONObject cfg, long now) {
+        timelineVersion++;
         for (String kind : new String[]{"sms", "notification"}) {
             db.execSQL("DELETE FROM device_runs WHERE kind IN (?, 'both') AND ready<=?",
                     new Object[]{kind, cutoff(cfg, kind, now) / 1000});

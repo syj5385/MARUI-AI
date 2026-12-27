@@ -1377,11 +1377,15 @@ final class Chat {
     }
 
     void inbox() {
-        if (polling || loading || sid().isEmpty()) return;
+        if (loading || sid().isEmpty()) return;
+        DeviceTimeline device=transcript.device;
+        device.refresh();
+        if(polling)return;
         polling = true;
         int stamp = generation;
         String id = sid();
-        String url = A + "/messages?sid=" + id + "&after=" + cursor;
+        boolean link=device.eligible() && !device.linksChecked && MobileStore.exists(a,a.mobileScope);
+        String url = A + "/messages?sid=" + id + "&after=" + cursor + (link?"&device_links=true":"");
         Gateway client = a.api;
         String scope = a.mobileScope;
         a.run(
@@ -1389,10 +1393,13 @@ final class Chat {
                     JSONObject response=client.get(url);
                     if (MobileStore.exists(a,scope)) {
                         try {
-                            long unread = MobileStore.open(a).unreadRuns(scope);
+                            MobileStore store=MobileStore.open(a);
+                            if(link)store.linkLegacyRuns(scope,id,arr(response,"device_schedule_ids"));
+                            long unread = store.unreadRuns(scope);
                             set(response, "inbox_unread", response.optLong("inbox_unread") + unread);
                         } catch (Exception ignored) {
-                            // Local storage errors must not interrupt chat delivery.
+                            // Allow another attempt at linking legacy results on the next poll.
+                            response.remove("device_schedule_ids");
                         }
                     }
                     return response;
@@ -1400,6 +1407,10 @@ final class Chat {
                 result -> {
                     if (!alive(stamp)) return;
                     polling = false;
+                    if(link && result.has("device_schedule_ids")) {
+                        device.linksChecked=true;
+                        device.refresh();
+                    }
                     ResultCenter.badge(this, result.optInt("inbox_unread"));
                     JSONArray unseen = arr(result, "unread");
                     for (int i = 0; i < unseen.length(); i++)
