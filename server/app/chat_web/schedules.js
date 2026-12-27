@@ -49,15 +49,7 @@
     if (el("chat-settings").open && currentSettingsPanel === "schedule") await load();
     if (selected?.session_id !== sid) return;
     if (!el("session-schedules").hidden) await showSchedules();
-    const cards = el("messages").querySelectorAll("[data-schedule]");
-    if (cards.length) {
-      const list = (await api(path(sid))).data;
-      for (const old of cards) {
-        const item = list.find(x => x.schedule_id === old.dataset.schedule);
-        if (item) card(old.parentElement,item);
-        old.remove();
-      }
-    }
+    await refreshCards(sid);
   }
 
   const manualRequests=new Map();
@@ -78,26 +70,148 @@
     }
     const remove = action("remove", "삭제", () => perform("delete"));
     remove.classList.add("danger-text");
-    line.append(action("edit", "수정", () => edit(item)), item.status === "paused" ?
-      action("resume", "재개", () => perform("resume")) : action("pause", "일시정지", () => perform("pause")),
-      action("run", "지금 실행", () => perform("run")), remove);
+    const toggle = item.status === "paused" ?
+      action("resume", "재개", () => perform("resume")) : action("pause", "일시정지", () => perform("pause"));
+    const editButton = action("edit", "수정", () => edit(item));
+    const run = action("run", "지금 실행", () => perform("run"));
+    if (parent.classList.contains("compact-schedule")) {
+      for (const b of [toggle,editButton,remove,run]) {
+        b.className = "schedule-pill";
+        if (b !== run) b.append(b.title);
+      }
+      remove.classList.add("remove");
+      run.classList.add("run");
+      line.append(toggle,editButton,remove,run);
+    } else line.append(editButton,toggle,run,remove);
     parent.append(line);
   }
 
+  const koreaDay = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Seoul"});
+  const koreaTime = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",timeStyle:"short"});
+  function remaining(ms) {
+    if (ms <= 0) return "대기 중";
+    const minutes = Math.ceil(ms / 60000);
+    const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
+    const parts = [days && days+"일", hours && hours+"시간", minutes%60 && minutes%60+"분"];
+    return parts.filter(Boolean).slice(0,2).join(" ")+" 뒤 · 대기 중";
+  }
+
+  function updateTime(box, now) {
+    const {status, due, summary} = box.dataset;
+    const at = Number(due);
+    let when = "시각 미정";
+    if (at) {
+      const day = koreaDay.format(at);
+      const date = day === koreaDay.format(now) ? "오늘" : day === koreaDay.format(now+86400000) ? "내일" : day.slice(5).replace("-", "/");
+      when = date+" "+koreaTime.format(at);
+    }
+    const badge = box.querySelector(".schedule-countdown");
+    const label = status === "paused" ? "일시정지됨" : remaining(at-now);
+    if (badge.textContent !== label) badge.textContent = label;
+    const meta = box.querySelector(".schedule-summary");
+    const text = when+" · "+summary;
+    if (meta.textContent !== text) meta.textContent = text;
+    return status === "active" && at > 0 && at <= now;
+  }
+
+  // Refresh due schedules together. The server owns recurrence, limits and quiet hours.
+  let refreshing = false, refreshAfter = 0;
+  async function tickCards() {
+    if (document.hidden || el("app").hidden) return;
+    const now = Date.now(), sessions = new Set();
+    for (const box of document.querySelectorAll(".compact-schedule")) {
+      if (updateTime(box, now)) sessions.add(box.dataset.sid);
+    }
+    if (refreshing || !sessions.size || now < refreshAfter) return;
+    refreshing = true;
+    refreshAfter = now+15000;
+    try {
+      for (const sid of sessions) await refreshCards(sid);
+    } catch { /* Retry on the next tick without issuing an execution request. */ }
+    finally { refreshing = false; }
+  }
+  setInterval(tickCards, 5000);
+  document.addEventListener("visibilitychange", tickCards);
+
+  async function refreshCards(sid) {
+    const cards = [...document.querySelectorAll(".compact-schedule")].filter(box=>box.dataset.sid===sid);
+    if (!cards.length) return;
+    const list = (await api(path(sid))).data;
+    if (cards.some(box=>box.isConnected && box.dataset.full==="true")) {
+      const updated = new Map(list.map(item=>[item.schedule_id,item]));
+      data.data = data.data.map(item=>item.session_id === sid ? updated.get(item.schedule_id) : item).filter(Boolean);
+    }
+    for (const old of cards) {
+      if (!old.isConnected) continue;
+      const item = list.find(x => x.schedule_id === old.dataset.schedule);
+      if (!item || (old.dataset.full==="true" && stateFilter && item.status!==stateFilter)) {
+        const parent = old.parentElement;
+        old.remove();
+        if (parent.classList.contains("schedule-list") && !parent.childElementCount)
+          parent.append(node("p","muted","등록된 예약이 없습니다."));
+        continue;
+      }
+      const fragment = document.createDocumentFragment();
+      card(fragment,item,old.dataset.full==="true");
+      fragment.querySelector("details").open = old.querySelector("details").open;
+      old.replaceWith(fragment);
+    }
+  }
+
   function card(parent,item,full=false) {
-    const box = node("div","schedule-card");
-    box.dataset.schedule = item.schedule_id;
-    const when = item.status === "paused" ? "일시정지" : clock.format(new Date(item.next_run_at)) + " (한국 시간)";
-    box.append(node("strong","",item.title), node("p","",item.content),
-      node("small","",[labels[item.kind], item.repeat_label, when, "결과 · 예약 실행 내역"].join(" · ")));
-    if (typeof item.notify==="boolean") box.append(node("small","",item.notify?"예약 결과 알림 받기":"예약 결과 알림 받지 않기"));
-    if (item.tool?.review) box.append(node("small","", "모델 검토 · 추가 실행 최대 "+item.tool.review.max_steps+"회"));
+    const box = node("div","schedule-card compact-schedule");
+    const paused = item.status === "paused";
+    const repeat = item.repeat && item.repeat !== "once";
+    const toolName = item.tool_name || item.tool?.tool_id;
+    const source = toolName === "smartthings_home" ? "스마트싱스" : toolName || labels[item.kind] || "예약";
+    const due = Date.parse(item.next_run_at || item.at) || 0;
+    Object.assign(box.dataset,{schedule:item.schedule_id, sid:item.session_id, full, due,
+      status:item.status, summary:source+" · "+(repeat ? item.repeat_label+" 반복" : "1회 실행")});
+    box.classList.toggle("recurring", !!repeat);
+    const head = node("div","schedule-head");
+    const title = node("strong","",item.title);
+    title.title = item.title;
+    const badge = node("span","schedule-countdown");
+    badge.title = due ? clock.format(due)+" (한국 시간)" : "실행 시각 미정";
+    head.append(node("span","",paused ? "⏸" : repeat ? "🔁" : "⏰"),title,badge);
+    const details = node("details");
+    const summary = node("summary","schedule-summary");
+    const info = node("div","schedule-info");
+    const id = item.schedule_id;
+    const chip = button([toolName,id.slice(-8)].filter(Boolean).join(" · "),async()=>{
+      await navigator.clipboard.writeText(id);
+      chip.textContent = "ID 복사됨";
+      setTimeout(()=>chip.textContent=chip.dataset.label,1500);
+    });
+    chip.dataset.label = chip.textContent;
+    chip.title = "예약 ID 복사 · "+id;
+    chip.className = "schedule-chip";
+    const kind = node("div","schedule-field");
+    kind.append(node("span","",labels[item.kind]),chip);
+    info.append(node("strong","",item.title),node("div","",badge.title),kind);
+    if (item.content) info.append(node("p","",item.content));
+    if (typeof item.notify==="boolean") {
+      const row = node("div","schedule-field");
+      const change = button(item.notify?"🔔 켜짐":"🔕 꺼짐",async()=>{
+        await api(path(item.session_id)+"/"+id+"/notification","PUT",{notify:!item.notify});
+        await refreshCards(item.session_id);
+      });
+      change.className = "schedule-notify";
+      change.setAttribute("aria-label","실행 결과 알림");
+      change.setAttribute("aria-pressed",String(item.notify));
+      row.append(node("span","","실행 결과 알림"),change);
+      info.append(row);
+    }
+    if (item.tool?.review) info.append(node("div","", "모델 검토 · 추가 실행 최대 "+item.tool.review.max_steps+"회"));
     if (full && data.sessions.find(s=>s.session_id===item.session_id)?.detached)
-      box.append(node("small","muted","독립 예약"));
-    else if (full) box.append(button(sessionName(item.session_id),async()=>{
+      info.append(node("small","muted","독립 예약"));
+    else if (full) info.append(button(sessionName(item.session_id),async()=>{
       el("chat-settings").close();
       await openSession(item.session_id);
     }));
+    details.append(summary,info);
+    box.append(head,details);
+    updateTime(box,Date.now());
     actions(box,item);
     parent.append(box);
   }
@@ -119,7 +233,7 @@
     state.add(new Option("일시정지","paused"));
     state.value = stateFilter;
     state.onchange = () => { stateFilter=state.value; select.onchange(); };
-    const list = node("div");
+    const list = node("div","schedule-list");
     select.onchange = () => {
       filter = select.value;
       list.replaceChildren();
