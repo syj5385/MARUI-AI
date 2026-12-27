@@ -14,6 +14,7 @@ import java.util.Locale;
 final class ChatCommands {
     private enum Command {
         STATUS("/status", R.string.command_status),
+        MOBILE("/mobile", R.string.command_mobile),
         USAGE("/usage", R.string.model_usage);
 
         final String name;
@@ -69,6 +70,7 @@ final class ChatCommands {
         items.removeAllViews();
         for (Command command : Command.values()) {
             if (!command.name.startsWith(prefix)
+                    || command == Command.MOBILE && (chat.sid().isEmpty() || chat.isService() || !chat.current.isNull("shared"))
                     || command == Command.USAGE && !chat.a.usageAllowed) continue;
             TextView row =
                     (TextView)
@@ -151,6 +153,7 @@ final class ChatCommands {
         chat.a.keyboard(false);
         switch (command) {
             case STATUS -> new Sessions(chat).details();
+            case MOBILE -> new MobileChat(chat).show();
             case USAGE -> new ModelUsage(chat.a).show();
         }
         return true;

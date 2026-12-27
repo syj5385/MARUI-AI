@@ -62,4 +62,6 @@ if (file("google-services.json").isFile) {
 dependencies {
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("androidx.work:work-runtime:2.10.1")
+    implementation("net.zetetic:sqlcipher-android:4.6.1")
+    implementation("androidx.sqlite:sqlite:2.4.0")
 }

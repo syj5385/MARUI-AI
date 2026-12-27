@@ -732,3 +732,45 @@ async def can_notify(db,owner,tid,sid):
         except SheetsMcpError:
             return False
     return True
+
+
+class DeviceSchedule(BaseModel):
+    """An acknowledged device trigger. No source data or cleartext goal enters the server queue."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    clock: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    missed: int = Field(ge=0, le=2)
+    multiple: int = Field(ge=0, le=2)
+    hours: int = Field(ge=1, le=9999)
+    notify: bool
+
+
+async def device_schedule(db, owner, sid, device, data, revision):
+    """Called in the authenticated device transaction. Never enqueue this from schedules.tick."""
+    spec = DeviceSchedule.model_validate(data["schedule"])
+    row = (owner, device, sid, spec.id)
+    if data["action"] == "unbind":
+        await db.run("DELETE FROM mobile_schedules WHERE owner=? AND device=? AND sid=? AND id=?",row)
+        return
+    review = Review(goal=data["goal"],max_steps=0)
+    fingerprint = digest(encoded([spec.model_dump(),data["kind"],review.goal,revision,data.get("skill")]))
+    if data["action"] == "bind":
+        await db.run("""INSERT INTO mobile_schedules(owner, device, sid, id, binding, clock)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(owner,device,sid,id)
+            DO UPDATE SET binding=excluded.binding,clock=excluded.clock""",(*row,fingerprint,spec.clock))
+        return
+    existing=await db.one("""SELECT binding,last_due FROM mobile_schedules
+        WHERE owner=? AND device=? AND sid=? AND id=?""",row)
+    if not existing or existing["binding"]!=fingerprint:
+        raise PermissionError
+    due=data["due"]
+    if type(due) is not int or due <= existing["last_due"] or due>time.time()+120:
+        raise PermissionError
+    return spec
+
+
+async def complete_device_schedule(db,owner,sid,device,data,revision):
+    spec = await device_schedule(db,owner,sid,device,data,revision)
+    await db.run("""UPDATE mobile_schedules SET last_due=?
+        WHERE owner=? AND device=? AND sid=? AND id=?""",
+        (data["due"],owner,device,sid,spec.id))

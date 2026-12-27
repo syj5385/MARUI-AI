@@ -179,6 +179,7 @@ async def page(service, owner, after):
         LEFT JOIN tool_jobs j ON j.job_id=e.job
         LEFT JOIN skill_negative_results neg ON neg.job_id=j.job_id
         WHERE ((s.owner_id=? AND sa.event_id IS NULL) OR sa.recipient_owner_id=?) AND e.id>?
+        AND NOT EXISTS (SELECT 1 FROM mobile_sessions ms WHERE ms.session_id=s.session_id)
         ORDER BY e.id LIMIT 50""", (cfg.preview, owner, owner, after))
     data = []
     for r in rows:

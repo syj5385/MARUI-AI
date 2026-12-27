@@ -28,6 +28,7 @@ final class Automation {
         Page p = new Page(a, "예약 및 자동 메시지");
         LinearLayout box = p.cardList();
         p.cardRow(box, "예약 관리", () -> list(""));
+        p.cardRow(box, "스마트폰 도구 예약", () -> new MobileSchedules(c).list());
         p.cardRow(box, "AI 자율 발화", () -> preferences(Section.AI));
         p.cardRow(box, "실행 설정", () -> preferences(Section.EXECUTION));
         p.cardRow(box, "예약 실행 내역", () -> new ResultCenter(c).list());
@@ -517,6 +518,14 @@ final class Automation {
                                 tools.load(
                                         () -> api.get(A + "/tools/" + selected),
                                         r -> {
+                                            if (item == null && selected.equals(c.sid()) && !c.isService()
+                                                    && c.current.isNull("shared")) {
+                                                tools.row("스마트폰 데이터", "이 기기에서 일일 검토 예약", () -> {
+                                                    tools.close();
+                                                    p.close();
+                                                    new MobileSchedules(c).list();
+                                                });
+                                            }
                                             for (JSONObject value : rows(r, "data"))
                                                 tools.row(
                                                         str(value, "name"),

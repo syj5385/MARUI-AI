@@ -83,6 +83,19 @@ public class ChatCommandsTest {
                 .contains("3 / 50"));
     }
 
+    @Test public void mobileCommandStaysLocalAndRejectsSharedSessions() {
+        chat.current=obj("session_id",first,"shared",obj("can_change_model",true));
+        chat.prompt.setText("/mobile");
+        chat.submit(false,null,null);
+        assertTrue(a.dialogs.isEmpty());
+        assertTrue(api.calls.isEmpty());
+        chat.current=obj("session_id",first,"instant",true);
+        chat.prompt.setText("/mobile");
+        chat.submit(false,null,null);
+        assertEquals("스마트폰 데이터 · 기기 전용",title());
+        assertTrue(api.calls.isEmpty());
+    }
+
     private String title() {
         assertEquals(1, a.dialogs.size());
         return a.dialogs.get(0).<TextView>findViewById(R.id.pageTitle).getText().toString();

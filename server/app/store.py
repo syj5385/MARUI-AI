@@ -727,6 +727,30 @@ CREATE TABLE IF NOT EXISTS shared_messages (
 );
 CREATE INDEX IF NOT EXISTS shared_messages_session ON shared_messages(session_id, seq);
 CREATE UNIQUE INDEX IF NOT EXISTS shared_messages_turn_ai ON shared_messages(turn_id) WHERE sender_type='ai' AND turn_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS mobile_sessions(
+    session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+    device TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mobile_installations(
+    owner TEXT NOT NULL REFERENCES clients(owner_id) ON DELETE CASCADE,
+    device TEXT NOT NULL, seen INTEGER NOT NULL, days INTEGER NOT NULL DEFAULT 30,
+    PRIMARY KEY(owner,device)
+);
+CREATE TABLE IF NOT EXISTS mobile_schedules(
+    owner TEXT NOT NULL, device TEXT NOT NULL,
+    sid TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    id TEXT NOT NULL, binding TEXT NOT NULL, clock TEXT NOT NULL, last_due INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(owner,device,sid,id),
+    FOREIGN KEY(owner,device) REFERENCES mobile_installations(owner,device) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS mobile_results(
+    owner TEXT NOT NULL, device TEXT NOT NULL,
+    sid TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    at INTEGER NOT NULL, payload BLOB NOT NULL,
+    FOREIGN KEY(owner,device) REFERENCES mobile_installations(owner,device) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS mobile_recent ON mobile_results(owner,device,sid,at);
+CREATE TABLE IF NOT EXISTS mobile_nonces(id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lab_settings (
     owner_id TEXT PRIMARY KEY REFERENCES clients(owner_id) ON DELETE CASCADE,
     shared_ai_include_context INTEGER NOT NULL DEFAULT 1 CHECK(shared_ai_include_context IN (0, 1)),
@@ -1213,6 +1237,7 @@ class Store:
         revisions = {item["revision"] for item in applied}
         for revision, rule, heading in (
             (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
+            ("native-mobile-v1", gc.MOBILE_RULE, "## Smartphone privacy"),
             (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
             (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
         ):

@@ -37,6 +37,7 @@ final class Settings {
         p.cardRow(sessionCard, "대화 세션", this::memory);
         p.cardRow(sessionCard, "예약 및 자동 메시지", () -> new Automation(c).menu());
         p.cardRow(sessionCard, "알림 설정", () -> new Automation(c).notifications());
+        p.cardRow(sessionCard, "스마트폰 데이터", () -> new MobileSettings(c).show());
         p.cardRow(sessionCard, "서비스 세션", this::services);
 
         p.sectionLabel("화면 및 테마");

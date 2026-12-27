@@ -976,9 +976,22 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     or route=="tools_for_schedule")):
                 raise ApiError("session_not_found",404)
         if "authorization" in request.headers:
-            return charge_client(await bearer_client(credentials),
-                                 "approval_decision" if route == "decide_tool" else "general")
-        match = await browser_client(request, route)
+            match = await bearer_client(credentials)
+        else:
+            match = await browser_client(request, route)
+        if request.url.path.startswith("/v1/sessions"):
+            async with db.lock:
+                device = await mobile_data.device_proof(db, request)
+                match["mobile_device"] = device
+                if route != "mobile":
+                    await mobile_data.require_access(db, sid or request.path_params.get("sid") or request.query_params.get("sid"), device, ApiError)
+                if request.url.path.startswith("/v1/sessions/instant"):
+                    private = await db.one("""SELECT 1 FROM sessions s JOIN mobile_sessions m USING(session_id)
+                        WHERE s.owner_id=? AND s.instant=1 AND m.device<>?""",(match["owner_id"],device))
+                    if private:
+                        raise ApiError("session_not_found",404)
+        if "authorization" in request.headers:
+            return charge_client(match, "approval_decision" if route == "decide_tool" else "general")
         if request.method == "GET" and request.url.path.startswith("/v1/services/tasks/"):
             return match
         return charge_client(match, browser_buckets.get(route, "general"))
@@ -3979,6 +3992,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             row = await db.one("""
                 SELECT t.session_id FROM turns t JOIN sessions s USING(session_id)
                 WHERE s.owner_id=? AND s.instant=0 AND s.ephemeral=0
+                  AND NOT EXISTS (SELECT 1 FROM mobile_sessions ms WHERE ms.session_id=s.session_id AND ms.device<>?)
                   AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
                   AND s.status IN ('active','idle') AND t.superseded_by_turn_id IS NULL
                   AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
@@ -3987,7 +4001,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                   AND NOT EXISTS (SELECT 1 FROM friendships f WHERE f.shared_session_id=s.session_id)
                   AND NOT EXISTS (SELECT 1 FROM automation_messages a WHERE a.turn_id=t.turn_id)
                   AND NOT EXISTS (SELECT 1 FROM service_batch_parts p WHERE p.part_turn_id=t.turn_id)
-                ORDER BY t.ordinal DESC LIMIT 1""",(who["owner_id"],))
+                ORDER BY t.ordinal DESC LIMIT 1""",(who["owner_id"],who.get("mobile_device","")))
         return {"session_id": row["session_id"] if row else None}
 
     @app.get("/v1/sessions")
@@ -4006,6 +4020,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 LEFT JOIN managed_services m ON m.registration_id=s.managed_service_id
                 LEFT JOIN managed_service_profiles p ON p.registration_id=m.registration_id
                 WHERE s.owner_id=? AND s.ephemeral=0 AND (? IS NULL OR s.status=?)
+                    AND NOT EXISTS (SELECT 1 FROM mobile_sessions ms WHERE ms.session_id=s.session_id AND ms.device<>?)
                     AND NOT EXISTS (SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id)
                     AND NOT EXISTS (SELECT 1 FROM friendships f WHERE f.shared_session_id=s.session_id)
                     AND (? IS NULL OR s.backend=?)
@@ -4015,7 +4030,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 ORDER BY (CASE WHEN ? THEN s.marui_seen_at ELSE s.pinned_at END) DESC,
                     s.created_at DESC, s.session_id
                 LIMIT ? OFFSET ?""",
-                (who["owner_id"], status, status, backend, backend, marui_only, marui_only, limit + 1, offset),
+                (who["owner_id"], status, status, who.get("mobile_device",""), backend, backend, marui_only, marui_only, limit + 1, offset),
             )
         now = time.time()
         data = [{**view_session(row), **marui_session_fields(row, who, now),
@@ -4110,6 +4125,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     from . import calendar_events, friends
     friends_broker = friends.SharedBroker()
     calendar_events.routes(app,db,Owner)
+    from . import mobile_data
+    mobile_data.routes(app, service, Owner, ApiError)
     schedules.routes(app, service, Owner, session_row, current_turn, ApiError, forward_schedule)
     friends.routes(
         app, db, service, Owner, ApiError,

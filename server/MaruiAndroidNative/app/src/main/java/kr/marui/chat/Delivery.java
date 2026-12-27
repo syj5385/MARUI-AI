@@ -169,12 +169,20 @@ final class Delivery {
     }
 
     static PendingIntent open(Context c, String session) {
+        return open(c,session,null);
+    }
+
+    private static PendingIntent open(Context c, String session, String task) {
         Intent intent = new Intent(c, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (session != null) {
             String field = session.matches("turn_[a-f0-9]{32}") ? "result" : "session";
             intent.setData(Uri.parse(Gateway.CHAT_URL + "?" + field + "=" + session));
             intent.putExtra(field, session);
+        }
+        if (task!=null) {
+            intent.setData(Uri.parse(Gateway.CHAT_URL).buildUpon().appendQueryParameter("mobile",task).build());
+            intent.putExtra("mobile",task);
         }
         return PendingIntent.getActivity(c, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
@@ -193,7 +201,7 @@ final class Delivery {
                 .setContentTitle("Marui")
                 .setContentText(body).setCategory(Notification.CATEGORY_MESSAGE)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true)
-                .setAutoCancel(true).setContentIntent(open(c,session)).build();
+                .setAutoCancel(true).setContentIntent(open(c,session,tag!=null && tag.startsWith("mobile-")?tag.substring(7):null)).build();
         if (current(c,id)) manager.notify(tag, 1, n);
     }
 
