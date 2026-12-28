@@ -826,6 +826,7 @@
     "empty_response": "모델이 답변을 반환하지 않았습니다.",
     "turn_timeout": "모델이 제한 시간 안에 답변을 마치지 못했습니다.",
     "queue_timeout": "서버 대기 시간이 초과됐습니다.",
+    "intent_chip_unavailable": "이 요청 칩은 편집할 수 없습니다. 대화를 다시 열어 확인하세요.",
     "turn_retry_unavailable": "이 응답은 다시 시도할 수 없습니다.",
     "runner_changed": "원본이 바뀌었습니다. 새로고침하고 다시 선택하세요.",
     "runner_schedule_linked": "예약에서 사용하는 파일입니다. 예약을 변경하거나 삭제한 뒤 다시 시도하세요.",

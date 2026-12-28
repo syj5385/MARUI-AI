@@ -147,6 +147,56 @@ final class IntentTimeline {
         if (container instanceof MessageLayout row) row.dismissFailure = () -> dismiss(c,t);
     }
 
+    private static void editChip(Chat c, JSONObject turn, String label) {
+        String sid = c.sid(), id = str(turn, "turn_id"), path = c.turn(turn) + "/intent-chip";
+        JSONArray words = arr(child(turn, "intent_chip"), "keywords");
+        Page page = new Page(c.a, "요청 칩 편집", Page.Size.COMPACT);
+        page.page.findViewById(R.id.back).setVisibility(View.GONE);
+        page.page.findViewById(R.id.close).setVisibility(View.GONE);
+        page.page.findViewById(R.id.pageTitle).setPadding(page.t.dp(16), 0, 0, 0);
+        // LengthFilter counts UTF-16 units. Validate the actual character count on save.
+        int end = label.offsetByCodePoints(0, Math.min(40, label.codePointCount(0, label.length())));
+        EditText title = page.input("제목 · 최대 40자", label.substring(0, end), 80);
+        EditText first = page.input("키워드 · 선택 · 각 16자", words.optString(0, ""), 32);
+        EditText second = page.input("", words.optString(1, ""), 32);
+        for (EditText field : new EditText[]{title, first, second}) field.setSingleLine(true);
+        title.setContentDescription("제목");
+        title.setSelectAllOnFocus(true);
+        first.setHint("키워드 1");
+        second.setHint("키워드 2");
+        first.setContentDescription("키워드 1");
+        second.setContentDescription("키워드 2");
+        page.action("취소", page::close);
+        page.action("저장", () -> {
+            String name = title.getText().toString().trim();
+            if (name.isEmpty() || name.codePointCount(0, name.length()) > 40) {
+                title.setError("제목을 1~40자로 입력하세요.");
+                title.requestFocus();
+                return;
+            }
+            JSONArray keywords = new JSONArray();
+            for (EditText field : new EditText[]{first, second}) {
+                String word = field.getText().toString().trim();
+                if (word.isEmpty()) continue;
+                if (word.codePointCount(0, word.length()) > 16 || word.equals(keywords.optString(0, ""))) {
+                    field.setError("서로 다른 키워드를 각각 16자 이내로 입력하세요.");
+                    field.requestFocus();
+                    return;
+                }
+                keywords.put(word);
+            }
+            JSONObject payload = obj("title", name, "keywords", keywords);
+            page.save(() -> c.a.api.put(path, payload), result -> {
+                page.close();
+                if (!sid.equals(c.sid())) return;
+                int index = c.transcript.find(id);
+                if (index < 0) return;
+                set(c.transcript.items.get(index), "intent_chip", child(result, "intent_chip"));
+                c.transcript.refreshRow(index);
+            });
+        });
+    }
+
     static void bind(Chat c, MessageLayout row, JSONObject turn, String input) {
         Appearance t = c.a.theme;
         String id = str(turn, "turn_id");
@@ -209,6 +259,11 @@ final class IntentTimeline {
             else fill.run();
         });
         tools.addView(resend,-2,-2);
+        TextView edit = text(c, "편집", .8f, t.approvalAction);
+        edit.setMinHeight(t.dp(27));
+        edit.setPadding(t.dp(12), 0, 0, 0);
+        edit.setOnClickListener(v -> editChip(c, turn, label));
+        if (str(turn, "intent_parent").isEmpty()) tools.addView(edit, -2, -2);
         card.addView(new ToolRow(c,tools,arr(chip,"keywords")),-1,-2);
 
         // The raw text, files and photos stay inside the question, even while pinned.

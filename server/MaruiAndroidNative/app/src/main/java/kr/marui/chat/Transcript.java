@@ -97,6 +97,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         } else {
             JSONObject old = items.get(index);
             try {
+                if (id.equals(str(old, "turn_id")) && child(old, "intent_chip").optBoolean("edited")
+                        && !child(item, "intent_chip").optBoolean("edited"))
+                    item.put("intent_chip", old.get("intent_chip"));
                 for (String field : new String[] {"input", "created_at", "intent_chip", "intent_parent", "intent_attempts"})
                     if (!item.has(field) && old.has(field)) item.put(field, old.get(field));
             } catch (JSONException ignored) {

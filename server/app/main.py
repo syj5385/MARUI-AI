@@ -545,6 +545,19 @@ class PlanDecision(Strict):
     note: str = Field("", max_length=4000)
 
 
+class IntentChipEdit(Strict):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    keywords: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]] = Field(max_length=2)
+
+    @model_validator(mode="after")
+    def printable_distinct_labels(self):
+        if not all(label.isprintable() for label in (self.title, *self.keywords)):
+            raise ValueError("Invalid chip text")
+        if len(set(self.keywords)) != len(self.keywords):
+            raise ValueError("Duplicate keywords")
+        return self
+
+
 class Chat(Strict):
     show_intent: bool = False
     intent_parent: str | None = Field(None, min_length=1, max_length=128)
@@ -4840,6 +4853,26 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get("/v1/sessions/{session_id}/turns")
     async def turns(session_id: str, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0), who=Owner):
         return await list_turns(who["owner_id"], session_id, limit, offset)
+
+    @app.put("/v1/sessions/{session_id}/turns/{turn_id}/intent-chip")
+    async def edit_intent_chip(session_id: str, turn_id: str, body: IntentChipEdit, who=Owner):
+        async with db.tx():
+            session, shared = await session_row_for_member(who["owner_id"], session_id)
+            if (shared or session["owner_id"] != who["owner_id"] or session["service_connection_id"]
+                    or session["managed_service_id"] or session["marui_seen_at"]):
+                raise ApiError("intent_chip_unavailable", 403)
+            row = await turn_row(session_id, turn_id)
+            if (not row["input"] or row["intent_parent"] or row["superseded_by_turn_id"]
+                    or row["marui_request_id"] or row["sender_owner_id"] or row["human_only"]
+                    or await db.one("""SELECT 1 FROM automation_messages WHERE turn_id=?
+                        UNION ALL SELECT 1 FROM service_batch_parts WHERE part_turn_id=?""", (turn_id, turn_id))):
+                raise ApiError("intent_chip_unavailable", 409)
+            # Only display metadata changes. Older requests may have no generated chip.
+            old = json.loads(row["intent_chip"] or "{}")
+            chip = dict(title=body.title, keywords=body.keywords, icon=old.get("icon", "chat"), edited=True)
+            await db.run("UPDATE turns SET intent_chip=? WHERE session_id=? AND turn_id=?",
+                         (encoded(chip), session_id, turn_id))
+            return {"intent_chip": chip}
 
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}")
     async def turn(session_id: str, turn_id: str, who=Owner):

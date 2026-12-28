@@ -302,6 +302,8 @@ const intentTimeline = (() => {
   function paint(e) {
     const label = title(e);
     e.label.textContent = label;
+    e.edit.hidden = !!e.parent;
+    e.ask.querySelector("textarea").setAttribute("aria-label",label+"에 이어서 질문");
     recovery(e);
     updateIssues(e.id);
     if (e.turn?.intent_attempts?.length && !e.answer.querySelector(":scope > .attempt-log")) {
@@ -336,6 +338,61 @@ const intentTimeline = (() => {
     if (stuck && (key === "folded" || e.pin.getBoundingClientRect().top < y - 1))
       history.scrollTop += e.group.getBoundingClientRect().top - y;
   }
+  function editChip(e) {
+    const dialog = el("intent-editor"), form = el("intent-edit-form");
+    const heading = el("intent-edit-title"), first = el("intent-edit-first"), second = el("intent-edit-second");
+    const cancel = el("intent-edit-cancel"), save = el("intent-edit-save"), error = el("intent-edit-error");
+    heading.value = [...title(e)].slice(0,40).join("");
+    first.value = e.chip?.keywords?.[0] || "";
+    second.value = e.chip?.keywords?.[1] || "";
+    error.hidden = true;
+    function invalid(field, message) {
+      error.textContent = message;
+      error.hidden = false;
+      field.focus();
+    }
+    cancel.onclick = () => dialog.close();
+    dialog.oncancel = event => { if (save.disabled) event.preventDefault(); };
+    dialog.onclose = () => {
+      form.onsubmit = cancel.onclick = dialog.oncancel = dialog.onclose = null;
+      form.reset();
+      popModalHistoryFor([dialog.id]);
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const name = heading.value.trim();
+      if (!name || [...name].length > 40) return invalid(heading,"제목을 1~40자로 입력하세요.");
+      const keywords = [];
+      for (const field of [first, second]) {
+        const word = field.value.trim();
+        if (!word) continue;
+        if ([...word].length > 16) return invalid(field,"키워드는 각각 16자까지 입력할 수 있습니다.");
+        if (keywords.includes(word)) return invalid(field,"서로 다른 키워드를 입력하세요.");
+        keywords.push(word);
+      }
+      error.hidden = true;
+      for (const field of form.elements) field.disabled = true;
+      try {
+        const data = await api(sessionsAPI+"/"+e.sid+"/turns/"+e.id+"/intent-chip", "PUT", {title:name, keywords});
+        const current = roots.get(e.id);
+        if (current?.sid === e.sid) {
+          current.chip = current.turn.intent_chip = data.intent_chip;
+          paint(current);
+        }
+        dialog.close();
+      } catch (failure) {
+        error.textContent = describe(failure);
+        error.hidden = false;
+      } finally {
+        for (const field of form.elements) field.disabled = false;
+      }
+    };
+    dialog.showModal();
+    pushModalHistory(dialog.id);
+    heading.select();
+  }
+
   function mount(e) {
     if (e.group || !e.user.parentNode) return;
     const anchor = e.anchor = document.createComment("turn");
@@ -377,7 +434,9 @@ const intentTimeline = (() => {
       prompt.dispatchEvent(new Event("input", {bubbles:true}));
       expandAndFocusPrompt();
     });
-    actions.append(copy,resend);
+    const edit = e.edit = button("intent-edit", "편집", () => editChip(e));
+    edit.setAttribute("aria-haspopup","dialog");
+    actions.append(copy,resend,edit);
     const tools = node("div","intent-tools");
     tools.append(actions,e.tags);
     line.append(raw,e.toggle);
@@ -431,7 +490,7 @@ const intentTimeline = (() => {
     const startingFollow = turn.intent_parent && !e.group && ["queued","running"].includes(turn.status);
     const completedFollow = turn.intent_parent && turn.status === "completed" && e.group && !e.done;
     e.parent = turn.intent_parent || e.parent;
-    e.chip = turn.intent_chip || e.chip;
+    if (turn.intent_chip && (!e.chip?.edited || turn.intent_chip.edited)) e.chip = turn.intent_chip;
     e.turn=turn;
     e.source=input || {content:e.input,attachments:[]};
     if (!e.problem && reasons[turn.status] && !e.parent && !e.savedFold) e.folded=true;

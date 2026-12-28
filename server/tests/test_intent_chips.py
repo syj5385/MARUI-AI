@@ -116,3 +116,76 @@ async def test_retry_keeps_followup_in_topic(server):
     assert result["topic"] == root["topic"]
     assert result["intent_attempts"][0]["turn_id"] == reply.json()["turn_id"]
     assert result["intent_attempts"][0]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_edit_chip_persists_without_changing_request_or_invoking_model(server, monkeypatch):
+    from test_gateway import OTHER
+    path = await setup(server, "general", "done")
+    calls = []
+    async def model(service, turn, text, *, instructions):
+        calls.append(text)
+        return json.dumps({"action":"none", "intent_chip":{"title":"이전", "icon":"money", "keywords":["예산"]}})
+    monkeypatch.setattr(helpers, "auxiliary", model)
+    async def send(**args):
+        result = await server.post(path+"/chat", headers=KEY, json={"message":"ping", **args})
+        assert result.is_success, result.text
+        return path+"/turns/"+result.json()["turn_id"]
+    url = await send(show_intent=True)
+    follow = await send(show_intent=True, intent_parent=url.split("/")[-1])
+    legacy = await send()
+    count = len(calls)
+    before = (await server.get(path+"/history", headers=KEY)).json()["data"]
+    data = {"title":"  이번 달 지출  ", "keywords":["12월","가계부"]}
+    for invalid in ({"title":"  "}, {"title":"a"*41}, {"title":"x\ny"}, {"keywords":["x"*17]},
+                    {"keywords":["a","b","c"]}, {"keywords":["a"," a "]}, {"icon":"home"}):
+        assert (await server.put(url+"/intent-chip", headers=KEY, json=data | invalid)).status_code == 422
+    assert (await server.put(url+"/intent-chip", headers=OTHER, json=data)).status_code == 404
+    assert (await server.put(follow+"/intent-chip", headers=KEY, json=data)).status_code == 409
+    saved = await server.put(url+"/intent-chip", headers=KEY, json=data)
+    assert saved.is_success, saved.text
+    chip = saved.json()["intent_chip"]
+    assert chip == dict(title="이번 달 지출", keywords=data["keywords"], icon="money", edited=True)
+    assert (await server.get(url, headers=KEY)).json()["intent_chip"] == chip
+    after = (await server.get(path+"/history", headers=KEY)).json()["data"]
+    before[0]["intent_chip"] = chip
+    assert after == before
+    for target in (url, legacy):
+        cleared = await server.put(target+"/intent-chip", headers=KEY, json={"title":"수정", "keywords":[]})
+        assert cleared.json()["intent_chip"]["keywords"] == []
+    assert len(calls) == count
+
+
+@pytest.mark.asyncio
+async def test_manual_chip_wins_during_classification(server, monkeypatch):
+    path = await setup(server, "general", "done")
+    async def classify(service, turn, text, *, instructions):
+        url = path+"/turns/"+turn["turn_id"]+"/intent-chip"
+        result = await server.put(url, headers=KEY, json={"title":"내 제목","keywords":[]})
+        assert result.is_success
+        return '{"action":"none","intent_chip":{"title":"automatic"}}'
+    monkeypatch.setattr(helpers, "auxiliary", classify)
+    sent = await server.post(path+"/chat", headers=KEY, json={"message":"ping","show_intent":True})
+    assert sent.json()["intent_chip"]["title"] == "내 제목"
+
+
+@pytest.mark.asyncio
+async def test_chip_edit_excludes_shared_and_service_sessions(server):
+    from test_gateway import OTHER
+    request = await server.post("/v1/friends/requests", headers=KEY, json={"target_owner_id":"second"})
+    friendship = request.json()["friendship_id"]
+    accepted = await server.post(f"/v1/friends/requests/{friendship}/accept", headers=OTHER)
+    shared = accepted.json()["shared_session_id"]
+    change = {"title":"표시 제목","keywords":[]}
+    for headers in (KEY, OTHER):
+        result = await server.put(f"/v1/sessions/{shared}/turns/test/intent-chip", headers=headers, json=change)
+        assert result.status_code == 403
+
+    created = await server.post("/v1/admin/keys", headers=KEY,
+                                json={"purpose":"서비스", "access":"codex", "marui_execution":True})
+    owner = {"Authorization":"Bearer "+created.json()["token"]}
+    service = await server.post("/v1/service-connections/marui/start",
+                                headers=owner | {"X-Service-Token":"ab"*32}, json={"model":"test"})
+    sid = service.json()["session_id"]
+    denied = await server.put(f"/v1/sessions/{sid}/turns/test/intent-chip", headers=owner, json=change)
+    assert denied.status_code == 403

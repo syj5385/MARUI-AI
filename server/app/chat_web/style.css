@@ -153,6 +153,14 @@ dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: 
 :is(#delete-dialog, #rename-dialog, #suggestion-dialog, #runner-decision, #library-menu, #skill-import-dialog) {
   width: min(400px, calc(100% - 2rem));
 }
+#intent-editor { width:min(400px, calc(100% - 2rem)); }
+#intent-edit-form { margin-top:.8rem; }
+#intent-editor label { display:flex; align-items:baseline; justify-content:space-between; gap:.4rem; font-weight:650; }
+#intent-editor label .muted { font-weight:400; font-size:.82rem; }
+#intent-editor input { min-width:0; width:100%; min-height:44px; font-size:max(16px,1rem); }
+.intent-keyword-fields { display:grid; gap:.55rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr)); }
+#intent-edit-title { margin-bottom:.45rem; }
+#intent-edit-error { margin:0; color:var(--danger); }
 #delete-form { margin: 0; }
 #delete-dialog .decision-body { padding-inline: 0; }
 #delete-caption { line-height: 1.5; overflow-wrap: anywhere; }

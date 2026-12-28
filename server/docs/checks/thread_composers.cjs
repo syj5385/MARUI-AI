@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 
 async function check(browser, width) {
   const page = await browser.newPage({viewport:{width, height:width===740?360:width===393?852:840}, hasTouch:true, isMobile:width===393});
-  const errors = [], sent = [];
+  const errors = [], sent = [], edits = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", route => {
@@ -20,6 +20,12 @@ async function check(browser, width) {
     if (url.endsWith("/chat")) {
       sent.push(route.request().postDataJSON());
       return route.fulfill({status:202, json:{...turn(), status:"running"}});
+    }
+    if (url.endsWith("/turns/a/intent-chip")) {
+      assert.equal(route.request().method(),"PUT");
+      edits.push(route.request().postDataJSON());
+      if (edits.length === 1) return route.fulfill({status:503,json:{error:{code:"unavailable"}}});
+      return route.fulfill({json:{intent_chip:{...edits.at(-1),icon:"home",edited:true}}});
     }
     if (url.includes("/turns/"))
       return route.fulfill({json:{...turn(), status:"completed", intent_parent:sent.at(-1).intent_parent,
@@ -124,6 +130,55 @@ async function check(browser, width) {
   await page.fill(a,"첫 번째 초안");
   await page.goBack();
   await state("closed");
+  const chip = page.locator("[data-intent-id=a]");
+  const edit = chip.locator(".intent-edit");
+  const editor = page.locator("#intent-editor");
+  const name = editor.locator("#intent-edit-title");
+  const word1 = editor.locator("#intent-edit-first"), word2 = editor.locator("#intent-edit-second");
+  const save = editor.locator("#intent-edit-save");
+  assert.deepEqual(await chip.locator(".intent-actions button").allTextContents(),["원문 복사","다시 보내기","편집"]);
+  await edit.tap();
+  assert.equal(await name.inputValue(),"거실 공기질 확인");
+  assert.equal(await word1.inputValue(),"거실");
+  assert.equal(await word2.inputValue(),"오늘");
+  assert(await editor.evaluate(d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().bottom<=innerHeight));
+  if (process.env.CHIP_SHOTS) await page.screenshot({path:process.env.CHIP_SHOTS+width+".png"});
+  await name.fill("취소할 내용");
+  await editor.locator("#intent-edit-cancel").tap();
+  await page.waitForFunction(()=>!history.state?.modal);
+  assert.equal(edits.length,0);
+  await edit.tap();
+  assert.equal(await name.inputValue(),"거실 공기질 확인");
+  await name.fill("  ");
+  await save.tap();
+  await editor.locator("#intent-edit-error").waitFor();
+  assert.equal(edits.length,0);
+  await name.fill("오후 공기질");
+  await word1.fill("거실");
+  await word2.fill("미세먼지");
+  await save.tap();
+  await page.waitForFunction(()=>!el("intent-edit-save").disabled && !el("intent-edit-error").hidden);
+  assert.equal(edits.length,1);
+  assert.equal(await name.inputValue(),"오후 공기질");
+  await save.tap();
+  await editor.waitFor({state:"hidden"});
+  await page.waitForFunction(()=>!history.state?.modal);
+  assert.equal(await chip.locator(".intent-title b").innerText(),"오후 공기질");
+  assert.deepEqual(await chip.locator(".intent-words span").allTextContents(),["거실","미세먼지"]);
+  assert.equal(await page.inputValue(a),"첫 번째 초안");
+  assert.equal(sent.length,0);
+  await edit.tap();
+  await word1.fill("");
+  await word2.fill("");
+  await save.tap();
+  await editor.waitFor({state:"hidden"});
+  await page.waitForFunction(()=>!history.state?.modal);
+  assert.deepEqual(edits.at(-1),{title:"오후 공기질",keywords:[]});
+  assert.equal(await chip.locator(".intent-words span").count(),0);
+  await edit.tap();
+  await page.goBack();
+  await editor.waitFor({state:"hidden"});
+  assert.equal(edits.length,3);
   await click("#topic-pen");
   await state("compact");
   await click("#send");
