@@ -1,83 +1,257 @@
-/* Multi-Hue Theme System - Auto-generated from themes.json */
-/* Usage: document.documentElement.setAttribute('data-theme', '<theme-id>'); */
+/* Chat palettes from themes.json. */
 
-/* Botanical Terracotta (보태니컬 테라코타) - Light */
-:root, [data-theme="botanical-terracotta"] {
+:root, [data-theme="linen-sage"] {
   color-scheme: light;
-  --bg-base: #F7F5F0;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #ECE8DF;
-  --text-main: #222521;
-  --text-muted: #6B6F68;
-  --border: #E2DDD3;
-  --primary: #3B624B;
+  --bg-base: #F9F7F3;
+  --bg-surface: #FFFDF9;
+  --bg-subtle: #DFE8F0;
+  --text-main: #292C30;
+  --text-muted: #5B6067;
+  --border: #DED9D0;
+  --primary: #243846;
   --primary-contrast: #FFFFFF;
-  --primary-soft: #E6EFE9;
-  --secondary: #C76B4D;
+  --primary-soft: #E0D7C7;
+  --secondary: #425C4B;
   --secondary-contrast: #FFFFFF;
-  --secondary-soft: #F9EAE4;
-  --danger: #C94A4A;
-  --danger-soft: #FDECEC;
+  --secondary-soft: #E6EDE6;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #EEE8DE;
+  --chat-send: #D5E2D7;
+  --chat-send-contrast: #263D31;
 }
 
-/* Nordic Amber (노르딕 앰버) - Light */
-[data-theme="nordic-amber"] {
+[data-theme="oat-rose-clay"] {
   color-scheme: light;
-  --bg-base: #F4F6F9;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #E7ECF2;
-  --text-main: #1C2430;
-  --text-muted: #627084;
-  --border: #DCE3EC;
-  --primary: #2F5278;
+  --bg-base: #F8F4EE;
+  --bg-surface: #FEFCF8;
+  --bg-subtle: #E1E8DB;
+  --text-main: #302C28;
+  --text-muted: #605850;
+  --border: #E3D8CC;
+  --primary: #2B3C2A;
   --primary-contrast: #FFFFFF;
-  --primary-soft: #E4ECF5;
-  --secondary: #C9822B;
+  --primary-soft: #E4D8C7;
+  --secondary: #70463F;
   --secondary-contrast: #FFFFFF;
-  --secondary-soft: #FBF1E3;
-  --danger: #C84B4B;
-  --danger-soft: #FDECEC;
+  --secondary-soft: #F2E5E1;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #EFE6DA;
+  --chat-send: #E9D4CF;
+  --chat-send-contrast: #502F2A;
 }
 
-/* Matcha Plum (말차 플럼) - Light */
-[data-theme="matcha-plum"] {
+[data-theme="pearl-mauve"] {
   color-scheme: light;
-  --bg-base: #F6F5EE;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #EAE8DC;
-  --text-main: #24261E;
-  --text-muted: #6E7062;
-  --border: #DFDDD0;
-  --primary: #586B38;
+  --bg-base: #F5F5F7;
+  --bg-surface: #FCFCFE;
+  --bg-subtle: #E9DFEA;
+  --text-main: #2C2B34;
+  --text-muted: #5C5A68;
+  --border: #DDD9E2;
+  --primary: #49334A;
   --primary-contrast: #FFFFFF;
-  --primary-soft: #EBF0E2;
-  --secondary: #8E4B6A;
+  --primary-soft: #DDD8E4;
+  --secondary: #3D596A;
   --secondary-contrast: #FFFFFF;
-  --secondary-soft: #F5E9EF;
-  --danger: #C44747;
-  --danger-soft: #FCEBEB;
+  --secondary-soft: #E5EDF2;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #E8E6EC;
+  --chat-send: #D7E3E9;
+  --chat-send-contrast: #233D4A;
 }
 
-/* Coastal Coral (코스탈 코랄) - Light */
-[data-theme="coastal-coral"] {
+[data-theme="cream-apricot"] {
   color-scheme: light;
-  --bg-base: #F3F7F8;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #E4ECEE;
-  --text-main: #1A282C;
-  --text-muted: #5D7278;
-  --border: #D7E3E6;
-  --primary: #1E6B7B;
+  --bg-base: #FAF7EE;
+  --bg-surface: #FFFCF4;
+  --bg-subtle: #F1DAC9;
+  --text-main: #332D25;
+  --text-muted: #62574C;
+  --border: #E7DECB;
+  --primary: #563D32;
   --primary-contrast: #FFFFFF;
-  --primary-soft: #E2F1F4;
-  --secondary: #D46B56;
+  --primary-soft: #E5D9BD;
+  --secondary: #4C5837;
   --secondary-contrast: #FFFFFF;
-  --secondary-soft: #FAECE9;
-  --danger: #C94A4A;
-  --danger-soft: #FDECEC;
+  --secondary-soft: #EBEDD9;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #F0E7D2;
+  --chat-send: #DDE2C5;
+  --chat-send-contrast: #344125;
 }
 
-/* Paper Indigo (페이퍼 인디고) - Light */
+[data-theme="cocoa-powder-blue"] {
+  color-scheme: light;
+  --bg-base: #F7F3F0;
+  --bg-surface: #FEFBF8;
+  --bg-subtle: #DCE8F1;
+  --text-main: #322C29;
+  --text-muted: #635850;
+  --border: #E4D9D1;
+  --primary: #263A4D;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #DECFC4;
+  --secondary: #665333;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #F0E7CF;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #EBE1DA;
+  --chat-send: #EADAAD;
+  --chat-send-contrast: #4D3D24;
+}
+
+[data-theme="sand-rose"] {
+  color-scheme: light;
+  --bg-base: #F9F5EF;
+  --bg-surface: #FEFBF6;
+  --bg-subtle: #EEDDE1;
+  --text-main: #352D28;
+  --text-muted: #64594F;
+  --border: #E5DACB;
+  --primary: #593942;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #E4D6C3;
+  --secondary: #624C40;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #EDE4DA;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #EEE4D6;
+  --chat-send: #DDD2C7;
+  --chat-send-contrast: #46382F;
+}
+
+[data-theme="pebble-seaglass"] {
+  color-scheme: light;
+  --bg-base: #F4F6F5;
+  --bg-surface: #FCFEFD;
+  --bg-subtle: #D7E9E5;
+  --text-main: #283332;
+  --text-muted: #536361;
+  --border: #D6E0DB;
+  --primary: #2C4843;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #D7E2DC;
+  --secondary: #5F4F71;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #ECE6F3;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #E3E9E6;
+  --chat-send: #DDD7EB;
+  --chat-send-contrast: #423952;
+}
+
+[data-theme="denim-ochre"] {
+  color-scheme: light;
+  --bg-base: #F3F6F8;
+  --bg-surface: #FCFDFE;
+  --bg-subtle: #D8EAF5;
+  --text-main: #26323D;
+  --text-muted: #526170;
+  --border: #D6E0E8;
+  --primary: #293F52;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #D2DFE8;
+  --secondary: #645332;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #F1E9D1;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #E1E8EE;
+  --chat-send: #E8DBB5;
+  --chat-send-contrast: #483B20;
+}
+
+[data-theme="fog-eucalyptus"] {
+  color-scheme: light;
+  --bg-base: #F5F7F6;
+  --bg-surface: #FCFEFD;
+  --bg-subtle: #DCEAE1;
+  --text-main: #283531;
+  --text-muted: #51645B;
+  --border: #D6E1DB;
+  --primary: #2D4539;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #D8E4DE;
+  --secondary: #72515D;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #F1E8EC;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #E4EBE8;
+  --chat-send: #EADBE0;
+  --chat-send-contrast: #503440;
+}
+
+[data-theme="ivory-blueberry"] {
+  color-scheme: light;
+  --bg-base: #FAF8F1;
+  --bg-surface: #FFFDF7;
+  --bg-subtle: #E3E1F1;
+  --text-main: #302E36;
+  --text-muted: #5F5A64;
+  --border: #E4DED0;
+  --primary: #393951;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #E4DAC4;
+  --secondary: #675A39;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #F3EDD5;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #EEE8D9;
+  --chat-send: #EAE1B7;
+  --chat-send-contrast: #473D26;
+}
+
+[data-theme="mist-terracotta"] {
+  color-scheme: light;
+  --bg-base: #F8F4EF;
+  --bg-surface: #FEFBF7;
+  --bg-subtle: #D9E9E7;
+  --text-main: #312D28;
+  --text-muted: #60584F;
+  --border: #E2D8CA;
+  --primary: #294642;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #DDD1C1;
+  --secondary: #754B3E;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #F1E2DB;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #EAE2D6;
+  --chat-send: #EBD3CA;
+  --chat-send-contrast: #512F26;
+}
+
+[data-theme="mushroom-fig"] {
+  color-scheme: light;
+  --bg-base: #F6F3F1;
+  --bg-surface: #FDFBF9;
+  --bg-subtle: #E8DCE6;
+  --text-main: #322D32;
+  --text-muted: #645961;
+  --border: #E2D8D5;
+  --primary: #513A4D;
+  --primary-contrast: #FFFFFF;
+  --primary-soft: #DED0CC;
+  --secondary: #466656;
+  --secondary-contrast: #FFFFFF;
+  --secondary-soft: #E5EEE8;
+  --danger: #AD3249;
+  --danger-soft: #FAE7E9;
+  --chat-chrome: #EAE2DD;
+  --chat-send: #D7E8DF;
+  --chat-send-contrast: #2C4438;
+}
+
 [data-theme="paper-indigo"] {
   color-scheme: light;
   --bg-base: #F9F7F2;
@@ -94,28 +268,11 @@
   --secondary-soft: #F8F1E1;
   --danger: #C64848;
   --danger-soft: #FDEBEB;
+  --chat-chrome: initial;
+  --chat-send: initial;
+  --chat-send-contrast: initial;
 }
 
-/* Lavender Sage (라벤더 세이지) - Light */
-[data-theme="lavender-sage"] {
-  color-scheme: light;
-  --bg-base: #F6F5FA;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #EAE7F3;
-  --text-main: #24212E;
-  --text-muted: #6E697D;
-  --border: #DFDBE9;
-  --primary: #645394;
-  --primary-contrast: #FFFFFF;
-  --primary-soft: #EEEBF7;
-  --secondary: #3F7D68;
-  --secondary-contrast: #FFFFFF;
-  --secondary-soft: #E6F3EE;
-  --danger: #C94D58;
-  --danger-soft: #FCECEE;
-}
-
-/* Pure White (퓨어 화이트) - Light */
 [data-theme="pure-white"] {
   color-scheme: light;
   --bg-base: #FFFFFF;
@@ -132,80 +289,259 @@
   --secondary-soft: #EFF6FF;
   --danger: #DC2626;
   --danger-soft: #FEF2F2;
+  --chat-chrome: initial;
+  --chat-send: initial;
+  --chat-send-contrast: initial;
 }
 
-/* Midnight Amber (미드나잇 앰버) - Dark */
-[data-theme="midnight-amber"] {
+[data-theme="linen-sage-dark"] {
   color-scheme: dark;
-  --bg-base: #12151C;
-  --bg-surface: #1B202A;
-  --bg-subtle: #252C3A;
-  --text-main: #EDF0F5;
-  --text-muted: #94A0B4;
-  --border: #2C3444;
-  --primary: #E0A24D;
-  --primary-contrast: #16120B;
-  --primary-soft: #31281B;
-  --secondary: #56A3A6;
-  --secondary-contrast: #0C1819;
-  --secondary-soft: #1A2E30;
-  --danger: #F06A6A;
-  --danger-soft: #361D20;
+  --bg-base: #252622;
+  --bg-surface: #2E302C;
+  --bg-subtle: #384550;
+  --text-main: #EFEEE8;
+  --text-muted: #C3C3BA;
+  --border: #454844;
+  --primary: #99AD9E;
+  --primary-contrast: #202C25;
+  --primary-soft: #444137;
+  --secondary: #C1D6C5;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #39463D;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #33312A;
+  --chat-send: #99AD9E;
+  --chat-send-contrast: #202C25;
 }
 
-/* Forest Copper (포레스트 코퍼) - Dark */
-[data-theme="forest-copper"] {
+[data-theme="oat-rose-clay-dark"] {
   color-scheme: dark;
-  --bg-base: #101613;
-  --bg-surface: #17201B;
-  --bg-subtle: #212E27;
-  --text-main: #EAF1ED;
-  --text-muted: #8FA699;
-  --border: #28372F;
-  --primary: #5BC08A;
-  --primary-contrast: #0C1A12;
-  --primary-soft: #193024;
-  --secondary: #D98A5C;
-  --secondary-contrast: #1A110B;
-  --secondary-soft: #30231B;
-  --danger: #EF6C6C;
-  --danger-soft: #361D1E;
+  --bg-base: #2C2721;
+  --bg-surface: #353029;
+  --bg-subtle: #3C493C;
+  --text-main: #F4EDE4;
+  --text-muted: #CDC0B2;
+  --border: #4E4339;
+  --primary: #C2A09A;
+  --primary-contrast: #362623;
+  --primary-soft: #4D4134;
+  --secondary: #E9C9C1;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #4A3835;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #3C332A;
+  --chat-send: #C2A09A;
+  --chat-send-contrast: #362623;
 }
 
-/* Espresso Rose (에스프레소 로즈) - Dark */
-[data-theme="espresso-rose"] {
+[data-theme="pearl-mauve-dark"] {
   color-scheme: dark;
-  --bg-base: #181414;
-  --bg-surface: #231D1D;
-  --bg-subtle: #302727;
-  --text-main: #F4ECEB;
-  --text-muted: #A89896;
-  --border: #3A2F2F;
-  --primary: #E07A7A;
-  --primary-contrast: #1C0E0E;
-  --primary-soft: #382122;
-  --secondary: #D4AF6A;
-  --secondary-contrast: #1A150B;
-  --secondary-soft: #332B1D;
-  --danger: #F26D6D;
-  --danger-soft: #3B1E1F;
+  --bg-base: #27262C;
+  --bg-surface: #302F36;
+  --bg-subtle: #45394A;
+  --text-main: #EFEDF4;
+  --text-muted: #C8C4D0;
+  --border: #49434E;
+  --primary: #9AAEBE;
+  --primary-contrast: #243039;
+  --primary-soft: #494252;
+  --secondary: #C4D7E2;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #38444E;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #383440;
+  --chat-send: #9AAEBE;
+  --chat-send-contrast: #243039;
 }
 
-/* Obsidian Cyan (옵시디언 시안) - Dark */
-[data-theme="obsidian-cyan"] {
+[data-theme="cream-apricot-dark"] {
   color-scheme: dark;
-  --bg-base: #111318;
-  --bg-surface: #1A1E26;
-  --bg-subtle: #242A36;
-  --text-main: #ECF0F7;
-  --text-muted: #929EB3;
-  --border: #2B3240;
-  --primary: #48BFE3;
-  --primary-contrast: #09171C;
-  --primary-soft: #172E38;
-  --secondary: #A78BFA;
-  --secondary-contrast: #140F24;
-  --secondary-soft: #27223B;
-  --danger: #F26B7A;
-  --danger-soft: #381D22;
+  --bg-base: #2C2821;
+  --bg-surface: #353128;
+  --bg-subtle: #584137;
+  --text-main: #F5EDE1;
+  --text-muted: #CDC1B1;
+  --border: #51473A;
+  --primary: #AFB38F;
+  --primary-contrast: #292F1C;
+  --primary-soft: #4D4436;
+  --secondary: #DCE5BB;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #444935;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #3C352A;
+  --chat-send: #AFB38F;
+  --chat-send-contrast: #292F1C;
+}
+
+[data-theme="cocoa-powder-blue-dark"] {
+  color-scheme: dark;
+  --bg-base: #2B2523;
+  --bg-surface: #352D2A;
+  --bg-subtle: #3B4959;
+  --text-main: #F4EDE8;
+  --text-muted: #CBBFB7;
+  --border: #4F413A;
+  --primary: #C5B48B;
+  --primary-contrast: #342C1C;
+  --primary-soft: #51413A;
+  --secondary: #EADAB7;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #4A4232;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #3E312C;
+  --chat-send: #C5B48B;
+  --chat-send-contrast: #342C1C;
+}
+
+[data-theme="sand-rose-dark"] {
+  color-scheme: dark;
+  --bg-base: #2B2522;
+  --bg-surface: #352E29;
+  --bg-subtle: #533C44;
+  --text-main: #F4ECE5;
+  --text-muted: #CDBEB2;
+  --border: #4D4137;
+  --primary: #B6A494;
+  --primary-contrast: #382D25;
+  --primary-soft: #4C4035;
+  --secondary: #E4CFC0;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #493B33;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #3C332B;
+  --chat-send: #B6A494;
+  --chat-send-contrast: #382D25;
+}
+
+[data-theme="pebble-seaglass-dark"] {
+  color-scheme: dark;
+  --bg-base: #252A29;
+  --bg-surface: #2F3533;
+  --bg-subtle: #364D47;
+  --text-main: #EFF4F1;
+  --text-muted: #BFCBC5;
+  --border: #444E49;
+  --primary: #AEA3BD;
+  --primary-contrast: #30273B;
+  --primary-soft: #424F49;
+  --secondary: #DCD0EE;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #453C51;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #333C39;
+  --chat-send: #AEA3BD;
+  --chat-send-contrast: #30273B;
+}
+
+[data-theme="denim-ochre-dark"] {
+  color-scheme: dark;
+  --bg-base: #24292F;
+  --bg-surface: #2D343C;
+  --bg-subtle: #364D60;
+  --text-main: #ECF2F8;
+  --text-muted: #BCC8D5;
+  --border: #424E5B;
+  --primary: #C2B082;
+  --primary-contrast: #332B19;
+  --primary-soft: #425160;
+  --secondary: #E9D8AC;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #4A4230;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #333F4B;
+  --chat-send: #C2B082;
+  --chat-send-contrast: #332B19;
+}
+
+[data-theme="fog-eucalyptus-dark"] {
+  color-scheme: dark;
+  --bg-base: #252A27;
+  --bg-surface: #2F3531;
+  --bg-subtle: #374D41;
+  --text-main: #EEF4EF;
+  --text-muted: #BDCAC0;
+  --border: #435248;
+  --primary: #BDA4AF;
+  --primary-contrast: #352632;
+  --primary-soft: #425249;
+  --secondary: #EECDD9;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #4B3A42;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #343E37;
+  --chat-send: #BDA4AF;
+  --chat-send-contrast: #352632;
+}
+
+[data-theme="ivory-blueberry-dark"] {
+  color-scheme: dark;
+  --bg-base: #2C2926;
+  --bg-surface: #36312D;
+  --bg-subtle: #43425C;
+  --text-main: #F5F0E8;
+  --text-muted: #CCBFAF;
+  --border: #4D443A;
+  --primary: #BDB489;
+  --primary-contrast: #302B1B;
+  --primary-soft: #4D4438;
+  --secondary: #EBDFAC;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #48432E;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #3D362D;
+  --chat-send: #BDB489;
+  --chat-send-contrast: #302B1B;
+}
+
+[data-theme="mist-terracotta-dark"] {
+  color-scheme: dark;
+  --bg-base: #2C2823;
+  --bg-surface: #373029;
+  --bg-subtle: #354E4C;
+  --text-main: #F5EDE5;
+  --text-muted: #CEC0B3;
+  --border: #51443A;
+  --primary: #C29D90;
+  --primary-contrast: #36251F;
+  --primary-soft: #4F4135;
+  --secondary: #EAC3B4;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #4E3932;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #3D342A;
+  --chat-send: #C29D90;
+  --chat-send-contrast: #36251F;
+}
+
+[data-theme="mushroom-fig-dark"] {
+  color-scheme: dark;
+  --bg-base: #2A2629;
+  --bg-surface: #342E33;
+  --bg-subtle: #503A4E;
+  --text-main: #F4ECF1;
+  --text-muted: #CEBFC9;
+  --border: #4E424B;
+  --primary: #A1B6A8;
+  --primary-contrast: #22342A;
+  --primary-soft: #4D4049;
+  --secondary: #C2E1D1;
+  --secondary-contrast: #1B261E;
+  --secondary-soft: #38483F;
+  --danger: #F18E97;
+  --danger-soft: #492B34;
+  --chat-chrome: #3B3338;
+  --chat-send: #A1B6A8;
+  --chat-send-contrast: #22342A;
 }

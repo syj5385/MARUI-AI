@@ -112,7 +112,7 @@ final class Sessions {
         if (calendar!=null) {calendar.draw();return;}
         dismissActions();
         p.body.removeAllViews();
-        p.body.setBackgroundColor(a.theme.bgBase);
+        p.body.setBackgroundColor(a.theme.chatChrome);
         int pad = a.theme.dp(16);
         p.body.setPadding(pad, pad, pad, pad);
 

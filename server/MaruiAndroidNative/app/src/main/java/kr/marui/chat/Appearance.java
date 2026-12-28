@@ -19,8 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Appearance {
-    static final String DEFAULT_LIGHT = "botanical-terracotta";
-    static final String DEFAULT_DARK = "midnight-amber";
+    static final String DEFAULT_LIGHT = "linen-sage";
+    static final String DEFAULT_DARK = "linen-sage-dark";
     static final String PURE_WHITE_ACCENT_KEY = "marui-pure-white-accent";
     static final String PURE_WHITE_DEFAULT_ACCENT = "#1F2937";
     static final String[][] PURE_WHITE_ACCENTS = {
@@ -61,47 +61,56 @@ final class Appearance {
     private static final Map<String, String> LEGACY = new HashMap<>();
 
     static {
-        LEGACY.put("claude", "botanical-terracotta");
-        LEGACY.put("claude-dark", "midnight-amber");
-        LEGACY.put("ocean", "coastal-coral");
-        LEGACY.put("forest", "botanical-terracotta");
-        LEGACY.put("lavender", "lavender-sage");
-        LEGACY.put("rose", "espresso-rose");
-        LEGACY.put("mono", "nordic-amber");
-        LEGACY.put("midnight", "midnight-amber");
-        LEGACY.put("warm-paper", "botanical-terracotta");
-        LEGACY.put("soft-lavender", "lavender-sage");
-        LEGACY.put("mono-stone", "nordic-amber");
-        LEGACY.put("matcha-sage", "botanical-terracotta");
-        LEGACY.put("nordic-mist", "nordic-amber");
-        LEGACY.put("blush-peach", "coastal-coral");
+        LEGACY.put("botanical-terracotta", "linen-sage");
+        LEGACY.put("nordic-amber", "denim-ochre");
+        LEGACY.put("matcha-plum", "oat-rose-clay");
+        LEGACY.put("coastal-coral", "mist-terracotta");
+        LEGACY.put("lavender-sage", "pearl-mauve");
+        LEGACY.put("midnight-amber", "linen-sage-dark");
+        LEGACY.put("forest-copper", "fog-eucalyptus-dark");
+        LEGACY.put("espresso-rose", "sand-rose-dark");
+        LEGACY.put("obsidian-cyan", "denim-ochre-dark");
+        LEGACY.put("claude", "linen-sage");
+        LEGACY.put("claude-dark", "linen-sage-dark");
+        LEGACY.put("ocean", "mist-terracotta");
+        LEGACY.put("forest", "linen-sage");
+        LEGACY.put("lavender", "pearl-mauve");
+        LEGACY.put("rose", "sand-rose-dark");
+        LEGACY.put("mono", "denim-ochre");
+        LEGACY.put("midnight", "linen-sage-dark");
+        LEGACY.put("warm-paper", "linen-sage");
+        LEGACY.put("soft-lavender", "pearl-mauve");
+        LEGACY.put("mono-stone", "denim-ochre");
+        LEGACY.put("matcha-sage", "linen-sage");
+        LEGACY.put("nordic-mist", "denim-ochre");
+        LEGACY.put("blush-peach", "mist-terracotta");
         LEGACY.put("butter-cream", "paper-indigo");
-        LEGACY.put("ocean-mint", "coastal-coral");
-        LEGACY.put("sakura-milk", "lavender-sage");
-        LEGACY.put("apricot-sunset", "botanical-terracotta");
-        LEGACY.put("sand-olive", "matcha-plum");
+        LEGACY.put("ocean-mint", "mist-terracotta");
+        LEGACY.put("sakura-milk", "pearl-mauve");
+        LEGACY.put("apricot-sunset", "linen-sage");
+        LEGACY.put("sand-olive", "oat-rose-clay");
         LEGACY.put("indigo-linen", "paper-indigo");
-        LEGACY.put("cloud-ice", "coastal-coral");
+        LEGACY.put("cloud-ice", "mist-terracotta");
         LEGACY.put("white-cobalt", "paper-indigo");
-        LEGACY.put("white-emerald", "botanical-terracotta");
-        LEGACY.put("white-violet", "lavender-sage");
-        LEGACY.put("white-raspberry", "matcha-plum");
-        LEGACY.put("white-tangerine", "botanical-terracotta");
-        LEGACY.put("white-lagoon", "coastal-coral");
-        LEGACY.put("charcoal-ink", "midnight-amber");
-        LEGACY.put("midnight-slate", "obsidian-cyan");
-        LEGACY.put("espresso-dark", "espresso-rose");
-        LEGACY.put("forest-night", "forest-copper");
-        LEGACY.put("velvet-plum", "obsidian-cyan");
-        LEGACY.put("obsidian-oled", "obsidian-cyan");
-        LEGACY.put("rosewood-amber", "espresso-rose");
+        LEGACY.put("white-emerald", "linen-sage");
+        LEGACY.put("white-violet", "pearl-mauve");
+        LEGACY.put("white-raspberry", "oat-rose-clay");
+        LEGACY.put("white-tangerine", "linen-sage");
+        LEGACY.put("white-lagoon", "mist-terracotta");
+        LEGACY.put("charcoal-ink", "linen-sage-dark");
+        LEGACY.put("midnight-slate", "denim-ochre-dark");
+        LEGACY.put("espresso-dark", "sand-rose-dark");
+        LEGACY.put("forest-night", "fog-eucalyptus-dark");
+        LEGACY.put("velvet-plum", "denim-ochre-dark");
+        LEGACY.put("obsidian-oled", "denim-ochre-dark");
+        LEGACY.put("rosewood-amber", "sand-rose-dark");
     }
 
     final Context app;
     final SharedPreferences prefs;
     final JSONObject labels;
     String themeId = DEFAULT_LIGHT;
-    String themeName = "보태니컬 테라코타";
+    String themeName = "린넨 · 더스티 블루 · 세이지";
     String themeDescription = "";
 
     // 14 Multi-Hue semantic color tokens (Single Source of Truth: themes.json)
@@ -119,6 +128,8 @@ final class Appearance {
             secondarySoft,
             danger,
             dangerSoft;
+
+    int chatChrome, chatSend, chatSendContrast;
 
     // WCAG-verified contrast helpers & existing aliases
     int approvalAction, approvalSecondary, approvalEmphasis, secondaryReadable, secondarySoftReadable;
@@ -197,7 +208,7 @@ final class Appearance {
         for (JSONObject p : rows(labels, "themes")) if (id.equals(str(p, "id"))) t = p;
 
         themeId = str(t, "id", DEFAULT_LIGHT);
-        themeName = str(t, "name", "보태니컬 테라코타");
+        themeName = str(t, "name", "린넨 · 더스티 블루 · 세이지");
         themeDescription = str(t, "description", "");
         dark = t.optBoolean("isDark", "dark".equals(str(t, "mode")));
 
@@ -225,6 +236,10 @@ final class Appearance {
                 primarySoft = androidx.core.graphics.ColorUtils.blendARGB(primary, Color.WHITE, 0.88f);
             }
         }
+
+        chatChrome = colorOr(t, "chatChrome", bgBase);
+        chatSend = colorOr(t, "chatSend", primary);
+        chatSendContrast = colorOr(t, "chatSendContrast", primaryContrast);
 
         // Keep legacy aliases strictly bound to the 14 Multi-Hue tokens
         bg = bgBase;
@@ -259,6 +274,10 @@ final class Appearance {
 
     int color(JSONObject o, String k) {
         return Color.parseColor(str(o, k));
+    }
+
+    int colorOr(JSONObject palette, String key, int fallback) {
+        return palette.has(key) ? color(palette, key) : fallback;
     }
 
     int dp(float n) {
@@ -345,6 +364,7 @@ final class Appearance {
         String tag = String.valueOf(v.getTag());
         switch (tag) {
             case "bg" -> v.setBackgroundColor(bgBase);
+            case "chat-chrome" -> v.setBackgroundColor(chatChrome);
             case "surface" -> v.setBackgroundColor(bgSurface);
             case "sheet" -> v.setBackground(topRounded(bgSurface, 22, border));
             case "dialog-card" -> v.setBackground(shape(bgSurface, 20, true));
@@ -477,8 +497,8 @@ final class Appearance {
         if (v.getId() == R.id.chevron && v instanceof ImageView arrow)
             arrow.setColorFilter(textMuted);
         if (v instanceof ImageButton b) {
-            b.setColorFilter(b.getId() == R.id.send ? primaryContrast : textMain);
-            if (b.getId() == R.id.send) b.setBackground(pill(primary, 0));
+            b.setColorFilter(b.getId() == R.id.send ? chatSendContrast : textMain);
+            if (b.getId() == R.id.send) b.setBackground(pill(chatSend, 0));
             if (b.getId() == R.id.attach) b.setBackground(pill(bgSubtle, border));
             if (b.getId() == R.id.swap) b.setBackground(shape(bgSurface, 24, true));
         }

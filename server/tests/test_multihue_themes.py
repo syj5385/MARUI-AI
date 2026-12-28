@@ -1,4 +1,4 @@
-"""Verification tests for the 10 Multi-Hue theme system (Web + Android Single Source of Truth)."""
+"""Verification tests for the shared web and Android chat palettes."""
 
 from __future__ import annotations
 
@@ -53,24 +53,29 @@ def test_single_source_of_truth_parity():
 
     assert web_themes == android_themes
     themes = web_themes["themes"]
-    assert len(themes) == 11
-    assert sum(1 for t in themes if not t["isDark"]) == 7
-    assert sum(1 for t in themes if t["isDark"]) == 4
-    assert web_themes["defaultThemeId"] == "botanical-terracotta"
+    assert len(themes) == 26
+    assert sum(1 for t in themes if not t["isDark"]) == 14
+    assert sum(1 for t in themes if t["isDark"]) == 12
+    assert web_themes["defaultThemeId"] == "linen-sage"
+    light_ids = {t["id"] for t in themes if not t["isDark"]}
+    dark_ids = {t["id"] for t in themes if t["isDark"]}
+    assert dark_ids == {f"{theme_id}-dark" for theme_id in light_ids - {"paper-indigo", "pure-white"}}
+    assert {"paper-indigo", "pure-white"} <= light_ids
     pure_white = next(t for t in themes if t["id"] == "pure-white")
     assert pure_white["tokens"]["bgBase"] == "#FFFFFF"
     assert pure_white["tokens"]["bgSurface"] == "#FFFFFF"
 
-    assert len(android_ui["themes"]) == 11
+    assert len(android_ui["themes"]) == len(themes)
     for src, ui_entry in zip(themes, android_ui["themes"]):
         assert ui_entry["id"] == src["id"]
         assert ui_entry["name"] == src["nameKo"]
         assert ui_entry["isDark"] == src["isDark"]
-        for key in EXPECTED_TOKENS:
+        assert set(EXPECTED_TOKENS) <= src["tokens"].keys()
+        for key in src["tokens"]:
             assert ui_entry[key] == src["tokens"][key]
 
 
-def test_themes_css_defines_all_10_themes_and_14_tokens():
+def test_themes_css_defines_all_palettes_and_tokens():
     web_themes = json.loads((CHAT_WEB / "themes.json").read_text(encoding="utf-8"))["themes"]
     css_text = (CHAT_WEB / "themes.css").read_text(encoding="utf-8")
 
@@ -81,7 +86,7 @@ def test_themes_css_defines_all_10_themes_and_14_tokens():
             assert token_value in css_text
 
 
-def test_all_10_themes_wcag_aa_contrast():
+def test_palettes_wcag_aa_contrast():
     web_themes = json.loads((CHAT_WEB / "themes.json").read_text(encoding="utf-8"))["themes"]
     for theme in web_themes:
         tok = theme["tokens"]
@@ -94,6 +99,10 @@ def test_all_10_themes_wcag_aa_contrast():
         assert _contrast(tok["textMuted"], tok["bgSurface"]) >= 4.5, theme["id"]
         # Primary button contrast
         assert _contrast(tok["primaryContrast"], tok["primary"]) >= 4.5, theme["id"]
+        if "chatChrome" in tok:
+            assert _contrast(tok["textMain"], tok["chatChrome"]) >= 4.5, theme["id"]
+            assert _contrast(tok["textMuted"], tok["chatChrome"]) >= 4.5, theme["id"]
+            assert _contrast(tok["chatSendContrast"], tok["chatSend"]) >= 4.5, theme["id"]
         # Dark elevation hierarchy: bgBase < bgSurface < bgSubtle
         if theme["isDark"]:
             assert _luminance(tok["bgBase"]) < _luminance(tok["bgSurface"]) < _luminance(tok["bgSubtle"])
@@ -126,17 +135,18 @@ def test_all_web_pages_load_themes_css_and_theme_js():
         assert "/conversions/theme.js" in html, page.name
 
 
-def test_theme_js_runtime_switches_all_10_themes_and_migrates_legacy():
+def test_theme_js_switches_palettes_migrates_choices_and_keeps_white_accent():
     web_themes = json.loads((CHAT_WEB / "themes.json").read_text(encoding="utf-8"))["themes"]
     theme_js = (CHAT_WEB / "theme.js").read_text(encoding="utf-8")
     probe = f"""
-const store = new Map();
+const store = new Map([["marui-chat-theme", "botanical-terracotta"], ["marui-pure-white-accent", "#265A55"]]);
+const media = {{ matches: false, addEventListener() {{}} }};
 const rootStyle = new Map();
 const rootAttrs = new Map();
 const rootDataset = {{}};
 const meta = {{ content: "" }};
 global.window = {{
-  matchMedia: () => ({{ matches: false, addEventListener() {{}} }}),
+  matchMedia: () => media,
   addEventListener() {{}},
   dispatchEvent() {{}},
 }};
@@ -151,12 +161,15 @@ global.document = {{
   querySelector: () => meta,
   documentElement: {{
     dataset: rootDataset,
-    style: {{ setProperty: (k, v) => rootStyle.set(k, v), colorScheme: "" }},
+    style: {{ setProperty: (k, v) => rootStyle.set(k, v), removeProperty: k => rootStyle.delete(k), colorScheme: "" }},
     setAttribute: (k, v) => rootAttrs.set(k, v),
   }},
 }};
 {theme_js}
+const initialChoice = store.get("marui-chat-theme");
 const results = [];
+const savedAccent = window.chatTheme.pureWhiteAccent();
+window.chatTheme.setPureWhiteAccent("#1F2937");
 for (const preset of window.chatTheme.presets) {{
   window.chatTheme.set(preset.id);
   results.push({{
@@ -165,6 +178,8 @@ for (const preset of window.chatTheme.presets) {{
     bgBase: rootStyle.get("--bg-base"),
     primary: rootStyle.get("--primary"),
     secondary: rootStyle.get("--secondary"),
+    chrome: rootStyle.get("--chat-chrome"),
+    send: rootStyle.get("--chat-send"),
     themeColor: meta.content,
   }});
 }}
@@ -172,19 +187,40 @@ window.chatTheme.set("rosewood-amber");
 const migrated = rootAttrs.get("data-theme");
 window.chatTheme.set("auto");
 const autoLight = rootAttrs.get("data-theme");
-console.log(JSON.stringify({{ count: results.length, results, migrated, autoLight }}));
+media.matches = true;
+window.chatTheme.set("auto");
+const autoDark = rootAttrs.get("data-theme");
+window.chatTheme.set("pure-white");
+window.chatTheme.setPureWhiteAccent(savedAccent);
+window.chatTheme.set("linen-sage");
+window.chatTheme.set("pure-white");
+const customWhite = {{
+  bg: rootStyle.get("--bg-base"), accent: rootStyle.get("--primary"),
+  saved: store.get("marui-pure-white-accent"), hasSendOverride: rootStyle.has("--chat-send"),
+}};
+console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoDark, customWhite }}));
 """
     out = subprocess.check_output(["node", "-e", probe], text=True)
     data = json.loads(out)
-    assert data["count"] == 11
-    assert data["migrated"] == "espresso-rose"
-    assert data["autoLight"] == "botanical-terracotta"
+    assert len(data["results"]) == len(web_themes)
+    assert data["initialChoice"] == "linen-sage"
+    assert data["migrated"] == "sand-rose-dark"
+    assert data["autoLight"] == "linen-sage"
+    assert data["autoDark"] == "linen-sage-dark"
+    assert data["customWhite"] == {
+        "bg": "#FFFFFF",
+        "accent": "#265A55",
+        "saved": "#265A55",
+        "hasSendOverride": False,
+    }
     for expected, actual in zip(web_themes, data["results"]):
         assert actual["dataTheme"] == expected["id"]
         assert actual["bgBase"] == expected["tokens"]["bgBase"]
         assert actual["primary"] == expected["tokens"]["primary"]
         assert actual["secondary"] == expected["tokens"]["secondary"]
         assert actual["themeColor"] == expected["tokens"]["bgBase"]
+        assert actual.get("chrome") == expected["tokens"].get("chatChrome")
+        assert actual.get("send") == expected["tokens"].get("chatSend")
 
 
 def test_prototype_ui_structure_and_home_suggestions():

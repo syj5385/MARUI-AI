@@ -10,7 +10,7 @@ input:not([type=radio]):not([type=checkbox]), select, textarea { background-colo
 
 body { --chat-topbar-height: calc(3.25rem + env(safe-area-inset-top)); --site-header-height: var(--chat-topbar-height); --viewport-height: 100dvh; --viewport-offset-top: 0px; min-height: var(--viewport-height); padding-bottom: 0; }
 body.chat-viewport-lock { position: fixed; left: 0; right: 0; top: var(--viewport-offset-top); height: var(--viewport-height); min-height: 0; overflow: hidden; }
-.chat-topbar { position: relative; min-height: var(--site-header-height); padding: max(.25rem, env(safe-area-inset-top)) max(clamp(.5rem, 2.4vw, 1.6rem), env(safe-area-inset-right)) .25rem max(clamp(.5rem, 2.4vw, 1.6rem), env(safe-area-inset-left)); gap: .3rem; justify-content: flex-start; background: var(--bg-base); border-bottom: 1px solid var(--border); }
+.chat-topbar { position: relative; min-height: var(--site-header-height); padding: max(.25rem, env(safe-area-inset-top)) max(clamp(.5rem, 2.4vw, 1.6rem), env(safe-area-inset-right)) .25rem max(clamp(.5rem, 2.4vw, 1.6rem), env(safe-area-inset-left)); gap: .3rem; justify-content: flex-start; background: var(--chat-chrome, var(--bg-base)); border-bottom: 1px solid var(--border); }
 /* A stationary pointer must not make a released header control look pressed. */
 .chat-topbar .plain-icon:not(:active) { background: transparent; }
 .chat-topbar :is(.plain-icon, .brand-cat):active { background: var(--bg-subtle); }
@@ -202,7 +202,7 @@ dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: 
 .theme-option:active { background: var(--hover); }
 .theme-option[aria-checked="true"] { border-color: var(--accent); font-weight: 700; }
 .theme-swatch { display: grid; grid-template-columns: 1fr 2.2fr; height: 3.6rem; overflow: hidden; border: 1px solid var(--line); border-radius: .5rem; background: var(--canvas); }
-.theme-swatch > span:first-child { background: var(--sidebar); border-right: 1px solid var(--line); }
+.theme-swatch > span:first-child { background: var(--chat-chrome, var(--sidebar)); border-right: 1px solid var(--line); }
 .theme-swatch > span:last-child { display: grid; align-content: end; justify-items: end; gap: .25rem; padding: .35rem; }
 .theme-swatch i { display: block; height: .5rem; border-radius: .25rem; }
 .theme-swatch i:first-child { width: 65%; background: var(--bubble); }
@@ -2156,9 +2156,9 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 .brand-cat .cat-eye, .welcome-mascot .cat-eye { fill: var(--primary-contrast); }
 .brand-cat .cat-line, .welcome-mascot .cat-line { stroke: var(--secondary); fill: none; }
 
-/* Slide-in Drawer: exact parity with Android Sessions drawer (bgBase, flat unboxed rows, single-row bottom bar) */
+/* Slide-in conversation drawer */
 .sidebar {
-  background: var(--bg-base); border-right: 1px solid var(--border);
+  background: var(--chat-chrome, var(--bg-base)); border-right: 1px solid var(--border);
   padding: 0; gap: 0;
 }
 .sidebar-scroll {
@@ -2166,7 +2166,7 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 }
 .drawer-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 0 12px; flex: none; background: var(--bg-base);
+  padding: 0 0 12px; flex: none;
 }
 .drawer-head strong { font-size: 1.08rem; font-weight: 700; color: var(--text-main); }
 .chat-shortcuts { margin: 0; padding: 0 0 12px; border-bottom: 0; }
@@ -2365,14 +2365,14 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 .send-btn {
   width: 34px; height: 34px; min-width: 34px; min-height: 34px;
   border-radius: 50%; border: 0; padding: 0;
-  background: var(--primary); color: var(--primary-contrast);
+  background: var(--chat-send, var(--primary)); color: var(--chat-send-contrast, var(--primary-contrast));
   display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; flex: none;
   transition: transform .12s ease, opacity .15s ease;
 }
 .send-btn:active { transform: scale(.93); }
 .send-btn:disabled { opacity: .45; cursor: not-allowed; }
-.send-btn .send-icon { color: var(--primary-contrast); }
+.send-btn .send-icon { color: inherit; }
 .send-btn.stop-btn { background: var(--danger); color: var(--primary-contrast); }
 
 /* Toast feedback banner (prototype secondary accent toast) */
@@ -2713,7 +2713,7 @@ body.keyboard-open .welcome-suggestions { display: none; }
   display: flex; align-items: flex-end; justify-content: flex-end; gap: 5px; padding: 6px;
 }
 .theme-swatch i { width: .85rem; height: .85rem; border-radius: 50%; flex: none; }
-.theme-swatch i.swatch-primary { background: var(--primary); }
+.theme-swatch i.swatch-primary { background: var(--chat-send, var(--primary)); }
 .theme-swatch i.swatch-secondary { background: var(--secondary); }
 .theme-swatch i.swatch-subtle { width: 1.45rem; height: .55rem; border-radius: 9999px; background: var(--bg-subtle); margin-inline-end: auto; align-self: center; }
 

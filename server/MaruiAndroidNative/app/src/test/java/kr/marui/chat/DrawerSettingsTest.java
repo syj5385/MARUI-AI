@@ -804,12 +804,12 @@ public class DrawerSettingsTest {
 
     @Test
     public void thirdFeedbackBatchBehaviors() throws Exception {
-        // 4. Drawer background matches chat canvas bgBase
+        // 4. Drawer uses the chat navigation surface
         c.view.findViewById(R.id.menu).performClick();
         await(() -> !a.sessions.isEmpty());
         idle();
         assertEquals(View.VISIBLE, a.drawer.getVisibility());
-        assertEquals(a.theme.bgBase, ((android.graphics.drawable.ColorDrawable) a.drawer.menu.p.body.getBackground()).getColor());
+        assertEquals(a.theme.chatChrome, ((android.graphics.drawable.ColorDrawable) a.drawer.menu.p.body.getBackground()).getColor());
 
         // 6. Opening Settings and closing via X or Back keeps drawer open
         a.drawer.panel.findViewById(R.id.settings).performClick();
