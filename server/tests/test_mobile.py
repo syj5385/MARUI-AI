@@ -420,6 +420,21 @@ async def test_chat_schedule_confirmation_and_receipt(server, repeat):
         assert (await server.get(path+"/history",headers=KEY)).status_code==404
         history=await server.get(path+"/history",headers=native_headers(key,path+"/history","GET"))
         assert "this_phone" in history.text and receipt["id"] in history.text
+        messages = "/v1/sessions/automation/messages"
+        query = messages+"?sid="+path.split("/")[-1]
+        ordinary = await server.get(query, headers=native_headers(key,messages,"GET"))
+        assert "device_schedule_ids" not in ordinary.json()
+        lookup = query+"&device_links=true"
+        linked = await server.get(lookup,headers=native_headers(key,messages,"GET"))
+        assert linked.json()["device_schedule_ids"] == [receipt["id"]]
+        assert not linked.json()["data"]
+        other_device = ec.generate_private_key(ec.SECP256R1())
+        for blocked in (KEY, OTHER, native_headers(other_device,messages,"GET")):
+            assert receipt["id"] not in (await server.get(lookup,headers=blocked)).text
+        async with server.gateway.db.tx():
+            await server.gateway.db.run("INSERT INTO friendships VALUES(?,?,?,?,?,?,?,?)",
+                ("friend","first","second","accepted",path.split("/")[-1],1,1,1))
+        assert receipt["id"] not in (await server.get(lookup,headers=native_headers(key,messages,"GET"))).text
     finally:
         stream.cancel()
         await asyncio.gather(stream,return_exceptions=True)

@@ -159,6 +159,7 @@ final class MobileSchedules {
                     "missed",missed[0],"multiple",multiple[0],"hours",Integer.parseInt(value(hours)),
                     "notify",notify.isChecked(),"next",next);
             if(repeat[0]==1)set(job,"date",value(date));
+            if(saved.has("originTurn"))set(job,"originTurn",str(saved,"originTurn"));
             p.save(()->persist(id,job,true),ok->{p.close();done.run();});
         });
     }
@@ -285,6 +286,7 @@ final class MobileSchedules {
             },result->{
                 p.lock(false);
                 p.close();
+                if(result.optBoolean("saved"))mobile.chat.transcript.device.refresh();
                 mobile.respond(task,turn,token,result);
             },error->{
                 p.lock(false);
@@ -303,7 +305,7 @@ final class MobileSchedules {
             MobileTask t=new MobileTask(a,a.api,mobile.scope,str(job,"session"),job);
             job.put("revision",t.request("bind",null).getString("revision"));
             job.remove("call");
-            job.remove("turn");
+            if(job.has("turn"))job.put("originTurn",job.remove("turn"));
         }
         synchronized(db) {
             JSONObject jobs=db.schedules(mobile.scope);

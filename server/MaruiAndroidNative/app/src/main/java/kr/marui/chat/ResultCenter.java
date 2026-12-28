@@ -152,7 +152,10 @@ final class ResultCenter {
             }
             if(local>0) MobileStore.open(a).updateRuns(scope,local,true,delete);
             return true;
-        },ok->refresh.run());
+        },ok->{
+            if(delete && local>0)c.transcript.device.refresh();
+            refresh.run();
+        });
     }
 
     private void addResultCard(Page p, JSONObject row, Runnable refresh) {
@@ -300,7 +303,10 @@ final class ResultCenter {
             p.save(()->{
                 MobileStore.open(a).updateRuns(scope,Long.parseLong(id.substring(6)),false,true);
                 return true;
-            },ok->after.run());
+            },ok->{
+                c.transcript.device.refresh();
+                after.run();
+            });
             return;
         }
         JSONObject body = obj("action", "delete", "confirm", true, "ids", new JSONArray().put(id));

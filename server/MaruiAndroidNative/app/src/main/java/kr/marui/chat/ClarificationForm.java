@@ -70,7 +70,7 @@ final class ClarificationForm {
     }
 
     private boolean current() {
-        int last = chat.transcript.items.size() - 1;
+        int last = chat.transcript.lastConversationIndex();
         if (last < 0 || !chat.canClarify()) return false;
         JSONObject item = chat.transcript.items.get(last);
         return "completed".equals(str(item, "status"))
