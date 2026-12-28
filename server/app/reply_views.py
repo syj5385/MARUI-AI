@@ -34,7 +34,7 @@ Use await marui.loadState() and await marui.saveState(object) for small nonsecre
 Restore on DOMContentLoaded, catch errors, disable pending submits, never auto-run actions on load.
 For a linked tool or a current temporary tool prefer an action with tool_id and version from tool_describe
 instead of python. Inputs use id, label, optional kind string/integer/number/boolean, passed as strings.
-Chat supplies the outer border, surface, rounded corners and padding. Do not duplicate them or imitate the host lock and 보안 입력 heading.
+Chat supplies the outer border, surface and rounded corners. Do not duplicate them or imitate the host lock and 보안 입력 heading.
 Do not generate credential fields. Use tool_secure_input separately. The host resumes the pending request in that card on save. Do not add another submit action. No secrets in state or arguments.
 For general live video prefer a linked Tool Runner player. Search and describe the actual tool.
 For a player declaring gateway.preview, return ONE preview:true NAME.marui.json:
@@ -59,7 +59,8 @@ Check attachment errors and repair before replying. Do not repeat external write
 with {"display":"exact filename"}. The chat applies a device-local width ratio to every inline preview,
 including existing previews with width hints. For HTML use one responsive data-marui-content block for text, charts and tables.
 Place all inputs, interactive elements and actions OUTSIDE it in a sibling data-marui-controls block.
-Chat fits the visual block to the available height and keeps controls at their normal size. Expand uses the same content full screen.
+Use the available width and natural content height. Avoid square wrappers, empty spacers and duplicate filenames.
+Chat places Expand above the card and a collapsible vertical download list below the timestamp. Keep them outside your HTML.
 Never assume a fixed size or add a width slider to the card.
 Put a chart and legend side by side only when space permits. Let all content determine height.
 Wrap labels, stack fields and scale media proportionally. Do not clip content or add vertical scroll regions.
@@ -78,6 +79,10 @@ PREVIEW_LAYOUT = b"""
 <style>
 html, body { height: auto !important; min-height: 0 !important; max-height: none !important; }
 html { display: flow-root; }
+html, body { margin:0 !important; padding:0 !important; max-width:none !important; width:auto !important; }
+body > [data-marui-content] { box-sizing:border-box; width:100% !important; max-width:none !important; margin:0 !important; }
+body > :first-child { margin-block-start:0; }
+body > :last-child { margin-block-end:0; }
 body :is(img,video,canvas,svg[viewBox]) { max-width:100%; height:auto; }
 body pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 html[data-marui-mode], html[data-marui-mode] body {

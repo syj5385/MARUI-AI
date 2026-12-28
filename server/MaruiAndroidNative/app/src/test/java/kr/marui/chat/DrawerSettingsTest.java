@@ -179,6 +179,32 @@ public class DrawerSettingsTest {
     }
 
     @Test
+    public void drawerCoversTopicComposerAndStylePickerIsCompact() {
+        a.theme.prefs.edit().putString(IntentTimeline.KEY, "intent").apply();
+        c.topics.open(true);
+        c.prompt.setText("작성 중인 질문");
+        c.view.findViewById(R.id.menu).performClick();
+        ViewGroup body = c.view.findViewById(R.id.chatBody);
+        assertEquals(View.VISIBLE, a.drawer.getVisibility());
+        assertTrue(body.indexOfChild(a.drawer) > body.indexOfChild(c.view.findViewById(R.id.chatContent)));
+        assertSame(c.topics.stage, c.topics.composer.getParent());
+        a.drawer.close(false);
+        assertEquals("작성 중인 질문", c.prompt.getText().toString());
+
+        Page p = new Page(a, "채팅창");
+        new DisplaySettings(a).cards(p);
+        View row = p.body.getChildAt(0);
+        row.measure(View.MeasureSpec.makeMeasureSpec(350, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        row.layout(0, 0, 350, row.getMeasuredHeight());
+        Dropdown style = row.findViewById(R.id.dropdown);
+        assertEquals("채팅창 스타일", style.getContentDescription());
+        assertEquals(1, style.getSelectedItemPosition());
+        assertTrue(style.getTop() - row.findViewById(R.id.label).getBottom() <= a.theme.dp(12));
+        p.close();
+    }
+
+    @Test
     public void logoutStaysBelowListsAndConfirmationCanBeCancelled() throws Exception {
         c.view.findViewById(R.id.menu).performClick();
         await(() -> !a.sessions.isEmpty());

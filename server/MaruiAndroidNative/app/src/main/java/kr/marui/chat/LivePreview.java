@@ -30,6 +30,7 @@ final class LivePreview extends Previews.Card {
         review = (LinearLayout) a.getLayoutInflater().inflate(R.layout.view_choices, body, false);
         body.addView(review);
         review.setVisibility(View.GONE);
+        root.findViewById(R.id.previewTitle).setVisibility(View.VISIBLE);
         ((TextView) root.findViewById(R.id.previewTitle)).setText("실시간 영상");
         status(direct ? "실행 중인 도구의 영상입니다. 화면을 닫아도 도구는 계속 실행됩니다." : "소리 없이 재생합니다.");
         button("실시간 보기", this::play);

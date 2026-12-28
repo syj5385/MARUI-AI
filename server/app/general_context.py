@@ -131,12 +131,40 @@ _AUXILIARY_LINES = {
 }
 
 
-def upgrade_auxiliary_guide(text):
+CARD_LAYOUT_REVISION = "content-sized-card-v1"
+_CARD_LAYOUT_LINES = {
+    "ba0c6e90ed1592ccca481b569751ad70d7e1db9ab5f19bb4199988e215032979": (
+        'Chat supplies the common card border, background, corners, and padding. Avoid duplicating the outer frame.',
+        'Chat supplies the card frame and Expand above it. Omit filenames, outer padding, duplicate frames and empty spacers.'),
+    "be8adba635646b96d38dae0a31c4870edfa96427b46117abf2b04f8c52dfa613": (
+        'Chat limits both dimensions of the inline preview to the shorter screen edge and handles scrolling. Expand removes that limit without rerunning the action.',
+        'HTML uses the selected width and grows with its content. Expand opens the same document without rerunning the action.'),
+    "896d124b6e1ee63cce4ddd76c70df9d1a8101450e4e2d26e957eedb55668bb72": (
+        'Use one shared Attachments button below a card with files.',
+        'Chat provides one Attachments button below the timestamp and lists files vertically with paperclip icons.'),
+    "e4f02e0080b5adae53523a2bdc31c2274f50663f423119110377905289ae4c5c": (
+        '카드에는 채팅창이 공통 테두리와 배경, 모서리와 안쪽 여백을 적용한다. 바깥 테두리를 중복해서 그리지 않는다.',
+        '카드 테두리와 카드 위의 펼치기 버튼은 채팅창이 제공한다. 파일명, 중복 테두리, 바깥 여백과 빈 공간을 넣지 않는다.'),
+    "4c44564b93c73a1a55c0e008dcba0b2d5a62f41178d576b27284662bc6ce8ab1": (
+        '첨부가 있으면 카드 아래 공통 ‘첨부 파일’ 버튼 하나로 파일 목록만 접고 펼친다.',
+        '채팅창은 일시 아래에 ‘첨부 파일’ 버튼 하나를 표시하고 클립 아이콘과 파일명을 세로로 나열한다.'),
+    "2ed359820e1da28ad85a2ececb345f247ac5419556acf1b66dcb86e3f8f8bfb0": (
+        '카드에는 채팅창이 공통 테두리와 배경, 모서리와 안쪽 여백을 적용한다. 바깥 테두리를 중복해서 그리지 않는다.',
+        '카드 테두리와 카드 위의 펼치기 버튼은 채팅창이 제공한다. 파일명, 중복 테두리, 바깥 여백과 빈 공간을 넣지 않는다.'),
+}
+
+GUIDE_UPDATES = (
+    (AUXILIARY_GUIDE_REVISION, (AGENTS, SCHEDULE_DOCUMENT, "instructions/skill-development.md"), _AUXILIARY_LINES),
+    (CARD_LAYOUT_REVISION, (AGENTS, "instructions/visualization.md"), _CARD_LAYOUT_LINES),
+)
+
+
+def upgrade_guide_lines(text, replacements):
     lines = []
     for line in text.splitlines(keepends=True):
         key = hashlib.sha256(line.rstrip("\r\n").encode()).hexdigest()
-        if key in _AUXILIARY_LINES:
-            line = line.replace(*_AUXILIARY_LINES[key], 1)
+        if key in replacements:
+            line = line.replace(*replacements[key], 1)
         lines.append(line)
     return "".join(lines)
 

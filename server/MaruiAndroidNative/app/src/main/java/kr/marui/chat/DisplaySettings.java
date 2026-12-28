@@ -123,7 +123,7 @@ final class DisplaySettings {
                     update.run();
                     refreshChats();
                 });
-        p.text("메시지 영역에 맞춰 최대 너비를 정합니다. 시각화 카드 본문은 대화 표시 높이의 75%에 맞춰 축소됩니다. 펼치면 전체 화면으로 볼 수 있습니다.").setTextColor(t.textMuted);
+        p.text("메시지 영역에 맞춰 최대 너비를 정합니다. HTML 시각화 카드는 설정한 너비에 맞춰 내용만큼 세로로 늘어납니다. 펼치면 전체 화면으로 볼 수 있습니다.").setTextColor(t.textMuted);
         p.slider(
                 "카드 글자 크기",
                 12,
