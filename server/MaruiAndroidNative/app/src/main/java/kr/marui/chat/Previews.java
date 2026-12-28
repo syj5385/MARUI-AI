@@ -169,7 +169,7 @@ final class Previews {
             parent.addView(root, lp);
             a.theme.paint(root);
             if (!root.bounded) {
-                root.setBackground(a.theme.shape(a.theme.bgSurface, 16, true));
+                root.setBackground(a.theme.shape(android.graphics.Color.TRANSPARENT, 16, true));
                 root.setPadding(a.theme.dp(14), a.theme.dp(12), a.theme.dp(14), a.theme.dp(12));
                 root.setClipToOutline(true);
             }

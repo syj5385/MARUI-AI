@@ -416,6 +416,9 @@ public class PreviewTest {
         await(() -> cards.cache.get("html:" + path) instanceof HtmlPreview h && h.web != null);
         HtmlPreview card = (HtmlPreview) cards.cache.get("html:" + path);
         String document = Shadows.shadowOf(card.web).getLastLoadDataWithBaseURL().data;
+        assertEquals(Color.TRANSPARENT, ((android.graphics.drawable.GradientDrawable)
+                card.body.getBackground()).getColor().getDefaultColor());
+        assertTrue(document.contains("html,body,iframe{background:transparent}"));
         assertTrue(document.contains("sandbox=\"allow-scripts\""));
         assertTrue(
                 document.contains(
@@ -558,6 +561,20 @@ public class PreviewTest {
             assertEquals(a.theme.dp(12), selected.body.getPaddingTop());
         }
         assertTrue(api.writes.isEmpty());
+    }
+
+    @Test
+    public void onlyHtmlDownloadsUseCurrentTheme() {
+        JSONObject file = obj("url",path,"name","summary.html","preview","ui");
+        for (boolean dark : new boolean[]{false,true}) {
+            a.theme.dark = dark;
+            a.media.save(file);
+            assertEquals(path+"?save_theme="+(dark ? "dark" : "light"), a.media.saving);
+        }
+        for (String kind : new String[]{"image","interactive","video",""}) {
+            a.media.save(obj("url",path,"name","original","preview",kind));
+            assertEquals(path,a.media.saving);
+        }
     }
 
     @Test

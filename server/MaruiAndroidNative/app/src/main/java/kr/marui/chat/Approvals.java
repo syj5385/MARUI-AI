@@ -278,7 +278,7 @@ final class Approvals {
         LinearLayout card =
                 (LinearLayout) a.getLayoutInflater().inflate(R.layout.item_approval, parent, false);
         parent.addView(card);
-        card.setTag("card");
+        card.setTag("chat-outline");
         int pad = a.theme.dp(12);
         card.setPadding(pad, pad, pad, pad);
         s.host = new WeakReference<>(card);

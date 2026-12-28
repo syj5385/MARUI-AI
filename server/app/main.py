@@ -5378,7 +5378,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/artifacts/{position}")
-    async def download_artifact(session_id: str, turn_id: str, position: int, request: Request, preview: bool = False, original_image: bool = False, thumb: bool = False, who=Owner):
+    async def download_artifact(session_id: str, turn_id: str, position: int, request: Request,
+                                preview: bool = False, original_image: bool = False, thumb: bool = False,
+                                save_theme: Literal["light", "dark"] | None = None, who=Owner):
+        suffix = b""
         async with db.lock:
             await session_row_for_member(who["owner_id"], session_id)
             if re.fullmatch("turn_[0-9a-f]{32}",turn_id):
@@ -5398,8 +5401,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         raise ApiError("artifact_not_found",404)
             await turn_row(session_id, turn_id)
             if not preview and not original_image and not thumb:
-                info = await db.one("SELECT name,length(data) AS size FROM reply_artifacts WHERE turn_id=? AND position=?",
+                info = await db.one("""SELECT name,length(data) AS size, mime FROM reply_artifacts
+                    LEFT JOIN reply_views USING(turn_id,position) WHERE turn_id=? AND position=?""",
                                     (turn_id,position))
+                if info and info["mime"] == "text/html" and save_theme:
+                    suffix = reply_views.download_style(save_theme)
                 if info and info["size"] > 1024**2:
                     async def chunks():
                         for offset in range(0,info["size"],1024**2):
@@ -5412,8 +5418,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             if not part:
                                 return
                             yield part["data"]
+                        if suffix:
+                            yield suffix
                     return StreamingResponse(chunks(),media_type="application/octet-stream",headers={
-                        "Content-Length":str(info["size"]),"Content-Disposition":artifact_disposition(info["name"]),
+                        "Content-Length":str(info["size"] + len(suffix)),"Content-Disposition":artifact_disposition(info["name"]),
                         "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",
                         "Cross-Origin-Resource-Policy":"same-origin"})
             artifact = await db.one(
@@ -5485,7 +5493,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 return Response(status_code=304, headers=headers)
         else:
             headers["Cache-Control"] = "private, no-store"
-        return Response(artifact["data"], media_type=mime, headers=headers)
+        return Response(artifact["data"] + suffix, media_type=mime, headers=headers)
 
     def merge_turn_inputs(running_row, queued_row):
         def unpack(raw):

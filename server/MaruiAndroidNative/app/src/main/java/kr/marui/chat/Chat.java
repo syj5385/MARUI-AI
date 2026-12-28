@@ -456,10 +456,6 @@ final class Chat {
         plan.setContentDescription(draft.plan ? "Plan 켜짐" : "Plan 꺼짐");
         plan.setTextColor(draft.plan ? a.theme.secondarySoftReadable : a.theme.textMuted);
         plan.setTypeface(a.theme.face, draft.plan ? Typeface.BOLD : Typeface.NORMAL);
-        plan.setBackground(
-                draft.plan
-                        ? a.theme.pill(a.theme.secondarySoft, a.theme.secondary)
-                        : a.theme.pill(a.theme.bgSubtle, a.theme.border));
         plan.setSelected(draft.plan);
         plan.setEnabled(!external && !sending);
         TextView model = view.findViewById(R.id.model);
@@ -490,7 +486,6 @@ final class Chat {
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         model.setText(modelText);
         model.setContentDescription("모델 및 추론 수준 · " + shortModel + " · " + level);
-        model.setBackground(a.theme.shape(a.theme.bgSubtle, 14, true));
         model.setTextColor(a.theme.textMain);
         TextView note = view.findViewById(R.id.note);
         note.setText(
@@ -693,7 +688,8 @@ final class Chat {
             }
         }
         if (!topics.enabled()) collapse(false);
-        else topics.open(topics.hasDraft());
+        else if (id.isEmpty()) topics.open(false);
+        else topics.close(false);
         files();
         queue();
         bottom();

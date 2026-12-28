@@ -292,6 +292,11 @@ public class ServerUpdateTest {
             host.removeAllViews();
             reviews.mount(host, "/approval", data, false);
             assertEquals(View.VISIBLE, host.findViewById(R.id.approvalRaw).getVisibility());
+            View frame = (View) host.findViewById(R.id.approvalTitle).getParent();
+            assertEquals(android.graphics.Color.TRANSPARENT,
+                    ((android.graphics.drawable.GradientDrawable) frame.getBackground()).getColor().getDefaultColor());
+            assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(
+                    find(host, "이번만 허용").getCurrentTextColor(), t.bgBase) >= 4.5);
             assertTrue(
                     androidx.core.graphics.ColorUtils.calculateContrast(
                                     find(host, "이번만 허용").getCurrentTextColor(), t.surface)

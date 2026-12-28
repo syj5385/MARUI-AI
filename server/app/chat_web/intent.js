@@ -212,11 +212,15 @@ const intentTimeline = (() => {
   }
   function enter() {
     if (!enabled(selected)) return;
-    if (el("chat-settings").open) {
-      el("chat-settings").addEventListener("close",()=> {
-        if (enabled(selected) && phase==="closed") openSheet(hasDraft());
-      },{once:true});
-    } else openSheet(hasDraft());
+    if (selected?.session_id) {
+      closeSheet(false);
+      return;
+    }
+    const start = () => {
+      if (!selected?.session_id && enabled(selected) && phase==="closed") openSheet(false);
+    };
+    if (el("chat-settings").open) el("chat-settings").addEventListener("close",start,{once:true});
+    else start();
   }
 
   function ordered(history) {
@@ -346,6 +350,30 @@ const intentTimeline = (() => {
     first.value = e.chip?.keywords?.[0] || "";
     second.value = e.chip?.keywords?.[1] || "";
     error.hidden = true;
+    const fields = [heading, first, second];
+    const original = fields.map(field => field.value);
+    const preview = el("intent-preview"), sample = node("div"), caption = node("b"), tags = node("small");
+    sample.append(caption,tags);
+    preview.replaceChildren(e.path.parentNode.cloneNode(true), sample, node("time","",e.toggle.textContent));
+    function refresh() {
+      error.hidden = true;
+      caption.textContent = heading.value.trim() || "제목";
+      tags.textContent = [first, second].map(f=>f.value.trim()).filter(Boolean).map(w=>"#"+w).join("  ");
+      fields.forEach((field,i)=>{
+        const count = [...field.value].length, max = i ? 16 : 40;
+        const counter = el(["intent-title-count","intent-first-count","intent-second-count"][i]);
+        counter.textContent = count + " / " + max;
+        counter.classList.toggle("over-limit",count>max);
+      });
+    }
+    form.oninput = refresh;
+    el("intent-restore").onclick = () => {
+      fields.forEach((field,i)=>field.value=original[i]);
+      refresh();
+    };
+    el("intent-clear").onclick = () => { heading.value=""; refresh(); heading.focus(); };
+    el("intent-close").onclick = () => dialog.close();
+    refresh();
     function invalid(field, message) {
       error.textContent = message;
       error.hidden = false;
@@ -355,6 +383,8 @@ const intentTimeline = (() => {
     dialog.oncancel = event => { if (save.disabled) event.preventDefault(); };
     dialog.onclose = () => {
       form.onsubmit = cancel.onclick = dialog.oncancel = dialog.onclose = null;
+      form.oninput = el("intent-restore").onclick = el("intent-close").onclick = el("intent-clear").onclick = null;
+      preview.replaceChildren();
       form.reset();
       popModalHistoryFor([dialog.id]);
     };
@@ -390,7 +420,7 @@ const intentTimeline = (() => {
     };
     dialog.showModal();
     pushModalHistory(dialog.id);
-    heading.select();
+    form.querySelector(".decision-body").scrollTop = 0;
   }
 
   function mount(e) {
@@ -424,9 +454,9 @@ const intentTimeline = (() => {
     if (stamp) e.toggle.setAttribute("data-time",stamp);
     e.tags = node("div","intent-words");
     const actions = node("div","intent-actions");
-    const copy = node("button","", "원문 복사");
+    const copy = window.actionIcon(node("button"),"copy","원문 복사");
     bindMessageCopy(copy, e.user.querySelector(".content"), "원문");
-    const resend = button("", "다시 보내기", () => {
+    const resend = button("", "", () => {
       const prompt = el("prompt");
       if (prompt.value && prompt.value !== e.input && !confirm("작성 중인 내용을 이 질문으로 바꿀까요?")) return;
       openSheet(true);
@@ -434,7 +464,8 @@ const intentTimeline = (() => {
       prompt.dispatchEvent(new Event("input", {bubbles:true}));
       expandAndFocusPrompt();
     });
-    const edit = e.edit = button("intent-edit", "편집", () => editChip(e));
+    window.actionIcon(resend, "reload", "다시 보내기");
+    const edit = e.edit = window.actionIcon(button("intent-edit", "", () => editChip(e)), "edit", "편집");
     edit.setAttribute("aria-haspopup","dialog");
     actions.append(copy,resend,edit);
     const tools = node("div","intent-tools");
@@ -458,7 +489,14 @@ const intentTimeline = (() => {
     for (const e of roots.values()) {
       const parent = roots.get(e.parent);
       if (!parent || parent === e || !e.group) continue;
-      e.group.classList.add("intent-follow");
+      if (!e.group.classList.contains("intent-follow")) {
+        e.group.classList.add("intent-follow");
+        const time = e.user.querySelector(".message-time");
+        if (time?.dateTime) {
+          time.title = time.textContent;
+          time.textContent = e.toggle.textContent;
+        }
+      }
       e.original.hidden = false;
       e.answer.hidden = false;
       if (e.group.parentNode !== parent.children) move(parent.children,e.group);
@@ -467,6 +505,11 @@ const intentTimeline = (() => {
     }
   }
   function restore(e) {
+    const time = e.user.querySelector(".message-time");
+    if (time?.title && e.group.classList.contains("intent-follow")) {
+      time.textContent = time.title;
+      time.removeAttribute("title");
+    }
     for (const item of [e.user,e.user._attachedMedia,e.assistant]) {
       if (item) move(e.anchor.parentNode,item,e.anchor);
     }

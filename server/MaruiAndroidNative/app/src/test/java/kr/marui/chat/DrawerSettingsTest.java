@@ -811,6 +811,9 @@ public class DrawerSettingsTest {
         assertEquals(View.VISIBLE, a.drawer.getVisibility());
         assertEquals(a.theme.chatChrome, ((android.graphics.drawable.ColorDrawable) a.drawer.menu.p.body.getBackground()).getColor());
 
+        assertEquals(a.theme.chatChrome, ((android.graphics.drawable.ColorDrawable)
+                a.drawer.panel.findViewById(R.id.bottom).getBackground()).getColor());
+
         // 6. Opening Settings and closing via X or Back keeps drawer open
         a.drawer.panel.findViewById(R.id.settings).performClick();
         idle();

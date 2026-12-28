@@ -19,13 +19,13 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=muted-palettes-1">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=intent-editor-1">
+  <link rel="stylesheet" href="/conversions/style.css?v=chip-icons-1">
   <script src="/conversions/theme.js?v=muted-palettes-1"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/intent.js?v=intent-editor-1"></script>
-  <script defer src="/conversions/app.js?v=intent-editor-1"></script>
+  <script defer src="/conversions/intent.js?v=chip-icons-1"></script>
+  <script defer src="/conversions/app.js?v=transparent-cards-2"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
@@ -1184,15 +1184,24 @@
   </dialog>
 
   <dialog id="intent-editor" class="decision-dialog" aria-labelledby="intent-editor-heading">
-    <h2 id="intent-editor-heading">요청 칩 편집</h2>
     <form id="intent-edit-form" class="decision-form" autocomplete="off">
+      <div class="intent-edit-header">
+        <h2 id="intent-editor-heading">요청 칩 편집</h2>
+        <button type="button" id="intent-restore">원문 복원</button>
+        <button type="button" id="intent-close" aria-label="닫기">×</button>
+      </div>
       <div class="decision-body fields">
-        <label for="intent-edit-title">제목 <span class="muted">최대 40자</span></label>
-        <input id="intent-edit-title" required autofocus enterkeyhint="next">
-        <label for="intent-edit-first">키워드 <span class="muted">선택 · 각 16자</span></label>
+        <strong class="muted">실시간 칩 미리보기</strong>
+        <div class="intent-sample"><div id="intent-preview"></div></div>
+        <label for="intent-edit-title">제목 <span class="muted" id="intent-title-count"></span></label>
+        <div class="intent-edit-field">
+          <input id="intent-edit-title" required placeholder="제목" enterkeyhint="next">
+          <button type="button" id="intent-clear" aria-label="제목 지우기">×</button>
+        </div>
+        <label for="intent-edit-first">키워드 <span class="muted">(선택 · 최대 2개, 각 16자)</span></label>
         <div class="intent-keyword-fields">
-          <input id="intent-edit-first" aria-label="키워드 1" placeholder="키워드 1" enterkeyhint="next">
-          <input id="intent-edit-second" aria-label="키워드 2" placeholder="키워드 2" enterkeyhint="done">
+          <div><div class="intent-edit-field"><b>#</b><input id="intent-edit-first" aria-label="키워드 1" placeholder="키워드 1" enterkeyhint="next"></div><small id="intent-first-count"></small></div>
+          <div><div class="intent-edit-field"><b>#</b><input id="intent-edit-second" aria-label="키워드 2" placeholder="키워드 2" enterkeyhint="done"></div><small id="intent-second-count"></small></div>
         </div>
         <p id="intent-edit-error" class="feedback" role="alert" hidden></p>
       </div>

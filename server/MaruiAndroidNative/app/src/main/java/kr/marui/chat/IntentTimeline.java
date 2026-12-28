@@ -150,24 +150,81 @@ final class IntentTimeline {
     private static void editChip(Chat c, JSONObject turn, String label) {
         String sid = c.sid(), id = str(turn, "turn_id"), path = c.turn(turn) + "/intent-chip";
         JSONArray words = arr(child(turn, "intent_chip"), "keywords");
-        Page page = new Page(c.a, "요청 칩 편집", Page.Size.COMPACT);
-        page.page.findViewById(R.id.back).setVisibility(View.GONE);
-        page.page.findViewById(R.id.close).setVisibility(View.GONE);
-        page.page.findViewById(R.id.pageTitle).setPadding(page.t.dp(16), 0, 0, 0);
-        // LengthFilter counts UTF-16 units. Validate the actual character count on save.
+        Page page = new Page(c.a, "요청 칩 편집", Page.Size.SHEET);
+        Appearance t = page.t;
+        page.page.findViewById(R.id.close).setOnClickListener(v -> { if (!page.saving) page.close(); });
+        LinearLayout header = page.page.findViewById(R.id.pageHeader);
+        TextView restore = text(c, "원문 복원", .82f, t.textMuted);
+        restore.setBackground(t.pill(t.bgSubtle, 0));
+        restore.setPadding(t.dp(10), 0, t.dp(10), 0);
+        header.addView(restore, header.indexOfChild(page.page.findViewById(R.id.close)),
+                new LinearLayout.LayoutParams(-2, t.dp(36)));
+
+        page.body.addView(text(c, "실시간 칩 미리보기", .82f, t.textMuted));
+        LinearLayout sample = new LinearLayout(c.a);
+        sample.setGravity(Gravity.CENTER_VERTICAL);
+        sample.setPadding(t.dp(12), t.dp(12), t.dp(12), t.dp(12));
+        sample.setBackground(t.shape(t.bgBase, 14, true));
+        LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(-1, -2);
+        space.setMargins(0, t.dp(8), 0, t.dp(14));
+        page.body.addView(sample, space);
+        TextView icon = text(c, symbol(str(child(turn,"intent_chip"),"icon")), 1f, t.approvalEmphasis);
+        icon.setBackground(t.shape(t.primarySoft, 6, false));
+        icon.setGravity(Gravity.CENTER);
+        sample.addView(icon, t.dp(26), t.dp(26));
+        LinearLayout labels = new LinearLayout(c.a);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(t.dp(8), 0, t.dp(8), 0);
+        sample.addView(labels, new LinearLayout.LayoutParams(0,-2,1));
+        TextView preview = text(c, "", 1f, t.textMain);
+        TextView tags = text(c, "", .82f, t.approvalAction);
+        labels.addView(preview);
+        labels.addView(tags);
+        String time = Transcript.time(str(turn,"created_at"));
+        sample.addView(text(c, time.substring(Math.max(0,time.length()-5)), .8f, t.textMuted));
+
+        LinearLayout caption = new LinearLayout(c.a);
+        page.body.addView(caption,-1,-2);
+        caption.addView(text(c,"제목",.94f,t.textMain),new LinearLayout.LayoutParams(0,-2,1));
+        TextView titleCount = text(c,"",.82f,t.textMuted);
+        caption.addView(titleCount);
+        LinearLayout titleBox = new LinearLayout(c.a);
+        titleBox.setGravity(Gravity.CENTER_VERTICAL);
+        page.body.addView(titleBox,-1,-2);
         int end = label.offsetByCodePoints(0, Math.min(40, label.codePointCount(0, label.length())));
-        EditText title = page.input("제목 · 최대 40자", label.substring(0, end), 80);
-        EditText first = page.input("키워드 · 선택 · 각 16자", words.optString(0, ""), 32);
-        EditText second = page.input("", words.optString(1, ""), 32);
-        for (EditText field : new EditText[]{title, first, second}) field.setSingleLine(true);
-        title.setContentDescription("제목");
-        title.setSelectAllOnFocus(true);
-        first.setHint("키워드 1");
-        second.setHint("키워드 2");
-        first.setContentDescription("키워드 1");
-        second.setContentDescription("키워드 2");
-        page.action("취소", page::close);
-        page.action("저장", () -> {
+        EditText title = chipField(page,titleBox,"제목",label.substring(0,end),40,titleCount);
+        TextView clear = text(c,"×",1.2f,t.textMuted);
+        clear.setContentDescription("제목 지우기");
+        clear.setGravity(Gravity.CENTER);
+        clear.setOnClickListener(v -> { title.setText(""); title.requestFocus(); });
+        titleBox.addView(clear,t.dp(40),t.dp(44));
+        TextView hint = text(c,"키워드 (선택 · 최대 2개, 각 16자)",.84f,t.textMuted);
+        hint.setPadding(0,t.dp(14),0,t.dp(6));
+        page.body.addView(hint);
+        LinearLayout columns = new LinearLayout(c.a);
+        page.body.addView(columns,-1,-2);
+        EditText first = keywordField(c,page,columns,words.optString(0,""),1);
+        EditText second = keywordField(c,page,columns,words.optString(1,""),2);
+        Runnable refresh = () -> {
+            String name = title.getText().toString().trim();
+            preview.setText(name.isEmpty() ? "제목" : name);
+            StringBuilder line = new StringBuilder();
+            for (EditText field : new EditText[]{first,second}) {
+                String value = field.getText().toString().trim();
+                if (!value.isEmpty()) line.append("#").append(value).append("  ");
+            }
+            tags.setText(line.toString().trim());
+            tags.setVisibility(line.length()==0 ? View.GONE : View.VISIBLE);
+        };
+        for (EditText field : new EditText[]{title,first,second}) VaultLinks.watch(field,refresh);
+        refresh.run();
+        restore.setOnClickListener(v -> {
+            title.setText(label.substring(0,end));
+            first.setText(words.optString(0,""));
+            second.setText(words.optString(1,""));
+        });
+        Button cancel = page.action("취소", page::close);
+        Button save = page.action("저장", () -> {
             String name = title.getText().toString().trim();
             if (name.isEmpty() || name.codePointCount(0, name.length()) > 40) {
                 title.setError("제목을 1~40자로 입력하세요.");
@@ -195,6 +252,95 @@ final class IntentTimeline {
                 c.transcript.refreshRow(index);
             });
         });
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0,t.dp(48),1);
+        left.setMarginEnd(t.dp(10));
+        cancel.setLayoutParams(left);
+        cancel.setBackground(t.shape(t.bgSubtle,12,false));
+        cancel.setTextColor(t.textMain);
+        save.setLayoutParams(new LinearLayout.LayoutParams(0,t.dp(48),2));
+        save.setBackground(t.shape(t.primary,12,false));
+        save.setTextColor(t.primaryContrast);
+    }
+
+    private static EditText keywordField(Chat c, Page p, LinearLayout row, String value, int index) {
+        Appearance t = p.t;
+        LinearLayout column = new LinearLayout(c.a);
+        column.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,-2,1);
+        if (index==2) lp.setMarginStart(t.dp(8));
+        row.addView(column,lp);
+        LinearLayout box = new LinearLayout(c.a);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        column.addView(box,-1,-2);
+        TextView hash = text(c,"#",1f,t.approvalAction);
+        hash.setPadding(t.dp(10),0,0,0);
+        box.addView(hash);
+        TextView counter = text(c,"",.78f,t.textMuted);
+        counter.setGravity(Gravity.END);
+        column.addView(counter,-1,-2);
+        return chipField(p,box,"키워드 "+index,value,16,counter);
+    }
+
+    private static EditText chipField(Page p, LinearLayout box, String name, String value, int limit, TextView count) {
+        Appearance t = p.t;
+        box.setBackground(t.shape(t.bgSubtle,12,true));
+        EditText field = (EditText)p.a.getLayoutInflater().inflate(R.layout.item_input,box,false);
+        t.paint(field);
+        field.setBackground(null);
+        field.setSaveEnabled(false);
+        field.setSingleLine(true);
+        field.setHint(name);
+        field.setContentDescription(name);
+        field.setPadding(t.dp(8),0,t.dp(4),0);
+        box.addView(field,new LinearLayout.LayoutParams(0,-2,1));
+        VaultLinks.watch(field,()->{
+            String input = field.getText().toString();
+            int n = input.codePointCount(0,input.length());
+            count.setText(n+" / "+limit);
+            count.setTextColor(n>limit ? t.danger : t.textMuted);
+        });
+        field.setText(value);
+        return field;
+    }
+
+    // Follow-ups are separate child views. The marker ends with the request, before the answer.
+    static void styleFollowUp(LinearLayout request, Appearance t) {
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) request.getLayoutParams();
+        lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        lp.gravity = Gravity.START;
+        android.graphics.drawable.LayerDrawable rail = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(t.primary)});
+        rail.setLayerWidth(0, Math.max(1, t.dp(2)));
+        rail.setLayerGravity(0, Gravity.START | Gravity.FILL_VERTICAL);
+        request.setBackground(rail);
+        request.setPaddingRelative(t.dp(10), 0, 0, t.dp(4));
+        TextView author = request.findViewById(R.id.author);
+        author.setText("나");
+        author.setTextColor(t.approvalEmphasis);
+        author.setBackground(t.shape(t.primarySoft, 5, false));
+        author.setPadding(t.dp(6), t.dp(2), t.dp(6), t.dp(2));
+        TextView stamp = request.findViewById(R.id.time);
+        String time = stamp.getText().toString();
+        stamp.setContentDescription(time);
+        stamp.setText(time.substring(Math.max(0, time.length() - 5)));
+        stamp.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        TextView text = request.findViewById(R.id.requestText);
+        text.setTypeface(t.face, Typeface.BOLD);
+        text.setTextSize(t.cardFont);
+        request.<ImageButton>findViewById(R.id.copy).setColorFilter(t.approvalAction);
+    }
+
+    private static void chipAction(Chat c, LinearLayout tools, int icon, String label, Runnable run) {
+        Appearance t = c.a.theme;
+        ImageButton action = new ImageButton(c.a);
+        action.setBackground(null);
+        action.setPadding(0,0,0,0);
+        action.setImageResource(icon);
+        action.setColorFilter(t.approvalAction);
+        action.setContentDescription(label);
+        action.setTooltipText(label);
+        action.setOnClickListener(v -> run.run());
+        tools.addView(action, t.dp(40), t.dp(36));
     }
 
     static void bind(Chat c, MessageLayout row, JSONObject turn, String input) {
@@ -207,7 +353,7 @@ final class IntentTimeline {
         pin.setVisibility(View.VISIBLE);
         pin.setBackgroundColor(t.bgBase);
         pin.setOutlineProvider(null); // z-order above the answer, without an elevation shadow
-        pin.setPadding(0,t.dp(5),0,t.dp(5));
+        pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(5));
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(t.shape(t.secondarySoft, 17, false));
@@ -241,15 +387,9 @@ final class IntentTimeline {
         });
         LinearLayout tools = new LinearLayout(c.a);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(t.dp(25),0,0,0);
-        TextView copy = text(c,"원문 복사",.8f,t.approvalAction);
-        copy.setMinHeight(t.dp(27));
-        copy.setOnClickListener(v -> c.a.copy(input));
-        tools.addView(copy,-2,-2);
-        TextView resend = text(c,"다시 보내기",.8f,t.approvalAction);
-        resend.setMinHeight(t.dp(27));
-        resend.setPadding(t.dp(12),0,0,0);
-        resend.setOnClickListener(v -> {
+        tools.setPadding(t.dp(16),0,0,0);
+        chipAction(c, tools, R.drawable.ic_copy, "원문 복사", () -> c.a.copy(input));
+        chipAction(c, tools, R.drawable.ic_reload, "다시 보내기", () -> {
             Runnable fill = () -> {
                 c.prompt.setText(input);
                 c.expand();
@@ -258,12 +398,8 @@ final class IntentTimeline {
                 Page.confirm(c.a,"작성 중인 내용을 이 질문으로 바꿀까요?", "바꾸기", fill);
             else fill.run();
         });
-        tools.addView(resend,-2,-2);
-        TextView edit = text(c, "편집", .8f, t.approvalAction);
-        edit.setMinHeight(t.dp(27));
-        edit.setPadding(t.dp(12), 0, 0, 0);
-        edit.setOnClickListener(v -> editChip(c, turn, label));
-        if (str(turn, "intent_parent").isEmpty()) tools.addView(edit, -2, -2);
+        if (str(turn, "intent_parent").isEmpty())
+            chipAction(c, tools, R.drawable.ic_edit, "편집", () -> editChip(c, turn, label));
         card.addView(new ToolRow(c,tools,arr(chip,"keywords")),-1,-2);
 
         // The raw text, files and photos stay inside the question, even while pinned.
@@ -291,7 +427,7 @@ final class IntentTimeline {
         original.setPadding(t.dp(16),0,0,0);
         original.addView(body,-1,-2);
         TextView request = raw.findViewById(R.id.requestText);
-        request.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, copy.getTextSize());
+        request.setTextSize(t.font * .8f);
         request.setTypeface(t.face, Typeface.NORMAL);
         card.addView(original,1,new LinearLayout.LayoutParams(-1,-2));
 
@@ -328,7 +464,7 @@ final class IntentTimeline {
             mark.setColorFilter(folded ? t.approvalAction : t.primaryContrast);
             mark.setBackground(t.shape(folded?t.bgSurface:t.primary,12,false));
             card.setContentDescription(stamp+(folded?" AI 답변 펼치기":" AI 답변 접기"));
-            pin.setPadding(0,t.dp(5),0,t.dp(folded?15:5));
+            pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(folded?15:5));
         };
         title.setOnClickListener(v->{
             c.a.account.edit().putBoolean(key+":raw",raw.getVisibility()!=View.VISIBLE).apply();

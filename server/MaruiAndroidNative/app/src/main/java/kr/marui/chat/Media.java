@@ -607,7 +607,10 @@ final class Media {
     }
 
     void save(JSONObject f) {
-        download(str(f, "url"), str(f, "name", "첨부"), false);
+        String path = str(f, "url");
+        if ("ui".equals(str(f, "preview")) && Gateway.artifact(path))
+            path += "?save_theme=" + (a.theme.dark ? "dark" : "light");
+        download(path, str(f, "name", "첨부"), false);
     }
 
     void download(String path, String name, boolean share) {

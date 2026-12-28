@@ -224,6 +224,7 @@ class Gateway {
     }
 
     private void validateDownload(String path) throws IOException {
+        if (path.matches(TURN + "/artifacts/[0-9]+[?]save_theme=(light|dark)")) return;
         if (!path.matches(
                 "/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+|images/(assistant|user)/[0-9]+|uploads/[0-9]+)(\\?(preview=true(&thumb=true)?|original_image=true|thumb=true))?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export[?]skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update[.]md|/v1/android/update/apk"))
             throw new IOException("올바른 첨부 주소가 아닙니다.");

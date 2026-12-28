@@ -388,6 +388,7 @@ final class Appearance {
             case "secondary-soft" -> v.setBackground(strokeShape(secondarySoft, 12, border));
             case "memory-card" -> v.setBackground(accentLeftCard(bgSurface, secondary, 12));
             case "danger-btn" -> v.setBackground(strokeShape(dangerSoft, 12, danger));
+            case "chat-outline" -> v.setBackground(shape(Color.TRANSPARENT, 16, true));
             case "card", "card-list" -> v.setBackground(shape(bgSurface, 16, true));
             case "composer" -> v.setBackground(shape(bgSurface, 20, true));
             case "field" ->
@@ -499,7 +500,6 @@ final class Appearance {
         if (v instanceof ImageButton b) {
             b.setColorFilter(b.getId() == R.id.send ? chatSendContrast : textMain);
             if (b.getId() == R.id.send) b.setBackground(pill(chatSend, 0));
-            if (b.getId() == R.id.attach) b.setBackground(pill(bgSubtle, border));
             if (b.getId() == R.id.swap) b.setBackground(shape(bgSurface, 24, true));
         }
         if (v instanceof ImageView i && (v.getId() == R.id.cat || v.getId() == R.id.homeCat)) {
@@ -507,6 +507,8 @@ final class Appearance {
             int tint = v.getId() == R.id.homeCat ? approvalEmphasis : readable(primary, bgBase, textMain);
             i.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
         }
+        if (v.getId() == R.id.attach || v.getId() == R.id.plan || v.getId() == R.id.model)
+            v.setBackground(null);
         if (v.isClickable() && (v instanceof Button || v instanceof ImageButton)) {
             v.setForeground(
                     new RippleDrawable(

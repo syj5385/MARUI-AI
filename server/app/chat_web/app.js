@@ -2084,7 +2084,13 @@ function sendCardTheme(frame) {
   }, "*");
 }
 
+function syncCardDownload(link) {
+  const mode = document.documentElement.dataset.mode === "dark" ? "dark" : "light";
+  link.href = appendUrlQuery(link.dataset.cardDownload, "save_theme=" + mode);
+}
+
 function syncCardThemes() {
+  document.querySelectorAll("a[data-card-download]").forEach(syncCardDownload);
   document.querySelectorAll("iframe.reply-preview").forEach(sendCardTheme);
 }
 window.addEventListener("marui-theme-change", syncCardThemes);
@@ -2886,6 +2892,10 @@ function appendDownloads(article, files = [], eager = true) {
     } else {
       link.href = file.url;
       link.download = file.name;
+      if (file.preview === "ui") {
+        link.dataset.cardDownload = file.url;
+        syncCardDownload(link);
+      }
     }
     if (file.preview_unavailable) {
       entry.append(node("p", "preview-error", "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인해야 합니다. 이 화면에서는 저장할 수 없습니다."));
@@ -3119,6 +3129,7 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
   const isHuman = role === "user" || role === "peer";
   const article = node("article", "message " + role);
   const header = node("header", "", role === "peer" ? (senderLabel || "친구") : role === "user" ? "나" : names[selected?.backend] || "응답");
+  if (role === "user") header.replaceChildren(node("span", "message-author", "나"));
   const timeEl = node("time", "message-time");
   const text = node("div", "content");
   renderMessage(text, content);

@@ -16,6 +16,7 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "ko-rKR-w390dp-h820dp")
 public class IntentTimelineTest {
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test public void independentTogglesAndGroupedHistory() {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a = controller.get();
@@ -29,7 +30,7 @@ public class IntentTimelineTest {
                     "intent_chip",chip,"message",obj("content","회의는 2시입니다.\n".repeat(50))),false);
             tr.upsert(obj("turn_id","next","status","completed","input",obj("content","날씨"),
                     "message",obj("content","맑음")),false);
-            tr.upsert(obj("turn_id","reply","intent_parent","root","status","completed",
+            tr.upsert(obj("turn_id","reply","intent_parent","root","status","completed","created_at","2026-12-28T15:15:00Z",
                     "input",obj("content","어디서?"),"message",obj("content","회의실")),false);
             Transcript.Cell cell = tr.onCreateViewHolder(c.list,0);
             MessageLayout row = (MessageLayout)cell.itemView;
@@ -46,12 +47,30 @@ public class IntentTimelineTest {
             LinearLayout line = (LinearLayout)card.getChildAt(0);
             View title = line.getChildAt(1), raw = row.findViewById(R.id.user);
             assertEquals(1,row.<LinearLayout>findViewById(R.id.intentChildren).getChildCount());
+            View follow = Transcript.childRow(row, "reply");
+            View question = follow.findViewById(R.id.user);
+            assertTrue(question.getBackground() instanceof android.graphics.drawable.LayerDrawable);
+            assertEquals(follow.getWidth(), question.getWidth());
+            assertEquals("나", follow.<android.widget.TextView>findViewById(R.id.author).getText().toString());
+            android.widget.TextView followText = follow.findViewById(R.id.requestText);
+            assertTrue(followText.getTypeface().isBold() || followText.getPaint().isFakeBoldText());
+            assertEquals(Math.round(a.theme.dp(5) / 3f), header.getPaddingTop());
+            assertTrue(follow.<android.widget.TextView>findViewById(R.id.time).getText().length() == 5);
+            assertTrue(follow.findViewById(R.id.copy).hasOnClickListeners());
             assertEquals(View.GONE,raw.getVisibility());
             assertTrue(line.getChildAt(0) instanceof android.widget.ImageView);
             assertNotNull(((android.widget.TextView)title).getCompoundDrawablesRelative()[2]);
             LinearLayout tools = (LinearLayout)((android.view.ViewGroup)card.getChildAt(2)).getChildAt(0);
             assertEquals(View.VISIBLE, tools.getVisibility());
-            assertEquals("다시 보내기", ((android.widget.TextView)tools.getChildAt(1)).getText());
+            String[] labels = {"원문 복사","다시 보내기","편집"};
+            assertEquals(labels.length,tools.getChildCount());
+            for (int i=0; i<labels.length; i++) {
+                android.widget.ImageButton action = (android.widget.ImageButton)tools.getChildAt(i);
+                assertNotNull(action.getDrawable());
+                assertEquals(labels[i],action.getContentDescription());
+                assertEquals(labels[i],action.getTooltipText());
+                assertTrue(action.hasOnClickListeners());
+            }
             tools.getChildAt(1).performClick();
             assertEquals("일정 알려줘",c.prompt.getText().toString());
             assertEquals(3,tr.items.size());
@@ -60,7 +79,7 @@ public class IntentTimelineTest {
             assertTrue(card.getChildAt(1) instanceof android.widget.ScrollView);
             android.widget.TextView request = raw.findViewById(R.id.requestText);
             assertFalse(request.getTypeface().isBold());
-            assertEquals(((android.widget.TextView)tools.getChildAt(0)).getTextSize(), request.getTextSize(),.1f);
+            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.8f, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
             assertNull(raw.getBackground());
             assertEquals(View.GONE,raw.findViewById(R.id.meta).getVisibility());
             card.performClick();
@@ -92,6 +111,8 @@ public class IntentTimelineTest {
             a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
             Chat c = a.primary;
             c.topics.sync();
+            assertEquals(Math.round(c.topics.topPadding / 3f), c.list.getPaddingTop());
+            assertEquals(c.list.getPaddingLeft(),c.list.getPaddingRight());
             Transcript tr = c.transcript;
             tr.clear();
             JSONObject input = obj("content","온도");
@@ -150,21 +171,25 @@ public class IntentTimelineTest {
             LinearLayout tools = (LinearLayout)((android.view.ViewGroup)((LinearLayout)header
                     .getChildAt(0)).getChildAt(2)).getChildAt(0);
             View edit = tools.getChildAt(2);
-            assertEquals("편집",((android.widget.TextView)edit).getText());
+            assertEquals("편집",edit.getContentDescription());
             edit.performClick();
             var dialog = a.dialogs.get(a.dialogs.size()-1);
             LinearLayout body = dialog.findViewById(R.id.body);
-            assertEquals("집 온도", ((android.widget.EditText)body.getChildAt(1)).getText().toString());
-            ((android.widget.EditText)body.getChildAt(1)).setText("취소할 제목");
+            assertEquals("집 온도", chipField(body,"제목").getText().toString());
+            chipField(body,"제목").setText("취소할 제목");
+            assertNotNull(chipText(body,"취소할 제목"));
+            chipText(dialog.findViewById(R.id.pageHeader),"원문 복원").performClick();
+            assertEquals("집 온도",chipField(body,"제목").getText().toString());
             CardTest.find(dialog.findViewById(R.id.decisions),"취소").performClick();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertNull(api.edit);
             edit.performClick();
             dialog = a.dialogs.get(a.dialogs.size()-1);
             body = dialog.findViewById(R.id.body);
-            ((android.widget.EditText)body.getChildAt(1)).setText("난방 확인");
-            ((android.widget.EditText)body.getChildAt(3)).setText("거실");
-            ((android.widget.EditText)body.getChildAt(4)).setText("저녁");
+            chipField(body,"제목").setText("난방 확인");
+            chipField(body,"키워드 1").setText("거실");
+            chipField(body,"키워드 2").setText("저녁");
+            assertNotNull(chipText(body,"#거실  #저녁"));
             CardTest.find(dialog.findViewById(R.id.decisions),"저장").performClick();
             ConversationTest.await(()->child(turn,"intent_chip").optBoolean("edited"));
             assertEquals("난방 확인",str(api.edit,"title"));
@@ -174,6 +199,20 @@ public class IntentTimelineTest {
             assertEquals("후속 초안",draft.getText().toString());
             assertNull(api.clarificationReply);
         }
+    }
+
+    private static View chipText(View root,String name) {
+        java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+        root.findViewsWithText(matches,name,View.FIND_VIEWS_WITH_TEXT);
+        for (View v:matches) if (!(v instanceof android.widget.EditText)) return v;
+        throw new AssertionError(name);
+    }
+
+    private static android.widget.EditText chipField(View root,String name) {
+        java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+        root.findViewsWithText(matches,name,View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        for (View v:matches) if (v instanceof android.widget.EditText field) return field;
+        throw new AssertionError(name);
     }
 
     @Test public void cancelledRepliesAndRetryStayInPlace() {
@@ -221,8 +260,14 @@ public class IntentTimelineTest {
             a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
             a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
             Chat c=a.primary;
+            c.open("");
+            assertTrue(c.collapsed && c.topics.showing);
             c.open(ConversationTest.second);
             ConversationTest.await(()->ConversationTest.second.equals(c.sid()) && c.send.isEnabled());
+            assertEquals(View.VISIBLE,c.topics.pencil.getVisibility());
+            assertEquals(View.GONE,c.view.findViewById(R.id.composer).getVisibility());
+            assertFalse(c.topics.showing);
+            c.topics.pencil.performClick();
             assertEquals(View.GONE,c.topics.pencil.getVisibility());
             assertTrue(c.collapsed && c.topics.showing);
             assertFalse(c.prompt.hasFocus());
