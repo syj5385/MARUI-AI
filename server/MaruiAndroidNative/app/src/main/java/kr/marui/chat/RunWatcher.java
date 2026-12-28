@@ -217,6 +217,7 @@ final class RunWatcher {
                 return;
             }
             case "turn.intent" -> {
+                if (child(t, "intent_chip").optBoolean("edited")) return;
                 set(t, "intent_chip", child(payload, "intent_chip"));
                 chat.update(t);
                 return;

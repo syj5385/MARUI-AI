@@ -139,6 +139,7 @@ const errors = {
   empty_response: "모델이 답변을 반환하지 않았습니다.",
   turn_timeout: "모델이 제한 시간 안에 답변을 마치지 못했습니다.",
   queue_timeout: "서버 대기 시간이 초과됐습니다.",
+  intent_chip_unavailable: "이 요청 칩은 편집할 수 없습니다. 대화를 다시 열어 확인하세요.",
   turn_retry_unavailable: "이 응답은 다시 시도할 수 없습니다.",
 };
 const toolNotices = {
@@ -7440,6 +7441,11 @@ function handleChatBack(state) {
     return;
   }
   releaseModalOwner();
+  if (modal === "intent-editor") {
+    if (el("intent-edit-save").disabled) pushModalHistory(modal);
+    else el(modal).close();
+    return;
+  }
   if (modal === "intent-input") { intentTimeline.back(); return; }
   if (modal === "improvements" || modal === "improvement-editor") {
     if (modal === "improvement-editor" && el("improvement-save").disabled) pushModalHistory(modal);

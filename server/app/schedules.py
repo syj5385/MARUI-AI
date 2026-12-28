@@ -873,8 +873,10 @@ async def command(service, session, text, turn=None):
             chip = intent_chips.clean(decision.intent_chip)
             if chip:
                 async with db.tx():
-                    await db.run("UPDATE turns SET intent_chip=? WHERE turn_id=?", (encoded(chip), turn["turn_id"]))
-                    await db.event(turn, "turn.intent", intent_chip=chip)
+                    # A user may have renamed the chip while classification was running.
+                    if await db.run("UPDATE turns SET intent_chip=? WHERE turn_id=? AND intent_chip='{}'",
+                                    (encoded(chip), turn["turn_id"])):
+                        await db.event(turn, "turn.intent", intent_chip=chip)
         allowed = {item["cache_id"] for item in data.get("cache", [])}
         turn["cache_selection"] = [key for key in decision.cache_ids if key in allowed]
         if "topics" in decision.model_fields_set:

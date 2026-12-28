@@ -115,6 +115,67 @@ public class IntentTimelineTest {
         }
     }
 
+    @Test public void editChipWithoutSendingOrResettingDraft() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            a.account = a.getSharedPreferences("chip-edit-test",0);
+            a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+            var api = new ConversationTest.Fake() {
+                volatile JSONObject edit;
+                @Override JSONObject request(String url, String method, Object payload, String key) throws Exception {
+                    if (url.endsWith("/intent-chip")) {
+                        assertEquals("PUT", method);
+                        assertTrue(url.endsWith("/turns/root/intent-chip"));
+                        edit = (JSONObject)payload;
+                        return obj("intent_chip",obj("title",str(edit,"title"), "keywords",arr(edit,"keywords"),
+                                "edited",true, "icon","home"));
+                    }
+                    return super.request(url,method,payload,key);
+                }
+            };
+            a.api = api;
+            a.connected = true;
+            Chat c = a.primary;
+            c.current = obj("session_id",ConversationTest.second);
+            Transcript tr = c.transcript;
+            tr.clear();
+            JSONObject turn = obj("turn_id","root","status","completed","input",obj("content","원래 질문"),
+                    "intent_chip",obj("title","집 온도","keywords",new JSONArray().put("오늘")));
+            tr.upsert(turn,false);
+            Transcript.Cell cell = tr.onCreateViewHolder(c.list,0);
+            tr.onBindViewHolder(cell,0);
+            ChatPrompt draft = cell.itemView.findViewById(R.id.topicPrompt);
+            draft.setText("후속 초안");
+            LinearLayout header = cell.itemView.findViewById(R.id.intentHeader);
+            LinearLayout tools = (LinearLayout)((android.view.ViewGroup)((LinearLayout)header
+                    .getChildAt(0)).getChildAt(2)).getChildAt(0);
+            View edit = tools.getChildAt(2);
+            assertEquals("편집",((android.widget.TextView)edit).getText());
+            edit.performClick();
+            var dialog = a.dialogs.get(a.dialogs.size()-1);
+            LinearLayout body = dialog.findViewById(R.id.body);
+            assertEquals("집 온도", ((android.widget.EditText)body.getChildAt(1)).getText().toString());
+            ((android.widget.EditText)body.getChildAt(1)).setText("취소할 제목");
+            CardTest.find(dialog.findViewById(R.id.decisions),"취소").performClick();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertNull(api.edit);
+            edit.performClick();
+            dialog = a.dialogs.get(a.dialogs.size()-1);
+            body = dialog.findViewById(R.id.body);
+            ((android.widget.EditText)body.getChildAt(1)).setText("난방 확인");
+            ((android.widget.EditText)body.getChildAt(3)).setText("거실");
+            ((android.widget.EditText)body.getChildAt(4)).setText("저녁");
+            CardTest.find(dialog.findViewById(R.id.decisions),"저장").performClick();
+            ConversationTest.await(()->child(turn,"intent_chip").optBoolean("edited"));
+            assertEquals("난방 확인",str(api.edit,"title"));
+            assertEquals("저녁",arr(api.edit,"keywords").getString(1));
+            assertEquals("원래 질문",str(child(turn,"input"),"content"));
+            tr.onBindViewHolder(cell,0);
+            assertEquals("후속 초안",draft.getText().toString());
+            assertNull(api.clarificationReply);
+        }
+    }
+
     @Test public void cancelledRepliesAndRetryStayInPlace() {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a=controller.get();
