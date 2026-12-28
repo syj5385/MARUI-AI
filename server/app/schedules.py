@@ -874,7 +874,7 @@ async def prepare_classification(service, session, text, turn):
     catalog = {item["file"] for item in data.get("topic_catalog", [])}
     if turn is not None and not service_channel and not session.get("ephemeral"):
         instructions += ("Selected topics are search hints for the responding model. If a schedule requires unseen "
-                         "information, return action=read_memory with topics; the responding model searches first. "
+                         "information, return action=read_memory with topics; the responding model chooses section reads or search. "
                          "Never guess or save a schedule with missing details.\n")
     elif catalog:
         instructions += ('If a schedule decision requires a stored detail, first return '

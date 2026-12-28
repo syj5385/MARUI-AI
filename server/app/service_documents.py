@@ -8,7 +8,7 @@ from . import document_sections
 from .general_context import AGENTS, MEMORY, DEFAULT_DOCUMENTS, GeneralContextStore, READ_WINDOW, page, validate_document
 from .general_instructions import general_session_message, memory_veto, visible_request
 from .general_fact_policy import fact_policy
-from .markdown_edit import (SPEC, PERSONAL_SCHEMA, NAME, WRITE, GUIDANCE, FIELDS, SERVICE_RULES,
+from .markdown_edit import (SPEC, PERSONAL_SCHEMA, NAME, WRITE, GUIDANCE, PERSONAL_GUIDANCE, FIELDS, SERVICE_RULES,
                             SECTION_ACTIONS, SECTION_GUIDANCE, SECTION_WRITING)
 from .service_cache import invalidate_service_cache
 from .service_memory import MemoryError, service_topic
@@ -39,7 +39,7 @@ async def guidance(db,turn):
         return ""
     async with db.lock:
         targets=await destinations(db,turn["owner_id"])
-    return (GUIDANCE + "\n" + SECTION_GUIDANCE + " " + SECTION_WRITING
+    return (PERSONAL_GUIDANCE + "\n" + SECTION_GUIDANCE + " " + SECTION_WRITING
             + "\nService workspaces: " + encoded([{k:r[k] for k in ("name","service_id")} for r in targets]))
 
 

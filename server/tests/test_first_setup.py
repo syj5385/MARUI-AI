@@ -112,10 +112,10 @@ async def test_cookie_and_new_blank_session(server):
 
 
 async def test_card_restart_and_instructions(tmp_path):
-    from app import keys, first_setup
+    from app import keys, first_setup, context_guides, markdown_edit
     from app.general_context import (
         MEMORY_SEARCH_REVISION, MEMORY_SEARCH_RULE, MEMORY_TOOL_ORDER_REVISION, MEMORY_TOOL_ORDER_RULE,
-        MEMORY_SECTION_REVISION, MEMORY_SECTION_RULE,
+        MEMORY_SECTION_REVISION, MEMORY_SECTION_RULE, MEMORY_GUIDE,
     )
     from app.store import Store
     db = Store(tmp_path)
@@ -129,11 +129,20 @@ async def test_card_restart_and_instructions(tmp_path):
                 assert saved[owner].splitlines().count(MEMORY_SEARCH_RULE) == 1
                 assert saved[owner].splitlines().count(MEMORY_TOOL_ORDER_RULE) == 1
                 assert saved[owner].splitlines().count(MEMORY_SECTION_RULE) == 1
+                spec = markdown_edit.personal_spec(db.general_context, owner)
+                for instant in (False, True):
+                    turn = dict(owner_id=owner, input='"test"', instant=instant)
+                    assert MEMORY_SEARCH_RULE in context_guides.prepare(turn, saved[owner], [spec])
+                assert markdown_edit.MEMORY_LOOKUP in spec["description"]
                 assert "defaults" in await first_setup.view(db,owner)
                 await first_setup.save(db,owner,first_setup.Submission(name="나비"))
                 await keys.rotate(db,owner)
         async with db.tx():
-            db.general_context.write_instructions(owner, "기존 키의 개인 지침")
+            legacy = '- For remembered facts and preferences, search first with markdown_document(action=search, scope=shared, query=…, path=… if known). Use sufficient excerpts directly. Open the body only if excerpts are insufficient, the user asks for it, or the task needs original text for a procedure or edit. Apply this order before the general document-reading guidance.'
+            old_guide = '- Search remembered facts and preferences with markdown_document(action=search, scope=shared, query=…, path=… if known). Use an excerpt directly when it establishes the answer or the needed value. Read the body when excerpts are insufficient, the user asks for it, or the task needs original text for a procedure or edit. A failed or incomplete search cannot establish absence.'
+            custom_line = legacy + " 개인 추가 문구"
+            db.general_context.write_instructions(owner, "기존 키의 개인 지침\r\n" + legacy + "\r\n" + custom_line)
+            db.general_context.write_markdown(owner, MEMORY_GUIDE, old_guide + "\r\n개인 설명")
             await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
                          (owner, MEMORY_SEARCH_REVISION))
             await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
@@ -143,7 +152,8 @@ async def test_card_restart_and_instructions(tmp_path):
         await db.close()
         await db.open()
         upgraded = db.general_context.instructions(owner)
-        assert upgraded.startswith("기존 키의 개인 지침")
+        assert upgraded.startswith("기존 키의 개인 지침\r\n" + MEMORY_SEARCH_RULE + "\r\n" + custom_line)
+        assert db.general_context.markdown(owner, MEMORY_GUIDE) == MEMORY_SEARCH_RULE + "\r\n개인 설명"
         assert upgraded.splitlines().count(MEMORY_SEARCH_RULE) == 1
         assert upgraded.splitlines().count(MEMORY_TOOL_ORDER_RULE) == 1
         assert upgraded.splitlines().count(MEMORY_SECTION_RULE) == 1

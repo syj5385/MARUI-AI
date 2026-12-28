@@ -94,7 +94,12 @@ def test_selected_memory_prompt_uses_search_hints_and_invalidates_stale_text():
 
     result = {"paths": ["MEMORY.md"], "invalidated": ["knowledge/home.md"]}
     guidance, rendered = selected_memory_context(result).split("\n", 1)
-    assert "search" in guidance and "insufficient" in guidance
+    from app import markdown_edit, service_documents
+    for prompt in (guidance, markdown_edit.PERSONAL_SPEC["description"], markdown_edit.PERSONAL_GUIDANCE):
+        assert "read_section directly without a preliminary search" in prompt
+        assert "independent sections in parallel" in prompt
+        assert "action=search" in prompt and "query first" not in prompt
+    assert markdown_edit.MEMORY_LOOKUP not in service_documents.OWN_GUIDANCE
     assert json.loads(rendered) == result
 
 
@@ -105,10 +110,10 @@ def test_tool_discovery_order_reaches_model_in_shared_chats():
 
     messages = general_base_messages(None, "", documents={}, catalog=[])
     assert TOOL_DISCOVERY_ORDER in "\n".join(messages.values())
-    assert "alongside the memory search when the name is already known" in TOOL_DISCOVERY_ORDER
-    assert "search memory first" in TOOL_DISCOVERY_ORDER
+    assert "alongside independent memory reads or searches" in TOOL_DISCOVERY_ORDER
+    assert "consult memory first" in TOOL_DISCOVERY_ORDER
     search = next(spec for spec in COMMON_SPECS if spec["name"] == "tool_search")
-    assert "search that memory before searching the tool catalog" in search["description"]
+    assert "consult that memory before searching the tool catalog" in search["description"]
 
 
 @pytest.mark.parametrize("phrase", ["이번만", "이번에만", "이번 한 번만", "이번 답변만"])

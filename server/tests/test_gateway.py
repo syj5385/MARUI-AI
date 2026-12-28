@@ -3136,8 +3136,9 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("instant", [False, True])
 @pytest.mark.parametrize("needs_body", [False, True])
-async def test_smart_home_saved_id_searches_before_reading_body(server, monkeypatch, needs_body):
+async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, needs_body, instant):
     from app import schedules, service_documents
 
     context = server.gateway.db.general_context
@@ -3163,7 +3164,11 @@ async def test_smart_home_saved_id_searches_before_reading_body(server, monkeypa
 
     monkeypatch.setattr(schedules.instant, "auxiliary", classify)
     monkeypatch.setattr(service_documents, "run", observe)
-    path = await session(server)
+    if instant:
+        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+        path = "/v1/sessions/" + sid
+    else:
+        path = await session(server)
     response = await server.post(path + "/chat", headers=KEY, json={"message": "마루이방 조명 꺼봐"})
     assert response.is_success
     assert json.loads(response.json()["message"]["content"]) == {
