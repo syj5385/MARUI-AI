@@ -21,7 +21,7 @@ description: "Build interactive visualization cards and present HTML, video, or 
 
 ## Layout and accessibility
 
-- Chat supplies the card frame and Expand above it. Omit filenames, outer padding, duplicate frames and empty spacers. Ask for secrets through tool_secure_input. Chat displays a lock and Secure Input title on input cards verified by the server. Leave that indicator and secret fields to the host. If the card fails to open, check the connection and error. Do not accept secrets in chat or repeat the save.
+- Chat supplies the frame, padding and Expand above it. Display-only content is shown at 50% inline and normal size when expanded. Keep controls separate from data-marui-content and do not compensate with extra scaling. Omit filenames, outer padding, duplicate frames and empty spacers. Ask for secrets through tool_secure_input. Chat displays a lock and Secure Input title on input cards verified by the server. Leave that indicator and secret fields to the host. If the card fails to open, check the connection and error. Do not accept secrets in chat or repeat the save.
 - Follow the chat theme and font, preserving input and progress through theme changes. Group each label with its input and lay them out according to the card's inner width. Wrap to the next line on narrow cards and keep long filenames and date fields within bounds.
 - Use actual button elements. Style them as text without borders, fills, or shadows, with a sufficient click area, hover underline, and visible keyboard focus.
 - Chat initially shows a compact card. Put essential information and controls at the top and fit the actual card width. Use the chat's Expand control and the upper-left Back control in full screen. Expanding and returning must not execute or save anything.

@@ -47,7 +47,7 @@
     <string name="usage_line">%1$s · %2$.1f%%%3$s</string>
     <string name="usage_checked">%1$s 기준</string>
     <string name="card_preview_title">미리보기</string>
-    <string name="card_preview_text">카드 본문은 이 크기로 표시됩니다.</string>
+    <string name="card_preview_text">펼친 카드의 글자 크기입니다.</string>
     <string name="font_sample">마루이와 나누는 오늘의 대화 123 ABC</string>
     <string name="vault_edit">편집</string>
     <string name="vault_delete">삭제</string>

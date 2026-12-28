@@ -312,6 +312,7 @@ final class HtmlPreview extends Previews.Card {
         return obj(
                 "type",
                 "marui-card-theme",
+                "compact", expanded == null,
                 "mode",
                 t.dark ? "dark" : "light",
                 "colors",
@@ -361,6 +362,9 @@ final class HtmlPreview extends Previews.Card {
     void theme() {
         body.setBackground(a.theme.shape(a.theme.bgSurface, 12, false));
         body.setClipToOutline(true);
+        // The full-screen page supplies its own insets.
+        int inset = expanded == null ? a.theme.dp(12) : 0;
+        body.setPadding(inset, inset, inset, inset);
         if (web != null) {
             web.setBackgroundColor(a.theme.bgSurface);
             post(palette());
