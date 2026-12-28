@@ -422,3 +422,50 @@ async def test_failed_classifier_does_not_persist_state(server, monkeypatch):
     assert (await ask())["intent_thread_reused"]
     assert not conn.alive and key not in pool.idle
     assert not (await ask())["intent_thread_reused"]
+
+
+@pytest.mark.parametrize("channel", ["general", "instant"])
+@pytest.mark.parametrize("kind", ["existing", "default", "custom", "empty"])
+async def test_document_rules_sent_once_per_model_thread(server, monkeypatch, channel, kind):
+    from app import markdown_edit as md
+    from app.keys import issue
+
+    db = server.gateway.db
+    headers, owner = KEY, "first"
+    if kind == "existing":
+        path = await setup(server, channel, "done")
+    else:
+        async with db.tx():
+            owner, token = await issue(db, "test", default_instructions={
+                "default": None, "custom": "내 개인 지침", "empty": ""}[kind])
+            await db.run("UPDATE workspace_setup SET state='done' WHERE owner_id=?", (owner,))
+        headers = {"Authorization": "Bearer " + token}
+        endpoint = "/v1/sessions" + ("/instant" if channel == "instant" else "")
+        session = await server.post(endpoint, headers=headers, json={})
+        path = "/v1/sessions/" + session.json()["session_id"]
+    db.general_context.ensure_documents(owner)
+    saved = db.general_context.instructions(owner)
+    calls = []
+
+    async def model(service, turn, text, *, instructions):
+        return '{"action":"none","reset_context":false}' if channel == "instant" else '{"action":"none"}'
+
+    original = Connection.call
+    async def capture(self, method, params=None):
+        if method in ("thread/start", "thread/inject_items", "turn/start"):
+            calls.append((method, json.dumps(params, ensure_ascii=False)))
+        return await original(self, method, params)
+
+    monkeypatch.setattr(instant, "auxiliary", model)
+    monkeypatch.setattr(Connection, "call", capture)
+    for index in range(2):
+        calls.clear()
+        response = await server.post(path+"/chat", headers=headers, json={"message":"ping"})
+        assert response.is_success
+        assert sum(name == "turn/start" for name, _ in calls) == 1
+        # General reuses its loaded thread. Instant gets a fresh tool set each time.
+        expected = int(index == 0 or channel == "instant")
+        for rule in (md.MEMORY_LOOKUP, md.SECTION_GUIDANCE, md.SECTION_WRITING):
+            literal = json.dumps(rule, ensure_ascii=False)[1:-1]
+            assert sum(raw.count(literal) for _, raw in calls) == expected
+    assert db.general_context.instructions(owner) == saved
