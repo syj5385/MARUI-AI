@@ -196,17 +196,6 @@ final class ThreadComposer {
         if (index >= 0) c.transcript.notifyItemChanged(index);
     }
 
-    private static void sizeReply(Appearance t, LinearLayout host, ChatPrompt field, ImageButton send) {
-        boolean expanded = field.hasFocus() || send.hasFocus();
-        int inset = t.dp(expanded ? 4 : 1);
-        host.setPadding(t.dp(4), inset, t.dp(4), inset);
-        int vertical = t.dp(expanded ? 6 : 1);
-        field.setPadding(t.dp(10), vertical, t.dp(10), vertical);
-        field.setMaxLines(expanded ? 5 : 1);
-        field.setVerticalScrollBarEnabled(expanded);
-        send.setVisibility(expanded ? View.VISIBLE : View.GONE);
-    }
-
     void bindInput(MessageLayout row, String id, String title) {
         LinearLayout host = row.findViewById(R.id.intentAsk);
         ChatPrompt field = row.findViewById(R.id.topicPrompt);
@@ -256,10 +245,12 @@ final class ThreadComposer {
         field.addTextChangedListener(row.draftWatcher);
         field.setOnFocusChangeListener((v,focused)->{
             if (focused) close(false);
-            sizeReply(t,host,field,send);
         });
-        send.setOnFocusChangeListener((v,focused)->sizeReply(t,host,field,send));
-        sizeReply(t,host,field,send);
+        host.setPadding(t.dp(4),t.dp(4),t.dp(4),t.dp(4));
+        field.setPadding(t.dp(10),t.dp(6),t.dp(10),t.dp(6));
+        field.setMaxLines(5);
+        field.setVerticalScrollBarEnabled(true);
+        send.setVisibility(View.VISIBLE);
         send.setOnClickListener(v -> {
             String question = field.getText().toString().trim();
             if (question.isEmpty() || draft!=c.draft) return;

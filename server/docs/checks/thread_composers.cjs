@@ -155,12 +155,12 @@ async function check(browser, width) {
 
   const reply = page.locator("[data-intent-id=a] .intent-reply").first();
   const submit = reply.locator("button");
-  const compact = await reply.evaluate(host=>host.offsetHeight);
-  assert(!await submit.isVisible());
-  assert(compact <= await page.locator(a).evaluate(field=>parseFloat(getComputedStyle(field).lineHeight)+5));
+  const normal = await reply.evaluate(host=>host.offsetHeight);
+  assert(await submit.isVisible() && await submit.isDisabled());
+  assert(normal >= 40);
   await click(a);
   assert(await submit.isVisible() && await submit.isDisabled());
-  assert(await reply.evaluate(host=>host.offsetHeight)>compact);
+  assert.equal(await reply.evaluate(host=>host.offsetHeight),normal);
   const thumb=reply.locator(".intent-scroll-thumb");
   assert(!await thumb.isVisible());
   const longDraft=Array.from({length:18},(_,i)=>(i+1)+"번째 질문 내용").join("\n");
@@ -186,8 +186,8 @@ async function check(browser, width) {
   assert(await submit.isEnabled());
   await page.goBack();
   await state("closed");
-  assert(!await submit.isVisible());
-  assert.equal(await reply.evaluate(host=>host.offsetHeight),compact);
+  assert(await submit.isVisible() && await submit.isEnabled());
+  assert(await reply.evaluate(host=>host.offsetHeight)>=normal);
   await click(a);
   assert.equal(await page.inputValue(a),"첫 번째 초안\n다음 줄");
   await page.fill(a,"첫 번째 초안");

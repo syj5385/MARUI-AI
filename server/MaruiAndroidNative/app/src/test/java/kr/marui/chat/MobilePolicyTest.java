@@ -13,6 +13,26 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35)
 public class MobilePolicyTest {
+    @Test public void localRecoveryKeepsScheduleAndRequiresConfirmation() {
+        JSONObject job=obj("session","gone","id","task","goal","요약","clock","23:50","originTurn","old",
+                "rule",obj("repeat","daily"),"remaining",3);
+        JSONObject recovered=MobileSchedules.recovered(job,"new");
+        assertEquals("gone",str(job,"session"));
+        assertEquals("new",str(recovered,"session"));
+        assertEquals("23:50",str(recovered,"clock"));
+        assertEquals("daily",str(child(recovered,"rule"),"repeat"));
+        assertEquals(3,recovered.optInt("remaining"));
+        assertTrue(recovered.optBoolean("paused"));
+        assertFalse(recovered.has("originTurn"));
+    }
+
+    @Test public void failedSchedulesExplainHowToResume() {
+        Gateway.Failure changed=new Gateway.Failure(409,obj("code","mobile_revision_changed"),0);
+        assertTrue(MobileSchedules.failureMessage(changed).contains("스킬 변경"));
+        assertTrue(MobileSchedules.failureMessage(new Gateway.Failure(403,obj(),0)).contains("재개"));
+        assertEquals("연결 재시도 대기",MobileSchedules.failureMessage(new Gateway.Failure(502,obj(),0)));
+    }
+
     @Test public void denyUntilSelectedAndPreferExclusions() {
         assertFalse(collect(obj(),"notification","chat","",false));
         JSONObject cfg=obj("apps",obj("chat",true));

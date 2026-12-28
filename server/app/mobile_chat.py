@@ -119,7 +119,8 @@ async def reply(service, owner, sid, device, data):
         args = payload["arguments"]
         if (result.get("saved") is not True or result.get("id") != payload["schedule_id"]
                 or not await service.db.one(
-                    "SELECT 1 FROM mobile_schedules WHERE owner=? AND device=? AND sid=? AND id=? AND clock=?",
+                    """SELECT 1 FROM mobile_schedules JOIN mobile_executions USING(owner,device,sid,id)
+                       WHERE owner=? AND device=? AND origin=? AND id=? AND clock=? AND paused=0""",
                     (owner, device, sid, payload["schedule_id"], args["clock"]))):
             raise PermissionError
     if "error" not in result:

@@ -739,6 +739,17 @@ CREATE TABLE IF NOT EXISTS mobile_installations(
     device TEXT NOT NULL, seen INTEGER NOT NULL, days INTEGER NOT NULL DEFAULT 30,
     PRIMARY KEY(owner,device)
 );
+CREATE TABLE IF NOT EXISTS mobile_executions(
+    owner TEXT NOT NULL, device TEXT NOT NULL, origin TEXT NOT NULL, id TEXT NOT NULL,
+    sid TEXT NOT NULL UNIQUE REFERENCES sessions(session_id) ON DELETE CASCADE,
+    paused INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(owner,device,origin,id),
+    FOREIGN KEY(owner,device) REFERENCES mobile_installations(owner,device) ON DELETE CASCADE
+);
+CREATE TRIGGER IF NOT EXISTS release_phone_execution AFTER DELETE ON mobile_executions
+BEGIN
+    DELETE FROM sessions WHERE session_id=OLD.sid AND owner_id=OLD.owner;
+END;
 CREATE TABLE IF NOT EXISTS mobile_schedules(
     owner TEXT NOT NULL, device TEXT NOT NULL,
     sid TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
@@ -1266,7 +1277,7 @@ class Store:
         for revision, rule, heading in (
             (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
             ("native-mobile-v2", gc.MOBILE_RULE, "## Smartphone privacy"),
-            ("native-mobile-schedule-v2", gc.MOBILE_SCHEDULE_RULE, "## Smartphone privacy"),
+            ("native-mobile-schedule-v3", gc.MOBILE_SCHEDULE_RULE, "## Smartphone privacy"),
             (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
             (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
             (gc.MEMORY_SECTION_REVISION, gc.MEMORY_SECTION_RULE, "## Memory retrieval"),
@@ -1278,9 +1289,9 @@ class Store:
             if rule == gc.MOBILE_SCHEDULE_RULE:
                 name = gc.SCHEDULE_DOCUMENT
                 guide = context.markdown(owner_id,name)
-                if guide and gc.LEGACY_PHONE_GUIDE in guide:
-                    changed = "".join(line.replace(gc.LEGACY_PHONE_GUIDE,gc.PHONE_DOCUMENT_RULE)
-                                      if line.strip() == gc.LEGACY_PHONE_GUIDE else line
+                if guide:
+                    changed = "".join(line.replace(line.strip(),gc.PHONE_DOCUMENT_RULE)
+                                      if line.strip() in (gc.LEGACY_PHONE_GUIDE, gc.PREVIOUS_PHONE_GUIDE) else line
                                       for line in guide.splitlines(keepends=True))
                     if changed != guide:
                         document_files.publish(self,context.scope(owner_id),{name:guide},{name:changed})
@@ -1288,8 +1299,8 @@ class Store:
             if original is not None:
                 base = original
                 if rule == gc.MOBILE_SCHEDULE_RULE:
-                    base = "".join(line.replace(gc.LEGACY_SCHEDULE_RULE,rule)
-                                   if line.strip() == gc.LEGACY_SCHEDULE_RULE else line
+                    base = "".join(line.replace(line.strip(),rule)
+                                   if line.strip() in (gc.LEGACY_SCHEDULE_RULE, gc.PREVIOUS_SCHEDULE_RULE) else line
                                    for line in original.splitlines(keepends=True))
                 if rule == gc.MOBILE_RULE:
                     base = "".join(line.replace(gc.LEGACY_MOBILE_RULE, rule)

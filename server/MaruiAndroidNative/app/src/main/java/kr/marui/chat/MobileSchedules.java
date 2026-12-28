@@ -112,7 +112,7 @@ final class MobileSchedules {
     void editor(Page p,JSONObject saved,List<String> choices,Runnable done) {
         p.clear();
         p.heading("도구 직접 실행 · 이 스마트폰");
-        p.text("간격 반복은 직전 한 주기, 그 외에는 직전 24시간의 기록을 검토합니다. 이 기기에서만 실행하며 절전 중에는 늦어질 수 있습니다.");
+        p.text("간격 반복은 직전 한 주기, 그 외에는 직전 24시간의 기록을 검토합니다. 대화를 삭제해도 이 기기에서 계속 실행합니다. 절전 중에는 늦어질 수 있습니다.");
         EditText title=p.input("예약 이름",str(saved,"title"),80);
         String[] type={str(saved,"kind")};
         List<String> labels=new ArrayList<>();
@@ -140,7 +140,7 @@ final class MobileSchedules {
         p.select("여러 회차 누락",MULTIPLE,multiple[0],i->multiple[0]=i);
         Switch notify=p.toggle("결과 알림",saved.optBoolean("notify",true),null);
         boolean paused=saved.optBoolean("paused");
-        if (paused) p.text("저장하면 현재 연결된 스킬과 도구를 다시 확인하고 예약을 재개합니다.");
+        if (paused) p.text("확인 후 재개하면 다음 예약 시각부터 실행합니다. 지난 회차는 건너뜁니다. 한 번 예약은 미래 시각을 지정하세요.");
         p.action("취소",p::close);
         p.action(paused?"확인 후 재개":"저장",()->{
             JSONObject rule;
@@ -169,14 +169,49 @@ final class MobileSchedules {
     void edit(JSONObject job,Runnable done) {
         Page p=new Page(a,"예약 수정");
         String sid=str(job,"session");
-        p.load(()->mobile.a.api.get(Gateway.A+"/tools/"+sid),result->{
+        MobileTask task=new MobileTask(a,a.api,mobile.scope,sid,job);
+        p.load(()->task.request("options",null),result->{
+            if (result.optBoolean("reconnect")) {
+                reconnect(p,job,done);
+                return;
+            }
             List<String> kinds=available(arr(result,"device_tools"));
             if (!kinds.contains(str(job,"kind"))) {
-                p.text("현재 대화의 스마트폰 도구 권한을 확인하세요.");
+                p.text("스마트폰 도구 권한을 확인하세요.");
                 return;
             }
             editor(p,job,kinds,done);
         });
+    }
+
+    void reconnect(Page p,JSONObject job,Runnable done) {
+        p.load(()->a.api.get(Gateway.A+"/overview"),overview->{
+            p.text("이 기기에만 예약이 남아 있습니다. 실행 모델을 가져올 일반 대화를 고른 뒤 예약 내용을 확인하세요. 저장하면 다음 시각부터 독립 실행합니다.");
+            boolean found=false;
+            for(JSONObject row:rows(overview,"sessions")) {
+                String status=str(row,"status");
+                if (!("active".equals(status) || "idle".equals(status)) || row.optBoolean("detached")
+                        || !row.isNull("service_id") || !row.isNull("service_connection_id")) continue;
+                String sid=session(row);
+                found=true;
+                p.row(title(row),()->p.load(()->a.api.get(Gateway.A+"/tools/"+sid),tools->{
+                    List<String> kinds=available(arr(tools,"device_tools"));
+                    if (!kinds.contains(str(job,"kind"))) {
+                        a.notice("일반 대화와 스마트폰 조회 권한을 확인하세요.");
+                        return;
+                    }
+                    editor(p,recovered(job,sid),kinds,done);
+                }));
+            }
+            if (!found) p.text("일반 대화를 하나 연 뒤 예약 관리에서 다시 재개하세요.");
+        });
+    }
+
+    static JSONObject recovered(JSONObject job,String sid) {
+        JSONObject copy=pick(job,"id title clock kind goal skill missed multiple hours notify rule remaining next date");
+        set(copy,"session",sid);
+        set(copy,"paused",true);
+        return copy;
     }
 
     void action(JSONObject job,String verb,Runnable done) {
@@ -196,7 +231,7 @@ final class MobileSchedules {
             progress.save(()->{
                 if ("run".equals(verb)) {
                     long now=System.currentTimeMillis();
-                    JSONObject once=obj("goal",str(job,"goal"),"skill",str(job,"skill"),
+                    JSONObject once=obj("id",id,"goal",str(job,"goal"),"skill",str(job,"skill"),
                             "from",now-child(job,"rule").optLong("interval_minutes",1440)*60000L,"due",now,"kind",str(job,"kind"),
                             "revision",str(job,"revision"),"manual",true);
                     MobileTask task=new MobileTask(a,a.api,mobile.scope,str(job,"session"),once);
@@ -310,7 +345,10 @@ final class MobileSchedules {
         MobileStore db=MobileStore.open(a);
         if(!bind) {
             JSONObject old=child(db.schedules(mobile.scope),id);
-            if(old.has("id")) new MobileTask(a,a.api,mobile.scope,str(old,"session"),old).request("unbind",null);
+            if(old.has("id")) {
+                MobileTask task=new MobileTask(a,a.api,mobile.scope,str(old,"session"),old);
+                task.request(job==null?"unbind":"pause",null);
+            }
         } else {
             MobileTask t=new MobileTask(a,a.api,mobile.scope,str(job,"session"),job);
             JSONObject binding=t.request("bind",null);
@@ -341,6 +379,13 @@ final class MobileSchedules {
 
     static long[] times(JSONObject slot) throws JSONException {
         return new long[]{slot.getLong("start")*1000L,slot.getLong("due")*1000L,slot.getLong("next")*1000L};
+    }
+
+    static String failureMessage(Gateway.Failure error) {
+        if ("mobile_revision_changed".equals(error.code)) return "도구 또는 스킬 변경 · 예약 관리에서 확인 후 재개";
+        if (error.status==404) return "예약 연결 확인 필요 · 예약 관리에서 재개";
+        if (error.status==403 || error.status==409) return "예약 설정·권한 확인 필요 · 예약 관리에서 재개";
+        return "연결 재시도 대기";
     }
 
     static synchronized void tick(Context c,MobileStore db) throws Exception {
@@ -384,7 +429,7 @@ final class MobileSchedules {
                 }
             } catch(Gateway.Failure e) {
                 pause=e.status==409 || e.status==403 || e.status==404;
-                status=pause?"지침·도구·권한 확인 필요":"연결 재시도 대기";
+                status=failureMessage(e);
                 retry=!pause;
             } catch(IOException e) {
                 retry=true;
@@ -412,7 +457,7 @@ final class MobileSchedules {
             }
             if(!retry && !pause && window[2]>0) wake(c,window[2]);
             if(result!=null && j.optBoolean("notify") && key.equals(new GatewayKeyStore(c).read()))
-                Delivery.show(c,Delivery.id(c),"mobile-"+id+":"+seq,str(j,"session"),str(result,"answer"),true);
+                Delivery.show(c,Delivery.id(c),"mobile-"+id+":"+seq,null,str(result,"answer"),true);
         }
     }
 }

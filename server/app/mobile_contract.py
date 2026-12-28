@@ -62,7 +62,9 @@ class ScheduleRequest(BaseModel):
 
 
 SCHEDULE = "mobile_schedule"
+PHONE_LIFECYCLE = "Phone schedules survive chat expiry and deletion. Use 예약 관리 on the originating phone to confirm recovery from the next future time and 예약 실행 내역 for results. "
 SCHEDULE_GUIDE = (
+    PHONE_LIFECYCLE +
     "For an explicit one-time or daily review of collected smartphone SMS or app notifications, use mobile_schedule "
     "only when available in signed Android general chat. Never substitute schedule_tools or a reminder. "
     "Propose a read-only review on this phone, never execute it now. Use clock HH:mm KST, "
@@ -101,6 +103,7 @@ class PhoneSchedule(Recurrence):
 
 
 PHONE_GUIDE = (
+    PHONE_LIFECYCLE +
     "On this signed Android general chat, schedule a read-only SMS or app notification review with "
     'schedule_tools action=create and exactly one spec: {"kind":"tool","location":"this_phone",'
     '"title":"...","at":"YYYY-MM-DDTHH:mm+09:00","repeat":"interval","interval_minutes":60,'

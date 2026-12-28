@@ -56,11 +56,6 @@ const intentTimeline = (() => {
     send.addEventListener("mousedown", event => event.preventDefault());
     function resize() {
       send.disabled = !field.value.trim();
-      if (!host.matches(":focus-within")) {
-        field.style.removeProperty("height");
-        field.scrollTop = 0;
-        return;
-      }
       if (field.clientWidth) {
         field.style.height = "auto";
         field.style.height = field.scrollHeight+"px";

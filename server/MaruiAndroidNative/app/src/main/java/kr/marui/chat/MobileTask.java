@@ -74,6 +74,7 @@ final class MobileTask {
         JSONObject body=obj("session",sid,"goal",str(job,"goal"),"skill",str(job,"skill"),
                 "time",System.currentTimeMillis()/1000,"nonce",UUID.randomUUID().toString(),"action",action,
                 "revision",str(job,"revision"),"due",job.optLong("due",System.currentTimeMillis())/1000);
+        if(job.optBoolean("manual") && job.has("id")) set(body,"schedule_id",job.getString("id"));
         if(job.has("days")) set(body,"days",job.getInt("days"));
         if(job.has("refs")) set(body,"refs",job.getJSONArray("refs"));
         set(body,"ticket",str(job,"ticket"));
@@ -86,6 +87,7 @@ final class MobileTask {
             if(job.has("rule"))set(descriptor,"rule",job.getJSONObject("rule"));
             if(job.has("date"))set(descriptor,"date",job.getString("date"));
             set(body,"schedule",descriptor);
+            set(body,"release_completed",true);
             if ("bind".equals(action) && job.has("call")) {
                 set(body,"turn",job.getString("turn"));
                 set(body,"call",job.getString("call"));

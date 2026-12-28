@@ -394,12 +394,22 @@ async def deliver_agent_results(db, now):
         await db.run("UPDATE schedule_outbox SET delivered=1 WHERE turn_id=?", (row["turn_id"],))
 
 
+async def expire_mobile_history(db, now):
+    # A long interval or a paused schedule can outlive the device's result retention.
+    await db.run("""DELETE FROM mobile_results WHERE EXISTS (
+        SELECT 1 FROM mobile_installations i WHERE i.owner=mobile_results.owner
+        AND i.device=mobile_results.device AND i.days>0 AND i.seen+i.days*86400<=?)""", (now,))
+    await db.run("""DELETE FROM mobile_installations WHERE days>0 AND seen+days*86400<=?
+        AND NOT EXISTS (SELECT 1 FROM mobile_executions e
+            WHERE e.owner=mobile_installations.owner AND e.device=mobile_installations.device)""", (now,))
+
+
 async def tick(service, *, deliver_tools=True):
     db, now = service.db, time.time()
     async with db.tx():
         from . import calendar_events
         await calendar_events.alerts(service,now)
-        await db.run("DELETE FROM mobile_installations WHERE days>0 AND seen+days*86400<=?",(now,))
+        await expire_mobile_history(db, now)
         await db.run("DELETE FROM mobile_nonces WHERE expires<=?",(now,))
         await scheduled_tools.expire(db,now)
         await scheduled_tools.resume_legacy(db)
@@ -1172,6 +1182,7 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
                 EXISTS(SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id) AS detached,
                 s.service_connection_id FROM sessions s LEFT JOIN managed_services m
                 ON m.registration_id=s.managed_service_id WHERE s.owner_id=? AND s.ephemeral=0
+                AND NOT EXISTS(SELECT 1 FROM mobile_executions e WHERE e.sid=s.session_id)
                 AND NOT EXISTS(SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id AND z.purpose='results')
                 AND NOT EXISTS(SELECT 1 FROM mobile_sessions ms WHERE ms.session_id=s.session_id AND ms.device<>?)
                 ORDER BY s.updated_at DESC""", (owner,who.get("mobile_device","")))
@@ -1300,11 +1311,12 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
             # Upgrade old encrypted inbox entries by ID, without transferring any result content.
             if device_links and sid and who.get("mobile_device"):
                 links = await db.all("""SELECT m.id FROM mobile_schedules m
-                    JOIN mobile_sessions p ON p.session_id=m.sid AND p.device=m.device
-                    JOIN sessions s ON s.session_id=m.sid AND s.owner_id=m.owner
-                    WHERE m.owner=? AND m.device=? AND m.sid=? AND s.ephemeral=0
+                    JOIN mobile_executions e USING(owner,device,sid,id)
+                    JOIN mobile_sessions p ON p.session_id=e.origin AND p.device=m.device
+                    JOIN sessions s ON s.session_id=e.origin AND s.owner_id=m.owner
+                    WHERE m.owner=? AND m.device=? AND e.origin=? AND s.ephemeral=0
                     AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM friendships WHERE shared_session_id=m.sid)""",
+                    AND NOT EXISTS (SELECT 1 FROM friendships WHERE shared_session_id=e.origin)""",
                     (owner, who["mobile_device"], sid))
                 result["device_schedule_ids"] = [row["id"] for row in links]
             return result
@@ -1332,6 +1344,9 @@ def routes(app, service, owner_dependency, session_row, current_turn, error, for
             await session_row(who["owner_id"], session_id)
             await db.run("INSERT OR REPLACE INTO session_notifications VALUES(?,?,?)",
                          (session_id, body.enabled, body.push))
+            await db.run("""INSERT OR REPLACE INTO session_notifications(session_id,enabled,push)
+                SELECT sid,?,? FROM mobile_executions WHERE origin=? AND owner=?""",
+                (body.enabled, body.push, session_id, who["owner_id"]))
         return body
 
     @app.post(path + "/command")

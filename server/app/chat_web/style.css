@@ -3611,17 +3611,12 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .thread-mode #topic-pen:hover {transform:scale(1.04)}
 .history.topic-scroll {padding-top:clamp(.2833rem,1vw,.6667rem); padding-inline:.2rem; padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
 .intent-reply {position:relative;display:flex;align-items:flex-end;gap:.4rem;border:1px solid var(--border);
-  background:var(--bg-surface);padding:1px 0;border-radius:1.6rem;margin:.4rem 0 .2rem}
+  background:var(--bg-surface);padding:.28rem .35rem;border-radius:1.6rem;margin:.4rem 0 .2rem}
 .intent-reply[hidden],.intent-follow .intent-reply {display:none}
-.intent-reply:not(:focus-within) .send-btn {display:none}
-#messages .intent-reply:not(:focus-within) .intent-field {
-  min-height:0; height:1.35em; max-height:1.35em; line-height:1.35;
-  padding:0 1rem; overflow:hidden;
-}
-.intent-reply:focus-within {padding:.28rem .35rem;border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft)}
+.intent-reply:focus-within {border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft)}
 #messages .intent-field {width:0;flex:1;resize:none;padding:.32rem .65rem;min-height:36px;
   max-height:min(9rem,26dvh);font:inherit;line-height:1.45; border:0;background:transparent;outline:none;box-shadow:none}
-#messages .intent-reply:focus-within .intent-field {
+#messages .intent-reply .intent-field {
   overflow-y:auto; overflow-x:hidden; scrollbar-width:thin;
   scrollbar-color:var(--text-muted) transparent;
 }
@@ -3629,7 +3624,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-scroll-thumb {display:none}
 @media (pointer:coarse) {
   /* Keep the position visible on touch platforms that fade system scrollbars. */
-  #messages .intent-reply:focus-within .intent-field {scrollbar-width:none}
+  #messages .intent-reply .intent-field {scrollbar-width:none}
   .intent-field::-webkit-scrollbar {display:none}
   .intent-reply:focus-within .intent-scroll-thumb:not([hidden]) {
     display:block; position:absolute; pointer-events:none; width:4px; border-radius:4px;
