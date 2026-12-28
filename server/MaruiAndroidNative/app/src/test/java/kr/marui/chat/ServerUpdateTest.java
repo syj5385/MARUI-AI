@@ -668,7 +668,7 @@ public class ServerUpdateTest {
         View row = chat.history.findViewByPosition(1);
         LinearLayout pin = row.findViewById(R.id.intentHeader);
         LinearLayout card = (LinearLayout)pin.getChildAt(0);
-        assertEquals(2, ((ViewGroup)((ViewGroup)card.getChildAt(1)).getChildAt(1)).getChildCount());
+        assertEquals(2, ((ViewGroup)((ViewGroup)card.getChildAt(2)).getChildAt(1)).getChildCount());
         assertEquals(chat.list.getPaddingTop(),row.getTop());
         assertNull(pin.getOutlineProvider());
         RenderTest.capture(a.findViewById(R.id.root),"intent-running");

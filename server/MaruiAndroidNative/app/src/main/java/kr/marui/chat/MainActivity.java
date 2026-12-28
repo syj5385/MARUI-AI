@@ -144,6 +144,7 @@ public final class MainActivity extends Activity {
         primary.backToNewChat();
         Runnable fill=()->{
             primary.draft.widgetId=id;
+            if (primary.topics.enabled()) primary.topics.open(true);
             primary.prompt.setText(text);
             primary.prompt.setSelection(text.length());
             primary.prompt.requestFocus();
@@ -578,6 +579,8 @@ public final class MainActivity extends Activity {
             return;
         }
         if (primary.commands.dismiss() || secondary != null && secondary.commands.dismiss()) return;
+        if (secondary != null && secondary.view.hasFocus() && secondary.topics.back()) return;
+        if (primary.topics.back() || secondary != null && secondary.topics.back()) return;
         if (secondary != null) {
             closePane(secondary);
             return;
@@ -658,6 +661,10 @@ public final class MainActivity extends Activity {
     void setImeVisible(boolean visible) {
         if (imeVisible == visible) return;
         imeVisible = visible;
+        if (!visible) {
+            if (primary != null) primary.topics.dismissKeyboard();
+            if (secondary != null) secondary.topics.dismissKeyboard();
+        }
         if (primary != null) primary.updateHomeSuggestionsVisibility();
         if (secondary != null) secondary.updateHomeSuggestionsVisibility();
     }

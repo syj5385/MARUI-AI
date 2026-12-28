@@ -736,7 +736,7 @@ async def scheduling_context(db, session, now, *, compact=False, defer_topics=Fa
     if not lean:
         documents["AGENTS.md"] = context_guides.split(documents["AGENTS.md"],
             keep=("schedule", "notifications", "smart-home"))[0]
-    rows = await db.all("""SELECT t.created_at, t.completed_at,
+    rows = await db.all("""SELECT t.created_at, t.completed_at, t.topic_no,
         substr(COALESCE(json_extract(t.input,'$.message'), json_extract(t.input,'$')),1,1000) AS user,
         substr(t.output,1,1500) AS assistant
         FROM turns t JOIN sessions s USING(session_id)
@@ -754,7 +754,8 @@ async def scheduling_context(db, session, now, *, compact=False, defer_topics=Fa
             break
         newer = row["created_at"]
         history.append({"at": datetime.fromtimestamp(newer, KST).isoformat(),
-                        "user": row["user"], "assistant": row["assistant"]})
+                        "user": row["user"], "assistant": row["assistant"],
+                        **({"topic": f"T{row['topic_no']}"} if session.get("topic_no") and row.get("topic_no") else {})})
     data = {"documents": documents, "history": history[::-1]}
     if not defer_topics:
         data["topic_catalog"] = context.selection_catalog(owner) if compact else context.topic_catalog(owner)
@@ -829,6 +830,9 @@ async def prepare_classification(service, session, text, turn):
     if turn and turn.get("intent_chip") == "{}" and not turn.get("intent_parent"):
         instructions += intent_chips.GUIDE
     data = {"now": now.isoformat(timespec="minutes") if lean else now.isoformat(), "request": text}
+    if turn and turn.get("topic_no"):
+        data["topic"] = f"T{turn['topic_no']}"
+        instructions += intent_chips.TOPIC_GUIDE + " The topic field labels this request.\n"
     if not lean:
         data.update(services=targets, service_channel=service_channel,
                     schedules=public_schedules(existing[:40]))

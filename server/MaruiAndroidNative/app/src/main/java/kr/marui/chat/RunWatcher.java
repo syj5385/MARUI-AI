@@ -46,7 +46,7 @@ final class RunWatcher {
                         JSONObject file =
                                 obj("url", path, "job", str(data, "job"), "name", "도구 미리보기");
                         previews.cache.put("live:" + path, new LivePreview(previews, file));
-                        chat.transcript.notifyItemChanged(index);
+                        chat.transcript.refreshRow(index);
                     } else if (android.os.SystemClock.elapsedRealtime() < checkUntil)
                         a.ui.postDelayed(checkFrame, 650);
                 },
@@ -158,7 +158,7 @@ final class RunWatcher {
         set(t, "_workJobs", jobs);
         t.remove("_reconnecting");
         if (refresh) chat.refreshJobs();
-        if (first || refresh) chat.transcript.notifyItemChanged(i);
+        if (first || refresh) chat.transcript.refreshRow(i);
         else chat.transcript.updateWork(i);
     }
 

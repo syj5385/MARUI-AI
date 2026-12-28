@@ -31,3 +31,25 @@ def clean(value):
                     break
     return {"title": title.strip(), "icon": icon if isinstance(icon, str) and icon in ICONS else "chat",
             "keywords": keywords}
+
+
+async def assign_topic(db, session_id, turn_id, parent):
+    """Called inside the same transaction as queue(). IDs are local to this conversation."""
+    root = parent or turn_id
+    row = await db.one("SELECT topic_no FROM turns WHERE session_id=? AND turn_id=?", (session_id, root))
+    number = row["topic_no"]
+    if number is None:
+        number = (await db.one("SELECT COALESCE(MAX(topic_no),0)+1 AS n FROM turns WHERE session_id=?",
+                               (session_id,)))["n"]
+        # Also label previously stored follow-ups of a legacy root for future replay.
+        await db.run("UPDATE turns SET topic_no=? WHERE session_id=? AND (turn_id=? OR intent_parent=?)",
+                     (number, session_id, root, root))
+    await db.run("UPDATE turns SET intent_chip='{}', intent_parent=?, topic_no=? WHERE session_id=? AND turn_id=?",
+                 (parent, number, session_id, turn_id))
+
+
+TOPIC_GUIDE = (
+    " Topic labels [Tn] share this session. Prefer the current topic for implicit references. "
+    "Use other topics when relevant. Labels never reset context or authorize actions. "
+    "Clarify uncertain targets. Do not print labels."
+)

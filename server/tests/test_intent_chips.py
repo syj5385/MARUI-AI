@@ -57,3 +57,60 @@ async def test_bad_metadata_does_not_retry_or_change_original(server, monkeypatc
     history = (await server.get(path+"/history",headers=KEY)).json()
     assert history["data"][-1]["input"]["content"] == "ping"
     assert len(calls)==1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("channel", ["general", "instant"])
+async def test_topic_switch_reuses_session_and_calls(server, monkeypatch, channel):
+    from app.backend import Connection
+    path = await setup(server, channel, "done")
+    decisions, starts, contexts = [], [], []
+    async def model(service, turn, text, *, instructions):
+        decisions.append(json.loads(text))
+        return '{"action":"none","reset_context":false}'
+    monkeypatch.setattr(instant, "auxiliary", model)
+    original = Connection.call
+    async def capture(self, method, params=None):
+        if method == "turn/start":
+            starts.append(params)
+        if method == "thread/inject_items":
+            contexts.append(json.dumps(params, ensure_ascii=False))
+        return await original(self, method, params)
+    monkeypatch.setattr(Connection, "call", capture)
+    ids = []
+    for text, parent in [("공기질 확인", None), ("집 온도", None), ("그거 꺼 줘", 0), ("몇 도야?", 1)]:
+        payload = {"message":text, "show_intent": True}
+        if parent is not None:
+            payload["intent_parent"] = ids[parent]
+        result = await server.post(path+"/chat", headers=KEY, json=payload)
+        assert result.is_success, result.text
+        ids.append(result.json()["turn_id"])
+    topics = ["T1","T2","T1","T2"]
+    assert [c["topic"] for c in decisions] == topics
+    assert len(starts) == 4
+    assert [h["topic"] for h in decisions[-1]["history"]] == topics[:-1]
+    assert all("earlier user question" not in g for g in contexts)
+    assert sum("Current topic [T1]" in g for g in contexts) == 2
+    assert sum("Current topic [T2]" in g for g in contexts) == 2
+    if channel=="instant":
+        replay = json.dumps(starts[-1]["input"], ensure_ascii=False)
+        assert "[T1] 공기질 확인" in replay and "[T2] 집 온도" in replay
+    rows = (await server.get(path+"/history", headers=KEY)).json()["data"]
+    assert [r["topic"] for r in rows] == topics
+    assert [r["input"]["content"] for r in rows]==["공기질 확인","집 온도","그거 꺼 줘","몇 도야?"]
+
+
+@pytest.mark.asyncio
+async def test_retry_keeps_followup_in_topic(server):
+    from test_gateway import session, wait_status
+    path = await session(server)
+    root = (await server.post(path + "/chat", headers=KEY, json={"message": "ping", "show_intent": True})).json()
+    reply = await server.post(path + "/chat", headers=KEY, json={
+        "message": "no-answer", "show_intent": True, "intent_parent": root["turn_id"], "async": True})
+    original = path + "/turns/" + reply.json()["turn_id"]
+    await wait_status(server, original, "failed")
+    retry = await server.post(original + "/retry", headers=KEY)
+    assert retry.status_code == 202
+    result = await wait_status(server, path + "/turns/" + retry.json()["turn_id"], "completed")
+    assert result["intent_parent"] == root["turn_id"]
+    assert result["topic"] == root["topic"]

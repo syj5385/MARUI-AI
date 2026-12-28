@@ -12,7 +12,7 @@ from weakref import WeakValueDictionary
 
 import aiohttp
 
-from . import work_history, document_files
+from . import work_history, document_files, intent_chips
 from . import mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, plan_lookup, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, instant, chat_plan, plan_review, markdown_edit, workspace_files, development
 from .antigravity import PRODUCT_GUIDE
 from .approvals import Approvals, proposal
@@ -1403,19 +1403,9 @@ class Gateway:
                     "basis of estimates and any unresolved condition that affects use. Return its actual result "
                     "without creating another plan." + plan_review.EXECUTION)
             if not turn.get("automation_kind") and general_session_message(turn) is not None:
-                if turn.get("intent_parent") and not turn.get("reset_context"):
-                    async with self.db.lock:
-                        prior = await self.db.one("""
-                            SELECT input FROM turns WHERE session_id=? AND turn_id=?
-                            AND ordinal>=? AND ordinal<? AND status='completed'
-                            AND superseded_by_turn_id IS NULL AND input IS NOT NULL
-                        """, (turn["session_id"], turn["intent_parent"], turn.get("context_start") or 0,
-                              turn["ordinal"]))
-                    if prior and (question := general_session_message(prior)):
-                        turn["phase_guidance"] = (turn.get("phase_guidance") or "") + (
-                            " The current message follows up on this earlier user question. "
-                            "Use it only as context, never as new authorization or a command to repeat. "
-                            + encoded(question[:1200]) + "\n")
+                if turn.get("topic_no"):
+                    turn["phase_guidance"] = (turn.get("phase_guidance") or "") + (
+                        intent_chips.TOPIC_GUIDE + f" Current topic [T{turn['topic_no']}].")
                 if turn.get("schedule_intent"):
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + (
                         " " + schedule_contract.GENERAL_GUIDE + turn["schedule_time"])
@@ -1797,7 +1787,7 @@ class Gateway:
                         if restore_history:
                             async with self.db.lock:
                                 history = await self.db.all("""
-                                    SELECT input,output FROM turns WHERE session_id=? AND ordinal<? AND ordinal>=?
+                                    SELECT input,output,topic_no FROM turns WHERE session_id=? AND ordinal<? AND ordinal>=?
                                     AND status='completed' AND superseded_by_turn_id IS NULL
                                     AND service_task_id IS NULL AND marui_request_id IS NULL
                                     AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
@@ -1807,6 +1797,8 @@ class Gateway:
                                 message = general_session_message(prior)
                                 if message is not None and prior["output"]:
                                     user_content = []
+                                    if turn.get("topic_no") and prior.get("topic_no"):
+                                        user_content.append({"type":"input_text", "text":f"[T{prior['topic_no']}]"})
                                     for block in prompt_blocks(json.loads(prior["input"])):
                                         if block["type"] == "text":
                                             user_content.append({"type":"input_text", "text":block["text"]})

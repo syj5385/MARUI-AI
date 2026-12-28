@@ -55,7 +55,7 @@ def incremental_input(data, current, prior):
         payload["previous_reply"] = {"at": last["at"], "assistant": last["assistant"]}
     else:
         payload["history"] = data["history"]
-    for key in ("paused_request", "cache", "now", "request"):
+    for key in ("paused_request", "cache", "now", "topic", "request"):
         if key in data:
             payload[key] = data[key]
     return encoded(payload)

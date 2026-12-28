@@ -1334,7 +1334,7 @@ function updateControls() {
     modeBadge.textContent = selected?.instant ? "Instant" : serviceChannel ? "서비스" : "일반";
   }
   el("attachments").hidden = serviceChannel || !attachments.length;
-  el("model-note").hidden = serviceChannel;
+  el("model-note").hidden = serviceChannel || intentTimeline.enabled(selected);
   el("service-channel-note").hidden = !serviceChannel;
   el("edit-service").hidden = !serviceChannel || selected.status === "closed";
   const locked = selected?.instant || selected?.backend === "codex" || selected?.backend === "claude";
@@ -1383,6 +1383,7 @@ function updateControls() {
     : claudeSelected()
       ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "일반 설정에서 Instant 모델을 변경할 수 있습니다." : modelLocked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
       : selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : modelLocked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
+  intentTimeline.sync();
   for (const retryBtn of el("messages").querySelectorAll(".retry-turn")) retryBtn.disabled = busy;
 }
 
@@ -3228,7 +3229,8 @@ async function retryFailedTurn(turn, input, failedRow, assistantArticle) {
       textEl = appendMessage("assistant", "");
     }
     sending = false;
-    void startBackgroundTurn(sid, next.turn_id, next.status, input, { userEl, textEl });
+    void startBackgroundTurn(sid, next.turn_id, next.status,
+      { ...input, intent_parent: next.intent_parent || input.intent_parent }, { userEl, textEl });
   } catch (error) {
     if (error.status === 401) top.location.reload();
     else showFeedback(describe(error), true);
@@ -3486,7 +3488,7 @@ function isPromptCollapsed() {
 }
 
 function setPromptCollapsed(collapsed) {
-  if (collapsed && !el("messages").firstElementChild) return;
+  if (collapsed && !el("messages").firstElementChild && !intentTimeline.enabled(selected)) return;
   if (collapsed) {
     closePicker();
     hideCommands();
@@ -3524,6 +3526,10 @@ function syncVisualViewport() {
 }
 
 function expandAndFocusPrompt() {
+  if (intentTimeline.enabled(selected)) {
+    intentTimeline.openSheet(true,true);
+    return;
+  }
   setPromptCollapsed(false);
   scrollHistoryAfterExpandUntil = Date.now() + 700;
   const prompt = el("prompt");
@@ -3579,7 +3585,7 @@ function followHistoryGestures() {
       followLatest = false;
       scrollHistoryAfterExpandUntil = 0;
     }
-    setPromptCollapsed(true);
+    if (!intentTimeline.enabled(selected)) setPromptCollapsed(true);
   }
   history.addEventListener("scroll", () => {
     const current = history.scrollTop;
@@ -3591,7 +3597,7 @@ function followHistoryGestures() {
     history.classList.toggle("follow-latest", followLatest);
     if (!followLatest) scrollHistoryAfterExpandUntil = 0;
     if (!programmaticScroll && isPromptCollapsed() && current > lastScrollTop && atBottom()) {
-      setPromptCollapsed(false);
+      if (!intentTimeline.enabled(selected)) setPromptCollapsed(false);
     }
     lastScrollTop = current;
   }, { passive: true });
@@ -3609,7 +3615,7 @@ function followHistoryGestures() {
     if (touch.identifier === start.identifier && Math.abs(vertical) >= 22
         && Math.abs(vertical) > 1.25 * Math.abs(horizontal)) {
       if (vertical > 0) readEarlier();
-      else if (atBottom()) setPromptCollapsed(false);
+      else if (atBottom() && !intentTimeline.enabled(selected)) setPromptCollapsed(false);
       start = null;
     }
   }, { passive: true });
@@ -3619,7 +3625,7 @@ function followHistoryGestures() {
   history.addEventListener("wheel", (event) => {
     if (!event.ctrlKey && Math.abs(event.deltaY) >= 4 && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
       if (event.deltaY < 0) readEarlier();
-      else if (atBottom()) setPromptCollapsed(false);
+      else if (atBottom() && !intentTimeline.enabled(selected)) setPromptCollapsed(false);
     }
   }, { passive: true });
   history.addEventListener("keydown", (event) => {
@@ -3630,7 +3636,7 @@ function followHistoryGestures() {
       history.scrollTop = 0;
       void requestEarlier();
     }
-    if (["ArrowDown", "PageDown", "End"].includes(event.key) && atBottom()) setPromptCollapsed(false);
+    if (["ArrowDown", "PageDown", "End"].includes(event.key) && atBottom() && !intentTimeline.enabled(selected)) setPromptCollapsed(false);
   });
 }
 
@@ -5423,11 +5429,11 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
   }
 }
 
-async function sendMessage(message, { keepOpen = false, clarificationTurn = null } = {}) {
+async function sendMessage(message, { keepOpen = false, clarificationTurn = null, topicParent = null } = {}) {
   if (sending) return;
-  const files = clarificationTurn ? [] : attachments;
-  const planMode = planEnabled();
-  if (!clarificationTurn && useMaruiExecution()) {
+  const files = clarificationTurn || topicParent ? [] : attachments;
+  const planMode = !topicParent && planEnabled();
+  if (!topicParent && !clarificationTurn && useMaruiExecution()) {
     if (isCurrentBusy()) return;
     if (files.length) throw new Error("마루이에서 실행하려면 첨부를 지우고 텍스트로 요청하세요.");
     await sendToMarui(message);
@@ -5490,13 +5496,16 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     const payload = { message, async: true, plan_mode: silentMode ? false : planMode };
     if (silentMode) payload.silent = true;
     if (clarificationTurn) payload.reply_to_clarification = clarificationTurn;
-    intentTimeline.prepare(payload,targetSession);
+    intentTimeline.prepare(payload,targetSession,topicParent);
     if (autoTitle) payload.auto_title = true;
     if (files.length) payload.attachments = files;
     const turn = await api(sessionPath(targetSession.session_id) + "/chat", "POST", chatPayload(payload), { "Idempotency-Key": newRequestId() });
-    if (payload.intent_parent && token === viewToken) intentTimeline.resetReply();
     if (autoTitle) void watchTitle(targetSession.session_id);
-    if (!clarificationTurn) {
+    if (!clarificationTurn && !topicParent && token === viewToken) {
+      if (intentTimeline.enabled(targetSession)) {
+        keepOpen=false;
+        intentTimeline.closeSheet();
+      }
       el("prompt").value = "";
       if (!keepOpen) el("prompt").blur();
       refreshPromptPlaceholder();
@@ -5509,7 +5518,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
         const userEl = appendMessage("user", message, sentFiles, turn.created_at).parentElement;
         if (turn.turn_id) userEl.dataset.turnId = turn.turn_id;
         scrollToEnd();
-        if (!keepOpen && !clarificationTurn) setPromptCollapsed(true);
+        if (!keepOpen && !clarificationTurn && !topicParent && !intentTimeline.enabled(selected)) setPromptCollapsed(true);
       }
       recordSessionMessage(targetSession.session_id, turn.created_at);
       sending = false;
@@ -5522,13 +5531,15 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       if (!isFollowupQueued) {
         userEl = appendMessage("user", message, sentFiles, turn.created_at).parentElement;
         textEl = appendMessage("assistant", "");
-        scrollToEnd();
+        if (!topicParent) scrollToEnd();
+        else followLatest = false;
       }
-      if (!keepOpen && !clarificationTurn) setPromptCollapsed(true);
+      if (!keepOpen && !clarificationTurn && !topicParent && !intentTimeline.enabled(selected)) setPromptCollapsed(true);
     }
     sending = false;
     void startBackgroundTurn(targetSession.session_id, turn.turn_id, turn.status,
       { content: message, attachments: files, intent_parent:payload.intent_parent }, { userEl, textEl, createdAt: turn.created_at });
+    return true;
   } finally {
     sending = false;
     updateControls();
@@ -5552,7 +5563,8 @@ async function sendToMarui(message) {
 
     renderSessions();
     const response = appendMessage("user", message, [], result.created_at) && appendMessage("assistant", "");
-    setPromptCollapsed(true);
+    if (intentTimeline.enabled(selected)) intentTimeline.closeSheet();
+    else setPromptCollapsed(true);
     scrollToEnd();
     sending = false;
     updateControls();
@@ -6155,7 +6167,8 @@ function bindAttachments() {
         for (const file of files) prepared.push(await prepareAttachment(file, type));
         if (token !== viewToken || draft !== attachments || sending) return;
         attachments = checkChatDraft(attachments.concat(prepared));
-        setPromptCollapsed(false);
+        if (intentTimeline.enabled(selected)) intentTimeline.openSheet(true);
+        else setPromptCollapsed(false);
         drawAttachments();
         if (prepared.some(file => file.kind === "file")) showFeedback("원본 파일을 첨부했습니다. 형식이나 크기에 따라 내용을 자동으로 읽지 못할 수 있습니다.");
         if (prepared.some((file) => file.kind === "audio")) showFeedback("오디오는 길이·형식 등 파일 정보만 확인합니다. 음성은 전사하지 않습니다.");
@@ -7443,6 +7456,7 @@ function handleChatBack(state) {
     return;
   }
   releaseModalOwner();
+  if (modal === "intent-input") { intentTimeline.back(); return; }
   if (modal === "improvements" || modal === "improvement-editor") {
     if (modal === "improvement-editor" && el("improvement-save").disabled) pushModalHistory(modal);
     else el(modal).close();
@@ -10772,7 +10786,8 @@ document.addEventListener("keydown", (event) => {
   if (openPicker) {
     event.preventDefault();
     closePicker(true);
-  } else dismissDrawer();
+  } else if (intentTimeline.back()) event.preventDefault();
+  else dismissDrawer();
 });
 
 dismissOnSwipe(el("sidebar"), -1);

@@ -49,13 +49,17 @@ public class IntentTimelineTest {
             assertEquals(View.GONE,raw.getVisibility());
             assertTrue(line.getChildAt(0) instanceof android.widget.ImageView);
             assertNotNull(((android.widget.TextView)title).getCompoundDrawablesRelative()[2]);
-            LinearLayout tools = (LinearLayout)((android.view.ViewGroup)card.getChildAt(1)).getChildAt(0);
+            LinearLayout tools = (LinearLayout)((android.view.ViewGroup)card.getChildAt(2)).getChildAt(0);
             assertEquals(View.VISIBLE, tools.getVisibility());
             tools.getChildAt(1).performClick();
             assertEquals("일정 알려줘",c.prompt.getText().toString());
             assertEquals(3,tr.items.size());
             title.performClick();
             assertTrue(card.findViewById(R.id.user)==raw);
+            assertTrue(card.getChildAt(1) instanceof android.widget.ScrollView);
+            android.widget.TextView request = raw.findViewById(R.id.requestText);
+            assertFalse(request.getTypeface().isBold());
+            assertEquals(((android.widget.TextView)tools.getChildAt(0)).getTextSize(), request.getTextSize(),.1f);
             assertNull(raw.getBackground());
             assertEquals(View.GONE,raw.findViewById(R.id.meta).getVisibility());
             card.performClick();
@@ -65,11 +69,76 @@ public class IntentTimelineTest {
             assertTrue(row.hiddenAnswer);
             header.getChildAt(0).performClick();
             assertFalse(row.hiddenAnswer);
+            tr.upsert(obj("turn_id","reply","status","running"),false);
+            assertEquals(0,tr.owner(2));
+            tr.onBindViewHolder(cell,0);
+            assertNotNull(Transcript.childRow(row,"reply"));
+            assertSame(row,row.findViewById(R.id.intentAsk).getParent());
+            tr.onBindViewHolder(cell,0,java.util.List.of("reply"));
             a.theme.prefs.edit().remove(IntentTimeline.KEY).apply();
+            assertEquals(2,tr.owner(2));
             tr.onBindViewHolder(cell,2);
             assertEquals(View.GONE,header.getVisibility());
             assertEquals(View.VISIBLE,row.getVisibility());
             assertEquals("next",str(tr.items.get(1),"turn_id"));
+        }
+    }
+
+    @Test public void threadInputsAndTwoStepBack() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            ConversationTest.Fake fake=new ConversationTest.Fake();
+            a.account=a.getSharedPreferences("thread-test",0);
+            a.api=fake;
+            a.connected=true;
+            a.models.add(fake.model);
+            a.findViewById(R.id.login).setVisibility(View.GONE);
+            a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+            a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+            Chat c=a.primary;
+            c.open(ConversationTest.second);
+            ConversationTest.await(()->ConversationTest.second.equals(c.sid()) && c.send.isEnabled());
+            assertEquals(View.VISIBLE,c.topics.pencil.getVisibility());
+            c.topics.pencil.performClick();
+            assertTrue(c.collapsed && c.topics.showing);
+            assertFalse(c.prompt.hasFocus());
+            c.expand();
+            assertTrue(c.topics.back());
+            assertTrue(c.collapsed && c.topics.showing);
+            c.topics.back();
+            assertFalse(c.topics.showing);
+            c.topics.pencil.performClick();
+            c.expand();
+            c.prompt.setText("새 주제 초안");
+            c.topics.back();
+            assertTrue(c.topics.showing && !c.collapsed && !c.prompt.hasFocus());
+            c.topics.back();
+            c.topics.pencil.performClick();
+            assertTrue(c.topics.showing && !c.collapsed && !c.prompt.hasFocus());
+            c.topics.close(false);
+            for(String id:new String[]{"one","two"})
+                c.transcript.upsert(obj("turn_id",id,"status","completed","input",obj("content",id),
+                        "message",obj("content","확인")),false);
+            Transcript.Cell cell=c.transcript.onCreateViewHolder(c.list,0);
+            ChatPrompt field=cell.itemView.findViewById(R.id.topicPrompt);
+            c.transcript.onBindViewHolder(cell,0);
+            field.setText("첫 초안");
+            c.transcript.onBindViewHolder(cell,1);
+            assertEquals(0,field.length());
+            field.setText("두 번째");
+            c.transcript.onBindViewHolder(cell,0);
+            assertEquals("첫 초안",field.getText().toString());
+            cell.itemView.findViewById(R.id.topicSend).performClick();
+            ConversationTest.await(()->fake.clarificationReply!=null && !c.draft.replies.containsKey("one"));
+            assertEquals("one",str(fake.clarificationReply,"intent_parent"));
+            assertEquals("첫 초안",str(fake.clarificationReply,"message"));
+            assertEquals("두 번째",c.draft.replies.get("two"));
+            assertEquals("새 주제 초안",c.prompt.getText().toString());
+            assertTrue(fake.clarificationReply.optBoolean("show_intent"));
+            a.theme.prefs.edit().remove(IntentTimeline.KEY).apply();
+            c.controls();
+            assertEquals(View.GONE,c.topics.pencil.getVisibility());
+            assertEquals(View.VISIBLE,c.prompt.getVisibility());
         }
     }
 }

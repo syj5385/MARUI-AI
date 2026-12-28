@@ -8,6 +8,8 @@ import android.widget.LinearLayout;
 /** Size both sides against the measured row, including the first layout of a split pane. */
 public final class MessageLayout extends LinearLayout {
     Appearance rail;
+    android.text.TextWatcher draftWatcher;
+    String topicId;
     boolean hiddenAnswer;
     private final java.util.Map<View, int[]> original = new java.util.IdentityHashMap<>();
 
@@ -57,7 +59,9 @@ public final class MessageLayout extends LinearLayout {
         stroke.setColor(androidx.core.graphics.ColorUtils.blendARGB(rail.bgBase,rail.primary,.32f));
         stroke.setStrokeWidth(rail.dp(1.5f));
         float x = rail.dp(18);
-        canvas.drawLine(x,findViewById(R.id.intentHeader).getTranslationY()+rail.dp(35),x,getHeight(),stroke);
+        View header = findViewById(R.id.intentHeader);
+        float end = hiddenAnswer ? header.getY() + header.getHeight() : getHeight();
+        canvas.drawLine(x, header.getY() + rail.dp(32), x, end, stroke);
     }
 
     private int percent = 80;

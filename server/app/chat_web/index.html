@@ -19,13 +19,13 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=v1.0.0">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=intent-2">
-  <script src="/conversions/theme.js?v=intent-2"></script>
+  <link rel="stylesheet" href="/conversions/style.css?v=thread-1">
+  <script src="/conversions/theme.js?v=thread-1"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/conversions/intent.js?v=2"></script>
-  <script defer src="/conversions/app.js?v=intent-2"></script>
+  <script defer src="/conversions/intent.js?v=3"></script>
+  <script defer src="/conversions/app.js?v=thread-1"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
@@ -203,9 +203,12 @@
       <div id="composer-area" class="composer-area">
         <p id="status" class="feedback" role="status" hidden></p>
         <div id="queued-turns" class="queued-turns" aria-label="대기 중인 요청" hidden></div>
+        <button type="button" id="topic-pen" class="send-btn" aria-label="새 주제 작성" hidden></button>
+        <button type="button" id="topic-stop" class="send-btn stop-btn" aria-label="응답 중지" hidden><span class="stop-icon" aria-hidden="true"></span></button>
+        <div id="topic-sheet">
+        <button type="button" id="topic-close" aria-label="입력창 접기" hidden></button>
         <div id="attachment-usage" class="muted" hidden></div>
         <ul id="attachments" class="draft-files" aria-label="보낼 첨부 파일" hidden></ul>
-        <div id="intent-context" hidden></div>
         <div id="composer" role="region" aria-label="메시지 입력">
           <div id="chat-commands" class="dropdown-list" role="listbox" aria-label="대화 명령어" hidden></div>
           <label id="marui-execution" class="muted" hidden><input id="marui-execution-enabled" type="checkbox"> 마루이에서 실행</label>
@@ -246,6 +249,7 @@
           <input id="file-input" type="file" multiple hidden>
           <select id="model" hidden></select>
           <select id="reasoning" hidden></select>
+        </div>
         </div>
         <p id="model-note" class="muted"></p>
         <p id="service-channel-note" class="muted" hidden>서비스 채널의 실행 기록입니다. 요청은 일반 대화에서 보내세요.</p>

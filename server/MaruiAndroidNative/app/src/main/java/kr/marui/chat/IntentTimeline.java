@@ -80,7 +80,7 @@ final class IntentTimeline {
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(t.shape(t.secondarySoft, 17, false));
-        card.setPadding(t.dp(7),t.dp(2),t.dp(11),t.dp(3));
+        card.setPadding(t.dp(7),t.dp(1),t.dp(11),t.dp(2));
         pin.addView(card,-1,-2);
         LinearLayout line = new LinearLayout(c.a);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -92,7 +92,7 @@ final class IntentTimeline {
         line.addView(mark,t.dp(22),t.dp(22));
         TextView title = text(c,"",1.04f,t.secondarySoftReadable);
         title.setPadding(t.dp(7),0,t.dp(5),0);
-        title.setMinHeight(t.dp(34));
+        title.setMinHeight(t.dp(30));
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         line.addView(title,-2,-2);
@@ -100,7 +100,7 @@ final class IntentTimeline {
         String stamp = Transcript.time(str(turn,"created_at"));
         TextView time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.78f,t.secondarySoftReadable);
         time.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        time.setMinHeight(t.dp(34));
+        time.setMinHeight(t.dp(30));
         time.setMinWidth(t.dp(46));
         line.addView(time,new LinearLayout.LayoutParams(0,-2,1));
         // Reserve room for time even when the title needs two lines.
@@ -112,15 +112,14 @@ final class IntentTimeline {
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setPadding(t.dp(25),0,0,0);
         TextView copy = text(c,"원문 복사",.8f,t.approvalAction);
-        copy.setMinHeight(t.dp(30));
+        copy.setMinHeight(t.dp(27));
         copy.setOnClickListener(v -> c.a.copy(input));
         tools.addView(copy,-2,-2);
         TextView edit = text(c,"수정해 다시 보내기",.8f,t.approvalAction);
-        edit.setMinHeight(t.dp(30));
+        edit.setMinHeight(t.dp(27));
         edit.setPadding(t.dp(12),0,0,0);
         edit.setOnClickListener(v -> {
             Runnable fill = () -> {
-                c.intentReply("", "");
                 c.prompt.setText(input);
                 c.expand();
             };
@@ -155,16 +154,17 @@ final class IntentTimeline {
         };
         original.setPadding(t.dp(16),0,0,0);
         original.addView(body,-1,-2);
-        card.addView(original,-1,-2);
+        TextView request = raw.findViewById(R.id.requestText);
+        request.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, copy.getTextSize());
+        request.setTypeface(t.face, Typeface.NORMAL);
+        card.addView(original,1,new LinearLayout.LayoutParams(-1,-2));
 
-        TextView ask = row.findViewById(R.id.intentAsk);
-        ask.setVisibility("completed".equals(str(turn,"status")) && !RunWatcher.pending(turn) && str(turn,"intent_parent").isEmpty() ? View.VISIBLE : View.GONE);
-        ask.setText("↳ 이어서 묻기");
-        ask.setTextColor(t.approvalAction);
-        ask.setOnClickListener(v -> c.intentReply(id, label.length() > 38 ? label.substring(0,38)+"…" : label));
+        if ("completed".equals(str(turn,"status")) && !RunWatcher.pending(turn)
+                && str(turn,"intent_parent").isEmpty()) c.topics.bindInput(row,id,label);
         boolean protectedInput = Approvals.count(turn) > 0;
         for (JSONObject childTurn : c.transcript.items) {
             if (!id.equals(str(childTurn, "intent_parent"))) continue;
+            if (RunWatcher.pending(childTurn) || Approvals.count(childTurn)>0) protectedInput = true;
             for (JSONObject file : rows(child(childTurn, "message"), "attachments"))
                 if ("secure-input.marui.json".equals(str(file, "name"))) protectedInput = true;
         }
@@ -249,11 +249,11 @@ final class IntentTimeline {
                 int hue=colors[i];
                 int bg=ColorUtils.blendARGB(t.bgSurface,hue,t.dark?.32f:.23f);
                 TextView tag=text(c,tags.optString(i),.8f,Appearance.readable(hue,bg,t.textMain));
-                tag.setPadding(t.dp(6),t.dp(1.5f),t.dp(6),t.dp(1.5f));
+                tag.setPadding(t.dp(6),t.dp(1),t.dp(6),t.dp(1));
                 tag.setBackground(t.shape(bg,8,false));
                 addView(tag,-2,-2);
             }
-            setPadding(0,0,0,t.dp(4));
+            setPadding(0,0,0,t.dp(3));
         }
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
