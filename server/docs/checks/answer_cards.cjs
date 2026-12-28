@@ -102,7 +102,9 @@ async function check(b,width,height) {
  await p.evaluate(()=>{for(const [key,value] of [["chat-card-width",40],["chat-card-font",24]]){
    const slider=document.getElementById(key);slider.value=value;slider.dispatchEvent(new Event("input"));
  }});
- assert(await a.locator(".answer-card").evaluate(el=>Math.abs(el.clientWidth-el.parentNode.clientWidth*.4)<6 &&
+ // Plain answers always use the available width. Only previews follow the card width slider.
+ assert(await a.locator(".answer-card").evaluate(el=>Math.abs(el.clientWidth-el.parentNode.clientWidth+
+   parseFloat(getComputedStyle(el.parentNode).paddingLeft)+parseFloat(getComputedStyle(el.parentNode).paddingRight))<2 &&
    getComputedStyle(el.querySelector(".content")).fontSize==="24px" &&
    el.querySelector(".content").scrollWidth<=el.querySelector(".content").clientWidth+1));
  await button.click();
@@ -140,6 +142,7 @@ async function check(b,width,height) {
  for(const i of [0,1]){
    const card=cards.nth(i), field=card.frameLocator("iframe").locator("#draft");
    await field.fill("입력 "+i);
+   assert(await card.evaluate(el=>Math.abs(el.clientWidth-el.parentNode.clientWidth*.4)<2));
    const expand=card.locator(".preview-expand");
    if(mobile)await expand.tap();else await expand.press("Enter");
    await card.locator("dialog:modal").waitFor();

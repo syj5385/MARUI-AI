@@ -5,9 +5,9 @@ import android.util.AttributeSet;
 import android.view.View;
 import android.widget.LinearLayout;
 
-/** Bound the complete inline surface, including its title and expand control. */
+/** Media uses a viewport limit. HTML measures its content at the selected card width. */
 public final class PreviewLayout extends LinearLayout {
-    boolean bounded;
+    boolean bounded, naturalHeight;
 
     public PreviewLayout(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -26,7 +26,7 @@ public final class PreviewLayout extends LinearLayout {
     }
 
     @Override protected void onMeasure(int width, int height) {
-        if (bounded) {
+        if (bounded && !naturalHeight) {
             int limit = inlineLimit();
             if (MeasureSpec.getMode(height)!=MeasureSpec.UNSPECIFIED)
                 limit = Math.min(limit,MeasureSpec.getSize(height));

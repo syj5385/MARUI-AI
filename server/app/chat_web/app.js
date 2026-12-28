@@ -2062,7 +2062,6 @@ window.addEventListener("message", event => {
     if (frame.contentWindow === event.source) {
       // The common card owns the border. The sandbox reports its content height.
       frame.style.height = height + "px";
-      frame.fitLock?.(event.data.locked === true);
       if (event.data.ready === true) frame.dispatchEvent(new Event("previewready"));
       break;
     }
@@ -2693,7 +2692,7 @@ function addPreviewViewer(entry, label, media, secure) {
   viewer.setAttribute("aria-label", label);
   const bar = node("div", "preview-top");
   const back = window.actionIcon(cardButton("", () => restore(false)), "back", "대화로 돌아가기");
-  bar.append(back, node("strong", "", label));
+  bar.append(back, node("strong", "", media ? label : "시각화 카드"));
   const body = node("div", "preview-body");
   body.append(...entry.childNodes);
   viewer.append(bar, body);
@@ -2702,40 +2701,28 @@ function addPreviewViewer(entry, label, media, secure) {
   expand.className = "preview-expand";
   expand.prepend(svgIcon(["M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"]));
   expand.setAttribute("aria-haspopup", "dialog");
-  expand.title = label + " 전체 화면";
-  entry.append(viewer, expand);
+  expand.title = "전체 화면으로 펼치기";
+  expand.setAttribute("aria-label", label + " 펼치기");
+  entry.append(expand, viewer);
 
   const frame = body.querySelector("iframe.reply-preview");
   const historyPane = el("history");
   const pin = entry.closest(".intent-group:not(.intent-follow)")?.querySelector(".intent-pin");
-  const lock = node("button","preview-lock","펼쳐서 조작");
-  lock.type = "button";
-  lock.hidden = true;
-  lock.onclick = show;
-  if (frame && !secure) {
-    viewer.append(lock);
-    frame.fitLock = value => {
-      frame.inert = !viewer.classList.contains("is-full") && value;
-      lock.hidden = !frame.inert;
-    };
-    frame.addEventListener("load", fit);
-  }
+  // HTML reports its natural height. Never scale the document down to fit the chat viewport.
+  if (frame) viewer.classList.replace("bounded-preview", "html-preview");
   function fit() {
-    if (secure || !viewer.isConnected) return;
-    const full = viewer.classList.contains("is-full");
+    if (secure || frame || !viewer.isConnected) return;
     const dock = el("topic-sheet");
     const inset = dock.dataset.phase !== "closed" && intentTimeline.enabled(selected) ? dock.offsetHeight : 0;
     const room = Math.max(96, Math.floor((historyPane.clientHeight - (pin?.offsetHeight||0) - inset)*.75));
     viewer.style.setProperty("--preview-room",room+"px");
-    if (full) frame?.fitLock?.(false);
     const chrome = Math.max(0,viewer.offsetHeight - body.offsetHeight) + (body.offsetHeight - body.clientHeight);
     const padding = getComputedStyle(body);
     const cap = Math.max(48, room-chrome-parseFloat(padding.paddingTop)-parseFloat(padding.paddingBottom)-2);
     viewer.style.setProperty("--preview-content",cap+"px");
-    frame?.contentWindow?.postMessage({type:"marui-fit",height:full?0:cap},"*");
   }
   viewer.fitPreview = fit;
-  if (!secure) previewSize.observe(viewer);
+  if (!secure && !frame) previewSize.observe(viewer);
   let inlineHeight;
   let chatScrollTop;
   let observer;
@@ -2869,7 +2856,7 @@ function trackPreview(entry, preview, eager) {
 let attachmentListSequence = 0;
 
 function appendDownloads(article, files = [], eager = true) {
-  article.querySelector(".message-downloads")?.remove();
+  article.querySelectorAll(":scope > .message-downloads, :scope > .card-attachments").forEach(item => item.remove());
   const attachments = files.filter((file) => file.kind === "file"
     && /^\/v1\/sessions\/sess_[a-f0-9]{32}\/turns\/turn_[a-f0-9]{32}\/artifacts\/\d+$/.test(file.url));
   if (!attachments.length) return;
@@ -2887,11 +2874,7 @@ function appendDownloads(article, files = [], eager = true) {
     link.setAttribute("aria-label", label + " 다운로드");
     link.append(paperclipIcon(), node("span", "", label));
     const purpose={temporary:"임시",cache:"캐시",delivery:"전달용",reusable:"재사용",permanent:"장기 보관용",unknown:"미분류"}[file.purpose];
-    if(purpose) {
-      const tag=node("small","muted"," · "+purpose);
-      tag.title="도구가 제안한 용도입니다. 저장 위치나 보관 기간은 바뀌지 않습니다.";
-      link.append(tag);
-    }
+    if (purpose) link.title = "도구가 제안한 용도 · " + purpose;
     if (nativeFileDownloads) {
       link.href = "/conversions/file-action?" + new URLSearchParams({ file: file.url });
     } else {
@@ -2978,7 +2961,7 @@ function appendDownloads(article, files = [], eager = true) {
   let destination = list;
   if (article.matches(".tool-card,.has-schedule-result") || article.querySelector(".direct-run") ||
       list.querySelector("[data-preview-width]") || (!isServiceChannel() && article.matches(".message.assistant"))) {
-    const group = node("li", "card-attachments");
+    const group = node("div", "card-attachments");
     const panel = node("ul", "card-file-list");
     panel.id = "card-files-" + (++attachmentListSequence);
     panel.hidden = true;
@@ -2989,13 +2972,8 @@ function appendDownloads(article, files = [], eager = true) {
     toggle.className = "card-files-toggle";
     toggle.setAttribute("aria-expanded", "false");
     toggle.setAttribute("aria-controls", panel.id);
-    group.append(toggle);
-    const previews = list.querySelectorAll(".preview-expand");
-    if (previews.length === 1) {
-      group.append(previews[0]);
-    }
-    group.append(panel);
-    list.append(group);
+    group.append(toggle, panel);
+    article.append(group);
     destination = panel;
   }
   for (const link of links) {
@@ -3003,7 +2981,7 @@ function appendDownloads(article, files = [], eager = true) {
     item.append(link);
     destination.append(item);
   }
-  article.append(list);
+  if (list.childElementCount) article.insertBefore(list, article.querySelector(":scope > .card-attachments"));
 }
 
 async function openImage(item) {
@@ -5706,7 +5684,6 @@ async function watchPlan(path, turn, response, sid) {
         showClarification(response, turn);
         const article = response.parentElement;
         showExpiredReviews(article, turn);
-        article.querySelector(".message-downloads")?.remove();
         appendDownloads(article, turn.message?.attachments);
         if (responseTime(turn)) {
           recordSessionMessage(sid, responseTime(turn));
@@ -5784,7 +5761,6 @@ async function watchServiceBatch(path, turn, response, sid = selected?.session_i
         if (content && content !== messageSources.get(response)) renderMessage(response, content);
         const article = response.parentElement;
         const files = turn.message?.attachments || [];
-        article.querySelector(".message-downloads")?.remove();
         appendDownloads(article, files);
         if (responseTime(turn)) {
           recordSessionMessage(sid, responseTime(turn));

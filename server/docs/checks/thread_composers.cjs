@@ -143,7 +143,7 @@ async function check(browser, width) {
   assert.equal(sent.length,3);
   assert.equal(sent[2].message,"기존 방식으로 질문");
   assert(!("show_intent" in sent[2]) && !("intent_parent" in sent[2]));
-  // Render real sandbox layout code and verify that only the visual block shrinks.
+  // Render real sandbox layout code and verify natural height and full-width responsive layout.
   const layout = require("node:child_process").execFileSync(process.env.PYTHON || ".venv/bin/python",
     ["-B","-c","from app.reply_views import PREVIEW_LAYOUT;print(PREVIEW_LAYOUT.decode())"],{encoding:"utf8"});
   await page.route("**/artifacts/*",r=>r.fulfill({contentType:"text/html",body:
@@ -159,8 +159,9 @@ async function check(browser, width) {
       created_at:new Date().toISOString(),message:{content:"기존 내용"}});
     renderHistoryPage([make("r","completed"),make("f","cancelled","r"),make("s","failed")],sid);
     const article=appendMessage("assistant","시각화").parentElement;
-    appendDownloads(article,[{name:"기기.html",kind:"file",preview:"ui",
-      url:"/v1/sessions/"+sid+"/turns/turn_"+"a".repeat(32)+"/artifacts/1"}]);
+    const base="/v1/sessions/"+sid+"/turns/turn_"+"a".repeat(32)+"/artifacts/";
+    appendDownloads(article,[{name:"기기.html",kind:"file",preview:"ui",url:base+"1"},
+      {name:"가계부.xlsx",kind:"file",purpose:"delivery",url:base+"4"}]);
   });
   const failed = page.locator('[data-intent-id="s"]');
   assert.equal(await page.locator(".failed-row").count(),0);
@@ -188,13 +189,34 @@ async function check(browser, width) {
   await chart.waitFor();
   await page.waitForTimeout(450);
   const height=async loc=>(await loc.boundingBox()).height;
-  assert(await height(chart)<650);
+  assert.equal(await height(chart),980);
+  assert(await chart.evaluate(e=>Math.abs(e.getBoundingClientRect().width-innerWidth)<2));
+  const article=page.locator("article:has(iframe[title='기기.html'])");
+  assert(await article.evaluate(el=>{
+    const box=s=>el.querySelector(s).getBoundingClientRect();
+    const viewer=box(".preview-viewer"), frame=box("iframe");
+    return !el.innerText.includes("기기.html") && box(".preview-expand").bottom<=viewer.top+1 &&
+      viewer.width-frame.width<=3 && viewer.height-frame.height<=3 &&
+      box(".card-files-toggle").top>=box(".message-footer").bottom-1;
+  }));
   assert(await height(frame.locator("#act"))>=43);
   await frame.locator("#draft").fill("입력 유지");
   await frame.locator("#act").click();
   await page.waitForTimeout(250);
-  assert(await height(chart)<650);
-  assert(await page.locator(".bounded-preview .preview-body").evaluate(e=>e.scrollHeight<=e.clientHeight+2));
+  assert.equal(await height(chart),1600);
+  await article.locator(".card-files-toggle").click();
+  const links=article.locator(".attachment-link");
+  assert.deepEqual(await links.allTextContents(),["기기.html","가계부.xlsx"]);
+  assert.equal(await links.locator("svg").count(),2);
+  assert.equal(await links.last().getAttribute("download"),"가계부.xlsx");
+  assert(await links.evaluateAll(([a,b])=>b.offsetTop>=a.offsetTop+a.offsetHeight-1 && b.offsetTop-a.offsetTop<40));
+  await page.route("**/artifacts/4", route=>route.fulfill({contentType:"application/octet-stream",body:"mock"}));
+  const download=page.waitForEvent("download");
+  await links.last().click();
+  assert.equal((await download).suggestedFilename(),"가계부.xlsx");
+  await article.locator(".card-files-toggle").click();
+  assert.equal(await frame.locator("#draft").inputValue(),"입력 유지");
+  assert(await page.locator(".html-preview .preview-body").evaluate(e=>e.scrollHeight<=e.clientHeight+2));
   await click(".preview-expand");
   await page.waitForTimeout(220);
   assert(await height(chart)>=1599);
@@ -202,9 +224,8 @@ async function check(browser, width) {
   await page.goBack();
   await page.waitForTimeout(220);
   assert.equal(await frame.locator("#act").textContent(),"1");
-  assert(await height(chart)<650);
-  // Legacy HTML has no region markers. Fit the whole chart, and require
-  // expansion for mixed forms instead of leaving tiny active buttons.
+  assert.equal(await height(chart),1600);
+  // Legacy forms also stay at their readable size and remain interactive.
   await page.route("**/artifacts/2*",r=>r.fulfill({contentType:"text/html",body:
     '<h2>생활비</h2><table><tr><td>지출</td><td>273,064원</td></tr></table>'+
     '<div style="height:700px"></div><svg viewBox="0 0 300 300" width="300">'+
@@ -218,15 +239,15 @@ async function check(browser, width) {
   });
   const legacy=page.frameLocator('iframe[title="legacy2.html"]');
   await legacy.locator("circle").waitFor();
-  await page.waitForSelector(".bounded-preview:has(iframe[title='legacy3.html']) .preview-lock:visible");
+  await page.waitForSelector(".html-preview iframe[title='legacy3.html']:visible");
   await page.waitForTimeout(250);
   assert(await legacy.locator("circle").evaluate(c=>c.getBoundingClientRect().bottom<=innerHeight+1));
   const mixed=page.frameLocator('iframe[title="legacy3.html"]');
-  await click(".bounded-preview:has(iframe[title='legacy3.html']) .preview-lock:visible");
+  await click("li:has(> .html-preview iframe[title='legacy3.html']) > .preview-expand");
   await page.waitForSelector(".is-full iframe[title='legacy3.html']");
   await mixed.locator("button").click();
   await page.goBack();
-  await page.waitForSelector(".bounded-preview:has(iframe[title='legacy3.html']) .preview-lock:visible");
+  await page.waitForSelector(".html-preview:not(.is-full) iframe[title='legacy3.html']:visible");
   assert.equal(await mixed.locator("button").textContent(),"1");
   // A dismissed turn can sit between the root and its grouped follow-up in history.
   await page.evaluate(()=>{

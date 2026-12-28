@@ -104,6 +104,10 @@ final class Previews {
         boolean disposed;
 
         Card(Previews owner, JSONObject file) {
+            this(owner, file, false);
+        }
+
+        Card(Previews owner, JSONObject file, boolean naturalHeight) {
             this.owner = owner;
             this.file = file;
             path = str(file, "url");
@@ -123,7 +127,8 @@ final class Previews {
             play = root.findViewById(R.id.previewPlay);
             root.chat = owner.chat;
             root.bounded = !"secure-input.marui.json".equals(name);
-            if (root.bounded) {
+            root.naturalHeight = naturalHeight;
+            if (root.bounded && !naturalHeight) {
                 // Keep 펼치기 outside the scrolling area, even for very tall HTML.
                 inline = new LinearLayout(a);
                 inline.setOrientation(LinearLayout.VERTICAL);
@@ -137,7 +142,7 @@ final class Previews {
             } else {
                 inline = root;
             }
-            ((TextView) root.findViewById(R.id.previewTitle)).setText(name);
+            root.findViewById(R.id.previewExpand).setContentDescription(name + " 펼치기");
             MainActivity.click(root, R.id.previewExpand, this::expand);
             root.addOnAttachStateChangeListener(
                     new View.OnAttachStateChangeListener() {
@@ -160,12 +165,14 @@ final class Previews {
         void mount(LinearLayout parent) {
             if (root.getParent() instanceof ViewGroup p) p.removeView(root);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = a.theme.dp(8);
+            lp.topMargin = a.theme.dp(2);
             parent.addView(root, lp);
             a.theme.paint(root);
-            root.setBackground(a.theme.shape(a.theme.bgSurface, 16, true));
-            root.setPadding(a.theme.dp(14), a.theme.dp(12), a.theme.dp(14), a.theme.dp(12));
-            root.setClipToOutline(true);
+            if (!root.bounded) {
+                root.setBackground(a.theme.shape(a.theme.bgSurface, 16, true));
+                root.setPadding(a.theme.dp(14), a.theme.dp(12), a.theme.dp(14), a.theme.dp(12));
+                root.setClipToOutline(true);
+            }
             play.setBackground(a.theme.pill(a.theme.primarySoft, a.theme.primary));
             play.setTextColor(a.theme.primary);
             play.setTypeface(a.theme.face, android.graphics.Typeface.BOLD);
@@ -180,14 +187,13 @@ final class Previews {
 
         void expand() {
             if (disposed || expanded != null || !root.bounded) return;
-            Page page = expanded = new Page(a, name, Page.Size.PREVIEW);
+            Page page = expanded = new Page(a, root.naturalHeight ? "시각화 카드" : name, Page.Size.PREVIEW);
             inline.removeView(body);
             page.body.addView(body);
             inline.removeView(status);
             page.body.addView(status);
             inline.removeView(play);
             page.body.addView(play);
-            fit();
             page.dialog.setOnDismissListener(
                     d -> {
                         a.dialogs.remove(page.dialog);
@@ -199,13 +205,10 @@ final class Previews {
                             inline.addView(body);
                             inline.addView(status);
                             inline.addView(play);
-                            fit();
                             if (!visible()) pause();
                         }
                     });
         }
-
-        void fit() {}
 
         boolean visible() {
             return !disposed && (root.isAttachedToWindow() || expanded != null && expanded.open());

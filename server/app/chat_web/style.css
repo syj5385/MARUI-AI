@@ -756,7 +756,7 @@ body.keyboard-open #prompt { min-height: 2.8rem; max-height: 22dvh; }
 .attachment-file-btn { display: inline-flex; align-items: center; gap: .25rem; border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .attachment-file-btn:hover { text-decoration: underline; }
 .message .attachment-list { margin: .3rem 0; }
-.message-downloads { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; margin: .55rem 0 0; padding: 0; }
+.message-downloads { display:flex; flex-direction:column; gap:.15rem; list-style: none; margin: .55rem 0 0; padding: 0; }
 .message-downloads li { min-width: 0; }
 .attachment-link { display: inline-flex; align-items: baseline; gap: .35em; max-width: 100%; color: var(--ink); font-weight: 700; text-decoration: none; }
 .attachment-link svg { flex: none; align-self: flex-start; margin-top: .15em; }
@@ -958,7 +958,7 @@ button.memory-tree-folder { background: transparent; border: 0; cursor: pointer;
 #messages .secure-result .preview-viewer:not(.is-full) > .preview-body {
   width:100%; border:0; padding:0; background:transparent;
 }
-#messages .secure-result .message-downloads :is(li[data-preview-width],.card-attachments) { width:100%; }
+#messages .secure-result :is(.message-downloads li[data-preview-width],.card-attachments) { width:100%; }
 #messages .preview-body { font-size:var(--chat-card-font,1rem); }
 #messages :is(.preview-body, .schedule-card, .tool-approval) .muted { font-size:.89em; }
 #messages :is(.clarification,.tool-approval,.secure-delivery) :is(label,legend,.approval-action) { font-size:1em; }
@@ -1179,7 +1179,7 @@ button.setting-help.plain-icon { position:relative; margin-inline-start:0; min-w
 }
 
 .message-downloads:has([data-preview-width]) { display:grid; grid-template-columns:minmax(0,1fr); width:100%; min-width:0; }
-.message-downloads li[data-preview-width], .card-attachments:has(> .preview-expand) {
+.message-downloads li[data-preview-width] {
   width:var(--chat-card-width, 80%); min-width:0;
 }
 dialog.preview-viewer {
@@ -1198,14 +1198,14 @@ dialog.preview-viewer {
   min-width:0; grid-template-columns:minmax(0,1fr);
 }
 .preview-expand {
-  display:flex; align-items:center; justify-content:center; gap:.35rem; min-height:44px;
-  margin-inline-start:auto; padding:.4rem .2rem; background:transparent; border:0;
+  display:flex; align-items:center; justify-content:center; gap:.35rem; min-height:34px;
+  margin-inline-start:auto; padding:.12rem .2rem; background:transparent; border:0;
   box-shadow:none; color:var(--muted); cursor:pointer; font:inherit; font-weight:600;
 }
 .preview-expand:hover { text-decoration:underline; text-underline-offset:.18em; }
 .preview-expand:focus-visible, .preview-top .plain-icon:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-.card-attachments:has(> .preview-expand) { display:flex; flex-wrap:wrap; align-items:center; column-gap:.6rem; }
-.card-attachments > .card-file-list { flex:1 0 100%; }
+.card-attachments { order:11; min-width:0; }
+.message.assistant:has(> .card-attachments) > .message-footer { justify-content:flex-start; margin-top:.1rem; }
 .preview-top { display:none; }
 dialog.preview-viewer.is-full {
   display:grid; grid-template-rows:auto minmax(0,1fr); grid-template-columns:minmax(0,1fr);
@@ -1277,14 +1277,16 @@ video.reply-preview { background: var(--bg); }
 .expense-summary { border-top:1px solid var(--line); padding-top:.8rem; }
 .expense-summary strong { font-size:1.1em; }
 
-.card-files-toggle { display:inline-flex; gap:.6rem; align-items:center; min-height:44px; padding:.4rem .5rem .4rem 0; font:inherit; font-weight:600; color:var(--muted); background:transparent; border:0; box-shadow:none; cursor:pointer; }
+.card-files-toggle { display:inline-flex; gap:.45rem; align-items:center; min-height:32px; padding:0 .5rem 0 0; font:inherit; font-weight:600; color:var(--muted); background:transparent; border:0; box-shadow:none; cursor:pointer; }
 .card-files-toggle::after { content:""; width:.4em; height:.4em; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-.12em) rotate(45deg); }
 .card-files-toggle[aria-expanded=true]::after { transform:translateY(.12em) rotate(225deg); }
 .card-files-toggle:hover { text-decoration:underline; text-underline-offset:.18em; }
 .card-files-toggle:focus-visible, .card-file-list a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.message-downloads .card-file-list { list-style:none; padding:0; margin:0; min-width:0; }
+.card-attachments .card-file-list { list-style:none; padding:0; margin:0; min-width:0; }
 .card-file-list[hidden] { display:none; }
-.card-file-list .attachment-link { min-height:44px; padding-block:.55rem; box-sizing:border-box; }
+.card-file-list .attachment-link { display:flex; width:fit-content; min-height:30px; padding-block:2px;
+  align-items:center; box-sizing:border-box; line-height:1.35; font-weight:500; }
+.card-file-list .attachment-link svg { align-self:center; margin:0; width:1em; height:1em; }
 .card-file-list .attachment-link span { min-width:0; }
 
 /* Tool inventory and channel-specific loading preferences. */
@@ -3602,11 +3604,15 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-mark {top:.94rem}
 
 .bounded-preview:not(.is-full) .preview-body :is(img,video).reply-preview {max-height:var(--preview-content,65dvh);object-fit:contain}
-.bounded-preview:not(.is-full):has(.preview-lock) {position:relative}
-.preview-lock:not([hidden]) {position:absolute;inset:0;display:grid;align-items:end;justify-content:center;
-  color:var(--primary);background:transparent;border:none;cursor:pointer;font:inherit}
-.preview-lock:hover {text-decoration:underline}
 
+/* Expand is a sibling above the card. Only the document owns its inner spacing. */
+dialog.preview-viewer.html-preview:not(.is-full),
+dialog.preview-viewer.bounded-preview:not(.is-full) { padding:0; margin:0; }
+#messages dialog.preview-viewer:not(.is-full) > .preview-body:has(iframe.reply-preview, .file-image-preview, video.reply-preview) {
+  padding:0; border:0; border-radius:0; gap:0;
+}
+dialog.preview-viewer.html-preview:not(.is-full) > .preview-body { overflow:visible; }
+.preview-viewer.html-preview.is-full .preview-body { padding:0; }
 .intent-recovery {position:relative; z-index:2; display:flex; align-items:center; flex-wrap:wrap;
   gap:.15rem .8rem; padding:0 .85rem .15rem var(--intent-inset); font-size:.83rem; color:var(--secondary-soft-readable)}
 .intent-recovery span {margin-right:auto}

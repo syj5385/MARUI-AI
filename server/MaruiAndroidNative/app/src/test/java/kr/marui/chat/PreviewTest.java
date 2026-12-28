@@ -530,6 +530,14 @@ public class PreviewTest {
         assertEquals(2, footer.getChildCount());
         for (HtmlPreview selected : new HtmlPreview[] {one, two}) {
             HtmlPreview sibling = selected == one ? two : one;
+            assertEquals(View.GONE, selected.root.findViewById(R.id.previewTitle).getVisibility());
+            assertNull(selected.root.getBackground());
+            assertEquals(0, selected.root.getPaddingLeft() + selected.root.getPaddingRight());
+            assertSame(selected.root, selected.inline);
+            selected.message("{\"method\":\"ready\"}");
+            selected.message("{\"method\":\"height\",\"height\":1120}");
+            assertEquals(a.theme.dp(1120), selected.web.getLayoutParams().height);
+            assertTrue(selected.root.indexOfChild(selected.body) > 0);
             View original = selected.web;
             selected.root.findViewById(R.id.previewExpand).performClick();
             assertSame(selected.expanded.body, selected.body.getParent());

@@ -24,7 +24,7 @@ final class HtmlPreview extends Previews.Card {
     final Map<String, String> retries = new HashMap<>();
 
     HtmlPreview(Previews previews, JSONObject file) {
-        super(previews, file);
+        super(previews, file, true);
         preparing("카드 생성 중…");
     }
 
@@ -236,7 +236,6 @@ final class HtmlPreview extends Previews.Card {
     void show(String shell, String content) {
         connected = false;
         web = (WebView) a.getLayoutInflater().inflate(R.layout.item_html, body, false);
-        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fit());
         WebSettings s = web.getSettings();
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -368,13 +367,6 @@ final class HtmlPreview extends Previews.Card {
         }
     }
 
-    @Override void fit() {
-        if (web==null || channel==null) return;
-        int chrome=root.getPaddingTop()+root.getPaddingBottom()+root.getChildAt(0).getMeasuredHeight();
-        int limit=Math.max(48,(int)((root.inlineLimit()-chrome)/a.getResources().getDisplayMetrics().density)-3);
-        post(obj("type","marui-fit","height",expanded==null ? limit : 0));
-    }
-
     void post(JSONObject msg) {
         if (channel != null) channel.postMessage(new WebMessage(msg.toString()));
     }
@@ -390,12 +382,11 @@ final class HtmlPreview extends Previews.Card {
                 status("");
                 play.setVisibility(View.GONE);
                 theme();
-                fit();
             }
             case "expand" -> { if (visible()) expand(); }
             case "height" -> {
                 if (web == null) return;
-                int height = a.theme.dp(Math.min(1800, Math.max(48, msg.optInt("height"))));
+                int height = a.theme.dp(Math.min(1800, Math.max(1, msg.optInt("height"))));
                 if (web.getLayoutParams().height != height) {
                     web.getLayoutParams().height = height;
                     web.requestLayout();

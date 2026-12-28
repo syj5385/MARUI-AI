@@ -814,10 +814,18 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         downloads(p, rows(job, "files"), "files:" + str(job, "job_id"));
     }
 
+    private void compactFileButton(Button button, int height) {
+        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        button.setPadding(0, 0, 0, 0);
+        button.setMinimumHeight(a.theme.dp(height));
+        button.setMinHeight(a.theme.dp(height));
+    }
+
     void downloads(LinearLayout parent, List<JSONObject> files, String key) {
         if (files.isEmpty()) return;
         boolean open = expanded.contains(key);
         Button toggle = c.button(parent, "첨부 파일", () -> {});
+        compactFileButton(toggle, 32);
         LinearLayout list =
                 (LinearLayout)
                         a.getLayoutInflater().inflate(R.layout.item_downloads, parent, false);
@@ -854,13 +862,14 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                         case "unknown" -> "미분류";
                         default -> "";
                     };
-            Button b =
-                    c.button(
-                            list,
-                            label + (purpose.isEmpty() ? "" : " · " + purpose),
-                            () -> a.media.save(f));
+            Button b = c.button(list, label, () -> a.media.save(f));
+            compactFileButton(b, 30);
+            b.setSingleLine(false);
+            b.setCompoundDrawablePadding(a.theme.dp(5));
+            b.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_paperclip, 0, 0, 0);
+            b.setCompoundDrawableTintList(b.getTextColors());
             b.setContentDescription(label + " 다운로드");
-            if (!purpose.isEmpty()) b.setTooltipText("도구가 제안한 용도입니다. 저장 위치나 보관 기간은 바뀌지 않습니다.");
+            if (!purpose.isEmpty()) b.setTooltipText("도구가 제안한 용도 · " + purpose);
         }
     }
 }

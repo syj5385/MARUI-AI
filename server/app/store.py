@@ -1297,14 +1297,16 @@ class Store:
                     document_files.publish(self, context.scope(owner_id), {AGENTS: original}, {AGENTS: updated})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
                            (owner_id, revision))
-        if gc.AUXILIARY_GUIDE_REVISION not in revisions:
+        for revision, names, replacements in gc.GUIDE_UPDATES:
+            if revision in revisions:
+                continue
             context = self.general_context
-            for name in (AGENTS, gc.SCHEDULE_DOCUMENT, "instructions/skill-development.md"):
+            for name in names:
                 raw = context.markdown(owner_id, name)
-                if raw and (updated := gc.upgrade_auxiliary_guide(raw)) != raw:
+                if raw and (updated := gc.upgrade_guide_lines(raw, replacements)) != raw:
                     document_files.publish(self, context.scope(owner_id), {name: raw}, {name: updated})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
-                           (owner_id, gc.AUXILIARY_GUIDE_REVISION))
+                           (owner_id, revision))
         pending = dict(SHARED_REVISIONS)
         for item in applied:
             pending.pop(item["revision"], None)

@@ -290,3 +290,30 @@ async def test_auxiliary_guide_only_updates_unchanged_defaults(tmp_path):
         assert db.general_context.markdown(owner, gc.SCHEDULE_DOCUMENT) == line + "\r\n" + personalized
     finally:
         await db.close()
+
+
+async def test_card_layout_upgrades_only_unchanged_guide_lines(tmp_path):
+    from app import keys, general_context as gc
+    from app.store import Store
+    db = Store(tmp_path)
+    await db.open()
+    name = "instructions/visualization.md"
+    try:
+        for custom in (None, "", "개인 지침"):
+            async with db.tx():
+                owner, _ = await keys.issue(db, "test", default_instructions=custom)
+                guide = db.general_context.markdown(owner, name)
+                line = next(s for s in guide.splitlines() if "HTML uses the selected width" in s)
+                old = line.replace("HTML uses the selected width and grows with its content. Expand opens the same document without rerunning the action.",
+                                   "Chat limits both dimensions of the inline preview to the shorter screen edge and handles scrolling. Expand removes that limit without rerunning the action.")
+                db.general_context.write_markdown(owner, name, old+"\r\n"+old+" 개인 문구")
+                await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
+                             (owner, gc.CARD_LAYOUT_REVISION))
+                await db.apply_shared_instructions(owner)
+                await keys.rotate(db, owner)
+                assert db.general_context.markdown(owner, name) == line+"\r\n"+old+" 개인 문구"
+        await db.close()
+        await db.open()
+        assert db.general_context.markdown(owner, name) == line+"\r\n"+old+" 개인 문구"
+    finally:
+        await db.close()

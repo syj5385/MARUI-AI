@@ -461,7 +461,7 @@ public class ServerUpdateTest {
 
     @Test
     public void downloadsKeepCardMounted() {
-        JSONObject f = obj("name", "표.xlsx", "purpose", "delivery");
+        JSONObject f = obj("name", "표.xlsx", "purpose", "delivery", "url", "/test/1");
         TextView preview = new TextView(a);
         host.addView(preview);
         chat.transcript.downloads(host, Arrays.asList(f, f), "turn");
@@ -469,8 +469,16 @@ public class ServerUpdateTest {
         Button toggle = find(host, "첨부 파일");
         toggle.performClick();
         assertEquals(View.VISIBLE, host.getChildAt(2).getVisibility());
-        assertNotNull(find(host, "표.xlsx (1번째 파일) · 전달용"));
-        assertNotNull(find(host, "표.xlsx (2번째 파일) · 전달용"));
+        Button first = find(host, "표.xlsx (1번째 파일)");
+        assertNotNull(first.getCompoundDrawablesRelative()[0]);
+        assertNotNull(find(host, "표.xlsx (2번째 파일)"));
+        assertEquals(android.widget.LinearLayout.VERTICAL,
+                ((android.widget.LinearLayout) first.getParent()).getOrientation());
+        assertTrue(first.getMinimumHeight() <= a.theme.dp(32));
+        first.performClick();
+        android.content.Intent save = Shadows.shadowOf(a).getNextStartedActivity();
+        assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT, save.getAction());
+        assertEquals("표.xlsx", save.getStringExtra(android.content.Intent.EXTRA_TITLE));
         toggle.performClick();
         assertEquals(View.GONE, host.getChildAt(2).getVisibility());
         assertSame(preview, host.getChildAt(0));
