@@ -545,3 +545,15 @@
   --chat-send: #A1B6A8;
   --chat-send-contrast: #22342A;
 }
+
+:root { --friend-badge-text: #fff; }
+
+/* Weekend colors shared across the light and dark palettes. */
+#cal-days {
+  --calendar-saturday:#1855a4;
+  --calendar-sunday:#b42332;
+}
+[data-mode="dark"] #cal-days {
+  --calendar-saturday:#8abfff;
+  --calendar-sunday:#ffa1a8;
+}

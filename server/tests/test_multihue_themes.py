@@ -144,7 +144,7 @@ const media = {{ matches: false, addEventListener() {{}} }};
 const rootStyle = new Map();
 const rootAttrs = new Map();
 const rootDataset = {{}};
-const meta = {{ content: "" }};
+const meta = {{ content: "", dataset: {{}} }};
 global.window = {{
   matchMedia: () => media,
   addEventListener() {{}},
@@ -171,8 +171,13 @@ const results = [];
 const savedAccent = window.chatTheme.pureWhiteAccent();
 window.chatTheme.setPureWhiteAccent("#1F2937");
 for (const preset of window.chatTheme.presets) {{
+  meta.dataset.bar = "";
+  window.chatTheme.set(preset.id);
+  const pageColor = meta.content;
+  meta.dataset.bar = "chat";
   window.chatTheme.set(preset.id);
   results.push({{
+    pageColor,
     id: preset.id,
     dataTheme: rootAttrs.get("data-theme"),
     bgBase: rootStyle.get("--bg-base"),
@@ -202,6 +207,7 @@ console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoD
 """
     out = subprocess.check_output(["node", "-e", probe], text=True)
     data = json.loads(out)
+    assert 'name="theme-color" data-bar="chat"' in (CHAT_WEB / "index.html").read_text()
     assert len(data["results"]) == len(web_themes)
     assert data["initialChoice"] == "linen-sage"
     assert data["migrated"] == "sand-rose-dark"
@@ -218,7 +224,8 @@ console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoD
         assert actual["bgBase"] == expected["tokens"]["bgBase"]
         assert actual["primary"] == expected["tokens"]["primary"]
         assert actual["secondary"] == expected["tokens"]["secondary"]
-        assert actual["themeColor"] == expected["tokens"]["bgBase"]
+        assert actual["pageColor"] == expected["tokens"]["bgBase"]
+        assert actual["themeColor"] == expected["tokens"].get("chatChrome", expected["tokens"]["bgBase"])
         assert actual.get("chrome") == expected["tokens"].get("chatChrome")
         assert actual.get("send") == expected["tokens"].get("chatSend")
 

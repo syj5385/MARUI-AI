@@ -103,6 +103,15 @@ async function check(browser, width) {
     assert(above,"Composer covers the drawer");
     assert(await page.evaluate(()=>getComputedStyle(el("sidebar")).backgroundColor ===
       getComputedStyle(document.querySelector(".sidebar-footer")).backgroundColor));
+    assert(await page.evaluate(()=>{
+      const probe=document.createElement("span");
+      probe.style.backgroundColor=document.querySelector('meta[name="theme-color"]').content;
+      document.body.append(probe);
+      const color=getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color===getComputedStyle(document.querySelector(".chat-topbar")).backgroundColor &&
+        color===getComputedStyle(el("sidebar")).backgroundColor;
+    }), "Status bar, header and conversation list should match");
     await page.goBack();
     await page.waitForFunction(()=>!el("sidebar").classList.contains("open"));
     await page.evaluate(()=>Promise.all(el("sidebar").getAnimations().map(a=>a.finished)));
@@ -144,7 +153,43 @@ async function check(browser, width) {
   assert.equal(rails[0],rails[1]);
   await toggleBoth();
 
+  const reply = page.locator("[data-intent-id=a] .intent-reply").first();
+  const submit = reply.locator("button");
+  const compact = await reply.evaluate(host=>host.offsetHeight);
+  assert(!await submit.isVisible());
+  assert(compact <= await page.locator(a).evaluate(field=>parseFloat(getComputedStyle(field).lineHeight)+5));
   await click(a);
+  assert(await submit.isVisible() && await submit.isDisabled());
+  assert(await reply.evaluate(host=>host.offsetHeight)>compact);
+  const thumb=reply.locator(".intent-scroll-thumb");
+  assert(!await thumb.isVisible());
+  const longDraft=Array.from({length:18},(_,i)=>(i+1)+"번째 질문 내용").join("\n");
+  await page.fill(a,longDraft);
+  const touch=await page.evaluate(()=>matchMedia("(pointer:coarse)").matches);
+  assert(await page.locator(a).evaluate(field=>{
+    field.scrollTop=0;
+    return field.scrollHeight>field.clientHeight && getComputedStyle(field).overflowY==="auto";
+  }));
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  if(touch) assert(await thumb.isVisible());
+  const beforeScroll=await thumb.evaluate(el=>el.style.transform);
+  await page.locator(a).evaluate(field=>field.scrollTop=field.scrollHeight);
+  await page.waitForFunction(before=>document.querySelector(".intent-scroll-thumb").style.transform!==before,beforeScroll);
+  if (process.env.FOLLOW_SHOT) await reply.screenshot({path:process.env.FOLLOW_SHOT+"scroll-"+width+".png"});
+  await page.goBack();
+  await state("closed");
+  assert(!await thumb.isVisible());
+  await click(a);
+  assert.equal(await page.inputValue(a),longDraft);
+  await page.fill(a,"첫 번째 초안\n다음 줄");
+  assert(!await thumb.isVisible());
+  assert(await submit.isEnabled());
+  await page.goBack();
+  await state("closed");
+  assert(!await submit.isVisible());
+  assert.equal(await reply.evaluate(host=>host.offsetHeight),compact);
+  await click(a);
+  assert.equal(await page.inputValue(a),"첫 번째 초안\n다음 줄");
   await page.fill(a,"첫 번째 초안");
   await page.goBack();
   await state("closed");
@@ -154,6 +199,15 @@ async function check(browser, width) {
   const name = editor.locator("#intent-edit-title");
   const word1 = editor.locator("#intent-edit-first"), word2 = editor.locator("#intent-edit-second");
   const save = editor.locator("#intent-edit-save");
+  const checkToolbar = () => chip.locator(".intent-tools").evaluate(row=>{
+    const words=row.querySelector(".intent-words"), tags=words.getBoundingClientRect();
+    const actions=row.querySelector(".intent-actions").getBoundingClientRect();
+    const bounds=row.getBoundingClientRect(), style=getComputedStyle(row);
+    return Math.abs(bounds.right-parseFloat(style.paddingRight)-actions.right)<1 &&
+      (!words.childElementCount || (Math.abs(tags.left-bounds.left-parseFloat(style.paddingLeft))<1 &&
+      (tags.right<=actions.left || tags.bottom<=actions.top)));
+  });
+  assert(await checkToolbar());
   const actions=chip.locator(".intent-actions button");
   assert.deepEqual(await actions.evaluateAll(buttons=>buttons.map(b=>b.getAttribute("aria-label"))),
     ["원문 복사","다시 보내기","편집"]);
@@ -209,6 +263,7 @@ async function check(browser, width) {
   await page.waitForFunction(()=>!history.state?.modal);
   assert.deepEqual(edits.at(-1),{title:"오후 공기질",keywords:[]});
   assert.equal(await chip.locator(".intent-words span").count(),0);
+  assert(await checkToolbar());
   await edit.tap();
   await page.goBack();
   await editor.waitFor({state:"hidden"});
@@ -239,6 +294,7 @@ async function check(browser, width) {
 
   await click(b);
   await page.fill(b,"그거 꺼 줘");
+  if (process.env.FOLLOW_SHOT) await page.screenshot({path:process.env.FOLLOW_SHOT+"expanded-"+width+".png"});
   await click("[data-intent-id=b] .intent-reply button");
   await page.waitForSelector("[data-intent-id=b] [data-intent-id=t1]");
   assert.equal(sent.length,1);

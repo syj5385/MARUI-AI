@@ -37,11 +37,34 @@ const intentTimeline = (() => {
     const send = button("send-btn", "", submit);
     send.setAttribute("aria-label","후속 질문 보내기");
     send.append(svgIcon(["M12 20V4M5 11l7-7 7 7"],19));
+    const thumb = node("span","intent-scroll-thumb");
+    thumb.setAttribute("aria-hidden","true");
+    thumb.hidden = true;
+    function syncThumb() {
+      const height = field.clientHeight, range = field.scrollHeight - height;
+      thumb.hidden = !height || range <= 1;
+      if (thumb.hidden) return;
+      const track = height - 8;
+      const size = Math.max(16, track * height / field.scrollHeight);
+      const fraction = Math.min(1, Math.max(0, field.scrollTop / range));
+      thumb.style.height = size+"px";
+      thumb.style.transform = "translateY("+(4+(track-size)*fraction)+"px)";
+    }
+    const observer = new ResizeObserver(syncThumb);
+    field.addEventListener("scroll",syncThumb);
+    // Preserve focus until click. Cancelling pointerdown also suppresses taps in WebKit.
+    send.addEventListener("mousedown", event => event.preventDefault());
     function resize() {
       send.disabled = !field.value.trim();
+      if (!host.matches(":focus-within")) {
+        field.style.removeProperty("height");
+        field.scrollTop = 0;
+        return;
+      }
       if (field.clientWidth) {
         field.style.height = "auto";
         field.style.height = field.scrollHeight+"px";
+        syncThumb();
       }
     }
     function submit() {
@@ -49,6 +72,7 @@ const intentTimeline = (() => {
       if (sending || !message || !enabled(selected) || selected?.session_id !== e.sid) return;
       const before = field.value;
       field.blur();
+      send.blur();
       void run(async () => {
         send.disabled = true;
         try {
@@ -77,12 +101,18 @@ const intentTimeline = (() => {
     });
     field.addEventListener("focus", () => {
       closeSheet();
+      observer.observe(field);
       arm();
       resize();
       requestAnimationFrame(()=> keepFieldVisible(field));
     });
-    field.addEventListener("blur", releaseSoon);
-    host.append(field,send);
+    host.addEventListener("focusout", event => {
+      if (host.contains(event.relatedTarget)) return;
+      observer.disconnect();
+      resize();
+      releaseSoon();
+    });
+    host.append(field,send,thumb);
     e.resize = resize;
     requestAnimationFrame(resize);
     return host;
@@ -469,7 +499,7 @@ const intentTimeline = (() => {
     edit.setAttribute("aria-haspopup","dialog");
     actions.append(copy,resend,edit);
     const tools = node("div","intent-tools");
-    tools.append(actions,e.tags);
+    tools.append(e.tags,actions);
     line.append(raw,e.toggle);
     e.original = node("div","intent-original");
     card.append(line,e.original,tools);
