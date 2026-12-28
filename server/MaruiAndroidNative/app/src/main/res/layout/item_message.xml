@@ -149,6 +149,8 @@
         <kr.marui.chat.ChatPrompt android:id="@+id/topicPrompt"
             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
             android:minHeight="0dp" android:includeFontPadding="false" android:gravity="start|center_vertical"
+            android:scrollbars="vertical" android:scrollbarStyle="insideOverlay"
+            android:scrollbarSize="4dp" android:fadeScrollbars="false"
             android:inputType="textCapSentences|textMultiLine" android:importantForAutofill="no"
             android:saveEnabled="false" android:background="@null" android:maxLength="32000"
             android:minLines="1" android:maxLines="1" android:imeOptions="actionSend|flagNoExtractUi"/>

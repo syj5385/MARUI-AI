@@ -152,7 +152,28 @@ async function check(browser, width) {
   await click(a);
   assert(await submit.isVisible() && await submit.isDisabled());
   assert(await reply.evaluate(host=>host.offsetHeight)>compact);
+  const thumb=reply.locator(".intent-scroll-thumb");
+  assert(!await thumb.isVisible());
+  const longDraft=Array.from({length:18},(_,i)=>(i+1)+"번째 질문 내용").join("\n");
+  await page.fill(a,longDraft);
+  const touch=await page.evaluate(()=>matchMedia("(pointer:coarse)").matches);
+  assert(await page.locator(a).evaluate(field=>{
+    field.scrollTop=0;
+    return field.scrollHeight>field.clientHeight && getComputedStyle(field).overflowY==="auto";
+  }));
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  if(touch) assert(await thumb.isVisible());
+  const beforeScroll=await thumb.evaluate(el=>el.style.transform);
+  await page.locator(a).evaluate(field=>field.scrollTop=field.scrollHeight);
+  await page.waitForFunction(before=>document.querySelector(".intent-scroll-thumb").style.transform!==before,beforeScroll);
+  if (process.env.FOLLOW_SHOT) await reply.screenshot({path:process.env.FOLLOW_SHOT+"scroll-"+width+".png"});
+  await page.goBack();
+  await state("closed");
+  assert(!await thumb.isVisible());
+  await click(a);
+  assert.equal(await page.inputValue(a),longDraft);
   await page.fill(a,"첫 번째 초안\n다음 줄");
+  assert(!await thumb.isVisible());
   assert(await submit.isEnabled());
   await page.goBack();
   await state("closed");

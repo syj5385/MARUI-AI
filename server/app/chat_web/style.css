@@ -3612,7 +3612,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   width:11px;height:11px;border:2px solid var(--bg-surface);border-radius:50%}
 .thread-mode #topic-pen:hover {transform:scale(1.04)}
 .history.topic-scroll {padding-top:clamp(.2833rem,1vw,.6667rem); padding-inline:.2rem; padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
-.intent-reply {display:flex;align-items:flex-end;gap:.4rem;border:1px solid var(--border);
+.intent-reply {position:relative;display:flex;align-items:flex-end;gap:.4rem;border:1px solid var(--border);
   background:var(--bg-surface);padding:1px 0;border-radius:1.6rem;margin:.4rem 0 .2rem}
 .intent-reply[hidden],.intent-follow .intent-reply {display:none}
 .intent-reply:not(:focus-within) .send-btn {display:none}
@@ -3623,7 +3623,21 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-reply:focus-within {padding:.28rem .35rem;border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft)}
 #messages .intent-field {width:0;flex:1;resize:none;padding:.32rem .65rem;min-height:36px;
   max-height:min(9rem,26dvh);font:inherit;line-height:1.45; border:0;background:transparent;outline:none;box-shadow:none}
+#messages .intent-reply:focus-within .intent-field {
+  overflow-y:auto; overflow-x:hidden; scrollbar-width:thin;
+  scrollbar-color:var(--text-muted) transparent;
+}
 .intent-field::placeholder {color:var(--text-muted)}
+.intent-scroll-thumb {display:none}
+@media (pointer:coarse) {
+  /* Keep the position visible on touch platforms that fade system scrollbars. */
+  #messages .intent-reply:focus-within .intent-field {scrollbar-width:none}
+  .intent-field::-webkit-scrollbar {display:none}
+  .intent-reply:focus-within .intent-scroll-thumb:not([hidden]) {
+    display:block; position:absolute; pointer-events:none; width:4px; border-radius:4px;
+    background:var(--text-muted); right:calc(36px + .75rem); top:.28rem;
+  }
+}
 .intent-reply .send-btn {width:36px;height:36px}
 .intent-reply .send-btn:disabled {background:var(--primary-soft);color:var(--approval-emphasis);opacity:1}
 .intent-group.is-folded::before {display:none}

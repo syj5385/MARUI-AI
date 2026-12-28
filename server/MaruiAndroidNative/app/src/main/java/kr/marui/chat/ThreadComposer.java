@@ -203,6 +203,7 @@ final class ThreadComposer {
         int vertical = t.dp(expanded ? 6 : 1);
         field.setPadding(t.dp(10), vertical, t.dp(10), vertical);
         field.setMaxLines(expanded ? 5 : 1);
+        field.setVerticalScrollBarEnabled(expanded);
         send.setVisibility(expanded ? View.VISIBLE : View.GONE);
     }
 
@@ -219,6 +220,15 @@ final class ThreadComposer {
         row.topicId = id;
         field.setHint("이어서 질문하세요…");
         field.setHintTextColor(t.textMuted);
+        if (android.os.Build.VERSION.SDK_INT >= 29)
+            field.setVerticalScrollbarThumbDrawable(t.shape(t.textMuted, 2, false));
+        // Keep vertical drags in a long draft instead of scrolling the conversation.
+        field.setOnTouchListener((v,event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && v.hasFocus()
+                    && (v.canScrollVertically(-1) || v.canScrollVertically(1)))
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+            return false;
+        });
         field.setTextColor(t.textMain);
         field.setContentDescription(title+"에 이어서 질문");
         field.setTextSize(t.font);
