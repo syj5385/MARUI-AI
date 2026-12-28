@@ -244,6 +244,24 @@ public class SettingsParityTest {
     }
 
     @Test
+    public void statusBarInsetTracksCutoutWithoutMovingTheBottomBar() {
+        View root = a.findViewById(R.id.root);
+        View strip = a.findViewById(R.id.statusBarInset);
+        for (int top : new int[]{28,42,0}) {
+            androidx.core.view.WindowInsetsCompat bars = new androidx.core.view.WindowInsetsCompat.Builder()
+                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(),
+                            androidx.core.graphics.Insets.of(0, Math.min(28,top),0,18))
+                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+                            androidx.core.graphics.Insets.of(0,top,0,0))
+                    .build();
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(root,bars);
+            assertEquals(top,strip.getLayoutParams().height);
+            assertEquals(0,root.getPaddingTop());
+            assertEquals(18,root.getPaddingBottom());
+        }
+    }
+
+    @Test
     public void allChatPalettesPersistAndSyncSystemBars() throws Exception {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
@@ -279,6 +297,11 @@ public class SettingsParityTest {
             assertEquals(!saved.dark, insets.isAppearanceLightStatusBars());
             assertEquals(!saved.dark, insets.isAppearanceLightNavigationBars());
             assertEquals(saved.colorOr(theme, "chatChrome", saved.bgBase), saved.chatChrome);
+            assertEquals(Color.TRANSPARENT, a.getWindow().getStatusBarColor());
+            assertEquals(saved.chatChrome, ((android.graphics.drawable.ColorDrawable)
+                    a.findViewById(R.id.statusBarInset).getBackground()).getColor());
+            assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(
+                    saved.dark ? Color.WHITE : Color.BLACK, saved.chatChrome) >= 4.5);
             assertEquals(saved.colorOr(theme, "chatSend", saved.primary), saved.chatSend);
             assertEquals(
                     saved.chatChrome,

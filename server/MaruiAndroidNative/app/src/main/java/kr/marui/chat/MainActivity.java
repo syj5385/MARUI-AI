@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         View root = findViewById(R.id.root);
         root.setSaveFromParentEnabled(false);
+        View statusBar = findViewById(R.id.statusBarInset);
         ViewCompat.setOnApplyWindowInsetsListener(
                 root,
                 (v, insets) -> {
@@ -69,7 +70,11 @@ public final class MainActivity extends Activity {
                                     WindowInsetsCompat.Type.systemBars()
                                             | WindowInsetsCompat.Type.ime()
                                             | WindowInsetsCompat.Type.displayCutout());
-                    v.setPadding(p.left, p.top, p.right, p.bottom);
+                    v.setPadding(p.left, 0, p.right, p.bottom);
+                    if (statusBar.getLayoutParams().height != p.top) {
+                        statusBar.getLayoutParams().height = p.top;
+                        statusBar.requestLayout();
+                    }
                     boolean ime =
                             insets.isVisible(WindowInsetsCompat.Type.ime())
                                     || insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0;
@@ -529,7 +534,8 @@ public final class MainActivity extends Activity {
     void applyTheme() {
         theme.load();
         RequestWidget.refresh(this,false);
-        theme.window(getWindow());
+        theme.window(getWindow(), android.graphics.Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) getWindow().setStatusBarContrastEnforced(false);
         theme.paint(findViewById(R.id.root));
         findViewById(R.id.swap).setVisibility(secondary == null ? View.GONE : View.VISIBLE);
         primary.restyle();

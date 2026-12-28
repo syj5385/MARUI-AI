@@ -622,7 +622,7 @@ for (const type of ["gesturestart", "gesturechange"]) {
     })
     root.dataset.themeChoice = choice;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = t.bgBase;
+    if (meta) meta.content = meta.dataset.bar === "chat" ? (t.chatChrome || t.bgBase) : t.bgBase;
     if (nativeTheme) top.prompt("marui-theme-bars", theme.mode + " " + t.bgBase);
     window.dispatchEvent(new Event("marui-theme-change"));
   }

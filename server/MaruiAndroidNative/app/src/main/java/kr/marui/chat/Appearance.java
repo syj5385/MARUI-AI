@@ -312,8 +312,12 @@ final class Appearance {
     }
 
     void window(Window w) {
+        window(w, bgBase);
+    }
+
+    void window(Window w, int statusColor) {
         w.getDecorView().setBackgroundColor(bgBase);
-        w.setStatusBarColor(bgBase);
+        w.setStatusBarColor(statusColor);
         w.setNavigationBarColor(bgBase);
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
         c.setAppearanceLightStatusBars(!dark);

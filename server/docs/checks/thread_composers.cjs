@@ -103,6 +103,15 @@ async function check(browser, width) {
     assert(above,"Composer covers the drawer");
     assert(await page.evaluate(()=>getComputedStyle(el("sidebar")).backgroundColor ===
       getComputedStyle(document.querySelector(".sidebar-footer")).backgroundColor));
+    assert(await page.evaluate(()=>{
+      const probe=document.createElement("span");
+      probe.style.backgroundColor=document.querySelector('meta[name="theme-color"]').content;
+      document.body.append(probe);
+      const color=getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color===getComputedStyle(document.querySelector(".chat-topbar")).backgroundColor &&
+        color===getComputedStyle(el("sidebar")).backgroundColor;
+    }), "Status bar, header and conversation list should match");
     await page.goBack();
     await page.waitForFunction(()=>!el("sidebar").classList.contains("open"));
     await page.evaluate(()=>Promise.all(el("sidebar").getAnimations().map(a=>a.finished)));
