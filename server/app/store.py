@@ -1235,6 +1235,14 @@ class Store:
         # Record the revision even when already present, so later personal edits survive restart.
         applied = await self.all("SELECT revision FROM key_instruction_updates WHERE owner_id=?", (owner_id,))
         revisions = {item["revision"] for item in applied}
+        if gc.MEMORY_SEARCH_REVISION not in revisions or gc.MEMORY_TOOL_ORDER_REVISION not in revisions:
+            context = self.general_context
+            for name in gc.LEGACY_LOOKUP_RULES:
+                original = context.markdown(owner_id, name)
+                if original:
+                    updated = gc.upgrade_lookup_rules(name, original)
+                    if updated != original:
+                        document_files.publish(self, context.scope(owner_id), {name: original}, {name: updated})
         for revision, rule, heading in (
             (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
             ("native-mobile-v2", gc.MOBILE_RULE, "## Smartphone privacy"),

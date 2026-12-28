@@ -77,6 +77,8 @@ def memory_call(thread, turn, tool, arguments, **context):
         context["write_reference"]=True
 
     tool_id = turn + "-" + tool
+    if "parallel_sections" in context:
+        tool_id = turn + str(arguments["section_id"]) + "-" + tool
     general_tool_turns[tool_id] = thread, turn, context
     event("item/started", threadId=thread, turnId=turn, item={"id": tool_id, "type": "dynamicToolCall", "tool": tool})
     send(id=tool_id, method="item/tool/call", params={
@@ -117,6 +119,13 @@ for line in sys.stdin:
         event("item/completed", threadId=thread, turnId=turn, item={
             "id": request["id"], "type": "dynamicToolCall", "tool": request["id"].split("-", 1)[1],
         })
+        if "parallel_sections" in context:
+            assert result["success"], output
+            responses = context["parallel_sections"]
+            responses.append(output["content"])
+            if len(responses) < 3:
+                continue
+            context = {"reply": json.dumps(sorted(responses), ensure_ascii=False)}
         if context.get("memory_section"):
             assert result["success"], output
             target = {"scope": "shared", "path": "MEMORY.md"}
@@ -713,6 +722,19 @@ for line in sys.stdin:
                  "tool": "marui_terminal", "arguments": {"command": "pwd"}})
             continue
         if "markdown_document" in dynamic_tool_names.get(thread, set()):
+            if text == "기기 ID와 조명 목록, 조회 방법을 알려줘.":
+                assert thread in memory_section_guidance
+                send(id=rid, result=result)
+                path = lookup["paths"][0]
+                outline = lookup["outlines"][path]
+                responses = []
+                for item in outline["sections"]:
+                    if item["title"] in ("Device ID reuse", "Device reference", "Tool modes and commands"):
+                        memory_call(thread, turn, "markdown_document", {
+                            "action": "read_section", "scope": "shared", "path": path,
+                            "section_id": item["id"], "expected_revision": outline["revision"],
+                        }, parallel_sections=responses)
+                continue
             if text == "조명 섹션의 밝기를 40으로 기억해줘.":
                 assert thread in memory_section_guidance
                 send(id=rid, result=result)

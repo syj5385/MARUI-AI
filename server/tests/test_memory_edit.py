@@ -307,6 +307,43 @@ async def test_chat_can_update_memory_through_a_section(server, instant, monkeyp
     assert context.markdown("first", "MEMORY.md") == "## 조명\n기존 밝기 40\n## 다른 방\n유지할 내용\n"
 
 
+@pytest.mark.parametrize("instant", [False, True])
+async def test_selected_sections_in_one_parallel_batch(server, instant, monkeypatch):
+    from app import schedules
+
+    name = "knowledge/devices.md"
+    parts = ["## Device ID reuse\nuse saved ID\n", "## Device reference\nlamp 42\n",
+             "## Tool modes and commands\nstatus\n"]
+    ctx = server.gateway.db.general_context
+    ctx.write_markdown("first", name, "# Devices\n" + "".join(parts) + "## Other\nnot requested\n")
+
+    async def choose_memory(*args, **kwargs):
+        return json.dumps({"action": "none", "topics": [name]})
+
+    calls = []
+    run = service_documents.run
+    ready = asyncio.Event()
+
+    async def observe(service, turn, signal, args):
+        calls.append((args["action"], args.get("section_id")))
+        if len(calls) == 3:
+            ready.set()
+        await asyncio.wait_for(ready.wait(), 3)
+        return await run(service, turn, signal, args)
+
+    monkeypatch.setattr(schedules.instant, "auxiliary", choose_memory)
+    monkeypatch.setattr(service_documents, "run", observe)
+    if instant:
+        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+        path = "/v1/sessions/" + sid
+    else:
+        path = await session(server, model="test")
+    response = await server.post(path + "/chat", headers=KEY, json={"message": "기기 ID와 조명 목록, 조회 방법을 알려줘."})
+    assert response.is_success, response.text
+    assert sorted(calls) == [("read_section", i) for i in (2, 3, 4)]
+    assert json.loads(response.json()["message"]["content"]) == sorted(parts)
+
+
 async def test_read_many_budget_errors_and_edit_gate(server):
     call,_,root=await editor(server)
     large, small = "knowledge/long.md","preferences/nested/report.md"
