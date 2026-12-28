@@ -111,6 +111,14 @@ final class CalendarPanel {
         return v;
     }
 
+    int dayColor(DayOfWeek weekday, int weekdayColor) {
+        return switch (weekday) {
+            case SATURDAY -> theme.dark ? 0xff8abfff : 0xff1855a4;
+            case SUNDAY -> theme.dark ? 0xffffa1a8 : 0xffb42332;
+            default -> weekdayColor;
+        };
+    }
+
     ImageButton icon(LinearLayout row, int drawable, String title, Runnable action) {
         ImageButton button = new ImageButton(a);
         button.setImageResource(drawable);
@@ -271,9 +279,9 @@ final class CalendarPanel {
         theme.paint(todayBtn);
 
         LinearLayout week = line(calCard);
-        for (String s : DOW_KO) {
-            TextView wd = cell(week, s, null);
-            wd.setTextColor(theme.textMuted);
+        for (int column = 0; column < DOW_KO.length; column++) {
+            TextView wd = cell(week, DOW_KO[column], null);
+            wd.setTextColor(dayColor(DayOfWeek.SUNDAY.plus(column), theme.textMuted));
             wd.setTextSize(theme.font * .82f);
         }
         int offset = day.withDayOfMonth(1).getDayOfWeek().getValue() % 7;
@@ -286,6 +294,10 @@ final class CalendarPanel {
                 continue;
             }
             LocalDate d = day.withDayOfMonth(n);
+            DayOfWeek weekday = d.getDayOfWeek();
+            boolean selected = day.equals(d);
+            boolean selectedWeekday =
+                    selected && weekday != DayOfWeek.SATURDAY && weekday != DayOfWeek.SUNDAY;
             boolean event = false, tool = false;
             for (JSONObject x : items)
                 if (matches(x, d)) {
@@ -299,7 +311,7 @@ final class CalendarPanel {
                 cellText.append("•");
                 cellText.setSpan(
                         new android.text.style.ForegroundColorSpan(
-                                day.equals(d) ? theme.primaryContrast : theme.primary),
+                                selectedWeekday ? theme.primaryContrast : theme.primary),
                         start,
                         cellText.length(),
                         android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -309,7 +321,7 @@ final class CalendarPanel {
                 cellText.append("•");
                 cellText.setSpan(
                         new android.text.style.ForegroundColorSpan(
-                                day.equals(d) ? theme.primaryContrast : theme.secondary),
+                                selectedWeekday ? theme.primaryContrast : theme.secondary),
                         start,
                         cellText.length(),
                         android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -317,10 +329,13 @@ final class CalendarPanel {
             TextView v = cell(week, "", () -> select(d));
             v.setText(cellText);
             v.setContentDescription(d + (event ? " 개인 일정" : "") + (tool ? " 도구 예약" : ""));
-            v.setSelected(day.equals(d));
-            if (day.equals(d)) {
-                v.setBackground(theme.shape(theme.primary, 12, false));
-                v.setTextColor(theme.primaryContrast);
+            v.setSelected(selected);
+            v.setTextColor(dayColor(weekday, selectedWeekday ? theme.primaryContrast : theme.text));
+            if (selected) {
+                v.setBackground(
+                        selectedWeekday
+                                ? theme.shape(theme.primary, 12, false)
+                                : theme.strokeShape(theme.primarySoft, 12, theme.primary));
                 v.setTypeface(theme.face, Typeface.BOLD);
             } else if (d.equals(LocalDate.now(KST))) {
                 v.setBackground(theme.shape(theme.primarySoft, 12, true));

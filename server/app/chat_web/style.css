@@ -1886,7 +1886,15 @@ body:not(.paired) #close-chat { display: none; }
 .cal-filters input {margin:0}
 #cal-tools:checked {background:var(--secondary);border-color:var(--secondary)}
 #cal-tools:checked::before {background:var(--secondary-contrast)}
-#cal-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+#cal-days {
+  --calendar-saturday:#1855a4;
+  --calendar-sunday:#b42332;
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;
+}
+[data-mode="dark"] #cal-days {
+  --calendar-saturday:#8abfff;
+  --calendar-sunday:#ffa1a8;
+}
 #cal-days>span {font-size:.82rem;color:var(--text-muted);padding-bottom:.45rem}
 #cal-days .cal-day {background:none;border:0;color:inherit;cursor:pointer;display:grid;justify-items:center;
   align-content:center;font:inherit;padding:.18rem 0;min-height:2.8rem;border-radius:12px}
@@ -1894,6 +1902,16 @@ body:not(.paired) #close-chat { display: none; }
 .cal-day>span:first-child {display:grid;place-items:center;width:2rem;height:2rem;border-radius:12px;font-variant-numeric:tabular-nums}
 .cal-day[aria-current]>span:first-child {box-shadow:inset 0 0 0 1.5px var(--primary);font-weight:700}
 .cal-day[aria-pressed=true]>span:first-child {background:var(--primary);color:var(--primary-contrast);font-weight:700}
+#cal-days>:nth-child(7n+1) {--weekend-color:var(--calendar-sunday)}
+#cal-days>:nth-child(7n) {--weekend-color:var(--calendar-saturday)}
+#cal-days>span:is(:nth-child(7n+1), :nth-child(7n)),
+#cal-days>.cal-day:is(:nth-child(7n+1), :nth-child(7n))>span:first-child {
+  color:var(--weekend-color);
+}
+#cal-days>.cal-day[aria-pressed=true]:is(:nth-child(7n+1), :nth-child(7n))>span:first-child {
+  background:var(--primary-soft);
+  box-shadow:inset 0 0 0 2px var(--primary);
+}
 .cal-dots {height:.55rem;gap:.18rem}
 .cal-dots i {width:.33rem;height:.33rem;border-radius:50%;background:var(--personal)}
 .cal-dots .tool {background:var(--tool);border-radius:50%}
@@ -2744,8 +2762,9 @@ body.keyboard-open .welcome-suggestions { display: none; }
 .cal-filter-tools input[type=checkbox]:checked {
   background: var(--secondary); border-color: var(--secondary);
 }
-.cal-day[aria-pressed=true] .cal-dots i,
-.cal-day[aria-pressed=true] .cal-dots .tool { background: var(--primary-contrast); }
+.cal-day[aria-pressed=true]:not(:nth-child(7n+1), :nth-child(7n)) .cal-dots i {
+  background: var(--primary-contrast);
+}
 #cal-date { border-top: 0; margin: 0; padding: 0; font-size: .95rem; font-weight: 700; }
 
 /* Ubuntu Runner & Tool Runner prototype cards */
