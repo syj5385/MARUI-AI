@@ -78,7 +78,7 @@ final class DeviceTimeline {
             if(Objects.equals(String.valueOf(cards.get(turn)),String.valueOf(next.get(turn))))continue;
             if(next.containsKey(turn))cards.put(turn,next.get(turn)); else cards.remove(turn);
             int index=transcript.find(turn);
-            if(index>=0)transcript.notifyItemChanged(index);
+            if(index>=0)transcript.refreshRow(index);
         }
 
         // Inbox sequence numbers are stable across refreshes, reopening and individual deletions.

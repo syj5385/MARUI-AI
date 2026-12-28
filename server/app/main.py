@@ -29,6 +29,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from . import intent_chips
 from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
 from . import skill_review, skill_versions, skill_format, skill_edits, skill_history, session_skills
 from . import service_documents, service_workspace, media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
@@ -805,6 +806,7 @@ def view_turn(row, timings=None):
         "metrics": timings or {}, "error": row["error"],
         **({"intent_chip": json.loads(row["intent_chip"])} if row.get("intent_chip") not in (None, "{}") else {}),
         **({"intent_parent": row["intent_parent"]} if row.get("intent_parent") else {}),
+        **({"topic": f"T{row['topic_no']}"} if row.get("topic_no") else {}),
         **({"backend_message": row["backend_message"]} if row.get("backend_message") else {}),
         **{name: utc(row[name]) for name in ("created_at", "started_at", "completed_at")},
     }
@@ -4594,8 +4596,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             (owner, shared_meta["my_name"], display_input_encoded, tid),
                         )
                     if intent_enabled:
-                        await db.run("UPDATE turns SET intent_chip='{}', intent_parent=? WHERE turn_id=?",
-                                     (body.intent_parent, tid))
+                        await intent_chips.assign_topic(db, session_id, tid, body.intent_parent)
                     for upload_id, kind, data in payloads:
                         await chat_uploads.save_payload(db, tid, upload_id, kind, data, binary)
                     payloads.clear()
@@ -4975,7 +4976,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         value = json.loads(row["input"])
         fields = value if isinstance(value, dict) else {"message": value}
         return await chat(request, session_id, Chat.model_validate({
-            **fields, "async": True, "plan_mode": bool(row["plan_mode"]), "marui_auto_route": bool(row["marui_auto_route"]),
+            **fields, "show_intent": bool(row.get("topic_no") or row.get("intent_parent")),
+            "intent_parent": row.get("intent_parent"), "async": True, "plan_mode": bool(row["plan_mode"]), "marui_auto_route": bool(row["marui_auto_route"]),
         }), who)
 
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/images/{source}/{position}")

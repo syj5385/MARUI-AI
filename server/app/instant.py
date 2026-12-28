@@ -218,7 +218,7 @@ async def prepare(service, turn):
     if turn.get("context_event") and not event:
         turn["instant_reset"] = "사용자 요청" in turn["context_event"]
     async with db.lock:
-        rows = await db.all("""SELECT ordinal, COALESCE(json_extract(input,'$.message'),
+        rows = await db.all("""SELECT ordinal, topic_no, COALESCE(json_extract(input,'$.message'),
             json_extract(input,'$')) AS content,output FROM turns
             WHERE session_id=? AND ordinal>=? AND ordinal<? AND status='completed'
             AND superseded_by_turn_id IS NULL AND marui_request_id IS NULL
@@ -262,7 +262,12 @@ async def prepare(service, turn):
     if turn.get("instant_reset"):
         turn["instant_guidance"] += " Reset already completed. Answer remaining requests once, or acknowledge briefly."
     if summary or history:
-        replay = {"pairs_user_assistant": [[row["user"],row["assistant"]] for row in history]}
+        pairs = [[row["user"], row["assistant"]] for row in history]
+        if turn.get("topic_no") and pairs:
+            for pair, past in zip(pairs, rows[-len(pairs):]):
+                if past.get("topic_no"):
+                    pair[0] = f"[T{past['topic_no']}] {pair[0]}"
+        replay = {"pairs_user_assistant": pairs}
         if summary:
             replay["prior_summary"] = summary
         turn["instant_history"] = encoded(replay)

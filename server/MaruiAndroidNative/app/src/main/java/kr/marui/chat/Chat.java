@@ -17,8 +17,9 @@ import java.util.*;
 
 final class Chat {
     static final class Draft {
-        String text = "", reason = "", intentParent = "", intentTitle = "", idempotency, createKey, signature;
+        String text = "", reason = "", idempotency, createKey, signature;
         int widgetId;
+        final Map<String,String> replies = new HashMap<>();
         boolean firstRequest, selectedModel;
         JSONObject model;
         boolean plan;
@@ -33,6 +34,7 @@ final class Chat {
     final AttachmentMenu attachments;
     final RecyclerView list;
     final HistoryLayout history;
+    final ThreadComposer topics;
     final Transcript transcript;
     final ImageButton send;
     final Switch remote;
@@ -41,7 +43,8 @@ final class Chat {
     private final Map<String, RunWatcher> watchers = new HashMap<>();
     private final Set<String> hidden = new HashSet<>();
     private volatile int generation;
-    private boolean sending, loading, collapsed, polling;
+    private boolean sending, loading, polling;
+    boolean collapsed;
     private long before;
     private boolean loadingOlder;
     private final Button olderRetry;
@@ -66,6 +69,7 @@ final class Chat {
         click(view, R.id.approvalJump, this::jumpToApproval);
         transcript = new Transcript(this);
         list.setAdapter(transcript);
+        topics = new ThreadComposer(this);
         list.addOnScrollListener(
                 new RecyclerView.OnScrollListener() {
                     private boolean dragging;
@@ -83,7 +87,7 @@ final class Chat {
                         IntentTimeline.pin(rv);
                         if (dy < 0 && !rv.canScrollVertically(-1)
                                 && olderRetry.getVisibility() == View.GONE) loadOlder();
-                        if (dragging) {
+                        if (dragging && !topics.enabled()) {
                             if (dy < 0) collapse(true);
                             else if (dy > 0 && history.atEnd()) collapse(false);
                         }
@@ -250,6 +254,7 @@ final class Chat {
         commands.dismiss();
         attachments.dismiss();
         dismissSuggestionActions();
+        topics.close(false);
         transcript.previews.clear();
         generation++;
         before = 0;
@@ -279,6 +284,11 @@ final class Chat {
     }
 
     void collapse(boolean value) {
+        if (topics.enabled()) {
+            if (value) topics.close(true);
+            else topics.open(true);
+            return;
+        }
         if (transcript.items.isEmpty()) value = false;
         if (value == collapsed) return;
         collapsed = value;
@@ -296,7 +306,7 @@ final class Chat {
         prompt.requestFocus();
         prompt.setSelection(prompt.length());
         a.keyboard(true);
-        bottom();
+        if (!topics.enabled()) bottom();
     }
 
     private int approvalPosition() {
@@ -308,16 +318,21 @@ final class Chat {
     private void jumpToApproval() {
         int index = approvalPosition();
         if (index < 0) return;
-        history.keepPosition(index, 0);
+        int owner = transcript.owner(index);
+        String id = str(transcript.items.get(index), "turn_id");
+        history.keepPosition(owner, 0);
         list.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             public boolean onPreDraw() {
                 list.getViewTreeObserver().removeOnPreDrawListener(this);
-                View row = history.findViewByPosition(index);
+                View row = history.findViewByPosition(owner);
                 if (row != null && approvalPosition() == index) {
-                    View cards = row.findViewById(R.id.pendingApprovals);
+                    View target = index == owner ? row : Transcript.childRow(row, id);
+                    if (target == null) return true;
+                    View cards = target.findViewById(R.id.pendingApprovals);
+                    int offset = index == owner ? 0 : row.findViewById(R.id.intentChildren).getTop() + target.getTop();
                     View header = row.findViewById(R.id.intentHeader);
                     int inset = header.getVisibility() == View.VISIBLE ? header.getHeight() : 0;
-                    list.scrollBy(0, row.getTop() + cards.getTop() - list.getPaddingTop() - inset);
+                    list.scrollBy(0, row.getTop() + offset + cards.getTop() - list.getPaddingTop() - inset);
                 }
                 return true;
             }
@@ -379,20 +394,8 @@ final class Chat {
         return str(current, "status").matches("expired|closed");
     }
 
-    void intentReply(String id, String title) {
-        draft.intentParent = id;
-        draft.intentTitle = title;
-        if (!id.isEmpty()) expand();
-        controls();
-    }
-
     void controls() {
-        TextView context = view.findViewById(R.id.intentContext);
-        if (!IntentTimeline.active(a.theme)) draft.intentParent = "";
-        context.setVisibility(draft.intentParent.isEmpty() ? View.GONE : View.VISIBLE);
-        context.setTextColor(a.theme.approvalAction);
-        context.setText("↳ " + draft.intentTitle + "  ·  취소");
-        context.setOnClickListener(v -> intentReply("", ""));
+        topics.sync();
         boolean service = isService(),
                 instant = isInstant(),
                 external = current.optBoolean("marui_execution") && remote.isChecked();
@@ -513,7 +516,7 @@ final class Chat {
                                 + " 모델과 추론 수준은 새 대화에서 선택할 수 있습니다."
                         : "");
         note.setVisibility(
-                !commandsOnly && lines > 1 && note.length() > 0 ? View.VISIBLE : View.GONE);
+                !topics.enabled() && !commandsOnly && lines > 1 && note.length() > 0 ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.attach).setEnabled(!external && !sending);
         attachments.update();
         prompt.setEnabled(!sending && !loading && (!external || !busy));
@@ -710,7 +713,7 @@ final class Chat {
                 pollRemote(request, generation);
             }
         }
-        collapse(false);
+        if (!topics.enabled()) collapse(false);
         files();
         queue();
         bottom();
@@ -785,6 +788,12 @@ final class Chat {
     }
 
     void submit(boolean keep, String reply, String previous) {
+        submit(keep, reply, previous, "");
+    }
+
+    void submit(boolean keep, String reply, String previous, String intentParent) {
+        boolean follow = !intentParent.isEmpty();
+        if (follow && (!topics.enabled() || transcript.find(intentParent)<0)) return;
         if (sending || loading || !send.isEnabled()) return;
         if (reply == null && commands.execute()) return;
         if (isService() || str(current, "status").equals("unavailable")) return;
@@ -810,17 +819,17 @@ final class Chat {
         String sent = message.isEmpty() ? "첨부한 내용을 설명해 주세요." : message;
         boolean fresh = sid().isEmpty();
         boolean showIntent = IntentTimeline.active(a.theme) && current.isNull("shared") && !external;
-        String intentParent = showIntent && reply == null ? d.intentParent : "";
+        boolean plan = !follow && d.plan;
         String signature =
                 showIntent + "|" + intentParent + "|" + sent
                         + "|"
-                        + d.plan
+                        + plan
                         + "|"
                         + d.reason
                         + "|"
                         + str(d.model, "id")
                         + "|"
-                        + d.files.hashCode()
+                        + (follow ? 0 : d.files.hashCode())
                         + "|"
                         + previous
                         + "|"
@@ -902,7 +911,7 @@ final class Chat {
                                     && d.silent
                                     && previous == null;
                     JSONObject payload =
-                            obj("message", sent, "async", true, "plan_mode", !silentMode && d.plan);
+                            obj("message", sent, "async", true, "plan_mode", !silentMode && plan);
                     if (silentMode) payload.put("silent", true);
                     if (showIntent) payload.put("show_intent", true);
                     if (!intentParent.isEmpty()) payload.put("intent_parent", intentParent);
@@ -926,9 +935,9 @@ final class Chat {
                     status("");
                     d.signature = null;
                     d.firstRequest = false;
-                    if (reply == null) {
-                        d.intentParent = "";
-                        d.intentTitle = "";
+                    if (follow) {
+                        topics.accepted(intentParent, message);
+                    } else if (reply == null) {
                         prompt.setText("");
                         prompt.setHint(sample("promptPlaceholders"));
                         d.files.clear();
@@ -949,9 +958,9 @@ final class Chat {
                         queue();
                         if (!turn.optBoolean("human_only")) watch(str(turn, "turn_id"));
                     }
-                    if (!keep && reply == null) collapse(true);
+                    if ((!keep || topics.enabled()) && reply == null) collapse(true);
                     else if (keep) prompt.requestFocus();
-                    bottom();
+                    if (!follow) bottom();
                     controls();
                     a.refresh();
                 },

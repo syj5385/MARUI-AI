@@ -1191,6 +1191,9 @@ class Store:
                 await self.run("ALTER TABLE turns ADD COLUMN sender_name TEXT")
             if "human_only" not in turn_cols:
                 await self.run("ALTER TABLE turns ADD COLUMN human_only INTEGER NOT NULL DEFAULT 0")
+            if "topic_no" not in turn_cols:
+                await self.run("ALTER TABLE turns ADD COLUMN topic_no INTEGER")
+            await self.run("CREATE INDEX IF NOT EXISTS turn_topic ON turns(session_id,topic_no)")
             for field in ("intent_chip", "intent_parent"):
                 if field not in turn_cols:
                     await self.run(f"ALTER TABLE turns ADD COLUMN {field} TEXT")

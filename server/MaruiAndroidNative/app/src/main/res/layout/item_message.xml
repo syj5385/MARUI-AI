@@ -142,7 +142,18 @@
         android:orientation="vertical" />
         <LinearLayout android:id="@+id/intentChildren" android:orientation="vertical"
             android:layout_width="match_parent" android:layout_height="wrap_content" />
-        <TextView android:id="@+id/intentAsk" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:minHeight="44dp"
-            android:gravity="center_vertical" android:visibility="gone" />
+    <LinearLayout android:id="@+id/intentAsk" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="center_vertical"
+        android:layout_marginTop="10dp" android:layout_marginBottom="10dp"
+        android:orientation="horizontal" android:visibility="gone" android:padding="4dp">
+        <kr.marui.chat.ChatPrompt android:id="@+id/topicPrompt"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:minHeight="40dp" android:paddingHorizontal="10dp" android:paddingVertical="6dp"
+            android:inputType="textCapSentences|textMultiLine" android:importantForAutofill="no"
+            android:saveEnabled="false" android:background="@null" android:maxLength="32000"
+            android:minLines="1" android:maxLines="5" android:imeOptions="actionSend|flagNoExtractUi"/>
+        <ImageButton android:id="@+id/topicSend" android:layout_width="40dp"
+            android:layout_height="40dp" android:padding="10dp" android:background="@null"
+            android:src="@drawable/ic_send" android:contentDescription="@string/topic_send" />
+    </LinearLayout>
 </kr.marui.chat.MessageLayout>

@@ -11,7 +11,7 @@ const intentTimeline = (() => {
     travel:"M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13ZM15 9a3 3 0 1 0-6 0 3 3 0 1 0 6 0",
     weather:"M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"
   };
-  let mode = "original", target = null;
+  let mode = "original";
   const roots = new Map();
   try { if (localStorage.getItem(preference) === "intent") mode = "intent"; } catch {}
   const enabled = session => mode === "intent" && !isServiceChannel(session) && !session?.shared;
@@ -21,15 +21,186 @@ const intentTimeline = (() => {
     b.addEventListener("click", fn);
     return b;
   }
-  function reply(entry) {
-    target = entry;
-    const bar = el("intent-context");
-    bar.hidden = !entry;
-    bar.replaceChildren();
-    if (entry) {
-      bar.append(node("span", "", "↳ " + title(entry)), button("", "취소", () => reply(null)));
-      expandAndFocusPrompt();
+  // Drafts live only for this pane's lifetime. Never put unsent text in turn history.
+  const drafts = new Map();
+  function replyField(e) {
+    const host = node("div","intent-reply");
+    const field = node("textarea","intent-field");
+    field.rows = 1;
+    field.maxLength = 32000;
+    field.autocomplete = "off";
+    field.enterKeyHint = "send";
+    field.placeholder = "이어서 질문하세요…";
+    field.setAttribute("aria-label", title(e)+"에 이어서 질문");
+    const key = e.sid + ":" + e.id;
+    field.value = drafts.get(key) || "";
+    const send = button("send-btn", "", submit);
+    send.setAttribute("aria-label","후속 질문 보내기");
+    send.append(svgIcon(["M12 20V4M5 11l7-7 7 7"],19));
+    function resize() {
+      send.disabled = !field.value.trim();
+      if (field.clientWidth) {
+        field.style.height = "auto";
+        field.style.height = field.scrollHeight+"px";
+      }
     }
+    function submit() {
+      const message = field.value.trim();
+      if (sending || !message || !enabled(selected) || selected?.session_id !== e.sid) return;
+      const before = field.value;
+      field.blur();
+      void run(async () => {
+        send.disabled = true;
+        try {
+          const sent = await sendMessage(message,{topicParent:e.id});
+          if (sent && drafts.get(key) === before) {
+            drafts.delete(key);
+            const current = roots.get(e.id)?.ask.querySelector("textarea");
+            if (current && current.value === before) {
+              current.value = "";
+              current.dispatchEvent(new Event("input"));
+            }
+          }
+        } finally { resize(); }
+      });
+    }
+    field.addEventListener("input", () => {
+      if (field.value) drafts.set(key,field.value);
+      else drafts.delete(key);
+      resize();
+    });
+    field.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter" || ev.isComposing || ev.keyCode === 229 || ev.shiftKey ||
+          ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      ev.preventDefault();
+      if (!ev.repeat) submit();
+    });
+    field.addEventListener("focus", () => {
+      closeSheet();
+      arm();
+      resize();
+      requestAnimationFrame(()=> keepFieldVisible(field));
+    });
+    field.addEventListener("blur", releaseSoon);
+    host.append(field,send);
+    e.resize = resize;
+    requestAnimationFrame(resize);
+    return host;
+  }
+
+  let phase = "closed", initialized = false, motion, wasKeyboard = false;
+  const tag = "intent-input";
+  const activeField = () => document.activeElement?.matches("#prompt,.intent-field") ? document.activeElement : null;
+  const hasDraft = () => Boolean(el("prompt").value.trim() || attachments.length);
+  function arm() {
+    if (modalHistoryStack.at(-1)!==tag && !panes.skipping) pushModalHistory(tag);
+  }
+  function releaseSoon() {
+    setTimeout(()=>{
+      if (phase==="closed" && !activeField() && modalHistoryStack.at(-1)===tag)
+        popModalHistoryFor([tag]);
+    },80);
+  }
+  function sync() {
+    if (!initialized) return;
+    const on = enabled(selected);
+    const area = el("composer-area");
+    const changed = area.classList.contains("thread-mode") !== on;
+    area.classList.toggle("thread-mode",on);
+    el("history").classList.toggle("topic-scroll",on);
+    if (changed && !on) {
+      phase="closed";
+      motion?.cancel();
+      setPromptCollapsed(false);
+      releaseSoon();
+    }
+    const closed = phase==="closed";
+    el("topic-sheet").inert = on && closed;
+    el("topic-sheet").dataset.phase = phase;
+    el("topic-pen").hidden = !on || !closed;
+    el("topic-pen").classList.toggle("has-draft",hasDraft());
+    el("topic-pen").setAttribute("aria-label",hasDraft()?"새 주제 초안 열기":"새 주제 작성");
+    el("topic-stop").hidden = !on || !closed || !activeTurnFor()?.cancellable;
+    el("topic-close").hidden = !on || closed;
+    if (on && !closed && isPromptCollapsed() !== (phase==="compact"))
+      setPromptCollapsed(phase==="compact");
+  }
+  function openSheet(expanded,focus=false) {
+    if (!enabled(selected)) return;
+    const start=phase==="closed";
+    phase=expanded?"expanded":"compact";
+    sync();
+    arm();
+    const sheet=el("topic-sheet");
+    if (start && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      motion?.cancel();
+      motion=sheet.animate([{transform:"scale(.025,.18)",opacity:0},
+        {offset:.65,transform:"scale(1.011,1.026)",opacity:1},
+        {offset:.83,transform:"scale(.994,.99)"},{transform:"scale(1)",opacity:1}],
+        {duration:420,easing:"cubic-bezier(.2,.72,.4,1)"});
+    }
+    if (focus) el("prompt").focus({preventScroll:true});
+  }
+  function closeSheet(animate=true) {
+    if (phase==="closed") return;
+    const sheet=el("topic-sheet");
+    if (document.activeElement===el("prompt")) el("prompt").blur();
+    closePicker();
+    hideCommands();
+    phase="closed";
+    motion?.cancel();
+    sync();
+    if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      motion=sheet.animate([{visibility:"visible",transform:"scale(1)",opacity:1},
+        {offset:.2,visibility:"visible",transform:"scale(1.009,1.02)",opacity:1},
+        {visibility:"visible",transform:"scale(.025,.18)",opacity:0}],
+        {duration:310,easing:"cubic-bezier(.6,.05,.8,.35)"});
+    }
+    releaseSoon();
+  }
+  function back() {
+    if (!enabled(selected)) return false;
+    const field=activeField();
+    if (field) {
+      field.blur();
+      if (field===el("prompt") && !hasDraft()) openSheet(false);
+    } else if (phase==="expanded" && !hasDraft()) openSheet(false);
+    else if (phase!=="closed") closeSheet();
+    else return false;
+    if (phase!=="closed") arm();
+    return true;
+  }
+  function keepFieldVisible(field) {
+    if (field!==document.activeElement || !field.matches(".intent-field")) return;
+    const h=el("history");
+    const delta=field.getBoundingClientRect().bottom-h.getBoundingClientRect().bottom+80;
+    if (delta>0) h.scrollTop+=delta;
+  }
+  function initDock() {
+    initialized=true;
+    const pen=el("topic-pen");
+    pen.append(svgIcon(["M14 5l5 5M4 20l5-1L21 7q1.5-1.5 0-3l-1-1q-1.5-1.5-3 0ZM12 20h9"],24));
+    pen.addEventListener("click",()=>openSheet(hasDraft()));
+    el("topic-close").append(svgIcon(["M5 9l7 7 7-7"],18));
+    el("topic-close").addEventListener("pointerdown",ev=>ev.preventDefault());
+    el("topic-close").addEventListener("click",back);
+    el("topic-stop").addEventListener("click",()=>el("stop").click());
+    el("prompt").addEventListener("blur",()=>{
+      setTimeout(()=>{
+        if (phase==="expanded" && !hasDraft() && !el("topic-sheet").contains(document.activeElement)
+            && !document.querySelector("dialog[open]:not(.preview-viewer)")) openSheet(false);
+      },100);
+    });
+    window.visualViewport?.addEventListener("resize",()=>{
+      const visible=innerHeight-visualViewport.height>120 && visualViewport.scale===1;
+      if (enabled(selected)) {
+        const field=activeField();
+        if (field && wasKeyboard && !visible) back();
+        if (field && visible) keepFieldVisible(field);
+      }
+      wasKeyboard=visible;
+    });
+    sync();
   }
   function title(e) {
     const text = e.input.trim().replace(/\s+/g, " ");
@@ -55,6 +226,7 @@ const intentTimeline = (() => {
     e.toggle.title = e.folded ? "AI 답변 펼치기" : "AI 답변 접기";
     e.toggle.setAttribute("aria-label",e.toggle.title + " · " + e.toggle.textContent);
     e.ask.hidden = !e.done || !!e.parent;
+    if (!e.ask.hidden && !e.folded) requestAnimationFrame(e.resize);
   }
   function toggle(e, key) {
     const history = el("history");
@@ -101,7 +273,7 @@ const intentTimeline = (() => {
     const edit = button("", "수정해 다시 보내기", () => {
       const prompt = el("prompt");
       if (prompt.value && prompt.value !== e.input && !confirm("작성 중인 내용을 이 질문으로 바꿀까요?")) return;
-      reply(null);
+      openSheet(true);
       prompt.value = e.input;
       prompt.dispatchEvent(new Event("input", {bubbles:true}));
       expandAndFocusPrompt();
@@ -109,12 +281,12 @@ const intentTimeline = (() => {
     actions.append(copy,edit);
     const tools = node("div","intent-tools");
     tools.append(actions,e.tags);
-    line.append(raw,e.toggle,tools);
+    line.append(raw,e.toggle);
     e.original = node("div","intent-original");
-    card.append(line,e.original);
+    card.append(line,e.original,tools);
     pin.append(mark,card);
     e.answer = node("div","intent-answer");
-    e.ask = button("intent-ask","↳ 이어서 묻기",() => reply(e));
+    e.ask = replyField(e);
     e.children = node("div","intent-children");
     group.append(pin,e.answer);
     move(e.original,e.user);
@@ -155,6 +327,7 @@ const intentTimeline = (() => {
         if (Array.isArray(flags)) [e.open,e.folded] = flags;
       } catch {}
     }
+    const startingFollow = turn.intent_parent && !e.group && ["queued","running"].includes(turn.status);
     const completedFollow = turn.intent_parent && turn.status === "completed" && e.group && !e.done;
     e.parent = turn.intent_parent || e.parent;
     e.chip = turn.intent_chip || e.chip;
@@ -171,7 +344,7 @@ const intentTimeline = (() => {
       const parent = roots.get(e.parent);
       if (parent && (!e.done || e.secure) && parent.folded) toggle(parent,"folded");
       regroup();
-      if (completedFollow && parent && !parent.folded && followLatest) {
+      if (parent && !parent.folded && (startingFollow || (completedFollow && followLatest))) {
         requestAnimationFrame(() => {
           if (!e.group?.isConnected || !parent.pin.isConnected) return;
           const h = el("history");
@@ -189,11 +362,11 @@ const intentTimeline = (() => {
   function remove(id) {
     const e = roots.get(id);
     if (!e) return;
-    if (target === e) reply(null);
+    drafts.delete(e.sid+":"+e.id);
     restore(e);
     roots.delete(id);
   }
-  function clear() { roots.clear(); reply(null); }
+  function clear() { roots.clear(); closeSheet(false); sync(); }
   function init() {
     const viewport = el("history");
     const size = new ResizeObserver(([entry]) => {
@@ -202,6 +375,7 @@ const intentTimeline = (() => {
     size.observe(viewport);
     const field = el("chat-style");
     field.value = mode;
+    initDock();
     window.addEventListener("storage", event => {
       if (event.key !== preference || field.value === event.newValue) return;
       field.value = event.newValue === "intent" ? "intent" : "original";
@@ -220,14 +394,15 @@ const intentTimeline = (() => {
         for (const e of [...roots.values()].reverse()) if (e.anchor.parentNode) restore(e);
         clear();
       }
+      sync();
+      updateControls();
       if (followLatest) scrollToEnd();
     });
   }
-  function prepare(payload,session) {
-    if (!enabled(session)) return;
+  function prepare(payload,session,parent) {
+    if (!enabled(session) && !parent) return;
     payload.show_intent = true;
-    if (target?.sid === session.session_id && !payload.reply_to_clarification)
-      payload.intent_parent = target.id;
+    if (parent) payload.intent_parent = parent;
   }
-  return {bind,clear,init,prepare,regroup,reveal,remove,resetReply:()=>reply(null)};
+  return {bind,clear,init,prepare,regroup,reveal,remove,enabled,sync,openSheet,closeSheet,back};
 })();

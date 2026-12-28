@@ -81,7 +81,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             items.add(item);
             if (last >= 0 && child(items.get(last), "message").has("clarification")) {
                 clarification = null;
-                notifyItemChanged(last);
+                refreshRow(last);
             }
             notifyItemInserted(items.size() - 1);
         } else {
@@ -96,10 +96,10 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         if (notify && IntentTimeline.active(a.theme) && item.has("intent_parent")) {
             int parent = find(str(item, "intent_parent"));
-            if (parent >= 0 && joined(item)) {
+            if (parent >= 0 && timeline(items.get(parent))) {
                 a.account.edit().remove("intent:"+str(item,"intent_parent")+":fold").apply();
                 notifyItemChanged(parent);
-                if (index == items.size()-1 && c.history.atEnd()) {
+                if (joined(item) && index < 0) {
                     c.history.keepPosition(parent,0);
                     c.list.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
                         public boolean onPreDraw() {
@@ -108,8 +108,10 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                             if (row != null) {
                                 View replies = row.findViewById(R.id.intentChildren);
                                 View header = row.findViewById(R.id.intentHeader);
-                                if (replies != null && header != null)
-                                    c.list.scrollBy(0, Math.max(0, row.getTop()+replies.getTop()-header.getHeight()));
+                                View nested = childRow(row, id);
+                                if (nested != null)
+                                    c.list.scrollBy(0, Math.max(0, row.getTop()+replies.getTop()
+                                            +nested.getTop()-header.getHeight()-c.list.getPaddingTop()));
                             }
                             return true;
                         }
@@ -168,23 +170,50 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         for (String id : changed) {
             int i = find(id);
             if (i >= 0 && !String.valueOf(jobs.get(id)).equals(String.valueOf(next.get(id))))
-                notifyItemChanged(i);
+                refreshRow(i);
         }
         jobs.clear();
         jobs.putAll(next);
         c.controls();
     }
 
+    int owner(int index) {
+        JSONObject t = items.get(index);
+        return joined(t) ? find(str(t, "intent_parent")) : index;
+    }
+
+    void refreshRow(int index) {
+        notifyItemChanged(owner(index));
+    }
+
+    static View childRow(View row, String id) {
+        LinearLayout children = row.findViewById(R.id.intentChildren);
+        if (children == null) return null;
+        for (int i = 0; i < children.getChildCount(); i++) {
+            View nested = children.getChildAt(i);
+            if (id.equals(nested.getTag(R.id.intentChildren))) return nested;
+        }
+        return null;
+    }
+
     // Keep streaming updates away from interactive cards, approval inputs and media.
     void updateWork(int index) {
-        notifyItemChanged(index, "work");
+        notifyItemChanged(owner(index), str(items.get(index), "turn_id"));
     }
 
     @Override
     public void onBindViewHolder(Cell h, int pos, List<Object> payloads) {
-        JSONObject t = items.get(pos);
-        if (!payloads.isEmpty() && RunWatcher.pending(t)) {
-            work(h.itemView, t);
+        if (!payloads.isEmpty()) {
+            for (Object payload : new HashSet<>(payloads)) {
+                String id = payload.toString();
+                int index = find(id);
+                View row = index == pos ? h.itemView : childRow(h.itemView, id);
+                if (index < 0 || row == null || !RunWatcher.pending(items.get(index))) {
+                    onBindViewHolder(h, pos);
+                    return;
+                }
+                work(row, items.get(index));
+            }
         } else onBindViewHolder(h, pos);
     }
 
@@ -592,7 +621,10 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                 JSONObject follow = items.get(i);
                 if (!tid.equals(str(follow, "intent_parent")) || !joined(follow)) continue;
                 Cell cell = onCreateViewHolder(children, 0);
+                cell.itemView.setTag(R.id.intentChildren, str(follow, "turn_id"));
                 bindRow(cell, i, true);
+                // Only the root owns a composer. Avoid duplicate IDs when binding the root.
+                ((MessageLayout) cell.itemView).removeView(cell.itemView.findViewById(R.id.intentAsk));
                 children.addView(cell.itemView);
             }
             IntentTimeline.bind(c, (MessageLayout) root, t, question);
@@ -607,7 +639,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     }
 
     private boolean joined(JSONObject t) {
-        if (!timeline(t) || RunWatcher.pending(t) || str(t, "intent_parent").isEmpty()) return false;
+        if (!timeline(t) || str(t, "intent_parent").isEmpty()) return false;
         int parent = find(str(t, "intent_parent"));
         return parent >= 0 && timeline(items.get(parent));
     }

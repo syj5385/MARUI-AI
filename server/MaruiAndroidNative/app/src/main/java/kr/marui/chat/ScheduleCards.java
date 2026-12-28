@@ -323,7 +323,7 @@ final class ScheduleCards {
                     turn.remove("schedule");
                     if (updated.length() > 0) set(turn, "schedule", updated.optJSONObject(0));
                     if (updated.length() > 1) set(turn, "schedules", updated);
-                    transcript.notifyItemChanged(i);
+                    transcript.refreshRow(i);
                 }
             }, error -> a.notice("예약을 변경했지만 카드를 갱신하지 못했습니다. 대화를 다시 열어 주세요."));
         }
