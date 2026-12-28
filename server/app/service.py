@@ -990,7 +990,7 @@ class Gateway:
             return await calendar_events.agent_tool(self,turn,name,arguments)
         if name == schedule_contract.NAME:
             from . import schedules
-            return await schedules.agent_tool(self,turn,arguments)
+            return await schedules.agent_tool(self,turn,arguments,signal=signal)
         if name == task_progress.NAME:
             return await task_progress.publish(self.db, turn, signal, arguments)
         if (name == FACT_LOOKUP and isinstance(arguments, dict) and arguments.get("service") == "gateway"
@@ -1416,7 +1416,9 @@ class Gateway:
                         "Default to notify=true without asking, even if older preferences say to ask. Use false only for an explicit opt-out in this request. "
                         "Keep a delayed check with its original task using review.follow_after_seconds and one step. Do not execute future commands now. "
                         "Check saved IDs, report missing details or failed registration. Never duplicate an app timer.")
-                if mobile_contract.SCHEDULE_SPEC in mobile_chat.specs(self, turn):
+                if mobile_chat.shared_scheduling(self,turn):
+                    turn["phase_guidance"] = (turn.get("phase_guidance") or "") + " " + mobile_contract.PHONE_GUIDE
+                elif mobile_contract.SCHEDULE_SPEC in mobile_chat.specs(self, turn):
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + " " + mobile_contract.SCHEDULE_GUIDE
                 if turn.get("setup_pending") and not turn.get("instant_reset"):
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + (
@@ -1595,6 +1597,7 @@ class Gateway:
                 if general_session_message(turn) is not None:
                     document_spec = markdown_edit.personal_spec(self.db.general_context, turn["owner_id"])
                     schedule_spec = schedule_contract.GENERAL_SPEC if general_schedule_contract(turn) else schedule_contract.SPEC
+                    schedule_spec = mobile_chat.schedule_spec(self,turn,schedule_spec)
                     runner_signature += ":memory-"+tool_library.fingerprint([GENERAL_MEMORY_TOOLS, document_spec,notification_tool.SPEC,schedule_spec,*calendar_contract.SPECS])
                     runner_signature += ":alert:" + str(bool(turn.get("requested_alert")))
                     runner_signature += ":sdk-v2:"+str(bool(can_approve_general_tools(client) and not turn.get("automation_kind")))
@@ -2412,7 +2415,7 @@ class Gateway:
                     if (general_tools and self.db.tool_runtime.loop is not None and not turn.get("marui_request_id")):
                         specs.append(tool_development.SPEC)
                     if general_tools and not turn.get("automation_kind") and not turn.get("marui_request_id"):
-                        specs.extend([secure_actions.SPEC,notification_tool.SPEC,schedule_contract.SPEC,*calendar_contract.SPECS])
+                        specs.extend([secure_actions.SPEC,notification_tool.SPEC,mobile_chat.schedule_spec(self,turn,schedule_contract.SPEC),*calendar_contract.SPECS])
                     if general_tools and mobile_chat.available(self, turn):
                         specs.extend(mobile_chat.specs(self, turn))
                     if general_tools and turn.get("requested_alert"):

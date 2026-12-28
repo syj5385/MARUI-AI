@@ -128,6 +128,8 @@ final class ScheduleCards {
             line(details, t, "실행 시각 미정", 4);
         }
         line(details, t, kind + (local == null ? " · Gateway" : " · 이 스마트폰"), 4);
+        if (!item.isNull("remaining")) line(details,t,"남은 실행 횟수 "+str(item,"remaining")+"회",4);
+        if (!item.isNull("until")) line(details,t,"종료 시각 "+str(item,"until"),4);
         if (local != null && local.has("state")) line(details,t,str(local,"state"),4);
         TextView chip = line(details, t, (tool.isEmpty() ? "" : tool + " · ") + id.substring(Math.max(0,id.length()-8)), 4);
         chip.setTypeface(Typeface.MONOSPACE);

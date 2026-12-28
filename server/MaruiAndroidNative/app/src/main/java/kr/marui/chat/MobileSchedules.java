@@ -84,10 +84,13 @@ final class MobileSchedules {
 
     static JSONObject card(JSONObject job) {
         boolean once=job.has("date");
+        JSONObject rule=child(job,"rule");
         return obj("session_id",str(job,"session"), "schedule_id",str(job,"id"),
                 "title",str(job,"title"),"tool_name","스마트폰 · "+label(str(job,"kind")),
                 "kind","tool","notify",job.optBoolean("notify",true),
-                "content",str(job,"goal"),"repeat",once?"once":"daily","repeat_label",once?"한 번":"매일",
+                "content",str(job,"goal"),"repeat",str(rule,"repeat",once?"once":"daily"),
+                "repeat_label",job.has("rule")?ScheduleTiming.label(rule):once?"한 번":"매일",
+                "remaining",job.opt("remaining"),"until",rule.opt("until"),
                 "next_run_at",Instant.ofEpochMilli(job.optLong("next")).toString(),
                 "status",job.optBoolean("paused")?"paused":"active");
     }
@@ -109,24 +112,20 @@ final class MobileSchedules {
     void editor(Page p,JSONObject saved,List<String> choices,Runnable done) {
         p.clear();
         p.heading("도구 직접 실행 · 이 스마트폰");
-        p.text("예약한 한국 시각 직전 24시간의 기록을 검토합니다. 이 기기에서만 실행하며 절전 중에는 늦어질 수 있습니다.");
+        p.text("간격 반복은 직전 한 주기, 그 외에는 직전 24시간의 기록을 검토합니다. 이 기기에서만 실행하며 절전 중에는 늦어질 수 있습니다.");
         EditText title=p.input("예약 이름",str(saved,"title"),80);
         String[] type={str(saved,"kind")};
         List<String> labels=new ArrayList<>();
         for(String t:choices) labels.add(label(t));
         p.select("실행 도구",labels,choices.indexOf(type[0]),i->type[0]=choices.get(i));
-        int[] repeat={saved.has("date")?1:0};
-        LinearLayout dateGroup=new LinearLayout(a);
-        dateGroup.setOrientation(LinearLayout.VERTICAL);
-        p.select("반복",Arrays.asList("매일","한 번"),repeat[0],i->{
-            repeat[0]=i;
-            dateGroup.setVisibility(i==1?android.view.View.VISIBLE:android.view.View.GONE);
-        });
-        p.body.addView(dateGroup);
-        EditText date=new MobileUi(p).field(dateGroup,"실행 날짜 · 한국 시간","YYYY-MM-DD",
-                str(saved,"date",LocalDate.now(KST).toString()),10);
-        dateGroup.setVisibility(repeat[0]==1?android.view.View.VISIBLE:android.view.View.GONE);
-        EditText clock=p.input("실행할 시각 · HH:mm",str(saved,"clock","23:00"),5);
+        JSONObject initial=pick(child(saved,"rule"),"at repeat interval_minutes days until limit");
+        if(!saved.has("rule")) {
+            long next=saved.optLong("next",first(str(saved,"clock","23:00"),System.currentTimeMillis()));
+            initial=obj("at",Instant.ofEpochMilli(next).atZone(KST).toLocalDateTime().toString(),
+                    "repeat",saved.has("date")?"once":"daily");
+        }
+        if(saved.has("remaining"))set(initial,"remaining",saved.opt("remaining"));
+        ScheduleTiming timing=new ScheduleTiming(p,initial,str(initial,"at"));
         String[] goal={str(saved,"goal")};
         TextView preview=p.text(Markdown.display(goal[0]));
         p.row("AI 검토 목표 편집",()->Page.edit(a,"AI 검토 목표",goal[0],1600,(editor,text)->{
@@ -144,21 +143,24 @@ final class MobileSchedules {
         if (paused) p.text("저장하면 현재 연결된 스킬과 도구를 다시 확인하고 예약을 재개합니다.");
         p.action("취소",p::close);
         p.action(paused?"확인 후 재개":"저장",()->{
-            long next;
-            try {next=start(repeat[0]==1?value(date):"",value(clock),System.currentTimeMillis());
-                if(repeat[0]==1 && value(date).isEmpty())throw new DateTimeException("날짜 누락");
+            JSONObject rule;
+            try {
+                rule=timing.read();
+                if("once".equals(str(rule,"repeat")) &&
+                        !LocalDateTime.parse(str(rule,"at")).isAfter(LocalDateTime.now(KST)))
+                    throw new DateTimeException("지난 시각");
+            } catch(RuntimeException invalid) {
+                a.notice("첫 실행 시각, 반복 간격, 요일과 종료 조건을 확인하세요.");return;
             }
-            catch(DateTimeException invalid){a.notice("실행 날짜와 시각을 확인하세요. 한 번 실행은 미래 시각만 가능합니다.");return;}
             if(value(title).isEmpty() || goal[0].isEmpty() || goal[0].length()>1600 ||
                     !value(hours).matches("[1-9][0-9]{0,3}")) {
                 a.notice("이름, 검토 목표(최대 1,600자)와 허용 시간을 확인하세요.");return;
             }
             String id=str(saved,"id",UUID.randomUUID().toString());
-            JSONObject job=obj("id",id,"title",value(title),"clock",value(clock),"kind",type[0],
+            JSONObject job=obj("id",id,"title",value(title),"clock",str(rule,"at").substring(11,16),"kind",type[0],
                     "goal",goal[0],"session",str(saved,"session"),"skill",value(skill),
                     "missed",missed[0],"multiple",multiple[0],"hours",Integer.parseInt(value(hours)),
-                    "notify",notify.isChecked(),"next",next);
-            if(repeat[0]==1)set(job,"date",value(date));
+                    "notify",notify.isChecked(),"rule",rule);
             if(saved.has("originTurn"))set(job,"originTurn",str(saved,"originTurn"));
             p.save(()->persist(id,job,true),ok->{p.close();done.run();});
         });
@@ -195,7 +197,7 @@ final class MobileSchedules {
                 if ("run".equals(verb)) {
                     long now=System.currentTimeMillis();
                     JSONObject once=obj("goal",str(job,"goal"),"skill",str(job,"skill"),
-                            "from",now-DAY,"due",now,"kind",str(job,"kind"),
+                            "from",now-child(job,"rule").optLong("interval_minutes",1440)*60000L,"due",now,"kind",str(job,"kind"),
                             "revision",str(job,"revision"),"manual",true);
                     MobileTask task=new MobileTask(a,a.api,mobile.scope,str(job,"session"),once);
                     MobileStore db=MobileStore.open(a);
@@ -227,12 +229,18 @@ final class MobileSchedules {
                 || !id.matches("[a-f0-9-]{36}") || str(args,"goal").trim().isEmpty()
                 || str(args,"title").trim().isEmpty()) throw new IllegalArgumentException();
         boolean once="once".equals(str(args,"repeat"));
-        if(!once && !"daily".equals(str(args,"repeat")) || once!=args.has("date")
+        JSONObject rule=child(args,"rule");
+        if(args.has("rule")) {
+            if(!ScheduleTiming.TYPES.contains(str(rule,"repeat")) || args.has("date") ||
+                    !str(rule,"at").matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T"+clock+":00[+]09:00"))
+                throw new IllegalArgumentException();
+        } else if(!once && !"daily".equals(str(args,"repeat")) || once!=args.has("date")
                 || once && !str(args,"date").matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
             throw new IllegalArgumentException();
         JSONObject proposal=obj("id",id,"turn",turn,"call",str(call,"call"),"session",sid,
                 "title",str(args,"title"),"kind",kind,"clock",clock,"goal",str(args,"goal"),
                 "notify",args.optBoolean("notify",true),"skill","","missed",2,"hours",6,"multiple",1);
+        if(args.has("rule"))set(proposal,"rule",rule);
         if(once)set(proposal,"date",str(args,"date"));
         return proposal;
     }
@@ -257,11 +265,13 @@ final class MobileSchedules {
         Page p=new Page(a,"스마트폰 예약 확인",Page.Size.SHEET);
         MobileUi ui=new MobileUi(p);
         String timing=job.has("date")?str(job,"date")+" 한 번":"매일";
-        ui.note(timing+" "+str(job,"clock")+" · 한국 시간",str(job,"title")+"\n"+label(str(job,"kind"))
+        JSONObject rule=child(job,"rule");
+        String detail=job.has("rule")?ScheduleTiming.describe(rule):timing+" "+str(job,"clock");
+        ui.note(detail+" · 한국 시간",str(job,"title")+"\n"+label(str(job,"kind"))
                 +" · 결과 알림 "+(job.optBoolean("notify")?"켜짐":"꺼짐"));
         p.heading("AI 검토 목표");
         p.text(str(job,"goal"));
-        ui.note("이 기기에서 실행","예약 시각 직전 24시간의 허용된 기록을 검토합니다. 선택한 모델에 기록이 전달될 수 있습니다. "
+        ui.note("이 기기에서 실행","예약 시각 직전 "+(rule.has("interval_minutes")?str(rule,"interval_minutes")+"분":"24시간")+"의 허용된 기록을 검토합니다. 선택한 모델에 기록이 전달될 수 있습니다. "
                 +"저장하면 이 대화가 기기 전용으로 바뀝니다. 절전 중에는 늦어질 수 있으며 6시간 이내의 최신 회차만 실행합니다.");
         boolean[] decided={false};
         p.dialog.setOnDismissListener(dialog->{
@@ -273,7 +283,7 @@ final class MobileSchedules {
         ui.action("예약 저장","primary",()->{
             if(decided[0] || !watcher.live() || !mobile.scope.equals(a.mobileScope)
                     || !mobile.sid.equals(mobile.chat.sid())) {p.close();return;}
-            try {set(job,"next",start(str(job,"date"),str(job,"clock"),System.currentTimeMillis()));}
+            try {if(!job.has("rule"))set(job,"next",start(str(job,"date"),str(job,"clock"),System.currentTimeMillis()));}
             catch(DateTimeException expired){a.notice("예약 시각이 지났습니다. 다시 요청하세요.");p.close();return;}
             decided[0]=true;
             p.lock(true);
@@ -303,7 +313,12 @@ final class MobileSchedules {
             if(old.has("id")) new MobileTask(a,a.api,mobile.scope,str(old,"session"),old).request("unbind",null);
         } else {
             MobileTask t=new MobileTask(a,a.api,mobile.scope,str(job,"session"),job);
-            job.put("revision",t.request("bind",null).getString("revision"));
+            JSONObject binding=t.request("bind",null);
+            job.put("revision",binding.getString("revision"));
+            if(job.has("rule")) {
+                job.put("next",binding.getLong("next")*1000L);
+                job.put("remaining",child(job,"rule").opt("limit"));
+            }
             job.remove("call");
             if(job.has("turn"))job.put("originTurn",job.remove("turn"));
         }
@@ -324,6 +339,10 @@ final class MobileSchedules {
         return cutoff(cfg,kind,System.currentTimeMillis());
     }
 
+    static long[] times(JSONObject slot) throws JSONException {
+        return new long[]{slot.getLong("start")*1000L,slot.getLong("due")*1000L,slot.getLong("next")*1000L};
+    }
+
     static synchronized void tick(Context c,MobileStore db) throws Exception {
         String key=new GatewayKeyStore(c).read();
         if(key==null) return;
@@ -332,51 +351,59 @@ final class MobileSchedules {
         for(Iterator<String> it=jobs.keys();it.hasNext();) {
             String id=it.next();
             JSONObject j=child(jobs,id);
-            long[] window=range(j,System.currentTimeMillis());
-            if(window==null || j.optBoolean("paused")) continue;
+            long now=System.currentTimeMillis();
+            if(j.optBoolean("paused") || j.optLong("next")<=0 || j.optLong("next")>now) continue;
             JSONObject run=new JSONObject(j.toString());
             String status="유효 시간 만료";
-            JSONObject result=null;
+            JSONObject result=null,slot=null;
             boolean pause=false,retry=false;
-            if(window[1]!=0) {
-                String kind=str(j,"kind");
-                android.content.SharedPreferences health=c.getSharedPreferences("local_health",0);
-                if (health.getBoolean(kind,false) || kind.equals("both")
-                        && (health.getBoolean("notification",false) || health.getBoolean("sms",false))) {
-                    status="수집 공백 · 확인 필요";
-                    pause=true;
-                } else if(window[0]<floor(db.get("settings"),kind)) {
-                    status="보관 기간 초과 · 확인 필요";
-                    pause=true;
-                } else {
-                    Gateway gateway=new Gateway();
-                    try {
-                        gateway.login(key);
+            long[] window=null;
+            Gateway gateway=new Gateway();
+            try {
+                gateway.login(key);
+                MobileTask task=new MobileTask(c,gateway,scope,str(j,"session"),run);
+                if(j.has("rule")) {
+                    slot=task.request("window",null);
+                    window=times(slot);
+                } else window=range(j,now);
+                if(window[1]!=0) {
+                    String kind=str(j,"kind");
+                    android.content.SharedPreferences health=c.getSharedPreferences("local_health",0);
+                    if (health.getBoolean(kind,false) || kind.equals("both")
+                            && (health.getBoolean("notification",false) || health.getBoolean("sms",false))) {
+                        status="수집 공백 · 확인 필요";
+                        pause=true;
+                    } else if(window[0]<floor(db.get("settings"),kind)) {
+                        status="보관 기간 초과 · 확인 필요";
+                        pause=true;
+                    } else {
                         run.put("from",window[0]).put("due",window[1]);
-                        MobileTask task=new MobileTask(c,gateway,scope,str(j,"session"),run);
                         result=task.run(true);
                         status="완료";
-                    } catch(Gateway.Failure e) {
-                        pause=e.status==409 || e.status==403 || e.status==404;
-                        status=pause?"지침·도구·권한 확인 필요":"연결 재시도 대기";
-                        retry=!pause;
-                    } catch(IOException e) {
-                        retry=true;
-                        status="연결 재시도 대기";
-                    } catch(Exception e) {
-                        pause=true;
-                        status="실행 조건 확인 필요";
-                    } finally { gateway.logout(); }
+                    }
                 }
-            }
+            } catch(Gateway.Failure e) {
+                pause=e.status==409 || e.status==403 || e.status==404;
+                status=pause?"지침·도구·권한 확인 필요":"연결 재시도 대기";
+                retry=!pause;
+            } catch(IOException e) {
+                retry=true;
+                status="연결 재시도 대기";
+            } catch(Exception e) {
+                pause=true;
+                status="실행 조건 확인 필요";
+            } finally { gateway.logout(); }
             long seq=0;
             synchronized(db) {
                 JSONObject latest=db.get(storage);
                 if(!child(latest,id).toString().equals(j.toString())) continue;
-                if(!retry && !pause) j.put("next",window[2]);
+                if(!retry && !pause) {
+                    j.put("next",window[2]);
+                    if(slot!=null && !slot.isNull("remaining")) j.put("remaining",slot.getInt("remaining"));
+                }
                 j.put("state",status).put("paused",pause);
 
-                if(!retry && !pause && j.has("date")) latest.remove(id);
+                if(!retry && !pause && window[2]==0) latest.remove(id);
                 else latest.put(id,j);
                 JSONObject entry = result;
                 if (!retry && entry == null) entry = obj("answer",status);
