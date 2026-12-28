@@ -30,7 +30,7 @@
 | `gateway.file.delete` | 휴지통 이동 |
 | `gateway.file.attach` | Runner 파일을 대화에 첨부 |
 
-- 일반·Instant 대화에서 사용 가능
+- 일반 대화에서 사용 가능
 - 모든 작업에 개별 승인 필요
 - 백그라운드 실행 불가
 
@@ -75,7 +75,7 @@ Gateway DB의 `tool_records` 테이블을 사용하며 다음과 같은 제한�
 
 - JPEG 이미지 연속 전송
 - 카메라 실시간 영상 표시
-- 일반·Instant 대화에서 사용
+- 일반 대화에서 사용
 - `gateway.network`와 함께 사용
 
 | 항목 | 제한 |

@@ -1,4 +1,4 @@
-"""General and Instant file delivery, original input and lifecycle."""
+"""General file delivery, original input and lifecycle."""
 import base64
 import io
 import json
@@ -14,17 +14,13 @@ from test_gateway import KEY, OTHER, server, session
 from test_upload_formats import document
 
 
-async def path_for(client, instant):
-    if instant:
-        r = await client.post("/v1/sessions/instant",headers=KEY)
-        return "/v1/sessions/"+r.json()["session_id"]
+async def path_for(client):
     return await session(client)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant",[False,True])
-async def test_binary_chat_and_explicit_cleanup(server,instant):
-    path = await path_for(server,instant)
+async def test_binary_chat_and_explicit_cleanup(server):
+    path = await path_for(server)
     sid = path.split("/")[-1]
     db = server.gateway.db
     doc = document()
@@ -54,7 +50,7 @@ async def test_binary_chat_and_explicit_cleanup(server,instant):
     url=r.json()["message"]["attachments"][0]["url"]
     assert (await server.get(url,headers=KEY)).is_success
     assert (await server.get(url,headers=OTHER)).status_code==404
-    job=dict(owner_id="first",session_id=sid,turn_id=tid,channel="instant" if instant else "general")
+    job=dict(owner_id="first",session_id=sid,turn_id=tid,channel='general')
     cb=SimpleNamespace(turn=job)
     async def original(**args):
         part=await tool_io.operate(db.tool_runtime,job,cb,"gateway.file.input",dict(offset=0,**args))
@@ -65,16 +61,12 @@ async def test_binary_chat_and_explicit_cleanup(server,instant):
     for bad in (dict(name="a.txt"),dict(name="a.txt",index=0),dict(name="a.jpg"),dict(name="a.txt",index=-1)):
         with pytest.raises(SheetsMcpError):
             await original(**bad)
-    if instant:
-        close=await server.delete("/v1/sessions/instant/history",headers=KEY)
-    else:
-        close=await server.post(path+"/close",headers=KEY)
+    close=await server.post(path+"/close",headers=KEY)
     assert close.is_success, close.text
     for table in ("reply_images","reply_views","reply_artifacts","chat_uploads"):
         assert not await db.one(f"SELECT 1 FROM {table} WHERE turn_id=?",(tid,))
-    if not instant:
-        value=json.loads((await db.one("SELECT input FROM turns WHERE turn_id=?",(tid,)))["input"])
-        assert value==dict(message="test-download",attachments=[])
+    value=json.loads((await db.one("SELECT input FROM turns WHERE turn_id=?",(tid,)))["input"])
+    assert value==dict(message="test-download",attachments=[])
     assert (await server.get(url,headers=KEY)).status_code==404
     with pytest.raises(SheetsMcpError):
         await original(name=doc["name"])
@@ -136,9 +128,8 @@ def test_purpose_and_duplicates():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant",[False,True])
-async def test_preview_and_downloads(server,instant):
-    path=await path_for(server,instant)
+async def test_preview_and_downloads(server):
+    path=await path_for(server)
     async def send(mode):
         r=await server.post(path+"/chat",headers=KEY,json={"message":"test-bundle-"+mode})
         assert r.is_success,r.text[:160]
@@ -186,9 +177,8 @@ async def test_explorer_attachment_limit_is_scoped(server,tmp_path,monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
-async def test_total_budget_and_opaque_files(server, instant):
-    path = await path_for(server, instant)
+async def test_total_budget_and_opaque_files(server):
+    path = await path_for(server)
     general = "/v1/settings/general"
     edit = general + "/attachment-limit"
     async def limit(headers):
@@ -216,7 +206,7 @@ async def test_total_budget_and_opaque_files(server, instant):
     tid = r.json()["turn_id"]
     sid = path.split("/")[-1]
     db = server.gateway.db
-    job = dict(owner_id="first", session_id=sid, turn_id=tid, channel="instant" if instant else "general")
+    job = dict(owner_id="first", session_id=sid, turn_id=tid, channel='general')
     part = await tool_io.operate(db.tool_runtime,job,SimpleNamespace(turn=job),"gateway.file.input",
                                  dict(name="raw.dat",offset=0,index=6))
     assert base64.b64decode(part["content"])==b"\x00\xff"

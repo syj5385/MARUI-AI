@@ -26,7 +26,7 @@ async def checked(flow, action, handle, error=None, **kw):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_session_repair_and_management(server,monkeypatch,channel):
     flow=await context(server,channel)
     db,sid=flow.db,flow.turn["session_id"]
@@ -86,7 +86,7 @@ async def test_session_repair_and_management(server,monkeypatch,channel):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_local_network_repair_vault_and_approval(server,monkeypatch,channel):
     flow=await context(server,channel)
     db,sid=flow.db,flow.turn["session_id"]
@@ -187,7 +187,7 @@ async def test_service_session_capacity_and_legacy_execution(server,monkeypatch)
     assert (await db.one("SELECT channel FROM tool_jobs"))["channel"]=="service:rid"
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 @pytest.mark.parametrize("outcome",["renew","deny","stale","cancel","library","timeout","timeout_changed"])
 async def test_repair_pauses_for_browser_vault_decision(server,monkeypatch,channel,outcome):
     from test_gateway import KEY, OTHER, CHAT_COOKIE
@@ -324,7 +324,7 @@ async def test_repair_pauses_for_browser_vault_decision(server,monkeypatch,chann
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_blocked_call_continues_once_after_link_renewal(server,monkeypatch,channel):
     from test_gateway import KEY, CHAT_COOKIE
     from test_execution_approval import wait_card, decide

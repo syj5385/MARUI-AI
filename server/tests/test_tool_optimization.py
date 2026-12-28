@@ -8,7 +8,7 @@ import pytest
 
 from app import skill_files,tool_optimization as opt,tool_policy,tool_library
 from app.store import Store
-from test_gateway import KEY,OTHER,server,session
+from test_gateway import inbox_details,KEY,OTHER,server,session
 from test_tool_execution import LIB,setup,save
 from test_runner_files import setup as runner
 
@@ -26,12 +26,11 @@ async def linked(server,**rule):
     return tid,path
 
 
-async def instant(server):
-    sid=(await session(server)).split("/")[-1]
+async def result_space(server):
+    from app import result_inbox
     db=server.gateway.db
     async with db.tx():
-        await db.run("UPDATE sessions SET instant=1 WHERE session_id=?",(sid,))
-    return sid
+        return await result_inbox.space(db,"first")
 
 
 async def record(db,tid,count=10,offset=0):
@@ -75,7 +74,7 @@ async def test_daily_and_lifetime_retention(server):
 async def test_request_dedup_automatic_overlay_and_release(server):
     tid,path=await linked(server)
     db=server.gateway.db
-    sid=await instant(server)
+    sid=await result_space(server)
     await record(db,tid,9)
     assert not (await run(server))["changes"]
     await record(db,tid,1,9)
@@ -83,12 +82,11 @@ async def test_request_dedup_automatic_overlay_and_release(server):
     assert [c["action"] for c in result["changes"]]==["promote"]
     cfg=await tool_policy.settings(db,"first")
     assert tool_policy.mode(cfg,tid,"general")=="always"
-    assert tool_policy.mode(cfg,tid,"instant")=="on_demand"
     assert cfg["rules"][tid]["key"]=="on_demand"
     r=await server.post(PATH,headers=KEY,json={"request_id":"test-request-2"})
     assert r.json()["id"]==result["id"]
     for _ in range(2):
-        messages=(await server.get("/v1/sessions/automation/messages?sid="+sid,headers=KEY)).json()["data"]
+        messages=await inbox_details(server)
         assert sum(t.get("optimization",{}).get("id")==result["id"] for t in messages)==1
     assert not (await server.get(PATH,headers=OTHER)).json()["last"]
     assert len(await db.all("SELECT id FROM tool_optimizations"))==2
@@ -184,14 +182,14 @@ async def test_trash_opt_in_protection_and_actual_bytes(server,tmp_path,monkeypa
 
 
 async def test_catalog_notice_and_no_install_on_reopen(server):
-    sid=await instant(server)
+    sid=await result_space(server)
     await linked(server)
     db=server.gateway.db
     catalog=await skill_files.load(db,"first")
     async with db.tx():
         await skill_files.save(db,"first",catalog["revision"]+1,[])
     for _ in range(2):
-        results=(await server.get("/v1/sessions/automation/messages?sid="+sid,headers=KEY)).json()["data"]
+        results=await inbox_details(server)
         assert len(results)==2
         assert "스킬 라이브러리 실행 도구 등록" in results[0]["message"]["content"]
         assert "스킬 라이브러리 실행 도구 삭제" in results[1]["message"]["content"]
@@ -199,7 +197,7 @@ async def test_catalog_notice_and_no_install_on_reopen(server):
 
 
 async def test_retry_and_low_space_same_card(server,monkeypatch):
-    sid=await instant(server)
+    sid=await result_space(server)
     db=server.gateway.db
     async with db.tx():
         await db.run("UPDATE clients SET runner_enabled=1 WHERE owner_id='first'")

@@ -22,7 +22,7 @@ def test_tool_and_sdk_guidance_follows_exposure():
         assert "request_capability" not in text
         assert "registered HTTPS only" not in text and "gateway.http" not in text
         assert "gateway.network" in text and "secret_fields" in text
-        assert "linked_channels" in text and "both chats" in text.lower()
+        assert "linked_channels" in text and "general chat" in text.lower() and "both chats" not in text.lower()
         assert "Missing device APIs require" not in text
     assert "Keep device and service actions in tools" in development.AGENT
     from app.tool_library import COMMON_SPECS
@@ -110,15 +110,12 @@ async def context(server,channel):
             turn["managed_service_id"]="rid"
         else:
             await db.run("INSERT INTO runner_channels VALUES('first',?,1)",(channel,))
-            if channel=="instant":
-                await db.run("UPDATE sessions SET instant=1 WHERE session_id=?",(sid,))
-                turn["instant"]=True
         await db.run("""INSERT INTO turns(turn_id,session_id,status,created_at,request_id) VALUES('turn_demo',?,'running',0,'r1')""",(sid,))
     return dev.Development(server.gateway,turn,asyncio.Event())
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_develop_is_scoped_and_verified(server,monkeypatch,channel):
     flow=await context(server,channel)
     db=flow.db
@@ -139,8 +136,8 @@ async def test_develop_is_scoped_and_verified(server,monkeypatch,channel):
         assert len(json.loads((await db.one("SELECT skill_ids FROM managed_service_profiles"))["skill_ids"]))==1
     else:
         config=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
-        assert config["rules"][check["tool_id"]]=={"links":["general","instant"],"key":"on_demand"}
-        assert check["linked_channels"]==["general","instant"]
+        assert config["rules"][check["tool_id"]]=={"links":["general"],"key":"on_demand"}
+        assert check["linked_channels"]==["general"]
         assert test["linked_channels"]==[]
     await flow.handle({"action":"search"})
     async with db.tx():
@@ -156,7 +153,7 @@ async def test_failed_build_never_publishes(server,monkeypatch):
     async def correction(*args,**kwargs):
         tries.append(1)
         return "def broken("
-    monkeypatch.setattr(dev.instant,"auxiliary",correction)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",correction)
     assert not (await flow.call(ARGS|{"source":"def broken("}))[0]
     assert len(tries)==1
     report=await flow.db.one("SELECT repair FROM tool_check_diagnostics")
@@ -215,7 +212,7 @@ async def test_user_edit_repair_notifies_without_approval(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_same_turn_run(server,monkeypatch,channel):
     flow=await context(server,channel)
     rt=flow.db.tool_runtime
@@ -259,7 +256,7 @@ async def test_inference_is_single_use_and_isolated(server,monkeypatch):
         calls.append(text)
         return "yes"
     monkeypatch.setattr(service.approvals,"request",approve)
-    monkeypatch.setattr(dev.instant,"auxiliary",infer)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",infer)
     op=bridge.bind("demo",["gateway.ai.infer"])
     try:
         assert await op("gateway.ai.infer",{"text":"demo"})=={"text":"yes"}
@@ -301,7 +298,7 @@ async def test_session_scope_and_public_approval(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel,scope",[("general","turn"),("instant","session"),("service","library")])
+@pytest.mark.parametrize("channel,scope",[("general","turn"),("general","session"),("service","library")])
 async def test_temporary_sdk_preflight_is_offline_and_never_bound(server,monkeypatch,channel,scope):
     from test_vault import candidate
     flow=await context(server,channel)
@@ -438,7 +435,7 @@ async def test_initial_validation_lease_across_runtimes(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source,target",[("general","instant"),("instant","general")])
+@pytest.mark.parametrize("source,target",[("general","general")])
 async def test_shared_library_migration_discovery_and_manual_unlink(server,monkeypatch,source,target):
     from app import tool_policy as policy
     from test_tool_execution import save
@@ -452,7 +449,7 @@ async def test_shared_library_migration_discovery_and_manual_unlink(server,monke
     tid=info["tool_id"]
     cfg=await policy.settings(db,"first")
     catalog=(await flow.handle({"action":"search"}))["tools"]
-    assert next(t for t in catalog if t["tool_id"]==tid)["linked_channels"]==["general","instant"]
+    assert next(t for t in catalog if t["tool_id"]==tid)["linked_channels"]==["general"]
     raw=await skill_files.stored_json(db,"first")
     items=policy.linked_scripts("first",raw,cfg,target)
     name,=items
@@ -466,20 +463,9 @@ async def test_shared_library_migration_discovery_and_manual_unlink(server,monke
     assert ok and [t["tool_id"] for t in json.loads(result)["tools"]]==[tid]
     args=dict(tool_id=tid,version=info["version"],arguments={"n":2})
     assert (await dispatch.call("tool_call",args,invoke))[0] and called==[name]
-    assert not await db.one("SELECT 1 FROM runner_channels WHERE owner_id='first' AND channel=?",(target,))
-    async with db.tx():
-        old={tid:{"links":[source],"key":"on_demand"},"skill.unrelated":{"links":[source],"key":"on_demand"}}
-        await db.run("UPDATE tool_rules SET rules=? WHERE owner_id='first'",(json.dumps(old),))
-        await policy.upgrade_chat_links(db)
-        await policy.upgrade_chat_links(db)
-    current=await policy.settings(db,"first")
-    assert current["revision"]==cfg["revision"]+1
-    assert current["rules"][tid]==cfg["rules"][tid]
-    assert current["rules"]["skill.unrelated"]==old["skill.unrelated"]
-    manual=await save(server,current,{tid:{"links":[source],"key":"on_demand",source:"always"}})
+
+    manual=await save(server,cfg,{tid:{"links":[],"key":"on_demand",source:"always"}})
     assert manual.is_success,manual.text
-    async with db.tx():
-        await policy.upgrade_chat_links(db)
     updated=await policy.settings(db,"first")
     assert updated["revision"]==manual.json()["revision"]
     assert policy.mode(updated,tid,source)=="always"
@@ -488,7 +474,7 @@ async def test_shared_library_migration_discovery_and_manual_unlink(server,monke
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant", "service"])
+@pytest.mark.parametrize("channel", ["general", "service"])
 async def test_reference_validation_before_diagnostic_or_management(server, channel):
     flow = await context(server, channel)
     for action in ("diagnose", "diagnosis", "history", "usage", "archive", "configure", "export", "repair", "run", "restore"):

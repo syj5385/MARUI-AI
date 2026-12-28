@@ -103,7 +103,7 @@ def execute(root, op, args, stop):
 
 async def apply(db, job, op, args):
     owner=job["owner_id"]
-    if job["channel"] not in ("general","instant"):
+    if job["channel"] != "general":
         raise SheetsMcpError("skill_operation_denied")
     async with db.lock:
         if not await db.one("""SELECT 1 FROM sessions JOIN clients USING(owner_id)

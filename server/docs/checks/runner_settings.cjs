@@ -15,9 +15,9 @@ async function check(browser,width,height) {
     return route.fulfill({path:"app/"+dir+"/"+(file==="markdown-it.js"?"vendor/":"")+file});
   });
   const session={session_id:"sess_"+"1".repeat(32),name:"테스트",status:"active",backend:"codex",model:"test0"};
-  const instant={...session,session_id:"sess_"+"2".repeat(32),instant:true};
+  const recentChat={...session,session_id:"sess_"+"2".repeat(32)};
   let occupied=2,offline=false,enabled=true,diskOffline=false,rejectSave=false;
-  const channels={general:true,instant:false},writes=[];
+  const channels={general:true},writes=[];
   await page.route("**/v1/**",route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,params=url.searchParams;
     calls.push(req.method()+" "+path+url.search);
@@ -25,7 +25,7 @@ async function check(browser,width,height) {
     if(path==="/v1/capabilities")json={agent_backends:["codex"]};
     if(path==="/v1/models")json.data=[{id:"test0",name:"모델",default:true}];
     if(path==="/v1/sessions")json={data:[session],next_offset:null};
-    if(path.endsWith("/instant")||path.endsWith(instant.session_id))json=instant;
+    if(path.endsWith("/latest-general")||path.endsWith(recentChat.session_id))json=recentChat;
     if(path==="/v1/tool-library")json={tools:[{id:"t",kind:"native",name:"test",version:"abcd",bindings:[]}],configuration:{retries:1},optimization:{policy:{}},issues:[],skill_count:2};
     if(path.endsWith("/diagnostics"))json={items:[{tool_id:"t",status:"declared",version:"abcd"}],running:false};
     if(path.endsWith("/shares"))json={items:[]};
@@ -33,7 +33,6 @@ async function check(browser,width,height) {
       if(req.method()==="POST"){
         const op=req.postDataJSON();
         if(op.action==="usage"){
-          if(op.channel==="instant")return route.fulfill({status:403,json:{error:{code:"runner_file_access_required"}}});
           json={groups:{projects:16384},other:0};
         }else{
           fileOps.push(op);
@@ -54,7 +53,7 @@ async function check(browser,width,height) {
     if(path.endsWith("/runner/channels"))json={enabled,channels};
     if(path.endsWith("/runner/storage")){
       if(diskOffline)return route.fulfill({status:409,json:{error:{code:"runner_disconnected"}}});
-      json={enabled,channels,capacity:enabled && (channels.general||channels.instant)?
+      json={enabled,channels,capacity:enabled && (channels.general)?
         {total:128*2**30,used:78*2**30,free:48*2**30}:null};
     }
     if(req.method()==="PUT" && path.includes("/runner/")){
@@ -114,7 +113,7 @@ async function check(browser,width,height) {
   assert(!await visible("#runner-controls"));
   await fit("#runner-disk");await page.locator("#runner-disk").evaluate(e=>Promise.all(e.getAnimations({subtree:true}).map(a=>a.finished)));
   await shot("disk");
-  assert.equal(await page.locator("#general-settings-panel #general-runner,#general-settings-panel #instant-runner").count(),0);
+  assert.equal(await page.locator("#general-settings-panel #general-runner").count(),0);
   const checkSwitch=async (channel,on,disabled=false)=>{
     const input=page.locator("#"+channel+"-runner"),state=page.locator("#"+channel+"-runner-state");
     await page.waitForFunction(([name,on,disabled])=>{
@@ -126,26 +125,26 @@ async function check(browser,width,height) {
     assert(a.x+a.width<=b.x && Math.abs(a.y+a.height/2-b.y-b.height/2)<3);
     assert.equal(await input.getAttribute("role"),"switch");
   };
-  await checkSwitch("general",true);await checkSwitch("instant",false);
+  await checkSwitch("general",true);
   await press("#general-runner");await checkSwitch("general",false);
   await page.getByText(/연결하면 저장공간이 표시됩니다/).waitFor();
-  assert(!await visible(".disk-meter"));await checkSwitch("instant",false);
-  await page.locator("#instant-runner").focus();await page.keyboard.press("Space");
-  await checkSwitch("instant",true);await checkSwitch("general",false);
+  assert(!await visible(".disk-meter"));
+  await page.locator("#general-runner").focus();await page.keyboard.press("Space");
+  await checkSwitch("general",true);
   await page.locator(".disk-meter").waitFor();
   rejectSave=true;
   await press("#general-runner");await page.getByText(/연결 설정 저장 실패/).waitFor();
-  await checkSwitch("general",false);await checkSwitch("instant",true);
+  await checkSwitch("general",true);
   rejectSave=false;diskOffline=true;
   await press("#runner-disk button");await page.getByText(/선택한 채널의 Ubuntu Runner 연결을 확인하세요/).waitFor();
-  await checkSwitch("instant",true);await press("#instant-runner");await checkSwitch("instant",false);
+  await checkSwitch("general",true);await press("#general-runner");
   diskOffline=false;enabled=false;await press("#runner-disk button");
   await page.getByText(/키 설정에서 Ubuntu Runner 사용을 허용/).waitFor();
-  await checkSwitch("general",false,true);await checkSwitch("instant",false,true);
+  await checkSwitch("general",false,true);
   enabled=true;await press("#runner-disk button");await checkSwitch("general",false);
   await press("#general-runner");await checkSwitch("general",true);
   await page.locator(".disk-meter").waitFor();
-  assert.deepEqual(writes,[["general",false],["instant",true],["general",true],["instant",false],["general",true]]);
+  assert.deepEqual(writes,[["general",false],["general",true],["general",false],["general",false],["general",true]]);
   if(narrow)await runnerBack();
   await press("#runner-explore");
   await page.locator("#runner-items button").first().waitFor();
@@ -188,12 +187,6 @@ async function check(browser,width,height) {
   assert(await visible("#runner-browser"));
   await openSort("큰 파일순");await page.keyboard.press("End");await page.keyboard.press("Enter");
   await page.waitForFunction(()=>document.getElementById("runner-sort").value==="modified");
-  await press("#runner-channel-trigger");await page.getByRole("option",{name:"Instant"}).click();
-  await page.getByText(/목록 조회 전용/).waitFor();
-  assert(calls.some(x=>x.includes("channel=instant")&&x.includes("sort=modified")));
-  assert(!await visible("#runner-home"));
-  assert.equal(await page.locator("#runner-actions button,#runner-items [aria-haspopup=menu]").count(),0);
-  assert(!await visible("#runner-bin"));
   await openSort("최근 수정순");await press("#runner-path");
   assert.equal(await sortButton.getAttribute("aria-expanded"),"false");
   await press("#runner-items button");await page.getByText("notes.txt",{exact:false}).first().waitFor();
@@ -205,7 +198,7 @@ async function check(browser,width,height) {
       await page.waitForFunction(v=>document.querySelector("#chat-settings").dataset.runnerView===v,w===390?"detail":"split");
       await page.waitForFunction(v=>history.state.modal===v,w===390?"runner-detail":"chat-settings-panel");
       assert.equal(await page.locator("#runner-query").inputValue(),"notes");
-      assert.equal(await page.locator("#runner-channel").inputValue(),"instant");
+      assert.equal(await page.locator("#runner-channel").inputValue(),"general");
       assert.equal(await page.locator("#runner-sort").inputValue(),"modified");
       assert.equal(await page.locator("#runner-path").textContent(),"/workspace/projects");
     }
@@ -218,10 +211,6 @@ async function check(browser,width,height) {
     await page.locator("#runner-actions input").waitFor();
   }
   await press("#runner-usage");
-  if(await page.locator("#runner-channel").inputValue()==="instant"){
-    await page.getByText("키 관리에서 Runner 파일 관리 권한을 허용하세요.").waitFor();
-    await press("#runner-channel-trigger");await page.getByRole("option",{name:"일반 대화",exact:true}).click();
-  }
   await page.getByText("프로젝트 · 16 KiB").waitFor();
   if(!narrow)await split("#runner-usage","#runner-content");
   assert(!await visible("#runner-sort-trigger"));await shot("usage");

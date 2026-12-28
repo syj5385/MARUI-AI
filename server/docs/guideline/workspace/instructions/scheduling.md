@@ -16,12 +16,12 @@ description: "Set up, change, pause, or cancel future tasks and events, check ti
 ## Personal calendar
 
 - Call calendar_list(month=YYYY-MM) when scheduling and the tool are allowed for this key. Call calendar_create, calendar_update, or calendar_delete only on explicit request. Clarify ambiguous Korea time, target, or recurrence scope, and check for overlap. Use the returned ID, revision, occurrence, and scope for changes. Saving requires no separate approval window.
-- Set event.reminder in minutes for a calendar alert delivered through Instant. Use schedule_tools once for a tool schedule, which appears in the calendar after registration. Read back the ID, time, and notification setting. If uncertain, check state before resubmitting.
+- Set event.reminder in minutes for a calendar alert delivered through the private results inbox. Use schedule_tools once for a tool schedule, which appears in the calendar after registration. Read back the ID, time, and notification setting. If uncertain, check state before resubmitting.
 - A notification tap does not approve execution. If the phone does not receive the alert, check app permissions and send a test notification as appropriate. Do not rerun the task or request a Firebase secret.
 
 ## Verify and report
 
-- Report confirmed registration details in the original conversation. Distinguish registration, execution, and delivery. This key's Alarm → Scheduled Run History holds each reminder, AI task, service run, direct run, and status check once. Closing or deleting General chat or clearing Instant preserves schedules and delivered results. Deleting a result leaves its schedule.
+- Report confirmed registration details in the original conversation. Distinguish registration, execution, and delivery. This key's Alarm → Scheduled Run History holds each reminder, AI task, service run, direct run, and status check once. Closing or deleting General chat preserves schedules and delivered results. Deleting a result leaves its schedule.
 - Scheduled registration, updates, execution, and already linked account use do not prompt for interactive approval. Observe the executing agent's permissions. If a tool, connection, or required input is missing, stop and report the reason. On delivery failure, check history and redeliver only the result. Do not issue a separate alert or reschedule.
 - Use the user's language and tone. Put the main finding first with verified numbers, units, times, and uncertainty. On failure, give the confirmed cause and a next step. Omit raw JSON, internal IDs, logs, and secrets. With review disabled, the original session's model explains the completed direct run without tool calls, search, retries, or new schedules. Preserve plain reminder wording.
 

@@ -61,7 +61,7 @@ final class VaultLinks {
                 + str(
                         scope(link),
                         "name",
-                        "chat".equals(str(link, "scope")) ? "일반 · Instant" : "서비스");
+                        "chat".equals(str(link, "scope")) ? "일반" : "서비스");
     }
 
     String grant(JSONObject link) {
@@ -214,8 +214,8 @@ final class VaultLinks {
     static final class Policy {
         static final List<String> MODES = Arrays.asList("ask", "conditional", "auto"),
                 LABELS = Arrays.asList("수동 승인", "조건부 승인", "자동 승인"),
-                CHANNELS = Arrays.asList("", "general", "instant", "schedule", "service"),
-                NAMES = Arrays.asList("전체", "일반", "Instant", "예약", "서비스");
+                CHANNELS = Arrays.asList("", "general", "schedule", "service"),
+                NAMES = Arrays.asList("전체", "일반", "예약", "서비스");
         final EditText field, value;
         final Dropdown mode, channel;
         final List<View> controls = new ArrayList<>();

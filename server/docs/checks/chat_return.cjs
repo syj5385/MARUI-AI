@@ -35,9 +35,9 @@ const completed = {turn_id:tid, input, status:"completed", message:{content:"최
     }
     if(req.method()!=="GET") writes.push(u);
     if(u==="/v1/models"){await models.promise;json={data:[{id:"test",name:"Test",default:true}]};}
-    if(u==="/v1/sessions/instant")json={...session,instant:true};
+    if(u==="/v1/sessions/latest-general")json={...session};
     if(u==="/v1/sessions"){json={data:[session],next_offset:null};}
-    if(u===root)json={...session,instant:mobile,current_turn:["idle","offline"].includes(mode)?null:{turn_id:tid,status:"running",input}};
+    if(u===root)json={...session,current_turn:["idle","offline"].includes(mode)?null:{turn_id:tid,status:"running",input}};
     if(u===turn+"/events"){
      if(["stream","pending","renew"].includes(mode))await pending.promise;
      return r.fulfill({contentType:"text/event-stream",body:""});
@@ -80,7 +80,7 @@ const completed = {turn_id:tid, input, status:"completed", message:{content:"최
     if(mode==="renew"){
       const button=page.getByRole("button",{name:"재승인하고 계속"});
       await button.waitFor({timeout:1800});
-      assert.deepEqual(writes,["/v1/sessions/instant"]);
+      assert.deepEqual(writes,[]);
       await button.tap();
      }
      if(mode==="idle")await page.waitForFunction(()=>performance.getEntriesByType("resource").filter(x=>x.name.includes("sessions?limit")).length>=2);
@@ -89,7 +89,7 @@ const completed = {turn_id:tid, input, status:"completed", message:{content:"최
     await page.waitForTimeout(120);
     assert.equal(await page.getByText("이전 응답").count(),0);
     assert.equal(await page.getByText("연결을 다시 시도하는 중…").count(),0);
-    assert.deepEqual(writes,["/v1/sessions/instant",...(mode==="renew"?[turn+"/approvals/link"]:[])]);
+    assert.deepEqual(writes,[...(mode==="renew"?[turn+"/approvals/link"]:[])]);
     assert.equal(count,mode==="idle"?0:mode==="stream"?1:2);
    }
    assert.deepEqual(errors,[]);

@@ -43,7 +43,7 @@ async def server(tmp_path, monkeypatch):
 
 def schedule_model(monkeypatch, *changes):
     """Simulate separate intent JSON and the main model's list + write calls."""
-    from app import instant
+    from app import auxiliary as helpers
     queue = iter(changes)
     pending = []
     async def classify(service, turn, text, **kwargs):
@@ -59,7 +59,7 @@ def schedule_model(monkeypatch, *changes):
         if method=="turn/start" and pending:
             params=dict(params,input=[dict(params["input"][0],text="fixture-schedule "+json.dumps(pending.pop(0))),*params["input"][1:]])
         return await original(self,method,params)
-    monkeypatch.setattr(instant,"auxiliary",classify)
+    monkeypatch.setattr(helpers,"auxiliary",classify)
     monkeypatch.setattr(backend_module.Connection,"call",call)
 
 
@@ -118,7 +118,7 @@ async def test_legacy_app_schedule_transport_without_prompting(server, monkeypat
         assert "prepare_tools" in instructions
         return '{"action":"marui_schedule"}'
 
-    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
     # Older clients and the command form use the original full contract.
     monkeypatch.setattr(schedules, "lean_chat", lambda session: False)
     if entry == "form":
@@ -679,25 +679,20 @@ def test_model_cannot_change_document_permissions_or_store_secrets(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
-async def test_model_routes_and_edits_markdown_without_opt_in(server, instant):
+async def test_model_routes_and_edits_markdown_without_opt_in(server):
     store = server.gateway.db.general_context
     store.write_markdown("first", "USER.md", "# 기존 문구")
-    if instant:
-        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-        path = "/v1/sessions/" + sid
-    else:
-        path = await session(server)
+    path = await session(server)
 
     async def ask(text):
         response = await server.post(path + "/chat", headers=KEY, json={"message": text})
         assert response.status_code == 200, response.text
         return response.json()
 
-    declined = await ask("Instant에서는 두 문장이 편해. 저장하지 마.")
+    declined = await ask("일반 대화에서는 두 문장이 편해. 저장하지 마.")
     assert "general_profile_updated" not in declined.get("notices", [])
     assert store.markdown("first", "USER.md") == "# 기존 문구"
-    answer = await ask("Instant에서는 두 문장이 편해.")
+    answer = await ask("일반 대화에서는 두 문장이 편해.")
     assert answer["notices"] == ["general_profile_updated"]
     steps = answer["work_history"]["items"]
     assert [row["label"] for row in steps] == ["문서 읽기 · markdown_document", "문서 수정 · markdown_document"]
@@ -707,7 +702,7 @@ async def test_model_routes_and_edits_markdown_without_opt_in(server, instant):
     assert store.markdown("first", "USER.md") == "# 기존 문구\n- 두 문장으로 답한다."
     assert "저장했습니다" not in (await ask("USER.md를 읽을 수 있어?"))["message"]["content"]
     assert (await ask("USER.md에서 두 문장을 한 문장으로 바꿔줘."))["message"]["content"] == "USER.md 지침을 저장했습니다."
-    assert (await ask("Instant는 세 문장이 좋아."))["notices"] == ["general_profile_updated"]
+    assert (await ask("일반 대화는 세 문장이 좋아."))["notices"] == ["general_profile_updated"]
     assert store.markdown("first", "USER.md") == "# 기존 문구\n- 세 문장으로 답한다."
     assert (await ask("예약은 보통 아침 8시가 좋아."))["notices"] == ["general_profile_updated"]
     assert store.markdown("first", "USER.md").endswith("- 기본 예약 시간은 아침 8시다.")
@@ -2436,61 +2431,6 @@ async def test_model_splits_plan_before_approval(server):
             "SELECT 1 FROM service_batch_parts WHERE batch_turn_id=?", (turn["turn_id"],))
 
 
-@pytest.mark.asyncio
-async def test_instant_lifecycle(server):
-    api = "/v1/sessions/instant"
-    async def create(key):
-        resp = await server.post(api, headers=key)
-        assert resp.status_code == 200, resp.text
-        return resp.json()
-    first, second, other = await asyncio.gather(create(KEY), create(KEY), create(OTHER))
-    assert first == second and first["instant"] and first["session_id"] != other["session_id"]
-    assert first["context_minutes"] == 30 and first["context_limit"] == 32768
-    path = "/v1/sessions/" + first["session_id"]
-    assert (await server.delete(path, headers=KEY)).status_code == 409
-    assert (await server.patch(path, headers=KEY, json={"pinned":True})).status_code == 409
-    assert (await server.get(path, headers=OTHER)).status_code == 404
-    assert "USER.md" in (await server.get("/v1/settings/memory/documents", headers=KEY)).json()["paths"]
-    cfg = dict(backend="codex", model="test", reasoning_effort="low", context_minutes=5, context_limit=8192)
-    assert (await server.put(api, headers=KEY, json=cfg)).status_code == 200
-    assert (await server.put(api, headers=KEY, json={**cfg, "context_limit":123})).status_code == 422
-
-    async def chat(message):
-        res = await server.post(path+"/chat", headers=KEY, json={"message":message})
-        assert res.status_code == 200, res.text
-        assert res.json()["status"] == "completed", res.text
-        return res.json()
-
-    await chat("test-previous-123")
-    assert "test-previous-123" in (await chat("instant-history"))["message"]["content"]
-    db = server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE turns SET context_tokens=8300 WHERE session_id=?", (first["session_id"],))
-    compressed = await chat("instant-history")
-    assert "압축" in compressed["context_event"]
-    assert "summary-42" in compressed["message"]["content"]
-    reset = await chat("새 주제로 시작하자. 2+2?")
-    assert "사용자 요청" in reset["context_event"]
-    assert "summary-42" not in (await chat("instant-history"))["message"]["content"]
-    async with db.tx():
-        await db.run("UPDATE turns SET completed_at=1 WHERE session_id=?", (first["session_id"],))
-        await db.run("UPDATE sessions SET last_used_at=1 WHERE instant=1")
-    await server.gateway.expire()
-    expired = await chat("instant-history")
-    assert "5분" in expired["context_event"]
-    assert expired["message"]["content"] == "instant-history"
-    history = (await server.get(path+"/history",headers=KEY)).json()["data"]
-    assert len(history) == 6 and history[2]["context_event"] == compressed["context_event"]
-    async with db.lock:
-        row = await db.one("SELECT * FROM sessions WHERE session_id=?", (first["session_id"],))
-        assert not row["codex_thread_id"] and not row["context_summary"]
-    recent = (await server.get(path+"/history?before=99999&limit=2", headers=KEY)).json()
-    assert recent["data"] == history[-2:]
-    prev = (await server.get(path+"/history?before="+str(recent["before"])+"&limit=2", headers=KEY)).json()
-    assert prev["data"] == history[-4:-2]
-    assert (await server.delete(api+"/history", headers=KEY)).status_code == 200
-    assert not (await server.get(path+"/history", headers=KEY)).json()["data"]
-    assert (await create(KEY))["session_id"] == first["session_id"]
 
 
 @pytest.mark.asyncio
@@ -2517,7 +2457,7 @@ async def test_auto_title_respects_rename(server, monkeypatch):
     async def delayed(*args, **kwargs):
         await ready.wait()
         return "자동 제목"
-    monkeypatch.setattr("app.instant.auxiliary", delayed)
+    monkeypatch.setattr("app.auxiliary.auxiliary", delayed)
     path = await session(server)
     response = await server.post(path + "/chat", headers=KEY,
                                  json={"message": "질문", "async": True, "auto_title": True})
@@ -2571,7 +2511,7 @@ async def test_scheduled_message_delivery_and_purge(server):
     sid = path.split("/")[-1]
     db = server.gateway.db
     overview = (await server.get(base + "/overview", headers=KEY)).json()
-    assert not overview["settings"]["proactive"]
+    assert "proactive" not in overview["settings"]
     assert overview["sessions"][0]["session_id"] == sid
     spec = {"title": "아침", "content": "좋은 아침!", "at": "2099-01-01T08:00", "repeat": "daily"}
     url = path + "/schedules"
@@ -2585,7 +2525,7 @@ async def test_scheduled_message_delivery_and_purge(server):
     for _ in range(3):
         await schedules.tick(server.gateway)
     assert not (await server.get(path + "/history", headers=KEY)).json()["data"]
-    sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+    sid = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     path = "/v1/sessions/" + sid
     await asyncio.gather(schedules.tick(server.gateway), schedules.tick(server.gateway))
     history = await inbox_details(server)
@@ -2636,10 +2576,10 @@ async def test_schedule_model_receives_scoped_markdown_and_recent_context(server
             return '{"action":"read_memory","topics":["../other.md","MEMORY.md"]}'
         return '{"action":"none"}'
 
-    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
     general = await session(server, model="test")
-    sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-    instant = "/v1/sessions/" + sid
+    sid = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
+    other_chat = "/v1/sessions/" + sid
     assert (await server.post(general+"/chat", headers=KEY, json={"message":"내일 오전 10시 진료야"})).is_success
     assert (await server.post(general+"/chat", headers=KEY, json={"message":"한 시간 전에 알려줘"})).is_success
     data = captured[-1]
@@ -2647,13 +2587,14 @@ async def test_schedule_model_receives_scoped_markdown_and_recent_context(server
     assert len(captured) == 2 and "memory" not in data
     assert [r["user"] for r in data["history"]] == ["내일 오전 10시 진료야"]
     assert any(f["file"] == "MEMORY.md" for f in data["topic_catalog"])
-    assert (await server.post(instant+"/chat", headers=KEY, json={"message":"테스트"})).is_success
-    assert captured[-1]["documents"]["SOUL.md"] == "일관된 말투"
+    assert (await server.post(other_chat+"/chat", headers=KEY, json={"message":"테스트"})).is_success
+    assert "SOUL.md" not in captured[-1]["documents"]
     assert not captured[-1]["history"]
     async with db.tx():
         await db.run("UPDATE turns SET completed_at=1 WHERE session_id=?", (sid,))
-    assert (await server.post(instant+"/schedules/command", headers=KEY, json={"text":"한 시간 전에 알려줘"})).is_success
-    assert not captured[-1]["history"]
+    assert (await server.post(other_chat+"/schedules/command", headers=KEY, json={"text":"한 시간 전에 알려줘"})).is_success
+    assert [record["user"] for record in captured[-1]["history"]] == ["테스트"]
+    assert captured[-1]["documents"]["SOUL.md"] == "일관된 말투"
     managed = await server.post("/v1/managed-services", headers=KEY, json={
         "service_id":"household-ledger", "model":"test", "instructions":"업무 지침",
         "skill_ids":[], "mcp_connection_ref":"mcpconn_cache_test"})
@@ -2685,7 +2626,7 @@ async def test_schedule_created_only_after_selected_memory_read(server, monkeypa
         assert "30분" in payload["memory"]["files"][0]["content"]
         return json.dumps({"action":"create", "spec":{"notify":True,"title":"출발", "content":"출발해요", "delay_seconds":1800}})
 
-    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
     path = await session(server)
     reply = await server.post(path + "/schedules/command", headers=KEY, json={"text":"평소 준비 시간 뒤에 알려줘"})
     assert reply.is_success and "등록" in reply.json()["message"]
@@ -2715,7 +2656,7 @@ async def test_chat_schedule_follows_model_decision(server, monkeypatch):
     assert not (await server.get(path+"/schedules", headers=KEY)).json()["data"]
     async def malformed(*args,**kwargs):
         return "invalid"
-    monkeypatch.setattr(schedules.instant,"auxiliary",malformed)
+    monkeypatch.setattr(schedules.auxiliary,"auxiliary",malformed)
     assert "예약" not in (await chat("안녕하세요"))["message"]["content"]
     assert (await server.put(schedules.BASE+"/settings",headers=KEY,json={"chat":False})).is_success
     assert "꺼져" not in (await chat("일반 질문"))["message"]["content"]
@@ -2723,20 +2664,15 @@ async def test_chat_schedule_follows_model_decision(server, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [True, False])
-async def test_relative_greeting_delivered_once(server, monkeypatch, instant):
+async def test_relative_greeting_delivered_once(server, monkeypatch):
     from app import schedules
     async def classify(service, turn, text, **kwargs):
         assert json.loads(text)["request"] == "1분뒤에 안녕이라고 인사"
         return '{"action":"create","spec":{"notify":true,"title":"인사","content":"안녕","delay_seconds":60}}'
-    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
-    if instant:
-        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-        path = "/v1/sessions/" + sid
-    else:
-        path = await session(server, model="test")
-        schedule_model(monkeypatch,dict(action="create",specs=[dict(notify=True,title="인사",content="안녕",delay_seconds=60)]))
-    target = "/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
+    path = await session(server, model="test")
+    schedule_model(monkeypatch,dict(action="create",specs=[dict(notify=True,title="인사",content="안녕",delay_seconds=60)]))
+    target = "/v1/sessions/" + (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     before = time.time()
     reply = await server.post(path+"/chat", headers=KEY, json={"message":"1분뒤에 안녕이라고 인사"})
     card = reply.json()["schedule"]
@@ -2748,65 +2684,14 @@ async def test_relative_greeting_delivered_once(server, monkeypatch, instant):
         await db.run("UPDATE schedules SET next_run_at=?", (time.time()-1,))
     for _ in range(3):
         await schedules.tick(server.gateway)
-    if not instant:
-        registration, = (await server.get(path+"/history", headers=KEY)).json()["data"]
-        assert json.loads(registration["message"]["content"])["message"] == "예약을 등록했습니다."
-        assert "schedule_result" not in registration
+    registration, = (await server.get(path+"/history", headers=KEY)).json()["data"]
+    assert json.loads(registration["message"]["content"])["message"] == "예약을 등록했습니다."
+    assert "schedule_result" not in registration
     history = await inbox_details(server)
     assert history[-1]["schedule_result"] == {"source_session_id":path.split("/")[-1]}
     assert [t["message"]["content"] for t in history] == ["안녕"]
 
 
-@pytest.mark.asyncio
-async def test_schedule_chat_and_instant_only(server, monkeypatch):
-    from app import schedules
-    base = schedules.BASE
-    path = await session(server, model="test")
-    sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-    async def fake(service, turn, text, **kwargs):
-        if "schedules" in json.loads(text):
-            if json.loads(text)["request"] == "hello":
-                return '{"action":"none"}'
-            return json.dumps({"action": "create", "spec": {"notify": True, "title": "기상", "content": "일어나세요",
-                              "at": "2099-01-01T08:00", "repeat": "daily"}})
-        return '{"message":"잘 지내세요?"}'
-    schedule_model(monkeypatch,dict(action="create",specs=[dict(notify=True,title="기상",content="일어나세요",at="2099-01-01T08:00",repeat="daily")]))
-    result = await server.post(path + "/chat", headers=KEY, json={"message":"매일 오전 8시에 깨워줘"})
-    assert result.json()["schedule"]["title"] == "기상", result.text
-    instant_path = "/v1/sessions/" + sid
-    monkeypatch.setattr(schedules.instant,"auxiliary",fake)
-    await server.post(instant_path + "/chat", headers=KEY, json={"message":"hello"})
-    db = server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE turns SET completed_at=?,created_at=?", (time.time()-400,time.time()-401))
-    assert (await server.put(base+"/settings",headers=KEY,json={
-        "proactive":True, "quiet":False, "start":"00:00","end":"00:00"})).is_success
-    await schedules.proactive(server.gateway, path.split("/")[-1])
-    await schedules.proactive(server.gateway, sid)
-    await schedules.tick(server.gateway)
-    history = (await server.get(instant_path+"/history",headers=KEY)).json()["data"]
-    assert history[-1]["message"]["content"] == "잘 지내세요?"
-    from app import schedule_push
-    feed = base + "/notifications"
-    assert (await server.get(feed, headers=KEY)).json() == {"cursor": 0, "data": []}
-    async with db.tx():
-        await db.run("UPDATE automation_messages SET ready=ready-10")
-    await schedule_push.send_pending(db)
-    page = (await server.get(feed+"?after=0", headers=KEY)).json()
-    assert len(page["data"]) == 1
-    event = page["data"][0]
-    assert event["session"] == sid and event["body"] == "새 메시지가 도착했습니다."
-    assert (await server.get(feed+"?after=0", headers=OTHER)).json()["data"] == []
-    assert (await server.get(feed+"?after=0", headers=KEY)).json() == page
-    assert (await server.get(feed+"?after="+str(page["cursor"]), headers=KEY)).json()["data"] == []
-    assert (await server.get(feed, headers=KEY)).json()["data"] == []
-    assert (await server.get(feed+"?after=-1", headers=KEY)).status_code == 422
-    await server.put(instant_path+"/schedules", headers=KEY, json={"push":False})
-    assert not (await server.get(feed+"?after=0", headers=KEY)).json()["data"]
-    assert len((await server.get(path+"/history",headers=KEY)).json()["data"]) == 1
-    await server.delete(base+"/runs",headers=KEY)
-    async with db.lock:
-        assert (await db.one("SELECT count FROM automation_settings"))["count"] == 1
 
 
 @pytest.mark.asyncio
@@ -2818,7 +2703,7 @@ async def test_managed_message_inbox_card(server, late):
         "skill_ids":[], "mcp_connection_ref":"mcpconn_cache_test"})
     source = managed.json()["session_id"]
     path = "/v1/sessions/" + source
-    target = (await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+    target = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     key = (await server.post(path+"/schedules", headers=KEY, json={
         "title":"테스트","content":"테스트","at":"2099-01-01T08:00"})).json()["schedule_id"]
     db = server.gateway.db
@@ -2872,9 +2757,9 @@ async def test_schedule_ai_and_service(server,kind):
             {"title":"admin operation","single_use":True},scope="general_other")
     assert not await db.one("SELECT 1 FROM events WHERE event_type='approval.requested'")
     assert not await db.one("SELECT 1 FROM execution_preferences")
-    # Finished before Instant was first opened. Deliver only once, even after a tick or log purge.
+    # Deliver only once, even after a tick or log purge.
     assert not (await server.get(path+"/history",headers=KEY)).json()["data"]
-    sid = (await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+    sid = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     target = "/v1/sessions/" + sid
     for _ in range(2):
         await schedules.tick(server.gateway)
@@ -2890,9 +2775,9 @@ async def test_schedule_ai_and_service(server,kind):
         assert "업무 지침" in history[0]["message"]["content"]
     else:
         assert history[0]["message"]["content"] == "응답 확인한 결과"
-    assert (await server.delete("/v1/sessions/instant/history",headers=KEY)).is_success
+    assert (await server.delete(target,headers=KEY)).is_success
     await schedules.tick(server.gateway)
-    assert not (await server.get(target+"/history",headers=KEY)).json()["data"]
+    assert len(await inbox_details(server)) == 1
 
 
 
@@ -2900,7 +2785,7 @@ async def test_schedule_ai_and_service(server,kind):
 @pytest.mark.parametrize("same", [True, False])
 async def test_schedule_card_origin_and_attachments(server, same):
     from app import schedules
-    sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+    sid = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     target = "/v1/sessions/" + sid
     path = target if same else await session(server, model="test")
     spec = {"title":"파일","content":"test-download","kind":"ai","at":"2099-01-01T08:00"}
@@ -2941,7 +2826,7 @@ async def test_schedule_failure_only_notifies_inbox(server, muted):
     from app import schedules, schedule_push
     path = await session(server, model="test")
     sid = path.split("/")[-1]
-    target = (await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+    target = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     if muted:
         assert (await server.put(path+"/schedules",headers=KEY,json={"push":False})).is_success
     db = server.gateway.db
@@ -2992,7 +2877,7 @@ async def test_schedule_restart_and_encrypted_push(tmp_path, monkeypatch):
             await db.run("INSERT INTO clients(owner_id,token_hash,role,enabled,created_at) VALUES ('first',?,'user',1,0)",
                          (digest("first"),))
         path = await session(client, model="test")
-        target = (await client.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+        target = (await client.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
         schedule = await client.post(path+"/schedules", headers=KEY, json={
             "title":"알림", "content":"비공개 메시지", "at":"2099-05-06T20:00"})
         assert schedule.is_success
@@ -3068,9 +2953,9 @@ def test_one_cohesive_task_allowed_with_sequencing_words():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("schedule_chat", [True, False])
-async def test_model_decides_reset_without_trigger_words(server, monkeypatch, schedule_chat):
+async def test_schedule_classification_does_not_reset_chat(server, monkeypatch, schedule_chat):
     from app import schedules
-    sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+    sid = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     path = "/v1/sessions/" + sid + "/chat"
     assert (await server.put(schedules.BASE + "/settings", headers=KEY, json={"chat":schedule_chat})).is_success
     await server.post(path, headers=KEY, json={"message":"처음 대화"})
@@ -3081,12 +2966,12 @@ async def test_model_decides_reset_without_trigger_words(server, monkeypatch, sc
         assert ("schedules" in data) == schedule_chat
         if data["request"] == "고장":
             return "invalid"
-        return json.dumps({"action":"none", "reset_context":data["request"] == "여기서부터 백지로 가자"})
-    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
+        return json.dumps({"action":"none"})
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
     for message in ("새 주제로 시작하자.", "고장", "여기서부터 백지로 가자"):
         response = (await server.post(path, headers=KEY, json={"message":message})).json()
         assert response["status"] == "completed"
-        assert bool(response.get("context_event")) == (schedule_chat and message == "여기서부터 백지로 가자")
+        assert not response.get("context_event")
     assert seen == (["새 주제로 시작하자.", "고장", "여기서부터 백지로 가자"] if schedule_chat else [])
 
 
@@ -3124,7 +3009,7 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
             return '{"action":"none","topics":["../private.md","MEMORY.md"]}'
         assert data["cache"][0]["cache_id"] == item["cache_id"] and "reply" not in data["cache"][0]
         return json.dumps({"action":"none","cache_ids":["bogus",item["cache_id"]]})
-    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
     async def ask(message):
         response = await server.post(path + "/chat", headers=KEY, json={"message":message})
         return json.loads(response.json()["message"]["content"])
@@ -3136,9 +3021,8 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
 @pytest.mark.parametrize("needs_body", [False, True])
-async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, needs_body, instant):
+async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, needs_body):
     from app import schedules, service_documents
 
     context = server.gateway.db.general_context
@@ -3162,13 +3046,9 @@ async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, 
         calls.append((args, result))
         return result
 
-    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
     monkeypatch.setattr(service_documents, "run", observe)
-    if instant:
-        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-        path = "/v1/sessions/" + sid
-    else:
-        path = await session(server)
+    path = await session(server)
     response = await server.post(path + "/chat", headers=KEY, json={"message": "마루이방 조명 꺼봐"})
     assert response.is_success
     assert json.loads(response.json()["message"]["content"]) == {
@@ -3182,50 +3062,7 @@ async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, 
     assert "other-owner-light" not in match["excerpt"]
     assert (device_id in match["excerpt"]) != needs_body
 
-@pytest.mark.asyncio
-async def test_guidance_edit_preserves_markdown_and_other_settings(server):
-    from app.schedules import BASE
 
-    await server.put(BASE + "/settings", headers=KEY, json={"chat": False, "maximum": 5})
-    original = (await server.get(BASE + "/overview", headers=KEY)).json()["settings"]
-    text = "    목록 예시\n\n**발화**  \n"
-    assert (await server.put(BASE + "/settings/guidance", headers=KEY, json={"guidance": text})).is_success
-    assert (await server.get(BASE + "/overview", headers=KEY)).json()["settings"] == {**original, "guidance": text}
-    assert (await server.get(BASE + "/overview", headers=OTHER)).json()["settings"]["guidance"] != text
-    assert (await server.put(BASE + "/settings/guidance", headers=KEY, json={"guidance":"가"*2001})).status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_proactive_context_respects_each_opt_in_and_quiet_hours(server, monkeypatch):
-    from app import schedules
-
-    db = server.gateway.db
-    sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-    await server.post(f"/v1/sessions/{sid}/chat", headers=KEY, json={"message":"과거 발언"})
-    db.general_context.write_markdown("first", "USER.md", "사용자 프로필")
-    db.general_context.remember("first", "MEMORY", "식물 키우기가 취미다.")
-    db.general_context.remember("second", "MEMORY", "다른 키의 기억")
-    seen = []
-
-    async def decide(service, turn, text, **kwargs):
-        seen.append(json.loads(text))
-        return '{"message":null}'
-
-    monkeypatch.setattr(schedules.instant, "auxiliary", decide)
-    for recent, memory, quiet in [(True, False, False), (False, True, False), (True, True, True)]:
-        settings = {"proactive": True, "recent": recent, "memory": memory, "quiet": quiet,
-                    "quiet_start":"00:00", "quiet_end":"00:00", "start":"00:00", "end":"00:00"}
-        assert (await server.put(schedules.BASE+"/settings", headers=KEY, json=settings)).is_success
-        async with db.tx():
-            await db.run("UPDATE automation_settings SET checked=0")
-            await db.run("UPDATE turns SET completed_at=?, created_at=?", (time.time()-400,time.time()-401))
-        await schedules.proactive(server.gateway, sid)
-    assert len(seen) == 2
-    assert "과거 발언" in str(seen[0]["history"])
-    assert "memory" not in seen[0] and "documents" not in seen[0]
-    assert "history" not in seen[1] and seen[1]["documents"]["USER.md"] == "사용자 프로필"
-    assert [entry["file"] for entry in seen[1]["memory"]] == ["MEMORY.md"]
-    assert "다른 키의 기억" not in str(seen)
 
 
 @pytest.mark.asyncio
@@ -3409,15 +3246,15 @@ async def test_service_topic_creation_and_legacy_filename(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_connected_documents_from_general_and_instant(server):
+async def test_connected_documents_from_general_and_other_chat(server):
     connected = await server.post("/v1/service-connections/marui/start",
                                   headers=KEY | {"X-Service-Token": "ab" * 32}, json={})
     assert connected.is_success, connected.text
     entry = connected.json()
     receiver = "/v1/sessions/" + entry["session_id"]
     general = await session(server)
-    sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-    instant = "/v1/sessions/" + sid
+    sid = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
+    other_chat = "/v1/sessions/" + sid
     fact, rule = "거실 공기질은 거실 큐브로 측정해.", "거실 조회 전에 센서를 확인해."
 
     async def say(path, text):
@@ -3425,7 +3262,7 @@ async def test_connected_documents_from_general_and_instant(server):
         assert response.is_success, response.text
         return response.json()["message"]["content"]
 
-    assert "updated" in await say(instant,fact)
+    assert "updated" in await say(other_chat,fact)
     assert "updated" in await say(general,rule)
     for name,value in [("AGENTS.md",rule),("MEMORY.md",fact)]:
         url=receiver+"/service-workspace/documents/"+name
@@ -3862,7 +3699,7 @@ async def test_preselected_correction_receipt_and_replay(server, monkeypatch, co
     path = await session(server)
     async def select(*args, **kwargs):
         return '{"action":"none","topics":["MEMORY.md"]}'
-    monkeypatch.setattr(schedules.instant, "auxiliary", select)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", select)
     headers = KEY | {"Idempotency-Key": "select-correction-1"}
     async def send():
         return (await server.post(path + "/chat", headers=headers, json={"message": "침실 조명 이름은 은하등이다."})).json()
@@ -3905,12 +3742,11 @@ async def test_new_key_has_private_documents_before_first_session(server):
     headers = {"Authorization": "Bearer " + key["token"]}
     paths = (await server.get("/v1/settings/memory/documents", headers=headers)).json()["paths"]
     assert set(paths) == {*KNOWLEDGE_DOCUMENTS, "instructions/", "knowledge/", "memory/"}
-    for instant in (True, False):
-        turn = dict(owner_id=owner, input=json.dumps("확인"), instant=instant, session_id="synthetic", ordinal=1)
-        current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
-        prompt = "".join(general_base_messages(current, index, use_tools=True, **turn["document_context"]).values())
-        assert "발급자 전용" not in prompt and prompt.count(json.dumps(instructions, ensure_ascii=False)) == 1
-        assert set(turn["document_context"]["documents"]) == {"USER.md", "SOUL.md", "IDENTITY.md"}
+    turn = dict(owner_id=owner, input=json.dumps("확인"), session_id="synthetic", ordinal=1)
+    current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
+    prompt = "".join(general_base_messages(current, index, use_tools=True, **turn["document_context"]).values())
+    assert "발급자 전용" not in prompt and prompt.count(json.dumps(instructions, ensure_ascii=False)) == 1
+    assert set(turn["document_context"]["documents"]) == {"USER.md", "SOUL.md", "IDENTITY.md"}
     async with db.tx():
         await rotate(db, owner)
     assert instructions == context.instructions(owner)
@@ -3939,28 +3775,27 @@ async def test_new_key_personal_instructions_include_shared_rules(server, instru
     assert not re.search(r"[가-힣]", stored.removeprefix(instructions or ""))
     from app import context_guides, markdown_edit, service_documents
     from app.service import general_base_messages
-    for instant in (True, False):
-        turn = dict(owner_id=owner, input=json.dumps("확인"), instant=instant, session_id="synthetic", ordinal=1)
-        current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
-        core = context_guides.prepare(turn, current, [markdown_edit.SPEC])
-        prompt = "".join(general_base_messages(
-            core, index + turn["_guide_index"], use_tools=True, **turn["document_context"]
-        ).values())
-        guide = context_guides.read(turn, dict(action="guide", scope="shared", paths=["web-search"]))
-        plan_review = guide["guides"]["web-search"]
-        assert "search_routes" in plan_review and "search_routes" not in core
-        assert all((core + "\n" + plan_review).splitlines().count(rule) == 1 for rule in ENGLISH_SHARED_RULES)
-        if instructions:
-            assert core.startswith(instructions)
-        assert "instructions/scheduling.md" in prompt and "instructions/notifications.md" in prompt
-        paths = ["instructions/scheduling.md", "instructions/notifications.md"]
-        results = service_documents.read_many(
-            context.scope(owner), turn, dict(action="read_many", scope="shared", paths=paths), None
-        )
-        assert not results["errors"] and not results["missing"]
-        assert [item["path"] for item in results["files"]] == paths
-        assert "tool.review" in results["files"][0]["content"]
-        assert "notify=true" in results["files"][1]["content"]
+    turn = dict(owner_id=owner, input=json.dumps("확인"), session_id="synthetic", ordinal=1)
+    current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
+    core = context_guides.prepare(turn, current, [markdown_edit.SPEC])
+    prompt = "".join(general_base_messages(
+        core, index + turn["_guide_index"], use_tools=True, **turn["document_context"]
+    ).values())
+    guide = context_guides.read(turn, dict(action="guide", scope="shared", paths=["web-search"]))
+    plan_review = guide["guides"]["web-search"]
+    assert "search_routes" in plan_review and "search_routes" not in core
+    assert all((core + "\n" + plan_review).splitlines().count(rule) == 1 for rule in ENGLISH_SHARED_RULES)
+    if instructions:
+        assert core.startswith(instructions)
+    assert "instructions/scheduling.md" in prompt and "instructions/notifications.md" in prompt
+    paths = ["instructions/scheduling.md", "instructions/notifications.md"]
+    results = service_documents.read_many(
+        context.scope(owner), turn, dict(action="read_many", scope="shared", paths=paths), None
+    )
+    assert not results["errors"] and not results["missing"]
+    assert [item["path"] for item in results["files"]] == paths
+    assert "tool.review" in results["files"][0]["content"]
+    assert "notify=true" in results["files"][1]["content"]
     async with server.gateway.db.tx():
         await rotate(server.gateway.db, owner)
     assert context.instructions(owner) == stored
@@ -3998,7 +3833,7 @@ def test_app_delegation_removed_from_defaults_and_runtime(tmp_path):
     from app.routing_skill import INSTALL_POLICY
     from app.service import SERVICE_EXECUTION_CONTEXT
     current, = [line for line in SHARED_RULES if "사용자가 미래 작업을 맡기면" in line]
-    prior = current.replace("연결 도구나 Gateway", "마루이 앱 예약은 모든 동작·시각을 한 요청으로 전달하고 앱에서 필요한 루틴과 시각을 모두 등록·확인한다. 연결 도구나 Gateway")
+    prior = current.replace("일반 대화에서", "일반·Instant에서").replace("연결 도구나 Gateway", "마루이 앱 예약은 모든 동작·시각을 한 요청으로 전달하고 앱에서 필요한 루틴과 시각을 모두 등록·확인한다. 연결 도구나 Gateway")
     context = GeneralContextStore(tmp_path)
     prefix = "개인 문구\n\n" + SHARED_HEADING + "\n\n"
     for original in (prior, current):
@@ -4119,11 +3954,10 @@ async def test_full_personal_instruction_budget_and_shared_rules(server):
     owner = key.json()["owner_id"]
     context = server.gateway.db.general_context
     context.validate_model_document("AGENTS.md", doc["content"], doc["content"])
-    for instant in (False, True):
-        turn = dict(owner_id=owner, input=json.dumps("확인"), instant=instant, session_id="synthetic", ordinal=1)
-        current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
-        messages = general_base_messages(current, index, use_tools=True, **turn["document_context"])
-        assert json.dumps(doc["content"], ensure_ascii=False) in "".join(messages.values())
+    turn = dict(owner_id=owner, input=json.dumps("확인"), session_id="synthetic", ordinal=1)
+    current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
+    messages = general_base_messages(current, index, use_tools=True, **turn["document_context"])
+    assert json.dumps(doc["content"], ensure_ascii=False) in "".join(messages.values())
     sibling = path.replace("AGENTS.md", "USER.md")
     revision = (await server.get(sibling, headers=headers)).json()["revision"]
     assert (await server.put(sibling, headers=headers, json={
@@ -4174,13 +4008,13 @@ async def test_large_chat_uploads(server):
     r = await server.post(path+"/chat", headers=KEY, json={"message":"bad", "attachments":[bad]})
     assert r.status_code == 422 and r.json()["error"]["code"] == "chat_file_too_large"
     assert (await server.post(path+"/chat", json={"message":"bad", "attachments":[item]})).status_code == 401
-    instant = "/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+    other_chat = "/v1/sessions/" + (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED) as z:
         z.writestr("src/검사.py", "a"*40000+"여기서 읽기")
         z.writestr("binary.bin", b"\x00\xff")
     archive = {"kind":"zip","name":"code.ZIP","data":base64.b64encode(buffer.getvalue()).decode()}
-    r = await server.post(instant+"/chat", headers=KEY, json={
+    r = await server.post(other_chat+"/chat", headers=KEY, json={
         "message": 'chat-upload:{"member":0,"query":"여기서"}', "attachments":[archive]})
     assert r.status_code == 200, r.text[:200]
     assert json.loads(r.json()["message"]["content"])["text"].endswith("여기서 읽기")
@@ -4245,14 +4079,12 @@ def test_chat_zip_boundaries():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
-async def test_session_attachment_recall(server, instant):
+async def test_session_attachment_recall(server):
     import io
     import zipfile
     from app import chat_uploads
     db = server.gateway.db
-    path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-            if instant else await session(server))
+    path = (await session(server))
     async def chat(message, **extra):
         r = await server.post(path + "/chat", headers=KEY, json=dict(message=message, **extra))
         assert r.is_success, r.text[:200]
@@ -4296,9 +4128,6 @@ async def test_session_attachment_recall(server, instant):
     for invalid in [dict(turn, owner_id="second"), dict(turn, automation_kind="test"),
                     dict(turn, session_id=other.split("/")[-1], turn_id=t["turn_id"])]:
         assert (await chat_uploads.read(db,invalid,{"ref":ref}))["error"] == "attachment_unavailable"
-    async with db.tx():
-        await db.run("""UPDATE sessions SET context_start=(SELECT ordinal FROM turns WHERE turn_id=?),
-                     context_summary='compressed' WHERE session_id=?""", (turn["turn_id"],session_id))
     assert (await read())["count"] == 2
     async with db.tx():
         await db.run("INSERT INTO document_resets VALUES (?)",(turn["turn_id"],))
@@ -4365,13 +4194,8 @@ def test_codex_sleep_is_display_only():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
-async def test_card_reply_order_and_failures(server, instant):
-    if instant:
-        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-        path = "/v1/sessions/" + sid
-    else:
-        path = await session(server)
+async def test_card_reply_order_and_failures(server):
+    path = await session(server)
     for mode in ("first", "legacy", "truncated", "invalid", "missing"):
         request = await server.post(path + "/chat", headers=KEY,
                                     json={"message": "test-card-order-" + mode, "async": True})

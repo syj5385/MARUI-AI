@@ -46,8 +46,8 @@ async def test_claude_chat(server):
     assert (await server.post("/v1/sessions", headers=token, json={})).status_code == 403
     invalid = await server.post("/v1/sessions", headers=token, json={"backend":"claude","model":"--help"})
     assert invalid.status_code == 404
-    instant = await server.post("/v1/sessions/instant", headers=browser)
-    assert instant.json()["backend"] == "claude", instant.text
+    separate = await server.post("/v1/sessions",json={"backend":"claude","model":"opus"},headers=browser)
+    assert separate.json()["backend"] == "claude", separate.text
     session = await server.post("/v1/sessions", headers=browser, json={
         "backend":"claude","model":"opus","instructions":"session rule"})
     assert session.status_code == 201, session.text
@@ -59,10 +59,10 @@ async def test_claude_chat(server):
         assert res.status_code == 200 and res.json()["message"]["content"] == "Claude 응답", res.text
     assert calls[0]["model"] == "opus" and "session rule" in calls[0]["instructions"]
     assert "first request" in calls[1]["text"] and "Claude 응답" in calls[1]["text"]
-    other = "/v1/sessions/" + instant.json()["session_id"] + "/chat"
-    result = await server.post(other, headers=token, json={"message":"instant", "stream":True})
+    other = "/v1/sessions/" + separate.json()["session_id"] + "/chat"
+    result = await server.post(other, headers=token, json={"message":"separate", "stream":True})
     assert "message.delta" in result.text and "turn.completed" in result.text, result.text
-    assert calls[-1]["kind"] == "instant" and "session rule" not in calls[-1]["instructions"]
+    assert calls[-1]["kind"] == "general" and "session rule" not in calls[-1]["instructions"]
     assert "first request" not in calls[-1]["text"]
     for access in (["codex","antigravity","claude"], ["codex"]):
         edit = await server.patch(path+"/"+key["owner_id"],headers=KEY,json={**spec,"access":access})

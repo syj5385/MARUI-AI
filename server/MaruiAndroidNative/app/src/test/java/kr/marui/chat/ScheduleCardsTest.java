@@ -38,7 +38,7 @@ public class ScheduleCardsTest {
                 return obj("data", new JSONArray(), "device_tools", new JSONArray().put("sms"));
             if (url.equals(A + "/overview"))
                 return obj("data", new JSONArray().put(item), "settings", obj("notify_requested", true),
-                        "sessions", new JSONArray().put(obj("session_id", SID, "instant", true)));
+                        "sessions", new JSONArray().put(obj("session_id", SID)));
             if (url.equals(PATH + "/one/notification") && method.equals("PUT"))
                 return item.put("notify", ((JSONObject) body).getBoolean("notify"));
             if (url.equals(PATH)) return obj("data", item == null ? new JSONArray() :
@@ -65,13 +65,13 @@ public class ScheduleCardsTest {
         a.connected = true;
         a.findViewById(R.id.login).setVisibility(View.GONE);
         a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
-        a.primary.current = obj("session_id", SID, "backend", "codex", "instant", true);
+        a.primary.current = obj("session_id", SID, "backend", "codex");
         a.theme.prefs.edit().putString("marui-chat-theme", "lavender-sage")
                 .putString("marui-font-family", "Pretendard").putInt("marui-chat-card-width", 100).apply();
         a.applyTheme();
         JSONObject turn = obj("turn_id", "t", "status", "completed", "schedule", sample("one"),
                 "completed_at", "2026-12-22T15:27:12Z", "message",
-                obj("content", "예약을 등록했습니다. 실행 결과는 Instant의 예약 실행 카드에서 확인하세요.\n\n"
+                obj("content", "예약을 등록했습니다. 실행 결과는 예약 실행 내역에서 확인하세요.\n\n"
                         + "• 인사 · 결과 알림 받기 · 한 번 · 2026-12-23 00:27:12 (한국 시간)"));
         a.primary.update(turn);
         a.primary.controls();

@@ -1,13 +1,13 @@
 import json
 import pytest
 
-from app import instant, schedules, intent_chips
+from app import auxiliary as helpers, schedules, intent_chips
 from test_gateway import server, KEY
 from test_preflight import setup
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_optional_chip_uses_existing_call(server, monkeypatch, channel):
     path = await setup(server, channel, "done")
     calls = []
@@ -15,7 +15,7 @@ async def test_optional_chip_uses_existing_call(server, monkeypatch, channel):
     async def model(service, turn, text, *, instructions):
         calls.append(intent_chips.GUIDE in instructions)
         return json.dumps({"action": "none", "intent_chip": chip})
-    monkeypatch.setattr(instant, "auxiliary", model)
+    monkeypatch.setattr(helpers, "auxiliary", model)
     async def send(**args):
         result = await server.post(path+"/chat", headers=KEY, json={"message":"ping", **args})
         assert result.is_success, result.text
@@ -54,7 +54,7 @@ async def test_bad_metadata_does_not_retry_or_change_original(server, monkeypatc
     async def model(service, turn, text, *, instructions):
         calls.append(text)
         return '{"action":"none","intent_chip":{"title":["wrong type"]}}'
-    monkeypatch.setattr(instant,"auxiliary",model)
+    monkeypatch.setattr(helpers,"auxiliary",model)
     result = await server.post(path+"/chat", headers=KEY, json={"message":"ping","show_intent":True})
     assert result.is_success and "intent_chip" not in result.json()
     history = (await server.get(path+"/history",headers=KEY)).json()
@@ -63,15 +63,15 @@ async def test_bad_metadata_does_not_retry_or_change_original(server, monkeypatc
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_topic_switch_reuses_session_and_calls(server, monkeypatch, channel):
     from app.backend import Connection
     path = await setup(server, channel, "done")
     decisions, starts, contexts = [], [], []
     async def model(service, turn, text, *, instructions):
         decisions.append(json.loads(text))
-        return '{"action":"none","reset_context":false}'
-    monkeypatch.setattr(instant, "auxiliary", model)
+        return '{"action":"none"}'
+    monkeypatch.setattr(helpers, "auxiliary", model)
     original = Connection.call
     async def capture(self, method, params=None):
         if method == "turn/start":
@@ -95,9 +95,6 @@ async def test_topic_switch_reuses_session_and_calls(server, monkeypatch, channe
     assert all("earlier user question" not in g for g in contexts)
     assert sum("Current topic [T1]" in g for g in contexts) == 2
     assert sum("Current topic [T2]" in g for g in contexts) == 2
-    if channel=="instant":
-        replay = json.dumps(starts[-1]["input"], ensure_ascii=False)
-        assert "[T1] 공기질 확인" in replay and "[T2] 집 온도" in replay
     rows = (await server.get(path+"/history", headers=KEY)).json()["data"]
     assert [r["topic"] for r in rows] == topics
     assert [r["input"]["content"] for r in rows]==["공기질 확인","집 온도","그거 꺼 줘","몇 도야?"]

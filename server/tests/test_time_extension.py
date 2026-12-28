@@ -17,7 +17,7 @@ def test_interactive_limits_and_guidance():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant", "service"])
+@pytest.mark.parametrize("channel", ["general", "service"])
 async def test_extend_only_live_step_multiple_times(server, monkeypatch, channel):
     flow = await context(server, channel)
     prompts = flow.gateway.approvals
@@ -64,7 +64,7 @@ async def test_stop_extension_without_grants(server, monkeypatch, verb):
 
 @pytest.mark.asyncio
 async def test_pause_for_tool_then_ask_for_time(server):
-    flow = await context(server, "instant")
+    flow = await context(server, "general")
     prompts = flow.gateway.approvals
     async with prompts.execution_time(flow.turn, .15, flow.signal):
         task = asyncio.create_task(prompts.request(flow.turn, flow.signal, {"title":"install"}, scope="general_other"))
@@ -147,7 +147,7 @@ async def test_provider_result_waits_for_owner_without_a_second_call(server, mon
 
 @pytest.mark.asyncio
 async def test_unattended_task_never_requests_or_grants_time(server):
-    flow = await context(server, "instant")
+    flow = await context(server, "general")
     flow.turn["automation_kind"] = "ai"
     with pytest.raises(TimeoutError):
         async with flow.gateway.approvals.execution_time(flow.turn, .04, flow.signal):

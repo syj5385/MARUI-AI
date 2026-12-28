@@ -12,16 +12,16 @@ const turn={turn_id:tid,session_id:sid,status:'completed',created_at:'2026-12-18
 (async()=>{
  const b=await chromium.launch();
  try {
- for(const instant of [true,false]) for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,false]]){
-  session.instant=instant;
+ for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,false]]){
+
   const page=await b.newPage({viewport:{width,height},ignoreHTTPSErrors:true,hasTouch:android,isMobile:android,...(android?{userAgent:'Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/144 Mobile Safari/537.36 MaruiAndroid/2.12 MaruiAndroidFileDownloads MaruiAndroidArtifactImages'}:{})});
   page.setDefaultTimeout(5000);
   const errors=[], writes=[];
   page.on("pageerror",e=>errors.push(e.message));
   if(!process.env.LIVE)for(const name of ["app.js","schedules.js","style.css","index.html"])await page.route(name==="index.html"?"**/conversions*":"**/conversions/"+name+"*",route=>route.fulfill({path:"app/chat_web/"+name}));
-  const fmt=instant?"Instant":"general";
+  const fmt="general";
   const tool={name:"기기 상태",category:"공용 도구",version:"b".repeat(64),tool_id:"skill."+"a".repeat(64),
-    channel:instant?"instant":"general",operations:[],schema:{type:"object"},packages:[],check:"verified"};
+    channel:"general",operations:[],schema:{type:"object"},packages:[],check:"verified"};
   const saved=[];
   await page.route('**/v1/**',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;

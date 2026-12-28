@@ -61,7 +61,7 @@ async def test_dynamic_metadata_and_journal_exclusion(server):
     assert ctx.topic_catalog(owner,include_previews=True)==[]
     assert ctx.relevant(owner,"secret_journal")==[]
     for mode in (False,True):
-        turn=dict(owner_id=owner,input=json.dumps("자동차"),instant=mode,selected_topics=[journal,path])
+        turn=dict(owner_id=owner,input=json.dumps("자동차"),selected_topics=[journal,path])
         _,index,_,picked,_=await server.gateway.general_context_for_turn(turn, use_tools=True)
         assert picked["paths"] == [path] and list(picked["outlines"]) == [path]
         assert picked["outlines"][path]["sections"][0]["title"] == "Unrelated title"
@@ -84,7 +84,7 @@ async def test_dynamic_metadata_and_journal_exclusion(server):
 
 @pytest.mark.asyncio
 async def test_preflight_and_model_same_metadata(server,monkeypatch):
-    from app import instant
+    from app import auxiliary as helpers
     db,owner,auth=await create_owner(server)
     ctx=db.general_context
     ctx.write_markdown(owner,"preferences/report.md",note("보고서 형식"))
@@ -94,7 +94,7 @@ async def test_preflight_and_model_same_metadata(server,monkeypatch):
         data=json.loads(text)
         calls.append(data["topic_catalog"])
         return '{"action":"none","topics":["memory/2026-12-23.md","preferences/report.md"]}'
-    monkeypatch.setattr(instant,"auxiliary",classify)
+    monkeypatch.setattr(helpers,"auxiliary",classify)
     sid=(await server.post("/v1/sessions",headers=auth,json={})).json()["session_id"]
     r=await server.post("/v1/sessions/"+sid+"/chat",headers=auth,json={"message":"ping"})
     assert r.is_success and len(calls)==1

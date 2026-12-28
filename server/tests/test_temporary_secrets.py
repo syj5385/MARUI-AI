@@ -49,15 +49,14 @@ async def approve(server,path,decision):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode,instant",[("previous",False),("previous",True),("attachment",False),("legacy",True),("session",True),("mixed",False)])
-async def test_private_card(server,monkeypatch,mode,instant,request):
-    path=("/v1/sessions/"+(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
-          if instant else await session(server))
+@pytest.mark.parametrize("mode",["previous","attachment","legacy","session","mixed"])
+async def test_private_card(server,monkeypatch,mode,request):
+    path=(await session(server))
     sid=path.split("/")[-1]
     db=server.gateway.db
     runtime=db.tool_runtime
     script=make(mode)
-    if mode=="previous" and not instant:
+    if mode=="previous":
         async with db.tx():
             await db.run("INSERT INTO session_tools VALUES(?,?,?,?)",(sid,"general",script.name,encoded(script.skill)))
             await db.run("INSERT INTO temporary_scripts VALUES(?,?,?,?)",(sid,script.tool_id,script.version,encoded(script.skill)))
@@ -66,7 +65,7 @@ async def test_private_card(server,monkeypatch,mode,instant,request):
             await skill_files.save(db,"first",1,[script.skill],notify=False)
             await tool_history.record(db,"first",1,[script.skill],"test")
         cfg=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
-        assert (await save(server,cfg,{script.tool_id:{"links":["general","instant"],"key":"on_demand"}})).is_success
+        assert (await save(server,cfg,{script.tool_id:{"links":["general"],"key":"on_demand"}})).is_success
     if mode in ("mixed","legacy"):
         persistent={"username":"demo"} if mode=="mixed" else {"password":"permanent"}
         await modify(db,"first","bind",**binding(script,"device"),values=persistent,label="test")
@@ -173,7 +172,7 @@ async def test_private_card(server,monkeypatch,mode,instant,request):
     if mode=="session":
         await enroll()
         assert (await db.one("SELECT count(*) n FROM temporary_secrets WHERE cipher IS NOT NULL"))["n"]==1
-    assert (await server.delete("/v1/sessions/instant/history" if instant else path,headers=KEY)).is_success
+    assert (await server.delete(path,headers=KEY)).is_success
     assert not await db.one("SELECT 1 FROM temporary_secrets")
     assert not await db.one("SELECT 1 FROM temporary_secret_jobs")
     assert len((await vault.catalog(db,"first"))["items"])==len(snapshot["items"])
@@ -214,8 +213,10 @@ async def test_session_restart_and_binding_boundaries(tmp_path,monkeypatch):
         async with db.tx():
             assert (await db.one("SELECT instructions FROM sessions"))["instructions"]=="세션 지침"
             guidance=db.general_context.instructions(owner)
-            assert guidance.startswith("개인 지침") and guidance.count("첨부 비밀번호는 일반 채팅")==1
-            assert guidance.count("이전에 첨부한 보호 문서")==1
+            assert guidance.startswith("개인 지침") and guidance.count("attachments.md") == 1
+            guide = db.general_context.markdown(owner, "instructions/attachments.md")
+            assert guide.count("For opening passwords") == 1
+            assert guide.count("For a previously attached file") == 1
             await db.run("""INSERT INTO turns(turn_id,session_id,request_id,status,input,created_at)
                 VALUES('retry','original','retry','running','"retry"',1)""")
             turn=dict(owner_id=owner,session_id="original",turn_id="retry")
@@ -233,11 +234,11 @@ async def test_session_restart_and_binding_boundaries(tmp_path,monkeypatch):
             await skill_files.save(db,owner,1,[script.skill],notify=False)
             await tool_history.record(db,owner,1,[script.skill],"promote")
             await db.run("INSERT INTO tool_rules(owner_id,revision,rules) VALUES(?,1,?)",
-                         (owner,encoded({script.tool_id:{"links":["general","instant"]}})))
+                         (owner,encoded({script.tool_id:{"links":["general"]}})))
             new=await get()
             assert new["ask"] and new["proof"]!=auth["proof"]
             assert (await temporary.supply(db,owner,new))=={"password":marker}
-            for kw in [dict(channel="service:test"),dict(channel="instant"),dict(schedule=True),
+            for kw in [dict(channel="service:test"),dict(channel="service:foreign"),dict(schedule=True),
                        dict(session="fork"),dict(turn_id="source"),dict(cid=None)]:
                 with pytest.raises(SheetsMcpError):
                     await get(**kw)

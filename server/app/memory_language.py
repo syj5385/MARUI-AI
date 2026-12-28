@@ -4,7 +4,7 @@ from typing import Literal
 Language = Literal["english", "conversation"]
 DEFAULT = "english"
 REVISION = "memory-write-language-v1"
-RULE = ("- For new durable memory in General and Instant, follow the active Gateway memory save "
+RULE = ("- For new durable memory in General, follow the active Gateway memory save "
         "language. Apply it to new wording and topic descriptions. Preserve existing text, exact "
         "quotations or values, and the language of the reply.")
 

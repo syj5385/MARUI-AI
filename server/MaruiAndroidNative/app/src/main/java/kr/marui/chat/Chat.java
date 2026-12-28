@@ -45,9 +45,6 @@ final class Chat {
     private volatile int generation;
     private boolean sending, loading, polling;
     boolean collapsed;
-    private long before;
-    private boolean loadingOlder;
-    private final Button olderRetry;
     private double cursor;
     private int tick;
     private String slot;
@@ -64,8 +61,6 @@ final class Chat {
         history = new HistoryLayout(a);
         list.setLayoutManager(history);
         list.setItemAnimator(null);
-        olderRetry = view.findViewById(R.id.olderRetry);
-        olderRetry.setOnClickListener(v -> loadOlder());
         click(view, R.id.approvalJump, this::jumpToApproval);
         transcript = new Transcript(this);
         list.setAdapter(transcript);
@@ -85,8 +80,6 @@ final class Chat {
                     @Override
                     public void onScrolled(RecyclerView rv, int dx, int dy) {
                         IntentTimeline.pin(rv);
-                        if (dy < 0 && !rv.canScrollVertically(-1)
-                                && olderRetry.getVisibility() == View.GONE) loadOlder();
                         if (dragging && !topics.enabled()) {
                             if (dy < 0) collapse(true);
                             else if (dy > 0 && history.atEnd()) collapse(false);
@@ -207,10 +200,6 @@ final class Chat {
         return session(current);
     }
 
-    boolean isInstant() {
-        return current.optBoolean("instant");
-    }
-
     boolean isService() {
         return service(current);
     }
@@ -257,9 +246,6 @@ final class Chat {
         topics.close(false);
         transcript.previews.clear();
         generation++;
-        before = 0;
-        loadingOlder = false;
-        olderRetry.setVisibility(View.GONE);
         for (RunWatcher watcher : new ArrayList<>(watchers.values())) watcher.stop();
         polling = false;
         loading = false;
@@ -397,7 +383,6 @@ final class Chat {
     void controls() {
         topics.sync();
         boolean service = isService(),
-                instant = isInstant(),
                 external = current.optBoolean("marui_execution") && remote.isChecked();
         JSONObject active = active();
         boolean busy = active != null || sending || loading;
@@ -418,8 +403,6 @@ final class Chat {
             String badgeText =
                     service
                             ? "서비스"
-                            : instant
-                                    ? "Instant"
                                     : !str(current, "backend").isEmpty()
                                             ? backend(str(current, "backend"))
                                             : "온라인";
@@ -481,7 +464,7 @@ final class Chat {
         plan.setEnabled(!external && !sending);
         TextView model = view.findViewById(R.id.model);
         boolean sharedEditable = child(current, "shared").optBoolean("can_change_model");
-        boolean locked = (instant || str(current, "backend").matches("codex|claude")) && !sharedEditable;
+        boolean locked = (str(current, "backend").matches("codex|claude")) && !sharedEditable;
         model.setEnabled(!locked && !busy && !closed() && !external);
         String level =
                 draft.reason.isEmpty()
@@ -637,7 +620,7 @@ final class Chat {
         a.run(
                 () -> {
                     JSONObject s = api.get(S + "/" + id);
-                    JSONObject data = history(api, s, Long.MAX_VALUE);
+                    JSONObject data = history(api, s);
                     return obj("session", s, "history", data);
                 },
                 result -> {
@@ -654,10 +637,8 @@ final class Chat {
                 });
     }
 
-    private JSONObject history(Gateway api, JSONObject s, long earlier) throws Exception {
+    private JSONObject history(Gateway api, JSONObject s) throws Exception {
         String url = S + "/" + session(s) + "/history?include_incomplete=true";
-        if (s.optBoolean("instant"))
-            return api.get(url + "&limit=30&before=" + Math.min(earlier, 9007199254740991L));
         JSONArray all = new JSONArray();
         int offset = 0;
         do {
@@ -703,8 +684,6 @@ final class Chat {
         prompt.setText(draft.text);
         prompt.setHint(sample("promptPlaceholders"));
         ((TextView) view.findViewById(R.id.greeting)).setText(sample("welcomeHeadings"));
-        before = data.optLong("before", 0);
-        fillShortHistory();
         remote.setChecked(s.optBoolean("marui_execution"));
         if (!s.isNull("marui_active_request")) {
             String request = str(child(s, "marui_active_request"), "request_id");
@@ -719,68 +698,6 @@ final class Chat {
         queue();
         bottom();
         returned();
-    }
-
-    // If the page fits completely, the user has no upward scroll available.
-    private void fillShortHistory() {
-        if (before <= 0) return;
-        int stamp = generation;
-        androidx.core.view.OneShotPreDrawListener.add(
-                list,
-                () -> {
-                    if (alive(stamp)
-                            && list.getHeight() > 0
-                            && !list.canScrollVertically(-1)
-                            && !list.canScrollVertically(1)
-                            && olderRetry.getVisibility() == View.GONE) loadOlder();
-                });
-    }
-
-    private void loadOlder() {
-        if (!isInstant() || before <= 0 || loadingOlder || loading) return;
-        int stamp = generation;
-        JSONObject s = current;
-        long at = before;
-        Gateway api = a.api;
-        loadingOlder = true;
-        olderRetry.setEnabled(false);
-        a.run(
-                () -> history(api, s, at),
-                data -> {
-                    if (!alive(stamp)) return;
-                    loadingOlder = false;
-                    long next = data.optLong("before", 0);
-                    before = next < at ? next : 0;
-                    List<JSONObject> added = new ArrayList<>();
-                    for (JSONObject item : rows(data, "data")) {
-                        String id = str(item, "turn_id");
-                        if (transcript.find(id) < 0 && !a.account.getBoolean("replaced:" + id, false))
-                            added.add(item);
-                    }
-                    // Use the current row, since the user may have scrolled during the request.
-                    int index = history.findFirstVisibleItemPosition();
-                    View anchor = history.findViewByPosition(index);
-                    if (anchor != null && !history.atEnd()) {
-                        int offset = history.getDecoratedTop(anchor) - list.getPaddingTop();
-                        if (olderRetry.isShown()) offset += olderRetry.getHeight();
-                        history.keepPosition(index + added.size(), offset);
-                    }
-                    olderRetry.setVisibility(View.GONE);
-                    if (!added.isEmpty()) {
-                        transcript.items.addAll(0, added);
-                        if (IntentTimeline.active(a.theme)) transcript.notifyDataSetChanged();
-                        else transcript.notifyItemRangeInserted(0, added.size());
-                        controls();
-                    }
-                    if (added.isEmpty()) loadOlder();
-                    else fillShortHistory();
-                },
-                e -> {
-                    if (!alive(stamp)) return;
-                    loadingOlder = false;
-                    olderRetry.setEnabled(true);
-                    olderRetry.setVisibility(View.VISIBLE);
-                });
     }
 
     boolean canClarify() {
@@ -843,7 +760,6 @@ final class Chat {
         String request = d.idempotency;
         int stamp = generation;
         int ticket = a.epoch;
-        boolean instant = isInstant();
         Gateway api = a.api;
         JSONObject source = current;
         sending = true;
@@ -894,7 +810,7 @@ final class Chat {
                                         obj("request_id", request, "message", sent));
                         return obj("remote", receipt, "session", target);
                     }
-                    if (!fresh && !instant && "antigravity".equals(str(source, "backend"))) {
+                    if (!fresh && "antigravity".equals(str(source, "backend"))) {
                         JSONObject patch = obj();
                         if (!str(source, "model").equals(str(d.model, "id")))
                             patch.put("model", str(d.model, "id"));
@@ -1407,7 +1323,7 @@ final class Chat {
     private void widgetResult(JSONObject turn) {
         if(replyWidget==0 || widgetTurn.isEmpty() || !widgetTurn.equals(str(turn,"turn_id"))
                 || !"completed".equals(str(turn,"status")))return;
-        if(!isInstant() && !isService() && current.isNull("shared") && !a.account.getBoolean("mobile:"+widgetTurn,false))
+        if(!isService() && current.isNull("shared") && !a.account.getBoolean("mobile:"+widgetTurn,false))
             RequestWidget.reply(a,replyWidget,str(child(turn,"message"),"content"));
         replyWidget=0;
     }

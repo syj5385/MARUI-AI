@@ -52,20 +52,19 @@ async def test_budget_complete_entries_and_separate_read(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [True, False])
-async def test_only_visible_documents_authorize_corrections(tmp_path, instant):
+async def test_only_visible_documents_authorize_corrections(tmp_path):
     from app.service import general_base_messages
     s = GeneralContextStore(tmp_path)
-    s.write_markdown("first", "USER.md", "- instant-private")
+    s.write_markdown("first", "USER.md", "- personal-note")
     s.write_markdown("first", "SOUL.md", "- personality")
     s.write_markdown("first","BOOTSTRAP.md","- setup-private")
     g=Gateway.__new__(Gateway)
     g.db=SimpleNamespace(general_context=s)
-    turn={"owner_id":"first","input":json.dumps("test"),"instant":instant}
+    turn={"owner_id":"first","input":json.dumps("test")}
     await g.general_context_for_turn(turn)
     messages = general_base_messages(None, "", use_tools=True, **turn["document_context"])
     text = "".join(messages.values())
-    assert "instant-private" in text and "personality" in text and "setup-private" not in text
+    assert "personal-note" in text and "personality" in text and "setup-private" not in text
     assert "MEMORY.md" in turn["document_context"]["catalog"]
 
 

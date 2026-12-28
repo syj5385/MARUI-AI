@@ -11,8 +11,8 @@ async function check(browser, width, height, android, large = false) {
   page.setDefaultTimeout(5000);
   const errors = [], deletes = [];
   page.on("pageerror", e => errors.push(e.message));
-  const instant = {session_id:"sess_"+"1".repeat(32),name:"Instant",instant:true,backend:"codex",model:"test",status:"active"};
-  const sessions = Array.from({length:42}, (_,i) => ({...instant,session_id:"sess_"+String(200+i).padStart(32,"0"),instant:false,name:"가계부 스킬에 암호화 엑셀 열기 도구 추가 "+(i+1)}));
+  const recentChat = {session_id:"sess_"+"1".repeat(32),name:"최근 대화",backend:"codex",model:"test",status:"active"};
+  const sessions = Array.from({length:42}, (_,i) => ({...recentChat,session_id:"sess_"+String(200+i).padStart(32,"0"),name:"가계부 스킬에 암호화 엑셀 열기 도구 추가 "+(i+1)}));
   if (!process.env.LIVE) {
     for (const file of ["app.js","index.html","style.css"]) {
       await page.route(file === "index.html" ? "**/conversions" : "**/conversions/"+file+"*", route=>route.fulfill({path:"app/chat_web/"+file}));
@@ -24,7 +24,7 @@ async function check(browser, width, height, android, large = false) {
     if(path==="/v1/capabilities") json={agent_backends:["codex"]};
     if(path==="/v1/models") json.data=[{id:"test",name:"test",default:true}];
     if(path==="/v1/sessions") json.data=sessions;
-    if(path==="/v1/sessions/instant" || path.endsWith(instant.session_id)) json=instant;
+    if(path==="/v1/sessions/latest-general" || path.endsWith(recentChat.session_id)) json=recentChat;
     if(req.method()==="DELETE") deletes.push(path);
     if(path==="/v1/test-dialog"){
       const info={name:"시험 도구",operations:["read"],account:"긴 설명 ".repeat(800)};

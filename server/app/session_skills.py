@@ -39,7 +39,7 @@ END;
 async def migrate(db):
     # Preserve legacy request-only scripts, including saved card and vault references.
     for row in await db.all("""SELECT t.*,s.owner_id FROM session_tools t JOIN sessions s USING(session_id)
-            WHERE t.channel IN ('general','instant')"""):
+            WHERE t.channel IN ('general')"""):
         sid = row["session_id"]
         skill = json.loads(row["skill"])
         if "revision" in skill:

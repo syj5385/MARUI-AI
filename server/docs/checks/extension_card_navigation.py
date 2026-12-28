@@ -7,27 +7,19 @@ from test_gateway import KEY, OTHER, server, session
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('instant', [False, True])
-async def test_reopen_original_notice_across_pages(server, instant):
+async def test_reopen_original_notice_across_pages(server):
     other_session = await session(server)
-    if instant:
-        result = await server.post('/v1/sessions/instant', headers=KEY)
-        path = '/v1/sessions/' + result.json()['session_id']
-    else:
-        path = await session(server)
+    path = await session(server)
     sid = path.split('/')[-1]
     db = server.gateway.db
     now = time.time() - 60
-    limit = 30 if instant else 100
+    limit = 100
     async with db.tx():
         ids = [await note(db, sid, 'tool_maintenance', 'pending', now + i / 10)
                for i in range(limit+2)]
-        # General pages start at the oldest turn. Instant paginates backwards.
-        original = ids[0] if instant else ids[-1]
+        original = ids[-1]
         await db.run('UPDATE automation_messages SET seen=1 WHERE turn_id=?', (original,))
     history = path + '/history?limit=' + str(limit)
-    if instant:
-        history += '&before=9007199254740991'
     page = (await server.get(history, headers=KEY)).json()['data']
     assert len(page) == limit and original not in {item['turn_id'] for item in page}
     suffix = '/turns/' + original

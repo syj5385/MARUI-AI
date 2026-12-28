@@ -165,16 +165,13 @@ async def test_runner_storage_is_key_bound_and_does_not_list(server, tmp_path, m
         await db.run("UPDATE clients SET role='user',runner_file_access=0 WHERE owner_id='first'")
     assert (await server.get(PATH+"storage", headers=OTHER)).json()["capacity"] is None
     result = (await server.get(PATH+"storage", headers=KEY)).json()
-    assert result["channels"] == {"general": True, "instant": False}
+    assert result["channels"] == {"general": True}
     disk = result["capacity"]
     stats = os.statvfs(root)
     assert set(disk) == {"total", "free", "used"}
     assert disk["total"] == stats.f_blocks * stats.f_frsize
     assert 0 <= disk["used"] + disk["free"] <= disk["total"]
     await call("usage", 403)
-    async with db.tx():
-        await db.run("UPDATE runner_channels SET channel='instant' WHERE owner_id='first'")
-    assert (await server.get(PATH+"storage", headers=KEY)).json()["capacity"]["total"] == disk["total"]
     monkeypatch.setattr(key_runner, "available", lambda *_: False)
     assert (await server.get(PATH+"storage", headers=KEY)).status_code == 409
 

@@ -86,7 +86,6 @@ final class Approvals {
             String channel =
                     switch (str(rule, "channel")) {
                         case "general" -> "일반 대화";
-                        case "instant" -> "Instant";
                         case "service" -> "서비스";
                         case "schedule" -> "예약";
                         default -> "모든 채널";
@@ -360,7 +359,7 @@ final class Approvals {
                         && (!data.optBoolean("vault_confirmation")
                                 || !"auto".equals(str(child(data, "execution"), "mode")))) {
                     hint =
-                            "이번 작업을 실행합니다. 자동 승인은 이 키의 일반 대화와 Instant에서 같은 도구에 적용됩니다. 계정 사용은 별도 설정을"
+                            "이번 작업을 실행합니다. 자동 승인은 이 키의 일반 대화에서 같은 도구에 적용됩니다. 계정 사용은 별도 설정을"
                                     + " 따릅니다.";
                     action(
                             actions,
@@ -433,7 +432,7 @@ final class Approvals {
             JSONArray files = arr(info, "files");
             for (int i = 0; i < files.length(); i++) fact(body, "", files.optString(i));
         } else if ("optimize".equals(str(info, "action"))) {
-            fact(body, "요청 위치", "instant".equals(str(info, "channel")) ? "Instant" : "일반 대화");
+            fact(body, "요청 위치", "일반 대화");
             fact(body, "", "현재 키에 저장한 최적화 설정을 사용합니다. 적용할 조건은 기술 정보에서 확인하세요.");
         } else if (info.has("source") && info.has("language")) {
             fact(body, "실행 환경", str(info, "language"));

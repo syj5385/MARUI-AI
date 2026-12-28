@@ -15,7 +15,7 @@ from .store import digest
 
 class Maintenance(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    channel: Literal["general","instant"]
+    channel: Literal["general"]
     mode: Literal["empty","reset"]
     ticket: str = ""
     confirm: str = ""

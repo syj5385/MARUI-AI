@@ -406,7 +406,7 @@ final class Settings {
         JSONObject g = a.general;
         p.sectionLabel("기본 모델");
         LinearLayout modelCard = p.card();
-        ModelPreference generalModel = new ModelPreference(p, modelCard, this, false);
+        ModelPreference generalModel = new ModelPreference(p, modelCard, this);
         p.page.setTag(
                 R.id.modelDropdown,
                 (Runnable)
@@ -477,36 +477,26 @@ final class Settings {
     }
 
     void saveGeneral(Page p, JSONObject changes, Runnable next) {
-        savePreferences(p, false, changes, next, () -> renderCommon(p));
+        savePreferences(p, changes, next, () -> renderCommon(p));
     }
 
     void savePreferences(
-            Page p, boolean instant, JSONObject changes, Runnable next, Runnable restore) {
+            Page p, JSONObject changes, Runnable next, Runnable restore) {
         if (p.saving) return;
-        JSONObject body =
-                instant
-                        ? pick(
-                                a.instant,
-                                "backend model reasoning_effort context_minutes context_limit")
-                        : pick(
+        JSONObject body = pick(
                                 a.general,
                                 "service_cache_enabled service_session_cache_enabled"
                                         + " disabled_service_ids default_backend default_model"
                                         + " default_reasoning_effort");
         p.lock(true);
         a.run(
-                () -> api.put(instant ? S + "/instant" : G, merge(body, changes)),
+                () -> api.put(G, merge(body, changes)),
                 data -> {
                     p.lock(false);
-                    if (instant) a.instant = data;
-                    else a.general = data;
+                    a.general = data;
                     for (Chat chat : new Chat[] {a.primary, a.secondary}) {
                         if (chat == null) continue;
-                        if (instant && chat.isInstant()) {
-                            chat.current = data;
-                            chat.draft.selectedModel = false;
-                            chat.catalogLoaded();
-                        } else if (!instant && chat.sid().isEmpty()) chat.catalogLoaded();
+                        if (chat.sid().isEmpty()) chat.catalogLoaded();
                     }
                     if (p.open()) next.run();
                 },
@@ -570,39 +560,6 @@ final class Settings {
                                 if (p.open()) a.notice("새 기억 저장 언어를 저장하지 못했습니다.");
                             });
                 });
-    }
-
-    void instantField(Page p, LinearLayout host, String title, String key, int[] choices) {
-        boolean mins = key.endsWith("minutes");
-        List<String> labels = new ArrayList<>();
-        int index = 0;
-        for (int value : choices) {
-            if (a.instant.optInt(key) == value) index = labels.size();
-            labels.add(
-                    mins
-                            ? (value == 0 ? "무제한" : value < 60 ? value + "분" : value / 60 + "시간")
-                            : (value == 0 ? "자동" : value / 1024 + "K"));
-        }
-        TextView label = new TextView(a);
-        label.setTag("section-label");
-        label.setText(title);
-        label.setPadding(t.dp(2), t.dp(6), 0, t.dp(4));
-        host.addView(label);
-        t.paint(label);
-        p.pillRow(
-                host,
-                labels,
-                index,
-                i ->
-                        savePreferences(
-                                p,
-                                true,
-                                obj(key, choices[i]),
-                                () -> a.notice("저장했습니다."),
-                                () -> {
-                                    p.clear();
-                                    memoryContent(p);
-                                }));
     }
 
     private static String docSubtitle(String name) {

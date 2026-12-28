@@ -19,7 +19,7 @@ async def test_key_memory_version_and_tool_writes(server,instructions):
     ctx.ensure_documents("first")
     ctx.remember("first","MEMORY","기존 키의 기억")
     legacy = {k:ctx.markdown("first",k) for k in ctx.documents("first")}
-    assert markdown_edit.personal_spec(ctx,"first")==markdown_edit.SPEC
+    assert markdown_edit.personal_spec(ctx,"first")==markdown_edit.PERSONAL_SPEC
     async with db.tx():
         owner, token = await keys.issue(db,"knowledge test",default_instructions=instructions)
     auth = {"Authorization":"Bearer "+token}
@@ -28,15 +28,15 @@ async def test_key_memory_version_and_tool_writes(server,instructions):
     assert MEMORY not in ctx.index(owner)
     assert "knowledge/" in markdown_edit.personal_spec(ctx,owner)["description"]
     assert "knowledge/" in ctx.markdown(owner,MEMORY_GUIDE)
-    assert all(MEMORY not in ctx.markdown(owner,k) for k in ctx.documents(owner))
+    assert all("Instant" not in ctx.markdown(owner,k) for k in ctx.documents(owner))
+    assert "reserve root MEMORY.md for legacy workspaces" in ctx.markdown(owner,MEMORY_GUIDE)
     assert not (ctx.scope(owner)/MEMORY).exists()
     assert (await server.get(PATH+"/documents/"+MEMORY,headers=auth)).status_code==404
     assert (await server.get(PATH+"/documents/"+MEMORY,headers=KEY)).json()["content"]==legacy[MEMORY]
     assert "memory_layout" not in (await server.get(PATH+"/documents",headers=KEY)).json()
-    for instant in (True,False):
-        turn=dict(input=json.dumps("확인"),instant=instant,owner_id=owner)
-        core, index, *_ = await server.gateway.general_context_for_turn(turn)
-        assert "knowledge/" in index and MEMORY not in str(turn["document_context"])+index+core
+    turn=dict(input=json.dumps("확인"),owner_id=owner)
+    core, index, *_ = await server.gateway.general_context_for_turn(turn)
+    assert "knowledge/" in index and MEMORY not in index and "Instant" not in str(turn["document_context"])+core
     with pytest.raises(MemoryError,match="knowledge"):
         ctx.remember(owner,"MEMORY","오류")
     sid=(await server.post("/v1/sessions",headers=auth,json={})).json()["session_id"]
@@ -44,7 +44,7 @@ async def test_key_memory_version_and_tool_writes(server,instructions):
         await db.run("""INSERT INTO turns(turn_id,session_id,status,request_id,input,created_at)
                         VALUES('memory-check',?,'running','test',?,1)""",(sid,json.dumps("앞으로 기억해 줘")))
         row=await db.one("SELECT * FROM turns WHERE turn_id='memory-check'")
-    turn=dict(row,owner_id=owner,instant=False)
+    turn=dict(row,owner_id=owner)
     async def call(action,path,**kw):
         ok,v=await server.gateway.call_general_tool(turn,asyncio.Event(),"markdown_document",
                 dict(scope="shared",action=action,path=path,**kw))
@@ -92,6 +92,6 @@ async def test_restart_preserves_old_key_and_blocks_restore(tmp_path):
         assert ctx.uses_knowledge(owner) and not ctx.uses_knowledge("legacy")
         assert ctx.markdown("legacy",MEMORY)==original
         assert ctx.markdown(owner,MEMORY) is None
-        assert ctx.markdown(owner,MEMORY_GUIDE)==(KEY_DEFAULTS/MEMORY_GUIDE).read_text().rstrip("\n")
+        assert ctx.markdown(owner,MEMORY_GUIDE)==(KEY_DEFAULTS/MEMORY_GUIDE).read_text()
     finally:
         await db.close()

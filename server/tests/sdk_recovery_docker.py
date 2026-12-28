@@ -68,7 +68,7 @@ async def test_sdk_recovery(server,tmp_path,monkeypatch,mode,scope):
                 assert "913554" not in text
                 calls.append(text)
                 return fixed
-            monkeypatch.setattr(dev.instant,"auxiliary",model)
+            monkeypatch.setattr(dev.auxiliary,"auxiliary",model)
             args=dict(ARGS,scope=scope,operations=[op],source=code,language="javascript" if mode=="javascript" else "python",
                       mocks={op:{"revision":1}})
             if mode=="functional":

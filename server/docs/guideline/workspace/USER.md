@@ -6,8 +6,6 @@
 
 ## General chat preferences
 
-## Instant preferences
-
 ## Scheduling preferences
 
 ## User information to retain

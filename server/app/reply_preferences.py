@@ -3,14 +3,14 @@ import asyncio
 import json
 import logging
 
-from . import instant, reply_views
+from . import auxiliary, reply_views
 from .backend import BackendError
 from .general_instructions import general_session_message
 
 log = logging.getLogger(__name__)
 
 PREFERENCE = """
-In general and Instant chat every final answer is displayed as a card. Keep progress separate
+In general chat every final answer is displayed as a card. Keep progress separate
 using report_progress when available. Provide only the final result as Markdown for the built-in
 answer card. The host shows card preparation automatically. Do not simulate its loading animation or repeat its status in the answer.
 The answer stays inline. Only individual previews can expand.
@@ -123,7 +123,7 @@ async def resolve(service, turn, out):
     # once, without exposing file bytes, tool inputs, earlier conversations or service results.
     if candidates and not out.reuse and not any(n.endswith(".marui.json") for n in out.files):
         original = turn.get("original_plan_input") or turn["input"]
-        context = {"channel": "instant" if turn.get("instant") else "general",
+        context = {"channel": "general",
                    "request": general_session_message({"input": original}),
                    "revision": turn.get("plan_revision_note"),
                    "already_shown": sorted(set(out.display) - missing),
@@ -137,7 +137,7 @@ async def resolve(service, turn, out):
                     "sdk_signal": asyncio.Event()}
         try:
             async with asyncio.timeout(15):
-                answer = await instant.auxiliary(service, decision, json.dumps(context, ensure_ascii=False),
+                answer = await auxiliary.auxiliary(service, decision, json.dumps(context, ensure_ascii=False),
                                                  instructions=DECISION)
             data = json.loads(answer)
             if (not isinstance(data, dict) or set(data) - {"show", "download"}

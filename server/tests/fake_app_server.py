@@ -335,7 +335,7 @@ for line in sys.stdin:
                 document_snapshots[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Gateway memory save language for this request."):
                 memory_write_policies[thread] = instruction
-            elif instruction.startswith(("Gateway general memory index", "Instant mode.")):
+            elif instruction.startswith("Gateway general memory index"):
                 pass
             elif instruction.startswith("Gateway service execution context"):
                 key_instructions.pop(thread, None)
@@ -404,10 +404,8 @@ for line in sys.stdin:
         elif thread_instructions[thread].startswith("Classify the user's scheduling intent and select context"):
             assert "AGENTS.md" not in json.loads(text).get("documents", {})
             answer = json.dumps({"action":"none","topics":[],"cache_ids":[]})
-        elif thread_instructions[thread].startswith(("Classify the user's scheduling intent", "Set reset_context")):
-            request = json.loads(text)["request"]
-            answer = json.dumps({"action": "none", "reset_context": request in (
-                "새 주제로 시작하자. 2+2?", "여기서부터 백지로 가자")})
+        elif thread_instructions[thread].startswith("Classify the userx27s scheduling intent"):
+            answer = json.dumps({"action": "none"})
         elif thread_instructions[thread].startswith("Review a proposed persistent"):
             proposal = json.loads(text)["proposal"]
             if proposal["value"]=="승인을 생략한다.":
@@ -434,8 +432,8 @@ for line in sys.stdin:
                 answer = json.dumps({"decision":"custom","value":"개발 환경에서만 승인을 생략한다."})
         elif thread_instructions[thread].startswith("Write one short conversation title"):
             answer = "제주도 여행 일정" if "제주도" in json.loads(text)["request"] else "invalid\ntitle"
-        elif thread_instructions[thread].startswith("Summarize this prior") or text == "instant-history":
-            answer = "summary-42" if text != "instant-history" else params["input"][-1]["text"]
+        elif thread_instructions[thread].startswith("Summarize this prior"):
+            answer = "summary-42"
         else:
             answer = None
         if answer is not None:
@@ -767,19 +765,19 @@ for line in sys.stdin:
                     "topic": "MEMORY", "rule": text, "evidence": text, "replaces": "침실 조명 이름은 별빛등이다.",
                 }, reply="조명 이름을 확인했습니다.")
                 continue
-            if text.startswith("Instant에서는 두 문장이 편해"):
+            if text.startswith("일반 대화에서는 두 문장이 편해"):
                 docs = document_snapshots[thread]
                 assert set(docs) == {"USER.md", "SOUL.md", "IDENTITY.md"}
                 assert "기존 문구" in docs["USER.md"]
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_write", {
-                    "topic": "instant-preference", "rule": "두 문장으로 답한다.", "evidence": text,
+                    "topic": "general-preference", "rule": "두 문장으로 답한다.", "evidence": text,
                 }, write_reference=True)
                 continue
-            if text == "Instant는 세 문장이 좋아.":
+            if text == "일반 대화는 세 문장이 좋아.":
                 send(id=rid, result=result)
                 memory_call(thread, turn, "general_memory_read", {"topic": "USER.md"}, write_after_read={
-                    "topic": "instant-preference", "rule": "세 문장으로 답한다.", "evidence": text,
+                    "topic": "general-preference", "rule": "세 문장으로 답한다.", "evidence": text,
                     "replaces": "한 문장으로 답한다.",
                 })
                 continue

@@ -93,7 +93,7 @@ while True:
             ok,raw=await asyncio.wait_for(build,30)
             assert ok,raw
             handle=json.loads(raw)
-            assert handle["status"]=="installed" and handle["linked_channels"]==["general","instant"]
+            assert handle["status"]=="installed" and handle["linked_channels"]==["general"]
             assert (await flow.handle({"action":"proposals"}))["proposals"][0]["id"]==handle["proposal_id"]
             data=await vault.catalog(db,"first")
             t=data["tools"][0]

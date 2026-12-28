@@ -8,7 +8,7 @@ from .sheets_mcp_client import SheetsMcpError
 
 from .tool_sqlite import OPS as SQLITE
 SDK = {
-    "gateway.network":"Direct outbound LAN/Internet access on any available Tool Runner. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. General/Instant: binding=attachment or session for temporary fields, tool for permanent accounts. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
+    "gateway.network":"Direct outbound LAN/Internet access on any available Tool Runner. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. General: binding=attachment or session for temporary fields, tool for permanent accounts. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
     "gateway.preview":"content as Base64 JPEG, up to 60 fps in a live viewer. No model delivery.",
     "gateway.ai.infer": "Chat: text -> text, 5 calls per execution, 300s per call. No secrets. Service: once, automatic for scheduled execution, otherwise with approval.",
     "gateway.runtime": "no arguments -> limits and declared SDK operations",
@@ -52,7 +52,7 @@ SERVICE=GENERAL.difference(FILES,SQLITE)
 
 
 async def infer(bound, arguments):
-    from . import instant
+    from . import auxiliary
     from .backend import BackendError
     gateway = getattr(bound.bridge,"gateway",None)
     turn = bound.bridge.turn
@@ -77,10 +77,10 @@ async def infer(bound, arguments):
     started=time.monotonic()
     try:
         async with asyncio.timeout(30):
-            answer=await instant.auxiliary(gateway,{**turn,"bounded_inference":True},text,instructions=(
+            answer=await auxiliary.auxiliary(gateway,{**turn,"bounded_inference":True},text,instructions=(
                 "Process the supplied text only. No tools, delegation or further inference. "
                 "Answer within 500 tokens. Do not claim external actions.\n"))
-        if len(answer.encode())>2048 or instant.estimate(answer)>500 or signal.is_set():
+        if len(answer.encode())>2048 or auxiliary.estimate(answer)>500 or signal.is_set():
             raise SheetsMcpError("inference_limit")
         ok=True
         return {"text":answer}

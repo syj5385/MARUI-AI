@@ -5,8 +5,8 @@ const sid='sess_'+'a'.repeat(32),tid='turn_'+'b'.repeat(32),root='/v1/sessions/'
 const session={session_id:sid,model:'test',backend:'codex',status:'active',name:'테스트'};
 const input={content:'도구 수정 후 조회'};
 const approval={id:'renew',scope:'general_other',single_use:true,title:'비밀값 재승인',vault_review:{
- name:'device_check',version:'ab'.repeat(32),target:'긴대상'.repeat(18),target_field:'device',scope:'일반 · Instant',
- alias:'주방 계정',mode:'conditional',conditions:{field:'action',equals:'조회',channel:'instant'},
+ name:'device_check',version:'ab'.repeat(32),target:'긴대상'.repeat(18),target_field:'device',scope:'일반 대화',
+ alias:'주방 계정',mode:'conditional',conditions:{field:'action',equals:'조회',channel:'general'},
  fields:[{id:'password',label:'비밀번호',source:'pin',purpose:'기기 로그인'}]}};
 const execution={id:'run',scope:'general_other',title:'도구 실행',details:[JSON.stringify({tool_id:"tool-id",version:"a".repeat(32),arguments:{device:"마루이방 에어컨",action:"온도 설정",temperature:24}}),
  JSON.stringify({"대상":"우리 집","계정 별칭":"LG ThinQ","허용 필드":["로그인 인증 정보"]})].join("\n"),single_use:true,
@@ -93,7 +93,7 @@ async function checkThemes(box,stage,width) {
       'id: '+(start+i+1)+'\nevent: '+type+'\ndata: '+JSON.stringify(payload)+'\n\n').join('');
      return r.fulfill({contentType:'text/event-stream',body});
     }
-    if(req.method()==='POST'&&u!=='/v1/sessions/instant')writes.push([u,req.postDataJSON()]);
+    if(req.method()==='POST')writes.push([u,req.postDataJSON()]);
     if(u===path)json={turn_id:tid,input,...(writes.length===2?{status:'completed',message:{content:'조회 완료'}}:{status:'running'})};
     return r.fulfill({json});
    });
@@ -104,7 +104,7 @@ async function checkThemes(box,stage,width) {
    const technical=box.getByRole('button',{name:"기술 정보"});
    assert.doesNotMatch(await box.innerText(),/pin → password|abababab|gateway\.|action =/);
    assert.match(await box.innerText(),/기기 로그인/);
-   assert.match(await box.innerText(),/Instant.*조회/);
+   assert.match(await box.innerText(),/일반.*조회/);
    await technical.press("Enter");
    assert.match(await box.innerText(),/pin → password/);
    assert.match(await box.innerText(),/abababab/);

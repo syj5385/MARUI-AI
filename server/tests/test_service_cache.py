@@ -303,9 +303,9 @@ def test_chat_web_contains_general_settings_menu():
     assert ">일반 설정<" in html
     assert 'id="common-settings-panel"' in html
     assert ">기본 모델<" in html
-    assert 'id="instant-session-model"' in html
-    assert 'id="instant-session-reasoning" class="reasoning-slider" type="range"' in html
-    assert 'id="instant-minutes"' in html and 'id="instant-limit"' in html
+    assert 'id="instant-session-model"' not in html
+    assert 'id="instant-session-reasoning" class="reasoning-slider" type="range"' not in html
+    assert 'id="instant-minutes"' not in html and 'id="instant-limit"' not in html
     assert ">대화 지식 임시 캐시<" in html
     assert ">일반 세션 내 임시 캐시<" in html
     assert ">서비스 세션 내 임시 캐시<" in html
@@ -429,7 +429,7 @@ async def test_pwa_manifest_service_worker_icons_and_html_meta(server):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("choice", ["none", "empty", "selected", "invalid", "expired", "foreign", "failed"])
 async def test_chat_cache_requires_model_selection_and_rechecks(server, monkeypatch, choice):
-    from app import instant
+    from app import auxiliary as helpers
     from app.backend import BackendError
     import json
 
@@ -457,7 +457,7 @@ async def test_chat_cache_requires_model_selection_and_rechecks(server, monkeypa
             return '{"cache_ids":[{}]}'
         ids = [] if choice == "none" else ["foreign"] if choice == "foreign" else [item["cache_id"]]
         return json.dumps({"cache_ids": ids})
-    monkeypatch.setattr(instant, "auxiliary", select)
+    monkeypatch.setattr(helpers, "auxiliary", select)
     turn = dict(owner_id="first", input=json.dumps("식장이 어디였지?"))
     if choice == "empty":
         turn["cache_selection"] = []

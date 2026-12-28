@@ -16,7 +16,7 @@ def mock_model(monkeypatch,*results):
         assert instructions==review.INSTRUCTIONS
         seen.append(json.loads(prompt))
         return json.dumps(results[len(seen)-1])
-    monkeypatch.setattr(review.instant,"auxiliary",model)
+    monkeypatch.setattr(review.auxiliary,"auxiliary",model)
     return seen
 
 
@@ -33,7 +33,7 @@ async def test_interval_and_clock():
 
 @pytest.mark.parametrize("automatic",[True,False])
 async def test_conditional_next_and_restart(server,monkeypatch,automatic):
-    path,instant,spec=await prepare(server,monkeypatch,approval="fixed",delivery="source")
+    path,unrelated,spec=await prepare(server,monkeypatch,approval="fixed",delivery="source")
     follow={k:spec["tool"][k] for k in ["tool_id","version"]}
     follow["arguments"]={"n":4}
     spec["tool"]["review"]=dict(goal="결과가 3이면 다음 도구를 실행",steps=[follow] if automatic else [],max_steps=1)
@@ -150,7 +150,7 @@ async def test_agent_tool_after_discovery(server,monkeypatch,tmp_path):
     path,_,spec=await prepare(server,monkeypatch)
     async def classify(*args,**kwargs):
         return '{"action":"prepare_tools"}'
-    monkeypatch.setattr(schedules.instant,"auxiliary",classify)
+    monkeypatch.setattr(schedules.auxiliary,"auxiliary",classify)
     res=await server.post(path+"/chat",headers=KEY,json={"message":"prepare-pair"})
     assert res.is_success,res.text
     result=res.json()
@@ -196,7 +196,7 @@ async def test_linked_public_search_one_step(server,monkeypatch,allowed):
             return json.dumps(dict(action="search",summary="추가 검색",route=data["search_routes"][0]["name"],query="public query"))
         assert instructions==review.plan_review.CHECK_QUERY and "results" not in data
         return json.dumps({"allowed":allowed})
-    monkeypatch.setattr(review.instant,"auxiliary",model)
+    monkeypatch.setattr(review.auxiliary,"auxiliary",model)
     key=await create(server,path,spec)
     row=await due(server,key)
     await finish(server,row)
@@ -246,7 +246,7 @@ async def test_schedule_explanation_is_read_only_and_runs_once(server, monkeypat
         calls.append((session,text,instructions,db.lock.locked()))
         await asyncio.sleep(.05)
         return json.dumps({"summary":"거실 온도는 24.5°C이고 습도는 52%입니다."})
-    monkeypatch.setattr(review.instant,"auxiliary",model)
+    monkeypatch.setattr(review.auxiliary,"auxiliary",model)
     await asyncio.gather(schedules.tick(gw),schedules.tick(gw))
     await schedules.tick(gw)
     session,text,instructions,locked = calls[0]
@@ -282,7 +282,7 @@ async def test_schedule_explanation_fallback(server, monkeypatch, case):
         if case=="action":
             return '{"summary":"실행했습니다","action":"retry"}'
         return "broken"
-    monkeypatch.setattr(review.instant,"auxiliary",model)
+    monkeypatch.setattr(review.auxiliary,"auxiliary",model)
     if case=="unverified":
         await db.tool_runtime.finish(job,"failed",error="execution_unknown")
     else:
@@ -329,7 +329,7 @@ async def test_failed_read_retry_auto_once(server,monkeypatch):
 
 async def test_delayed_followup_only_final_notifies(server,monkeypatch):
     from test_android_push import settings,flush_alerts
-    path,instant,spec=await prepare(server,monkeypatch)
+    path,unrelated,spec=await prepare(server,monkeypatch)
     await settings(server,notify_tool=False,notify_direct=False,preview=True)
     tool=spec["tool"]
     step=dict(tool_id=tool["tool_id"],version=tool["version"],arguments={"n":4})

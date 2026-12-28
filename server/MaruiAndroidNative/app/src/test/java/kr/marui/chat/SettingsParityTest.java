@@ -122,35 +122,10 @@ public class SettingsParityTest {
             if (url.equals(Tools.RPATH + "execution"))
                 return obj("slots", 8, "occupied", 3, "waiting", 2, "oldest_seconds", 122);
             if (url.equals(Tools.RPATH + "channels"))
-                return obj("enabled", true, "channels", obj("general", true, "instant", false));
+                return obj("enabled", true, "channels", obj("general", true));
             if (url.equals(Tools.RPATH + "storage"))
                 return obj(
                         "capacity", obj("used", 11L << 30, "total", 32L << 30, "free", 20L << 30));
-            if (url.equals(A + "/overview"))
-                return obj(
-                        "settings",
-                        obj(
-                                "proactive",
-                                true,
-                                "start",
-                                "09:00",
-                                "end",
-                                "22:00",
-                                "maximum",
-                                4,
-                                "gap",
-                                60,
-                                "interval",
-                                30,
-                                "recent",
-                                true,
-                                "memory",
-                                false,
-                                "wait_reply",
-                                true,
-                                "guidance",
-                                "필요한 경우 먼저 알려주세요."));
-            if (url.equals(S + "/instant")) return (JSONObject) payload;
             if (url.equals(Tools.SK))
                 return obj(
                         "skills",
@@ -205,22 +180,6 @@ public class SettingsParityTest {
         a.api = server = new Server();
         a.connected = true;
         a.account = a.getSharedPreferences("fixture", 0);
-        a.instant =
-                obj(
-                        "session_id",
-                        first,
-                        "instant",
-                        true,
-                        "backend",
-                        "codex",
-                        "model",
-                        "demo",
-                        "context_limit",
-                        16384,
-                        "context_minutes",
-                        30,
-                        "reasoning_effort",
-                        "medium");
         settings = new Settings(a.primary);
     }
 
@@ -251,7 +210,7 @@ public class SettingsParityTest {
 
     @Test
     public void sharedMemoryLanguagePersistsAndRevertsOnFailure() throws Exception {
-        Page panel = new Page(a, "일반 & Instant 대화 세션");
+        Page panel = new Page(a, "일반 대화 세션");
         settings.memoryContent(panel);
         Dropdown language = panel.body.findViewById(R.id.dropdown);
         await(() -> language.isEnabled() && "영어".equals(language.getSelectedItem()));
@@ -260,7 +219,7 @@ public class SettingsParityTest {
         assertEquals("conversation", server.saved.get(0).getString("memory_write_language"));
         panel.close();
 
-        Page reopened = new Page(a, "일반 & Instant 대화 세션");
+        Page reopened = new Page(a, "일반 대화 세션");
         settings.memoryContent(reopened);
         Dropdown restored = reopened.body.findViewById(R.id.dropdown);
         await(() -> restored.isEnabled() && "대화 언어".equals(restored.getSelectedItem()));
@@ -394,29 +353,13 @@ public class SettingsParityTest {
     public void sessionDropdownAndInlineSchedule() throws Exception {
         settings.memory();
         View memory = top().findViewById(R.id.page);
-        RenderTest.capture(memory, "instant-context");
+        RenderTest.capture(memory, "general-context");
         assertTrue(memory.findViewById(R.id.chevron) instanceof ImageView);
         assertEquals(1, views(memory, R.id.dropdown).size());
         assertTrue(text(memory).contains("기억문서"));
         assertNull(CardTest.find((ViewGroup) memory, "1시간"));
         assertFalse(text(memory).contains("Instant 대화"));
         assertTrue(server.saved.isEmpty());
-        new Automation(a.primary).preferences(Automation.Section.AI);
-        View auto = top().findViewById(R.id.page);
-        await(() -> views(auto, R.id.field).size() == 5);
-        RenderTest.capture(auto, "proactive-settings");
-        for (View field : views(auto, R.id.field)) {
-            View label = ((View) field.getParent()).findViewById(R.id.label);
-            assertEquals(
-                    LinearLayout.HORIZONTAL, ((LinearLayout) field.getParent()).getOrientation());
-            assertTrue(label.getRight() <= field.getLeft());
-        }
-        assertEquals(3, views(auto, R.id.choice).size());
-        for (View check : views(auto, R.id.choice)) {
-            View row = (View) check.getParent();
-            assertTrue(check.getLeft() >= row.findViewById(R.id.choiceLabel).getRight());
-            assertEquals(row.getWidth(), check.getRight());
-        }
     }
 
     @Test
@@ -472,7 +415,7 @@ public class SettingsParityTest {
         RenderTest.capture(disk.page, "runner-disk");
         assertTrue(text(disk.body).contains("34.4%"));
         assertTrue(text(disk.body).contains("1.00 GiB"));
-        assertEquals(2, views(disk.body, R.id.toggle).size());
+        assertEquals(1, views(disk.body, R.id.toggle).size());
         Page slots = new Page(a, "Tool Runner");
         new RunnerMonitor(slots, true);
         await(() -> slots.body.findViewById(R.id.slotRing) != null);

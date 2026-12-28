@@ -6,7 +6,7 @@ from .sheets_mcp_client import SheetsMcpError
 
 
 def publish(runtime,job,arguments):
-    if job["channel"] not in ("general","instant"):
+    if job["channel"] != "general":
         raise SheetsMcpError("skill_operation_denied")
     key=job["owner_id"],job["session_id"],job["turn_id"]
     jid=job["job_id"]

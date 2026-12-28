@@ -87,7 +87,7 @@ async def test_catalog_changes_and_stale_snapshot(tmp_path, monkeypatch):
             await skill_files.save(db,"a",3,[sample()])
         result=await lib.inventory(db,"a")
         assert result["revision"]==4 and not scripts(result)
-        assert (await db.one("PRAGMA user_version"))["user_version"]==55
+        assert (await db.one("PRAGMA user_version"))["user_version"]==56
         assert not await db.all("PRAGMA foreign_key_check")
     finally:
         await db.close()
@@ -187,7 +187,7 @@ async def test_malformed_manifest_isolated_and_settings_cascade(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant", "service:demo"])
+@pytest.mark.parametrize("channel", ["general", "service:demo"])
 async def test_json_reference_loss_rejected_before_invocation(server, channel):
     from app import tool_policy
     db = server.gateway.db

@@ -47,22 +47,6 @@ public class DrawerSettingsTest {
                         true,
                         "disabled_service_ids",
                         new JSONArray().put("keep"));
-        volatile JSONObject instant =
-                obj(
-                        "session_id",
-                        first,
-                        "instant",
-                        true,
-                        "backend",
-                        "claude",
-                        "model",
-                        "sonnet",
-                        "reasoning_effort",
-                        "low",
-                        "context_limit",
-                        16384,
-                        "context_minutes",
-                        30);
         volatile boolean loggedOut;
 
         @Override
@@ -82,10 +66,8 @@ public class DrawerSettingsTest {
                 puts.add(url);
                 if (reject) throw new IOException("저장 거부");
                 if (url.equals(G)) return general = new JSONObject(payload.toString());
-                return instant = Settings.merge(instant, (JSONObject) payload);
             }
             if (url.equals(G)) return general;
-            if (url.equals(S + "/instant")) return instant;
             if (url.equals("/v1/capabilities"))
                 return obj("agent_backends", new JSONArray().put("codex").put("claude"));
             if (url.equals("/v1/models?details=true"))
@@ -121,9 +103,9 @@ public class DrawerSettingsTest {
                                                                         "window",
                                                                         "5시간")))));
             if (url.equals(A + "/overview"))
-                return obj("settings", obj("proactive", false, "recent", true));
+                return obj("settings", obj("enabled", true));
             if (url.endsWith("/runner/channels"))
-                return obj("enabled", true, "channels", obj("general", false, "instant", false));
+                return obj("enabled", true, "channels", obj("general", false));
             if (url.startsWith(S + "?"))
                 return obj(
                         "data", new JSONArray().put(obj("session_id", second, "name", "카메라 확인")));
@@ -164,7 +146,6 @@ public class DrawerSettingsTest {
                         "Sonnet",
                         "reasoning_efforts",
                         new JSONArray().put("low").put("high")));
-        a.instant = api.instant;
         c.open("");
     }
 
@@ -250,7 +231,7 @@ public class DrawerSettingsTest {
 
     @Test
     public void collapsedComposerGapOpensWhileRunningAndKeepsDraft() throws Exception {
-        c.current = api.instant;
+        c.current = obj("session_id",first,"backend","claude");
         JSONObject turn = obj("turn_id", "t", "status", "running", "input", obj("content", "질문"));
         c.update(turn);
         c.collapse(true);
@@ -765,15 +746,10 @@ public class DrawerSettingsTest {
         Page page = new Page(a, "Runner");
         new Tools(c).runnerStatus(page);
         LinearLayout pair = page.body.findViewById(R.id.runnerPair);
-        await(() -> pair.getChildCount() == 2);
+        await(() -> pair.getChildCount() == 1);
         assertTrue(pair.getChildAt(0).findViewById(R.id.toggle) instanceof Switch);
-        assertTrue(pair.getChildAt(1).findViewById(R.id.toggle) instanceof Switch);
-        new Automation(c).preferences(Automation.Section.AI);
-        LinearLayout body = a.dialogs.get(1).findViewById(R.id.body);
-        await(() -> body.getChildCount() > 1);
-        assertTrue(body.getChildAt(1) instanceof Switch);
         new ModelUsage(a).show();
-        LinearLayout usage = a.dialogs.get(2).findViewById(R.id.body);
+        LinearLayout usage = a.dialogs.get(1).findViewById(R.id.body);
         await(() -> usage.getChildCount() > 4);
         TextView quota = (TextView) usage.getChildAt(4);
         assertTrue(quota.getText().toString().contains("75.0%"));

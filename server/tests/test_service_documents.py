@@ -8,7 +8,7 @@ from app import chat_plan, document_context
 from app import service_documents as docs
 
 
-async def setup_docs(server, instant=False):
+async def setup_docs(server):
     managed = (
         await server.post(
             "/v1/managed-services",
@@ -22,9 +22,7 @@ async def setup_docs(server, instant=False):
         )
     ).json()
     path = (
-        "/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-        if instant
-        else await session(server)
+        await session(server)
     )
     return path, "/v1/sessions/" + managed["session_id"], managed
 
@@ -43,9 +41,8 @@ async def ask(server, path, message, **kwargs):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant",[True,False])
-async def test_service_documents_scoped_to_registered_service(server,instant):
-    path,api,row=await setup_docs(server,instant)
+async def test_service_documents_scoped_to_registered_service(server):
+    path,api,row=await setup_docs(server)
     for file in ("AGENTS.md","USER.md","MEMORY.md","journal"):
         result=await ask(server,path,"test-service:notes:handoff-"+file)
         assert "리비전" in result["message"]["content"],result

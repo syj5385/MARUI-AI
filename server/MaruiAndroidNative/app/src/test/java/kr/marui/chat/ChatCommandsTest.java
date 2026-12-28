@@ -66,7 +66,7 @@ public class ChatCommandsTest {
 
     @Test
     public void statusShowsTokenBreakdown() throws Exception {
-        chat.current = obj("instant", true, "session_id", first);
+        chat.current = obj("session_id", first);
         JSONObject usage = obj("input_tokens", 100, "cached_input_tokens", 81,
                 "output_tokens", 7, "total_tokens", 107, "model_calls", 3,
                 "auxiliary", obj("requests", 2, "total_tokens", 35, "unreported", 1));
@@ -85,11 +85,6 @@ public class ChatCommandsTest {
 
     @Test public void mobileCommandStaysLocalAndRejectsSharedSessions() {
         chat.current=obj("session_id",first,"shared",obj("can_change_model",true));
-        chat.prompt.setText("/mobile");
-        chat.submit(false,null,null);
-        assertTrue(a.dialogs.isEmpty());
-        assertTrue(api.calls.isEmpty());
-        chat.current=obj("session_id",first,"instant",true);
         chat.prompt.setText("/mobile");
         chat.submit(false,null,null);
         assertTrue(a.dialogs.isEmpty());
@@ -113,7 +108,7 @@ public class ChatCommandsTest {
     @Test
     public void chatPromptsRejectCredentialAutofillInBothPanes() throws Exception {
         a.split(first);
-        await(() -> a.secondary.isInstant());
+        await(() -> first.equals(a.secondary.sid()));
         for (Chat pane : new Chat[] {chat, a.secondary}) {
             EditText prompt = pane.prompt;
             assertTrue(prompt.requestFocus());
@@ -153,7 +148,7 @@ public class ChatCommandsTest {
 
     @Test
     public void statusPreservesAttachmentsAndDoesNotRunRemote() throws Exception {
-        chat.current = obj("instant", true, "session_id", first, "marui_execution", true);
+        chat.current = obj("session_id", first, "marui_execution", true);
         chat.remote.setChecked(true);
         chat.draft.files.add(obj("name", "draft.txt"));
         chat.prompt.setText("/st");
@@ -203,7 +198,7 @@ public class ChatCommandsTest {
     public void selectionIsLocalToSplitPane() throws Exception {
         chat.prompt.setText("기존 초안");
         a.split(first);
-        await(() -> a.secondary.isInstant());
+        await(() -> first.equals(a.secondary.sid()));
         Chat other = a.secondary;
         other.prompt.requestFocus();
         other.prompt.setText("/");

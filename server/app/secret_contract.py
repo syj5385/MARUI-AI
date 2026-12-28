@@ -6,7 +6,7 @@ KINDS = ("username", "password", "api_key", "access_token", "ssh_key", "certific
 FIELD = re.compile(r"[a-z][a-z0-9_]{0,47}")
 GUIDE = """For credentials declare secret_fields (1..12 objects: id, label, kind, purpose,
 optional required default true and binding). Default binding=tool is a persistent vault field for accounts.
-General/Instant only: binding=attachment for a single upload (declare gateway.file.input), binding=session
+General only: binding=attachment for a single upload (declare gateway.file.input), binding=session
 for a named non-file target in this session. One temporary binding kind per tool, optionally mixed with
 tool fields configured separately in settings. Temporary fields require interactive consent every run.
 Use a nonsecret alias as target_field (required string property in input_schema for the stable

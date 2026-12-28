@@ -49,7 +49,7 @@ def run(flow,h,n):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_auto_boundary_14_inputs(server,monkeypatch,channel):
     flow,h=await setup(server,monkeypatch,channel)
     assert (await server.put(BASE,headers=KEY,json={"mode":"auto"})).is_success

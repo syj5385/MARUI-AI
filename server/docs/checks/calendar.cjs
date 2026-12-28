@@ -8,7 +8,7 @@ const session = (n, name, extra = {}) => ({
   session_id: "sess_" + String(n).repeat(32), name, status: "active",
   backend: "codex", model: "test", ...extra,
 });
-const instant = session(1, "Instant", { instant: true });
+const recentChat = session(1, "최근 대화", { });
 const first = session(2, "첫 대화"), second = session(3, "다음 대화");
 const service = session(4, "서비스 기록", { channel_type: "managed_service" });
 const sessions = [first, second, service];
@@ -33,9 +33,9 @@ async function check(browser, android) {
   }
   await page.route("**/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
-    const item = [instant, ...sessions].find(s => path.split("/")[3] === s.session_id);
+    const item = [recentChat, ...sessions].find(s => path.split("/")[3] === s.session_id);
     let json = { data: [], next_offset: null, services: [], settings: {} };
-    if(path.endsWith("/automation/overview")) json.sessions=[instant,first];
+    if(path.endsWith("/automation/overview")) json.sessions=[recentChat,first];
     if(path.endsWith("/automation/calendar")){
       const b=route.request().postDataJSON();
       if(b.action==="list") json={personal,tools,items:entries,month:b.month};
@@ -51,14 +51,14 @@ async function check(browser, android) {
     if (path === "/v1/capabilities") json = { agent_backends: ["codex"] };
     if (path === "/v1/models") json.data = [{ id: "test", name: "test", default: true, image_input:true }];
     if (path === "/v1/sessions") json = route.request().method() === "POST" ? first : { data: sessions, next_offset: null };
-    if (path === "/v1/sessions/instant") json = instant;
+    if (path === "/v1/sessions/latest-general") json = recentChat;
     if (item && path.endsWith(item.session_id)) json = item;
     if (item && path.endsWith("/history")) json.data = [{ status: "completed", message: { content: item.name + " 답변" } }];
     return route.fulfill({ json });
   });
   page.on("pageerror",e=>console.error(e));
   await page.goto(chat);
-  await page.getByText("Instant 답변", {exact:true}).waitFor();
+  await page.getByText("최근 대화 답변", {exact:true}).waitFor();
   const click=sel=>android?page.tap(sel):page.click(sel);
   await click("#show-calendar");
   await page.waitForSelector("#cal-days button");

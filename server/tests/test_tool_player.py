@@ -30,7 +30,7 @@ def test_stream_schema():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_tool_player(server,monkeypatch,channel):
     flow=await context(server,channel)
     db=flow.db

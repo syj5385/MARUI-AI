@@ -22,7 +22,7 @@ function fragment(a,b){
       fragment("function bindDropdown","// The composer keeps"),
       fragment("const vaultPath=","function approvedPackagesPanel"),
       'const compactSettings=matchMedia("(max-width:40rem)"),describe=e=>e.message;',
-      'const tool={name:"Device",version:"1".repeat(64),id:"t",target:"device",scopes:[{id:"chat",name:"일반 · Instant"}],fields:[{label:"Password",kind:"password",purpose:"인증",required:true,id:"password"}]};',
+      'const tool={name:"Device",version:"1".repeat(64),id:"t",target:"device",scopes:[{id:"chat",name:"일반 대화"}],fields:[{label:"Password",kind:"password",purpose:"인증",required:true,id:"password"}]};',
       'const data={revision:"one",tools:[tool],items:[],links:[],schedules:[]};let calls=0;',
       'async function api(path,method,body){if(method==="POST"){if(body.mode!=="auto"||body.values.password!=="synthetic")throw Error("wrong values");calls++;}return data;}',
       'document.querySelector("main").append(vaultPanel("t"));'

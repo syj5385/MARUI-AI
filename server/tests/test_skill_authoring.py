@@ -69,7 +69,7 @@ def test_edit_keeps_metadata_and_updates_related_files_together():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_authoring_in_visible_contract_and_saved_skill(server,monkeypatch,channel):
     flow=await context(server,channel)
     async def no_packages(*args):return {}

@@ -3,7 +3,7 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 
-async function check(browser, width, height, instant) {
+async function check(browser, width, height) {
   const mobile = width < 900;
   const page = await browser.newPage({viewport:{width,height}, isMobile:mobile, hasTouch:mobile,
     timezoneId:"Asia/Seoul", ignoreHTTPSErrors:true, serviceWorkers:"block",
@@ -12,14 +12,14 @@ async function check(browser, width, height, instant) {
   const errors = [], writes = [];
   page.on("pageerror", err => errors.push(err.message));
   const sid = "sess_" + "1".repeat(32);
-  const session = {session_id:sid, name:"뉴스", backend:"codex", model:"test", status:"active", instant};
+  const session = {session_id:sid, name:"뉴스", backend:"codex", model:"test", status:"active"};
   const date = minute => "2026-12-18T03:" + minute + ":00Z";
   const turn = (m, question, answer) => ({turn_id:"turn_"+String(m).repeat(16), status:"completed",
     input:{content:question}, message:{content:answer}, created_at:date(m), completed_at:date(m+1)});
   const first = turn(52,"오늘의 뉴스 찾아줘.","검색을 시작했어요."),
         next = turn(55,"다음 질문입니다.","두 번째 답변입니다."),
         last = turn(58,"새 질문입니다.","세 번째 답변입니다.");
-  let history = [first, next], paged = false;
+  let history = [first, next];
   const news = {job_id:"news", name:"news_search", turn_id:first.turn_id, created:date(53), status:"running"};
   const manual = {job_id:"manual", name:"직접 실행", turn_id:null, created:date(54), status:"completed", finished:date(57)};
   const late = {...news, job_id:"late", name:"추가 검색", created:date(56),
@@ -40,11 +40,10 @@ async function check(browser, width, height, instant) {
     if (path === "/v1/capabilities") json={agent_backends:["codex"]};
     if (path === "/v1/models") json.data=[{id:"test",name:"test",default:true}];
     if (path === "/v1/sessions") json.data=[session];
-    if (path.endsWith(sid) || path.endsWith("/instant")) json=session;
+    if (path.endsWith(sid) || path.endsWith("/latest-general")) json=session;
     if (path.endsWith("/history")) {
       if (mobile) await new Promise(resolve => setTimeout(resolve,100));
-      json.data = paged ? (url.searchParams.get("before")==="2"?[first]:history.slice(1)) : history;
-      if (paged && json.data[0]===next) json.before=2;
+      json.data = history;
     }
     if (path.endsWith("/tool-jobs")) {
       if (!mobile) await new Promise(resolve => setTimeout(resolve,100));
@@ -91,34 +90,23 @@ async function check(browser, width, height, instant) {
   jobs=[news];
   await page.evaluate(()=>refreshToolJobs());
   await page.locator('[data-job="late"]').waitFor({state:"detached"});
-  if (process.env.SHOTS && !instant && height>500) {
+  if (process.env.SHOTS && height>500) {
     await summary.click();
     await page.screenshot({path:process.env.SHOTS+"/"+width+".png"});
   }
-  paged=instant;
-  if (paged) await page.addInitScript(() => {
-    document.addEventListener("DOMContentLoaded", () => {
-      document.getElementById("history").style.maxHeight = "180px";
-    });
-  });
   await page.reload();
   await page.getByText(last.message.content,{exact:true}).waitFor();
-  if (paged) {
-    await page.evaluate(()=>refreshToolJobs());
-    assert.equal(await card.count(),0);
-    await page.locator("#history").evaluate(history => { history.scrollTop = 0; });
-  }
   await card.waitFor();
   assert.deepEqual(await order(),["user","assistant","news","user","assistant","user","assistant"]);
   assert.equal(await page.evaluate(()=>document.querySelector("#history").scrollWidth<=document.querySelector("#history").clientWidth+1),true);
   assert.deepEqual(writes.filter(path=>path.includes("/tool-jobs")),[]);
   assert.deepEqual(errors,[]);
-  console.log("PASS",width,height,instant?"Instant":"general");
+  console.log("PASS",width,height,"general");
   await page.close();
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN});
   try {
-    for(const instant of [false,true]) for(const [w,h] of [[1280,860],[390,844],[740,360]]) await check(browser,w,h,instant);
+    for(const [w,h] of [[1280,860],[390,844],[740,360]]) await check(browser,w,h);
   } finally { await browser.close(); }
 })().catch(err=>{console.error(err); process.exitCode=1;});

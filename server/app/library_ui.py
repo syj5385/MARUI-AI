@@ -44,7 +44,7 @@ async def session_rows(db, owner, sid=None):
         return
     config = await tool_policy.settings(db, owner)
     rows = await db.all("""
-        SELECT t.*,s.name title,s.instant,s.backend,s.managed_service_id rid,
+        SELECT t.*,s.name title,s.backend,s.managed_service_id rid,
                m.service_id,p.display_name,p.skill_ids,p.revision profile_revision
         FROM session_sources t JOIN sessions s USING(session_id)
         LEFT JOIN managed_services m ON m.registration_id=s.managed_service_id AND m.owner_id=s.owner_id
@@ -55,7 +55,7 @@ async def session_rows(db, owner, sid=None):
         ORDER BY s.last_used_at DESC,t.name""", (owner, sid, sid))
     for row in rows:
         rid = row["rid"]
-        channel = "service:"+rid if rid else "instant" if row["instant"] else "general"
+        channel = "service:"+rid if rid else "general"
         if channel != row["channel"] or not client[row["backend"]+"_access"]:
             continue
         if rid:
@@ -96,7 +96,7 @@ async def list_sessions(db, owner):
             FROM session_documents d JOIN sessions s USING(session_id)
             JOIN session_skill_versions v USING(session_id,skill_id,revision)
             WHERE s.owner_id=? AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.managed_service_id IS NULL
-            AND s.service_connection_id IS NULL AND d.channel=CASE WHEN s.instant THEN 'instant' ELSE 'general' END""",(owner,)):
+            AND s.service_connection_id IS NULL AND d.channel='general'""",(owner,)):
             if not client[row["backend"]+"_access"] or tool_policy.mode(cfg,"gateway.tool_develop",row["channel"])=="disabled":
                 continue
             skill=json.loads(row["body"])

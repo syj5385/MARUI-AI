@@ -129,7 +129,7 @@ public class ImprovementsTest {
             a.findViewById(R.id.login).setVisibility(View.GONE);
             a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
             a.primary.open(first);
-            await(() -> a.primary.isInstant());
+            await(() -> first.equals(a.primary.sid()));
             measurePanes(840);
             assertEquals(View.GONE, a.primary.view.findViewById(R.id.speech).getVisibility());
             a.split(second);

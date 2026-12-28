@@ -21,7 +21,7 @@ async function check(browser, width, height) {
     });
   }
   const session = { session_id: "sess_" + "1".repeat(32), name: "테스트", status: "active", backend: "codex", model: "test0" };
-  const instant = { ...session, session_id: "sess_" + "2".repeat(32), instant: true };
+  const recentChat = { ...session, session_id: "sess_" + "2".repeat(32) };
   await page.route("**/v1/**", route => {
     const req = route.request(), path = new URL(req.url()).pathname;
     let json = { data: [], services: [], settings: {} };
@@ -30,7 +30,7 @@ async function check(browser, width, height) {
       id: "test" + i, name: "모델 " + i, default: i === 0,
     }));
     if (path === "/v1/sessions") json = { data: [session], next_offset: null };
-    if (path.endsWith("/instant") || path.endsWith(instant.session_id)) json = instant;
+    if (path.endsWith("/latest-general") || path.endsWith(recentChat.session_id)) json = recentChat;
     if (path === "/v1/settings/general" && req.method() === "PUT") {
       json = req.postDataJSON();
       saves.push(json.default_model);

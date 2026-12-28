@@ -6,6 +6,8 @@ main{display:grid;grid-template-columns:222px minmax(0,1fr);max-width:1380px;mar
 @media print{nav,.top,.toc{display:none}main{display:block}article{margin:0;border:0;padding:0;break-before:page}table{font-size:10pt;min-width:0}tr{break-inside:avoid}pre{white-space:pre-wrap;color:#222;background:#eee}.scroll{overflow:visible}}
 </style><main><nav id="menu"><strong>Marui AI</strong><small>모바일 설계 · 2026.12.21</small><a href="#c0"><b>00</b>설계 개요</a><a href="#c1"><b>01</b>대화와 탐색</a><a href="#c2"><b>02</b>설정 전체 목록</a><a href="#c3"><b>03</b>첨부·카드·승인</a><a href="#c4"><b>04</b>서버 연동</a><a href="#c5"><b>05</b>Android와 iOS</a><a href="#c6"><b>06</b>구현과 검수</a><a href="#c7"><b>07</b>화면 38장</a><a href="#c8"><b>08</b>HTTP 경로 색인</a></nav><div style="min-width:0"><article id="c0"><div class="eyebrow">MARUI &nbsp; / &nbsp; 설계 개요</div><h1>Marui 네이티브 채팅 앱 설계서</h1><div class="toc"><a href="#s0-1">설계서 읽는 순서</a><a href="#s0-2">핵심 화면 흐름</a><a href="#s0-3">구현 전에 알아둘 결정</a><a href="#s0-4">구현용 자료</a><a href="#s0-5">원본을 찾는 방법</a></div>
 <p>2026년 12월 21일 15시 14분 KST 기준 · Android 우선 구현, iOS 공통 동작 기준</p>
+<p>최초 설계 당시의 기록입니다. 현재 대화와 알림 동작은 <a href="../../MaruiAndroidNative/README.md">네이티브 앱 안내</a>와 <a href="../../client-dev.md">현재 API</a>를 확인하세요.</p>
+
 <p><strong>첫 버전의 목표는 기존 사용자가 같은 위치에서 같은 조작으로 같은 결과를 얻는 것이다.</strong> Android는 XML과 LinearLayout 중심의 네이티브 화면으로 만든다. iOS도 아래 화면 ID와 상태 전이, 서버 계약, 검수 시나리오를 사용한다. 현재 단계는 설계이며 앱 구현과 배포는 포함하지 않는다.</p>
 <h2 id="s0-1">설계서 읽는 순서</h2>
 <div class="scroll"><table>

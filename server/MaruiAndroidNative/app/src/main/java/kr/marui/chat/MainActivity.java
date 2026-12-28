@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
     GatewayKeyStore keys;
     String mobileScope = "";
     SharedPreferences account;
-    JSONObject instant = obj(), general = obj();
+    JSONObject general = obj();
     private View login, shell;
     LinearLayout panes;
     Chat primary, secondary;
@@ -450,7 +450,6 @@ public final class MainActivity extends Activity {
         media = new Media(this);
         account = null;
         general = obj();
-        instant = obj();
         pendingSession = "";
         shell.setVisibility(View.GONE);
         login.setVisibility(View.VISIBLE);

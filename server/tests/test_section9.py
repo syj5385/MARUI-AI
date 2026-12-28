@@ -74,7 +74,7 @@ async def test_disabled_and_mixed(server,monkeypatch):
     assert (await flow.call(dict(action="source",tool_id=second.tool_id,version=second.version)))[0]
     assert not (await flow.call(dict(action="run",tool_id=second.tool_id,version=second.version,arguments={"n":2})))[0]
     assert not await db.one("SELECT 1 FROM tool_jobs")
-    cfg[second.tool_id]["links"]=["instant"]
+    cfg[second.tool_id]["links"]=[]
     await db.run("UPDATE tool_rules SET rules=? WHERE owner_id='first'",(encoded(cfg),))
     assert not (await flow.handle(dict(action="skill_list")))["skills"]
     assert not (await flow.call(dict(action="source",tool_id=second.tool_id,version=second.version)))[0]
@@ -96,7 +96,7 @@ async def check(flow,channel):
     assert skill["content"].endswith("new guide")
     assert {"path":"references/guide.md","content":"new data"} in skill["files"]
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_restore_doc(server,monkeypatch,channel):
     flow,first=await make_session(server,monkeypatch,channel)
     latest=await flow.handle(dict(action="repair",tool_id=first['tool_id'],version=first['version'],tests=ARGS['tests'],source=ARGS['source']+"\n# v2"))
@@ -106,7 +106,7 @@ async def test_restore_doc(server,monkeypatch,channel):
     assert ok and json.loads(raw)["version"]==first["version"],raw
     await check(flow,channel)
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_race_doc(server,monkeypatch,channel):
     flow,first=await make_session(server,monkeypatch,channel)
     called=[]
@@ -129,7 +129,7 @@ async def test_race_doc(server,monkeypatch,channel):
     await check(flow,channel)
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_document_promotion(server,channel):
     flow=await context(server,channel)
     req=dict(action="skill_create",name="정리",description="업무 결산",instructions="문서 참조 [안내](references/absent.md)")

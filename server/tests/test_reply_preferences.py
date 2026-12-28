@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app import instant, reply_preferences as prefs, vault
+from app import auxiliary as helpers, reply_preferences as prefs, vault
 from app.artifacts import ArtifactOutput
 from test_gateway import FAKE, KEY, OTHER, server, session
 
@@ -48,29 +48,27 @@ def with_backend(server, tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("is_instant", [False, True])
-async def test_personal_final_cards(server, tmp_path, monkeypatch, is_instant):
+async def test_personal_final_cards(server, tmp_path, monkeypatch ):
     with_backend(server, tmp_path)
     db = server.gateway.db
-    path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-            if is_instant else await session(server))
+    path = (await session(server))
     db.general_context.write_markdown("first", "USER.md", "개인 선호 확인")
     db.general_context.write_markdown("second", "USER.md", "OTHER_KEY_MARKER_9911")
     calls = []
-    original = instant.auxiliary
+    original = helpers.auxiliary
 
-    async def decide(service, turn, text, *, instructions=instant.SUMMARIZE):
+    async def decide(service, turn, text, *, instructions=helpers.SUMMARIZE):
         if instructions != prefs.DECISION:
             return await original(service, turn, text, instructions=instructions)
         data = json.loads(text)
         assert data["request"] == "plan-card-implicit"
-        assert data["channel"] == ("instant" if is_instant else "general")
+        assert data["channel"] == ('general')
         assert data["USER.md"] == "개인 선호 확인"
         assert "<p>" not in text and "OTHER_KEY_MARKER_9911" not in text
         calls.append(data)
         return '{"show":[0]}'
 
-    monkeypatch.setattr(instant, "auxiliary", decide)
+    monkeypatch.setattr(helpers, "auxiliary", decide)
     for kind in ("on", "off", "implicit", "step"):
         res = await server.post(path+"/chat", headers=KEY, json={"message":"plan-card-"+kind,"plan_mode":False})
         assert res.status_code == 200, res.text
@@ -96,7 +94,7 @@ async def test_linked_html_result_once(server, monkeypatch):
     out = ArtifactOutput()
     out.catalog = {}
     turn = dict(owner_id="first",session_id="s",turn_id="t",artifact_output=out,backend="codex",model="test",
-                input=json.dumps("뉴스"),instant=True,document_snapshots={"USER.md":"뉴스는 카드로"})
+                input=json.dumps("뉴스"),document_snapshots={"USER.md":"뉴스는 카드로"})
     script = dict(name="custom_renderer",version="v",id="tool",spec={"inputSchema":{"type":"object"}},
                   html_result=prefs.html_contract({"properties":{"html":{"type":"string"}}}))
     monkeypatch.setattr(vault,"approve",AsyncMock(return_value=None))
@@ -123,7 +121,7 @@ async def test_no_implicit_display_on_invalid_choice(server,monkeypatch):
     out=ArtifactOutput()
     out.catalog={}
     out.files["a.html"]=b"data"
-    monkeypatch.setattr(instant,"auxiliary",AsyncMock(return_value='{"show":[true]}'))
+    monkeypatch.setattr(helpers,"auxiliary",AsyncMock(return_value='{"show":[true]}'))
     await prefs.resolve(server.gateway,turn,out)
     assert not out.display and out.preference_error and out.files=={"a.html":b"data"}
 
@@ -150,7 +148,7 @@ async def test_tool_html_choices(server, monkeypatch, choice):
     if choice == "copy":
         out.finish(out.start+'{"name":"reply.html","encoding":"text","preview":true}\n<main>news</main>\n'+out.end)
     model = AsyncMock(return_value='{"show":[]}' if choice == "none" else '{"show":[0]}')
-    monkeypatch.setattr(instant, "auxiliary", model)
+    monkeypatch.setattr(helpers, "auxiliary", model)
     await prefs.resolve(server.gateway, turn, out)
     assert len(out.files) == (0 if choice == "none" else 1)
     assert bool(out.display) == (choice in ("display","omit","copy"))
@@ -184,24 +182,22 @@ async def test_step_card_reuses_exact_file(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("is_instant", [False, True])
-async def test_recover_completed_tool_after_bad_marker(server, monkeypatch, is_instant):
+async def test_recover_completed_tool_after_bad_marker(server, monkeypatch ):
     """Exercise actual completion, persisted card, original bytes and cross-key protection."""
     gw = server.gateway
     db = gw.db
-    path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-            if is_instant else await session(server))
+    path = (await session(server))
     db.general_context.write_markdown("first", "USER.md", "HTML은 항상 카드")
     original = gw.finish_generated
-    review = instant.auxiliary
+    review = helpers.auxiliary
     seen = []
 
-    async def decide(service, turn, text, *, instructions=instant.SUMMARIZE):
+    async def decide(service, turn, text, *, instructions=helpers.SUMMARIZE):
         if instructions != prefs.DECISION:
             return await review(service, turn, text, instructions=instructions)
         info = json.loads(text)
         assert info["USER.md"] == "HTML은 항상 카드" and "article body" not in text
-        assert info["channel"] == ("instant" if is_instant else "general")
+        assert info["channel"] == ('general')
         assert info["files"] == [{"name":"result-1.html","tool":"renderer"}]
         seen.append("review")
         return '{"show":[0]}'
@@ -214,7 +210,7 @@ async def test_recover_completed_tool_after_bad_marker(server, monkeypatch, is_i
         await original(turn, state, **fields)
 
     monkeypatch.setattr(gw, "finish_generated", broken_marker)
-    monkeypatch.setattr(instant, "auxiliary", decide)
+    monkeypatch.setattr(helpers, "auxiliary", decide)
     response = await server.post(path+"/chat", headers=KEY, json={"message":"show article"})
     assert response.status_code == 200, response.text
     item, = response.json()["message"]["attachments"]
@@ -251,7 +247,7 @@ async def test_staged_html_recovery_modes(server, monkeypatch, mode):
     decision = {"file_only":'{"show":[], "download":[0]}', "conflict":'{"show":[0],"download":[0]}',
                 "reject":'{"show":[]}'}.get(mode,'{"show":[0]}')
     check = AsyncMock(return_value=decision,side_effect=TimeoutError if mode=="timeout" else None)
-    monkeypatch.setattr(instant,"auxiliary",check)
+    monkeypatch.setattr(helpers,"auxiliary",check)
     await prefs.resolve(server.gateway,turn,out)
     assert check.await_count == int(mode not in ("display","download","suffix","empty"))
     if mode in ("conflict","reject","timeout"):
@@ -267,7 +263,7 @@ async def test_bad_block_without_staged_result_is_not_repaired(server,monkeypatc
     out.catalog={}
     out.finish(out.start+'{"display":"result-1.html"}>>>\n'+out.end)
     check=AsyncMock()
-    monkeypatch.setattr(instant,"auxiliary",check)
+    monkeypatch.setattr(helpers,"auxiliary",check)
     await prefs.resolve(server.gateway,{},out)
     assert out.invalid_preview and not out.files
     check.assert_not_awaited()

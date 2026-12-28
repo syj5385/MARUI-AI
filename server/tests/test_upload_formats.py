@@ -47,10 +47,8 @@ def document():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
-async def test_upload_recall(server, instant):
-    path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-            if instant else await session(server))
+async def test_upload_recall(server):
+    path = (await session(server))
     items = [document(), audio(), archive(), dict(name="test.js", kind="text", text="const 확인 = 1;")]
     result = await server.post(path+"/chat", headers=KEY, json={
         "message": 'chat-upload:{"offset":12000}', "attachments": items})
@@ -75,7 +73,8 @@ async def test_upload_recall(server, instant):
     other = dict(turn, owner_id="second")
     assert (await uploads.read(db, other, {"ref":listed[0]["ref"]}))["error"] == "attachment_unavailable"
     history = (await server.get(path+"/history", headers=KEY)).json()["data"][0]["input"]
-    assert all(set(f) == {"name","kind"} for f in history["attachments"])
+    assert all(set(f) == {"name","kind","url"} and f["url"] == f"{path}/turns/{tid}/uploads/{i}"
+               for i,f in enumerate(history["attachments"]))
 
 
 @pytest.mark.parametrize("item,code", [
@@ -135,14 +134,12 @@ def test_excel_encryption_detection():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
-async def test_encrypted_excel_upload_and_tool_input(server, instant, monkeypatch):
+async def test_encrypted_excel_upload_and_tool_input(server, monkeypatch):
     from types import SimpleNamespace
     from app import tool_io
     from app.sheets_mcp_client import SheetsMcpError
 
-    path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-            if instant else await session(server))
+    path = (await session(server))
     name = "비공개.XLSX"
     data = locked_book()
     request = file("document", name, data)
@@ -156,7 +153,7 @@ async def test_encrypted_excel_upload_and_tool_input(server, instant, monkeypatc
     tid = await post([request, document()])
     db = server.gateway.db
     job = dict(session_id=path.split("/")[-1], owner_id="first", turn_id=tid,
-               channel="instant" if instant else "general")
+               channel='general')
     row = await db.one("SELECT input FROM turns WHERE turn_id=?", (tid,))
     assert request["data"][:120] not in row["input"]
     turn = dict(job, input=row["input"])

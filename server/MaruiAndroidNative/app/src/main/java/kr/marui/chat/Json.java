@@ -73,7 +73,7 @@ final class Json {
     }
 
     static String title(JSONObject s) {
-        return s.optBoolean("instant") ? "Instant" : str(s, "name", "이름 없는 대화");
+        return str(s, "name", "이름 없는 대화");
     }
 
     static String backend(String id) {

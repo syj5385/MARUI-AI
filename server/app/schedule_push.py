@@ -66,7 +66,7 @@ async def native_notifications(db, owner, after):
              "body": notification_body(cfg, r["preview"], r["failed"]),
              **({"result":r["turn_id"]} if r["kind"] in ("schedule_result","schedule_failure","tool_result","tool_failure") else {})}
             for r in rows if (r["requested"] is None or (r["requested"] and cfg.notify_requested))
-            and (not quiet(cfg, now) or (cfg.exception and r["kind"] != "proactive"))
+            and (not quiet(cfg, now) or cfg.exception)
             and (r["kind"] not in ("tool_result","tool_approval","tool_failure","tool_pause") or
                  await can_notify(db,owner,r["turn_id"],r["session_id"]))]}
 
@@ -91,7 +91,7 @@ async def send_pending(db):
                 continue
             failed = msg["kind"] in ("tool_failure","tool_pause","schedule_failure") or (msg["service_status"] or msg["status"]) in ("failed", "timed_out", "unknown", "cancelled")
             if ((failed and not cfg.failure) or (cfg.skip_open and msg["seen"])
-                    or (quiet(cfg, now) and (not cfg.exception or msg["kind"] == "proactive"))):
+                    or (quiet(cfg, now) and not cfg.exception)):
                 continue
             if await db.one("SELECT 1 FROM session_notifications WHERE session_id=? AND push=0", (msg["session_id"],)):
                 continue

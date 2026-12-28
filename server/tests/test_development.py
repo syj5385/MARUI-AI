@@ -10,19 +10,14 @@ from test_gateway import KEY, OTHER, server, session
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [False, True])
-async def test_development_handoff(server, instant):
+async def test_development_handoff(server):
     created = await server.post("/v1/managed-services", headers=KEY, json={"service_id":"terminal","model":"test"})
     assert created.status_code == 201, created.text
     profile = created.json()
     assert profile["display_name"] == "개발 에이전트" and profile["skill_ids"] == ["terminal"]
     assert profile["instructions"] == development.DEFAULT
-    if instant:
-        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-        path = "/v1/sessions/" + sid
-    else:
-        path = await session(server)
-        sid = path.split("/")[-1]
+    path = await session(server)
+    sid = path.split("/")[-1]
     for message in ["unrelated", "dark mode"]:
         res = await server.post(path+"/chat", headers=KEY,json={"message":message})
         assert res.status_code == 200, res.text
@@ -54,12 +49,6 @@ async def test_development_handoff(server, instant):
             await development.verify(db, dict(source,owner_id="second"), task)
         with pytest.raises(ValueError):
             await development.verify(db,source,{"request":"x","development_context":{"references":[{"role":"user","quote":"응답 dark mode"}]}})
-    if instant:
-        await server.delete("/v1/sessions/instant/history",headers=KEY)
-        async with db.lock:
-            assert not await db.one("SELECT project FROM terminal_projects WHERE session_id=?", (sid,))
-            with pytest.raises(ValueError):
-                await development.verify(db, source, task)
 
 
 @pytest.mark.parametrize("ctx", [

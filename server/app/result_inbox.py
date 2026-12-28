@@ -12,7 +12,11 @@ async def space(db, owner, origin=None):
                               WHERE owner_id=? AND purpose='results'""",(owner,))
         if found:
             return found["session_id"]
-    template=origin or await db.one("SELECT * FROM sessions WHERE owner_id=? ORDER BY instant DESC,created_at LIMIT 1",(owner,))
+    template=origin or await db.one("SELECT * FROM sessions WHERE owner_id=? ORDER BY created_at LIMIT 1",(owner,))
+    if not template and not origin:
+        # A calendar survives the deletion of its last conversation. Storage never runs a model.
+        template = await db.one("""SELECT owner_id,'codex' model,'codex' backend,NULL reasoning_effort
+                                   FROM clients WHERE owner_id=?""", (owner,))
     if not template or template["owner_id"]!=owner:
         raise ValueError("예약 작업의 소유자를 확인할 수 없습니다.")
     sid=uid("sess")
@@ -59,7 +63,7 @@ async def preserve(db,source,tid):
 
 
 async def migrate(db):
-    # Include old results predating Instant-only delivery. Never move approvals or outbox sources.
+    # Never move approvals or outbox sources.
     rows=await db.all("""SELECT t.turn_id,s.owner_id,r.source_turn_id FROM schedule_results r
         JOIN turns t USING(turn_id) JOIN sessions s USING(session_id) JOIN automation_messages a USING(turn_id)
         WHERE NOT EXISTS (SELECT 1 FROM automation_spaces z WHERE z.session_id=t.session_id)
@@ -75,7 +79,7 @@ async def migrate(db):
         await db.run("UPDATE scheduled_tool_runs SET target=? WHERE delivery_turn=?",(sid,tid))
         await db.run("UPDATE android_events SET session_id=? WHERE turn_id=? AND notice IS NOT NULL",(sid,tid))
     for s in await db.all("""SELECT DISTINCT s.* FROM sessions s JOIN schedules q USING(session_id)
-        WHERE s.status IN ('closed','expired','unavailable') AND s.instant=0 AND s.ephemeral=0
+        WHERE s.status IN ('closed','expired','unavailable') AND s.ephemeral=0
         AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND q.status IN ('active','paused')"""):
         if not await has_pending(db,s["session_id"]):
             await detach(db,s)
@@ -111,7 +115,10 @@ def routes(app,service,dependency,current_turn,error,base):
         async with db.lock:
             where={"unread":" AND a.seen=0","failed":" AND "+FAILED,"all":""}[category]
             rows=await db.all("""SELECT t.turn_id,t.ordinal,a.ready,a.seen,
-                COALESCE(r.title,json_extract(q.spec,'$.title'),CASE WHEN a.kind='message' THEN '예약 알림' ELSE '예약 실행' END) AS title,
+                COALESCE(r.title,json_extract(q.spec,'$.title'),CASE
+                    WHEN a.kind='tool_maintenance' THEN '도구 관리'
+                    WHEN a.kind='schedule_result' AND sr.source_turn_id IS NULL THEN '일정 알림'
+                    WHEN a.kind='message' THEN '예약 알림' ELSE '예약 실행' END) AS title,
                 substr(t.output,1,140) summary, EXISTS(SELECT 1 FROM reply_artifacts x WHERE x.turn_id=t.turn_id) files,
                 """+FAILED+" AS failed "+SOURCE+where+" AND t.ordinal<? ORDER BY t.ordinal DESC LIMIT 101",
                 (owner,min(max(before,0),9223372036854775807)))

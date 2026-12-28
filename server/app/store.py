@@ -41,7 +41,7 @@ CATALOG_SCHEMA = """CREATE TABLE IF NOT EXISTS skill_catalogs (
     ledger_profile TEXT CHECK(ledger_profile IS NULL OR json_valid(ledger_profile))
 );"""
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS instant_cleanup (sid TEXT PRIMARY KEY, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS auxiliary_cleanup (sid TEXT PRIMARY KEY, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS clients (
     owner_id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
     enabled INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS session_notifications (
 );
 CREATE TABLE IF NOT EXISTS automation_settings (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
-    config TEXT NOT NULL, checked REAL DEFAULT 0, sent REAL DEFAULT 0, today TEXT, count INTEGER DEFAULT 0
+    config TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS automation_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
@@ -764,7 +764,7 @@ CREATE TABLE IF NOT EXISTS lab_settings (
 );
 """
 
-SCHEMA_VERSION = 55
+SCHEMA_VERSION = 56
 
 
 def uid(prefix):
@@ -995,16 +995,13 @@ class Store:
                 await self.db.execute("PRAGMA user_version=34")
             if version < 35:
                 for table, definitions in (
-                    ("sessions", ("instant INTEGER NOT NULL DEFAULT 0", "context_minutes INTEGER DEFAULT 30",
-                                  "context_limit INTEGER DEFAULT 32768", "context_start INTEGER DEFAULT 0",
-                                  "context_summary TEXT")),
+                    ("sessions", ("context_start INTEGER DEFAULT 0",)),
                     ("turns", ("context_event TEXT", "context_tokens INTEGER")),
                 ):
                     columns = {c["name"] for c in await self.all(f"PRAGMA table_info({table})")}
                     for definition in definitions:
                         if definition.split()[0] not in columns:
                             await self.db.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
-                await self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS instant_owner ON sessions(owner_id) WHERE instant=1")
                 await self.db.execute("PRAGMA user_version=35")
             if version < 36:
                 if not any(c["name"] == "backend_message" for c in await self.all("PRAGMA table_info(turns)")):
@@ -1041,7 +1038,7 @@ class Store:
             if version < 43:
                 await self.run("""CREATE TABLE IF NOT EXISTS runner_channels (
                     owner_id TEXT NOT NULL REFERENCES clients(owner_id) ON DELETE CASCADE,
-                    channel TEXT NOT NULL CHECK(channel IN ('general','instant')),
+                    channel TEXT NOT NULL CHECK(channel='general'),
                     connected INTEGER NOT NULL CHECK(connected IN (0,1)), PRIMARY KEY(owner_id,channel))""")
                 await self.run("PRAGMA user_version=43")
             if version < 44:
@@ -1218,8 +1215,10 @@ class Store:
                 WHEN NEW.enabled<OLD.enabled OR (OLD.role='operator' AND NEW.role!='operator')
                 BEGIN UPDATE vault_links SET stamp='',revision=hex(randomblob(16))
                     WHERE owner_id=OLD.owner_id; END""")
-            from .tool_policy import upgrade_chat_links
-            await upgrade_chat_links(self)
+            if version < 56:
+                from .migrate_v56 import migrate
+                await migrate(self)
+                await self.run("PRAGMA user_version=56")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")
                 or await self.one("SELECT 1 FROM android_devices LIMIT 1")

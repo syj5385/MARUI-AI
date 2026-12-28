@@ -111,7 +111,7 @@
     panel.open=false;
     panel.replaceChildren();
     if(!info) return;
-    const channels=info.channels.map(c=>c==="general"?"일반 대화":c==="instant"?"Instant":"서비스");
+    const channels=info.channels.map(c=>c==="general"?"일반 대화":"서비스");
     if(info.service_linked) channels.push("서비스");
     const scope=[...new Set(channels)].join(" · ")||"연결 없음";
     panel.append(node("summary","",originLabel(info.origin)+" · "+scope+" · 변경 이력"),

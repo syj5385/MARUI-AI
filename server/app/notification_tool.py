@@ -25,7 +25,7 @@ class Notification(BaseModel):
 
 
 SPEC = tool_spec(NAME,
-    "General and Instant: send one requested immediate Android notification after verifying a task result "
+    "General: send one requested immediate Android notification after verifying a task result "
     "or when explicitly asked now. For background=true in an interactive chat, pass after_job_id from "
     "this turn's receipt to wait for job completion. Use neutral wording without predicting success. "
     "waiting_for_job means registered only. Never rerun a job. "
@@ -54,7 +54,7 @@ async def send(service, turn, signal, arguments):
     db = service.db
     owner, sid, tid = turn["owner_id"], turn["session_id"], turn["turn_id"]
     async with db.tx():
-        row = await db.one("""SELECT s.instant, COALESCE(sn.push,1) AS push,a.kind,p.enabled AS requested FROM turns t
+        row = await db.one("""SELECT  COALESCE(sn.push,1) AS push,a.kind,p.enabled AS requested FROM turns t
             JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
             LEFT JOIN session_notifications sn USING(session_id)
             LEFT JOIN automation_messages a ON a.turn_id=t.turn_id
@@ -68,7 +68,7 @@ async def send(service, turn, signal, arguments):
         if not row or row["kind"] != turn.get("automation_kind") or (row["kind"] and not row["requested"]):
             return tool_policy.denied()
         policy = await tool_policy.settings(db, owner)
-        if tool_policy.mode(policy, "gateway."+NAME, "instant" if row["instant"] else "general") == "disabled":
+        if tool_policy.mode(policy, "gateway."+NAME, "general") == "disabled":
             return tool_policy.denied("tool_disabled")
         if await db.one("""SELECT 1 FROM android_chat_alerts WHERE turn_id=?
                 UNION ALL SELECT 1 FROM android_job_alerts WHERE turn_id=?""", (tid,tid)):
@@ -88,7 +88,7 @@ async def send(service, turn, signal, arguments):
                 return tool_policy.denied()
             job = await db.one("""SELECT status,finished FROM tool_jobs
                 WHERE job_id=? AND owner_id=? AND session_id=? AND turn_id=? AND background=1
-                AND channel IN ('general','instant') AND request_id NOT LIKE 'live:%'
+                AND channel IN ('general') AND request_id NOT LIKE 'live:%'
                 AND request_id NOT LIKE 'scheduled:%' AND request_id NOT LIKE 'card:%'""",
                 (message.after_job_id,owner,sid,tid))
             if not job:

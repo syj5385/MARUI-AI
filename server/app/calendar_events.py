@@ -4,7 +4,7 @@ import json
 import time
 from datetime import datetime, date, timedelta
 
-from . import scheduled_tools, schedules
+from . import scheduled_tools, schedules, result_inbox
 from .calendar_contract import Command, Event, KST
 from .store import encoded, uid
 
@@ -58,7 +58,7 @@ def next_alert(event, skip, now):
 
 
 async def alerts(service, now):
-    # Advancing the cursor and inserting the Instant notification are one transaction.
+    # Advancing the cursor and inserting the inbox notification are one transaction.
     db = service.db
     rows = await db.all("""SELECT e.* FROM calendar_events e JOIN clients c USING(owner_id)
         WHERE c.enabled=1 AND e.alert_at<=? ORDER BY e.alert_at LIMIT 100""",(now,))
@@ -66,18 +66,18 @@ async def alerts(service, now):
         owner = row["owner_id"]
         cfg = await schedules.config(db,owner)
         event = Event.model_validate_json(row["spec"])
-        sid = await scheduled_tools.instant_target(db, owner)
-        muted = not cfg.enabled or not sid or (not cfg.exception and schedules.quiet(cfg,now))
-        if not muted:
-            muted = await db.one("SELECT 1 FROM session_notifications WHERE session_id=? AND enabled=0",(sid,))
+        muted = not cfg.enabled or (not cfg.exception and schedules.quiet(cfg,now))
         late = now-row["alert_at"]
         expired = late > {"skip":60,"hour":3600,"latest":max(60,event.reminder*60)}[cfg.missed]
         if muted and not expired:
             continue
         if not expired:
             at = local(row["alert_at"]+event.reminder*60)
-            await schedules.insert_turn(service,dict(owner_id=owner,session_id=sid,instant=1),
-                "message", f"일정 알림 · {event.title}\n{at:%Y-%m-%d %H:%M} (한국 시간)")
+            sid = await result_inbox.space(db, owner)
+            tid = await scheduled_tools.note(db, sid, "schedule_result",
+                f"일정 알림 · {event.title}\n{at:%Y-%m-%d %H:%M} (한국 시간)", now)
+            await db.run("INSERT INTO schedule_results(turn_id,source_session_id) VALUES(?,?)",
+                         (tid, row["session_id"]))
         await db.run("UPDATE calendar_events SET alert_at=? WHERE event_id=?",
                      (next_alert(event,json.loads(row["skip"]),now),row["event_id"]))
 
@@ -220,11 +220,6 @@ async def handle(db,owner,cmd):
     if event is None:
         raise CalendarError("일정 내용을 확인하세요.")
     if event.reminder is not None:
-        instant = await scheduled_tools.instant_target(db,owner)
-        if not instant:
-            raise CalendarError("알림을 받으려면 먼저 Instant 대화를 열어 주세요.")
-        if await db.one("SELECT 1 FROM session_notifications WHERE session_id=? AND enabled=0",(instant,)):
-            raise CalendarError("Instant 대화의 예약 메시지를 먼저 켜 주세요.")
         if not (await schedules.config(db,owner)).enabled:
             raise CalendarError("예약 및 자동 메시지 설정에서 예약을 켜 주세요.")
         if next_alert(event,skip,time.time()) is None and not (replace and old.start==event.start and old.reminder==event.reminder):

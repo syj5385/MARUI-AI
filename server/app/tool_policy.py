@@ -11,39 +11,14 @@ from . import tool_library as library
 from .store import encoded, utc, digest
 from .tool_history import fingerprint, script_id, target
 
-DEFAULT = {"key": "always", "general": "inherit", "instant": "inherit",
+DEFAULT = {"key": "always", "general": "inherit",
            "services": {}, "links": [], "protected": False, "timeout": 300}
-CHAT_CHANNELS = ("general", "instant")
+CHAT_CHANNELS = ("general",)
 NATIVE = {s["name"]: s for s in library.NATIVE}
 
 
 def chat_install_rule():
     return {"links": list(CHAT_CHANNELS), "key": "on_demand"}
-
-
-async def upgrade_chat_links(db):
-    """Only the old AI installer wrote this sparse rule. Settings saves a full ToolRule."""
-    for row in await db.all("SELECT owner_id,rules FROM tool_rules"):
-        owner = row["owner_id"]
-        rules = json.loads(row["rules"])
-        candidates = {tid for tid, rule in rules.items()
-                      if any(rule == {"links": [ch], "key": "on_demand"} for ch in CHAT_CHANNELS)}
-        if not candidates:
-            continue
-        installed = {r["tool_id"] for r in await db.all(
-            "SELECT DISTINCT tool_id FROM tool_activations WHERE owner_id=? AND reason='ai_build'", (owner,))}
-        pending = candidates & installed
-        if pending:
-            from . import skill_files, tool_history
-            catalog = await skill_files.load(db, owner)
-            changed = False
-            for item in tool_history.scripts(owner, catalog["skills"]):
-                if item.tool_id in pending and set(item.entry.get("operations", [])) <= tool_capabilities.GENERAL:
-                    rules[item.tool_id] = chat_install_rule()
-                    changed = True
-            if changed:
-                await db.run("UPDATE tool_rules SET rules=?,revision=revision+1 WHERE owner_id=?",
-                             (encoded(rules), owner))
 
 
 async def settings(db, owner):
@@ -99,7 +74,7 @@ async def save(db, owner, report, edits, revision, retries=None):
                     raise ValueError
             old=rule(current,tid)
             if set(old["links"])-set(edit["links"]) or any(
-                    edit[k]=="disabled" and old[k]!="disabled" for k in ("key","general","instant")):
+                    edit[k]=="disabled" and old[k]!="disabled" for k in ("key","general")):
                 await db.run("UPDATE execution_preferences SET stamp='',revision=hex(randomblob(16)) WHERE owner_id=? AND tool_id=?",
                              (owner,tid))
             for channel in current["automatic"].get(tid,[]):
@@ -157,7 +132,7 @@ async def decorate(db, owner, report):
         name=spec["name"]
         note="필요할 때 불러오는 도구, 연결한 스크립트 또는 도구 개발 기능이 있는 대화에 자동으로 제공됩니다."
         if name==tool_development.NAME:
-            note=" · ".join(reasons) or "일반·Instant에서 Ubuntu 연결 없이 개발 가능"
+            note=" · ".join(reasons) or "일반 대화에서 Ubuntu 연결 없이 개발 가능"
             note+=". 서비스는 Runner 연결이 필요하며 연결된 등록 도구와 세션 도구의 소스 수정은 추가 승인이 없습니다. 읽기 전용 계획 단계에서는 사용할 수 없습니다."
         report["tools"].append({"id":"gateway."+name,"version":fingerprint(spec),"name":name,
             "kind":"native","source":"Gateway","bindings":[],"configurable":False,
@@ -344,7 +319,7 @@ class Dispatch:
         if self.channel in CHAT_CHANNELS:
             rows = await self.db.all("""SELECT t.name,json_extract(t.skill,'$.id') AS skill_id
                 FROM session_tools t JOIN sessions s USING(session_id)
-                WHERE s.owner_id=? AND t.channel IN ('general','instant')
+                WHERE s.owner_id=? AND t.channel IN ('general')
                 AND (t.session_id<>? OR t.channel<>?)""",
                 (self.owner, self.authoring.turn["session_id"], self.channel))
             if any(script_id(self.owner, r["skill_id"], r["name"]) == tid for r in rows):
@@ -521,11 +496,11 @@ class Dispatch:
                                    validation=check or {"status":"legacy"})
                     from .scheduled_tools import permitted
                     if not self.channel.startswith("service:"):
-                        details["constraints"]["approval"]="first-use consent by declared SDKs, shared across general and Instant; account grants separately verified"
+                        details["constraints"]["approval"]="first-use consent by declared SDKs, shared across general; account grants separately verified"
                     from . import secret_contract
                     temporary=secret_contract.binding(script.entry)
                     if temporary:
-                        details["constraints"]["approval"]="General/Instant only. Use tool_secure_input for "+temporary+" secrets. Confirm each execution. No scheduling."
+                        details["constraints"]["approval"]="General only. Use tool_secure_input for "+temporary+" secrets. Confirm each execution. No scheduling."
                     if "gateway.preview" in details["operations"] and self.channel in CHAT_CHANNELS:
                         details["constraints"]["stream_card"]={"max_seconds":rule(cfg,tid)["timeout"],
                             "format":"preview:true .marui.json with stream {label, tool_id, version, arguments}. Public inputs only. User confirms playback on the card."}

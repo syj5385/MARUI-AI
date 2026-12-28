@@ -37,7 +37,7 @@ async def credential(db,owner,script,tool,channel):
     if vault.secret_contract.binding(script.entry):
         raise ValueError("대화 임시 비밀값을 사용하는 도구는 예약할 수 없습니다.")
     if channel.startswith("service:"):
-        raise ValueError("서비스 전용 계정은 예약에 상속되지 않습니다. 일반 또는 Instant에서 연결하세요.")
+        raise ValueError("서비스 전용 계정은 예약에 상속되지 않습니다. 일반 대화에서 연결하세요.")
     if tool.clock and "{{" in str(tool.arguments.get(script.entry["target_field"],"")):
         raise ValueError("계정과 대상은 고정해야 합니다.")
     if tool.file and tool.file.field==script.entry["target_field"]:
@@ -128,7 +128,7 @@ class Direct(BaseModel):
     # Accept legacy definitions and clients, but never persist per-run consent settings.
     approval: Literal["always","fixed","scope"] | None = Field(default=None,exclude=True)
     hours: int | None = Field(default=None,ge=1,le=168,strict=True,exclude=True)
-    delivery: Literal["inbox","instant","source","session","failure"]="inbox"
+    delivery: Literal["inbox","source","session","failure"]="inbox"
     recipient: str | None = Field(default=None,max_length=100)
     file: FileInput | None = None
     review: Review | None = None
@@ -155,13 +155,6 @@ async def active_session(db,owner,sid):
         AND ((s.backend='claude' AND c.claude_access OR s.backend='codex' AND c.codex_access) OR (s.backend='antigravity' AND c.antigravity_access))""",(owner,sid))
 
 
-async def instant_target(db, owner):
-    row = await db.one("""SELECT session_id FROM sessions WHERE owner_id=? AND instant=1
-        AND status IN ('active','idle') AND NOT ephemeral AND service_connection_id IS NULL
-        AND managed_service_id IS NULL""", (owner,))
-    return row["session_id"] if row else None
-
-
 async def allowed(db,owner,sid):
     s=await active_session(db,owner,sid)
     if not s or s["managed_service_id"] and not s["runner_enabled"]:
@@ -170,7 +163,7 @@ async def allowed(db,owner,sid):
     if s["managed_service_id"] and not cfg["service_enabled"]:
         return []
     rid=s["managed_service_id"]
-    channel="service:"+rid if rid else "instant" if s["instant"] else "general"
+    channel="service:"+rid if rid else "general"
     if rid:
         svc=await db.one("""SELECT p.skill_ids FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
             WHERE m.owner_id=? AND m.registration_id=? AND m.session_id=? AND m.enabled AND m.ubuntu_runner""",(owner,rid,sid))
@@ -211,7 +204,7 @@ async def agent_choices(db,owner,sid):
         items.append(dict(tool_id=script.tool_id,version=script.version,name=script.name,category=script.skill["name"],
                           description=entry.get("description","")[:700],schema=entry["input_schema"],
                           operations=entry.get("operations",[]),target_field=target,
-                          targets=links.get(script.tool_id,[]) if target and channel in ("general","instant") else []))
+                          targets=links.get(script.tool_id,[]) if target and channel == "general" else []))
     return items
 
 
@@ -235,7 +228,7 @@ async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
     if not session:
         raise ValueError("예약 세션을 사용할 수 없습니다.")
     if not register and not session["managed_service_id"]:
-        channel="instant" if session["instant"] else "general"
+        channel="general"
         try:
             script,_=await skill_versions.bound(db,owner,sid,tool.tool_id,tool.version,channel,library_only=True)
         except SheetsMcpError as exc:
@@ -266,7 +259,7 @@ async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
             script=current
     if not tool_schema.matches(args,script.entry["input_schema"]):
         raise ValueError("도구 입력 규격을 확인하세요.")
-    if channel in ("general","instant"):
+    if channel == "general":
         await check_policy(db,owner,script)
     return script,channel,await credential(db,owner,script,tool,channel)
 
@@ -461,12 +454,12 @@ async def queue(service,row):
             selected = tool.model_copy(update={"version":row["version"]})
             catalog = await skill_files.load(db,row["owner_id"])
             current = tool_history.target(row["owner_id"],catalog,selected.tool_id)
-            if row["channel"] in ("general","instant"):
+            if row["channel"] == "general":
                 script,_=await skill_versions.bound(db,row["owner_id"],row["session_id"],selected.tool_id,
                                                     selected.version,row["channel"],library_only=True)
             else:
                 script = await pinned(db,row["owner_id"],current,selected.version)
-            if row["channel"] in ("general","instant"):
+            if row["channel"] == "general":
                 await check_policy(db,row["owner_id"],script)
             operations = ScheduledOperations(script) if script.entry.get("operations") else None
         await db.tool_runtime.enqueue(row["owner_id"],row["session_id"],tool.tool_id,row["version"],
@@ -619,7 +612,7 @@ async def deliver(db,row,now,target=None,*,explanation=None):
     reviewed=evaluated and evaluated["summary"]
     if row["state"]=="completed":
         result=await completed_result(db,row)
-        files=tool_runtime.delivery(result,chat=row["channel"] in ("general","instant"))
+        files=tool_runtime.delivery(result,chat=row["channel"] == "general")
         result.pop("_attachments",None)
         if not result and files and not reviewed:
             text=row["title"]+"\n결과 파일을 첨부했습니다. 아래 첨부 파일에서 확인해 주세요."

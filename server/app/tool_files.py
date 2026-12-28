@@ -24,7 +24,7 @@ async def permission(db,owner):
 
 
 async def exchange(db,owner,channel,args):
-    if channel not in ("general","instant") or not await key_runner.channel_enabled(db,owner,channel):
+    if channel != "general" or not await key_runner.channel_enabled(db,owner,channel):
         raise SheetsMcpError("runner_disconnected")
     if not args.get("_sdk") and args["action"] not in ("list","capacity") and not await permission(db,owner):
         raise SheetsMcpError("runner_file_access_required")

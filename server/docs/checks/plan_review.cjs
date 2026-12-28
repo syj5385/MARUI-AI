@@ -12,8 +12,8 @@ const turn={turn_id:tid,session_id:sid,status:'completed',created_at:'2026-12-18
 (async()=>{
  const b=await chromium.launch();
  try {
- for(const instant of [true,false]) for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,false]]){
-  session.instant=instant;
+ for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,false]]){
+
   const page=await b.newPage({viewport:{width,height},ignoreHTTPSErrors:true,hasTouch:android,isMobile:android,...(android?{userAgent:'Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/144 Mobile Safari/537.36 MaruiAndroid/2.12 MaruiAndroidFileDownloads MaruiAndroidArtifactImages'}:{})});
   page.setDefaultTimeout(5000);
   const errors=[], writes=[];
@@ -21,7 +21,7 @@ const turn={turn_id:tid,session_id:sid,status:'completed',created_at:'2026-12-18
   if(!process.env.LIVE)for(const name of ["app.js","schedules.js","style.css","index.html"])await page.route(name==="index.html"?"**/conversions*":"**/conversions/"+name+"*",route=>route.fulfill({path:"app/chat_web/"+name}));
   await page.route('**/v1/**',async route=>{
     const req=route.request(),u=new URL(req.url()),path=u.pathname;
-    if(req.method()!=="GET" && path!=="/v1/sessions/instant") writes.push(path);
+    if(req.method()!=="GET") writes.push(path);
     if(path===turnPath+"/plan"){
       assert.equal(req.postDataJSON().revision,2);
       assert.equal(req.postDataJSON().action,"approve");
@@ -53,7 +53,7 @@ const turn={turn_id:tid,session_id:sid,status:'completed',created_at:'2026-12-18
   await history.waitFor();
   assert.deepEqual(writes,[turnPath+"/plan"]);
   assert.deepEqual(errors,[]);
-  console.log("PASS",instant?"Instant":"general",width,height,"revision, approval, history");
+  console.log("PASS","general",width,height,"revision, approval, history");
   await page.close();
  }
  } finally {await b.close();}

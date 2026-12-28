@@ -37,12 +37,12 @@ async def prompt(service, turn, text, instructions):
     client = service.backends.resolve("claude")
     signal = service.cancel_signals.get(turn.get("turn_id")) or turn.get("sdk_signal") or asyncio.Event()
     return await cancellable(client.prompt(owner=turn["owner_id"], session=turn.get("session_id") or "auxiliary",
-                             model=turn["model"], kind="instant", instructions=instructions, text=text,
+                             model=turn["model"], kind="general", instructions=instructions, text=text,
                              transient=True, auxiliary=True, on_delta=None), signal)
 
 
 async def prior_messages(service, turn):
-    from .instant import SUMMARIZE
+    from .auxiliary import SUMMARIZE
     db, sid = service.db, turn["session_id"]
     async with db.lock:
         checkpoint = await db.one("SELECT * FROM claude_summaries WHERE session_id=?", (sid,))
@@ -87,7 +87,7 @@ async def generate(service, turn, inputs, instructions, tools, handler, signal, 
     await check_grant(service, turn)
     personal = general_session_message(turn) is not None
     history = ""
-    if personal and not turn.get("instant") and not turn.get("plan_target"):
+    if personal and not turn.get("plan_target"):
         history = await prior_messages(service, turn)
     texts = [item["text"] for item in inputs if item["type"] == "text"]
     images = [item["url"].split(",", 1)[1] for item in inputs if item["type"] == "image"]
@@ -130,7 +130,7 @@ async def generate(service, turn, inputs, instructions, tools, handler, signal, 
     effort = turn["reasoning_effort"] if turn["reasoning_effort"] in EFFORTS.get(selected, ()) else None
     result = await cancellable(client.prompt(
         owner=turn["owner_id"], session=turn["session_id"],
-        kind="instant" if turn.get("instant") else "general" if personal or turn["ephemeral"] else "service",
+        kind="general" if personal or turn["ephemeral"] else "service",
         instructions="\n\n".join(instructions), text="\n\n".join(texts), transient=True,
         model=selected, effort=effort,
         on_delta=emit, images=images, tools=list(specs.values()), on_tool=tool), signal)

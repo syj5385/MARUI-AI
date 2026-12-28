@@ -73,7 +73,7 @@ public class VaultLinksTest {
                         """
 {"revision":"snapshot","tools":[{"id":"files","name":"정산 파일 열기","version":"version012345",
 "target":"file_id","fields":[{"id":"pin","label":"암호","kind":"password","purpose":"문서 잠금 해제"}],
-"scopes":[{"id":"chat","name":"일반 · Instant"},{"id":"service:one","name":"정산 서비스"}]}],
+"scopes":[{"id":"chat","name":"일반"},{"id":"service:one","name":"정산 서비스"}]}],
 "items":[{"id":"main","label":"가계부","fields":[{"id":"pin","kind":"password","label":"문서 암호"}]},
 {"id":"alt","label":"업무용","fields":[{"id":"pass","kind":"password","label":"업무용 암호"}]},
 {"id":"invalid","label":"기타","fields":[{"id":"id","kind":"username","label":"아이디"}]}],
@@ -306,7 +306,7 @@ public class VaultLinksTest {
         dialog.<ScrollView>findViewById(R.id.scroll).fullScroll(View.FOCUS_DOWN);
         RenderTest.capture(dialog, "vault-policy");
         field("허용할 값").setText("view");
-        select("허용 범위").setSelection(3);
+        select("허용 범위").setSelection(2);
         find(dialog, "변경 저장").performClick();
         JSONObject payload = saved("policy");
         assertEquals("r1", arr(payload, "links").getString(0));

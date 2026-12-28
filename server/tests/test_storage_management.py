@@ -257,14 +257,12 @@ async def test_runner_controller_stops_disabled_and_removes_deleted_keys(tmp_pat
     assert not (tmp_path / deleted_scope).exists()
 
 
-@pytest.mark.parametrize("instant",[0,1])
-async def test_legacy_migration_once_without_replay(server,instant):
+async def test_legacy_migration_once_without_replay(server):
     path=await session(server,model="test")
     sid=path.split("/")[-1]
     db=server.gateway.db
     from app import scheduled_tools
     async with db.tx():
-        await db.run("UPDATE sessions SET instant=? WHERE session_id=?",(instant,sid))
         tid=await scheduled_tools.note(db,sid,"tool_result","보존",time.time())
         await db.run("INSERT INTO schedule_results VALUES(?,?,NULL)",(tid,sid))
         await db.run("UPDATE automation_messages SET seen=1,pushed=1 WHERE turn_id=?",(tid,))
@@ -274,7 +272,7 @@ async def test_legacy_migration_once_without_replay(server,instant):
     assert (await server.get(INBOX,headers=KEY)).json()["unread"]==0
     saved,=await inbox_details(server)
     assert saved["message"]["content"]=="보존" and saved["turn_id"]==tid
-    assert (await server.delete("/v1/sessions/instant/history" if instant else path,headers=KEY)).is_success
+    assert (await server.delete(path,headers=KEY)).is_success
     assert len(await inbox_details(server))==1
 
 

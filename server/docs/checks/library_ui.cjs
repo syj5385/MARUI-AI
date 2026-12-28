@@ -15,7 +15,7 @@ async function check(browser,width,height) {
     return route.fulfill({path:"app/"+dir+"/"+(file==="markdown-it.js"?"vendor/":"")+file});
   });
   const session={session_id:"sess_"+"1".repeat(32),name:"테스트",status:"active",backend:"codex",model:"test0"};
-  const instant={...session,session_id:"sess_"+"2".repeat(32),instant:true};
+  const recentChat={...session,session_id:"sess_"+"2".repeat(32)};
 
   await page.route("**/v1/**",route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,params=url.searchParams;
@@ -24,7 +24,7 @@ async function check(browser,width,height) {
     if(path==="/v1/capabilities")json={agent_backends:["codex"]};
     if(path==="/v1/models")json.data=[{id:"test0",name:"모델",default:true}];
     if(path==="/v1/sessions")json={data:[session],next_offset:null};
-    if(path.endsWith("/instant")||path.endsWith(instant.session_id))json=instant;
+    if(path.endsWith("/latest-general")||path.endsWith(recentChat.session_id))json=recentChat;
     if(path==="/v1/tool-library")json=report;
     if(path.endsWith("/rules")){
       const payload=req.postDataJSON();
@@ -43,11 +43,11 @@ async function check(browser,width,height) {
     if(path.startsWith("/v1/tool-library/")&&path.endsWith("/history"))json={current:"abc",items:[]};
     if(path.endsWith("/source"))json={state:"state",version:"abc",files:[{path:"main.py",content:"print(1)"}]};
     if(path.endsWith("/tool-library/sessions"))json=req.method()==="POST"?
-       {status:"installed",linked_channels:["instant","general"],version:"abc",tool_id:"x"}:
+       {status:"installed",linked_channels:["general"],version:"abc",tool_id:"x"}:
        {items:[{session_id:session.session_id,tool_id:"x",title:"현재 대화",channel:"general",mode:"always",name:"세션 도구 예시",description:"설명",version:"abc",duplicates:[]}]};
     return route.fulfill({json});
   });
-  const config={revision:1,retries:3,rules:{t:{links:["general","instant"],timeout:123,key:"on_demand",services:{rid:"always"}}}};
+  const config={revision:1,retries:3,rules:{t:{links:["general"],timeout:123,key:"on_demand",services:{rid:"always"}}}};
   const t={id:"t",name:"카메라 상태 조회",kind:"script",version:"abc",source:"집",general_allowed:true,configurable:true,
     description:"카메라 확인",operations:["gateway.network"],stats:{recent:[],calls:2,last:"2026-01-21"},tokens:300,accounts:{count:1,review:true},
     bindings:[{registration_id:"rid",name:"홈 서비스",matched:true,enabled:true,runner_configured:true,alias:"cam"}],
@@ -83,7 +83,7 @@ async function check(browser,width,height) {
   await shot("detail");await fit();
   await page.getByRole("button",{name:"사용 설정",exact:true}).click();
   assert.equal(await page.locator(cam+".library-modes select").count(),5);
-  for(const label of ["자동 최적화에서 제외","일반 대화에 연결","Instant에 연결","계정 연결 및 사용 승인"])
+  for(const label of ["자동 최적화에서 제외","일반 대화에 연결","계정 연결 및 사용 승인"])
     assert(await page.locator(cam+".catalog-detail").getByText(label,{exact:true}).isVisible(),label);
   await fit();await shot("settings");
   const timeout=page.locator(cam+'input[type=number]');
@@ -121,7 +121,7 @@ async function check(browser,width,height) {
   await Promise.all([page.waitForResponse(r=>r.url().endsWith("/rules")),
     page.locator("#library-batch").getByText("모두 비활성화").click()]);
   assert.equal(config.rules.t.services.rid,"disabled");
-  assert.deepEqual(config.rules.t.links,["general","instant"]);
+  assert.deepEqual(config.rules.t.links,["general"]);
   assert.equal(config.rules.u,undefined);
   await tab("defaults");
   await page.selectOption("#library-attempts","2",{force:true});
@@ -139,7 +139,7 @@ async function check(browser,width,height) {
   await press(".sdk-library summary");await page.getByText(/demo 1/).waitFor();
   await tab("shares");await page.getByText("가져오기 및 검토").waitFor();
   await tab("sessions");await page.getByText("소스 확인 및 라이브러리 등록").click();
-  await press("#library-promote");await page.getByText(/등록 완료 · Instant/).waitFor();
+  await press("#library-promote");await page.getByText(/등록 완료 · 일반 대화/).waitFor();
   await fit();assert.deepEqual(errors,[]);
   await page.close();console.log("PASS",width,height);
 }

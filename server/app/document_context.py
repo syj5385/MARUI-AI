@@ -10,7 +10,7 @@ async def origin(db, turn):
     """Resolve a service/plan step to its actual human request. Caller holds DB lock."""
     return await db.one(
         """
-        SELECT src.turn_id,src.ordinal,src.session_id,COALESCE(prior.input,src.input) AS input,s.context_summary,s.context_start,
+        SELECT src.turn_id,src.ordinal,src.session_id,COALESCE(prior.input,src.input) AS input,s.context_start,
                COALESCE(task.message,relay.message) AS handoff,
                CASE WHEN relay.request_id IS NOT NULL THEN COALESCE(json_extract(t.input,'$.message'),
                     json_extract(t.input,'$')) END AS receiver_message,
@@ -46,7 +46,7 @@ async def boundary(db, src):
              OR turn_id IN (SELECT turn_id FROM document_resets))""",
         (src["session_id"],),
     )
-    return max(row["first"] or 0, 0 if src["context_summary"] else src["context_start"] or 0)
+    return max(row["first"] or 0, src["context_start"] or 0)
 
 
 async def references(db, src):

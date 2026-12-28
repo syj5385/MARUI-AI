@@ -2,7 +2,7 @@ import asyncio
 import json
 import pytest
 
-from app import instant
+from app import auxiliary as helpers
 from app.keys import rotate
 from test_gateway import KEY, OTHER, server
 
@@ -14,8 +14,8 @@ async def issue(server):
     result = (await server.post("/v1/admin/keys", headers=KEY, json={"purpose":"카드 테스트","access":"codex"})).json()
     headers = {"Authorization":"Bearer "+result["token"]}
     paths = []
-    for suffix in ("", "/instant"):
-        data = await server.post("/v1/sessions"+suffix, headers=headers, json={})
+    for _ in range(2):
+        data = await server.post("/v1/sessions", headers=headers, json={})
         paths.append("/v1/sessions/"+data.json()["session_id"])
     return result["owner_id"], headers, paths
 
@@ -27,7 +27,7 @@ async def test_card_key_scope(server, monkeypatch, later):
     ctx = db.general_context
     async def unexpected(*args, **kwargs):
         pytest.fail("model used during setup")
-    monkeypatch.setattr(instant, "auxiliary", unexpected)
+    monkeypatch.setattr(helpers, "auxiliary", unexpected)
     for path in paths:
         assert "defaults" in (await server.get(path, headers=headers)).json()["first_setup"]
     assert (await server.get(URL, headers=KEY)).json() == {}
@@ -87,7 +87,7 @@ async def test_general_one_pass(server,monkeypatch):
     async def classify(service,turn,text,**kwargs):
         seen.append(json.loads(text))
         return json.dumps({"action":"read_memory","topics":["knowledge/test.md","../other.md"]})
-    monkeypatch.setattr(instant,"auxiliary",classify)
+    monkeypatch.setattr(helpers,"auxiliary",classify)
     r = await server.post(paths[0]+"/chat",headers=headers,json={"message":"ping"})
     assert r.is_success, r.text
     assert len(seen)==1
@@ -130,11 +130,10 @@ async def test_card_restart_and_instructions(tmp_path):
                 assert saved[owner].splitlines().count(MEMORY_TOOL_ORDER_RULE) == 1
                 assert saved[owner].splitlines().count(MEMORY_SECTION_RULE) == 1
                 spec = markdown_edit.personal_spec(db.general_context, owner)
-                for instant in (False, True):
-                    turn = dict(owner_id=owner, input='"test"', instant=instant)
-                    core = context_guides.prepare(turn, saved[owner], [spec])
-                    assert MEMORY_SEARCH_RULE in core
-                    assert core.splitlines().count(THREAD_RULE) == 1
+                turn = dict(owner_id=owner, input='"test"')
+                core = context_guides.prepare(turn, saved[owner], [spec])
+                assert MEMORY_SEARCH_RULE in core
+                assert core.splitlines().count(THREAD_RULE) == 1
                 assert markdown_edit.MEMORY_LOOKUP in spec["description"]
                 assert "defaults" in await first_setup.view(db,owner)
                 await first_setup.save(db,owner,first_setup.Submission(name="나비"))
@@ -209,7 +208,7 @@ async def test_intent_cannot_commit_schedule(server,monkeypatch):
     owner,headers,paths=await issue(server)
     async def forged(*args,**kwargs):
         return '{"action":"create","spec":{"title":"x","content":"x","delay_seconds":120}}'
-    monkeypatch.setattr(instant,"auxiliary",forged)
+    monkeypatch.setattr(helpers,"auxiliary",forged)
     r=await server.post(paths[0]+"/chat",headers=headers,json={"message":"hello"})
     assert r.is_success and not await server.gateway.db.one("SELECT 1 FROM schedules")
 
@@ -226,7 +225,7 @@ async def test_topic_reuse_and_invalidation(server,monkeypatch):
     selected=[a,b]
     async def classify(*args,**kw):
         return json.dumps(dict(action="none",topics=selected))
-    monkeypatch.setattr(instant,"auxiliary",classify)
+    monkeypatch.setattr(helpers,"auxiliary",classify)
     original=Connection.call
     seen=[]
     async def capture(conn,method,params=None):

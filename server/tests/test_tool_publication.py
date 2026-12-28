@@ -38,7 +38,7 @@ async def publish(server,monkeypatch,channel):
     return flow,d,item
 
 
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_publish_and_run(server,monkeypatch,channel):
     flow,d,item=await publish(server,monkeypatch,channel)
     tid=item["tool_id"]
@@ -147,7 +147,7 @@ async def test_stale_dispatch_cannot_borrow_a_publication(server,monkeypatch):
     assert not await flow.db.one("SELECT 1 FROM tool_jobs")
 
 
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_promotion_same_turn(server,monkeypatch,channel):
     flow=await context(server,channel)
     d=await dispatch(flow,"service:rid" if channel=="service" else channel)

@@ -15,7 +15,7 @@ def test_approval_limits_and_current_thread_instructions():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant", "service"])
+@pytest.mark.parametrize("channel", ["general", "service"])
 async def test_dialog_wait_excluded_from_running_turn(server, channel):
     flow = await context(server, channel)
     prompts = flow.gateway.approvals

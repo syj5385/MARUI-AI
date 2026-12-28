@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from . import instant, mobile_sdk, plan_review, scheduled_tools, skill_files, tool_policy
+from . import auxiliary, mobile_sdk, plan_review, scheduled_tools, skill_files, tool_policy
 from .mobile_contract import SPECS, Query
 from .store import digest, encoded
 
@@ -65,7 +65,7 @@ def parse_plan(text, names):
 
 async def context(db, owner, sid, selected):
     session = await scheduled_tools.active_session(db, owner, sid)
-    if not session or session["instant"] or session["managed_service_id"] or await db.one(
+    if not session or session["managed_service_id"] or await db.one(
             "SELECT 1 FROM friendships WHERE shared_session_id=?", (sid,)):
         raise PermissionError
     channel = "general"
@@ -242,7 +242,7 @@ def routes(app, service, principal, error):
             else:
                 prompt["results"] = evidence
             async with slots:
-                answer = await asyncio.wait_for(instant.auxiliary(
+                answer = await asyncio.wait_for(auxiliary.auxiliary(
                     service, session, encoded(prompt), instructions=PLAN if evidence is None else REVIEW), 90)
             result = parse_plan(answer, names) if evidence is None else {"answer": sanitized_answer(answer,evidence)}
             if evidence is None:

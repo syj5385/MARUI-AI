@@ -9,7 +9,7 @@ from test_gateway import KEY, server, session
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_chat_shell_without_approval(server, monkeypatch, channel):
     gateway = server.gateway
     db = gateway.db
@@ -19,10 +19,7 @@ async def test_chat_shell_without_approval(server, monkeypatch, channel):
                      ("first", "\x60\x60\x60marui-approval\ndeny execute\ndeny edit\n\x60\x60\x60"))
     endpoint = "/v1/settings/general/runner/" + channel
     assert (await server.put(endpoint, headers=KEY, json={"connected": True})).is_success
-    if channel == "instant":
-        path = "/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-    else:
-        path = await session(server)
+    path = await session(server)
     calls = []
 
     async def execute(db, owner, actual, arguments, signal):
@@ -48,7 +45,7 @@ async def test_chat_shell_without_approval(server, monkeypatch, channel):
                 await asyncio.sleep(.05)
         assert calls[2:] == [("first", channel, "pwd")]
         assert "approval.requested" not in (await server.get(url + "/events", headers=KEY)).text
-        turn = {"owner_id": "first", "instant": channel == "instant", "instructions_edit": object(), "read_only_plan": True}
+        turn = {"owner_id": "first", "instructions_edit": object(), "read_only_plan": True}
         signal = asyncio.Event()
         assert (await gateway.chat_terminal(turn, signal, {"command": "pwd"}))[0]
         assert calls[-1] == ("first", channel, "pwd")

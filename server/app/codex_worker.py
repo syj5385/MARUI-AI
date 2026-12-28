@@ -1,4 +1,4 @@
-"""One stdio app-server per private connection, including Instant and classifiers."""
+"""One stdio app-server per private connection, including classifiers."""
 import asyncio
 import json
 import sqlite3

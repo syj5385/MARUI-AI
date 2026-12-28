@@ -41,7 +41,7 @@ async def test_private_approval_and_replay(server,monkeypatch):
             return '{"calls":[{"name":"sms_list","arguments":{"limit":2}}]}'
         assert "synthetic-private-source" in text
         return "1건"
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",mock)
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",mock)
     k=ec.generate_private_key(ec.SECP256R1())
     reply=await server.post(url,headers=headers,json=signed(path,key=k,action="plan"))
     assert reply.json()["calls"][0]["arguments"]["limit"]==2
@@ -143,7 +143,7 @@ async def test_session_transition_and_proof(server,monkeypatch):
     key=ec.generate_private_key(ec.SECP256R1())
     async def model(*args, **kwargs):
         return '{"calls":[{"name":"notification_list","arguments":{}}]}'
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",model)
     headers={**KEY,"X-Marui-Client":"android-native"}
     r=await server.post(path+"/mobile",headers=headers,json=signed(path,key=key,action="plan",private=True))
     assert r.status_code==200, r.text
@@ -174,7 +174,7 @@ async def test_scheduled_read_is_device_owned_and_once_only(server, monkeypatch)
             assert all(not t["name"].endswith("delete") for t in json.loads(text)["tools"])
             return '{"calls":[{"name":"sms_list","arguments":{}}]}'
         return "1건"
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",model)
     assert (await send("plan")).status_code==403
     binding=await send("bind")
     assert binding.status_code==200, binding.text
@@ -199,7 +199,7 @@ async def test_cookie_web_cannot_read_private_history(server,monkeypatch):
     assert login.status_code==200
     async def model(*args,**kwargs):
         return '{"calls":[{"name":"sms_list","arguments":{}}],"preview":true}'
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",model)
     native={**web,"X-Marui-Client":"android-native"}
     response=await server.post("https://test"+path+"/mobile",headers=native,json=signed(path,action="plan"))
     assert response.status_code==200,response.text
@@ -221,7 +221,7 @@ async def test_general_chat_device_tool_round_trip(server,monkeypatch,analyze):
     async def review(service,session,text,*,instructions):
         assert instructions == mobile_data.REVIEW and "private-marker" in text
         return "summary-only"
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",review)
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",review)
     args={"analysis":"요약"} if analyze else {}
     resp=await server.post(url,headers=native_headers(key,url),json={"message":"mobile-probe "+json.dumps(args),"async":True})
     assert resp.status_code in (200,202),resp.text
@@ -265,12 +265,6 @@ async def test_general_chat_device_tool_round_trip(server,monkeypatch,analyze):
         await asyncio.gather(stream,return_exceptions=True)
 
 
-async def test_instant_has_no_mobile_tools(server):
-    sid=(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
-    path="/v1/sessions/"+sid
-    res=await server.post(path+"/mobile",headers={**KEY,"X-Marui-Client":"android-native"},
-                          json=signed(path,action="plan"))
-    assert res.status_code==403
 
 
 
@@ -299,7 +293,7 @@ async def test_recheck_mobile_deletion_and_expire_on_cancellation(server):
     device,_ = mobile_data.verify(signed(path,key),time.time())
     turn = dict(turn_id="fixture",owner_id="first",session_id=sid)
     channel = service.mobile_channels["fixture"] = mobile_chat.Channel("first",sid,device)
-    for flag in ("instant","automation_kind","managed_service_id","service_connection_id","read_only_plan"):
+    for flag in ("automation_kind","managed_service_id","service_connection_id","read_only_plan"):
         assert not mobile_chat.available(service,dict(turn,**{flag:True}))
     stop = asyncio.Event()
     task = asyncio.create_task(mobile_chat.invoke(service,turn,stop,"sms_delete",{"query":"example"}))
@@ -342,7 +336,7 @@ async def test_legacy_toggle_cannot_block_normal_chat(server,monkeypatch):
     path=await session(server)
     async def fail(*args,**kwargs):
         pytest.fail("legacy proposal issued an extra model call")
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",fail)
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",fail)
     result = await server.post(path+"/mobile", headers={**KEY,"X-Marui-Client":"android-native"},
                                json=signed(path,action="route"))
     assert result.json()=={"mobile":False}
@@ -515,7 +509,7 @@ async def test_one_time_schedule_only_accepts_confirmed_kst_occurrence(server,mo
     async def model(service,turn,text,*,instructions):
         assert instructions==mobile_data.PLAN
         return '{"calls":[{"name":"sms_list","arguments":{}}],"preview":true}'
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",model)
     bound = await post("bind",due)
     assert bound.status_code==200, bound.text
     params["revision"]=bound.json()["revision"]
@@ -544,7 +538,7 @@ async def test_phone_interval_cursor_and_completion(server,monkeypatch):
         if instructions==mobile_data.PLAN:
             return '{"calls":[{"name":"sms_list","arguments":{}}]}'
         return "검토 완료"
-    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",model)
     from types import SimpleNamespace
     clock=SimpleNamespace(time=lambda:first-10)
     monkeypatch.setattr(scheduled_tools,"time",clock)
@@ -602,9 +596,6 @@ async def test_phone_contract_only_on_supported_private_channel(server):
     channel=service.mobile_channels[turn["turn_id"]]=mobile_chat.Channel("first",sid,"phone",scheduling=1)
     await rejected(spec)
     channel.scheduling=2
-    turn["instant"]=True
-    await rejected(spec)
-    turn["instant"]=False
     guide=mobile_chat.schedule_spec(service,turn,schedule_contract.GENERAL_SPEC)["description"]
     assert "interval_minutes" in guide and "this_phone" in guide and "mobile_schedule" not in guide
     await rejected(spec,dict(kind="message",content="추가"))

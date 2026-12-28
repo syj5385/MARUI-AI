@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import instant, preflight
+from . import auxiliary, preflight
 from .backend import BackendError
 from .general_context import AGENTS, BOOTSTRAP, IDENTITY, SOUL, PROFILE, PERSONA, KST, insert_entry
 from .general_instructions import general_session_message, memory_veto, visible_request, QUOTED_TEXT
@@ -165,7 +165,7 @@ async def handle(service, turn):
                 if deferred:
                     response = await preflight.classify(service, turn, "setup", encoded(data), instructions)
                 else:
-                    response = await instant.auxiliary(service, turn, encoded(data), instructions=instructions)
+                    response = await auxiliary.auxiliary(service, turn, encoded(data), instructions=instructions)
             decision = Decision.model_validate_json(response)
             if not active and decision.action != "resume":
                 return False

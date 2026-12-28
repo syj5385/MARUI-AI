@@ -18,7 +18,7 @@ class Request(BaseModel):
     specs: list[dict] = Field(default_factory=list,max_length=24)
 
 SPEC = tool_spec(NAME,
-    DEVICE_LIMIT + "General and Instant only. list returns current KST time, schedulable tools with schemas, target_field and public target aliases, and schedules. "
+    DEVICE_LIMIT + "General only. list returns current KST time, schedulable tools with schemas, target_field and public target aliases, and schedules. "
     "Saved tool schedules appear in the calendar automatically. Personal events use calendar_create with optional reminder. For user-requested future work, resolve IDs via allowed read calls first. Never run a future command now. "
     "New schedules default to notify=true. Never ask for an alert choice, even if older instructions say to ask. "
     "Use notify=false only when the user explicitly declines alerts for that schedule in the current request. "

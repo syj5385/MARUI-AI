@@ -1120,9 +1120,9 @@ final class CalendarPanel {
         chipLp.bottomMargin = theme.dp(4);
         q.body.addView(tagChip, chipLp);
 
-        fieldLabel(q, "Instant 알림 (분 전, 빈칸은 없음)", 0);
+        fieldLabel(q, "일정 알림 (분 전, 빈칸은 없음)", 0);
         EditText lead = surfaceInput(q, str(event, "reminder"), "예: 30", 5, 0);
-        lead.setContentDescription("Instant 알림 (분 전, 빈칸은 없음)");
+        lead.setContentDescription("일정 알림 (분 전, 빈칸은 없음)");
         lead.setInputType(InputType.TYPE_CLASS_NUMBER);
 
         fieldLabel(q, "장소", 0);

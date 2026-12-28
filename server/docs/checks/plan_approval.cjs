@@ -14,8 +14,8 @@ const turn={turn_id:tid,session_id:sid,status:"completed",created_at:new Date().
 (async()=>{
  const b=await chromium.launch();
  try {
- for(const instant of [true,false]) for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,false]]){
-  session.instant=instant;
+ for(const deny of [true,false]) for(const [width,height,android] of [[390,844,true],[740,360,true],[1280,850,false]]){
+
   turn.plan.phase="executing";
   turn.plan.approvals=[{approval_turn:{session_id:sid,turn_id:child},
     approvals:[{id:"pkg",title:"도구 패키지 일괄 설치",details:"pip · ddgs",single_use:true,packages:true,scope:"general_other"}]}];
@@ -26,9 +26,9 @@ const turn={turn_id:tid,session_id:sid,status:"completed",created_at:new Date().
   if(!process.env.LIVE)for(const name of ["app.js","schedules.js","style.css","index.html"])await page.route(name==="index.html"?"**/conversions*":"**/conversions/"+name+"*",route=>route.fulfill({path:"app/chat_web/"+name}));
   await page.route('**/v1/**',async route=>{
     const req=route.request(),u=new URL(req.url()),path=u.pathname;
-    if(req.method()!=="GET" && path!=="/v1/sessions/instant") writes.push(path);
+    if(req.method()!=="GET") writes.push(path);
     if(path===endpoint){
-      assert.deepEqual(req.postDataJSON(),{decision:instant?"deny":"allow"});
+      assert.deepEqual(req.postDataJSON(),{decision:deny?"deny":"allow"});
       turn.plan.approvals=[];
       return route.fulfill({json:{ok:true}});
     }
@@ -52,14 +52,14 @@ const turn={turn_id:tid,session_id:sid,status:"completed",created_at:new Date().
   assert.match(await page.locator(".turn-progress").innerText(),/승인 대기 중/);
   assert.match(await page.locator(".turn-progress").innerText(),/5분/);
   assert.equal(writes.length,0);
-  const button=instant?page.getByRole("button",{name:"거절",exact:true}):approve;
+  const button=deny?page.getByRole("button",{name:"거절",exact:true}):approve;
   if(android)await button.tap();else {await button.focus();await button.press("Enter");}
   await approve.waitFor({state:"hidden",timeout:12000});
   assert.deepEqual(writes,[endpoint]);
   assert(!/승인 대기/.test(await page.locator(".turn-progress").innerText()));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   assert.deepEqual(errors,[]);
-  console.log("PASS",instant?"Instant":"general",width,height,"Plan package card and decision");
+  console.log("PASS","general",width,height,"Plan package card and decision");
   await page.close();
  }
  } finally {await b.close();}

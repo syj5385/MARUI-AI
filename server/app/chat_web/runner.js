@@ -117,7 +117,7 @@ window.runnerFiles=(()=>{
     return item;
   }
 
-  const channels=["general","instant"];
+  const channels=["general"];
   let channelSave=null;
   function noticeChannel(message="") {
     const feedback=el("runner-channel-feedback");
@@ -159,7 +159,7 @@ window.runnerFiles=(()=>{
   function renderDisk(chart,{enabled,capacity,manage:allowed}) {
     if (!capacity) {
       chart.replaceChildren(node("p","muted",enabled?
-        "아래에서 일반 대화 또는 Instant를 연결하면 저장공간이 표시됩니다.":"키 설정에서 Ubuntu Runner 사용을 허용해 주세요."));
+        "아래에서 일반 대화를 연결하면 저장공간이 표시됩니다.":"키 설정에서 Ubuntu Runner 사용을 허용해 주세요."));
       return;
     }
     const {used,total,free}=capacity;
@@ -623,10 +623,10 @@ window.runnerFiles=(()=>{
       next=page.next_offset;
     }
     const targets=all.filter(s=>!isServiceChannel(s) && !s.service_id && ["active","idle"].includes(s.status));
-    if (!targets.length) throw Error("먼저 일반 대화나 Instant를 열어 주세요.");
+    if (!targets.length) throw Error("먼저 일반 대화를 열어 주세요.");
     let sid;
     for (const s of targets) {
-      const b=node("button","settings-nav-item",s.instant?"Instant":s.name||"이름 없는 대화 · "+s.session_id.slice(-6));
+      const b=node("button","settings-nav-item",s.name||"이름 없는 대화 · "+s.session_id.slice(-6));
       b.type="button";b.onclick=()=>{sid=s.session_id;decision.close("yes");};list.append(b);
     }
     if (!await ask("첨부할 대화 선택",list,"") || !sid) return;
@@ -751,8 +751,8 @@ window.runnerFiles=(()=>{
     picker=onPick;
     controller=new AbortController();
     controls.replaceChildren();
-    channel=settingChoice(controls,"runner-channel","접속 채널",{general:"일반 대화",instant:"Instant"},
-      connection||(selected?.instant?"instant":"general"),controller.signal).select;
+    channel=settingChoice(controls,"runner-channel","접속 채널",{general:"일반 대화"},
+      connection||"general",controller.signal).select;
     controls.hidden=Boolean(picker);
     channel.disabled=Boolean(picker);
     sort=node("select");

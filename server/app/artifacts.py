@@ -290,7 +290,7 @@ class ArtifactOutput:
             "send only the routing marker and let the service return the requested files. "
             "For files on the Ubuntu runner use ubuntu_runner_shell with output_files, including for a previously created file. Omit script to attach an existing file directly. Never print runner file bytes into the conversation. For terminal_run_code, request the filenames in output_files; "
             "the Gateway attaches those files automatically."
-            + (" In general/Instant the full response is limited to 2,000,000 characters including base64. "
+            + (" In general the full response is limited to 2,000,000 characters including base64. "
                "Prefer a connected runner or tool for large outputs. Use printable names of 1-180 characters, "
                "no leading dot, outer spaces, slash, backslash or colon. Duplicate downloads get numbered. "
                "Cards and displayed previews stay separate from the final ZIP. Check attachment_errors, "

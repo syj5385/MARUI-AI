@@ -93,41 +93,26 @@ async def scenario(root):
         await asyncio.gather(*(tool_testing.first_use(rt,scope,item) for _ in range(6)))
         assert pool.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]==start+1
         print("isolated build, verified update, exception reproduction, compatible rollback, single-flight validation passed")
-        for channel in ("instant","service"):
+        for channel in ("general","service"):
             async with db.tx():
-                await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds,instant)
-                    VALUES(?,'test','test','active',1,1,1,3600,?)""",(channel,int(channel=="instant")))
+                await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds)
+                    VALUES(?,'test','test','active',1,1,1,3600)""",(channel,))
                 await db.run("INSERT INTO turns(turn_id,session_id,status,request_id,created_at) VALUES(?,?,'running',?,0)",
                              (channel,channel,channel))
-                if channel=="instant":
-                    await db.run("INSERT INTO runner_channels VALUES('test','instant',1)")
-                else:
-                    await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at,ubuntu_runner)
-                        VALUES('rid','test','demo','service','test',0,0,1)""")
-                    await db.run("INSERT INTO managed_service_profiles(registration_id) VALUES('rid')")
-                    await db.run("UPDATE sessions SET managed_service_id='rid' WHERE session_id='service'")
+                await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at,ubuntu_runner)
+                    VALUES('rid','test','demo','service','test',0,0,1)""")
+                await db.run("INSERT INTO managed_service_profiles(registration_id) VALUES('rid')")
+                await db.run("UPDATE sessions SET managed_service_id='rid' WHERE session_id='service'")
             turn=dict(owner_id=scope,session_id=channel,turn_id=channel,backend="codex",
                       managed_service_id="rid" if channel=="service" else None)
             other=Development(gateway,turn,asyncio.Event())
             discovery=await other.handle({"action":"search"})
-            if channel=="instant":
-                assert any(t["tool_id"]==general_sdk["tool_id"] and t["linked"] for t in discovery["tools"])
-                job=await rt.enqueue(scope,channel,general_sdk["tool_id"],general_sdk["version"],{"n":2},
-                    "shared-instant",turn=channel,background=False,
-                    operations=tool_capabilities.GeneralOperations(gateway,turn,["gateway.runtime"]))
-                assert await rt.wait(job["job_id"],scope,asyncio.Event())=={"n":256}
-            else:
-                assert all(t["tool_id"]!=general_sdk["tool_id"] for t in discovery["tools"])
+            assert all(t["tool_id"]!=general_sdk["tool_id"] for t in discovery["tools"])
             handle=await other.handle(args|{"name":"calculate_"+channel})
             response=await other.handle(dict(action="run",tool_id=handle["tool_id"],version=handle["version"],arguments={"n":9}))
             assert response=={"n":9},response
-            if channel=="instant":
-                job=await rt.enqueue(scope,"sid",handle["tool_id"],handle["version"],{"n":35},
-                                     "shared-general",turn="t",background=False)
-                assert await rt.wait(job["job_id"],scope,asyncio.Event())=={"n":35}
-                print("General SDK -> Instant and Instant script -> General passed")
         assert not await pool.containers()
-        print("same-turn development -> invocation passed for General, Instant and managed service")
+        print("same-turn development -> invocation passed for General and managed service")
     finally:
         await rt.close()
         await controller.cleanup()

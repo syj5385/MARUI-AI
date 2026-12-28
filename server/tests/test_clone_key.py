@@ -90,7 +90,7 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
             await tool_history.record(db, src_owner, 1, [src_script.skill], "ai_build")
             await db.run(
                 "INSERT INTO tool_rules(owner_id, revision, rules) VALUES (?, 1, ?)",
-                (src_owner, encoded({src_script.tool_id: {"key": "on_demand", "general": "always", "instant": "inherit", "links": ["general"], "services": {}, "protected": False, "timeout": 120}})),
+                (src_owner, encoded({src_script.tool_id: {"key": "on_demand", "general": "always", "links": ["general"], "services": {}, "protected": False, "timeout": 120}})),
             )
             await db.run("INSERT INTO tool_auto_load(owner_id, tool_id, channel) VALUES (?, ?, 'general')", (src_owner, src_script.tool_id))
             src_spec = execution_approval.descriptor(

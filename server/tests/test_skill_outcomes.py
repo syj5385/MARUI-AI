@@ -16,7 +16,7 @@ from test_vault import candidate
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 @pytest.mark.parametrize("scope",["session","library"])
 async def test_investigate_then_change_only_package(server,monkeypatch,channel,scope):
     flow = await context(server,channel)

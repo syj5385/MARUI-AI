@@ -8,7 +8,7 @@ const session = (n, name, extra = {}) => ({
   session_id: "sess_" + String(n).repeat(32), name, status: "active",
   backend: "codex", model: "test", ...extra,
 });
-const instant = session(1, "Instant", { instant: true });
+const recentChat = session(1, "최근 대화", { });
 const first = session(2, "첫 대화"), second = session(3, "다음 대화");
 const service = session(4, "서비스 기록", { channel_type: "managed_service" });
 const sessions = [first, second, service];
@@ -36,7 +36,7 @@ async function check(browser, android) {
   }
   await page.route("**/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
-    const item = [instant, ...sessions].find(s => path.split("/")[3] === s.session_id);
+    const item = [recentChat, ...sessions].find(s => path.split("/")[3] === s.session_id);
     let json = { data: [], next_offset: null, services: [], settings: {} };
     if (path === "/v1/capabilities") json = { agent_backends: ["codex"] };
     if (path === "/v1/models") json.data = [{ id: "test", name: "test", default: true }];
@@ -46,7 +46,7 @@ async function check(browser, android) {
       else await pending;
       json = { turn_id: "turn_test", status: "completed", message: { content: item.name + " 새 응답" } };
     }
-    if (path === "/v1/sessions/instant") json = instant;
+    if (path === "/v1/sessions/latest-general") json = recentChat;
     if (item && path.endsWith(item.session_id)) {
       if (item === first && failNext) {
         failNext = false;
@@ -80,7 +80,7 @@ async function check(browser, android) {
   const click = selector => page.locator(selector).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(chat);
-  await expectSession(instant);
+  await expectSession(recentChat);
   await checkWidth(page);
   await click("#show-sessions");
   const firstRow = "#session-list .session-row:first-child ";
@@ -158,7 +158,7 @@ async function check(browser, android) {
   await guest.locator("#prompt").fill("추가 초안");
   await guest.locator("#close-chat").click();
   await single();
-  await expectSession(instant);
+  await expectSession(recentChat);
   assert.equal(await page.inputValue("#prompt"), "기존 초안");
   await split(page);
   assert.equal(await guest.locator("#prompt").inputValue(), "추가 초안");
@@ -167,10 +167,10 @@ async function check(browser, android) {
   await click("#swap-chats");
   finish();
   await guest.getByText(first.name + " 새 응답", { exact: true }).waitFor();
-  await page.getByText(instant.name + " 새 응답", { exact: true }).waitFor();
-  assert.equal(await guest.getByText(instant.name + " 새 응답").count(), 0);
+  await page.getByText(recentChat.name + " 새 응답", { exact: true }).waitFor();
+  assert.equal(await guest.getByText(recentChat.name + " 새 응답").count(), 0);
   assert.equal(await page.getByText(first.name + " 새 응답").count(), 0);
-  assert.deepEqual(sent.sort(), [[instant.session_id, "기존 초안"], [first.session_id, "추가 초안"]]);
+  assert.deepEqual(sent.sort(), [[recentChat.session_id, "기존 초안"], [first.session_id, "추가 초안"]]);
   await click("#close-chat");
   await single();
   await guest.getByText(first.name + " 새 응답", { exact: true }).waitFor();
@@ -181,11 +181,11 @@ async function check(browser, android) {
   await page.goBack();
   await single();
   await page.goBack();
-  await guest.getByText(instant.name + " 답변", { exact: true }).waitFor();
+  await guest.getByText(recentChat.name + " 답변", { exact: true }).waitFor();
   await split(guest);
   await page.setViewportSize({ width: 390, height: 844 });
   await single();
-  await guest.getByText(instant.name + " 답변", { exact: true }).waitFor();
+  await guest.getByText(recentChat.name + " 답변", { exact: true }).waitFor();
   await page.setViewportSize({ width: 600, height: 800 });
   await guest.locator("#show-sessions").click();
   await guest.locator("#service-sessions-title").click();
@@ -197,7 +197,7 @@ async function check(browser, android) {
   await single();
   await expectSession(service);
   await page.goBack();
-  await expectSession(instant);
+  await expectSession(recentChat);
   assert.deepEqual(errors, []);
   console.log("PASS", android ? "Android WebView UA" : "Desktop");
   await page.close();

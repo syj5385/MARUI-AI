@@ -41,11 +41,11 @@ async def install_secret(server, with_file=False):
         await skill_files.save(db,"first",1,[s.skill],notify=False)
         await tool_history.record(db,"first",1,[s.skill],"test")
     cfg=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
-    assert (await save(server,cfg,{s.tool_id:{"links":["general","instant"]}})).is_success
+    assert (await save(server,cfg,{s.tool_id:{"links":["general"]}})).is_success
     return dict(tool_id=s.tool_id,version=s.version,target="device")
 
 
-@pytest.mark.parametrize("mode",["general","instant"])
+@pytest.mark.parametrize("mode",["general"])
 async def test_host_only_secret_delivery(server,mode):
     from app.main import CHAT_COOKIE
     flow=await context(server,mode)
@@ -211,7 +211,7 @@ async def test_management_tools_visible_and_fixed(server):
     assert reply.status_code==422
 
 
-@pytest.mark.parametrize("channel",["instant","general","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_install_proposals(server,monkeypatch,channel):
     flow=await context(server,channel)
     decision=False
@@ -237,7 +237,7 @@ async def test_install_proposals(server,monkeypatch,channel):
     installed=json.loads(result)
     assert installed["status"]=="installed" and installed["verified"]
     assert installed["channel"]==("service:rid" if channel=="service" else channel)
-    assert installed["linked_channels"]==(["service:rid"] if channel=="service" else ["general","instant"])
+    assert installed["linked_channels"]==(["service:rid"] if channel=="service" else ["general"])
     history=(await flow.handle({"action":"proposals"}))["proposals"]
     assert [r["status"] for r in history]==(["installed","rejected"] if channel=="service" else ["installed"])
     assert history[0]["id"]==installed["proposal_id"] and "source" not in str(history)
@@ -258,14 +258,13 @@ def secret_scope(request, server):
         yield request.param
 
 
-@pytest.mark.parametrize("mode,decision", [("general","allow"),("instant","allow"),("general","deny"),("instant","reset"),
-                                        ("instant","auto"),("general","vault_auto"),("general","changed"),("general","rollback")])
+@pytest.mark.parametrize("mode,decision", [("general","allow"),("general","deny"),
+                                        ("general","auto"),("general","vault_auto"),("general","changed"),("general","rollback")])
 async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope):
     from app.main import CHAT_COOKIE
     from test_gateway import session,wait_status
     from app import vault
-    path = ("/v1/sessions/"+(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
-            if mode=="instant" else await session(server))
+    path = (await session(server))
     db=server.gateway.db
     with_file = decision in ("allow","auto","reset")
     if secret_scope == "session":
@@ -280,7 +279,7 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
     else:
         args=await install_secret(server,with_file)
         cfg=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
-        assert (await save(server,cfg,{args["tool_id"]:{"links":["general","instant"],"key":"on_demand"}})).is_success
+        assert (await save(server,cfg,{args["tool_id"]:{"links":["general"],"key":"on_demand"}})).is_success
     calls=[]
     async def enqueue(owner,sid,tid,version,arguments,request_id,**options):
         assert options["secret_proof"]
@@ -429,7 +428,7 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
         assert marker not in str(await db.all("SELECT * FROM "+table))
 
 
-@pytest.mark.parametrize("channel", ["general", "instant", "service"])
+@pytest.mark.parametrize("channel", ["general", "service"])
 async def test_session_dispatch_next_turn(server, monkeypatch, channel):
     from app import tool_development as dev
     flow = await context(server, channel)
