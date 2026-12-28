@@ -330,6 +330,19 @@ final class IntentTimeline {
         request.<ImageButton>findViewById(R.id.copy).setColorFilter(t.approvalAction);
     }
 
+    private static void chipAction(Chat c, LinearLayout tools, int icon, String label, Runnable run) {
+        Appearance t = c.a.theme;
+        ImageButton action = new ImageButton(c.a);
+        action.setBackground(null);
+        action.setPadding(0,0,0,0);
+        action.setImageResource(icon);
+        action.setColorFilter(t.approvalAction);
+        action.setContentDescription(label);
+        action.setTooltipText(label);
+        action.setOnClickListener(v -> run.run());
+        tools.addView(action, t.dp(40), t.dp(36));
+    }
+
     static void bind(Chat c, MessageLayout row, JSONObject turn, String input) {
         Appearance t = c.a.theme;
         String id = str(turn, "turn_id");
@@ -374,15 +387,9 @@ final class IntentTimeline {
         });
         LinearLayout tools = new LinearLayout(c.a);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(t.dp(25),0,0,0);
-        TextView copy = text(c,"원문 복사",.8f,t.approvalAction);
-        copy.setMinHeight(t.dp(27));
-        copy.setOnClickListener(v -> c.a.copy(input));
-        tools.addView(copy,-2,-2);
-        TextView resend = text(c,"다시 보내기",.8f,t.approvalAction);
-        resend.setMinHeight(t.dp(27));
-        resend.setPadding(t.dp(12),0,0,0);
-        resend.setOnClickListener(v -> {
+        tools.setPadding(t.dp(16),0,0,0);
+        chipAction(c, tools, R.drawable.ic_copy, "원문 복사", () -> c.a.copy(input));
+        chipAction(c, tools, R.drawable.ic_reload, "다시 보내기", () -> {
             Runnable fill = () -> {
                 c.prompt.setText(input);
                 c.expand();
@@ -391,12 +398,8 @@ final class IntentTimeline {
                 Page.confirm(c.a,"작성 중인 내용을 이 질문으로 바꿀까요?", "바꾸기", fill);
             else fill.run();
         });
-        tools.addView(resend,-2,-2);
-        TextView edit = text(c, "편집", .8f, t.approvalAction);
-        edit.setMinHeight(t.dp(27));
-        edit.setPadding(t.dp(12), 0, 0, 0);
-        edit.setOnClickListener(v -> editChip(c, turn, label));
-        if (str(turn, "intent_parent").isEmpty()) tools.addView(edit, -2, -2);
+        if (str(turn, "intent_parent").isEmpty())
+            chipAction(c, tools, R.drawable.ic_edit, "편집", () -> editChip(c, turn, label));
         card.addView(new ToolRow(c,tools,arr(chip,"keywords")),-1,-2);
 
         // The raw text, files and photos stay inside the question, even while pinned.
@@ -424,7 +427,7 @@ final class IntentTimeline {
         original.setPadding(t.dp(16),0,0,0);
         original.addView(body,-1,-2);
         TextView request = raw.findViewById(R.id.requestText);
-        request.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, copy.getTextSize());
+        request.setTextSize(t.font * .8f);
         request.setTypeface(t.face, Typeface.NORMAL);
         card.addView(original,1,new LinearLayout.LayoutParams(-1,-2));
 

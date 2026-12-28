@@ -131,7 +131,7 @@ async function check(browser, width) {
     const card = document.querySelector(".intent-card");
     const raw = card.querySelector(".intent-original .content"), action = card.querySelector(".intent-actions button");
     return [raw.getBoundingClientRect().bottom <= action.getBoundingClientRect().top,
-      getComputedStyle(raw).fontSize === getComputedStyle(action).fontSize, getComputedStyle(raw).fontWeight];
+      Math.abs(parseFloat(getComputedStyle(raw).fontSize) - parseFloat(getComputedStyle(document.documentElement).fontSize)*.8)<.1, getComputedStyle(raw).fontWeight];
   }), [true,true,"400"]);
   await click("[data-intent-id=a] .intent-title");
   async function toggleBoth() {
@@ -154,7 +154,15 @@ async function check(browser, width) {
   const name = editor.locator("#intent-edit-title");
   const word1 = editor.locator("#intent-edit-first"), word2 = editor.locator("#intent-edit-second");
   const save = editor.locator("#intent-edit-save");
-  assert.deepEqual(await chip.locator(".intent-actions button").allTextContents(),["원문 복사","다시 보내기","편집"]);
+  const actions=chip.locator(".intent-actions button");
+  assert.deepEqual(await actions.evaluateAll(buttons=>buttons.map(b=>b.getAttribute("aria-label"))),
+    ["원문 복사","다시 보내기","편집"]);
+  assert(await actions.evaluateAll(buttons=>buttons.every(b=>b.title===b.getAttribute("aria-label") &&
+    !b.textContent && b.querySelector("svg path") && b.offsetWidth>=36 && b.offsetHeight>=36)));
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,
+    value:{writeText:async text=>window.copiedQuestion=text}}));
+  await actions.first().tap();
+  assert.equal(await page.evaluate(()=>window.copiedQuestion),"거실 공기질 확인해 줘");
   await edit.tap();
   assert.equal(await name.inputValue(),"거실 공기질 확인");
   assert.equal(await word1.inputValue(),"거실");

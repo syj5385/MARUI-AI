@@ -62,7 +62,15 @@ public class IntentTimelineTest {
             assertNotNull(((android.widget.TextView)title).getCompoundDrawablesRelative()[2]);
             LinearLayout tools = (LinearLayout)((android.view.ViewGroup)card.getChildAt(2)).getChildAt(0);
             assertEquals(View.VISIBLE, tools.getVisibility());
-            assertEquals("다시 보내기", ((android.widget.TextView)tools.getChildAt(1)).getText());
+            String[] labels = {"원문 복사","다시 보내기","편집"};
+            assertEquals(labels.length,tools.getChildCount());
+            for (int i=0; i<labels.length; i++) {
+                android.widget.ImageButton action = (android.widget.ImageButton)tools.getChildAt(i);
+                assertNotNull(action.getDrawable());
+                assertEquals(labels[i],action.getContentDescription());
+                assertEquals(labels[i],action.getTooltipText());
+                assertTrue(action.hasOnClickListeners());
+            }
             tools.getChildAt(1).performClick();
             assertEquals("일정 알려줘",c.prompt.getText().toString());
             assertEquals(3,tr.items.size());
@@ -71,7 +79,7 @@ public class IntentTimelineTest {
             assertTrue(card.getChildAt(1) instanceof android.widget.ScrollView);
             android.widget.TextView request = raw.findViewById(R.id.requestText);
             assertFalse(request.getTypeface().isBold());
-            assertEquals(((android.widget.TextView)tools.getChildAt(0)).getTextSize(), request.getTextSize(),.1f);
+            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.8f, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
             assertNull(raw.getBackground());
             assertEquals(View.GONE,raw.findViewById(R.id.meta).getVisibility());
             card.performClick();
@@ -163,7 +171,7 @@ public class IntentTimelineTest {
             LinearLayout tools = (LinearLayout)((android.view.ViewGroup)((LinearLayout)header
                     .getChildAt(0)).getChildAt(2)).getChildAt(0);
             View edit = tools.getChildAt(2);
-            assertEquals("편집",((android.widget.TextView)edit).getText());
+            assertEquals("편집",edit.getContentDescription());
             edit.performClick();
             var dialog = a.dialogs.get(a.dialogs.size()-1);
             LinearLayout body = dialog.findViewById(R.id.body);

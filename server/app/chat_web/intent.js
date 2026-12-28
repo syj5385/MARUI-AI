@@ -454,9 +454,9 @@ const intentTimeline = (() => {
     if (stamp) e.toggle.setAttribute("data-time",stamp);
     e.tags = node("div","intent-words");
     const actions = node("div","intent-actions");
-    const copy = node("button","", "원문 복사");
+    const copy = window.actionIcon(node("button"),"copy","원문 복사");
     bindMessageCopy(copy, e.user.querySelector(".content"), "원문");
-    const resend = button("", "다시 보내기", () => {
+    const resend = button("", "", () => {
       const prompt = el("prompt");
       if (prompt.value && prompt.value !== e.input && !confirm("작성 중인 내용을 이 질문으로 바꿀까요?")) return;
       openSheet(true);
@@ -464,7 +464,8 @@ const intentTimeline = (() => {
       prompt.dispatchEvent(new Event("input", {bubbles:true}));
       expandAndFocusPrompt();
     });
-    const edit = e.edit = button("intent-edit", "편집", () => editChip(e));
+    window.actionIcon(resend, "reload", "다시 보내기");
+    const edit = e.edit = window.actionIcon(button("intent-edit", "", () => editChip(e)), "edit", "편집");
     edit.setAttribute("aria-haspopup","dialog");
     actions.append(copy,resend,edit);
     const tools = node("div","intent-tools");
