@@ -25,7 +25,24 @@ final class HtmlPreview extends Previews.Card {
 
     HtmlPreview(Previews previews, JSONObject file) {
         super(previews, file);
-        status("미리보기 준비 중…");
+        preparing("카드 생성 중…");
+    }
+
+    @Override
+    void preparing(String label) {
+        super.preparing(label);
+        // Keep the WebView mounted for first paint without a second blank row.
+        body.getLayoutParams().height = 0;
+        body.requestLayout();
+    }
+
+    @Override
+    void status(String label) {
+        if (status.getBackground() instanceof CardGlow) {
+            body.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            body.requestLayout();
+        }
+        super.status(label);
     }
 
     @Override
@@ -209,7 +226,7 @@ final class HtmlPreview extends Previews.Card {
                     () -> {
                         destroy();
                         play.setVisibility(View.GONE);
-                        status("불러오는 중…");
+                        preparing("카드 생성 중…");
                         resume();
                     });
         } else status("");
@@ -516,7 +533,7 @@ final class HtmlPreview extends Previews.Card {
                 () -> {
                     failed = false;
                     play.setVisibility(View.GONE);
-                    status("불러오는 중…");
+                    preparing("카드 생성 중…");
                     resume();
                 });
     }

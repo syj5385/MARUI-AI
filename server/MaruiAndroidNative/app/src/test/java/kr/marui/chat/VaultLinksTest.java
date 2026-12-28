@@ -142,7 +142,12 @@ public class VaultLinksTest {
         a.foreground = true;
         chat.transcript.previews.mount(host, obj("preview", "interactive", "name",
                 "secure-input.marui.json", "url", path));
+        TextView pending = host.findViewById(R.id.previewStatus);
+        assertEquals("보안 입력 준비 중…", pending.getText().toString());
+        assertTrue(pending.getBackground() instanceof CardGlow);
         await(() -> find(host, "보안 입력 열기") != null);
+        assertEquals(View.GONE, pending.getVisibility());
+        assertNull(pending.getBackground());
         find(host, "보안 입력 열기").performClick();
         await(() -> find(host, "저장하고 이어서 진행") != null);
         assertEquals(dialogs, a.dialogs.size());

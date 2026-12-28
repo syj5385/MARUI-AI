@@ -2403,17 +2403,21 @@ function appendInteractiveControls(entry, file, frame) {
   const loading = node("div", "control-loading");
   loading.setAttribute("role", "status");
   details.insertBefore(loading, panel);
-  const autoOpen = file.name === "secure-input.marui.json" || file.tool_stream;
+  const secureCard = file.name === "secure-input.marui.json";
+  const autoOpen = secureCard || file.tool_stream;
   if (autoOpen) {
     loading.classList.add("preview-loading");
-    loading.textContent = "시각화 카드를 불러오는 중…";
+    if (secureCard) cardLoading(loading, "보안 입력 준비 중…");
+    else loading.textContent = "시각화 카드를 불러오는 중…";
     details.open = true;
   }
   if(file.tool_stream) details.querySelector("summary").textContent="실시간 영상";
   async function loadControls() {
     if (loaded) return;
     loaded = true;
-    loading.textContent = "불러오는 중…";
+    if (secureCard) {
+      if (!loading.classList.contains("card-loading")) cardLoading(loading, "보안 입력 준비 중…");
+    } else loading.textContent = "불러오는 중…";
     try {
       const view = await (await request(file.url + "/controls", {signal:AbortSignal.timeout(15000)})).json();
       if(view.source_session && view.source_session!==selected?.session_id && !entry.closest(".has-schedule-result")) panel.append(cardButton("원래 대화로 이동",()=>openSession(view.source_session)));
@@ -2443,6 +2447,7 @@ function appendInteractiveControls(entry, file, frame) {
       loaded = false;
       const retry = cardButton("다시 불러오기", loadControls);
       retry.className = "preview-retry";
+      loading.classList.remove("card-loading");
       loading.replaceChildren(describe(error) + " ", retry);
     }
   }
@@ -2750,6 +2755,18 @@ function addPreviewViewer(entry, label, media) {
 
 // Each mounted preview owns its own readiness and retry state. Removing the
 // list also removes its gate, including when switching sessions during a load.
+function cardLoading(host, label) {
+  host.classList.add("card-loading");
+  const light = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  light.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 3; i++) {
+    const beam = document.createElementNS(light.namespaceURI, "rect");
+    beam.setAttribute("pathLength", "100");
+    light.append(beam);
+  }
+  host.replaceChildren(light, node("span", "", label));
+}
+
 function trackPreview(entry, preview, eager) {
   const notice = node("div", "preview-loading");
   notice.setAttribute("role", "status");
@@ -2770,12 +2787,14 @@ function trackPreview(entry, preview, eager) {
       preview.src = preview.src;
     });
     retry.className = "preview-retry";
+    notice.classList.remove("card-loading");
     notice.replaceChildren("카드를 표시하지 못했습니다. ", retry);
   }
   function start(now) {
     stop();
     attempt++;
-    notice.textContent = "시각화 카드를 불러오는 중…";
+    if (frame) cardLoading(notice, "카드 생성 중…");
+    else notice.textContent = "시각화 카드를 불러오는 중…";
     const arm = () => {
       observer?.disconnect();
       timer = setTimeout(fail, 15000);
@@ -4722,7 +4741,8 @@ const progressStages = {
   tool_returned: "도구 호출 후 모델 응답 대기 중",
   writing: "답변 작성 중",
   attachment: "첨부 파일을 만드는 중…",
-  preview: "시각화 카드를 만드는 중…",
+  preview: "카드 생성 중…",
+  securePreview: "보안 입력 준비 중…",
   retry: "모델 재시도 대기 중",
   error: "모델 오류 발생",
 };
@@ -4732,9 +4752,13 @@ function workText(report) {
     + (report.next ? "\n" + report.next : "");
 }
 
+function preparingCard(label) {
+  return label === progressStages.preview || label === progressStages.securePreview;
+}
+
 function reportLines(reports, fallback) {
   const active = reports.filter(report => report.active);
-  if ([progressStages.preview, progressStages.attachment].includes(fallback) || !active.length || /승인 대기|중지 중|재시도|오류 발생|연결을 다시/.test(fallback)) return fallback;
+  if (preparingCard(fallback) || fallback === progressStages.attachment || !active.length || /승인 대기|중지 중|재시도|오류 발생|연결을 다시/.test(fallback)) return fallback;
   const lines = active.slice(0, 2).map(report => {
     const count = report.total ? " (" + report.completed + "/" + report.total + ")" : "";
     return (report.label ? report.label + " · " : "") + report.current + count;
@@ -4774,7 +4798,11 @@ function createProgress(textEl, startTime) {
   function render() {
     const message = reportLines(reports, fallback);
     if (lines.textContent === message) return;
-    lines.textContent = message;
+    if (preparingCard(fallback)) cardLoading(lines, message);
+    else {
+      lines.classList.remove("card-loading");
+      lines.textContent = message;
+    }
     lines.title = message;
   }
   const tick = () => {
@@ -5213,7 +5241,8 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
             if (isViewing()) state.indicator.update([state.report]);
           }
           if (event === "turn.progress") {
-            state.waiting = progressStages[payload.stage] || "처리 중";
+            state.waiting = payload.stage === "preview" && payload.secure_input
+              ? progressStages.securePreview : progressStages[payload.stage] || "처리 중";
             if (["preview", "attachment"].includes(payload.stage)) {
               clearTimeout(state.renderTimer);
               state.renderTimer = undefined;
@@ -5257,7 +5286,7 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
             }
           }
           if (event === "message.delta") {
-            if (state.waiting !== progressStages.writing) {
+            if (!preparingCard(state.waiting) && state.waiting !== progressStages.writing) {
               state.waiting = progressStages.writing;
               if (!state.approvals.size) state.progressLabel = state.waiting;
               if (isViewing() && state.indicator) {

@@ -25,6 +25,28 @@ import java.util.concurrent.*;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 35, qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
 public class LiveProgressTest {
+    @Test public void glowOnlyWhilePreparingCard() {
+        try (var activity = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity screen = activity.get();
+            WorkProgress view = (WorkProgress) LayoutInflater.from(screen)
+                    .inflate(R.layout.view_work_progress, null);
+            TextView lines = view.findViewById(R.id.workLines);
+            JSONObject turn = obj("status", "running", "_stage", "preview", "progressText", "카드 생성 중…");
+            view.bind(screen.theme, turn);
+            assertTrue(lines.getBackground() instanceof CardGlow);
+            var bitmap = android.graphics.Bitmap.createBitmap(320, 124, android.graphics.Bitmap.Config.ARGB_8888);
+            lines.getBackground().setBounds(0, 0, 320, 124);
+            lines.getBackground().draw(new android.graphics.Canvas(bitmap));
+            assertNotEquals(bitmap.getPixel(80, 60), bitmap.getPixel(250, 60));
+            set(turn, "cancel_requested", true);
+            view.bind(screen.theme, turn);
+            assertNull(lines.getBackground());
+            assertEquals("중지 중…", lines.getText().toString());
+            view.bind(screen.theme, obj("status", "completed"));
+            assertEquals(0, lines.getMinHeight());
+        }
+    }
+
     @Test
     public void unnumberedSnapshotsDoNotMoveCursor() throws Exception {
         String frames =
@@ -188,7 +210,8 @@ public class LiveProgressTest {
             reveal.countDown();
             await(() -> "preview".equals(str(tr.items.get(0), "_stage")));
             RenderTest.capture(root, "live-preview");
-            assertTrue(text(root.findViewById(R.id.workLines)).contains("시각화"));
+            assertTrue(text(root.findViewById(R.id.workLines)).contains("카드 생성 중"));
+            assertTrue(root.findViewById(R.id.workLines).getBackground() instanceof CardGlow);
             assertEquals("", text(root.findViewById(R.id.workJobs)));
             assertEquals(View.GONE, root.findViewById(R.id.workText).getVisibility());
             assertTrue(text(root.findViewById(R.id.historyItems)).contains("진행 보고"));
