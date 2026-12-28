@@ -3098,7 +3098,9 @@ async def test_document_catalog_does_not_load_unselected_files(server):
     assert (await gateway.general_context_for_turn(turn))[3] is None
     assert "물을 하루" not in str(turn["document_context"])
     turn["selected_topics"]=["MEMORY.md","../private.md"]
-    assert (await gateway.general_context_for_turn(turn, use_tools=True))[3] == {"paths": ["MEMORY.md"]}
+    selected = (await gateway.general_context_for_turn(turn, use_tools=True))[3]
+    assert selected["paths"] == ["MEMORY.md"]
+    assert "물을 하루" not in str(selected) and "../private.md" not in str(selected)
 
 
 @pytest.mark.asyncio
@@ -3126,7 +3128,9 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
     async def ask(message):
         response = await server.post(path + "/chat", headers=KEY, json={"message":message})
         return json.loads(response.json()["message"]["content"])
-    assert (await ask("봄 식물 돌봄"))["lookup"] == {"paths": ["MEMORY.md"]}
+    hints = (await ask("봄 식물 돌봄"))["lookup"]
+    assert hints["paths"] == ["MEMORY.md"]
+    assert "튤립" not in str(hints) and "다른 소유자" not in str(hints)
     cache = await ask("test-cache-payload")
     assert [c["reply"] for c in cache] == ["서울 강남구"]
 

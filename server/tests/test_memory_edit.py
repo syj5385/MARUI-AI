@@ -234,6 +234,31 @@ async def test_shared_memory_sections_create_read_edit_and_conflict(server, inst
     assert (root / path).read_bytes().decode() == contents.replace("20입니다.", "40입니다.")
 
 
+async def test_selected_outline_pagination_and_revision(server):
+    call, _, root = await editor(server)
+    path = "knowledge/tasks.md"
+    source = "# 작업\n" + "".join(f"## 항목 {i}\n본문 {i}\n" for i in range(40))
+    context = server.gateway.db.general_context
+    context.write_markdown("first", path, source)
+    context.write_markdown("first", "knowledge/other.md", "# 선택하지 않은 제목")
+    turn = dict(input='"작업"', owner_id="first", selected_topics=[path])
+    hints = (await server.gateway.general_context_for_turn(turn, use_tools=True))[3]
+    assert list(hints["outlines"]) == [path] and "본문" not in str(hints)
+    outline = hints["outlines"][path]
+    assert len(outline["sections"]) == outline["next_offset"] == 40
+    assert outline["sections"][1]["parent_id"] == 1
+    more = await call("outline", path, offset=outline["next_offset"], expected_revision=outline["revision"])
+    last, = more["sections"]
+    assert last["title"] == "항목 39"
+    (root / path).write_text("# 바뀐 제목\n")
+    stale = await call("read_section", path, section_id=1, expected_revision=outline["revision"])
+    assert stale["error"] == "memory_version_conflict"
+    fresh = (await server.gateway.general_context_for_turn(turn, use_tools=True))[3]
+    assert fresh["outlines"][path]["sections"][0]["title"] == "바뀐 제목"
+    turn["automation_kind"] = "ai"
+    assert (await server.gateway.general_context_for_turn(turn, use_tools=True))[3] == {"paths": [path]}
+
+
 async def test_shared_memory_section_continuation_and_legacy_fallback(server):
     call, _, root = await editor(server)
     path = "MEMORY.md"
@@ -257,13 +282,28 @@ async def test_shared_memory_section_continuation_and_legacy_fallback(server):
 
 
 @pytest.mark.parametrize("instant", [False, True])
-async def test_chat_can_update_memory_through_a_section(server, instant):
+async def test_chat_can_update_memory_through_a_section(server, instant, monkeypatch):
+    from app import schedules
+
+    async def choose_memory(*args, **kwargs):
+        return json.dumps({"action": "none", "topics": ["MEMORY.md"]})
+
+    calls = []
+    run = service_documents.run
+
+    async def observe(service, turn, signal, args):
+        calls.append(args["action"])
+        return await run(service, turn, signal, args)
+
+    monkeypatch.setattr(schedules.instant, "auxiliary", choose_memory)
+    monkeypatch.setattr(service_documents, "run", observe)
     context = server.gateway.db.general_context
     context.write_markdown("first", "MEMORY.md", "## 조명\n기존 밝기 20\n## 다른 방\n유지할 내용\n")
     path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
             if instant else await session(server, model="test"))
     response = await server.post(path + "/chat", headers=KEY, json={"message": "조명 섹션의 밝기를 40으로 기억해줘."})
     assert response.is_success, response.text
+    assert calls == ["read_section", "update"]
     assert context.markdown("first", "MEMORY.md") == "## 조명\n기존 밝기 40\n## 다른 방\n유지할 내용\n"
 
 

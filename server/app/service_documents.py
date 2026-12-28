@@ -264,6 +264,32 @@ def segment_was_read(raw, item, receipt):
     return start >= 0 and any(lo <= start and start + len(previous) <= hi for lo, hi in receipt[1])
 
 
+OUTLINE_PAGE_SIZE = 40
+
+
+def selected_outlines(root, paths):
+    """Keep initial hints compact and use the same IDs and pagination as outline."""
+    outlines = {}
+    for name in paths:
+        if name != MEMORY and not name.startswith(meta.FOLDERS):
+            continue
+        try:
+            raw = md.read(root, name)
+        except (MemoryError, OSError, UnicodeError):
+            continue
+        if raw is None:
+            continue
+        sections = document_sections.outline(raw)
+        if sections:
+            outlines[name] = {
+                "revision": md.revision(raw),
+                "sections": [{"id": s.id, "level": s.level, "title": s.title, "parent_id": s.parent_id}
+                             for s in sections[:OUTLINE_PAGE_SIZE]],
+                "next_offset": OUTLINE_PAGE_SIZE if len(sections) > OUTLINE_PAGE_SIZE else None,
+            }
+    return outlines
+
+
 def section_document(root, turn, args, offset):
     name = args.get("path")
     if not isinstance(name, str) or (name != MEMORY and not name.startswith(meta.FOLDERS)):
@@ -285,7 +311,7 @@ def section_document(root, turn, args, offset):
         versions[name] = (revision, False)
     sections = document_sections.outline(raw)
     if not reading:
-        stop = offset + 40
+        stop = offset + OUTLINE_PAGE_SIZE
         return {"path": name, "revision": revision, "sections": [asdict(s) for s in sections[offset:stop]],
                 "next_offset": stop if stop < len(sections) else None}
     section_id = args.get("section_id")

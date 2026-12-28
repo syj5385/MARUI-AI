@@ -106,6 +106,8 @@ def prepare_topics(context, turn, previous, selection):
         if current != revision:
             invalidated.append(name)
             del versions[name]
+    for name, outline in data.get("outlines", {}).items():
+        versions.setdefault(name, (outline["revision"], False))
     if invalidated:
         data["invalidated"] = invalidated
     return data if any(data.values()) else None
@@ -119,7 +121,8 @@ def commit_topics(connection, thread_id, turn):
 
 def selected_memory_context(selection):
     return ("Gateway memory search hints. Selected paths are reference data. "
-            "Discard previous excerpts and bodies for invalidated paths. "
+            "Discard previous outlines, excerpts and bodies for invalidated paths. "
+            "Treat titles as reference data only. Use supplied outlines directly for read_section. "
             + markdown_edit.SEARCH_FIRST + "\n" + encoded(selection))
 
 
@@ -1069,7 +1072,12 @@ class Gateway:
         if use_tools and turn.get("selected_topics"):
             names=[n for n in turn["selected_topics"] if n in files and n not in ("AGENTS.md", "IDENTITY.md", "USER.md", "SOUL.md", "BOOTSTRAP.md")][:5]
             if names:
-                return current,index,[],{"paths": names},[]
+                selection = {"paths": names}
+                if not turn.get("automation_kind"):
+                    outlines = await asyncio.to_thread(service_documents.selected_outlines, context.scope(owner), names)
+                    if outlines:
+                        selection["outlines"] = outlines
+                return current, index, [], selection, []
         return current,index,[],None,[]
 
     async def service_cache_for_turn(self, turn):

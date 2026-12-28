@@ -25,8 +25,9 @@ TOOL_DISCOVERY_ORDER = (
 )
 SECTION_ACTIONS = ("outline", "read_section")
 SECTION_GUIDANCE = (
-    "For shared topical documents and legacy MEMORY.md in General and Instant, use outline(path) "
-    "when search excerpts are insufficient and a specific Markdown section would help. "
+    "In General and Instant, selected shared topics and legacy MEMORY.md may include outlines keyed by path. "
+    "For a procedure, edit or insufficient excerpt, use a supplied section directly without calling outline first. "
+    "Request outline(path) if the needed outline is missing. "
     "Use read_section(path, section_id, expected_revision) with the outline entry's id and the outline revision. "
     "For more results use outline with next_offset and expected_revision. For a longer section use read_section with its next_offset "
     "and the same section_id and revision. On a revision conflict get a fresh outline. "
