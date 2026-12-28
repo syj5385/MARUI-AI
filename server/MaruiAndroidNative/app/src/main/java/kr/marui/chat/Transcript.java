@@ -87,12 +87,35 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         } else {
             JSONObject old = items.get(index);
             try {
-                for (String field : new String[] {"input", "created_at"})
+                for (String field : new String[] {"input", "created_at", "intent_chip", "intent_parent"})
                     if (!item.has(field) && old.has(field)) item.put(field, old.get(field));
             } catch (JSONException ignored) {
             }
             items.set(index, item);
             if (notify) notifyItemChanged(index);
+        }
+        if (notify && IntentTimeline.active(a.theme) && item.has("intent_parent")) {
+            int parent = find(str(item, "intent_parent"));
+            if (parent >= 0 && joined(item)) {
+                a.account.edit().remove("intent:"+str(item,"intent_parent")+":fold").apply();
+                notifyItemChanged(parent);
+                if (index == items.size()-1 && c.history.atEnd()) {
+                    c.history.keepPosition(parent,0);
+                    c.list.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                        public boolean onPreDraw() {
+                            c.list.getViewTreeObserver().removeOnPreDrawListener(this);
+                            View row = c.history.findViewByPosition(parent);
+                            if (row != null) {
+                                View replies = row.findViewById(R.id.intentChildren);
+                                View header = row.findViewById(R.id.intentHeader);
+                                if (replies != null && header != null)
+                                    c.list.scrollBy(0, Math.max(0, row.getTop()+replies.getTop()-header.getHeight()));
+                            }
+                            return true;
+                        }
+                    });
+                }
+            }
         }
     }
 
@@ -306,10 +329,20 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
 
     @Override
     public void onBindViewHolder(Cell h, int pos) {
+        bindRow(h, pos, false);
+    }
+
+    private void bindRow(Cell h, int pos, boolean nested) {
         JSONObject t = items.get(pos), m = child(t, "message"), in = child(t, "input");
         View root = h.itemView;
         if (t.has("setup")) {
             FirstSetup.bind(c, (LinearLayout) root, child(t, "setup"));
+            return;
+        }
+        IntentTimeline.reset((MessageLayout) root);
+        if (!nested && joined(t)) {
+            root.getLayoutParams().height = 0;
+            root.setVisibility(View.GONE);
             return;
         }
         Appearance theme = a.theme;
@@ -553,6 +586,30 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         footer.setVisibility(copy.isEmpty() ? View.GONE : View.VISIBLE);
         ((TextView) root.findViewById(R.id.answerTime)).setText(time(str(t, "completed_at")));
         click(root, R.id.copyAnswer, () -> a.copy(copy));
+        if (!nested && timeline(t)) {
+            LinearLayout children = root.findViewById(R.id.intentChildren);
+            for (int i = pos + 1; i < items.size(); i++) {
+                JSONObject follow = items.get(i);
+                if (!tid.equals(str(follow, "intent_parent")) || !joined(follow)) continue;
+                Cell cell = onCreateViewHolder(children, 0);
+                bindRow(cell, i, true);
+                children.addView(cell.itemView);
+            }
+            IntentTimeline.bind(c, (MessageLayout) root, t, question);
+        }
+    }
+
+    private boolean timeline(JSONObject t) {
+        return IntentTimeline.active(a.theme) && !c.isService() && c.current.isNull("shared")
+                && !str(t, "turn_id").isEmpty() && !str(child(t, "input"), "content").isEmpty()
+                && !t.has("external_request_id") && !t.optBoolean("human_only")
+                && str(t, "status").matches("queued|running|completed");
+    }
+
+    private boolean joined(JSONObject t) {
+        if (!timeline(t) || RunWatcher.pending(t) || str(t, "intent_parent").isEmpty()) return false;
+        int parent = find(str(t, "intent_parent"));
+        return parent >= 0 && timeline(items.get(parent));
     }
 
     void updateClarification() {

@@ -3467,3 +3467,67 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 @media (prefers-reduced-motion:reduce) {
   #messages .card-loading::before, #messages .card-loading rect { animation:none; }
 }
+/* User request and its answer share one sticky boundary. */
+.intent-group {
+  --axis: 1.25rem;
+  --rail: color-mix(in srgb, var(--primary) 32%, var(--bg-base));
+  position: relative; padding-bottom: 1.5rem; min-width: 0;
+}
+.intent-group::before, .intent-pin::after {
+  content:""; position:absolute; left:calc(var(--axis) - 1px); top:2.2rem;
+  bottom:0; width:2px; background:var(--rail); pointer-events:none;
+}
+.intent-pin { position:sticky; top:0; z-index:2; background:var(--bg-base); padding:.45rem 0; }
+.intent-card { border:1px solid color-mix(in srgb,var(--secondary) 25%,var(--secondary-soft));
+  border-radius:1.2rem; background:var(--secondary-soft); overflow-wrap:anywhere; }
+.intent-line { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto;
+  align-items:center; gap:.25rem .5rem; padding:.5rem 1rem .75rem 2.4rem; }
+.intent-group button:is(.intent-title,.intent-time,.intent-ask), #intent-context button {
+  display:inline-flex; align-items:center; background:none; border:0; box-shadow:none;
+  font:inherit; cursor:pointer; padding:0; min-height:2.5rem; color:var(--secondary-soft-readable);
+}
+.intent-group button:is(.intent-title,.intent-time,.intent-ask):hover,#intent-context button:hover { text-decoration:underline; }
+.intent-group button.intent-title { position:relative; z-index:2; gap:.5rem; justify-self:start;
+  min-width:0; max-width:100%; text-align:left; font-size:1.08rem; }
+.intent-title svg { flex:none; width:1.22em; height:1.22em; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linejoin:round; stroke-linecap:round; }
+.intent-title b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.intent-title::after { content:""; flex:none; width:.42em; height:.42em; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+.intent-title[aria-expanded=true]::after { transform:rotate(225deg); }
+.intent-group button.intent-time { font-size:.8rem; white-space:nowrap; }
+.intent-time::after { content:""; position:absolute; inset:0; z-index:1; border-radius:1rem; }
+.intent-time:focus-visible::after,.intent-title:focus-visible,.intent-ask:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.intent-mark { position:absolute; left:calc(var(--axis) - .68rem); top:1.52rem; z-index:3;
+  display:grid; place-items:center; width:1.36rem; height:1.36rem; border-radius:50%; background:var(--primary); color:var(--primary-contrast); }
+.intent-mark::before,.intent-mark::after { content:""; grid-area:1/1; width:.7rem; height:2px; background:currentColor; }
+.is-folded > .intent-pin .intent-mark { background:var(--bg-surface); color:var(--approval-action); box-shadow:inset 0 0 0 2px var(--primary); }
+.is-folded > .intent-pin .intent-mark::after { transform:rotate(90deg); }
+.intent-words { display:flex; justify-content:flex-end; grid-column:1/-1; flex-wrap:wrap; gap:.32rem; pointer-events:none; }
+.intent-words:empty { display:none; }
+.intent-words span { font-size:.82rem; font-weight:600; border-radius:.45rem; padding:.17rem .55rem; max-width:100%; }
+.intent-original { margin:0 .8rem .7rem 2.4rem; max-height:28dvh; overflow:auto; border-top:1px solid var(--rail); }
+.intent-original .message.user { background:none; box-shadow:none; margin:0; width:100%; max-width:none; padding:.5rem 0; }
+.intent-answer { padding:.45rem 0 0 2.35rem; min-width:0; }
+.intent-group.is-folded {padding-bottom:1rem}
+.intent-group button.intent-ask,#intent-context button {color:var(--approval-action);font-size:.92rem}
+.intent-follow { padding:0 0 0 .85rem; border-left:2px solid var(--rail); }
+.intent-follow::before,.intent-follow .intent-mark,.intent-follow .intent-line,.intent-follow .intent-ask,.intent-follow .intent-pin::after {display:none}
+.intent-follow .intent-pin {position:static}
+.intent-follow .intent-card {background:none;border:0}
+.intent-follow .intent-original {display:block;margin:0;border:0}
+.intent-follow .intent-answer {padding:0}
+#intent-context {display:flex;justify-content:space-between;align-items:center;gap:.5rem;color:var(--primary)}
+#intent-context span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#intent-context button {flex:none}
+#intent-context[hidden],.intent-group [hidden]:is(.intent-ask,.intent-answer,.intent-original) {display:none}
+@media(max-width:600px){
+  .intent-line {padding:.4rem .7rem .65rem 2.1rem}
+  .intent-group button.intent-title {font-size:1rem;gap:.4rem}
+  .intent-group button.intent-time,.intent-words span {font-size:.75rem}
+  .intent-answer {padding-left:1.96rem}
+  .intent-group.is-folded {padding-bottom:.75rem}
+}
+.intent-words span:nth-child(1) { background:var(--tag-bg-1); color:var(--tag-fg-1); }
+.intent-words span:nth-child(2) { background:var(--tag-bg-2); color:var(--tag-fg-2); }
+.intent-words span:nth-child(3) { background:var(--tag-bg-3); color:var(--tag-fg-3); }
+.intent-words span:nth-child(4) { background:var(--tag-bg-4); color:var(--tag-fg-4); }
+.intent-words span:nth-child(5) { background:var(--tag-bg-5); color:var(--tag-fg-5); }

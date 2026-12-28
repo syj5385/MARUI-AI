@@ -7,6 +7,57 @@ import android.widget.LinearLayout;
 
 /** Size both sides against the measured row, including the first layout of a split pane. */
 public final class MessageLayout extends LinearLayout {
+    Appearance rail;
+    boolean hiddenAnswer;
+    private final java.util.Map<View, int[]> original = new java.util.IdentityHashMap<>();
+
+    void captureAnswer() {
+        // Never reparent previews or approval controls. Preserve each child's own visibility.
+        for (int i = indexOfChild(findViewById(R.id.sender)); i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            LayoutParams params = (LayoutParams) child.getLayoutParams();
+            original.put(child, new int[]{child.getVisibility(), params.leftMargin});
+        }
+    }
+
+    void showAnswer(boolean visible, int inset) {
+        hiddenAnswer = !visible;
+        original.forEach((view, state) -> {
+            view.setVisibility(visible ? state[0] : GONE);
+            ((LayoutParams) view.getLayoutParams()).leftMargin = state[1] + inset;
+        });
+        requestLayout();
+    }
+
+    void restoreAnswer() {
+        if (!original.isEmpty()) {
+            showAnswer(true, 0);
+            original.clear();
+        }
+    }
+
+    private final android.graphics.Paint stroke = new android.graphics.Paint();
+
+    void pinHeader() {
+        if (rail == null) return;
+        View header = findViewById(R.id.intentHeader);
+        header.setTranslationY(Math.max(0, Math.min(-getTop(), getHeight()-header.getHeight())));
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed,l,t,r,b);
+        pinHeader();
+    }
+
+    @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (rail == null) return;
+        stroke.setColor(androidx.core.graphics.ColorUtils.blendARGB(rail.bgBase,rail.primary,.32f));
+        stroke.setStrokeWidth(rail.dp(1.5f));
+        float x = rail.dp(18);
+        canvas.drawLine(x,findViewById(R.id.intentHeader).getTranslationY()+rail.dp(40),x,getHeight(),stroke);
+    }
+
     private int percent = 80;
     private View sent, answer, footer, cards, media;
 

@@ -344,8 +344,8 @@ function placeJobCards() {
   const messages = el("messages");
   const turns = new Map();
   const timeline = [];
-  for (const article of messages.querySelectorAll(":scope > .message, :scope > .failed-row > .message")) {
-    const row = article.closest(".failed-row") || article;
+  for (const article of messages.querySelectorAll(":scope > .message, :scope > .failed-row > .message, .intent-group .message")) {
+    const row = article.closest(".intent-group:not(.intent-follow)") || article.closest(".failed-row") || article;
     const {turnId, turnCreated} = article.dataset;
     if (turnId) turns.set(turnId, row); // The reply follows the user message.
     if (turnCreated) timeline.push({row, time: Date.parse(turnCreated)});
@@ -2438,6 +2438,7 @@ function appendInteractiveControls(entry, file, frame) {
         }
         const caption = entry.closest("article.assistant")?.querySelector(":scope > .content");
         if (caption && messageSources.get(caption)?.trim() === title) caption.hidden = true;
+        if (!view.secure.stored) intentTimeline.reveal(entry);
         panel.append(secureControl(view.secure));
       } else if (!view.inline) panel.append(...view.actions.map(actionControl));
       if (view.stream?.tool_id) player(view.stream);
@@ -2475,6 +2476,7 @@ function approveCard(target, action, inputs) {
     box.append(node("strong", "", (action.service_id?"서비스 요청 · ":action.tool_id?"도구 실행 · ":"러너에서 Python 실행 · ") + action.label));
     for (const field of action.inputs) box.append(node("p", "", field.label + " · " + inputs[field.id]));
     box.append(cardButton("취소", () => end(false)), cardButton("실행 확인", () => end(true)));
+    intentTimeline.reveal(target);
     target.append(box);
     box.scrollIntoView({block:"nearest"});
   });
@@ -3262,7 +3264,7 @@ function showClarification(text, turn) {
   form.oninput = () => { submit.disabled = !(form.elements.choice.value || note.value.trim()); };
   form.onsubmit = event => {
     event.preventDefault();
-    if (article !== el("messages").querySelector(".message:last-of-type") || el("send").disabled || sending || isCurrentBusy()) return;
+    if (article !== Array.from(el("messages").querySelectorAll(".message")).at(-1) || el("send").disabled || sending || isCurrentBusy()) return;
     const choice = form.elements.choice.value;
     const opinion = note.value.trim();
     if (!choice && !opinion) return;
@@ -3471,6 +3473,7 @@ function showTurnOutcome(text, turn, input, userArticle = null) {
 }
 
 function removeTurnMessages(turnId) {
+  intentTimeline.remove(turnId);
   for (const message of el("messages").querySelectorAll(`[data-turn-id="${CSS.escape(turnId)}"]`)) {
     (message.closest(".failed-row") || message).remove();
   }
@@ -3638,6 +3641,7 @@ function clearTranscript() {
     if (item.inlineSrc?.startsWith("blob:")) URL.revokeObjectURL(item.inlineSrc);
   }
   previews.clear();
+  intentTimeline.clear();
   el("messages").replaceChildren();
   instantPaging = null;
   el("instant-retry").hidden = true;
@@ -3911,6 +3915,7 @@ async function loadInstantPage(token, before = null) {
   const fragment = document.createDocumentFragment();
   const info = renderHistoryPage(page.data, sid, fragment, Boolean(before));
   messages.prepend(fragment);
+  intentTimeline.regroup();
   instantPaging.before = page.before && (!before || page.before < before) ? page.before : null;
   instantPaging.failed = false;
   el("instant-retry").hidden = true;
@@ -3957,6 +3962,7 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
       const article = text.parentElement;
       if (turn.created_at) article.dataset.turnCreated = turn.created_at;
       if (turn.schedule_result) article.classList.add("has-schedule-result");
+      intentTimeline.bind(userArticle, article, turn, turn.input);
       if (!turn.tool_schedule) appendDownloads(article, turn.message?.attachments, false);
       showTurnOutcome(text, turn, turn.input, userArticle);
       if (turn.tool_schedule) appendDownloads(article, turn.message?.attachments, false);
@@ -5057,6 +5063,8 @@ function attachTurn(state, textEl, userEl = null) {
   state.userEl = userEl;
   textEl.parentElement.dataset.turnId = state.turnId;
   if (userEl) userEl.dataset.turnId = state.turnId;
+  intentTimeline.bind(userEl, textEl.parentElement, {turn_id:state.turnId,status:state.status,
+    intent_parent:state.input?.intent_parent,intent_chip:state.intentChip},state.input);
   const created = state.createdAt || userEl?.dataset.turnCreated;
   if (created) textEl.parentElement.dataset.turnCreated = created;
   placeJobCards();
@@ -5078,6 +5086,7 @@ function attachTurn(state, textEl, userEl = null) {
   for (const [id, approval] of state.approvals) {
     const card = approvalCard(state.path, approval);
     state.approvalCards.set(id, card);
+    intentTimeline.reveal(approvals);
     approvals.append(card);
   }
   if (state.raw) {
@@ -5163,6 +5172,7 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
     if (isViewing() && state.approvalsEl) {
       const card = approvalCard(path, approval);
       state.approvalCards.set(approval.id, card);
+      intentTimeline.reveal(state.approvalsEl);
       state.approvalsEl.append(card);
     }
   }
@@ -5259,6 +5269,11 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
               state.progressEl.hidden = false;
             }
           }
+          if (event === "turn.intent") {
+            state.intentChip = payload.intent_chip;
+            if (isViewing()) intentTimeline.bind(state.userEl, state.textEl.parentElement,
+              {...payload,status:"running"},state.input);
+          }
           if (event === "instant.context" && isViewing()) contextMarker(state.userEl, payload.detail);
           if (event === "plan.preparing") {
             state.progressLabel = "계획 중…";
@@ -5335,6 +5350,7 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
     clearTimeout(state.renderTimer);
     state.renderTimer = undefined;
     if (state.superseded) {
+      intentTimeline.remove(state.turnId);
       state.userEl?.remove();
       state.textEl?.parentElement?.remove();
     } else if (result.human_only) {
@@ -5351,6 +5367,7 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
         appendImages(state.textEl.parentElement, result.message?.images || [], true);
         appendDownloads(state.textEl.parentElement, result.message?.attachments);
         if (result.usage) usage = result.usage;
+        intentTimeline.bind(state.userEl,state.textEl.parentElement,result,input);
         contextMarker(state.userEl, result.context_event);
         showTurnOutcome(state.textEl, result, input, state.userEl);
         presentFinalAnswer(state.textEl, result);
@@ -5471,9 +5488,11 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     const payload = { message, async: true, plan_mode: silentMode ? false : planMode };
     if (silentMode) payload.silent = true;
     if (clarificationTurn) payload.reply_to_clarification = clarificationTurn;
+    intentTimeline.prepare(payload,targetSession);
     if (autoTitle) payload.auto_title = true;
     if (files.length) payload.attachments = files;
     const turn = await api(sessionPath(targetSession.session_id) + "/chat", "POST", chatPayload(payload), { "Idempotency-Key": newRequestId() });
+    if (payload.intent_parent && token === viewToken) intentTimeline.resetReply();
     if (autoTitle) void watchTitle(targetSession.session_id);
     if (!clarificationTurn) {
       el("prompt").value = "";
@@ -5507,7 +5526,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     }
     sending = false;
     void startBackgroundTurn(targetSession.session_id, turn.turn_id, turn.status,
-      { content: message, attachments: files }, { userEl, textEl, createdAt: turn.created_at });
+      { content: message, attachments: files, intent_parent:payload.intent_parent }, { userEl, textEl, createdAt: turn.created_at });
   } finally {
     sending = false;
     updateControls();
@@ -5638,6 +5657,7 @@ function updateServiceApprovalCards(results, cards, approvals) {
       if (cards.has(approval.id)) continue;
       const card = approvalCard(path, approval);
       cards.set(approval.id, card);
+      intentTimeline.reveal(approvals);
       approvals.append(card);
     }
   }
@@ -7730,6 +7750,7 @@ function bindDropdown(select, signal, icon) {
 }
 
 // The composer keeps two hidden selects as state for its separate model dialog.
+intentTimeline.init();
 const dropdowns = new Map(Array.from(document.querySelectorAll("dialog select"), select => [select, bindDropdown(select)]));
 
 const memoryLanguageSelect = el("memory-write-language");
@@ -7794,6 +7815,7 @@ for (const n of [8,16,32,64,128,0]) limitSelect.add(new Option(n ? n + "K" : "�
 
 function contextMarker(article, text) {
   if (!article || !text) return;
+  article = article.closest(".intent-group") || article;
   const previous = article.previousElementSibling;
   if (previous?.classList.contains("context-marker")) previous.textContent = text;
   else article.before(node("div", "context-marker", text));

@@ -189,6 +189,15 @@ public class VaultLinksTest {
 
     @Test
     public void newAccountInMessageUsesCategoryAndDefaultApproval() throws Exception {
+        checkAccountInput(false);
+    }
+
+    @Test
+    public void foldedIntentOpensForSecureInput() throws Exception {
+        checkAccountInput(true);
+    }
+
+    private void checkAccountInput(boolean timeline) throws Exception {
         Chat chat = a.primary;
         a.foreground = true;
         a.findViewById(R.id.login).setVisibility(View.GONE);
@@ -197,9 +206,19 @@ public class VaultLinksTest {
         String tid = "turn_" + "c".repeat(32);
         JSONObject file = obj("kind", "file", "preview", "interactive", "name",
                 "secure-input.marui.json", "url", chat.path() + "/turns/" + tid + "/artifacts/0");
-        chat.transcript.upsert(obj("turn_id", tid, "status", "completed", "message",
+        if (timeline) {
+            a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+            a.account.edit().putBoolean("intent:"+tid+":fold",true).apply();
+        }
+        chat.transcript.upsert(obj("turn_id", tid, "status", "completed",
+                "input",obj("content",timeline?"계정 연결":""), "message",
                 obj("content", "보안 입력", "attachments", new JSONArray().put(file))), true);
         await(() -> find(chat.list, "보안 입력 열기") != null);
+        if (timeline) {
+            assertTrue(chat.list.findViewById(R.id.intentHeader).isShown());
+            assertTrue(find(chat.list, "보안 입력 열기").isShown());
+            assertFalse(chat.list.findViewById(R.id.user).isShown());
+        }
         find(chat.list, "보안 입력 열기").performClick();
         await(() -> find(chat.list, "저장하고 이어서 진행") != null);
         ViewGroup form = chat.list.findViewById(R.id.previewBody);

@@ -1191,6 +1191,9 @@ class Store:
                 await self.run("ALTER TABLE turns ADD COLUMN sender_name TEXT")
             if "human_only" not in turn_cols:
                 await self.run("ALTER TABLE turns ADD COLUMN human_only INTEGER NOT NULL DEFAULT 0")
+            for field in ("intent_chip", "intent_parent"):
+                if field not in turn_cols:
+                    await self.run(f"ALTER TABLE turns ADD COLUMN {field} TEXT")
             if "display_input" not in turn_cols:
                 await self.run("ALTER TABLE turns ADD COLUMN display_input TEXT")
             from .document_files import recover

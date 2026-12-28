@@ -107,6 +107,19 @@ public class ServerUpdateTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
     public void planPackageCardIsVisibleAndOnlyApprovesChildOnce() throws Exception {
+        checkPlanApproval();
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void foldedIntentShowsPlanApproval() throws Exception {
+        a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+        a.account.edit().putBoolean("intent:parent:fold",true).apply();
+        checkPlanApproval();
+    }
+
+    private void checkPlanApproval() throws Exception {
         a.findViewById(R.id.login).setVisibility(View.GONE);
         a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
         chat.current = obj("session_id", second, "backend", "codex");

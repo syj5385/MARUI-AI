@@ -48,7 +48,9 @@ final class SecurePreview extends Previews.Card {
         android.graphics.Rect rect = new android.graphics.Rect();
         root.getDrawingRect(rect);
         ((ViewGroup) row).offsetDescendantRectToMyCoords(root, rect);
-        chat.history.keepPosition(position, -rect.top);
+        View header = row.findViewById(R.id.intentHeader);
+        int inset = header != null && header.getVisibility() == View.VISIBLE ? header.getHeight() : 0;
+        chat.history.keepPosition(position, inset - rect.top);
     }
 
     // The activity window can have editors in both panes at the same time.

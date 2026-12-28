@@ -216,6 +216,11 @@ final class RunWatcher {
                 }
                 return;
             }
+            case "turn.intent" -> {
+                set(t, "intent_chip", child(payload, "intent_chip"));
+                chat.update(t);
+                return;
+            }
             case "turn.progress" -> {
                 String phase = str(payload, "stage");
                 if (phase.equals("tool") && !"job".equals(str(payload, "source"))) lookForVideo();
