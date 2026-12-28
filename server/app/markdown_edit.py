@@ -34,7 +34,7 @@ TOOL_DISCOVERY_ORDER = (
 )
 SECTION_ACTIONS = ("outline", "read_section")
 SECTION_GUIDANCE = (
-    "In General and Instant, selected shared topics and legacy MEMORY.md may include outlines keyed by path. "
+    "In General, selected shared topics and legacy MEMORY.md may include outlines keyed by path. "
     "Request outline(path) if the needed outline is missing. "
     "Use read_section(path, section_id, expected_revision) with the outline entry's id and the outline revision. "
     "For more results use outline with next_offset and expected_revision. For a longer section use read_section with its next_offset "
@@ -65,7 +65,7 @@ CHANGE={"type":"object","properties":{"action":{"type":"string","enum":WRITE},**
         "required":["action","path"],"additionalProperties":False}
 DESCRIPTION = (
     "Read and manage Markdown instructions, memory, and references. "
-    "Use scope=shared for General and Instant documents. Choose relevant procedures in instructions/ "
+    "Use scope=shared for General documents. Choose relevant procedures in instructions/ "
     "and look up preferences/ or knowledge/ only when needed. {lookup} "
     "Use read for one file, or read_many with 1–5 exact topic paths and up to 16,000 body characters per call. "
     "Check missing/errors and continue with read(path,offset=next_offset). "

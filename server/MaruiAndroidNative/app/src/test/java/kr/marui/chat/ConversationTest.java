@@ -65,8 +65,6 @@ public class ConversationTest {
                 return obj(
                         "session_id",
                         url.endsWith(first) ? first : second,
-                        "instant",
-                        url.endsWith(first),
                         "status",
                         "active",
                         "backend",
@@ -175,13 +173,12 @@ public class ConversationTest {
             a.account = a.getSharedPreferences("demo", 0);
             a.connected = true;
             a.models.add(f.model);
-            a.instant = obj("session_id", first, "instant", true);
             a.findViewById(R.id.login).setVisibility(View.GONE);
             a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
             Chat c = a.primary;
             c.open(first);
-            await(() -> c.isInstant());
-            c.prompt.setText("Instant 초안");
+            await(() -> first.equals(c.sid()));
+            c.prompt.setText("첫 대화 초안");
             c.view.findViewById(R.id.brand).performClick();
             assertEquals(first, c.sid());
             c.open("");
@@ -200,9 +197,9 @@ public class ConversationTest {
             c.prompt.setText("일반 초안");
             checkPaneWidth(a, a.theme.dp(1920));
             a.split(first);
-            await(() -> a.secondary != null && a.secondary.isInstant());
+            await(() -> a.secondary != null && first.equals(a.secondary.sid()));
             checkPaneWidth(a, a.theme.dp(1920));
-            assertEquals("Instant 초안", a.secondary.prompt.getText().toString());
+            assertEquals("첫 대화 초안", a.secondary.prompt.getText().toString());
             a.findViewById(R.id.swap).performClick();
             a.onBackPressed();
             assertNull(a.secondary);

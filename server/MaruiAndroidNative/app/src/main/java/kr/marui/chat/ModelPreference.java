@@ -14,7 +14,6 @@ import java.util.*;
 final class ModelPreference {
     final Page page;
     final Settings settings;
-    final boolean instant;
     final String prefix, title;
     final Dropdown models;
     final SeekBar slider;
@@ -25,16 +24,11 @@ final class ModelPreference {
     String effort;
     boolean dragging;
 
-    ModelPreference(Page page, Settings settings, boolean instant) {
-        this(page, page.body, settings, instant);
-    }
-
-    ModelPreference(Page page, LinearLayout parent, Settings settings, boolean instant) {
+    ModelPreference(Page page, LinearLayout parent, Settings settings) {
         this.page = page;
         this.settings = settings;
-        this.instant = instant;
-        prefix = instant ? "" : "default_";
-        title = instant ? "Instant 대화" : "일반 대화";
+        prefix = "default_";
+        title = "일반 대화";
         View row = page.a.getLayoutInflater().inflate(R.layout.item_model_preference, parent, false);
         parent.addView(row);
         page.t.paint(row);
@@ -66,12 +60,12 @@ final class ModelPreference {
 
     void refresh() {
         MainActivity a = page.a;
-        JSONObject config = instant ? a.instant : a.general;
+        JSONObject config = a.general;
         String backend = str(config, prefix + "backend"), id = str(config, prefix + "model");
         effort = str(config, prefix + "reasoning_effort");
         options.clear();
         index = 0;
-        if (!instant) options.add(obj());
+        options.add(obj());
         options.addAll(a.models);
         if (!id.isEmpty()) {
             index = options.size();
@@ -83,12 +77,12 @@ final class ModelPreference {
                 }
             }
             if (index == options.size()) options.add(obj("id", id, "backend", backend));
-        } else if (instant) options.add(0, obj());
+        }
         List<String> names = new ArrayList<>();
         for (JSONObject m : options)
             names.add(
                     m.length() == 0
-                            ? (instant ? "Instant 설정을 불러오지 못했습니다." : "자동 기본값")
+                            ? ("자동 기본값")
                             : backend(str(m, "backend")) + " · " + str(m, "name", str(m, "id")));
         models.bind(
                 page,
@@ -99,7 +93,7 @@ final class ModelPreference {
                     renderSlider();
                     save();
                 });
-        models.setEnabled(!a.models.isEmpty() && (!instant || !id.isEmpty()));
+        models.setEnabled(!a.models.isEmpty());
         renderSlider();
     }
 
@@ -171,6 +165,6 @@ final class ModelPreference {
                         model.opt("id"),
                         prefix + "reasoning_effort",
                         effort.isEmpty() ? null : effort);
-        settings.savePreferences(page, instant, change, this::refresh, this::refresh);
+        settings.savePreferences(page, change, this::refresh, this::refresh);
     }
 }

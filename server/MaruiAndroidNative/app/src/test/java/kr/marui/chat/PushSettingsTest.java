@@ -23,7 +23,7 @@ public class PushSettingsTest {
             if (path.equals(S+"/demo/schedules") && body instanceof JSONObject) return saved = (JSONObject)body;
             if (path.equals(A+"/overview"))
                 return obj("settings",obj("notify_schedule",true,"notify_direct",false,
-                        "notify_ai",true,"notify_requested",true,"notify_tool",true,"notify_approval",true,
+                        "notify_requested",true,"notify_tool",true,"notify_approval",true,
                         "push",true,"enabled",true,"chat",true,"missed","latest",
                         "retries",3,"retention",60,"sound",true,"preview",false,"failure",true,
                         "skip_open",true,"quiet",true,"quiet_start","23:00","quiet_end","07:00",

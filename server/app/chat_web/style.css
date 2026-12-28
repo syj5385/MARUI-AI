@@ -809,11 +809,9 @@ body.keyboard-open #prompt { min-height: 2.8rem; max-height: 22dvh; }
 #schedule-results li + li { border-top: 1px solid var(--line); }
 #schedule-results small { display: block; margin-bottom: .25rem; color: var(--muted); }
 #details-title { outline: none; }
-#close-details, #instant-clear { border: 0; background: transparent; box-shadow: none; outline: 0 none; }
+#close-details { border: 0; background: transparent; box-shadow: none; outline: 0 none; }
 #close-details:is(:active, :focus-visible) svg { color: var(--accent); stroke-width: 2.6; }
-#details .decision-actions:has(#instant-clear[hidden]) { display: none; }
 #delete-dialog .decision-actions > button { outline: 0 none; }
-#instant-clear:is(:active, :focus-visible),
 #delete-dialog .decision-actions > button:is(:active, :focus-visible) {
   text-decoration: underline; text-underline-offset: .2em;
 }
@@ -911,7 +909,7 @@ button.memory-tree-folder { background: transparent; border: 0; cursor: pointer;
 
 
 
-/* Instant and conversation navigation */
+/* Conversation navigation */
 .context-marker { display: flex; gap: .7rem; align-items: center; margin: 1.4rem auto; color: var(--muted); font-size: .82rem; text-align: center; white-space: pre-line; }
 .context-marker::before, .context-marker::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .message .content, #prompt, .settings-panel p { line-height: var(--reading-height, 1.65); }
@@ -1008,7 +1006,6 @@ button.memory-tree-folder { background: transparent; border: 0; cursor: pointer;
 #schedule-editor-error, #schedule-purge { color: var(--red); }
 #schedule-form, #schedule-body form { grid-template-columns: minmax(0,1fr); }
 #schedule-channel label { display: inline-flex; align-items: center; gap: .45rem; }
-#brand-home.instant-unread::after { content: ""; position: absolute; right: .1rem; top: .1rem; width: .6rem; height: .6rem; background: var(--accent); border-radius: 50%; }
 
 /* Reserve the bottom row for actions while the settings content scrolls. */
 #chat-settings:is([data-schedule-view], [data-runner-view], [data-vault-view], [data-sdk-view]) .settings-back { display: inline-flex; }
@@ -1072,9 +1069,6 @@ button.memory-tree-folder { background: transparent; border: 0; cursor: pointer;
 #schedule-content, #runner-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #schedule-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: .15rem .25rem .5rem; }
 #schedule-body form { margin: 0; }
-.schedule-guidance .markdown-preview { text-align: left; }
-.schedule-guidance .markdown-preview.is-empty { display: block; }
-.schedule-guidance .editor-label-row { display: flex; align-items: center; justify-content: space-between; }
 #schedule-footer { flex: none; display: flex; align-items: center; justify-content: space-between; }
 #schedule-footer:has(#schedule-save[hidden]):has(#schedule-feedback:empty) { display: none; }
 #schedule-save {
@@ -2744,7 +2738,7 @@ body.keyboard-open .welcome-suggestions { display: none; }
   border-color: var(--primary); font-weight: 700;
 }
 
-/* Notifications grouped card-lists + proactive deep-link pill */
+/* Notifications grouped card-lists */
 .notification-group.card-list {
   padding: 0; margin: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-surface);
 }
@@ -2755,13 +2749,6 @@ body.keyboard-open .welcome-suggestions { display: none; }
 .notification-group.card-list .schedule-option-row:last-of-type { border-bottom: 0; }
 .notification-group.card-list .notification-note {
   display: block; padding: 8px 16px 12px; color: var(--text-muted); font-size: .8rem;
-}
-.proactive-deeplink {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 5px 11px; border-radius: 9999px;
-  border: 1px solid var(--secondary); background: var(--secondary-soft);
-  color: var(--secondary-soft-readable, var(--secondary));
-  font: inherit; font-size: .78rem; font-weight: 700; cursor: pointer; white-space: nowrap;
 }
 
 /* Calendar bgBase canvas + separate calendar & agenda cards + tight label-toggle pairing */

@@ -153,15 +153,14 @@ def test_only_exact_defaults_deferred():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [True,False])
-async def test_selective_guide(server,instant):
+async def test_selective_guide(server):
     from test_memory_edit import editor
     from app import context_guides as g, markdown_edit, service_documents as docs
     import json,asyncio
-    call,signal,_=await editor(server,instant)
+    call,signal,_=await editor(server)
     db=server.gateway.db
     async with db.lock:
-        turn=dict(await db.one("SELECT * FROM turns WHERE turn_id='fixture'"),owner_id="first",instant=instant)
+        turn=dict(await db.one("SELECT * FROM turns WHERE turn_id='fixture'"),owner_id="first")
     turn.update(_plan_protocol="plan detail",plan_mode=0,_card_protocol="view detail",
                 phase_guidance="plan detail Follow user. view detail")
     g.prepare(turn,db.general_context.instructions("first"),[markdown_edit.SPEC])
@@ -192,11 +191,10 @@ async def test_deferred_sdk_details(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant", [True,False])
-async def test_topic_document_is_not_global(server,instant):
+async def test_topic_document_is_not_global(server):
     from test_memory_edit import editor
     from app import general_context as c, context_guides as g
-    call,_,root=await editor(server,instant)
+    call,_,root=await editor(server)
     before=(root/"AGENTS.md").read_text()
     filename="preferences/web-search.md"
     created=await call("create",filename,content="# 공개 자료 조사\n- 표본용 선호 A931")
@@ -311,11 +309,10 @@ async def test_existing_key_upgrade_preserves_personal_and_session(tmp_path):
                 assert body.count(rule)==1 and (not text or body.startswith(text))
                 assert db.general_context.markdown(owner,"preferences/test.md")=="개인 원문"
                 assert (await db.one("SELECT instructions FROM sessions WHERE owner_id=?",(owner,)))["instructions"]=="session-only"
-                for instant in (True,False):
-                    t=dict(instant=instant)
-                    core=guides.prepare(t,body,[markdown_edit.SPEC])
-                    assert core.count(rule)==1 and "session-only" not in core
-                    assert all(s in core or any(s in part for part in t["_guides"].values()) for s in c.SHARED_RULES)
+                t=dict()
+                core=guides.prepare(t,body,[markdown_edit.SPEC])
+                assert core.count(rule)==1 and "session-only" not in core
+                assert all(s in core or any(s in part for part in t["_guides"].values()) for s in c.SHARED_RULES)
                 if cycle==0:
                     async with db.tx():
                         await keys.rotate(db,owner)
@@ -374,8 +371,6 @@ async def test_latest_general_by_user_message(server):
     for path in (b,a):
         assert (await server.post(path+"/chat",headers=KEY,json={"message":"ping"})).is_success
     await session(server)
-    sid=(await server.post("/v1/sessions/instant",headers=KEY,json={})).json()["session_id"]
-    await server.post("/v1/sessions/"+sid+"/chat",headers=KEY,json={"message":"ping"})
     assert await latest()==a.split("/")[-1] and await latest(OTHER) is None
     assert (await server.post(a+"/close",headers=KEY)).is_success
     assert await latest()==b.split("/")[-1]

@@ -124,7 +124,7 @@ final class Sessions {
         drawerTitle.setTag("heading");
         drawerTitle.setText("대화 세션");
         head.addView(drawerTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView modeBadge = p.badge(c.isInstant() ? "Instant" : "일반", true);
+        TextView modeBadge = p.badge("일반", true);
         head.addView(modeBadge);
         p.body.addView(head, new LinearLayout.LayoutParams(-1, -2));
         a.theme.paint(head);
@@ -141,10 +141,10 @@ final class Sessions {
                 normal = new ArrayList<>(),
                 services = new ArrayList<>();
         boolean activeShared = c.current.has("shared") && !c.current.isNull("shared");
-        String activeId = !c.sid().isEmpty() && !c.isInstant() && !activeShared ? c.sid() : "";
+        String activeId = !c.sid().isEmpty() && !activeShared ? c.sid() : "";
         JSONObject activeEntry = null;
         for (JSONObject s : a.sessions) {
-            if (s.optBoolean("instant") || (s.has("shared") && !s.isNull("shared"))) continue;
+            if ((s.has("shared") && !s.isNull("shared"))) continue;
             if (!activeId.isEmpty() && session(s).equals(activeId)) {
                 activeEntry = s;
                 continue;
@@ -673,7 +673,7 @@ final class Sessions {
         JSONObject s = c.current;
         String url = c.path();
         if (!c.sid().isEmpty()) info.row("이 세션의 예약", () -> new Automation(c).list(session(s)));
-        info.row("채널 종류", c.isInstant() ? "Instant 대화" : c.isService() ? "서비스 채널" : "일반 대화", null);
+        info.row("채널 종류", c.isService() ? "서비스 채널" : "일반 대화", null);
         info.row(
                 "상태",
                 switch (str(s, "status")) {
@@ -694,26 +694,7 @@ final class Sessions {
             if (t.optJSONObject("usage") != null) usage = child(t, "usage");
         info.heading("사용량");
         info.text(usageText(usage));
-        if (c.isInstant())
-            info.action(
-                            "Instant 대화 기록 삭제",
-                            () ->
-                                    Page.confirm(
-                                            a,
-                                            "모든 기기에서 이 키의 Instant 대화 기록과 현재 맥락, 첨부 원본과 생성 파일, 임시"
-                                                    + " 비밀값을 삭제할까요? 장기기억은 유지됩니다. 되돌릴 수 없습니다.",
-                                            "삭제",
-                                            () ->
-                                                    info.save(
-                                                            () ->
-                                                                    api.delete(
-                                                                            S + "/instant/history"),
-                                                            x -> {
-                                                                info.close();
-                                                                c.open(session(s));
-                                                            })))
-                    .setTextColor(a.theme.red);
-        else if (!c.sid().isEmpty() && !c.isService()) {
+        if (!c.sid().isEmpty() && !c.isService()) {
             info.action("이름 변경", () -> rename(s));
             info.action(
                             "대화 분기",

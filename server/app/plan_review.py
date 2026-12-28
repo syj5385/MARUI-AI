@@ -3,7 +3,7 @@ import asyncio
 import json
 import logging
 
-from . import plan_lookup, plan_evidence, instant, skill_files, tool_policy, tool_schema
+from . import plan_lookup, plan_evidence, auxiliary, skill_files, tool_policy, tool_schema
 from .store import encoded, digest
 from .general_context import PERSONA
 from .managed_services import service_readiness
@@ -71,7 +71,7 @@ if plan_evidence.ENABLED:
 
 async def catalog(db, turn):
     owner = turn["owner_id"]
-    channel = "instant" if turn.get("instant") else "general"
+    channel = "general"
     policy = await tool_policy.settings(db, owner)
     scripts = tool_policy.linked_scripts(owner, await skill_files.stored_json(db, owner), policy, channel)
     return {alias: script for alias, script in scripts.items()
@@ -85,7 +85,7 @@ def planning(turn):
 def guidance(db, turn):
     context = db.general_context
     owner = turn["owner_id"]
-    return {"channel": "instant" if turn.get("instant") else "general",
+    return {"channel": "general",
             "key_instructions": context.instructions(owner),
             "session_instructions": turn.get("instructions"),
             "documents": {name: context.markdown(owner, name) or "" for name in PERSONA}}
@@ -164,7 +164,7 @@ async def check_search(service, turn, data, preferences, routes, proposal):
     # Never send previous outputs, logs, attachments or the rest of the catalog to this check.
     check = encoded(dict(preferences, original=data["original"], revisions=data["revisions"],
                          route=specs[name], query=query))
-    verdict = json.loads(await instant.auxiliary(service,turn,check,instructions=CHECK_QUERY))
+    verdict = json.loads(await auxiliary.auxiliary(service,turn,check,instructions=CHECK_QUERY))
     if not isinstance(verdict,dict) or verdict.get("allowed") is not True:
         raise ValueError("query not approved")
     return dict(bindings[name], guidance=digest(encoded(preferences)))
@@ -181,7 +181,7 @@ def search_arguments(schema, target, query):
 
 async def linked_search(service, turn, provider, query):
     db, owner = service.db, turn["owner_id"]
-    channel = "instant" if turn.get("instant") else "general"
+    channel = "general"
     async with db.lock:
         scripts = await catalog(db, turn)
         if not await current_binding(db, turn, provider, scripts=scripts):
@@ -237,7 +237,7 @@ async def execute(service, turn, task=None):
                 context = dict(preferences, data=data)
                 if not task:
                     context["search_routes"] = list(routes[1].values())
-                output = await instant.auxiliary(service, turn, encoded(context), instructions=ANALYSIS if task else REVIEW)
+                output = await auxiliary.auxiliary(service, turn, encoded(context), instructions=ANALYSIS if task else REVIEW)
                 ok = bool(output and len(output) <= (24000 if task else 5000))
                 if ok and not task:
                     proposal = json.loads(output)
@@ -246,7 +246,7 @@ async def execute(service, turn, task=None):
                         if signal.is_set():
                             raise ValueError("cancelled")
                         context["excerpt"] = focus
-                        output = await instant.auxiliary(service, turn, encoded(context), instructions=REVIEW)
+                        output = await auxiliary.auxiliary(service, turn, encoded(context), instructions=REVIEW)
                         if not output or len(output)>5000:
                             raise ValueError("review length")
                         proposal = json.loads(output)

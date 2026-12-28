@@ -22,7 +22,7 @@ async def apply(db,j,op,args):
     if op not in OPS or not isinstance(args,dict):
         raise SheetsMcpError("invalid_skill_arguments")
     mode=args.get("scope","session")
-    chat=j.get("channel") in ("general","instant")
+    chat=j.get("channel") == "general"
     if mode not in ("session","tool") and not (chat and mode=="key"):
         raise SheetsMcpError("invalid_skill_arguments")
     owner,tid=j["owner_id"],j["tool_id"]

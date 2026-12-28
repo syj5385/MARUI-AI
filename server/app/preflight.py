@@ -176,7 +176,7 @@ class Classifiers:
 
 
 async def classify(service, turn, role, text, instructions):
-    from . import instant
+    from . import auxiliary
     metrics = turn.setdefault("_preflight", {})
     if "_classifier_epoch" not in turn:
         turn["_classifier_epoch"] = await service.classifiers.identity(turn)
@@ -188,7 +188,7 @@ async def classify(service, turn, role, text, instructions):
             data = json.loads(text)
             context.update(_snapshot=Snapshot.capture(turn, data, instructions), _input=data)
         context.update(_classifier=role, _lean=turn.get("_lean", False), _aux_usage=turn.get("_aux_usage"))
-        return await instant.auxiliary(service, context, text, instructions=instructions)
+        return await auxiliary.auxiliary(service, context, text, instructions=instructions)
     finally:
         name = role + "_ms"
         metrics[name] = round(metrics.get(name, 0) + (time.monotonic() - started) * 1000, 2)

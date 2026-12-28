@@ -15,13 +15,13 @@ async function check(browser,width,height) {
     return route.fulfill({path:"app/"+dir+"/"+(file==="markdown-it.js"?"vendor/":"")+file});
   });
   const session={session_id:"sess_"+"1".repeat(32),name:"테스트",status:"active",backend:"codex",model:"test0"};
-  const instant={...session,session_id:"sess_"+"2".repeat(32),instant:true};
+  const recentChat={...session,session_id:"sess_"+"2".repeat(32)};
   let offline=false;
   const sdk = JSON.parse(require("node:child_process").execFileSync(".venv/bin/python",["-c",
     "from app.sdk_catalog import items;import json;print(json.dumps(list(items(['gateway.file.*','gateway.network']))))"]));
   const fields=[{id:"password",label:"비밀번호",kind:"password",purpose:"로그인"}];
   const posts=[],state={
-      tools:[{id:"t",name:"현관",target:"장치",version:"abc",scopes:[{id:"chat",name:"일반 및 Instant"},{id:"service:home",name:"홈 서비스"}],fields}],
+      tools:[{id:"t",name:"현관",target:"장치",version:"abc",scopes:[{id:"chat",name:"일반 대화"},{id:"service:home",name:"홈 서비스"}],fields}],
       items:[{id:"i",label:"테스트 계정",category:"일반",last_use:1740000000,fields},{id:"p",label:"필드 연결",category:"일반",fields:[{...fields[0],id:"pin"}]}],
       links:[{tool_id:"t",item:"i",target:"카메라",scope:"chat",mode:"ask",revision:"link"},
         {tool_id:"t",item:"i",target:"현관문",scope:"chat",mode:"auto",revision:"second"},
@@ -35,7 +35,7 @@ async function check(browser,width,height) {
     if(path==="/v1/capabilities")json={agent_backends:["codex"]};
     if(path==="/v1/models")json.data=[{id:"test0",name:"모델",default:true}];
     if(path==="/v1/sessions")json={data:[session],next_offset:null};
-    if(path.endsWith("/instant")||path.endsWith(instant.session_id))json=instant;
+    if(path.endsWith("/latest-general")||path.endsWith(recentChat.session_id))json=recentChat;
     if(path==="/v1/tool-library")json={tools:[{id:"t",kind:"native",name:"test",version:"abcd",bindings:[]}],configuration:{retries:1},optimization:{policy:{}},issues:[],skill_count:2};
     if(path.endsWith("/diagnostics"))json={items:[{tool_id:"t",status:"declared",version:"abcd"}],running:false};
     if(path.endsWith("/shares"))json={items:[]};

@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict"), {chromium}=require("playwright");
 const origin="https://localhost:5447";
 const id="turn_"+"a".repeat(32), sid="sess_"+"b".repeat(32);
-const session={session_id:sid,instant:true,name:"테스트",model:"test",backend:"codex",status:"active"};
+const session={session_id:sid,name:"테스트",model:"test",backend:"codex",status:"active"};
 async function check(browser,width,height){
  const p=await browser.newPage({viewport:{width,height},ignoreHTTPSErrors:true,serviceWorkers:"block",hasTouch:width<900,isMobile:width<900});
  p.setDefaultTimeout(5500);
@@ -13,7 +13,7 @@ async function check(browser,width,height){
    return r.fulfill({path:"app/"+(path.startsWith("/keys")?"key_web":"chat_web")+"/"+(name==="markdown-it.js"?"vendor/":"")+name});
  });
  const cap={total:10000000000,used:980000000,free:9020000000};
- const channels={general:true,instant:false};
+ const channels={general:true};
  let unread=1;
  await p.route("**/v1/**",r=>{
    const req=r.request(),u=new URL(req.url()),path=u.pathname,verb=req.method();
@@ -22,7 +22,7 @@ async function check(browser,width,height){
    if(verb!=="GET")writes.push([path,body]);
    if(path.endsWith("/models"))json.data=[{id:"test",name:"test",default:true}];
    if(path.endsWith("/capabilities"))json={agent_backends:["codex"]};
-   if(path.endsWith("/instant")||path.endsWith(sid))json=session;
+   if(path.endsWith("/latest-general")||path.endsWith(sid))json=session;
    if(path.endsWith("/messages"))json={unread:[],inbox_unread:unread,data:[]};
    if(path.endsWith("/inbox")){
      if(body.action==="read")unread=0;

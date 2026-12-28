@@ -9,7 +9,7 @@ const session = (n, name, extra = {}) => ({
   session_id: "sess_" + String(n).repeat(32), name, status: "active",
   backend: "codex", model: "test", ...extra,
 });
-const instant = session(1, "Instant", { instant: true });
+const recentChat = session(1, "최근 대화", { });
 const first = session(2, "첫 대화"), second = session(3, "다음 대화");
 const service = session(4, "서비스 기록", { channel_type: "managed_service" });
 const sessions = [first, second, service];
@@ -23,7 +23,7 @@ async function check(browser, android) {
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  let failNextInstant = false, usageAllowed = true, usageCalls = 0;
+  let failNextRecent = false, usageAllowed = true, usageCalls = 0;
   const sent = [];
   await page.route(previous, route => route.fulfill({ contentType: "text/html", body: "<p>Previous</p>" }));
   if (!process.env.LIVE) {
@@ -37,7 +37,7 @@ async function check(browser, android) {
   await page.route("**/v1/**", route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/chat") || (path === "/v1/sessions" && route.request().method() === "POST")) sent.push(path);
-    const item = [instant, ...sessions].find(s => path.split("/")[3] === s.session_id);
+    const item = [recentChat, ...sessions].find(s => path.split("/")[3] === s.session_id);
     let json = { data: [], next_offset: null, services: [], settings: {} };
     if (path === "/v1/backend-usage") usageCalls++;
     if (path === "/v1/backend-usage") json = {data:[
@@ -51,10 +51,10 @@ async function check(browser, android) {
     if (path.endsWith("/chat") || path.endsWith("/turns/turn_test")) {
       json = { turn_id: "turn_test", status: "completed", message: { content: first.name + " 답변" } };
     }
-    if (path === "/v1/sessions/instant") json = instant;
+    if (path === "/v1/sessions/latest-general") json = recentChat;
     if (item && path.endsWith(item.session_id)) {
-      if (item === instant && failNextInstant) {
-        failNextInstant = false;
+      if (item === recentChat && failNextRecent) {
+        failNextRecent = false;
         return route.fulfill({ status: 503, json: { error: { code: "unavailable" } } });
       }
       json = item;
@@ -80,7 +80,7 @@ async function check(browser, android) {
 
   await page.goto(previous);
   await page.goto(chat);
-  await expectSession(instant);
+  await expectSession(recentChat);
   const cat = page.locator("#brand-home svg");
   assert.equal((await cat.boundingBox()).width, android ? 30 : 36);
   const mismatches = await cat.evaluate(svg => {
@@ -98,7 +98,7 @@ async function check(browser, android) {
     return failures;
   });
   assert.deepEqual(mismatches, []);
-  assert.equal(await page.locator('#show-usage,#show-details,#instant-help,#instant-guide,a[href="/guides"]').count(), 0);
+  assert.equal(await page.locator('#show-usage,#show-details,a[href="/guides"]').count(), 0);
   const prompt = page.locator("#prompt");
   const options = page.locator("#chat-commands:not([hidden]) [role=option]");
   const command = async name => {
@@ -132,7 +132,7 @@ async function check(browser, android) {
   if (android) await options.first().tap();
   else await options.first().click();
   await page.waitForSelector("#details[open]");
-  assert.equal(await page.textContent("#info-id"), instant.session_id);
+  assert.equal(await page.textContent("#info-id"), recentChat.session_id);
   await click("#close-details");
   await page.waitForFunction(()=>!history.state?.modal);
   assert.equal(await page.locator("#attachments li").count(), 1);
@@ -158,7 +158,7 @@ async function check(browser, android) {
   assert.deepEqual(await values(), [48,5.2,0,5.2,0]);
   await click("#usage-close");
   await page.waitForFunction(()=>!history.state?.modal);
-  await page.fill("#prompt", "Instant 초안");
+  await page.fill("#prompt", "최근 대화 초안");
   await choose(first);
   await choose(second);
   for (const [action, open] of [["#show-sessions", "#sidebar.open"], ["/usage", "#usage-dialog[open]"], ["/status", "#details[open]"]]) {
@@ -171,13 +171,13 @@ async function check(browser, android) {
   }
   await page.fill("#prompt", "일반 초안");
   await page.goBack();
-  await expectSession(instant);
-  assert.equal(await page.inputValue("#prompt"), "Instant 초안");
+  await expectSession(recentChat);
+  assert.equal(await page.inputValue("#prompt"), "최근 대화 초안");
   await page.goForward();
   await expectSession(second);
   assert.equal(await page.inputValue("#prompt"), "일반 초안");
   await page.goBack();
-  await expectSession(instant);
+  await expectSession(recentChat);
   await exit();
 
   await page.goto(chat + "?session=" + first.session_id);
@@ -188,17 +188,17 @@ async function check(browser, android) {
   await page.reload();
   await expectSession(first);
   await page.waitForFunction(() => !history.state?.modal);
-  failNextInstant = true;
+  failNextRecent = true;
   await page.goBack();
   await page.waitForSelector("#status:not([hidden])");
   await expectSession(first);
   await page.goBack();
-  await expectSession(instant);
+  await expectSession(recentChat);
   await exit();
 
-  for (const button of ["#brand-home", "#open-instant"]) {
+  for (const button of ["#brand-home"]) {
     await page.goto(chat);
-    await expectSession(instant);
+    await expectSession(recentChat);
     await choose(service);
     await prompt.fill("메시지 금지");
     assert(await page.locator("#send").isDisabled());
@@ -208,36 +208,25 @@ async function check(browser, android) {
     await page.waitForSelector("#session-schedules");
     await click("#close-details");
     await page.waitForFunction(()=>!history.state?.modal);
-    if (button === "#open-instant") await click("#show-sessions");
     await click(button);
-    await expectSession(instant);
+    await page.waitForFunction(() => !selected);
     await exit();
   }
   await page.goto(chat);
-  await expectSession(instant);
+  await expectSession(recentChat);
   await click("#show-sessions");
-  const shortcuts = page.locator(".sidebar-scroll > :first-child button");
-  assert.deepEqual((await shortcuts.allTextContents()).map(s => s.trim()), ["⚡ Instant", "일반대화"]);
-  assert.equal(await page.locator("#sessions-title + button").count(), 0);
-  const instantButton = page.locator("#open-instant");
-  const generalButton = page.getByRole("button", { name: "일반대화", exact: true });
+  const generalButton = page.locator("#open-general");
   await generalButton.waitFor();
-  const [left, right] = await Promise.all([instantButton.boundingBox(), generalButton.boundingBox()]);
-  assert.equal(left.y, right.y);
-  assert.ok(left.x + left.width <= right.x);
   if (android) await generalButton.tap();
   else {
-    await instantButton.focus();
-    await page.keyboard.press("Tab");
-    assert.ok(await generalButton.evaluate(button => button.matches(":focus-visible")));
-    await page.keyboard.press("Enter");
+    await generalButton.press("Enter");
   }
   await page.waitForFunction(() => history.state?.chatView === "session" && !history.state.session);
   await page.goBack();
-  await expectSession(instant);
+  await expectSession(recentChat);
   await exit();
   await page.goto(chat);
-  await expectSession(instant);
+  await expectSession(recentChat);
   await click("#brand-home");
   await command("/status");
   assert.equal(await page.textContent("#info-status"), "새 대화");
@@ -248,13 +237,13 @@ async function check(browser, android) {
   await click("#send");
   await expectSession(first);
   await page.goBack();
-  await expectSession(instant);
+  await expectSession(recentChat);
   await exit();
   const calls = usageCalls;
   const turns = sent.length;
   usageAllowed = false;
   await page.goto(chat);
-  await expectSession(instant);
+  await expectSession(recentChat);
   await prompt.fill("/");
   assert.deepEqual(await options.locator("strong").allTextContents(), ["/status"]);
   await prompt.fill("/usage");

@@ -200,16 +200,16 @@ async def for_turn(db,turn,script,target):
 
 async def resolve(db,owner,script,args,channel,session,turn_id,cid):
     from . import vault
-    ensure(channel in ("general","instant") and session and turn_id,"temporary_secret_unavailable")
+    ensure(channel == "general" and session and turn_id,"temporary_secret_unavailable")
     card=await db.one("""SELECT c.* FROM vault_cards c JOIN sessions s ON c.sid=s.session_id
         JOIN turns t ON t.session_id=s.session_id JOIN turns original ON original.turn_id=c.turn_id
         WHERE c.id=? AND c.owner_id=? AND c.tool_id=? AND c.target=? AND c.used=1 AND s.session_id=?
-        AND s.owner_id=c.owner_id AND s.instant=? AND s.status IN ('active','idle') AND NOT s.ephemeral
+        AND s.owner_id=c.owner_id AND s.status IN ('active','idle') AND NOT s.ephemeral
         AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
         AND t.turn_id=? AND t.status='running' AND t.ordinal>original.ordinal AND NOT t.cancel_requested
         AND t.superseded_by_turn_id IS NULL AND t.marui_request_id IS NULL AND t.service_task_id IS NULL
         AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=t.turn_id)""",
-        (cid,owner,script.tool_id,vault.device(script,args),session,int(channel=="instant"),turn_id))
+        (cid,owner,script.tool_id,vault.device(script,args),session,turn_id))
     meta=await metadata(db,cid)
     ensure(card and meta and meta["ready"])
     await source(db,card,meta)

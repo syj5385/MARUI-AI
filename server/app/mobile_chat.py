@@ -34,7 +34,7 @@ class Channel:
 def available(service, turn):
     channel = service.mobile_channels.get(turn["turn_id"])
     return bool(channel and channel.owner == turn["owner_id"] and channel.session == turn["session_id"]
-                and not any(turn.get(k) for k in ("instant", "ephemeral", "read_only_plan", "automation_kind",
+                and not any(turn.get(k) for k in ("ephemeral", "read_only_plan", "automation_kind",
                     "service_task_id", "managed_service_id", "service_connection_id", "marui_request_id")))
 
 
@@ -71,7 +71,7 @@ async def schedule_allowed(db, channel, kind):
 
 async def allowed(db, channel, name):
     row = await db.one("""SELECT 1 FROM sessions s JOIN clients c USING(owner_id)
-        WHERE s.session_id=? AND s.owner_id=? AND c.enabled=1 AND s.instant=0 AND s.ephemeral=0
+        WHERE s.session_id=? AND s.owner_id=? AND c.enabled=1 AND s.ephemeral=0
         AND s.status IN ('active','idle') AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM friendships WHERE shared_session_id=s.session_id)
         AND NOT EXISTS (SELECT 1 FROM mobile_sessions m WHERE m.session_id=s.session_id AND m.device<>?)""",
@@ -213,14 +213,14 @@ async def invoke(service, turn, signal, name, arguments, *, shared=False):
                 raise ValueError
             response["sources"] = sources
         elif query.analysis and count:
-            from . import instant, mobile_data
+            from . import auxiliary, mobile_data
             evidence = [dict(name=name, rows=result["rows"], possibly_more=response["possibly_more"])]
             if len(result["rows"]) != count:
                 raise ValueError
             async with service.db.lock:
                 session = await service.db.one("SELECT * FROM sessions WHERE session_id=?", (channel.session,))
             session["sdk_signal"] = signal
-            summary = await instant.auxiliary(service, session, encoded(dict(goal=query.analysis, results=evidence)),
+            summary = await auxiliary.auxiliary(service, session, encoded(dict(goal=query.analysis, results=evidence)),
                                               instructions=mobile_data.REVIEW)
             response["analysis"] = mobile_data.sanitized_answer(summary, evidence)
         return True, encoded(response)

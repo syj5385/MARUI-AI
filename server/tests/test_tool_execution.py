@@ -44,7 +44,7 @@ async def test_rules_and_alias_version_recheck(server):
     path,tool,config=await setup(server)
     tid=tool["id"]
     edit={tid:{"links":["general"],"general":"on_demand","protected":True},
-          "gateway.general_fact_lookup":{"general":"disabled","instant":"on_demand"}}
+          "gateway.general_fact_lookup":{"general":"disabled"}}
     assert (await save(server,config,{tid:{"timeout":1801}})).status_code==422
     assert (await save(server,config,{"unknown":{}})).status_code==422
     updated=(await save(server,config,edit)).json()

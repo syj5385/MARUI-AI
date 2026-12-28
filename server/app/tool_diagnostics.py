@@ -44,7 +44,7 @@ async def inspect_tool(db, owner, tool, reports=None):
         if not c:
             return "disabled","key_disabled"
         config = await tool_policy.settings(db,owner)
-        channels = ["general","instant"]+["service:"+b["registration_id"] for b in tool["bindings"]]
+        channels = ["general"]+["service:"+b["registration_id"] for b in tool["bindings"]]
         if all(tool_policy.mode(config,tid,ch)=="disabled" for ch in channels):
             return "disabled","tool_disabled"
         if tool["kind"]=="mcp":
@@ -69,11 +69,8 @@ async def inspect_tool(db, owner, tool, reports=None):
         if tool_capabilities.missing(ops):
             return "blocked","gateway_capability_pending"
         links = set(tool_policy.rule(config,tid)["links"])
-        general = False
-        if set(ops)<=tool_capabilities.GENERAL:
-            for ch in ("general","instant"):
-                if ch in links and tool_policy.mode(config,tid,ch)!="disabled":
-                    general = True
+        general = (set(ops) <= tool_capabilities.GENERAL and "general" in links
+                   and tool_policy.mode(config, tid, "general") != "disabled")
         service = any(b["enabled"] and b["runner_configured"] and b["matched"] and
                       tool_policy.mode(config,tid,"service:"+b["registration_id"])!="disabled"
                       for b in tool["bindings"])

@@ -6,7 +6,7 @@ from . import temporary_secrets as temporary, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid
 
-REVIEW_GUIDE = ("In live general, Instant and managed service requests the host pauses on 계정 재승인 (비밀값 재승인) "
+REVIEW_GUIDE = ("In live general and managed service requests the host pauses on 계정 재승인 (비밀값 재승인) "
                 "for eligible changed permanent links. 재승인하고 계속 resumes the SAME call. "
                 "Explain the target, permissions and effect first. 기술 정보 expands version, field mappings or "
                 "execution details in the host card. Expanding it never grants permission. "
@@ -21,7 +21,7 @@ REVIEW_GUIDE = ("In live general, Instant and managed service requests the host 
                 "Never retry a denial. Use 도구 연결 관리 for changes or unavailable cards. ")
 
 NAME="tool_secure_input"
-SPEC=tool_spec(NAME,REVIEW_GUIDE+"""For a linked or same-session chat tool with declared credential fields, open a native credential card in general or Instant.
+SPEC=tool_spec(NAME,REVIEW_GUIDE+"""For a linked or same-session chat tool with declared credential fields, open a native credential card in general.
 The host shows a lock and 보안 입력 heading after checking the secure controls. The host handles the loading state. It does not confirm storage or delivery. Never imitate this UI.
 Use tool_id, version and stable public target. Omit arguments to discover tools and field bindings.
 For attachment passwords use binding=attachment with those three arguments and the exact user attachment_ref
@@ -52,11 +52,11 @@ Report registration, authentication and task outcome separately. Do not repeat c
 
 async def available(db,owner,sid):
     from . import tool_policy, vault
-    row=await db.one("""SELECT instant FROM sessions WHERE owner_id=? AND session_id=?
+    row=await db.one("""SELECT 1 FROM sessions WHERE owner_id=? AND session_id=?
         AND NOT ephemeral AND status IN ('idle','active') AND managed_service_id IS NULL
         AND service_connection_id IS NULL""",(owner,sid))
     vault.require(row,"secure_input_unavailable")
-    channel="instant" if row["instant"] else "general"
+    channel="general"
     cfg=await tool_policy.settings(db,owner)
     vault.require(tool_policy.mode(cfg,"gateway."+NAME,channel)!="disabled","tool_not_allowed")
     data=await vault.catalog(db,owner,secure=True)
@@ -202,8 +202,8 @@ async def source_step(db, card):
     """Resolve the original task, including a general plan step; never read the submitted form."""
     from . import document_context
     row = await db.one("""
-        SELECT t.input,t.output,t.ordinal,t.session_id,s.context_start,s.context_summary,
-               s.instant,s.context_minutes,root.turn_id AS root_id,root.ordinal AS root_ordinal, root.input AS root_input
+        SELECT t.input,t.output,t.ordinal,t.session_id,s.context_start,
+               root.turn_id AS root_id,root.ordinal AS root_ordinal, root.input AS root_input
         FROM turns t JOIN sessions s USING(session_id)
         LEFT JOIN service_batch_parts p ON p.part_turn_id=t.turn_id
         JOIN turns root ON root.turn_id=COALESCE(p.batch_turn_id,t.turn_id) AND root.session_id=t.session_id
@@ -218,13 +218,6 @@ async def source_step(db, card):
     """, (card["turn_id"],card["sid"],card["owner_id"]))
     if not row or row["root_ordinal"] < await document_context.boundary(db,row):
         return None
-    if row["instant"] and row["context_minutes"]:
-        last = await db.one("""SELECT MAX(completed_at) AS last FROM turns
-            WHERE session_id=? AND status='completed' AND superseded_by_turn_id IS NULL
-            AND NOT EXISTS(SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id AND (a.kind LIKE 'tool_%' OR a.kind IN ('schedule_result','schedule_failure')))""",
-            (card["sid"],))
-        if last["last"] and time.time()-last["last"] >= row["context_minutes"]*60:
-            return None
     return row
 
 

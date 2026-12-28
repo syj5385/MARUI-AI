@@ -451,7 +451,7 @@ final class Tools {
                                     i ->
                                             Page.confirm(
                                                     a,
-                                                    "일반·Instant의 실행 승인을 변경할까요? 외부·LAN 통신이 가능합니다.",
+                                                    "일반 대화의 실행 승인을 변경할까요? 외부·LAN 통신이 가능합니다.",
                                                     "변경",
                                                     () ->
                                                             p.save(
@@ -793,10 +793,10 @@ final class Tools {
                     () -> {
                         Page channels = new Page(a, "접속 채널");
                         LinearLayout chCard = channels.cardList();
-                        for (String key : new String[] {"general", "instant"})
+                        for (String key : new String[] {"general"})
                             channels.cardRow(
                                     chCard,
-                                    key.equals("general") ? "일반 대화" : "Instant",
+                                    "일반 대화",
                                     () -> {
                                         if (!usage) files(key, "", 0);
                                         else {

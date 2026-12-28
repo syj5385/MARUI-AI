@@ -125,7 +125,7 @@ async def catalog(db,owner,*,secure=False):
         if not fields(s): continue
         permanent,_=temporary.partition(fields(s))
         if not secure and not permanent:continue
-        scopes=[] if s.skill["id"] in managed else [{"id":"chat","name":"일반 · Instant"}]
+        scopes=[] if s.skill["id"] in managed else [{"id":"chat","name":"일반"}]
         scopes.extend({"id":"service:"+r["registration_id"],"name":r["name"]} for r in services
                       if s.skill["id"] in json.loads(r["skill_ids"]) or
                       (managed.get(s.skill["id"])==r["registration_id"] and sessions.get(s.skill["id"])==r["session_id"]))
@@ -316,7 +316,7 @@ async def review_links(db,session,versions,target=None):
     from . import tool_schema
     owner,sid = session["owner_id"],session["session_id"]
     service = session["managed_service_id"]
-    channel = "service:"+service if service else "instant" if session["instant"] else "general"
+    channel = "service:"+service if service else "general"
     if session["service_connection_id"] or session["ephemeral"] or session["status"] not in ("active","idle"):
         return []
     if service and not await db.one("""SELECT 1 FROM managed_services WHERE owner_id=? AND registration_id=?
@@ -536,7 +536,7 @@ def policy(body):
     if mode=="conditional":
         require(rule and set(rule)<= {"channel","field","equals"} and "field" in rule and "equals" in rule)
         text(rule["field"],64)
-        require(isinstance(rule["equals"],(str,int,bool)) and rule.get("channel") in (None,"general","instant","service","schedule"))
+        require(isinstance(rule["equals"],(str,int,bool)) and rule.get("channel") in (None,"general","service","schedule"))
     else:rule={}
     return mode,encoded(rule)
 
@@ -601,7 +601,7 @@ async def approve(gateway,turn,signal,request,spec,args,*,operations=None):
     if spec["operations"]:
         db,owner=gateway.db,turn["owner_id"]
         script,auth,cid = await resolve_for_call(gateway,turn,signal,owner,turn["session_id"],
-            spec["id"],spec["version"],args,"instant" if turn.get("instant") else "general",library=spec["library"])
+            spec["id"],spec["version"],args,"general",library=spec["library"])
         if auth:
             async with db.lock:
                 # The model may spend time reasoning between resume and tool use.
@@ -647,7 +647,7 @@ async def approve(gateway,turn,signal,request,spec,args,*,operations=None):
                 if not retry and not auth.get("interactive"):
                     # Only the live approval holds this callback. Never serialize account identifiers.
                     async def approve_link():
-                        channel = "instant" if turn.get("instant") else "general"
+                        channel = "general"
                         current = await permanent_auth(db,owner,script,args,channel)
                         require(current["proof"] == auth["proof"], "vault_changed")
                         data = await catalog(db,owner,secure=True)
@@ -709,7 +709,7 @@ async def supply(db,j,script,args):
 
 async def migrate_v49_links(db):
     """Preserve validated credentials only if both source and activation are unchanged."""
-    contracts = {'gateway.network': "Direct outbound LAN/Internet access in the single network slot. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.", 'gateway.preview': "General/Instant direct jobs can repeatedly publish JPEGs (content as base64, <=192 KiB each). Ordinary previews last 15s. For approved stream cards declare only gateway.network and gateway.preview, check job.get('preview_card'), limit to 3 fps, <=100 KiB each, <=300s or tool timeout. Never return frames to the model.", 'gateway.runtime': 'no arguments -> limits and declared SDK operations', 'gateway.progress': 'current, optional title/next/completed/total -> published', 'gateway.attachment': 'name, content, optional encoding/purpose -> validated attachment for _attachments'}
+    contracts = {'gateway.network': "Direct outbound LAN/Internet access in the single network slot. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.", 'gateway.preview': "General direct jobs can repeatedly publish JPEGs (content as base64, <=192 KiB each). Ordinary previews last 15s. For approved stream cards declare only gateway.network and gateway.preview, check job.get('preview_card'), limit to 3 fps, <=100 KiB each, <=300s or tool timeout. Never return frames to the model.", 'gateway.runtime': 'no arguments -> limits and declared SDK operations', 'gateway.progress': 'current, optional title/next/completed/total -> published', 'gateway.attachment': 'name, content, optional encoding/purpose -> validated attachment for _attachments'}
     for key in await db.all("SELECT DISTINCT owner_id FROM vault_links"):
         owner=key["owner_id"]
         for item in tool_history.scripts(owner,(await skill_files.load(db,owner))["skills"]):

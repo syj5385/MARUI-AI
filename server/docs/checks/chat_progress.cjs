@@ -8,7 +8,7 @@ const session = (n, name, extra = {}) => ({
   session_id: "sess_" + String(n).repeat(32), name, status: "active",
   backend: "codex", model: "test", ...extra,
 });
-const instant = session(1, "Instant", { instant: true });
+const recentChat = session(1, "최근 대화", { });
 async function check(browser, android) {
   const page = await browser.newPage({
     ignoreHTTPSErrors: true, serviceWorkers: "block",
@@ -36,7 +36,7 @@ async function check(browser, android) {
     let json = {data:[], services:[], settings:{}, next_offset:null};
     if (path === "/v1/capabilities") json = { agent_backends: ["codex"] };
     if (path === "/v1/models") json.data = [{id:"test",name:"test",default:true}];
-    if (path === "/v1/sessions/instant" || path.endsWith(instant.session_id)) json = instant;
+    if (path === "/v1/sessions/latest-general" || path.endsWith(recentChat.session_id)) json = recentChat;
     if (path.endsWith("/history")) json.data = [{status:"completed",message:{content:"이전 답변"}}];
     if (path.endsWith("/tool-jobs")) json = {jobs:[]};
     if (path.endsWith("/chat")) {sent.push(path); json = turn;}

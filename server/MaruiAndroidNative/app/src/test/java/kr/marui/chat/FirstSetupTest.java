@@ -14,7 +14,7 @@ import org.robolectric.annotation.*;
 @Config(sdk = 35, qualifiers = "ko-rKR-w360dp-h720dp")
 public class FirstSetupTest {
     @Test public void general() throws Exception { verify(false); }
-    @Test public void instant() throws Exception { verify(true); }
+    @Test public void later() throws Exception { verify(true); }
 
     void verify(boolean later) throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {

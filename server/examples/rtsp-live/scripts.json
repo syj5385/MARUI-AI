@@ -101,6 +101,6 @@
       }
     ],
     "path": "scripts/rtsp_live.py",
-    "description": "일반·Instant RTSP 영상 전용. 실시간 재생 카드는 preview:true인 .marui.json에 stream={label,tool_id,version,arguments:{device,stream}}을 넣습니다. tool_call 직접 실행 금지. 연결된 사설 IPv4, stream1 또는 stream2, TCP 554, 보관함 계정, 재생 확인 필요. 무음 최대 5분. Ubuntu FFmpeg 불필요."
+    "description": "일반 RTSP 영상 전용. 실시간 재생 카드는 preview:true인 .marui.json에 stream={label,tool_id,version,arguments:{device,stream}}을 넣습니다. tool_call 직접 실행 금지. 연결된 사설 IPv4, stream1 또는 stream2, TCP 554, 보관함 계정, 재생 확인 필요. 무음 최대 5분. Ubuntu FFmpeg 불필요."
   }
 }

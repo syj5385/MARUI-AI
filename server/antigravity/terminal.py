@@ -6,7 +6,7 @@ import sys
 
 TOOL = {
     "name": "terminal",
-    "description": "Run Bash as root in the connected Ubuntu Runner at /workspace. General and Instant chat, including Plan, need no shell or file approval.",
+    "description": "Run Bash as root in the connected Ubuntu Runner at /workspace. General chat, including Plan, need no shell or file approval.",
     "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}},
                     "required": ["command"], "additionalProperties": False},
 }

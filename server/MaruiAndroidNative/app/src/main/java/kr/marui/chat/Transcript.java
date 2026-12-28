@@ -555,7 +555,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             detail.setOnClickListener(v->new ResultCenter(c).detail(tid,device::refresh));
         }
         if (a.account!=null && a.account.getBoolean("mobile:"+tid,false)
-                && !c.isInstant() && !c.isService() && c.current.isNull("shared")) {
+                && !c.isService() && c.current.isNull("shared")) {
             TextView records=label(extra,"이 기기에서 기록 보기");
             records.setTextColor(theme.approvalAction);
             records.setOnClickListener(v->new MobileChat(c).openRecords(tid));

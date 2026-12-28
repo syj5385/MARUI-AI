@@ -414,7 +414,6 @@ final class ResultCenter {
     void session(Page p,Page list,JSONObject row) {
         Page detail=new Page(a,str(row,"name"));
         String id=str(row,"session_id");
-        boolean instant=row.optInt("instant")!=0;
         detail.text("최근 사용 "+when(row,"last_used_at"));
         detail.text("대화 "+row.optInt("turns")+"건 · "+size(row.optLong("text_bytes")));
         detail.text("첨부 및 생성 파일 "+size(row.optLong("file_bytes")));
@@ -427,10 +426,10 @@ final class ResultCenter {
                 "시각화 카드와 보호된 입력을 제외한 이 대화의 첨부·생성 파일을 영구 삭제할까요?","삭제",
                 ()->detail.save(()->api.post(STORAGE,obj("action","attachments","session_id",id,"confirm",true)),
                     x->refresh(p,list,detail,id,false))));
-        detail.action(instant?"Instant 기록 삭제":"대화 삭제",()->Page.confirm(a,
+        detail.action("대화 삭제",()->Page.confirm(a,
                 "대화와 첨부 파일을 영구 삭제할까요? 예약과 실행 결과는 유지됩니다.","삭제",
-                ()->detail.save(()->api.delete(S+(instant?"/instant/history":"/"+id)),
-                    x->refresh(p,list,detail,id,!instant))));
+                ()->detail.save(()->api.delete(S+("/"+id)),
+                    x->refresh(p,list,detail,id,true))));
     }
 
     void refresh(Page p,Page list,Page detail,String id,boolean deleted) {

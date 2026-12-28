@@ -109,12 +109,12 @@ async def migrate(db):
                 continue  # a pointer to a session revision
             body=convert(r["owner_id"],old)
             await db.run(f"UPDATE {table} SET {col}=? WHERE rowid=?",(encoded(body),r["rowid"]))
-    for r in await db.all("""SELECT v.*,s.owner_id,s.instant FROM session_skill_versions v
+    for r in await db.all("""SELECT v.*,s.owner_id FROM session_skill_versions v
         JOIN sessions s USING(session_id) WHERE s.managed_service_id IS NULL"""):
         skill=await unpack(db,r["owner_id"],r["body"],session=r["session_id"])
         for item in tool_history.scripts(r["owner_id"],[skill]):
             await db.run("INSERT OR IGNORE INTO session_version_entries VALUES(?,?,?,?,?,?)",
-                         (r["session_id"],r["skill_id"],r["revision"],"instant" if r["instant"] else "general",item.tool_id,item.version))
+                         (r["session_id"],r["skill_id"],r["revision"],"general",item.tool_id,item.version))
     for row in await db.all("""SELECT rowid,session_id,body FROM session_skill_versions v WHERE
             revision<(SELECT max(revision) FROM session_skill_versions WHERE session_id=v.session_id
             AND skill_id=v.skill_id)"""):

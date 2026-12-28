@@ -1,4 +1,4 @@
-"""Public calendar input and General/Instant tool contracts."""
+"""Public calendar input and General tool contracts."""
 from datetime import datetime, timedelta, timezone, date
 from typing import Literal
 
@@ -66,11 +66,11 @@ def contract(action, description, *fields):
     props = schema["properties"]
     schema["properties"] = {key:props[key] for key in fields}
     schema["required"] = [key for key in fields if key != "allow_overlap"]
-    return tool_spec("calendar_"+action, "General/Instant only. Same Gateway key, KST. "+description, schema)
+    return tool_spec("calendar_"+action, "General only. Same Gateway key, KST. "+description, schema)
 
 
 WRITE = ("Only on explicit request. event.start/end ISO minutes, exclusive end (midnight for all_day), "
-         "reminder is minutes before start via Instant, omit if not requested. Do not schedule a second reminder. Android alerts depend on settings and permission. Never promise receipt. "
+         "reminder is minutes before start via the private results inbox, omit if not requested. Do not schedule a second reminder. Android alerts depend on settings and permission. Never promise receipt. "
          "Ask before allow_overlap=true. Verify saved event_id and time. On uncertain result list first.")
 EDIT = "Use exact change={event_id,revision,occurrence:YYYY-MM-DD,scope:one/future/all} from list. Confirm ambiguous scope. "
 SPECS = [

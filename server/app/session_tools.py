@@ -49,7 +49,7 @@ async def replace(flow, item, args, config, channel, revision, *, completed_job=
     if (not saved or saved.tool_id != item.tool_id or saved.name != item.name or
             (await settings(db,sid,item.name))["revision"] != revision):
         raise SheetsMcpError("tool_binding_changed")
-    # General and Instant use the package editor even for a single entry.
+    # General use the package editor even for a single entry.
     if not channel.startswith("service:"):
         raise SheetsMcpError("tool_session_mismatch")
     if completed_job is None:

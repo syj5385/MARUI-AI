@@ -44,7 +44,7 @@ async def setup(server,monkeypatch,channel="general",scope="session"):
     return runtime,job,values,current
 
 
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 @pytest.mark.parametrize("scope",["session","library"])
 async def test_offline_only(server,monkeypatch,channel,scope):
     runtime,j,values,current=await setup(server,monkeypatch,channel,scope)
@@ -55,7 +55,7 @@ async def test_offline_only(server,monkeypatch,channel,scope):
         calls.append(True)
         return FIXED
     before=await current()
-    monkeypatch.setattr(dev.instant,"auxiliary",correct)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",correct)
     assert await dev.recover(runtime,j,values,"invalid_skill_response")=="sdk_repair"
     after=await current()
     assert after.version!=before.version and after.entry==before.entry
@@ -83,7 +83,7 @@ async def test_fail_closed(server,monkeypatch,mode):
         calls.append(1)
         if mode=="changed":await db.run("update turns set cancel_requested=1")
         return CODE if mode=="exhausted" else FIXED
-    monkeypatch.setattr(dev.instant,"auxiliary",correct)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",correct)
     for error in ("tool_approval_denied","approval_expired","operation_interrupted","execution_unknown","isolation_failed"):
         assert await dev.recover(runtime,j,values,error) is None
     for prefix in ("card:","scheduled:","live:"):

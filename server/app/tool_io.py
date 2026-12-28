@@ -143,7 +143,7 @@ def input_slice(part, size, offset):
 async def operate(runtime,j,callback,op,args):
     require(op in OPS and isinstance(args,dict))
     db,owner,ch=runtime.db,j["owner_id"],j["channel"]
-    if ch not in {"general","instant"}:
+    if ch not in {"general"}:
         raise SheetsMcpError("skill_operation_denied")
     action=op.rsplit(".",1)[1]
     if action=="input":

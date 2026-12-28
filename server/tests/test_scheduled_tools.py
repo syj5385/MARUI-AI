@@ -30,13 +30,16 @@ async def prepare(server,monkeypatch,**options):
     gateway=server.gateway
     db=gateway.db
     path,tool,cfg=await setup(server)
+    # The library registration receipt is independent of the scheduled run below.
+    receipt, = (await server.get(BASE+"/inbox",headers=KEY)).json()["data"]
+    assert receipt["title"] == "도구 관리"
+    assert (await server.post(BASE+"/inbox", headers=KEY,
+            json={"action":"delete","ids":[receipt["turn_id"]],"confirm":True})).is_success
     assert (await save(server,cfg,{tool["id"]:{"links":["general"]}})).is_success
-    instant=(await session(server)).split("/")[-1]
-    async with db.tx():
-        await db.run("UPDATE sessions SET instant=1 WHERE session_id=?",(instant,))
+    unrelated=(await session(server)).split("/")[-1]
     spec={"kind":"tool","title":"테스트","at":(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat(),
           "tool":{"tool_id":tool["id"],"version":tool["version"],"arguments":{"n":3},**options}}
-    return path,instant,spec
+    return path,unrelated,spec
 
 
 async def create(server,path,spec):
@@ -63,10 +66,10 @@ async def finish(server,row):
     return await db.one("SELECT * FROM scheduled_tool_runs WHERE id=?",(row["id"],))
 
 
-@pytest.mark.parametrize("mode",["instant","source","session","failure"])
+@pytest.mark.parametrize("mode",["inbox","source","session","failure"])
 async def test_delivery(server,monkeypatch,mode):
-    path,instant,spec=await prepare(server,monkeypatch,approval="fixed",delivery=mode)
-    target=instant
+    path,unrelated,spec=await prepare(server,monkeypatch,approval="fixed",delivery=mode)
+    target=unrelated
     if mode=="session":
         spec["tool"]["recipient"]=(await session(server)).split("/")[-1]
     key=await create(server,path,spec)
@@ -77,8 +80,8 @@ async def test_delivery(server,monkeypatch,mode):
     done=await finish(server,row)
     assert (await db.one("SELECT count(*) AS n FROM tool_jobs"))["n"]==1
     assert not await db.one("SELECT * FROM turns WHERE codex_turn_id IS NOT NULL")
-    assert not await db.one("SELECT 1 FROM turns WHERE session_id=?",(instant,))
-    assert done["delivery"]=="sent" and done["target"]!=instant
+    assert not await db.one("SELECT 1 FROM turns WHERE session_id=?",(unrelated,))
+    assert done["delivery"]=="sent" and done["target"]!=unrelated
     msg,=await inbox_details(server)
     assert msg["tool_schedule"]["state"]=="completed"
     assert msg["schedule_result"]=={"source_session_id":path.split("/")[-1]}
@@ -88,7 +91,7 @@ async def test_delivery(server,monkeypatch,mode):
 
 
 async def test_approval_and_manual(server,monkeypatch):
-    path,instant,spec=await prepare(server,monkeypatch)
+    path,unrelated,spec=await prepare(server,monkeypatch)
     spec.update(repeat="daily",limit=2)
     key=await create(server,path,spec)
     db=server.gateway.db
@@ -123,11 +126,11 @@ async def test_existing_definition_runs_automatically(server,monkeypatch):
     assert not await db.one("SELECT * FROM scheduled_tool_runs WHERE state='waiting'")
 
 
-async def test_tool_needs_no_instant_and_ignores_legacy_destination(server,monkeypatch):
-    path,instant,spec=await prepare(server,monkeypatch,approval="fixed")
+async def test_delivery_survives_deleted_destination(server,monkeypatch):
+    path,unrelated,spec=await prepare(server,monkeypatch,approval="fixed")
     db=server.gateway.db
     async with db.tx():
-        await db.run("DELETE FROM sessions WHERE session_id=?",(instant,))
+        await db.run("DELETE FROM sessions WHERE session_id=?",(unrelated,))
     key=await create(server,path,spec)
     async with db.tx():
         await db.run("""UPDATE schedules SET spec=json_set(spec,'$.tool.delivery','failure','$.target',session_id)
@@ -135,7 +138,7 @@ async def test_tool_needs_no_instant_and_ignores_legacy_destination(server,monke
     row=await due(server,key)
     assert (await finish(server,row))["delivery"]=="sent"
     assert len(await inbox_details(server))==1
-    target=(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+    target=(await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     for _ in range(2):
         await schedules.tick(server.gateway)
     inbox=(await server.get(BASE+"/messages?sid="+target,headers=KEY)).json()["data"]
@@ -146,7 +149,7 @@ async def test_tool_needs_no_instant_and_ignores_legacy_destination(server,monke
 
 
 async def test_delivery_retry_never_repeats_job(server,monkeypatch):
-    path,instant,spec=await prepare(server,monkeypatch,approval="scope")
+    path,unrelated,spec=await prepare(server,monkeypatch,approval="scope")
     row=await due(server,await create(server,path,spec))
     db=server.gateway.db
     with monkeypatch.context() as patch:
@@ -183,7 +186,7 @@ async def test_chat_tool_registration(server,monkeypatch):
     async def classify(service,turn,data,**kw):
         assert json.loads(data)["direct_tools"][0]["name"]=="echo"
         return json.dumps({"action":"create","spec":dict(spec,notify=True)})
-    monkeypatch.setattr(schedules.instant,"auxiliary",classify)
+    monkeypatch.setattr(schedules.auxiliary,"auxiliary",classify)
     result=await server.post(path+"/schedules/command",headers=KEY,json={"text":"도구 직접 실행으로 등록"})
     assert result.is_success,result.text
     assert (await server.get(path+"/schedules",headers=KEY)).json()["data"][0]["kind"]=="tool"
@@ -274,7 +277,7 @@ async def test_verified_upgrade_keeps_existing_schedule_pinned(server,monkeypatc
 
 @pytest.mark.parametrize("revoke",[True,False])
 async def test_managed_tool_delivery_requires_original_access(server,monkeypatch,revoke):
-    path,instant,spec=await prepare(server,monkeypatch,approval="fixed")
+    path,unrelated,spec=await prepare(server,monkeypatch,approval="fixed")
     db=server.gateway.db
     sid=path.split("/")[-1]
     async with db.tx():
@@ -288,18 +291,18 @@ async def test_managed_tool_delivery_requires_original_access(server,monkeypatch
     assert row["state"]=="queued" and row["channel"]=="service:rid"
     if not revoke:
         done=await finish(server,row)
-        assert done["delivery"]=="sent" and done["target"]!=instant
+        assert done["delivery"]=="sent" and done["target"]!=unrelated
         assert not await db.one("SELECT * FROM turns WHERE session_id=?",(sid,))
         return
     async with db.tx():
         await db.run("UPDATE managed_service_profiles SET skill_ids='[]' WHERE registration_id='rid'")
     done=await finish(server,row)
     assert done["delivery"]=="failed" and not await db.one("SELECT * FROM turns")
-    assert (await server.post(BASE+"/occurrences/"+row["id"]+"/deliver?target="+instant,headers=KEY)).status_code==409
+    assert (await server.post(BASE+"/occurrences/"+row["id"]+"/deliver?target="+unrelated,headers=KEY)).status_code==409
 
 
 async def test_unknown_outcome_no_replay_and_prune(server,monkeypatch):
-    path,instant,spec=await prepare(server,monkeypatch,approval="fixed",delivery="failure")
+    path,unrelated,spec=await prepare(server,monkeypatch,approval="fixed",delivery="failure")
     db=server.gateway.db
     row=await due(server,await create(server,path,spec))
     job=await db.one("SELECT * FROM tool_jobs WHERE job_id=?",(row["job_id"],))
@@ -314,7 +317,7 @@ async def test_unknown_outcome_no_replay_and_prune(server,monkeypatch):
         await direct.prune(db,done["finished"]+14*86400+1)
         assert not await direct.get_owned(db,"first",row["id"])
         assert not await db.one("SELECT * FROM automation_runs")
-        assert not await db.one("SELECT * FROM turns WHERE session_id=?",(instant,))
+        assert not await db.one("SELECT * FROM turns WHERE session_id=?",(unrelated,))
     card, = await inbox_details(server)
     assert card["schedule_result"]["source_session_id"] == path.split("/")[-1]
     assert "tool_schedule" not in card
@@ -443,7 +446,7 @@ async def test_automatic_confirmation_never_supplies_unknown_input(server,monkey
 
 @pytest.mark.parametrize("operation",["close","delete"])
 async def test_standalone_tool_runs_after_ending_chat(server,monkeypatch,operation):
-    path,instant,spec=await prepare(server,monkeypatch,approval="fixed")
+    path,unrelated,spec=await prepare(server,monkeypatch,approval="fixed")
     spec.update(repeat="daily")
     key=await create(server,path,spec)
     response=await (server.post(path+"/close",headers=KEY) if operation=="close" else server.delete(path,headers=KEY))
@@ -456,7 +459,7 @@ async def test_standalone_tool_runs_after_ending_chat(server,monkeypatch,operati
     url=msg["message"]["attachments"][0]["url"]
     assert (await server.get(url,headers=KEY)).content==b"ok"
     assert (await server.get(url,headers=OTHER)).status_code==404
-    assert (await server.delete("/v1/sessions/instant/history",headers=KEY)).is_success
+    assert (await server.delete("/v1/sessions/"+unrelated,headers=KEY)).is_success
     assert (await server.get(url,headers=KEY)).content==b"ok"
     assert (await server.post(BASE+"/inbox",headers=KEY,json={"ids":[msg["turn_id"]],"action":"delete","confirm":True})).is_success
     assert (await server.get(url,headers=KEY)).status_code==404

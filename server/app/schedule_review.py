@@ -5,7 +5,7 @@ import json
 import logging
 import time
 
-from . import instant, plan_review, scheduled_tools as direct, service_workspace
+from . import auxiliary, plan_review, scheduled_tools as direct, service_workspace
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded
 
@@ -122,7 +122,7 @@ async def explain(service, row):
                                    truncated=len(evidence)>7000))
             if len(payload.encode()) > 96000:
                 return None
-            answer = await instant.auxiliary(service, session, payload, instructions=EXPLAIN)
+            answer = await auxiliary.auxiliary(service, session, payload, instructions=EXPLAIN)
             data = json.loads(answer)
             if not isinstance(data,dict) or set(data) != {"summary"}:
                 return None
@@ -208,7 +208,7 @@ async def decide(service,row):
                 tools=options[:40],search_routes=list(routes[1].values()))
     if review.follow_after_seconds:
         prompt["final_check"] = "Report only the verified final outcome in the user's preferred form. If unverified, say so. No more actions."
-    response=json.loads(await instant.auxiliary(service,session,encoded(prompt),instructions=INSTRUCTIONS))
+    response=json.loads(await auxiliary.auxiliary(service,session,encoded(prompt),instructions=INSTRUCTIONS))
     if not isinstance(response,dict):
         raise ValueError("decision")
     summary=plan_review.required(response,"summary",1600)

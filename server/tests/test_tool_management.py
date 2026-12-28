@@ -36,7 +36,7 @@ async def test_management_approval_and_binding(server,monkeypatch):
 
 @pytest.mark.asyncio
 async def test_management_exchange(server,monkeypatch):
-    flow,ref = await linked(server,monkeypatch,"instant")
+    flow,ref = await linked(server,monkeypatch,"general")
     async def approve(*args,**kwargs):
         return True
     monkeypatch.setattr(flow.gateway.approvals,"request",approve)
@@ -64,9 +64,9 @@ async def test_service_cannot_manage_key(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_bounded_inference(server,monkeypatch,channel):
-    from app import instant,tool_capabilities
+    from app import auxiliary as helpers,tool_capabilities
     from app.sheets_mcp_client import SheetsMcpError
     flow=await context(server,channel)
     gateway=flow.gateway
@@ -79,7 +79,7 @@ async def test_bounded_inference(server,monkeypatch,channel):
         seen.append(text)
         return "ok"
     monkeypatch.setattr(gateway.approvals,"request",allow)
-    monkeypatch.setattr(instant,"auxiliary",auxiliary)
+    monkeypatch.setattr(helpers,"auxiliary",auxiliary)
     op="gateway.ai.infer"
     try:
         bound=tool_capabilities.GeneralOperations(gateway,flow.turn,[op])
@@ -100,7 +100,7 @@ async def test_restore_after_approval(server,monkeypatch):
     from app import tool_history,skill_files
     flow,ref=await linked(server,monkeypatch)
     async def approve(turn, signal, request, **kwargs):
-        assert json.loads(request["details"])["affected_channels"]==["general","instant"]
+        assert json.loads(request["details"])["affected_channels"]==["general"]
         return True
     monkeypatch.setattr(flow.gateway.approvals,"request",approve)
     await flow.handle({"action":"search"})
@@ -121,7 +121,7 @@ async def test_service_sdk_discovery_matches_policy(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_linked_source_and_pending_export(server, monkeypatch, channel):
     from app import artifacts, chat_uploads, tool_development
     flow, ref = await linked(server, monkeypatch, channel)
@@ -171,7 +171,7 @@ def test_source_pages_exclude_other_tools_in_package():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_session_source_and_promotion(server,monkeypatch,channel):
     import asyncio
     from app import tool_development as dev, skill_files, tool_history
@@ -216,7 +216,7 @@ async def test_session_source_and_promotion(server,monkeypatch,channel):
     assert result["status"]=="installed" and result["scope"]=="library" and result["promoted"]
     assert result["verified"] and not result["executed"] and not result["vault_review_required"]
     assert checks==[ref["version"]]*2
-    assert result["linked_channels"]==(["service:rid"] if channel=="service" else ["general","instant"])
+    assert result["linked_channels"]==(["service:rid"] if channel=="service" else ["general"])
     assert all(result[k]==v for k,v in ref.items())
     assert not await db.one("SELECT 1 FROM session_tools") and not await db.one("SELECT 1 FROM temporary_scripts")
     saved=tool_history.target("first",await skill_files.load(db,"first"),ref["tool_id"])
@@ -227,9 +227,9 @@ async def test_session_source_and_promotion(server,monkeypatch,channel):
         assert (await call("source"))["scope"]=="library"
     else:
         assert not approvals and (await call("source"))["source"]==ARGS["source"]
-        for ch in ("general","instant"):
-            cfg=await tool_policy.settings(db,"first")
-            assert ch in tool_policy.rule(cfg,saved.tool_id)["links"] and tool_policy.mode(cfg,saved.tool_id,ch)=="on_demand"
+        cfg=await tool_policy.settings(db,"first")
+        assert tool_policy.rule(cfg,saved.tool_id)["links"] == ["general"]
+        assert tool_policy.mode(cfg,saved.tool_id,"general") == "on_demand"
     if channel=="service":
         assert (await call("promote",False))["error"]=="session_tool_not_found"
     else:
@@ -303,7 +303,7 @@ async def test_session_promotion_preserves_vault_with_review(server,monkeypatch)
     monkeypatch.setattr("app.approvals.APPROVAL_TIMEOUT", .15)
     from app import vault
     from test_vault import candidate,modify
-    flow=await context(server,"instant")
+    flow=await context(server,"general")
     async def verify(*args):
         pass
     monkeypatch.setattr(tool_testing,"verify",verify)
@@ -323,7 +323,7 @@ async def test_session_promotion_preserves_vault_with_review(server,monkeypatch)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_promote_under_distinct_library_name(server,monkeypatch,channel):
     from app import tool_development as dev,skill_files,tool_history
     flow=await context(server,channel)

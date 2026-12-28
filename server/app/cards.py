@@ -33,7 +33,7 @@ async def registration(db, owner, session, turn):
         JOIN sessions s ON s.session_id=m.session_id AND s.status IN ('active','idle')
         JOIN sessions src ON src.owner_id=m.owner_id AND src.session_id=?
         JOIN turns t ON t.session_id=src.session_id AND t.turn_id=?
-        JOIN runner_channels r ON r.owner_id=m.owner_id AND r.channel=CASE WHEN src.instant THEN 'instant' ELSE 'general' END
+        JOIN runner_channels r ON r.owner_id=m.owner_id AND r.channel='general'
         WHERE m.owner_id=? AND m.service_id='household-ledger' AND m.enabled=1 AND m.ubuntu_runner=1
           AND c.enabled=1 AND c.runner_enabled=1 AND ((m.backend='codex' AND c.codex_access=1) OR (m.backend='claude' AND c.claude_access=1)) AND r.connected=1
           AND (c.role='operator' OR c.service_development_access=1)

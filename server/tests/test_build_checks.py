@@ -19,7 +19,7 @@ def local():
 """)
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_local_build_and_repair(server,monkeypatch,channel):
     flow=await context(server,channel)
     monkeypatch.setattr(tool_testing,"isolated",offline)
@@ -52,7 +52,7 @@ async def test_budget(server,monkeypatch,limit):
     async def fix(*a,**kw):
         calls.append(True)
         return "def broken("
-    monkeypatch.setattr(dev.instant,"auxiliary",fix)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",fix)
     a=local()
     a["input_schema"]["required"]=[]
     a["source"]="def invalid("
@@ -73,7 +73,7 @@ async def test_no_permission_inference_or_leaks(server,monkeypatch):
     await flow.handle({"action":"search"})
     async def fail(*a,**kw):
         pytest.fail("do not ask the model or execute")
-    monkeypatch.setattr(dev.instant,"auxiliary",fail)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",fail)
     monkeypatch.setattr(tool_testing,"isolated",fail)
     for i,path in enumerate(("secret_fields[0]","operations","operations","operations","secret_fields[0].binding"),1):
         a=local()
@@ -133,7 +133,7 @@ async def test_correct_definition_and_recheck_failure(server,monkeypatch):
     assert detail["development"]["changes"]==["secret_fields[0].label"]
 
 
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 async def test_auto_normalize_definition(server,monkeypatch,channel):
     flow=await context(server,channel)
     monkeypatch.setattr(tool_testing,"isolated",offline)
@@ -173,7 +173,7 @@ async def test_infer_draft_schemas(server,monkeypatch,kind):
 
 @pytest.mark.parametrize("field",["source","tests","expected","mocks"])
 async def test_fill_missing_only(server,monkeypatch,field):
-    flow=await context(server,"instant")
+    flow=await context(server,"general")
     monkeypatch.setattr(tool_testing,"isolated",offline)
     await flow.handle({"action":"search"})
     a=copy.deepcopy(ARGS)
@@ -190,7 +190,7 @@ async def test_fill_missing_only(server,monkeypatch,field):
     async def complete(g,t,text,**kwargs):
         requests.append(json.loads(text))
         return json.dumps({field:value})
-    monkeypatch.setattr(dev.instant,"auxiliary",complete)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",complete)
     ok,raw=await flow.call(a)
     assert ok,raw
     result=json.loads(raw)
@@ -209,7 +209,7 @@ async def test_reject_capability_changes(server,monkeypatch,bad):
     await flow.handle({"action":"search"})
     async def complete(g,t,text,**kwargs):
         return json.dumps({"source":ARGS["source"],bad:["gateway.network"]})
-    monkeypatch.setattr(dev.instant,"auxiliary",complete)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",complete)
     a=copy.deepcopy(ARGS)
     del a["source"]
     ok,raw=await flow.call(a)

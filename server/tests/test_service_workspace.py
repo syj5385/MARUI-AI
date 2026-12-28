@@ -81,7 +81,7 @@ async def test_paraphrased_handoff_has_verified_source_and_commit_checks(server,
     import asyncio
     import json
     from app import document_context, service_documents
-    source, api, row = await setup_docs(server, True)
+    source, api, row = await setup_docs(server)
     db = server.gateway.db
     sid = row["session_id"]
     reg = row["registration_id"]

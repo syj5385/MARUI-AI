@@ -9,7 +9,7 @@ from test_tool_development import ARGS, context
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('channel',['general', 'instant'])
+@pytest.mark.parametrize('channel',['general'])
 @pytest.mark.parametrize('automatic',[False,True])
 async def test_install_after_capability_review(server, monkeypatch, channel, automatic):
     flow=await context(server,channel)

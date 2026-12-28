@@ -86,12 +86,11 @@ final class RunnerMonitor {
                     channels(result);
                     JSONObject channels = child(result, "channels");
                     if (!result.optBoolean("enabled")
-                            || !(channels.optBoolean("general")
-                                    || channels.optBoolean("instant"))) {
+                            || !channels.optBoolean("general")) {
                         chart.removeAllViews();
                         done(
                                 result.optBoolean("enabled")
-                                        ? "아래에서 일반 대화 또는 Instant를 연결하면 저장공간이 표시됩니다."
+                                        ? "아래에서 일반 대화를 연결하면 저장공간이 표시됩니다."
                                         : "키 설정에서 Ubuntu Runner 사용을 허용해 주세요.");
                         return;
                     }
@@ -108,7 +107,7 @@ final class RunnerMonitor {
                                 }
                                 disk(capacity);
                                 if (data.optBoolean("manage")) {
-                                    String channel = child(data,"channels").optBoolean("general") ? "general" : "instant";
+                                    String channel = "general";
                                     ResultCenter center = new ResultCenter(a.primary);
                                     LinearLayout actions = new LinearLayout(a);
                                     actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -202,17 +201,17 @@ final class RunnerMonitor {
                 a.getResources().getConfiguration().screenWidthDp < t.font * 20 + 32
                         ? LinearLayout.VERTICAL
                         : LinearLayout.HORIZONTAL);
-        for (String channel : new String[] {"general", "instant"}) {
+        for (String channel : new String[] {"general"}) {
             boolean enabled = data.optBoolean("enabled"),
                     on = enabled && child(data, "channels").optBoolean(channel);
-            String title = channel.equals("general") ? "일반 대화" : "Instant";
+            String title = "일반 대화";
             LinearLayout box = metric(pair, title, "", 0);
             if (pair.getOrientation() == LinearLayout.VERTICAL)
                 box.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
             box.setPaddingRelative(
-                    channel.equals("instant") ? t.dp(7) : 0,
+                    0,
                     t.dp(8),
-                    channel.equals("general") ? t.dp(7) : 0,
+                    0,
                     t.dp(8));
             box.findViewById(R.id.value).setVisibility(View.GONE);
             Switch button = inflate(box, R.layout.item_switch);

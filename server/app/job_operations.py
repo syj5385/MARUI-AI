@@ -3,7 +3,7 @@ import asyncio
 import time
 import uuid
 
-from . import artifacts, instant, task_progress
+from . import artifacts, auxiliary, task_progress
 from .backend import BackendError
 from .sheets_mcp_client import SheetsMcpError
 
@@ -87,7 +87,7 @@ async def infer(runtime,j,arguments):
     watcher=asyncio.create_task(monitor())
     try:
         async with asyncio.timeout(300):
-            answer=await instant.auxiliary(runtime.gateway,{**session,"sdk_signal":signal},text,
+            answer=await auxiliary.auxiliary(runtime.gateway,{**session,"sdk_signal":signal},text,
                 instructions="Process the supplied text only. No actions, tools, delegation, credentials or recursive inference.\n")
             if signal.is_set():
                 raise SheetsMcpError("operation_interrupted")

@@ -32,7 +32,7 @@ const errors = {
   vault_settings_required:"기존 계정은 설정 → Tool 및 Secret → Secret 및 Key → 비밀값 목록에서 변경하세요.",
   temporary_secret_required:"이 대화의 대상에 맞는 임시 비밀값을 보안 입력에서 등록하세요.",
   temporary_secret_expired:"임시 비밀값이 교체됐거나 원래 요청이 만료됐습니다.",
-  temporary_secret_unavailable:"임시 비밀값은 원래 일반 대화 또는 Instant에서만 사용할 수 있습니다.",
+  temporary_secret_unavailable:"임시 비밀값은 원래 일반 대화에서만 사용할 수 있습니다.",
   attachment_reference_required:"사용할 첨부파일 하나를 지정하세요.",
   attachment_ambiguous:"이 파일에 연결된 도구와 대상을 확인하세요.",
   secure_input_expired:"사용했거나 만료된 입력입니다. 보안 입력을 다시 여세요.",
@@ -109,7 +109,6 @@ const errors = {
   marui_app_offline: "마루이 앱을 열어 연결한 뒤 다시 보내세요.",
   marui_request_active: "마루이 앱이 이 대화의 이전 요청을 처리 중입니다.",
   session_busy: "이 대화에서 이미 답변을 생성 중입니다.",
-  instant_context_failed: "대화 맥락을 처리하지 못했습니다. 기존 맥락은 유지됩니다. 다시 시도해 주세요.",
   unsupported_reasoning_effort: "이 모델이 지원하는 추론 수준을 선택하세요.",
   antigravity_option_unavailable: "이 모델이 지원하는 설정을 다시 선택하세요.",
   model_image_input_unsupported: "사진이나 동영상을 보내려면 이미지 입력을 지원하는 모델을 선택하세요.",
@@ -356,10 +355,6 @@ function placeJobCards() {
   for (const {card, turnId, time, finished} of ordered) {
     let anchor = turns.get(turnId);
     if (!anchor) {
-      if (finished && selected.instant && instantPaging?.before && time < timeline[0]?.time) {
-        card.remove(); // Restore with the corresponding page of Instant history.
-        continue;
-      }
       for (let i=timeline.length-1; i>=0; i--) {
         if (timeline[i].time <= time) {
           anchor = timeline[i].row;
@@ -719,7 +714,7 @@ Object.assign(errors,{
   runner_file_access_required:"키 관리에서 Runner 파일 관리 권한을 허용하세요.",
   runner_link_blocked:"링크와 특수 파일은 처리할 수 없습니다.",
   invalid_runner_path:"/workspace 아래의 상대 경로를 입력하세요. 상위 경로와 링크는 사용할 수 없습니다.",
-  runner_attachment_denied:"첨부 가능한 일반 대화나 Instant를 선택하세요.",
+  runner_attachment_denied:"첨부 가능한 일반 대화를 선택하세요.",
   environment_in_use:"도구가 사용 중이거나 연결된 환경은 제거할 수 없습니다.",
   share_unavailable:"공유한 버전이 변경됐거나 사용할 수 없습니다."
 });
@@ -1328,16 +1323,16 @@ function updateControls() {
   const modeBadge = el("sidebar-mode-badge");
   if (topBadge) {
     const backendName = selected?.backend ? (names[selected.backend] || selected.backend) : "";
-    topBadge.textContent = serviceChannel ? "서비스" : selected?.instant ? "Instant" : (backendName || "온라인");
+    topBadge.textContent = serviceChannel ? "서비스" : (backendName || "온라인");
   }
   if (modeBadge) {
-    modeBadge.textContent = selected?.instant ? "Instant" : serviceChannel ? "서비스" : "일반";
+    modeBadge.textContent = serviceChannel ? "서비스" : "일반";
   }
   el("attachments").hidden = serviceChannel || !attachments.length;
   el("model-note").hidden = serviceChannel || intentTimeline.enabled(selected);
   el("service-channel-note").hidden = !serviceChannel;
   el("edit-service").hidden = !serviceChannel || selected.status === "closed";
-  const locked = selected?.instant || selected?.backend === "codex" || selected?.backend === "claude";
+  const locked = selected?.backend === "codex" || selected?.backend === "claude";
   const closed = ["closed", "expired"].includes(selected?.status);
   const sharedCanChangeModel = Boolean(selected?.shared?.can_change_model);
   const provider = selected ? models.some((entry) => entry.backend === selected.backend) || agentOptions.length > 0 || sharedCanChangeModel : !!selectedModel();
@@ -1381,8 +1376,8 @@ function updateControls() {
   el("model-note").textContent = selected?.shared
     ? (sharedCanChangeModel ? "" : "대화 초기화 후 모델과 추론 수준을 변경할 수 있습니다.")
     : claudeSelected()
-      ? (errors[selectedModel()?.unavailable] || (selected?.instant ? "일반 설정에서 Instant 모델을 변경할 수 있습니다." : modelLocked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
-      : selected?.instant ? "일반 설정에서 Instant 기본 모델을 변경할 수 있습니다." : modelLocked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
+      ? (errors[selectedModel()?.unavailable] || (modelLocked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
+      : modelLocked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
   intentTimeline.sync();
   for (const retryBtn of el("messages").querySelectorAll(".retry-turn")) retryBtn.disabled = busy;
 }
@@ -1711,10 +1706,10 @@ function renderTagFolders(conversations) {
 
 function renderSessions() {
   const activeId = selected?.session_id || null;
-  const activeSession = activeId && !selected?.instant && !selected?.shared
+  const activeSession = activeId && !selected?.shared
     ? (sessions.find((session) => session.session_id === activeId) || selected)
     : null;
-  const conversations = sessions.filter((session) => !session.instant && !session.shared && !isServiceChannel(session));
+  const conversations = sessions.filter((session) => !session.shared && !isServiceChannel(session));
   const pinned = conversations
     .filter((session) => Boolean(session.pinned_at) && session.session_id !== activeId)
     .sort((first, second) => (Date.parse(second.pinned_at) || 0) - (Date.parse(first.pinned_at) || 0));
@@ -1804,11 +1799,9 @@ async function restoreSessionHistory(state) {
 function renderDetails() {
   changeJobSession(selected?.session_id || null);
   const serviceChannel = isServiceChannel();
-  const instant = Boolean(selected?.instant);
   el("brand-home").title = "마루이";
   el("brand-home").setAttribute("aria-label", "마루이");
-  el("instant-clear").hidden = !instant;
-  el("info-channel-type").textContent = instant ? "Instant 대화" : serviceChannel ? "서비스 채널" : "일반 대화";
+  el("info-channel-type").textContent = serviceChannel ? "서비스 채널" : "일반 대화";
   el("marui-execution").hidden = serviceChannel || !selected?.marui_execution;
   el("info-status").textContent = serviceChannel ? (selected.service_online ? "서비스 온라인" : "서비스 오프라인")
     : (selected ? statuses[selected.status] || selected.status : "새 대화");
@@ -1818,7 +1811,7 @@ function renderDetails() {
   el("info-reasoning").textContent = selected ? levels[reason] || reason || "기본값" : "—";
   if (el("info-id").textContent !== (selected?.session_id || "—")) hideSchedules();
   el("info-id").textContent = selected?.session_id || "—";
-  el("session-actions").hidden = !selected || instant || serviceChannel;
+  el("session-actions").hidden = !selected || serviceChannel;
   const meter = el("context-meter");
   meter.hidden = true;
   if (Number.isFinite(usage?.context_used_tokens) && usage.context_window_tokens > 0) {
@@ -2099,7 +2092,7 @@ const interactiveErrors = {
   secure_target_unavailable:"이전 연결이거나 사용할 수 없는 카드입니다. 직접 통신 도구를 확인하고 새 카드를 요청하세요.",
   temporary_secret_required:"이 대화의 대상에 맞는 임시 비밀값을 보안 입력에서 등록하세요.",
   temporary_secret_expired:"임시 비밀값이 교체됐거나 원래 요청이 만료됐습니다.",
-  temporary_secret_unavailable:"임시 비밀값은 원래 일반 대화 또는 Instant에서만 사용할 수 있습니다.",
+  temporary_secret_unavailable:"임시 비밀값은 원래 일반 대화에서만 사용할 수 있습니다.",
   attachment_reference_required:"사용할 첨부파일 하나를 지정하세요.",
   attachment_ambiguous:"이 파일에 연결된 도구와 대상을 확인하세요.",
   secure_input_expired:"이미 사용했거나 만료된 입력입니다. 다시 열어 주세요.",
@@ -3216,7 +3209,6 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
   return text;
 }
 
-let instantPaging = null;
 let followLatest = true;
 let programmaticScroll = false;
 function scrollToEnd() {
@@ -3631,7 +3623,6 @@ function followHistoryGestures() {
   let lastScrollTop = history.scrollTop;
   let start;
   function readEarlier() {
-    if (history.scrollTop <= 1) void requestEarlier();
     if (history.scrollTop > 0) {
       followLatest = false;
       scrollHistoryAfterExpandUntil = 0;
@@ -3641,10 +3632,7 @@ function followHistoryGestures() {
   history.addEventListener("scroll", () => {
     const current = history.scrollTop;
     if (atBottom()) followLatest = true;
-    else if (current <= 1 && instantPaging?.before) {
-      followLatest = false;
-      void requestEarlier();
-    } else if (lastHeight === history.clientHeight && current < lastScrollTop) followLatest = false;
+    else if (lastHeight === history.clientHeight && current < lastScrollTop) followLatest = false;
     history.classList.toggle("follow-latest", followLatest);
     if (!followLatest) scrollHistoryAfterExpandUntil = 0;
     if (!programmaticScroll && isPromptCollapsed() && current > lastScrollTop && atBottom()) {
@@ -3682,11 +3670,6 @@ function followHistoryGestures() {
   history.addEventListener("keydown", (event) => {
     if (event.target !== history) return;
     if (["ArrowUp", "PageUp", "Home"].includes(event.key)) readEarlier();
-    if (event.key === "Home" && instantPaging?.before) {
-      event.preventDefault();
-      history.scrollTop = 0;
-      void requestEarlier();
-    }
     if (["ArrowDown", "PageDown", "End"].includes(event.key) && atBottom() && !intentTimeline.enabled(selected)) setPromptCollapsed(false);
   });
 }
@@ -3702,13 +3685,11 @@ function clearTranscript() {
   previews.clear();
   intentTimeline.clear();
   el("messages").replaceChildren();
-  instantPaging = null;
-  el("instant-retry").hidden = true;
   el("welcome").hidden = false;
   const serviceChannel = isServiceChannel();
   el("welcome").querySelector("h2").textContent = serviceChannel ? "서비스 실행 기록" : pickWelcomeHeading();
   el("welcome").querySelector("p").textContent = serviceChannel ? "스킬이 전달한 작업과 결과를 이곳에서 확인합니다."
-    : selected?.instant ? "Instant · 간단한 질문이나 요청을 바로 보내세요." : "모델과 추론 수준을 고른 뒤 질문을 보내세요.";
+    : "모델과 추론 수준을 고른 뒤 질문을 보내세요.";
   const suggestions = el("welcome-suggestions");
   if (suggestions) suggestions.hidden = serviceChannel;
   setPromptCollapsed(false);
@@ -3926,7 +3907,6 @@ async function loadHistory(token = viewToken) {
   const sid = selected?.session_id;
   if (!sid) return new Set();
   let offset = 0;
-  if (selected.instant) return loadInstantPage(token);
   const history = [];
   do {
     const page = await api(sessionPath(sid) + "/history?include_incomplete=true&limit=100&offset=" + offset);
@@ -3936,60 +3916,6 @@ async function loadHistory(token = viewToken) {
   } while (offset !== null);
   clearTranscript();
   return renderHistoryPage(history, sid);
-}
-
-async function requestEarlier(retry = false) {
-  const state = instantPaging;
-  if (!state?.before || state.token !== viewToken || state.busy || (state.failed && !retry)) return;
-  state.busy = true;
-  const button = el("instant-retry");
-  button.disabled = true;
-  try {
-    await loadInstantPage(state.token, state.before);
-  } catch {
-    if (state !== instantPaging || state.token !== viewToken) return;
-    state.failed = true;
-    button.hidden = false;
-  } finally {
-    state.busy = false;
-    if (state === instantPaging) button.disabled = false;
-  }
-}
-
-el("instant-retry").addEventListener("click", () => void requestEarlier(true));
-
-async function loadInstantPage(token, before = null) {
-  const sid = selected.session_id;
-  const page = await api(sessionPath(sid) + "/history?include_incomplete=true&limit=30&before=" + (before || Number.MAX_SAFE_INTEGER));
-  if (token !== viewToken || selected?.session_id !== sid) return null;
-  if (!before) {
-    clearTranscript();
-    instantPaging = {token};
-  }
-  const history = el("history");
-  const messages = el("messages");
-  // Capture the reading position when the response arrives, not at request time.
-  const anchor = before ? messages.querySelector("[data-turn-id]") || messages.firstElementChild : null;
-  const top = anchor?.getBoundingClientRect().top;
-  const fragment = document.createDocumentFragment();
-  const info = renderHistoryPage(page.data, sid, fragment, Boolean(before));
-  messages.prepend(fragment);
-  intentTimeline.regroup();
-  instantPaging.before = page.before && (!before || page.before < before) ? page.before : null;
-  instantPaging.failed = false;
-  el("instant-retry").hidden = true;
-  placeJobCards();
-  if (anchor) {
-    const shift = anchor.getBoundingClientRect().top - top;
-    history.scrollTop += shift;
-  } else scrollToEnd();
-  if (instantPaging.before) requestAnimationFrame(() => {
-    // A short or fully filtered page may not allow a scroll gesture.
-    if (token === viewToken && history.clientHeight &&
-        (history.scrollHeight <= history.clientHeight || (before && history.scrollTop <= 1)))
-      void requestEarlier();
-  });
-  return info;
 }
 
 function renderHistoryPage(history, sid, fragment = null, older = false) {
@@ -4233,7 +4159,7 @@ async function openSession(id) {
   renderFirstSetup(session.first_setup, id);
   const { restoredRequests, renderedTurnIds } = historyInfo;
   if (isServiceChannel()) return;
-  if (!selected.instant && selected.backend === "antigravity" && ["active", "idle"].includes(selected.status) && !session.current_turn) {
+  if (selected.backend === "antigravity" && ["active", "idle"].includes(selected.status) && !session.current_turn) {
     try {
       const options = (await api(sessionPath() + "/options")).data;
       if (token !== viewToken) return;
@@ -4396,7 +4322,6 @@ async function connect(splitSession) {
   }
   const [outcomes] = await Promise.all([catalogs, settings]);
   models = outcomes.flatMap(item => item.status === "fulfilled" ? item.value : []);
-  renderInstantSettings();
   setModelControls();
   renderDetails();
   el("app").removeAttribute("aria-busy");
@@ -4440,7 +4365,7 @@ function approvalDetails(approval) {
   if (link) {
     const body = node("div","vault-review");
     const rule = link.conditions;
-    const channels = {general:"일반 대화",instant:"Instant",service:"서비스",schedule:"예약"};
+    const channels = {general:"일반 대화",service:"서비스",schedule:"예약"};
     const policy = link.mode==="conditional"
       ? (channels[rule.channel] || "모든 채널") + "에서 " + approvalField(rule.field) + " 값이 ‘" +
         approvalValue(rule.equals) + "’일 때 자동 승인"
@@ -4605,7 +4530,7 @@ function requestDetails(approval) {
     } else if (data.action==="import") {
       facts.push(["설치할 패키지",data.package],["가져올 파일",data.name],["포함 파일",Array.isArray(data.files) ? data.files.join("\n") : ""]);
     } else if (data.action==="optimize") {
-      facts.push(["요청 위치",data.channel==="instant"?"Instant":"일반 대화"]);
+      facts.push(["요청 위치","일반 대화"]);
       notes.push("현재 키에 저장한 최적화 설정을 사용합니다. 적용할 조건은 기술 정보에서 확인하세요.");
     } else if (data.source && data.language) {
       facts.push(["실행 환경",data.language],["서비스",approval.runner_service?.name]);
@@ -4745,7 +4670,7 @@ function approvalCard(path, approval) {
   if (execution) {
     hint.textContent = approval.temporary_secret ? "임시 비밀값은 이번 실행에만 사용합니다."
       : choices.some(([id])=>id==="tool_auto")
-        ? "자동 승인은 이 키의 일반 대화와 Instant에서 같은 도구에 적용됩니다. 계정 사용은 별도 설정을 따릅니다."
+        ? "자동 승인은 이 키의 일반 대화에서 같은 도구에 적용됩니다. 계정 사용은 별도 설정을 따릅니다."
         : "계정 사용은 이번 실행에만 허용합니다.";
     if (approval.vault_auto_available) hint.textContent = "승인하면 이번 작업을 실행합니다. 비밀값 자동 승인은 이 도구와 대상에 연결된 계정에 계속 적용됩니다. 도구 실행 설정은 별도입니다.";
   }
@@ -5335,7 +5260,6 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
             if (isViewing()) intentTimeline.bind(state.userEl, state.textEl.parentElement,
               {...payload,status:"running"},state.input);
           }
-          if (event === "instant.context" && isViewing()) contextMarker(state.userEl, payload.detail);
           if (event === "plan.preparing") {
             state.progressLabel = "계획 중…";
             if (isViewing()) state.indicator.show(state.progressLabel);
@@ -5520,7 +5444,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       }
       remember(targetSession);
     } else {
-      if (!targetSession.instant && !isServiceChannel() && ["closed", "expired"].includes(targetSession.status)) {
+      if (!isServiceChannel() && ["closed", "expired"].includes(targetSession.status)) {
         const resumed = await api(sessionPath(targetSession.session_id) + "/resume", "POST");
         targetSession = { ...targetSession, ...resumed };
         if (token === viewToken && selected?.session_id === targetSession.session_id) {
@@ -5758,7 +5682,6 @@ function updateServiceApprovalCards(results, cards, approvals) {
 }
 
 async function watchPlan(path, turn, response, sid) {
-  // Instant history inserts its DocumentFragment after renderHistoryPage returns.
   if (!response.isConnected) await Promise.resolve();
   const visible = () => selected?.session_id === sid && response.isConnected;
   const controls = node("div", "plan-actions");
@@ -7893,17 +7816,6 @@ memoryLanguageSelect.addEventListener("change", async () => {
   }
 });
 
-let instantConfig = null;
-const instantModel = el("instant-session-model");
-const instantSlider = el("instant-session-reasoning");
-const minutes = el("instant-minutes");
-const limitSelect = el("instant-limit");
-let instantChoices = [];
-for (const n of [5,10,15,30,60,180,360,720,1440,0]) {
-  minutes.add(new Option(!n ? "제한 없음" : n < 60 ? n + "분" : n / 60 + "시간", n));
-}
-for (const n of [8,16,32,64,128,0]) limitSelect.add(new Option(n ? n + "K" : "자동", n * 1024));
-
 function contextMarker(article, text) {
   if (!article || !text) return;
   article = article.closest(".intent-group") || article;
@@ -7912,100 +7824,10 @@ function contextMarker(article, text) {
   else article.before(node("div", "context-marker", text));
 }
 
-async function openInstant() {
-  instantConfig = await api(sessionsAPI + "/instant", "POST");
-  renderInstantSettings();
-  await openSession(instantConfig.session_id);
-}
-el("instant-clear").onclick = () => run(async () => {
-  if (!selected?.instant || !confirm("모든 기기에서 이 키의 Instant 대화 기록과 현재 맥락을 삭제할까요? 장기기억은 유지됩니다. 이 작업은 되돌릴 수 없습니다.")) return;
-  await api(sessionsAPI + "/instant/history", "DELETE");
-  void refreshToolJobs();
-  el("details").close();
-  await openInstant();
-});
 el("open-general").onclick = () => {
   window.friendsUI?.leaveSharedView();
   newSession();
 };
-function renderInstantPills(select, hostId) {
-  const host = el(hostId);
-  if (!host) return;
-  host.replaceChildren(...Array.from(select.options, (opt) => {
-    const active = opt.value === select.value;
-    const pill = node("button", "pill-tab" + (active ? " active" : ""), opt.text);
-    pill.type = "button";
-    pill.disabled = select.disabled;
-    pill.setAttribute("role", "radio");
-    pill.setAttribute("aria-checked", String(active));
-    pill.addEventListener("click", () => {
-      if (select.disabled || select.value === opt.value) return;
-      select.value = opt.value;
-      dropdowns.get(select)?.();
-      renderInstantPills(select, hostId);
-      void saveInstant("context");
-    });
-    return pill;
-  }));
-}
-function renderInstantSettings() {
-  if (!instantConfig) return;
-  const config = instantConfig;
-  minutes.value = config.context_minutes;
-  limitSelect.value = config.context_limit;
-  // Assigning select.value directly does not emit a change event.
-  dropdowns.get(minutes)();
-  dropdowns.get(limitSelect)();
-  renderInstantPills(minutes, "instant-minutes-pills");
-  renderInstantPills(limitSelect, "instant-limit-pills");
-  instantModel.replaceChildren(...models.map(m => new Option(names[m.backend] + " · " + m.name, m.backend + ":" + m.id)));
-  instantModel.value = config.backend + ":" + config.model;
-  if (!instantModel.value) instantModel.add(new Option(config.model, config.backend + ":" + config.model, true, true));
-  setInstantChoices(config.reasoning_effort);
-}
-
-function setInstantChoices(effort) {
-  const model = models.find(m => m.backend + ":" + m.id === instantModel.value);
-  instantChoices = buildReasoningChoices(model, agentReasoning, "자동");
-  instantChoices[0].shortLabel = "자동";
-  const index = Math.max(0, instantChoices.findIndex(c => c.value === effort));
-  renderReasoningSlider(instantSlider, instantChoices, index, !model, i => {
-    updateReasoningSliderValue(instantSlider, instantChoices, i);
-    void saveInstant("model");
-  });
-}
-async function saveInstant(section) {
-  const status = "instant-" + section + "-status";
-  const model = models.find(m => m.backend + ":" + m.id === instantModel.value);
-  if (!instantConfig) return;
-  minutes.disabled = limitSelect.disabled = instantModel.disabled = true;
-  setReasoningSliderDisabled(instantSlider, true);
-  try {
-    instantConfig = await api(sessionsAPI + "/instant", "PUT", {
-      backend: model?.backend || instantConfig.backend, model: model?.id || instantConfig.model,
-      reasoning_effort: section === "model" ? instantChoices[instantSlider.value]?.value || null : instantConfig.reasoning_effort,
-      context_minutes: Number(minutes.value), context_limit: Number(limitSelect.value)
-    });
-    if (selected?.instant) {
-      Object.assign(selected, instantConfig);
-      setModelControls();
-      renderDetails();
-    }
-    notice(status, "저장했습니다.");
-  } catch (error) {
-    notice(status, describe(error), true);
-  } finally {
-    minutes.disabled = limitSelect.disabled = instantModel.disabled = false;
-    renderInstantSettings();
-  }
-}
-instantModel.onchange = () => {
-  setInstantChoices(instantConfig?.reasoning_effort);
-  void saveInstant("model");
-};
-instantSlider.oninput = () => updateReasoningSliderValue(instantSlider, instantChoices, +instantSlider.value);
-instantSlider.onchange = () => void saveInstant("model");
-minutes.onchange = limitSelect.onchange = () => void saveInstant("context");
 
 // Display preferences belong to this browser/WebView, independent of the active session.
 {
@@ -8623,7 +8445,7 @@ el("tool-restore").addEventListener("close", () => {
 
 const libraryModesText = {inherit:"키 기본값 사용",always:"항상 로드",on_demand:"필요시 사용",disabled:"비활성화"};
 function libraryRule(tool) {
-  return {key:"always",general:"inherit",instant:"inherit",services:{},links:[],protected:false,timeout:300,
+  return {key:"always",general:"inherit",services:{},links:[],protected:false,timeout:300,
     ...librarySettings.rules?.[tool.id]};
 }
 function settingChoice(host,id,title,options,value,signal=libraryListeners.signal) {
@@ -8685,7 +8507,7 @@ function executionSettings(group,tool,prefix,generation,status) {
   group.append(note);
   const refresh=()=>{
     const state=tool.execution;
-    note.textContent="현재 "+executionLabels[state.mode]+" · 일반·Instant · "+tool.version.slice(0,8)+
+    note.textContent="현재 "+executionLabels[state.mode]+" · 일반 · "+tool.version.slice(0,8)+
       (state.direct?" · 외부·LAN 직접 통신 가능, 목적지 제한과 개별 전송 확인 없음":tool.local_file?" · 실행 중 외부·LAN 통신 차단":tool.operations.length?" · 외부 작업은 별도 승인":"")+
       (state.mode==="conditional"?" · 권한 설정의 isolated_tool 규칙이 없으면 확인합니다.":"");
   };
@@ -8717,10 +8539,10 @@ function libraryModes(container,generation,tool,services,index,history,runPanel,
   const prefix = "library-tool-"+index+"-";
   const auto=librarySettings.automatic?.[tool.id]||[];
   if(auto.length) container.append(node("p","muted","자동으로 항상 로드 · "+auto.map(channel=>
-    ({general:"일반 대화",instant:"Instant"})[channel]||services.find(s=>s.registration_id===channel.slice(8))?.name||"서비스").join(", ")));
+    ({general:"일반 대화"})[channel]||services.find(s=>s.registration_id===channel.slice(8))?.name||"서비스").join(", ")));
   const stats = tool.stats;
   for(const r of stats.recent||[]) {
-    const channel=({general:"일반 대화",instant:"Instant"})[r.channel] ||
+    const channel=({general:"일반 대화"})[r.channel] ||
       services.find(s=>s.registration_id===r.channel.slice(8))?.name || "서비스";
     history.append(node("small","muted",channel+" · 최근 30일 중 "+r.days+"일 · 성공 요청 "+r.requests+"건"));
   }
@@ -8729,7 +8551,7 @@ function libraryModes(container,generation,tool,services,index,history,runPanel,
   const group = node("div","library-modes");
   const controls = node("div","library-checks");
   const scopes = [["key","키 기본값"]];
-  if (tool.kind==="native" || (script && tool.general_allowed)) scopes.push(["general","일반 대화"],["instant","Instant"]);
+  if (tool.kind==="native" || (script && tool.general_allowed)) scopes.push(["general","일반 대화"]);
   const linked = tool.kind!=="native" ? tool.bindings : ["ubuntu_runner_shell","report_progress"].includes(tool.name) ? services : [];
   for (const svc of linked) scopes.push(["service:"+svc.registration_id,svc.name]);
   const flags = [];
@@ -8769,7 +8591,7 @@ function libraryModes(container,generation,tool,services,index,history,runPanel,
     };
     if (tool.general_allowed) {
       controls.append(node("small","muted","연결한 채널에서 이 도구를 사용할 수 있습니다. 로드 방식과 실행 승인은 별도 설정입니다."));
-      for (const [scope,label] of [["general","일반 대화에 연결"],["instant","Instant에 연결"]]) {
+      for (const [scope,label] of [["general","일반 대화에 연결"]]) {
         const input = optionCheck(controls,label,false);
         flags.push({input,scope});
         input.onchange = ()=>save({...libraryRule(tool),links:flags.filter(f=>f.input.checked).map(f=>f.scope)});
@@ -8790,7 +8612,7 @@ function libraryModes(container,generation,tool,services,index,history,runPanel,
           source=null;attempt=null;
           sourceButton.textContent="Runner 파일을 입력값으로 선택";
         } else if (selected) {
-          window.runnerFiles.open(selected.instant?"instant":"general",input=>{
+          window.runnerFiles.open("general",input=>{
             source=input;attempt=null;
             sourceButton.textContent=input.field+" ← "+input.item.path+" · 선택 해제";
           });
@@ -8832,7 +8654,7 @@ function libraryModes(container,generation,tool,services,index,history,runPanel,
     protect.checked = item.protected;
     if (limit) limit.value = item.timeout;
     for (const f of flags) f.input.checked=item.links.includes(f.scope);
-    const channel = selected?.instant?"instant":"general";
+    const channel = "general";
     if (run) run.hidden = !selected || selected.service_id || !item.links.includes(channel) ||
       (item[channel]==="inherit"?item.key:item[channel])==="disabled";
     hint.textContent = tool.kind==="mcp" ? "서비스에서 확인한 연결에만 적용합니다." : script ? (!tool.general_allowed?"연결된 서비스에서만 사용합니다.":"대화 연결, 로드 방식과 실행 승인은 각각 적용됩니다.")
@@ -8863,7 +8685,7 @@ function optimizationCard(host,result,refresh) {
     if(result.no_access) box.append(node("p","muted","Runner 파일 관리 권한이 없어 저장공간 정리를 건너뛰었습니다."));
     if(result.low_space) box.append(node("p","danger-text","Gateway 여유 공간이 512 MiB 미만입니다. 스킬 최적화에서 정리할 항목을 확인하세요."));
     if(result.skipped) box.append(node("p","muted","사용 중이거나 상태가 바뀐 항목 "+result.skipped+"건을 보존했습니다."));
-    const changes=result.changes.map(c=>c.name+" · "+({instant:"Instant",general:"일반 대화"}[c.channel]||"서비스")+" · "+
+    const changes=result.changes.map(c=>c.name+" · "+({general:"일반 대화"}[c.channel]||"서비스")+" · "+
       (c.action==="promote"?"항상 로드로 변경":"자동 지정 해제"));
     for(const [title,items] of [["로드 변경",changes],["90일 미사용 · 보관 검토",result.archive],
                                  ["동일 버전 · 중복 검토",result.duplicates.map(x=>x.join(" / "))]]) {
@@ -8983,7 +8805,7 @@ function libraryBatch(report,generation) {
   };
   if(report.sdk_choices){
     const first=node("details","library-group");
-    first.append(node("summary","","도구 최초 실행 승인"),node("p","muted","선택한 SDK를 선언한 도구만 첫 실행에서 확인합니다. 로컬 첨부 암호 도구는 실행 중 외부·LAN 통신을 차단합니다. 다른 일반·Instant 도구는 통신이 가능합니다. 이미 자동 승인한 도구의 기록은 유지됩니다."));
+    first.append(node("summary","","도구 최초 실행 승인"),node("p","muted","선택한 SDK를 선언한 도구만 첫 실행에서 확인합니다. 로컬 첨부 암호 도구는 실행 중 외부·LAN 통신을 차단합니다. 다른 일반 도구는 통신이 가능합니다. 이미 자동 승인한 도구의 기록은 유지됩니다."));
     const inputs=report.sdk_choices.map(op=>[op,optionCheck(first,op,report.first_use.includes(op))]);
     for(const [,input] of inputs) input.onchange=async()=>{
       first.inert=true;
@@ -9113,12 +8935,12 @@ function selectLibraryPage(page) {
   filterToolLibrary();
 }
 function channelLabel(channel) {
-  return ({general:"일반",instant:"Instant"})[channel] ||
+  return ({general:"일반"})[channel] ||
     catalog.report.services?.find(s=>"service:"+s.registration_id===channel)?.name || "서비스";
 }
 function toolChannels(t) {
   const r=libraryRule(t);
-  const scopes=t.kind==="native"?["general","instant"]:t.kind==="script"&&t.general_allowed?r.links.slice():[];
+  const scopes=t.kind==="native"?["general"]:t.kind==="script"&&t.general_allowed?r.links.slice():[];
   const services=t.kind==="native"&&["ubuntu_runner_shell","report_progress"].includes(t.name)?catalog.report.services:t.bindings;
   for(const b of services||[])scopes.push("service:"+b.registration_id);
   return scopes.map(scope=>{
@@ -9155,7 +8977,7 @@ function toolSummary(row) {
   flag.toggleAttribute("data-attention",state==="attention");
   metadata.textContent=[row.group,channels.map(ch=>ch.label).join(", "),mode].filter(Boolean).join(" · ");
   connections.replaceChildren(...channels.map(ch=>node("p","",ch.label+" · "+ch.text)));
-  if(t.kind==="script"&&t.general_allowed)for(const ch of ["general","instant"]){
+  if(t.kind==="script"&&t.general_allowed)for(const ch of ["general"]){
     if(!row.scopes.includes(ch))connections.append(node("p","muted",channelLabel(ch)+" · 미연결"));
   }
   if(t.execution)connections.append(node("p","","실행 승인 · "+executionLabels[t.execution.mode]));
@@ -9169,7 +8991,7 @@ function configureFilters(c) {
   const services=Object.fromEntries((c.report.services||[]).map(s=>["service:"+s.registration_id,s.name]));
   for(const [key,title,choices] of [
     ["kind","분류",{all:"전체 분류",native:"Gateway 내장",script:"스킬",mcp:"MCP"}],
-    ["scope","연결 채널",{all:"전체 채널",general:"일반 대화",instant:"Instant",...services}],
+    ["scope","연결 채널",{all:"전체 채널",general:"일반 대화",...services}],
     ["state","상태",{all:"전체 상태",normal:"검증·등록 확인",attention:"확인 필요",pending:"미검증·대기",disabled:"비활성화"}],
     ["sort","정렬",{name:"이름순",recent:"최근 사용순",calls:"사용 빈도순",installed:"최근 설치순"}],
     ["group","보기",{flat:"전체 목록",source:"출처별 묶음"}]
@@ -9297,7 +9119,7 @@ function disableTools(rows,status){
   const edits={};
   for(const {tool} of rows){
     const rule=libraryRule(tool);
-    edits[tool.id]={...rule,key:"disabled",general:"disabled",instant:"disabled",
+    edits[tool.id]={...rule,key:"disabled",general:"disabled",
       services:Object.fromEntries(Object.keys(rule.services).map(k=>[k,"disabled"]))};
   }
   const affected=rows.filter(r=>r.tool.referenced).length;
@@ -9402,8 +9224,8 @@ async function reviewSource(tool){
   try{
     const data=await api("/v1/tool-library/source?"+new URLSearchParams(ref));
     if(!host.isConnected||!dialog.open||catalog!==c)return;
-    const dest=tool.channel?.startsWith("service:")?tool.title+" 서비스":"일반 대화와 Instant";
-    note.textContent=tool.instructions_only?"지침 전용 스킬입니다. 등록하면 일반 대화와 Instant에서 지침을 함께 사용합니다.":session?dest+"에 연결합니다. 모의 검증을 통과하면 이동하며 실제 작업은 실행하지 않습니다.":"현재 버전에 선언된 파일입니다.";
+    const dest=tool.channel?.startsWith("service:")?tool.title+" 서비스":"일반 대화";
+    note.textContent=tool.instructions_only?"지침 전용 스킬입니다. 등록하면 일반 대화에서 지침을 함께 사용합니다.":session?dest+"에 연결합니다. 모의 검증을 통과하면 이동하며 실제 작업은 실행하지 않습니다.":"현재 버전에 선언된 파일입니다.";
     let name;
     if(session){
       if(data.entries?.length)host.append(node("p","","함께 등록할 실행 도구 · "+data.entries.join(", ")));
@@ -9522,7 +9344,7 @@ function buildToolRow(c,tool,generation){
     if(row.run){
       row.run.open=true;
       add("실행",runPanel);
-      const hint=node("p","muted","연결된 일반 대화 또는 Instant에서 사용할 수 있습니다. 채널 연결 및 로드 설정을 확인하세요.");
+      const hint=node("p","muted","연결된 일반 대화에서 사용할 수 있습니다. 채널 연결 및 로드 설정을 확인하세요.");
       runPanel.append(hint);
       const refresh=row.refresh;
       row.refresh=()=>{refresh();hint.hidden=!row.run.hidden;};
@@ -9718,7 +9540,7 @@ function vaultMode(host,initial="ask",rule={}) {
   const row=node("div","vault-grid");
   const field=vaultField(row,"입력 필드",rule.field||"action");
   const value=vaultField(row,"허용할 값",rule.equals??"");
-  const channel=vaultField(row,"허용 범위",rule.channel||"",[["","전체"],["general","일반"],["instant","Instant"],["schedule","예약"],["service","서비스"]]);
+  const channel=vaultField(row,"허용 범위",rule.channel||"",[["","전체"],["general","일반"],["schedule","예약"],["service","서비스"]]);
   host.append(row);
   mode.onchange=()=>{row.hidden=mode.value!=="conditional";};
   mode.onchange();
@@ -9973,7 +9795,7 @@ const vaultSettings = (() => {
   const feedback=el("vault-feedback"), submit=el("vault-submit");
   const labels={username:"사용자 이름",password:"비밀번호",api_key:"API 키",
     access_token:"액세스 토큰",ssh_key:"SSH 키",certificate:"인증서",custom:"사용자 지정"};
-  const channels={general:"일반",instant:"Instant",schedule:"예약",service:"서비스"};
+  const channels={general:"일반",schedule:"예약",service:"서비스"};
   let active=null, data=null, generation=0, saving=false;
   const tools=new Map(), accounts=new Map();
 
@@ -9982,7 +9804,7 @@ const vaultSettings = (() => {
   }
   function linkName(link) {
     const tool=tools.get(link.tool_id);
-    const scope=tool?.scopes.find(s=>s.id===link.scope)?.name || (link.scope==="chat"?"일반 · Instant":"서비스");
+    const scope=tool?.scopes.find(s=>s.id===link.scope)?.name || (link.scope==="chat"?"일반":"서비스");
     return [tool?.name||"이전 도구",link.target,scope].join(" · ");
   }
   function editable(link) {
@@ -10456,7 +10278,7 @@ const sdkBrowser = (() => {
     add("사용 정책", item.policy);
     if (typeof item.first_use === "boolean") {
       add("최초 실행 확인", (item.first_use ? "이 키의 확인 대상입니다." : "이 SDK만으로는 확인을 요청하지 않습니다.") +
-        " 일반·Instant에서 도구별 자동 승인과 계정 사용 승인은 별도로 적용됩니다.");
+        " 일반 대화에서 도구별 자동 승인과 계정 사용 승인은 별도로 적용됩니다.");
     }
     add("호출 규격", item.contract);
     detail.replaceChildren(table);
@@ -10633,7 +10455,7 @@ async function loadToolLibrary() {
         const data=await api("/v1/tool-library/proposals");
         for(const p of data.proposals || []) {
           const state=p.status==="installed"?"설치 완료":"설치 거부";
-          list.append(node("p","",p.name+" · "+state+" · 요청 채널 "+(p.channel==="general"?"일반 대화":p.channel==="instant"?"Instant":p.channel)+(p.error?" · "+(errors[p.error]||p.error):"")+" · "+p.id));
+          list.append(node("p","",p.name+" · "+state+" · 요청 채널 "+(p.channel==="general"?"일반 대화":p.channel)+(p.error?" · "+(errors[p.error]||p.error):"")+" · "+p.id));
         }
         if(!list.childElementCount)list.textContent="설치 기록이 없습니다.";
       }catch(error){list.textContent=describe(error);}
@@ -11144,7 +10966,7 @@ const resultCenter=(()=>{
             if(s.busy||s.protected){note.textContent=s.busy?"작업 또는 승인 대기 중입니다.":"서비스 전용 대화입니다.";return;}
             const reload=async(deleted)=>{
               if(s.session_id===selected?.session_id){
-                if(deleted&&!s.instant)newSession();else await openSession(s.session_id);
+                if(deleted)newSession();else await openSession(s.session_id);
               }
               await loadSessions();await accounts();
             };
@@ -11153,9 +10975,9 @@ const resultCenter=(()=>{
               await api(storage,"POST",{action:"attachments",session_id:s.session_id,confirm:true});
               await reload(false);
             }));
-            footer.append(control(s.instant?"Instant 기록 삭제":"대화 삭제",async()=>{
+            footer.append(control("대화 삭제",async()=>{
               if(!confirm(s.name+"의 대화 기록과 첨부 파일을 영구 삭제할까요? 예약과 예약 실행 결과는 유지됩니다."))return;
-              await api(s.instant?sessionsAPI+"/instant/history":sessionPath(s.session_id),"DELETE");
+              await api(sessionPath(s.session_id),"DELETE");
               await reload(true);
             },"danger-text"));
           });

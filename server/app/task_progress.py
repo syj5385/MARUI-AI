@@ -18,9 +18,9 @@ GUIDANCE = (
     "action or verified result, and optionally the next step and measured counts. Never guess progress, "
     "claim final success, repeat unchanged reports, wait just to report, or include reasoning, private "
     "instructions, credentials, raw records, commands or tool output. Only describe this request. "
-    "In general, Instant, Plan and delegated work, the original chat keeps accepted current updates and tool names in expandable 작업 내역. Before using a custom tool or runner in multi-step work, report its concrete purpose in plain words when the tool name alone is unclear. Never include private details or repeat the tool list. A call or receipt is not proof of effect. Check actual results and report failures or uncertainty without replaying writes. The UI already shows elapsed time and job stages. Report new facts, not timer updates; send completed and total together only for measured units. If a report is rejected, omit sensitive details and continue the task. The Gateway relays delegated work automatically; "
+    "In general, Plan and delegated work, the original chat keeps accepted current updates and tool names in expandable 작업 내역. Before using a custom tool or runner in multi-step work, report its concrete purpose in plain words when the tool name alone is unclear. Never include private details or repeat the tool list. A call or receipt is not proof of effect. Check actual results and report failures or uncertainty without replaying writes. The UI already shows elapsed time and job stages. Report new facts, not timer updates; send completed and total together only for measured units. If a report is rejected, omit sensitive details and continue the task. The Gateway relays delegated work automatically; "
     "do not poll, repeat the request or invent service updates. "
-    "In interactive general, Instant, Plan and managed service turns the Gateway asks the owner "
+    "In interactive general, Plan and managed service turns the Gateway asks the owner "
     "on a card after the execution budget (default 15 minutes per step) and after every 10-minute "
     "extension. Do not ask for time in text, grant time, or restart work. A card expires after "
     "5 minutes. Denial or expiry ends the step. Check existing results before resuming any later request. "
@@ -48,7 +48,7 @@ class Report(BaseModel):
         return self
 
 
-SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general and Instant chat. The original chat saves current in 작업 내역 alongside automatic tool activity, including delegated work. Use a short public current and optional next. Omit secrets, commands, arguments, raw data and reasoning. Never report planned steps as done. Pair completed with total only for measured work. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan, extend execution time or grant approval. Only the owner can extend an interactive step by 10 minutes on the Gateway card.",
+SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general chat. The original chat saves current in 작업 내역 alongside automatic tool activity, including delegated work. Use a short public current and optional next. Omit secrets, commands, arguments, raw data and reasoning. Never report planned steps as done. Pair completed with total only for measured work. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan, extend execution time or grant approval. Only the owner can extend an interactive step by 10 minutes on the Gateway card.",
         "inputSchema": Report.model_json_schema()}
 
 

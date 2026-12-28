@@ -18,7 +18,7 @@ async def test_owner_sqlite_lifecycle(server):
     sid=(await session(server)).split("/")[-1]
     sid2=(await session(server)).split("/")[-1]
     j=dict(session_id=sid,owner_id="first",tool_id="skill.1",channel="general")
-    alt=j|dict(session_id=sid2,tool_id="skill.2",channel="instant")
+    alt=j|dict(session_id=sid2,tool_id="skill.2",channel="general")
     async def query(action,job=j,**args):
         return await tool_sqlite.apply(db,job,"gateway.sqlite."+action,args)
     name="주방 기록"
@@ -119,7 +119,7 @@ async def test_limits_and_choice(server,monkeypatch):
     rt=server.gateway.db.tool_runtime
     job={"owner_id":"first","session_id":(await session(server)).split("/")[-1],"job_id":"example"}
     async def infer(g,t,text,instructions):return text
-    monkeypatch.setattr(job_operations.instant,"auxiliary",infer)
+    monkeypatch.setattr(job_operations.auxiliary,"auxiliary",infer)
     for _ in range(5):
         assert (await job_operations.infer(rt,job,{"text":"x"*6000}))["text"]=="x"*6000
     with pytest.raises(SheetsMcpError):

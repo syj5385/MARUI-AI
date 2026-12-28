@@ -16,7 +16,7 @@ async def wait_plan(server,path,phase):
 
 
 def intercept(monkeypatch, decisions):
-    real = review.instant.auxiliary
+    real = review.auxiliary.auxiliary
     seen = []
     async def model(gw,turn,text,**kw):
         if kw.get("instructions")==review.REVIEW:
@@ -29,7 +29,7 @@ def intercept(monkeypatch, decisions):
         if kw.get("instructions")==review.ANALYSIS:
             return "추가 분석 결과"
         return await real(gw,turn,text,**kw)
-    monkeypatch.setattr(review.instant,"auxiliary",model)
+    monkeypatch.setattr(review.auxiliary,"auxiliary",model)
     return seen
 
 
@@ -40,12 +40,10 @@ async def start(server,path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instant",[False,True])
-async def test_review_inserts_search_retries_and_analyzes(server,monkeypatch,instant):
+async def test_review_inserts_search_retries_and_analyzes(server,monkeypatch):
     gw = server.gateway
     db = gw.db
-    path = ("/v1/sessions/"+(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
-            if instant else await session(server,instructions="세션 지침 보존"))
+    path = (await session(server, instructions='세션 지침 보존'))
     calls = []
     alias = "library_opaque"
     tid = "skill.opaque"
@@ -54,7 +52,7 @@ async def test_review_inserts_search_retries_and_analyzes(server,monkeypatch,ins
     script = dict(id=tid,version="v1",spec=spec,operations=["gateway.network"])
     async with db.tx():
         await db.run("INSERT OR REPLACE INTO tool_rules VALUES('first',1,?)",
-                     (json.dumps({tid:{"key":"on_demand","links":["general","instant"]}}),))
+                     (json.dumps({tid:{"key":"on_demand","links":["general"]}}),))
         await db.run("INSERT INTO vault_items VALUES('first','item','alias','test','[]',X'00','r',NULL)")
         await db.run("INSERT INTO vault_links VALUES('first',?,'chat','default','item','stamp','auto','{}','link1')",(tid,))
     connected = {}
@@ -84,14 +82,13 @@ async def test_review_inserts_search_retries_and_analyzes(server,monkeypatch,ins
     assert result["plan"]["step_statuses"]==["completed","failed","completed","completed"]
     assert len(seen)==4 and seen[-1]["data"]["remaining_changes"]==0
     for context in seen:
-        assert context["channel"]==("instant" if instant else "general")
+        assert context["channel"]==('general')
         assert context["documents"]["USER.md"]=="공개 자료는 우선 검색 도구를 사용한다."
         assert context["search_routes"][0]["name"]==alias
         assert "link1" not in json.dumps(context["search_routes"])
         assert "public_search" not in context["data"]
     assert seen[-1]["data"]["steps"][-1]["result"]=="추가 분석 결과"
-    if not instant:
-        assert seen[-1]["session_instructions"]=="세션 지침 보존"
+    assert seen[-1]["session_instructions"]=="세션 지침 보존"
     assert calls==[{"account":"default","action":"search","query":"공개 질의"}]*2
     assert result["plan"]["revision"]==4
     assert len((await server.get(path+"/history",headers=KEY)).json()["data"])==1
@@ -166,7 +163,7 @@ def test_change_guards():
 
 @pytest.mark.asyncio
 async def test_public_check_rejects_disclosure(server,monkeypatch):
-    real = review.instant.auxiliary
+    real = review.auxiliary.auxiliary
     called = []
     async def model(gw,turn,text,**kw):
         if kw.get("instructions")==review.REVIEW:
@@ -180,7 +177,7 @@ async def test_public_check_rejects_disclosure(server,monkeypatch):
     async def available(db,turn):
         return {"web-search":dict(service="web-search",stamp="v1")},{"web-search":dict(name="web-search")}
     monkeypatch.setattr(review,"search_routes",available)
-    monkeypatch.setattr(review.instant,"auxiliary",model)
+    monkeypatch.setattr(review.auxiliary,"auxiliary",model)
     result=await wait_plan(server,await start(server,await session(server)),"done")
     assert called==["review","check"]
     assert result["plan"]["step_statuses"]==["completed"]
@@ -244,10 +241,10 @@ async def test_managed_search_added_after_first_plan(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("changed", ["profile","version","account","disabled","channel","key","session"])
+@pytest.mark.parametrize("changed", ["profile","version","account","disabled","key","session"])
 async def test_stale_or_foreign_route_blocked(server,monkeypatch,changed):
     db=server.gateway.db
-    turn={"owner_id":"first","instant":False,"instructions":"original"}
+    turn={"owner_id":"first","instructions":"original"}
     alias="library_opaque"
     tid="skill.opaque"
     schema={"type":"object","properties":{"action":{"enum":["search"]},
@@ -257,7 +254,7 @@ async def test_stale_or_foreign_route_blocked(server,monkeypatch,changed):
     monkeypatch.setattr(review.tool_policy,"linked_scripts",lambda *args: {alias:script})
     async with db.tx():
         await db.run("INSERT OR REPLACE INTO tool_rules VALUES('first',1,?)",
-            (json.dumps({tid:{"key":"on_demand","links":["general","instant"]}}),))
+            (json.dumps({tid:{"key":"on_demand","links":["general"]}}),))
         await db.run("INSERT INTO vault_items VALUES('first','item','alias','test','[]',X'00','r',NULL)")
         await db.run("INSERT INTO vault_links VALUES('first',?,'chat','private-account','item','stamp','auto','{}','link1')",(tid,))
         db.general_context.ensure_documents("first")
@@ -275,8 +272,6 @@ async def test_stale_or_foreign_route_blocked(server,monkeypatch,changed):
             await db.run("UPDATE vault_items SET revision='rotated' WHERE owner_id='first'")
         elif changed=="disabled":
             await db.run("UPDATE tool_rules SET rules=? WHERE owner_id='first'",(json.dumps({tid:{"key":"disabled"}}),))
-        elif changed=="channel":
-            turn["instant"]=True
         elif changed=="key":
             turn["owner_id"]="second"
             assert not (await review.search_routes(db,turn))[0]
@@ -291,7 +286,7 @@ async def test_review_reloads_user_and_route_after_analysis(server,monkeypatch):
     path=await session(server)
     db=gw.db
     calls=[]
-    real=review.instant.auxiliary
+    real=review.auxiliary.auxiliary
     async def model(gw,turn,text,**kw):
         if kw.get("instructions")==review.ANALYSIS:
             db.general_context.write_markdown("first","USER.md","두 번째 검토부터 검색 금지")
@@ -302,7 +297,7 @@ async def test_review_reloads_user_and_route_after_analysis(server,monkeypatch):
                 return json.dumps(dict(action="revise",step=0,reason="분석",mode="analysis",request="분석",after=[1]))
             return '{"action":"continue"}'
         return await real(gw,turn,text,**kw)
-    monkeypatch.setattr(review.instant,"auxiliary",model)
+    monkeypatch.setattr(review.auxiliary,"auxiliary",model)
     result=await wait_plan(server,await start(server,path),"done")
     assert len(calls)==2 and result["plan"]["step_statuses"]==["completed","completed"]
     assert calls[0]["documents"]["USER.md"]!=calls[1]["documents"]["USER.md"]=="두 번째 검토부터 검색 금지"

@@ -79,7 +79,7 @@ def phase(turn):
 
 async def heavy_thread(db, turn):
     """Only roll over settled, short, text-only transcripts dominated by internal context."""
-    if (turn.get("instant") or turn.get("ephemeral") or turn.get("plan_mode")
+    if (turn.get("ephemeral") or turn.get("plan_mode")
             or turn.get("plan_target") or turn.get("automation_kind") or turn.get("secure_resume")
             or turn.get("repair_reason") or turn.get("parent_session_id")):
         return False

@@ -59,7 +59,7 @@ async def test_vault_persistence(tmp_path,monkeypatch):
         await modify(db,o,"bind",**binding(s,"cam2"),item=item)
         args={"device":"cam"}
         first=await vault.resolve(db,o,s,args,"general")
-        assert not first["ask"] and (await vault.resolve(db,o,s,args,"instant"))["item"]==item
+        assert not first["ask"] and (await vault.resolve(db,o,s,args,"general"))["item"]==item
         assert not (await vault.catalog(db,other))["items"]
         assert "fixture-secret" not in json.dumps(await vault.catalog(db,o))
         assert b"fixture-secret" not in (await db.one("select cipher from vault_items"))["cipher"]

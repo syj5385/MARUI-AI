@@ -34,9 +34,9 @@ INSTRUCTION_DOCUMENTS = (
 KNOWLEDGE_DOCUMENTS = tuple(n for n in DEFAULT_DOCUMENTS if n != MEMORY) + INSTRUCTION_DOCUMENTS
 KNOWLEDGE_LAYOUT = "2"
 PERSONA = (IDENTITY, SOUL, PROFILE)
-DOCUMENT_TOPICS = dict.fromkeys(("document-user", "preference", "general-preference", "instant-preference", "schedule-preference"), PROFILE)
+DOCUMENT_TOPICS = dict.fromkeys(("document-user", "preference", "general-preference", "schedule-preference"), PROFILE)
 SECTIONS = {"document-user": "앞으로도 참고할 사용자 정보", "general-preference": "일반 대화에만 적용할 선호",
-            "instant-preference": "Instant에만 적용할 선호", "schedule-preference": "예약 관련 선호",
+            "schedule-preference": "예약 관련 선호",
             "preference": "공통 선호", "MEMORY": "여러 대화에서 다시 쓸 사실", "decision": "계속 유효한 결정",
             "progress": "오늘 있었던 일", "decided": "결정한 일", "next": "다음에 이어갈 일"}
 KEY_DEFAULTS = Path(__file__).resolve().parents[1] / "docs" / "guideline" / "workspace"
@@ -583,7 +583,7 @@ class GeneralContextStore:
         return entries
 
     def topic_catalog(self, owner_id, *, include_previews=False):
-        """List topics for model selection. Only proactive check-ins use note previews."""
+        """List topics for model selection."""
         if self.uses_knowledge(owner_id):
             return [] if include_previews else self.selection_catalog(owner_id)
         catalog = []

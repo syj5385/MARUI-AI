@@ -10,7 +10,7 @@ import time
 import aiohttp
 import uvicorn
 
-from app import instant
+from app import auxiliary as helpers
 from app.keys import issue
 from app.store import Store
 
@@ -63,7 +63,7 @@ def check(case, before, after, answer):
 
 
 async def main(channel, cases):
-    if channel not in {"general", "instant"} or not set(cases) <= CASES.keys() - {"recall"}:
+    if channel not in {"general"} or not set(cases) <= CASES.keys() - {"recall"}:
         raise ValueError("invalid trial")
     root = Path("/tmp/memory-benchmark")
     if (os.environ.get("DATA_DIR") != str(root) or os.environ.get("GATEWAY_KEY_COPY_DIR") != "/tmp/synthetic-keys"
@@ -74,7 +74,7 @@ async def main(channel, cases):
     gateway = app.state.gateway
     db = gateway.db
     calls = Counter()
-    auxiliary, execute, tool = instant.auxiliary, gateway.execute_codex, gateway.call_general_memory
+    auxiliary, execute, tool = helpers.auxiliary, gateway.execute_codex, gateway.call_general_memory
 
     async def count_aux(*args, **kw):
         calls["aux"] += 1
@@ -92,7 +92,7 @@ async def main(channel, cases):
             calls["rejected"] += 1
         return result
 
-    instant.auxiliary = count_aux
+    helpers.auxiliary = count_aux
     gateway.execute_codex, gateway.call_general_memory = count_run, count_tool
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=18767, log_level="error", access_log=False))
     task = asyncio.create_task(server.serve())
@@ -110,7 +110,7 @@ async def main(channel, cases):
     async def trial(client, owner, mode, case):
         scope = db.general_context.scope(owner)
         before = snapshot(scope)
-        session = await request(client, "/v1/sessions" + ("/instant" if mode == "instant" else ""),
+        session = await request(client, "/v1/sessions",
                                 {"model": MODEL, "reasoning_effort": "medium"})
         assert session["model"] == MODEL and session["reasoning_effort"] == "medium"
         path = "/v1/sessions/" + session["session_id"]
@@ -152,7 +152,7 @@ async def main(channel, cases):
                                              headers={"Authorization": "Bearer " + token}) as client:
                 await trial(client, owner, channel, case)
                 if case == "correct":
-                    await trial(client, owner, "general" if channel == "instant" else "instant", "recall")
+                    await trial(client, owner, 'general', "recall")
         for table in ("managed_services", "service_connections", "schedules"):
             assert not await db.one(f"SELECT 1 FROM {table} LIMIT 1")
     finally:

@@ -26,7 +26,7 @@ const turn={turn_id:tid,session_id:sid,status:'completed',created_at:'2026-12-18
   if(!process.env.LIVE)for(const name of ["app.js","schedules.js","style.css","index.html"])await page.route(name==="index.html"?"**/conversions*":"**/conversions/"+name+"*",route=>route.fulfill({path:"app/chat_web/"+name}));
   await page.route('**/v1/**',async route=>{
     const req=route.request(),u=new URL(req.url()),path=u.pathname;
-    if(req.method()!=="GET" && path!=="/v1/sessions/instant") writes.push(path);
+    if(req.method()!=="GET") writes.push(path);
     if(path.startsWith(base)&&u.searchParams.has("preview")){
       loads++;
       if(loads===1)await delayed;

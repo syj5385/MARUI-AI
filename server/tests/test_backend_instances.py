@@ -75,7 +75,7 @@ def test_claude_session_scope():
     assert sid != claude_worker.identity(dict(req, owner="two"))
     assert sid != claude_worker.identity(dict(req, kind="service"))
     assert "--resume" in claude_worker.arguments(dict(req, resume=True), sid, "path")
-    assert "--no-session-persistence" in claude_worker.arguments(dict(req, kind="instant"), sid, "path")
+    assert "--no-session-persistence" in claude_worker.arguments(dict(req, kind="general", transient=True), sid, "path")
 
 
 @pytest.mark.asyncio

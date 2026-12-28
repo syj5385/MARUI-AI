@@ -29,7 +29,7 @@ async def notice(server, kind="message"):
     sid = (await session(server)).split("/")[-1]
     db = server.gateway.db
     async with db.tx():
-        tid = await schedules.insert_turn(server.gateway,dict(owner_id="first",session_id=sid,instant=0),
+        tid = await schedules.insert_turn(server.gateway,dict(owner_id="first",session_id=sid),
                                           kind, "private details")
         await db.run("UPDATE automation_messages SET ready=? WHERE turn_id=?", (time.time()-30,tid))
     await schedule_push.send_pending(db)
@@ -164,13 +164,10 @@ async def test_disable_and_old_settings(server, monkeypatch):
         assert (await server.post(BASE+"/disable",headers=key,json=body)).is_success
         result = (await server.post(BASE+"/test",headers=KEY,json=body)).json()
         assert result["status"]==("accepted" if key==OTHER else "not_registered")
-    await settings(server,notify_direct=True,notify_ai=False)
+    await settings(server,notify_direct=True)
     await settings(server,sound=False)
     cfg=(await server.get(schedules.BASE+"/overview",headers=KEY)).json()["settings"]
-    assert cfg["notify_direct"] and not cfg["notify_ai"] and not cfg["sound"]
-    await notice(server,"proactive")
-    page=await inbox(server)
-    assert not page["data"] and page["cursor"]>0
+    assert cfg["notify_direct"] and "notify_ai" not in cfg and not cfg["sound"]
 
 
 async def test_paginated_filtered_inbox(server):
@@ -192,8 +189,7 @@ async def test_paginated_filtered_inbox(server):
 ALERT = {"title": "현관 감지", "body": "사람을 확인했습니다."}
 
 
-@pytest.mark.parametrize("instant", [False, True])
-async def test_notification_chat_to_inbox(server, monkeypatch, instant):
+async def test_notification_chat_to_inbox(server, monkeypatch):
     import json
 
     async def classify(*args, **kwargs):
@@ -204,18 +200,14 @@ async def test_notification_chat_to_inbox(server, monkeypatch, instant):
         calls.append(args)
         return "accepted"
 
-    monkeypatch.setattr(schedules.instant, "auxiliary", classify)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
     sender = server.gateway.android_sender
     monkeypatch.setattr(sender, "send", send)
     sender.path = "mock"
-    await settings(server, preview=True, sound=False, notify_direct=False, proactive=False)
+    await settings(server, preview=True, sound=False, notify_direct=False)
     assert await register(server) == "registered"
-    if instant:
-        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-        path = "/v1/sessions/" + sid
-    else:
-        path = await session(server, model="test")
-        sid = path.split("/")[-1]
+    path = await session(server, model="test")
+    sid = path.split("/")[-1]
     response = await server.post(path+"/chat", headers=KEY,
                                  json={"message": "notification-probe "+json.dumps(ALERT)})
     assert response.is_success and "queued" in response.text, response.text
@@ -319,26 +311,18 @@ async def flush_alerts(server):
 
 
 @pytest.mark.parametrize("notify", [True,False])
-@pytest.mark.parametrize("instant",[True,False])
-async def test_schedule_alert_on_by_default_unless_declined(server,monkeypatch,notify,instant):
+async def test_schedule_alert_on_by_default_unless_declined(server,monkeypatch,notify):
     import json
-    sid=(await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-    path="/v1/sessions/"+sid if instant else await session(server,model="test")
+    sid=(await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
+    path=await session(server, model='test')
     await settings(server,preview=True,notify_schedule=not notify)
     spec=dict(title="보고서",content="완료 보고",delay_seconds=60)
     if not notify:
         spec["notify"]=False
-    if instant:
-        async def classify(service,turn,text,**kwargs):
-            assert "default to notify=true" in kwargs["instructions"]
-            return json.dumps(dict(action="create",spec=spec))
-        monkeypatch.setattr(schedules.instant,"auxiliary",classify)
-    else:
-        # General chat classifies intent first, then the main model creates the schedule.
-        from test_gateway import schedule_model
-        from app.schedule_contract import SPEC
-        assert "default to notify=true" in SPEC["description"]
-        schedule_model(monkeypatch,dict(action="create",specs=[spec]))
+    from test_gateway import schedule_model
+    from app.schedule_contract import SPEC
+    assert "default to notify=true" in SPEC["description"]
+    schedule_model(monkeypatch,dict(action="create",specs=[spec]))
     message="1분 후 보고서" if notify else "1분 후 보고서, 알림은 보내지 마"
     r=await server.post(path+"/chat",headers=KEY,json={"message":message})
     card=r.json()["schedule"]
@@ -366,7 +350,7 @@ async def test_requested_scheduled_ai_customizes_one_alert(server,same):
     import json
     await settings(server,preview=True,notify_schedule=False,notify_tool=False,notify_direct=False,
                    quiet=True,quiet_start="00:00",quiet_end="00:00",exception=True)
-    sid=(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+    sid=(await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
     path="/v1/sessions/"+sid if same else await session(server,model="test")
     spec=dict(title="집계",kind="ai",at="2099-01-01T08:00",
               content="notification-probe "+json.dumps(ALERT))
@@ -391,10 +375,10 @@ async def test_requested_scheduled_ai_customizes_one_alert(server,same):
 async def test_requested_switch_and_stale_settings(server):
     turn=await running_chat(server)
     await settings(server,notify_requested=False)
-    await settings(server,notify_ai=True)
+    await settings(server,notify_direct=True)
     ok,raw=await server.gateway.call_general_tool(turn,asyncio.Event(),"send_notification",ALERT)
     assert not ok and "ai_notifications_disabled" in raw
-    await settings(server,notify_requested=True,notify_ai=False,notify_direct=False)
+    await settings(server,notify_requested=True,notify_direct=False)
     assert (await server.gateway.call_general_tool(turn,asyncio.Event(),"send_notification",ALERT))[0]
     assert len((await inbox(server))["data"])==1
 

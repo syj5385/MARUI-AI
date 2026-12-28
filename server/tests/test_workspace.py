@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import instant
+from app import auxiliary as helpers
 from app.general_context import KNOWLEDGE_DOCUMENTS, KEY_DEFAULTS, GeneralContextStore, journal_name
 from app.general_context import page
 from app.keys import rotate
@@ -25,21 +25,20 @@ async def issue(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("first_instant", [True, False])
-async def test_first_meeting_across_sessions(server, monkeypatch, first_instant):
+async def test_first_meeting_across_sessions(server, monkeypatch):
     owner, headers = await issue(server)
     db = server.gateway.db
     ctx = db.general_context
     for name in KNOWLEDGE_DOCUMENTS:
         expected = (KEY_DEFAULTS / name).read_text()
         assert ctx.markdown(owner, name) == (expected if name.startswith("instructions/") else expected.rstrip("\n"))
-    async def create(is_instant):
-        url = "/v1/sessions" + ("/instant" if is_instant else "")
+    async def create():
+        url = "/v1/sessions"
         result = await server.post(url, headers=headers, json={})
         return "/v1/sessions/" + result.json()["session_id"] + "/chat"
-    first, second = await create(first_instant), await create(not first_instant)
+    first, second = await create(), await create()
     calls = []
-    original = instant.auxiliary
+    original = helpers.auxiliary
     async def auxiliary(service, turn, text, *, instructions):
         data = json.loads(text)
         if "active" not in data:
@@ -55,7 +54,7 @@ async def test_first_meeting_across_sessions(server, monkeypatch, first_instant)
             return json.dumps({"action":"defer","evidence":request})
         return json.dumps({"action":"ask","reply":"확인했어요.",
                            "answers":[{"field":field,"value":request,"evidence":request}] if field else []})
-    monkeypatch.setattr(instant, "auxiliary", auxiliary)
+    monkeypatch.setattr(helpers, "auxiliary", auxiliary)
     async def say(path, text):
         result = await server.post(path, headers=headers, json={"message":text})
         assert result.is_success, result.text
@@ -155,7 +154,7 @@ async def test_bootstrap_write_failure_does_not_complete_or_leave_turn_running(s
         return json.dumps({"action":"ask", "answers":[
             {"field":"name","value":"모아","evidence":"모아"},
             {"field":"address","value":"선배","evidence":"선배"}]})
-    monkeypatch.setattr(instant, "auxiliary", classify)
+    monkeypatch.setattr(helpers, "auxiliary", classify)
     original = ctx.write_markdown
     def fail(owner, name, value):
         if name == "USER.md" and "선배" in value:

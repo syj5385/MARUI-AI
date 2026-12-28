@@ -74,10 +74,13 @@ async def status(db,owner):
 
 
 async def notice(db,owner,text):
-    session=await db.one("""SELECT session_id FROM sessions JOIN clients USING(owner_id)
-        WHERE owner_id=? AND enabled AND instant AND status IN ('active','idle')""",(owner,))
+    from . import result_inbox
+    session=await db.one("""SELECT 1 FROM clients JOIN sessions USING(owner_id)
+        WHERE owner_id=? AND enabled AND NOT ephemeral LIMIT 1""",(owner,))
     if session:
-        return await scheduled_tools.note(db,session["session_id"],"tool_maintenance",text,time.time())
+        tid = await scheduled_tools.note(db, await result_inbox.space(db, owner), "tool_maintenance", text, time.time())
+        await db.run("INSERT INTO schedule_results(turn_id) VALUES(?)", (tid,))
+        return tid
 
 
 async def track_removals(db,owner,before,after):
@@ -259,7 +262,7 @@ async def plan(db,owner,catalog,policy,now):
                 if rule["services"].get(rid,"inherit")!="inherit" or not any(
                         b["registration_id"]==rid and b["matched"] and b["enabled"] for b in tool["bindings"]):
                     continue
-            elif (ch not in ("instant","general") or rule[ch]!="inherit" or
+            elif (ch != "general" or rule[ch]!="inherit" or
                     tool["kind"]=="script" and (ch not in rule["links"]
                     or not set(tool["operations"])<=tool_capabilities.GENERAL
                     or tool_capabilities.missing(tool["operations"]))):

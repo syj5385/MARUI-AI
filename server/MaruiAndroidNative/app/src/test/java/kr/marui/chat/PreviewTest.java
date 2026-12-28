@@ -640,11 +640,7 @@ public class PreviewTest {
         a.primary.update(
                 obj("turn_id", "large", "status", "completed", "message", obj("content", answer)));
         View root = a.findViewById(R.id.root);
-        root.findViewById(R.id.olderRetry).setVisibility(View.VISIBLE);
         RenderTest.capture(root, "wide-table");
-        assertTrue(
-                root.findViewById(R.id.olderRetry).getBottom()
-                        <= root.findViewById(R.id.stage).getTop());
         LinearLayout blocks = root.findViewById(R.id.answerBlocks);
         MarkdownTable table = (MarkdownTable) blocks.getChildAt(1);
         assertTrue(table.canScrollHorizontally(1));
@@ -811,7 +807,7 @@ public class PreviewTest {
 
     @Test
     public void nativeReviewAndFrameRender() throws Exception {
-        a.primary.current = obj("session_id", first, "instant", true);
+        a.primary.current = obj("session_id", first);
         a.primary.update(
                 obj(
                         "turn_id",

@@ -9,7 +9,7 @@ from test_execution_approval import wait_card, decide
 
 @pytest.mark.asyncio
 async def test_detached_many_builds_and_retries(server,monkeypatch):
-    flow=await context(server,"instant")
+    flow=await context(server,"general")
     async with flow.db.tx():
         await flow.db.run("UPDATE clients SET runner_enabled=0,role='user',service_development_access=0")
         await flow.db.run("DELETE FROM runner_channels")
@@ -64,7 +64,7 @@ async def test_packages_once_and_sdk_submit_repair(server,monkeypatch):
     async def correct(*a,**kwargs):return "def run(job,operation):return {'sum':job['arguments']['n']+2}"
     monkeypatch.setattr(flow.db.tool_runtime,"api",api)
     monkeypatch.setattr(tool_testing,"verify",verify)
-    monkeypatch.setattr(tool_development.instant,"auxiliary",correct)
+    monkeypatch.setattr(tool_development.auxiliary,"auxiliary",correct)
     await flow.handle({"action":"search"})
     plan=dict(pip=["packaging==24.2"],npm=["is-number@7.0.0"],apt=["jq"])
     request=dict(ARGS,action="submit",source="def broken(",packages=plan,operations=["gateway.runtime"],mocks={"gateway.runtime":{}})

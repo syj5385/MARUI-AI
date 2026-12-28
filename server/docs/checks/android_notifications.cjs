@@ -12,10 +12,10 @@ const assert = require("node:assert/strict");
       page.setDefaultTimeout(6000);
       const errors=[], writes=[], schedules=[];
       page.on("pageerror",e=>errors.push(e.message));
-      const session={session_id:"sess_"+"1".repeat(32),name:"Instant",status:"active",model:"test",instant:true,backend:"codex"};
-      const settings={proactive:false,enabled:true,chat:true,quiet:false,quiet_start:"23:00",quiet_end:"07:00",exception:true,
+      const session={session_id:"sess_"+"1".repeat(32),name:"최근 대화",status:"active",model:"test",backend:"codex"};
+      const settings={enabled:true,chat:true,quiet:false,quiet_start:"23:00",quiet_end:"07:00",exception:true,
         missed:"hour",retries:2,retention:30,push:false,sound:true,preview:false,skip_open:true,failure:true,
-        notify_requested:true,notify_schedule:true,notify_tool:true,notify_direct:false,notify_ai:true,notify_approval:true};
+        notify_requested:true,notify_schedule:true,notify_tool:true,notify_direct:false,notify_shared:true,notify_approval:true};
       const original={...settings};
       if (!process.env.LIVE) {
         await page.route(/\/(conversions|keys)(\/[^?]*)?(\?.*)?$/, route=>{
@@ -30,7 +30,7 @@ const assert = require("node:assert/strict");
         let json={data:[],next_offset:null,services:[],settings:{}};
         if(path==="/v1/capabilities")json={agent_backends:["codex"]};
         if(path==="/v1/models")json.data=[{id:"test",name:"test",default:true}];
-        if(path.endsWith("/instant")||path.endsWith(session.session_id))json=session;
+        if(path.endsWith("/latest-general")||path.endsWith(session.session_id))json=session;
         if(path.endsWith("/automation/overview"))json={sessions:[session],data:[],services:[],settings};
         if(path.endsWith("/automation/settings") && req.method()==="PUT"){
           json=req.postDataJSON();
@@ -56,7 +56,7 @@ const assert = require("node:assert/strict");
         ["알림 수신","Android 알림 종류","소리와 미리보기","알림 조건","방해 금지"]);
       const title=panel.locator(".notification-group").filter({hasText:"Android 알림 종류"});
       assert.equal(await title.locator("input[type=checkbox]").count(),6);
-      assert.equal(await title.getByText(/AI 자율 발화는 현재 꺼져/).count(),1);
+      assert.equal(await page.locator('[data-tab="ai"],#schedule-option-notify_ai').count(),0);
       assert.equal(await panel.locator("#schedule-option-push").count(),android?0:1);
       const quiet=panel.locator("#schedule-option-quiet");
       const details=panel.locator("#notification-quiet-details");

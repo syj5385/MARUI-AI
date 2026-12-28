@@ -121,7 +121,7 @@ public class RenderTest {
             a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
             a.primary.open("");
             capture(root, "empty");
-            a.primary.current = obj("instant", true, "backend", "codex");
+            a.primary.current = obj("backend", "codex");
             a.primary.update(
                     obj(
                             "turn_id",

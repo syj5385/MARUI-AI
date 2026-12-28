@@ -104,7 +104,7 @@ async def auth_state(owner):
 
 
 def identity(req):
-    if (req.get("kind") not in ("general", "instant", "service")
+    if (req.get("kind") not in ("general", "service")
             or any(not isinstance(req.get(k), str) or not req[k] or len(req[k]) > 256
                    for k in ("owner", "session"))
             or not isinstance(req.get("instructions"), str)
@@ -135,7 +135,7 @@ def arguments(req, sid, prompt, *, login=False, socket_path=None):
         if req["effort"] not in ("low", "medium", "high", "xhigh", "max"):
             raise ValueError
         args.extend(["--effort", req["effort"]])
-    if req["kind"] == "instant" or req.get("transient"):
+    if req.get("transient"):
         args.append("--no-session-persistence")
     else:
         args.extend(["--resume" if req["resume"] else "--session-id", sid])

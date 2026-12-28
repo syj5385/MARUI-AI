@@ -20,8 +20,8 @@ from pydantic import ValidationError
 
 template = Path(__file__).resolve().parents[1] / "workspace"
 
-async def context_text(db, owner, instant):
-    turn = dict(owner_id=owner, input=json.dumps("test"), instant=instant, plan_source_messages=[])
+async def context_text(db, owner):
+    turn = dict(owner_id=owner, input=json.dumps("test"), plan_source_messages=[])
     values = await Gateway.general_context_for_turn(SimpleNamespace(db=db),turn,use_tools=True)
     messages = general_base_messages(values[0], values[1], use_tools=True, **turn["document_context"])
     return "".join(messages.values())
@@ -40,9 +40,8 @@ async def exercise(root):
             assert SHARED_RULES and all(agent.count(rule)==1 for rule in SHARED_RULES)
             if initial:
                 assert initial in agent
-            for instant in (False,True):
-                assert json.dumps(agent,ensure_ascii=False) in await context_text(db,owner,instant)
-            print(mode, "legacy shared rules once in saved + general/Instant snapshots:",len(SHARED_RULES))
+            assert json.dumps(agent,ensure_ascii=False) in await context_text(db,owner)
+            print(mode, "legacy shared rules once in saved + general snapshots:",len(SHARED_RULES))
             baseline[owner] = agent
             async with db.tx():
                 await rotate(db,owner)
@@ -54,17 +53,15 @@ async def exercise(root):
         ctx = db.general_context
         for owner, agent in baseline.items():
             assert ctx.instructions(owner)==agent
-            for instant in (False,True):
-                assert json.dumps(agent,ensure_ascii=False) in await context_text(db,owner,instant)
+            assert json.dumps(agent,ensure_ascii=False) in await context_text(db,owner)
         print("All 3 legacy cases unchanged after rotation + DB reopen")
         files = ['AGENTS.md','SOUL.md','IDENTITY.md','BOOTSTRAP.md']
         for name in files:
             ctx.write_markdown(owner,name,"PROBE_"+name)
         assert set(files) <= set(ctx.documents(owner))
-        for instant in (False,True):
-            msg = await context_text(db,owner,instant)
-            assert "PROBE_" not in msg
-        print("Listed but absent from both snapshots:",", ".join(files))
+        msg = await context_text(db,owner)
+        assert "PROBE_" not in msg
+        print("Listed but absent from chat snapshot:",", ".join(files))
         assert read_general_memory(ctx,owner,dict(topic='SOUL.md'))['missing']==['soul.md']
         try:
             ctx.markdown_path(owner,'MEMORY.md')

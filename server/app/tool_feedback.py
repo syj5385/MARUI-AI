@@ -6,7 +6,7 @@ REASONS={
     "invalid_secret_contract": ("보안 입력 규격이 맞지 않습니다.","detail.path와 hint를 확인하세요. 로컬 첨부 암호는 requests.attachment_contract를 사용하세요."),
     "temporary_secret_required": ("이 대화와 대상에 맞는 임시 입력이 없습니다.","필드와 대상을 확인하고 tool_secure_input으로 임시 입력을 요청하세요."),
     "temporary_secret_expired": ("임시 입력이 교체됐거나 원래 요청이 만료됐습니다.","원래 첨부와 대화 맥락을 확인하세요. 실행을 자동 반복하지 마세요."),
-    "temporary_secret_unavailable": ("현재 채널에서 임시 입력을 사용할 수 없습니다.","원래 일반 대화나 Instant에서 요청하세요."),
+    "temporary_secret_unavailable": ("현재 채널에서 임시 입력을 사용할 수 없습니다.","원래 일반 대화에서 요청하세요."),
     "session_tool_conflict": ("같은 대화에 같은 이름의 도구가 있습니다.","search와 source로 기존 도구를 확인하고 수정은 repair로 진행하세요."),
     "vault_review_required": ("변경된 도구의 계정 연결 확인이 필요합니다.","채팅 재승인이 완료되지 않아 실행을 중지합니다. 거절·만료된 승인을 반복 요청하지 마세요. 만료가 확인되면 답변 아래 새 재승인 카드에서 연결만 갱신하고 실행은 별도 요청하도록 안내하세요. 연결 변경은 도구 연결 관리에서 합니다."),
     "session_tool_not_found": ("이 세션에서 전환할 도구를 찾을 수 없습니다.","원래 대화의 search와 proposals에서 이미 설치됐는지 확인하세요."),
@@ -31,11 +31,11 @@ REASONS={
     "test_example_required": ("테스트 입력 또는 기대 결과가 규격에 맞지 않습니다.","테스트를 규격에 맞게 수정하고 요구사항이 모호한 경우만 질문하세요."),
     "invalid_candidate": ("도구 정의에 누락되거나 잘못된 항목이 있습니다.","도구 이름, 소스, 입출력 규격, 기대 결과와 SDK 모의 응답을 확인하세요."),
     "isolation_unavailable": ("Tool Runner가 응답하지 않습니다.","설정 → 실행환경 관리 → Tool Runner의 실행 현황을 새로고침해 공용 슬롯과 내 대기 작업을 확인하세요. 실제 작업을 중복 실행하지 마세요."),
-    "runner_disconnected": ("작업공간에 연결되지 않았습니다.","일반 대화·Instant는 설정 → 실행환경 관리 → Task Runner → 상태 보기에서 연결 설정을 확인하세요. 서비스는 해당 서비스의 Runner 연결을 확인하세요."),
+    "runner_disconnected": ("작업공간에 연결되지 않았습니다.","일반 대화는 설정 → 실행환경 관리 → Task Runner → 상태 보기에서 연결 설정을 확인하세요. 서비스는 해당 서비스의 Runner 연결을 확인하세요."),
     "tool_binding_changed": ("검증 중 도구 또는 연결 설정이 변경되었습니다.","search로 현재 버전을 다시 확인하세요."),
 }
 REASONS.update({
-    "skill_service_linked": ("서비스와 공유하는 원본입니다.","일반·Instant에서 원본을 변경하지 마세요. 필요하면 별도 사본을 제안하세요."),
+    "skill_service_linked": ("서비스와 공유하는 원본입니다.","일반 대화에서 원본을 변경하지 마세요. 필요하면 별도 사본을 제안하세요."),
     "skill_edit_denied": ("스킬 수정이 거절되었거나 만료되었습니다.","같은 요청에서 다시 묻거나 교체로 우회하지 마세요."),
 })
 def explain(code,detail=None):

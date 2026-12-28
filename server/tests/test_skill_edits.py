@@ -26,7 +26,7 @@ def apply(s,text="updated",purpose="날짜 지원"):
                 arguments={"changes":[dict(path="SKILL.md",content=text)]})
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_scope_history_replay_and_restore(server,channel):
     flow=await context(server,channel)
     s,=await packages(server,flow)
@@ -164,7 +164,9 @@ async def test_default_personal_empty_and_restart(tmp_path):
         try:
             for owner in owners:
                 text=db.general_context.instructions(owner)
-                assert text.count("skill_list")==1
+                assert text.count("skill-management.md") == 1
+                guide = db.general_context.markdown(owner, "instructions/skill-management.md")
+                assert guide.count("tool_develop skill_list") == 1
             assert "내 개인 지침" in db.general_context.instructions(owners[1])
             assert not await db.all("PRAGMA foreign_key_check")
         finally:

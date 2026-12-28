@@ -8,7 +8,7 @@ PATH = "/v1/tool-library"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "instant", "service"])
+@pytest.mark.parametrize("channel", ["general", "service"])
 async def test_review_session_registration(server, monkeypatch, channel):
     flow = await context(server, channel)
     fail = False
@@ -36,7 +36,7 @@ async def test_review_session_registration(server, monkeypatch, channel):
     fail = False
     res = await server.post(sessions, headers=KEY, json=body)
     assert res.is_success, res.text
-    assert res.json()["linked_channels"] == (["service:rid"] if channel == "service" else ["general","instant"])
+    assert res.json()["linked_channels"] == (["service:rid"] if channel == "service" else ["general"])
     assert not res.json()["executed"]
     repeated=await server.post(sessions, headers=KEY, json=body)
     if channel=="service":

@@ -3,7 +3,7 @@ import asyncio
 import json
 import pytest
 
-from app import instant, schedules, preflight
+from app import auxiliary as helpers, schedules, preflight
 from app.backend import BackendError, Connection, Codex
 from app.keys import rotate
 from test_gateway import KEY, OTHER, server
@@ -13,7 +13,7 @@ CREATE = {"action":"create","spec":{"title":"물", "kind":"message","content":"�
 
 
 async def setup(server, channel, state="deferred", key=KEY):
-    path = "/v1/sessions" + ("/instant" if channel == "instant" else "")
+    path = "/v1/sessions"
     sid = (await server.post(path, headers=key, json={})).json()["session_id"]
     db = server.gateway.db
     owner = "first" if key == KEY else "second"
@@ -23,7 +23,7 @@ async def setup(server, channel, state="deferred", key=KEY):
     return "/v1/sessions/" + sid
 
 
-@pytest.mark.parametrize("channel", ["general", "instant"])
+@pytest.mark.parametrize("channel", ["general"])
 @pytest.mark.parametrize("action", ["resume", "create", "cancel", "change", "rotate", "bad_json", "reset", "abort"])
 async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, action):
     path = await setup(server, channel)
@@ -40,7 +40,7 @@ async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, 
                 return json.dumps({"action":"resume", "evidence":data["request"]})
             return '{"action":"none"}'
         if "documents" not in data:
-            return '{"reset_context":false}'
+            return '{"action":"none"}'
         seen.append(data["documents"]["USER.md"])
         arrived.set()
         if action == "abort":
@@ -51,11 +51,11 @@ async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, 
         if action == "bad_json":
             return "oops"
         if action == "reset":
-            return '{"action":"none","reset_context":true}'
+            return '{"action":"none"}'
         if len(seen)>1 and action=="change":
             return '{"action":"none"}'
-        return json.dumps(CREATE) if channel=="instant" else '{"action":"schedule"}'
-    monkeypatch.setattr(instant, "auxiliary", model)
+        return '{"action":"schedule"}'
+    monkeypatch.setattr(helpers, "auxiliary", model)
     msg="first setup"
     if channel=="general" and action=="create":
         msg="fixture-schedule "+json.dumps(dict(action="create",specs=[CREATE["spec"]]))
@@ -81,7 +81,7 @@ async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, 
     row=await db.one("SELECT status,context_event FROM turns WHERE turn_id=?",(tid,))
     assert row["status"] == ("cancelled" if action=="cancel" else "completed")
     assert len(await db.all("SELECT * FROM schedules")) == int(action=="create")
-    assert bool(row["context_event"]) == (channel=="instant" and action=="reset")
+    assert bool(row["context_event"]) is False
     assert (await db.one("SELECT state FROM workspace_setup"))["state"] == (
         "active" if action in ("resume","abort") else "deferred")
     if action=="change" and channel=="general":
@@ -92,15 +92,15 @@ async def test_decisions_overlap_but_changes_wait(server, monkeypatch, channel, 
         assert finished.is_set()
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_no_preview_when_disabled_or_finished(server,monkeypatch,channel):
     path=await setup(server,channel)
     calls=[]
     async def model(service,turn,text,*,instructions):
         data=json.loads(text)
         calls.append("setup" if "active" in data else "schedule" if "documents" in data else "other")
-        return '{"action":"none","reset_context":false}'
-    monkeypatch.setattr(instant,"auxiliary",model)
+        return '{"action":"none"}'
+    monkeypatch.setattr(helpers,"auxiliary",model)
     for enabled in (False,True):
         if enabled:
             async with server.gateway.db.tx():
@@ -113,7 +113,7 @@ async def test_no_preview_when_disabled_or_finished(server,monkeypatch,channel):
         assert not answer.json()["metrics"].get("parallel")
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_process_reuse_only_keeps_general_intent_thread(server,monkeypatch,channel):
     path=await setup(server,channel)
     s=server.gateway
@@ -198,7 +198,7 @@ async def test_discard_unsafe_worker(server,monkeypatch,failure):
     assert not s.classifiers.idle and not original.connection.alive
 
 
-@pytest.mark.parametrize("channel", ["general", "instant"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_memory_body_and_second_pass_are_gated(server,monkeypatch,channel):
     path = await setup(server,channel)
     ctx=server.gateway.db.general_context
@@ -216,7 +216,7 @@ async def test_memory_body_and_second_pass_are_gated(server,monkeypatch,channel)
             ready.set()
             return '{"action":"read_memory","topics":["MEMORY.md"]}'
         return '{"action":"list"}'
-    monkeypatch.setattr(instant, "auxiliary",model)
+    monkeypatch.setattr(helpers, "auxiliary",model)
     job=asyncio.create_task(server.post(path+"/chat",headers=KEY,json={"message":"메모를 보고 일정을 확인해 줘"}))
     try:
         await asyncio.wait_for(ready.wait(),3)
@@ -230,7 +230,7 @@ async def test_memory_body_and_second_pass_are_gated(server,monkeypatch,channel)
 
 async def test_concurrent_roles_are_exclusive_and_expire(server, monkeypatch):
     general=await setup(server,"general")
-    quick=await setup(server,"instant")
+    quick=await setup(server,"general")
     s=server.gateway
     blocked, release = asyncio.Event(), asyncio.Event()
     old=Connection.call
@@ -251,7 +251,7 @@ async def test_concurrent_roles_are_exclusive_and_expire(server, monkeypatch):
     finally:
         release.set()
     assert all(r.is_success for r in await asyncio.gather(*requests))
-    assert set(s.classifiers.idle) == {("first","setup"), ("first","schedule"),
+    assert set(s.classifiers.idle) == {("first","setup"), ("first","schedule",quick.split("/")[-1]),
                                        ("first","schedule",general.split("/")[-1])}
     assert all(len(c.listeners)==0 and not c.tool_handlers for c in handles)
     for key in list(s.classifiers.idle):
@@ -424,31 +424,29 @@ async def test_failed_classifier_does_not_persist_state(server, monkeypatch):
     assert not (await ask())["intent_thread_reused"]
 
 
-@pytest.mark.parametrize("channel", ["general", "instant"])
 @pytest.mark.parametrize("kind", ["existing", "default", "custom", "empty"])
-async def test_document_rules_sent_once_per_model_thread(server, monkeypatch, channel, kind):
+async def test_document_rules_sent_once_per_model_thread(server, monkeypatch, kind):
     from app import markdown_edit as md
     from app.keys import issue
 
     db = server.gateway.db
     headers, owner = KEY, "first"
     if kind == "existing":
-        path = await setup(server, channel, "done")
+        path = await setup(server, "general", "done")
     else:
         async with db.tx():
             owner, token = await issue(db, "test", default_instructions={
                 "default": None, "custom": "내 개인 지침", "empty": ""}[kind])
             await db.run("UPDATE workspace_setup SET state='done' WHERE owner_id=?", (owner,))
         headers = {"Authorization": "Bearer " + token}
-        endpoint = "/v1/sessions" + ("/instant" if channel == "instant" else "")
-        session = await server.post(endpoint, headers=headers, json={})
+        session = await server.post("/v1/sessions", headers=headers, json={})
         path = "/v1/sessions/" + session.json()["session_id"]
     db.general_context.ensure_documents(owner)
     saved = db.general_context.instructions(owner)
     calls = []
 
     async def model(service, turn, text, *, instructions):
-        return '{"action":"none","reset_context":false}' if channel == "instant" else '{"action":"none"}'
+        return '{"action":"none"}'
 
     original = Connection.call
     async def capture(self, method, params=None):
@@ -456,15 +454,15 @@ async def test_document_rules_sent_once_per_model_thread(server, monkeypatch, ch
             calls.append((method, json.dumps(params, ensure_ascii=False)))
         return await original(self, method, params)
 
-    monkeypatch.setattr(instant, "auxiliary", model)
+    monkeypatch.setattr(helpers, "auxiliary", model)
     monkeypatch.setattr(Connection, "call", capture)
     for index in range(2):
         calls.clear()
         response = await server.post(path+"/chat", headers=headers, json={"message":"ping"})
         assert response.is_success
         assert sum(name == "turn/start" for name, _ in calls) == 1
-        # General reuses its loaded thread. Instant gets a fresh tool set each time.
-        expected = int(index == 0 or channel == "instant")
+        # General chat reuses its loaded thread.
+        expected = int(index == 0)
         for rule in (md.MEMORY_LOOKUP, md.SECTION_GUIDANCE, md.SECTION_WRITING):
             literal = json.dumps(rule, ensure_ascii=False)[1:-1]
             assert sum(raw.count(literal) for _, raw in calls) == expected

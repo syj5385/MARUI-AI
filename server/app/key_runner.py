@@ -13,7 +13,7 @@ from .store import digest
 from .artifacts import valid_name
 
 CHAT_GUIDANCE = (
-    "In general and Instant chat the connected Ubuntu guest runs Bash as root without shell or file approval, "
+    "In general chat the connected Ubuntu guest runs Bash as root without shell or file approval, "
     "including during Plan, plan repair, result synthesis and after staging instruction edits. "
     "Task Runner status offers workspace cleanup and full Ubuntu reset to users with file management access. "
     "Do not simulate a reset with shell commands. A reset erases installed packages and workspace files; "
@@ -41,7 +41,7 @@ SERVICE_SPEC = {
 SPEC = {
     **SERVICE_SPEC,
     "description": ("Run Bash as root in the connected Ubuntu Runner at /workspace without shell or file "
-                    "approval in general and Instant chat, including Plan. A user reset in Task Runner status erases this disk. Check files and packages before reuse. Disk changes persist. "
+                    "approval in general chat, including Plan. A user reset in Task Runner status erases this disk. Check files and packages before reuse. Disk changes persist. "
                     "Use output_files for regular files inside /workspace. Use printable basenames up to 180 characters without leading dot, colon or outer spaces. Duplicate downloads get numbered. Check attachment_errors. Omit script to attach existing files." + ATTACHMENT_NOTE),
 }
 

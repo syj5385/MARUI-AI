@@ -10,11 +10,11 @@ FIELD = "memory_write_language"
 
 
 @pytest.mark.asyncio
-async def test_key_setting_reaches_existing_general_and_instant_turns(server, monkeypatch):
+async def test_key_setting_reaches_existing_general_and_second_turns(server, monkeypatch):
     assert (await server.get(SETTINGS, headers=KEY)).json()[FIELD] == "english"
     general = await session(server)
-    instant = await server.post("/v1/sessions/instant", headers=KEY, json={})
-    instant_path = "/v1/sessions/" + instant.json()["session_id"]
+    second = await server.post("/v1/sessions", headers=KEY, json={})
+    second_path = "/v1/sessions/" + second.json()["session_id"]
     policy = []
     original = backend.Connection.call
 
@@ -31,7 +31,7 @@ async def test_key_setting_reaches_existing_general_and_instant_turns(server, mo
         assert saved.json() == {FIELD: value}
         assert (await server.get(SETTINGS, headers=KEY)).json()[FIELD] == value
         assert (await server.get(SETTINGS, headers=OTHER)).json()[FIELD] == "english"
-        for channel, path in enumerate((general, instant_path)):
+        for channel, path in enumerate((general, second_path)):
             policy.clear()
             index = 2 * number + channel
             reply = await server.post(path + "/chat", headers=KEY,

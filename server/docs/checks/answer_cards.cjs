@@ -10,13 +10,13 @@ const summary="**에어컨 3대 중 1대가 켜져 있어요.**\n\n| 기기 | �
 const progress="연결된 기기를 확인할게요.\n\n";
 const turn=(n,content,extra={})=>({turn_id:id(n),status:"completed",created_at:"2026-12-21T03:52:00Z",
  completed_at:"2026-12-21T03:52:02Z",input:{content:"질문 "+n},message:{content},...extra});
-async function check(b,width,height,instant) {
+async function check(b,width,height) {
  const mobile=width<900;
  const p=await b.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile,ignoreHTTPSErrors:true,
   ...(mobile?{userAgent:"Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/144 Mobile Safari/537.36"}:{})});
  p.setDefaultTimeout(6500);
  const errors=[];p.on("pageerror",e=>errors.push(e.message));
- const session={session_id:sid,name:"테스트",status:"active",backend:"codex",model:"test",instant};
+ const session={session_id:sid,name:"테스트",status:"active",backend:"codex",model:"test"};
  const history=[turn(1,"네, 확인했습니다."),turn(2,"파일을 첨부했습니다.",{message:{content:"파일을 첨부했습니다.",attachments:[file]}}),
    turn(3,"두 가지를 확인했습니다.\n\n1. 첫 번째 결과입니다.\n\n2. 두 번째 결과입니다.",{plan:{phase:"done",step_statuses:["completed"],deliveries:[]}}),
    turn(4,"예약 결과",{schedule_result:{source_session_id:sid}})];
@@ -36,7 +36,7 @@ async function check(b,width,height,instant) {
    if(u.includes("/artifacts/"))return r.fulfill({contentType:"text/html",body:'<input id="draft">'});
    if(u==="/v1/capabilities")json={agent_backends:["codex"]};
    if(u==="/v1/sessions")json.data=[session];
-   if(u.endsWith(sid)||u.endsWith("/instant"))json=session;
+   if(u.endsWith(sid)||u.endsWith("/latest-general"))json=session;
    if(u.endsWith("/history"))json.data=history;
    if(u.endsWith("/events"))return r.fulfill({contentType:"text/event-stream",body:'id: 1\nevent: turn.started\ndata: {}\n\nevent: work.history\ndata: '+JSON.stringify(first)+'\n\nid: 2\nevent: message.delta\ndata: '+JSON.stringify({delta:progress})+'\n\nid: 3\nevent: turn.completed\ndata: {}\n\n'});
    if(u===path+id(5)){await done;json=last;}
@@ -149,7 +149,7 @@ async function check(b,width,height,instant) {
    await card.locator(".is-full").waitFor({state:"detached"});
  }
  for(const i of [0,1])assert.equal(await cards.nth(i).frameLocator("iframe").locator("#draft").inputValue(),"입력 "+i);
- assert.deepEqual(errors,[]);console.log("PASS",width,height,instant);await p.close();
+ assert.deepEqual(errors,[]);console.log("PASS",width,height);await p.close();
 }
 (async()=>{const browser=await chromium.launch();try{
  for(const args of [[390,844,true],[1280,850,false],[740,360,true],[320,640,false]])await check(browser,...args);

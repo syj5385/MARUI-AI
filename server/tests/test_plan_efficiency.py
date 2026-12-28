@@ -4,7 +4,7 @@ import json
 import time
 
 import pytest
-from app import chat_plan, plan_review, plan_lookup, plan_evidence, instant
+from app import chat_plan, plan_review, plan_lookup, plan_evidence, auxiliary as helpers
 from app.service_tools import ServiceTool
 from app.store import encoded
 from test_gateway import KEY, OTHER, server, session
@@ -100,8 +100,8 @@ async def test_verified_only(server,monkeypatch,quick,case):
     result=await server.post("/v1/managed-services",headers=KEY,json=dict(service_id="stock",display_name="stock",
        model="test",skill_ids=[],mcp_bindings=[dict(id="google-sheets",connection_ref="fixture")]))
     assert result.status_code==201
-    path="/v1/sessions/"+(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"] if quick else await session(server)
-    real=instant.auxiliary
+    path="/v1/sessions/"+(await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"] if quick else await session(server)
+    real=helpers.auxiliary
     offered=[]
     async def review(s,t,text,**kw):
         if kw.get("instructions")!=plan_review.REVIEW:
@@ -121,7 +121,7 @@ async def test_verified_only(server,monkeypatch,quick,case):
             if case=="attachment":await db.run("INSERT INTO reply_artifacts SELECT turn_id,1,'a.txt',X'00' FROM plan_read_proofs")
         return '{"action":"return_verified_result","step":1}'
     if case=="disabled":monkeypatch.setattr(plan_lookup,"REUSE",False)
-    monkeypatch.setattr(instant,"auxiliary",review)
+    monkeypatch.setattr(helpers,"auxiliary",review)
     cmd=case if case in ("mismatch","denied") else "cell"
     response=await server.post(path+"/chat",headers=KEY,json={"message":"fixture-lookup:fixture-"+cmd})
     assert response.is_success
@@ -143,7 +143,7 @@ async def test_verified_only(server,monkeypatch,quick,case):
 @pytest.mark.parametrize("quick",[True,False])
 @pytest.mark.parametrize("case",["inspect","wrong_id","bad_offset","stale","double","disabled"])
 async def test_limited_review_reads_only_prior_result(server,monkeypatch,quick,case):
-    path=("/v1/sessions/"+(await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"]
+    path=("/v1/sessions/"+(await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
           if quick else await session(server))
     g=server.gateway
     real_finish=g.finish
@@ -152,7 +152,7 @@ async def test_limited_review_reads_only_prior_result(server,monkeypatch,quick,c
             kw["output"]="start"+"a"*4300+"MIDDLE"+"b"*4800+"end"
         return await real_finish(t,*a,**kw)
     monkeypatch.setattr(g,"finish",finish)
-    real=instant.auxiliary
+    real=helpers.auxiliary
     contexts=[]
     if case=="disabled":
         monkeypatch.setattr(plan_evidence,"ENABLED",False)
@@ -168,7 +168,7 @@ async def test_limited_review_reads_only_prior_result(server,monkeypatch,quick,c
                 await g.db.run("UPDATE turns SET output='changed' WHERE turn_id IN (SELECT part_turn_id FROM service_batch_parts WHERE position=0)")
         return json.dumps(dict(action="inspect",step=7 if case=="wrong_id" else 1,
                                offset=0 if case=="bad_offset" else 4200))
-    monkeypatch.setattr(instant,"auxiliary",model)
+    monkeypatch.setattr(helpers,"auxiliary",model)
     url=await start(server,path)
     final=await wait_plan(server,url,"done")
     entry=contexts[0]["data"]["steps"][0]

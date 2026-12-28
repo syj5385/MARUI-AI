@@ -24,7 +24,7 @@ def amount(expr):
 
 
 async def overview(db,owner):
-    rows=await db.all("""SELECT s.session_id,s.instant,s.name,s.last_used_at,s.managed_service_id,s.service_connection_id,
+    rows=await db.all("""SELECT s.session_id,s.name,s.last_used_at,s.managed_service_id,s.service_connection_id,
         z.purpose, count(t.turn_id) turns,
         COALESCE(SUM(COALESCE(length(cast(t.input AS blob)),0)+COALESCE(length(cast(t.output AS blob)),0)),0) text_bytes,
         COALESCE(SUM(COALESCE((SELECT sum(length(data)) FROM chat_uploads u WHERE u.turn_id=t.turn_id),0)+
@@ -43,7 +43,7 @@ async def overview(db,owner):
             results+=row["bytes"]
             continue
         sid=row["session_id"]
-        row["name"]="Instant" if row["instant"] else row["name"] or "제목 없는 대화"
+        row["name"]=row["name"] or "제목 없는 대화"
         row["protected"]=bool(row.pop("managed_service_id") or row.get("service_connection_id"))
         row.pop("service_connection_id")
         row["busy"]=bool(row["busy"] or await result_inbox.has_pending(db,sid))
@@ -143,18 +143,15 @@ def routes(app,service,owner_dep,admin_dep,error):
         async with db.lock:
             result=await overview(db,owner)
         result.update(trash=None,workspace=None)
-        if await tool_files.permission(db,owner):
-            for channel in ("general","instant"):
-                if not await key_runner.channel_enabled(db,owner,channel):
-                    continue
-                try:
-                    usage=await tool_files.exchange(db,owner,channel,{"action":"usage"})
-                    trash=usage["groups"].pop(".marui-trash",0)
-                    result.update(trash=trash,workspace=usage["other"]+sum(usage["groups"].values()),
-                                  channel=channel,skipped=usage["skipped"])
-                except (SheetsMcpError,TimeoutError,OSError):
-                    pass
-                break
+        channel = "general"
+        if await tool_files.permission(db,owner) and await key_runner.channel_enabled(db,owner,channel):
+            try:
+                usage=await tool_files.exchange(db,owner,channel,{"action":"usage"})
+                trash=usage["groups"].pop(".marui-trash",0)
+                result.update(trash=trash,workspace=usage["other"]+sum(usage["groups"].values()),
+                              channel=channel,skipped=usage["skipped"])
+            except (SheetsMcpError,TimeoutError,OSError):
+                pass
         return result
 
     @app.post("/v1/settings/general/storage")

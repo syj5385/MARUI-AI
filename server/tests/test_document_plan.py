@@ -19,7 +19,7 @@ async def test_plan_commit_no_replay_and_shared(server,monkeypatch,tmp_path):
     gw.codex.command[-1]=str(backend)
     first=await session(server)
     second=await session(server,instructions="다른 세션의 지침")
-    instant='/v1/sessions/'+(await server.post('/v1/sessions/instant',headers=KEY)).json()['session_id']
+    third=await session(server)
     async def inspect(path):
         r=await server.post(path+'/chat',headers=KEY,json={"message":"check-key-instructions"})
         assert r.is_success
@@ -29,15 +29,15 @@ async def test_plan_commit_no_replay_and_shared(server,monkeypatch,tmp_path):
     assert answer.is_success,answer.text
     turn=answer.json()
     assert turn["plan"]["phase"]=="approval",turn
-    assert '공통 지침 확인' in await inspect(instant)
+    assert '공통 지침 확인' in await inspect(third)
     url=first+"/turns/"+turn["turn_id"]
     assert (await server.post(url+'/plan',headers=KEY,json={'action':'revise','revision':1,'note':'다시 계획'})).is_success
     async with asyncio.timeout(6):
         while (await server.get(url,headers=KEY)).json()['plan']['phase']!='approval':
             await asyncio.sleep(.04)
     assert (await server.post(url+'/plan',headers=KEY,json={'action':'cancel','revision':2})).is_success
-    assert (await server.delete('/v1/sessions/instant/history',headers=KEY)).is_success
-    assert (await inspect(instant)).count('공통 지침 확인')==1
+    assert (await server.delete(third,headers=KEY)).is_success
+    assert (await inspect(await session(server))).count('공통 지침 확인')==1
     assert (await inspect(second)).startswith('다른 세션의 지침')
     assert (await inspect(second)).count('공통 지침 확인')==1
     assert (await inspect(await session(server))).count('공통 지침 확인')==1

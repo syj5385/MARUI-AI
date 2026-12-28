@@ -59,7 +59,7 @@ Bearer API 클라이언트는 연결되지 않은 세션에 `POST S/chat`으로 
 
 세션 상태는 `active`, `idle`, `closed`, `expired`, `unavailable`입니다. `GET S`의 `current_turn`은 null 또는 `{"turn_id":"turn_…","status":"running"}`입니다. 기본 페이지 크기는 50, 최대 100이며 offset은 0부터 시작합니다. 응답은 `{"data":[…],"next_offset":null}`이고 결과가 더 있으면 `next_offset`이 정수입니다.
 
-일반·Instant의 `attachments`는 최대 4개입니다. UTF-8 텍스트는 `{"kind":"text","name":"notes.txt","text":"..."}` 또는 원본 바이트를 Base64로 인코딩한 `data` 필드를 사용합니다. ZIP은 `{"kind":"zip","name":"files.zip","data":"..."}`입니다. 파일당 10MiB, 전체 JSON 56MiB이므로 큰 텍스트는 `data`로 보내세요.
+일반 대화의 `attachments`는 최대 4개입니다. UTF-8 텍스트는 `{"kind":"text","name":"notes.txt","text":"..."}` 또는 원본 바이트를 Base64로 인코딩한 `data` 필드를 사용합니다. ZIP은 `{"kind":"zip","name":"files.zip","data":"..."}`입니다. 파일당 10MiB, 전체 JSON 56MiB이므로 큰 텍스트는 `data`로 보내세요.
 
 **SessionChat**은 필수 `message` 문자열(1–32,000자), 선택 `stream`과 `async` 불리언을 받습니다. 두 옵션의 기본값은 false이며 둘 중 하나만 활성화할 수 있습니다.
 
@@ -119,16 +119,16 @@ curl --cacert "$GATEWAY_CA" -H "Authorization: Bearer $GATEWAY_KEY" \
 - 삭제는 Gateway 기록을 제거합니다. Antigravity 컨테이너의 로컬 기록도 삭제했는지는 `antigravity_history_deleted`로 반환합니다. 이 값은 Google 측 보관 상태와 별개입니다.
 - OpenAI 호환 `/v1/models`와 `/v1/chat/completions`는 Codex를 제공하며, Antigravity의 런타임 제어와 대화는 세션 API를 사용합니다. 다른 소유자의 인증 키로 Antigravity 대화를 새로 만들 수 없습니다. 사용자 지정 시스템 지시와 런타임 도구 실행은 Antigravity 채팅에서 제공하지 않습니다.
 
-## Instant
+## 대화 복원과 예약 알림
 
-- `POST /v1/sessions/instant`는 키에 속한 단일 Instant 세션을 생성하거나 반환합니다. 일반 세션과 같은 chat, turns, history API를 사용합니다.
-- `PUT /v1/sessions/instant` 본문 예시는 `{"backend":"codex","model":"gpt-6.2-sol","reasoning_effort":"medium","context_minutes":30,"context_limit":32768}`입니다. 시간 0은 제한 없음, 크기 0은 자동 관리입니다. 시간은 5/10/15/30/60/180/360/720/1440분, 크기는 8/16/32/64/128 × 1024 토큰입니다.
-- 최신 기록은 `GET S/history?before=9007199254740991&limit=30`으로 가져옵니다. 응답의 before 값이 있으면 이전 페이지를 조회합니다. 초기화·압축 안내는 턴의 context_event와 스트림의 instant.context 이벤트에 있습니다.
-- `DELETE /v1/sessions/instant/history`는 해당 키의 Instant 기록과 현재 요약을 지웁니다. 사용자에게 확인 후 호출합니다. 기존 세션 ID와 장기기억은 유지됩니다.
+- 대화 링크나 알림에 대상이 있으면 해당 항목을 먼저 엽니다. 직접 접속했다면 `GET /v1/sessions/latest-general`로 마지막으로 사용한 일반 대화의 `session_id`를 조회합니다. 결과가 없으면 새 대화 화면을 표시합니다.
+- 일반 대화는 `POST /v1/sessions`로 생성합니다. 대화 목록과 기록은 응답의 `next_offset`이 있는 동안 다음 페이지를 조회합니다.
+- 캘린더 사전 알림은 `GET /v1/sessions/automation/inbox`에서 조회합니다. 알림에 `result`가 있으면 그 ID로 내역을 엽니다. 사용자가 대화를 지워도 개인 일정은 유지됩니다.
+- 개인 대화에서 도구·스킬과 Runner의 채널 값은 `general`입니다. 구버전에서 저장한 설정 전체를 다시 보내지 말고 현재 서버가 반환한 값에 사용자 변경분을 반영하세요.
 
 ### 대화 중 문서 변경 알림
 
-일반 대화와 Instant는 같은 키의 기본 문서와 주제별 장기기억을 공유합니다. 별도 저장 요청 없이도 모델이 저장을 제안할 수 있습니다. 자동 저장 결과는 완료된 턴의 `notices`에서 확인합니다. `general_agent_updated`, `general_profile_updated`, `general_style_updated`, `general_instant_updated`, `general_schedule_updated`는 각각 AGENT, USER, RESPONSE_STYLE, INSTANT, SCHEDULE 문서 변경을 뜻합니다. 주제별 저장은 `general_instruction_remembered`로 표시됩니다. 직접 지정한 문서의 전체 편집은 `settings.instructions_updated` 또는 `markdown.updated` 이벤트로 확인합니다. 도구의 `queued` 응답은 저장 완료를 의미하지 않습니다.
+일반 대화는 같은 키의 기본 문서와 주제별 장기기억을 공유합니다. 별도 저장 요청 없이도 모델이 저장을 제안할 수 있습니다. 자동 저장 결과는 완료된 턴의 `notices`에서 확인합니다. `general_agent_updated`, `general_profile_updated`, `general_style_updated`, `general_schedule_updated`는 각각 AGENT, USER, RESPONSE_STYLE, SCHEDULE 문서 변경을 뜻합니다. 주제별 저장은 `general_instruction_remembered`로 표시됩니다. 직접 지정한 문서의 전체 편집은 `settings.instructions_updated` 또는 `markdown.updated` 이벤트로 확인합니다. 도구의 `queued` 응답은 저장 완료를 의미하지 않습니다.
 
 ## MaruiAndroid 알림 수신
 

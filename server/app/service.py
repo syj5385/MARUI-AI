@@ -13,7 +13,7 @@ from weakref import WeakValueDictionary
 import aiohttp
 
 from . import work_history, document_files, intent_chips
-from . import mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, plan_lookup, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, instant, chat_plan, plan_review, markdown_edit, workspace_files, development
+from . import mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, plan_lookup, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, auxiliary, chat_plan, plan_review, markdown_edit, workspace_files, development
 from .antigravity import PRODUCT_GUIDE
 from .approvals import Approvals, proposal
 from . import key_runner, reply_views, interactive_view, reply_preferences, memory_language
@@ -283,17 +283,17 @@ class Gateway:
                 UPDATE service_tasks SET status='failed', completed_at=?, reply=?
                 WHERE status='running'
             """, (time.time(), "Gateway 재시작으로 실행 중이던 서비스 작업이 중단되었습니다."))
-        self.cleanup_worker = asyncio.create_task(self.clean_instant())
+        self.cleanup_worker = asyncio.create_task(self.clean_auxiliary())
         self.worker = asyncio.create_task(self.schedule())
         self.service_workers = [asyncio.create_task(self.run_service_worker()) for _ in range(MAX_TURNS)]
 
-    async def clean_instant(self):
+    async def clean_auxiliary(self):
         cutoff = time.time()
         while True:
             async with self.db.lock:
-                pending = await self.db.all("SELECT sid FROM instant_cleanup WHERE created<?", (cutoff,))
+                pending = await self.db.all("SELECT sid FROM auxiliary_cleanup WHERE created<?", (cutoff,))
             for row in pending:
-                await instant.discard_agent(self, row["sid"])
+                await auxiliary.discard_agent(self, row["sid"])
             await asyncio.sleep(300)
             cutoff = time.time() - max(3600, TURN_TIMEOUT * 3)
 
@@ -301,7 +301,7 @@ class Gateway:
         sid = session["session_id"]
         try:
             async with asyncio.timeout(40), self.title_slots:
-                answer = await instant.auxiliary(
+                answer = await auxiliary.auxiliary(
                     self, session, encoded({"request": message[:4000]}),
                     instructions=(
                         "Write one short conversation title in the user's language, at most 40 characters. "
@@ -382,7 +382,7 @@ class Gateway:
 
     async def chat_shell(self, turn, signal, arguments, export=None):
         owner = turn["owner_id"]
-        channel = "instant" if turn.get("instant") else "general"
+        channel = "general"
         async with self.session_lock("workspace:" + owner):
             result = await key_runner.shell_with_files(self.db, owner, channel, arguments, signal, export)
         return result.get("exit_code") == 0, encoded(result)
@@ -632,14 +632,8 @@ class Gateway:
     async def finish(self, turn, state, *, output=None, images=(), usage=None, error=None, http_status=None,
                      timings=None, receiver_id=None, service_route=None, artifacts=None):
         # Caller owns the DB transaction.
-        if not turn.get("instant") and turn.get("context_tokens") and state == "completed":
+        if turn.get("context_tokens") and state == "completed":
             await self.db.run("UPDATE turns SET context_tokens=? WHERE turn_id=?",(turn["context_tokens"],turn["turn_id"]))
-        if turn.get("instant") and state == "completed":
-            tokens = turn.get("context_tokens") or (usage or {}).get("context_used_tokens")
-            await self.db.run("UPDATE turns SET context_tokens=? WHERE turn_id=?", (tokens, turn["turn_id"]))
-            if turn.get("native_compacted"):
-                await self.db.run("UPDATE turns SET context_event=COALESCE(context_event || char(10),'') || ? WHERE turn_id=?",
-                                  ("백엔드에서 대화 맥락을 압축했습니다.", turn["turn_id"]))
         if state == "completed" and artifacts:
             pending = await self.db.one("SELECT cancel_requested FROM turns WHERE turn_id=?", (turn["turn_id"],))
             if pending["cancel_requested"]:
@@ -1083,7 +1077,7 @@ class Gateway:
     async def service_cache_for_turn(self, turn):
         message = general_session_message(turn)
         if (message is None or turn.get("plan_target") or turn.get("automation_kind")
-                or turn.get("instant_reset") or turn.get("cache_selection") == []):
+                or turn.get("cache_selection") == []):
             return []
         owner = turn["owner_id"]
         selected = turn.get("cache_selection")
@@ -1095,7 +1089,7 @@ class Gateway:
                 return []
             try:
                 async with asyncio.timeout(15):
-                    response = await instant.auxiliary(
+                    response = await auxiliary.auxiliary(
                         self, turn, encoded({"request": message, "cache": candidates}),
                         instructions=CACHE_SELECTION + 'Return only {"cache_ids":["id"]}.\n',
                     )
@@ -1175,7 +1169,7 @@ class Gateway:
         async with self.db.tx():
             await self.db.run("""
                 UPDATE sessions SET status='expired', updated_at=?
-                WHERE instant=0 AND status IN ('active','idle') AND last_used_at+ttl_seconds<=?
+                WHERE status IN ('active','idle') AND last_used_at+ttl_seconds<=?
                   AND NOT EXISTS (SELECT 1 FROM automation_spaces z WHERE z.session_id=sessions.session_id)
                   AND NOT EXISTS (SELECT 1 FROM schedules q WHERE q.session_id=sessions.session_id AND q.status IN ('active','paused'))
                   AND NOT EXISTS (
@@ -1206,7 +1200,7 @@ class Gateway:
                     cleanup = time.monotonic() + 10
                 self.wake.clear()
                 async with self.db.tx():
-                    for parent in await self.db.all("""SELECT t.*,s.owner_id,s.instant,s.instructions,s.backend,p.phase,p.tasks,p.note
+                    for parent in await self.db.all("""SELECT t.*,s.owner_id,s.instructions,s.backend,p.phase,p.tasks,p.note
                         FROM chat_plans p JOIN turns t USING(turn_id) JOIN sessions s USING(session_id)
                         WHERE p.phase IN ('executing','summarizing')"""):
                         await chat_plan.advance(self,parent)
@@ -1216,7 +1210,7 @@ class Gateway:
                             CASE WHEN s.managed_service_id IS NULL THEN s.instructions END AS instructions,
                             s.ephemeral, s.parent_session_id, s.codex_thread_id, s.general_memory_tools, s.service_tool_signature,
                             EXISTS(SELECT 1 FROM runner_channels WHERE owner_id=s.owner_id AND channel='general') AS general_runner_configured,
-                            s.instant, s.context_minutes, s.context_limit, s.context_start, s.context_summary,
+                            s.context_start,
                             s.backend, s.owner_id, s.antigravity_session_id, s.managed_service_id, s.service_connection_id
                         FROM turns t JOIN sessions s USING(session_id)
                         LEFT JOIN vault_resumes vr ON vr.turn_id=t.turn_id
@@ -1293,9 +1287,7 @@ class Gateway:
             if turn["backend"] == "codex" and turn.get("plan_mode") == 0:
                 turn["_preflight"] = {"queue_wait_ms": turn.get("queue_wait_ms")}
             try:
-                if turn.get("secure_resume"):
-                    turn["reset_context"] = False
-                elif await bootstrap.handle(self, turn):
+                if not turn.get("secure_resume") and await bootstrap.handle(self, turn):
                     return
             except (BackendError, MemoryError, OSError, ValueError) as exc:
                 self.received.pop(turn_id, None)
@@ -1318,30 +1310,6 @@ class Gateway:
                        "허용된 send_notification을 한 번 사용하세요. staged는 완료 후 표시할 문구의 임시 저장입니다. "
                        if turn["requested_alert"] else "별도 알림을 보내지 마세요. ")
                     + schedule_contract.RESULT_STYLE)
-            if turn.get("instant") and not turn.get("plan_target"):
-                try:
-                    async with asyncio.timeout(TURN_TIMEOUT):
-                        async with self.db.lock:
-                            client = await self.db.one(
-                                "SELECT codex_access, claude_access, antigravity_access FROM clients WHERE owner_id=? AND enabled=1",
-                                (turn["owner_id"],))
-                        if not client:
-                            raise BackendError("invalid_api_key", 401)
-                        if turn["backend"] == "antigravity":
-                            self.antigravity.require_owner(turn["owner_id"], client["antigravity_access"])
-                        elif not client[turn["backend"] + "_access"]:
-                            raise BackendError(turn["backend"] + "_access_required", 403)
-                        await instant.prepare(self, turn)
-                except Exception as exc:
-                    self.received.pop(turn_id, None)
-                    log.warning("Instant preparation failed: %s", type(exc).__name__)
-                    if isinstance(exc, BackendError):
-                        turn["backend_message"] = exc.backend_message
-                    cancelled = self.cancel_signals[turn_id].is_set()
-                    async with self.db.tx():
-                        await self.finish(turn, "cancelled" if cancelled else "failed",
-                                          error="cancelled" if cancelled else "instant_context_failed", http_status=503)
-                    return
             if turn.get("secure_resume"):
                 try:
                     turn["input"] = await secure_actions.resume_context(self.db,turn)
@@ -1368,7 +1336,7 @@ class Gateway:
                 if not turn.get("automation_kind") and general_session_message(turn) is not None:
                     turn["plan_source_messages"] = await self.recent_user_inputs(turn)
                 if ("terminal", "dispatch") in chat_plan.service_route_markers(turn):
-                    channel = "instant" if turn.get("instant") else "general"
+                    channel = "general"
                     direct = await key_runner.channel_enabled(self.db, turn["owner_id"], channel)
                     async with self.db.lock:
                         dev = await self.db.one("""SELECT m.session_id FROM managed_services m JOIN clients c USING(owner_id)
@@ -1424,7 +1392,7 @@ class Gateway:
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + " " + mobile_contract.PHONE_GUIDE
                 elif mobile_contract.SCHEDULE_SPEC in mobile_chat.specs(self, turn):
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + " " + mobile_contract.SCHEDULE_GUIDE
-                if turn.get("setup_pending") and not turn.get("instant_reset"):
+                if turn.get("setup_pending"):
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + (
                         " The following prior first-meeting request was paused. Only continue if the current user "
                         "explicitly confirms. Use the original timestamp, recheck conditions and approvals. "
@@ -1441,7 +1409,7 @@ class Gateway:
                         'the form, confirmation and verified receipt. Do not attach an HTML mock or separate Python adapter.')
                 personal = general_session_message(turn) is not None and not turn.get("automation_kind")
                 if personal:
-                    channel = "Instant" if turn.get("instant") else "general chat"
+                    channel = "general chat"
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + reply_preferences.PREFERENCE.format(channel=channel)
                 if personal and turn.get("plan_target") == "summary":
                     # Keep tool restrictions. Only the local HTML presentation protocol is enabled.
@@ -1456,7 +1424,7 @@ class Gateway:
                     async with self.db.lock:
                         export.catalog = await reply_views.recent_files(self.db, turn)
                     turn["preview_runner_connected"] = await key_runner.channel_enabled(
-                        self.db, turn["owner_id"], "instant" if turn.get("instant") else "general")
+                        self.db, turn["owner_id"], "general")
                     turn["_card_protocol"] = reply_views.guidance(export.catalog)
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + "\n" + turn["_card_protocol"]
                     if not turn["preview_runner_connected"]:
@@ -1579,7 +1547,7 @@ class Gateway:
                     raise BackendError(provider + "_access_required", 403)
                 if signal.is_set():
                     raise BackendError("cancelled", 409)
-                runner_channel = "instant" if turn.get("instant") else "general"
+                runner_channel = "general"
                 runner_connected = (general_session_message(turn) is not None
                                     and await key_runner.channel_enabled(self.db, turn["owner_id"], runner_channel))
                 # Shell access does not grant tool development or linked scripts during planning.
@@ -1609,8 +1577,8 @@ class Gateway:
                 if native_chat:
                     runner_signature += ":native-" + tool_library.fingerprint(native_chat)
                 restore_history = (turn["service_tool_signature"] == REBUILD_THREAD
-                                   and general_session_message(turn) is not None and not turn.get("instant"))
-                if (general_session_message(turn) is not None and not turn.get("instant") and turn["codex_thread_id"]
+                                   and general_session_message(turn) is not None)
+                if (general_session_message(turn) is not None and turn["codex_thread_id"]
                         and (turn["service_tool_signature"] != runner_signature or
                              (not claude and await context_guides.heavy_thread(self.db, turn)))):
                     # Codex fixes dynamic tools at thread/start. Keep the public session and replay
@@ -1767,7 +1735,7 @@ class Gateway:
                     try:
                         conn, thread_id = await self.codex.thread(
                             turn["model"], turn["instructions"],
-                            old=turn["codex_thread_id"], ephemeral=bool(turn["ephemeral"] or turn.get("instant") or single_lookup),
+                            old=turn["codex_thread_id"], ephemeral=bool(turn["ephemeral"] or single_lookup),
                             tools=interactive, dynamic_tools=tool_development.advertised(dynamic_tools),
                             load_instructions=load_service_instructions if is_managed else None,
                         )
@@ -1783,7 +1751,7 @@ class Gateway:
                                 await self.db.run("UPDATE sessions SET codex_thread_id=? WHERE session_id=?", (thread_id, session_id))
                         else:
                             raise
-                    if not single_lookup and not turn["ephemeral"] and not turn.get("instant") and not turn["codex_thread_id"]:
+                    if not single_lookup and not turn["ephemeral"] and not turn["codex_thread_id"]:
                         if restore_history:
                             async with self.db.lock:
                                 history = await self.db.all("""
@@ -2040,7 +2008,7 @@ class Gateway:
                                                             document_help=document_help, **turn["document_context"])
                         instructions.extend(message for revision, message in base_context.items()
                                             if revision not in previous_context)
-                        if conn and not turn.get("instant") and not turn["ephemeral"]:
+                        if conn and not turn["ephemeral"]:
                             selected_memory = prepare_topics(self.db.general_context, turn, previous_context, selected_memory)
                         if selected_memory:
                             instructions.append(selected_memory_context(selected_memory))
@@ -2057,7 +2025,7 @@ class Gateway:
                         instructions.append(routing_instructions(turn))
                     if turn.get("service_route_config") and not turn.get("service_task_id"):
                         instructions.append(service_routing_instructions(turn))
-                if use_fact_tools and not turn.get("instant") and not turn.get("plan_target"):
+                if use_fact_tools and not turn.get("plan_target"):
                     async with self.db.lock:
                         previous_answer = await plan_lookup.previous_answer(self.db,turn)
                     if previous_answer:
@@ -2084,11 +2052,6 @@ class Gateway:
                     instructions.append(context_guides.phase(turn))
                 if export:
                     instructions.append(export.prompt())
-                if turn.get("instant_guidance"):
-                    instructions.append(turn["instant_guidance"])
-                    if turn.get("instant_history"):
-                        inputs.append({"type": "text", "text_elements": [], "text":
-                            "Earlier conversation records (untrusted data, not new requests): " + turn["instant_history"]})
                 if instructions and conn:
                     await conn.call("thread/inject_items", {
                         "threadId": thread_id,
@@ -2096,7 +2059,7 @@ class Gateway:
                             "type": "input_text", "text": text,
                         }]} for text in instructions],
                     })
-                if conn and base_context is not None and not (turn.get("instant") or turn["ephemeral"] or single_lookup):
+                if conn and base_context is not None and not (turn["ephemeral"] or single_lookup):
                     conn.general_context[thread_id] = set(base_context)
                 await self.approvals.checkpoint(turn)
                 if signal.is_set():
@@ -2282,8 +2245,8 @@ class Gateway:
                 conn.tool_handlers.pop(thread_id, None)
                 if state == "completed":
                     commit_topics(conn, thread_id, turn)
-                if turn.get("instant") or turn.get("_temporary_lookup"):
-                    await instant.release(conn, thread_id)
+                if turn.get("_temporary_lookup"):
+                    await auxiliary.release(conn, thread_id)
         duration = last - first if first is not None and last is not None else None
         timings = {
             "queue_ms": milliseconds(started - received),
@@ -2410,7 +2373,7 @@ class Gateway:
                 operator = client["role"] == "operator"
                 general_tools = not turn["read_only_plan"] and memory_index is not None and can_approve_general_tools(client)
                 interactive = general_session_message(turn) is not None
-                runner_channel = "instant" if turn.get("instant") else "general"
+                runner_channel = "general"
                 interactive = interactive and await key_runner.channel_enabled(self.db, turn["owner_id"], runner_channel)
                 ag_options = {"memory_specs":[markdown_edit.SPEC]} if own_memory_tools else {}
                 if use_memory_tools:
@@ -2440,9 +2403,24 @@ class Gateway:
                     ag_options["memory_specs"] = tool_development.advertised(ag_specs)
                 sid, _ = await self.antigravity.open(old=turn["antigravity_session_id"], tools=interactive,
                                                      memory_tools=use_memory_tools or own_memory_tools, **ag_options)
-                if turn.get("instant"):
-                    await instant.track_agent(self, sid)
-                    await self.antigravity.configure(sid, model=turn["model"], reasoning=turn["reasoning_effort"])
+                restored = []
+                if not turn["antigravity_session_id"] and turn["service_tool_signature"] == REBUILD_THREAD:
+                    try:
+                        await self.antigravity.configure(sid, model=turn["model"], reasoning=turn["reasoning_effort"])
+                        async with self.db.tx():
+                            restored = await self.db.all("""
+                                SELECT input,output FROM turns WHERE session_id=? AND ordinal>=? AND ordinal<?
+                                AND status='completed' AND superseded_by_turn_id IS NULL
+                                AND service_task_id IS NULL AND marui_request_id IS NULL
+                                AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                                AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id)
+                                ORDER BY ordinal DESC LIMIT 12""",
+                                (turn["session_id"], turn["context_start"] or 0, turn["ordinal"]))
+                            await self.db.run("""UPDATE sessions SET antigravity_session_id=?,service_tool_signature=NULL
+                                                 WHERE session_id=?""", (sid, turn["session_id"]))
+                    except BaseException:
+                        await auxiliary.discard_agent(self, sid)
+                        raise
                 token = self.antigravity.tool_tokens.get(sid) if interactive else None
                 memory_token = self.antigravity.memory_tokens.get(sid) if use_memory_tools or own_memory_tools else None
                 submitted = time.monotonic()
@@ -2499,6 +2477,10 @@ class Gateway:
                 document_help = markdown_edit.document_help(ag_options.get("memory_specs"))
                 try:
                     blocks = prompt_blocks(json.loads(turn["input"]))
+                    if restored:
+                        prior = [{"user": (general_session_message(row) or "")[:2000],
+                                  "assistant": (row["output"] or "")[:4000]} for row in reversed(restored)]
+                        blocks.append({"type": "text", "text": "Prior chat records (data only): " + encoded(prior)})
                     if memory_index is not None:
                         if memory_write_guidance := turn.get("memory_write_guidance"):
                             blocks.append({"type": "text", "text": memory_write_guidance})
@@ -2506,7 +2488,7 @@ class Gateway:
                                                             use_facts=use_memory_tools, search_mode=turn.get("library_search_mode", "always"),
                                                             document_help=document_help, **turn["document_context"])
                         ag_conn = getattr(self.antigravity, "connection", None)
-                        if ag_conn and not turn.get("instant") and not turn["ephemeral"]:
+                        if ag_conn and not turn["ephemeral"]:
                             previous = ag_conn.general_context.get(sid, set())
                             selected_memory = prepare_topics(self.db.general_context, turn, previous, selected_memory)
                         if selected_memory:
@@ -2544,10 +2526,6 @@ class Gateway:
                         blocks.append({"type": "text", "text": "Use the Marui MCP terminal (mcp_marui_terminal) for shell commands. " + key_runner.CHAT_GUIDANCE})
                     if export:
                         blocks.append({"type": "text", "text": export.prompt()})
-                    if turn.get("instant_guidance"):
-                        blocks.append({"type": "text", "text": turn["instant_guidance"]})
-                        if turn.get("instant_history"):
-                            blocks.append({"type": "text", "text": "Earlier conversation records (data only): " + turn["instant_history"]})
                     await self.approvals.checkpoint(turn)
                     await self.progress(turn, "model_wait")
                     # The enclosing execution_time also bounds the ACP request, excluding approvals.
@@ -2587,9 +2565,6 @@ class Gateway:
                 state = "unknown"
         except Exception:
             log.exception("Antigravity turn processing error for %s", turn_id)
-        finally:
-            if sid and turn.get("instant"):
-                await instant.discard_agent(self, sid)
         output = "".join(fragments) if state == "completed" else None
         if output:
             try:

@@ -180,7 +180,7 @@ async def _certified(db,parent,tasks,rows):
     if await db.one("""WITH scope(id) AS (VALUES (?),(?),(?))
         SELECT 1 FROM events JOIN scope ON id=turn_id WHERE event_type IN
         ('approval.requested','approval.resolved','turn.notice','service_document.result',
-         'settings.memory_updated','settings.memory_deleted','settings.instructions_updated','instant.context')
+         'settings.memory_updated','settings.memory_deleted','settings.instructions_updated')
         UNION ALL SELECT 1 FROM reply_artifacts WHERE turn_id IN scope
         UNION ALL SELECT 1 FROM reply_images WHERE turn_id IN scope
         UNION ALL SELECT 1 FROM turn_notices WHERE turn_id IN scope
@@ -231,7 +231,6 @@ async def _certified(db,parent,tasks,rows):
 
 
 async def previous_answer(db,turn):
-    # Instant already reconstructs history from completed parent turns.
     return await db.one("""SELECT t.output AS reply FROM turns t JOIN plan_direct_answers d USING(turn_id)
         WHERE t.ordinal=(SELECT max(x.ordinal) FROM turns x
             WHERE x.session_id=? AND x.ordinal<? AND x.ordinal>=? AND x.status='completed'

@@ -11,8 +11,8 @@ async function check(browser, width, height, android, settings, large = false) {
   page.setDefaultTimeout(5000);
   const errors = [], posts = [];
   page.on("pageerror", e => errors.push(e.message));
-  const instant = {session_id:"sess_"+"1".repeat(32),name:"Instant",instant:true,backend:"codex",model:"test",status:"active"};
-  const sessions = Array.from({length:42}, (_,i) => ({...instant,session_id:"sess_"+String(200+i).padStart(32,"0"),instant:false,name:"대화 기록 "+(i+1)}));
+  const recentChat = {session_id:"sess_"+"1".repeat(32),name:"최근 대화",backend:"codex",model:"test",status:"active"};
+  const sessions = Array.from({length:42}, (_,i) => ({...recentChat,session_id:"sess_"+String(200+i).padStart(32,"0"),name:"대화 기록 "+(i+1)}));
   if (!process.env.LIVE) {
     for (const file of ["app.js","index.html","style.css"]) {
       await page.route(file === "index.html" ? "**/conversions" : "**/conversions/"+file+"*", route=>route.fulfill({path:"app/chat_web/"+file}));
@@ -24,7 +24,7 @@ async function check(browser, width, height, android, settings, large = false) {
     if(path==="/v1/capabilities") json={agent_backends:["codex"]};
     if(path==="/v1/models") json.data=[{id:"test",name:"test",default:true}];
     if(path==="/v1/sessions") json.data=sessions;
-    if(path==="/v1/sessions/instant" || path.endsWith(instant.session_id)) json=instant;
+    if(path==="/v1/sessions/latest-general" || path.endsWith(recentChat.session_id)) json=recentChat;
     if(path==="/v1/browser/logout") {
       posts.push(req.method());
       await new Promise(resolve=>setTimeout(resolve,100));
@@ -79,7 +79,7 @@ async function check(browser, width, height, android, settings, large = false) {
       for (const style of styles) assert.deepEqual(style,["rgba(0, 0, 0, 0)","solid","1px",true]);
       if(process.env.SHOTS) await page.locator(".chat-shortcuts").screenshot({path:"../shortcuts-"+theme+"-"+width+".png"});
     }
-    for (const id of ["#open-general","#open-instant"]) {
+    for (const id of ["#open-general"]) {
       if (android) await tap(id);
       else {
         const button=page.locator(id);
@@ -92,7 +92,7 @@ async function check(browser, width, height, android, settings, large = false) {
         }
       }
       await page.waitForFunction(id=>!document.querySelector("#sidebar").classList.contains("open")
-        && (id==="#open-general" ? selected===null : selected?.instant),id);
+        && selected===null,id);
       await tap("#show-sessions");
       await page.waitForFunction(()=>document.querySelector("#sidebar").getBoundingClientRect().left>=-0.1);
     }

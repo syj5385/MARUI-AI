@@ -28,18 +28,12 @@ final class Automation {
         Page p = new Page(a, "예약 및 자동 메시지");
         LinearLayout box = p.cardList();
         p.cardRow(box, "예약 관리", () -> list(""));
-        p.cardRow(box, "AI 자율 발화", () -> preferences(Section.AI));
         p.cardRow(box, "실행 설정", () -> preferences(Section.EXECUTION));
         p.cardRow(box, "예약 실행 내역", () -> new ResultCenter(c).list());
         p.cardRow(box, "Gateway 실행 기록", () -> history("all", 0));
     }
 
     enum Section {
-        AI("AI 자율 발화",
-                "Instant에서만 동작합니다. 판단 시 모델 사용량이 발생할 수 있습니다. 시간은 한국 기준입니다.",
-                "proactive Instant에서 AI 자율 발화 허용|start 허용 시작|end 허용 종료"
-                        + "|maximum 하루 최대 횟수|gap 최소 간격 (분)|interval 판단 주기 (분)"
-                        + "|recent 최근 대화 활용|memory 장기기억 활용|wait_reply 미응답 시 추가 발화 중지"),
         EXECUTION("실행 설정",
                 "예약 메시지의 실행과 기록 보관 방식을 설정합니다.",
                 "enabled 예약 메시지 사용|chat 대화에서 예약 관리 허용|missed 놓친 예약 처리"
@@ -75,9 +69,7 @@ final class Automation {
                         } else if (settings.opt(key) instanceof Boolean)
                             flags.put(
                                     key,
-                                    key.equals("proactive")
-                                            ? p.toggle(label, settings.optBoolean(key), null)
-                                            : p.check(label, settings.optBoolean(key), null));
+                                    p.check(label, settings.optBoolean(key), null));
                         else
                             inputs.put(
                                     key,
@@ -85,34 +77,6 @@ final class Automation {
                                             label,
                                             str(settings, key),
                                             settings.opt(key) instanceof Number));
-                    }
-                    if (section == Section.AI) {
-                        p.heading("자율 발화 지침");
-                        TextView note = p.text(Markdown.display(str(settings, "guidance")));
-                        p.row(
-                                "지침 편집",
-                                () ->
-                                        Page.edit(
-                                                a,
-                                                "자율 발화 지침",
-                                                str(settings, "guidance"),
-                                                2000,
-                                                (editor, s) ->
-                                                        editor.save(
-                                                                () ->
-                                                                        api.put(
-                                                                                A
-                                                                                        + "/settings/guidance",
-                                                                                obj("guidance", s)),
-                                                                r -> {
-                                                                    try {
-                                                                        settings.put("guidance", s);
-                                                                    } catch (Exception ignored) {
-                                                                    }
-                                                                    note.setText(
-                                                                            Markdown.display(s));
-                                                                    editor.close();
-                                                                })));
                     }
                     saveOptions(p, settings, flags, inputs, section == Section.EXECUTION ? missed : null);
                 });
@@ -264,7 +228,7 @@ final class Automation {
 
             if (settings.has("notify_requested") || settings.has("notify_shared")
                     || settings.has("notify_schedule") || settings.has("notify_tool")
-                    || settings.has("notify_direct") || settings.has("notify_approval") || settings.has("notify_ai")) {
+                    || settings.has("notify_direct") || settings.has("notify_approval")) {
                 p.sectionLabel("Android 알림 종류");
                 activeCard[0] = p.cardList();
                 option.accept("notify_requested", "AI 직접 알림");
@@ -273,16 +237,6 @@ final class Automation {
                 option.accept("notify_tool", "예약 도구 실행 결과");
                 option.accept("notify_direct", "즉시 실행 도구 결과");
                 option.accept("notify_approval", "승인 요청");
-                option.accept("notify_ai", "AI 자율 발화");
-                if (settings.has("notify_ai") && !settings.optBoolean("proactive")) {
-                    p.cardRow(
-                            activeCard[0],
-                            "AI 자율 발화 · 꺼짐",
-                            "현재 꺼져 있음",
-                            "켜러 가기 ›",
-                            true,
-                            () -> preferences(Section.AI));
-                }
                 hint(p, "같은 Gateway 키로 연결한 Android 기기에 즉시 적용됩니다.");
             }
 
@@ -715,10 +669,10 @@ final class Automation {
                                         + category
                                         + (before > 0 ? "&before=" + before : "")),
                 result -> {
-                    List<String> codes = Arrays.asList("all", "scheduled", "proactive", "failed");
+                    List<String> codes = Arrays.asList("all", "scheduled", "failed");
                     p.select(
                             "필터",
-                            Arrays.asList("전체", "예약", "자율 발화", "실패 및 재시도"),
+                            Arrays.asList("전체", "예약", "실패 및 재시도"),
                             codes.indexOf(category),
                             i -> {
                                 p.close();

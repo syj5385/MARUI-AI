@@ -186,7 +186,7 @@ async def page(service, owner, after):
         if not r["allowed"] or r["ephemeral"] or r["status"] in ("closed","unavailable") or r["created"] < now-3600:
             continue
         kind = r["kind"] or ""
-        if (quiet(cfg, now) or quiet(cfg, r["created"])) and (not cfg.exception or not r["notice"] or kind == "proactive"):
+        if (quiet(cfg, now) or quiet(cfg, r["created"])) and (not cfg.exception or not r["notice"]):
             continue
         failed = r["failed"]
         if r["shared_alert"]:
@@ -219,8 +219,6 @@ async def page(service, owner, after):
                 continue
             if r["requested"] is not None:
                 enabled, text = cfg.notify_requested and r["requested"], "예약 결과가 도착했습니다."
-            elif kind == "proactive":
-                enabled, text = cfg.notify_ai, "새 AI 메시지가 도착했습니다."
             elif kind.startswith("tool_"):
                 enabled, text = cfg.notify_tool, "예약 도구 실행 결과를 확인하세요."
             else:

@@ -207,10 +207,10 @@ def test_prototype_ui_structure_and_home_suggestions():
     assert "/conversions/marui-logo.png?v=ye-logo-1" in key_css
 
     # Bottom sheet model picker + horizontal pill tabs
-    assert 'id="model-dialog" class="decision-dialog model-dialog sheet-dialog"' in html
+    assert 'id="model-dialog" class="model-dialog sheet-dialog"' in html
     assert 'class="sheet-handle"' in html
-    assert 'id="instant-minutes-pills"' in html
-    assert 'id="instant-limit-pills"' in html
+    assert 'id="instant-minutes-pills"' not in html
+    assert 'id="instant-limit-pills"' not in html
 
     # Settings hub card-list structure + calendar two-card layout
     assert 'class="settings-group card-list"' in html
@@ -271,11 +271,11 @@ def test_second_feedback_batch_in_web_ui():
     assert "dialog.preview-viewer:not(.is-full)" in css
     assert ".tool-player" in css and "border-radius: 16px" in css
 
-    # Renamed menus: 대화 세션 & 기억문서; Instant model & context sections hidden
+    # Renamed menus: 대화 세션 & 기억문서; retired model and context sections removed
     assert "<span>대화 세션</span>" in html
     assert "일반 &amp; Instant 대화 세션" not in html
     assert 'id="general-memory-heading" class="common-section-title">기억문서<' in html
-    assert 'aria-labelledby="instant-session-heading" hidden' in html
+    assert 'aria-labelledby="instant-session-heading" hidden' not in html
     assert 'general: "대화 세션"' in app_js
 
     # Memory folders collapsed by default

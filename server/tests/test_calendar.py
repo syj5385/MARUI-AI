@@ -44,7 +44,7 @@ async def test_personal(server):
 
 
 async def test_direct(server,monkeypatch,manual_queue):
-    path,instant,spec=await prepare(server,monkeypatch)
+    path,unrelated,spec=await prepare(server,monkeypatch)
     key=await create(server,path,{**spec,"repeat":"interval","interval_minutes":1,"limit":3})
     month=cal.stamp(cal.local(time.time()+7200))[:7]
     rows=(await call(server,month=month))["items"]
@@ -58,8 +58,6 @@ async def test_agent_and_alert(server):
     path = await session(server)
     sid = path.split("/")[-1]
     db=server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE sessions SET instant=1 WHERE session_id=?",(sid,))
     turn = dict(await db.one("SELECT * FROM sessions WHERE session_id=?",(sid,)),input=json.dumps("일정 등록해 줘"))
     start = cal.local(time.time()+3600)
     spec = dict(title="병원",start=cal.stamp(start),end=cal.stamp(start+timedelta(hours=1)),reminder=10)
@@ -78,7 +76,7 @@ async def test_agent_and_alert(server):
 async def test_calendar_chat_dispatch(server,monkeypatch):
     async def classify(*args,**kwargs):
         return '{"action":"none"}'
-    monkeypatch.setattr(schedules.instant,"auxiliary",classify)
+    monkeypatch.setattr(schedules.auxiliary,"auxiliary",classify)
     path=await session(server,model="test")
     r=await server.post(path+"/chat",headers=KEY,json={"message":"calendar-probe "+json.dumps(EVENT)})
     assert r.is_success,r.text
@@ -100,7 +98,7 @@ async def test_split_and_rollback(server):
 
 
 async def test_move_reminder_delete_and_filter(server,monkeypatch,manual_queue):
-    path,instant,tool=await prepare(server,monkeypatch)
+    path,unrelated,tool=await prepare(server,monkeypatch)
     schedule_id=await create(server,path,tool)
     now=cal.local(time.time())+timedelta(days=3)
     event=dict(title="약속",start=cal.stamp(now),end=cal.stamp(now+timedelta(hours=1)),reminder=30)

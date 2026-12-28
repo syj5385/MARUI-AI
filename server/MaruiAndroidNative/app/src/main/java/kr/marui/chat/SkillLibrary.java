@@ -81,7 +81,7 @@ final class SkillLibrary {
                         JSONObject first = items.get(0);
                         String name = str(first, "skill_name", str(first, "name"));
                         String channel =
-                                str(first, "channel").equals("instant") ? "Instant" : "일반 대화";
+                                "일반 대화";
                         p.row(
                                 name,
                                 channel + " · " + str(first, "title") + " · " + items.size() + "개",
@@ -168,8 +168,8 @@ final class SkillLibrary {
                     report = data;
                     channels.clear();
                     channelNames.clear();
-                    channels.addAll(Arrays.asList("", "general", "instant"));
-                    channelNames.addAll(Arrays.asList("전체 채널", "일반 대화", "Instant"));
+                    channels.addAll(Arrays.asList("", "general"));
+                    channelNames.addAll(Arrays.asList("전체 채널", "일반 대화"));
                     for (JSONObject s : rows(data, "services")) {
                         channels.add("service:" + str(s, "registration_id"));
                         channelNames.add(str(s, "name"));
@@ -205,7 +205,7 @@ final class SkillLibrary {
                     kind.equals("native")
                             ? "Gateway 내장"
                             : (kind.equals("mcp") ? "MCP · " : "스킬 · ") + str(tool, "source");
-            if (kind.equals("native")) scopes.addAll(Arrays.asList("general", "instant"));
+            if (kind.equals("native")) scopes.addAll(Arrays.asList("general"));
             else if (tool.optBoolean("general_allowed")) {
                 JSONArray links = arr(rule, "links");
                 for (int i = 0; i < links.length(); i++) scopes.add(links.optString(i));
@@ -523,8 +523,7 @@ final class SkillLibrary {
                                         JSONObject rule =
                                                 new JSONObject(e.rule.toString()).put("key", mode);
                                         if (disable) {
-                                            rule.put("general", "disabled")
-                                                    .put("instant", "disabled");
+                                            rule.put("general", "disabled");
                                             JSONObject services = child(rule, "services");
                                             for (Iterator<String> keys = services.keys();
                                                     keys.hasNext(); )

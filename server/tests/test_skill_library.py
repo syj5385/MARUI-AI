@@ -23,7 +23,7 @@ async def later(flow, sid=None, name="next"):
     return dev.Development(flow.gateway,dict(flow.turn,session_id=sid,turn_id=name),asyncio.Event())
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_grant_across_turns_only_in_source_session(server,monkeypatch,channel):
     flow=await context(server,channel)
     sid=flow.turn["session_id"]
@@ -46,14 +46,11 @@ async def test_grant_across_turns_only_in_source_session(server,monkeypatch,chan
         assert not ok and json.loads(raw)["error"]=="skill_edit_denied"
     assert len(calls)==2
     async with db.tx():
-        if channel=="instant":
-            await session_skills.clear(db,"first",sid)
-        else:
-            await db.run("UPDATE sessions SET status='closed' WHERE session_id=?",(sid,))
+        await db.run("UPDATE sessions SET status='closed' WHERE session_id=?",(sid,))
     assert not await db.one("SELECT * FROM skill_session_grants")
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_package_expansion_and_promotion(server,monkeypatch,channel):
     flow=await context(server,channel)
     db=flow.db
@@ -128,7 +125,7 @@ async def test_upgrade_v53_reopen(tmp_path):
         db=Store(tmp_path/"upgrade")
         await db.open()
         try:
-            assert (await db.one("PRAGMA user_version"))["user_version"]==55
+            assert (await db.one("PRAGMA user_version"))["user_version"]==56
             assert (await session_skills.load(db,"chat","general"))==[first.skill]
             assert len(await db.all("SELECT * FROM temporary_scripts"))==1
             assert len(await db.all("SELECT * FROM session_skill_versions"))==1
@@ -172,7 +169,7 @@ async def test_reinstall_invalidates_pending_approval(server,monkeypatch):
     assert not await flow.db.one("SELECT * FROM skill_session_grants")
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_instruction_only_build_and_publish(server,channel):
     flow=await context(server,channel)
     ok,raw=await flow.call(dict(action="skill_create",name="보고서",instructions="결론부터 작성합니다."))

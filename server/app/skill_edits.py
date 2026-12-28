@@ -362,7 +362,7 @@ async def prepare(flow,args):
 def summary(edit):
     scope=edit.scope
     lines=[edit.before["name"]+" · "+scope["purpose"],
-           "적용 범위 · "+", ".join("일반 대화" if ch=="general" else "Instant" for ch in scope["channels"])]
+           "적용 범위 · "+("일반 대화" if scope["channels"] else "")]
     for tool in scope["tools"].values():
         lines.append(tool["name"]+" · "+(", ".join(tool["operations"]) or "SDK 없음")
                      +(" · 계정 입력 변경" if tool["account_changed"] else ""))
@@ -511,11 +511,11 @@ async def document_target(db,owner,sid,skill_id,version,channel=None):
     """Both UI and foreground promotion operate on one owner, session and exact revision."""
     from . import keys
     row=await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.claude_access,c.antigravity_access,
-        s.backend,s.instant FROM sessions s JOIN clients c USING(owner_id)
+        s.backend FROM sessions s JOIN clients c USING(owner_id)
         WHERE owner_id=? AND session_id=? AND c.enabled AND s.status IN ('active','idle')
         AND NOT s.ephemeral AND s.service_connection_id IS NULL AND s.managed_service_id IS NULL""",(owner,sid))
     require(row and keys.can_approve_general_tools(row) and row[row["backend"]+"_access"])
-    ch="instant" if row["instant"] else "general"
+    ch="general"
     cfg=await tool_policy.settings(db,owner)
     require(channel in (None,ch) and tool_policy.mode(cfg,"gateway.tool_develop",ch)!="disabled")
     catalog=await skill_files.load(db,owner)

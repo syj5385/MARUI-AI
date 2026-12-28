@@ -11,16 +11,15 @@ from test_gateway import KEY, OTHER, server, session
 pytestmark=pytest.mark.asyncio
 
 
-async def editor(server, instant=False, message="앞으로 이 규칙들을 적용해 줘.", **flags):
-    sid=((await server.post("/v1/sessions/instant",headers=KEY)).json()["session_id"] if instant
-         else (await session(server)).split("/")[-1])
+async def editor(server, message="앞으로 이 규칙들을 적용해 줘.", **flags):
+    sid=((await session(server)).split('/')[-1])
     gateway=server.gateway
     db=gateway.db
     async with db.tx():
         await db.run("INSERT INTO turns(turn_id,session_id,status,request_id,input,created_at) VALUES('fixture',?,'running','test',?,1)",(sid,json.dumps(message)))
         row=await db.one("SELECT * FROM turns WHERE turn_id='fixture'")
         db.general_context.ensure_documents("first")
-    turn=dict(row,owner_id="first",instant=instant,**flags)
+    turn=dict(row,owner_id="first",**flags)
     signal=asyncio.Event()
     async def call(action,path=None,**values):
         args=dict(scope="shared",action=action)|values
@@ -33,10 +32,9 @@ async def editor(server, instant=False, message="앞으로 이 규칙들을 적�
     return call,signal,db.general_context.scope("first")
 
 
-@pytest.mark.parametrize("instant",[False,True])
 @pytest.mark.parametrize("phase",[{},{"read_only_plan":True,"plan_mode":True},{"plan_target":"general"},{"plan_target":"summary","read_only_plan":True}])
-async def test_batch_links_history_and_plan(server,instant,phase):
-    call,signal,root=await editor(server,instant,**phase)
+async def test_batch_links_history_and_plan(server,phase):
+    call,signal,root=await editor(server,**phase)
     rev=(await call("read","AGENTS.md"))["revision"]
     name="업무 자료/정산.md"
     changes=[dict(action="create",path=name,content="가"*25000)]+[
@@ -65,9 +63,8 @@ async def test_batch_links_history_and_plan(server,instant,phase):
     assert not server.gateway.approvals.pending
 
 
-@pytest.mark.parametrize("instant",[False,True])
-async def test_conflicts_cancel_and_read_boundary(server,instant):
-    call,signal,root=await editor(server,instant)
+async def test_conflicts_cancel_and_read_boundary(server):
+    call,signal,root=await editor(server)
     file=root/"MEMORY.md"
     file.write_text("first\nfirst\n")
     latest=(await call("list"))["files"]
@@ -192,9 +189,8 @@ async def test_search_requires_non_blank_query_and_keeps_other_actions_available
         assert "error" not in await call(action, **args)
 
 
-@pytest.mark.parametrize("instant", [False, True])
-async def test_shared_memory_sections_create_read_edit_and_conflict(server, instant):
-    call, _, root = await editor(server, instant)
+async def test_shared_memory_sections_create_read_edit_and_conflict(server):
+    call, _, root = await editor(server)
     path = "knowledge/lighting.md"
     contents = ('---\r\ndescription: "Room lights"\r\n---\r\n'
                 '# 조명\r\n## 상태\r\n현재 밝기는 20입니다.\r\n'
@@ -281,8 +277,7 @@ async def test_shared_memory_section_continuation_and_legacy_fallback(server):
     assert denied["error"] == "document_section_offset_out_of_range"
 
 
-@pytest.mark.parametrize("instant", [False, True])
-async def test_chat_can_update_memory_through_a_section(server, instant, monkeypatch):
+async def test_chat_can_update_memory_through_a_section(server, monkeypatch):
     from app import schedules
 
     async def choose_memory(*args, **kwargs):
@@ -295,20 +290,18 @@ async def test_chat_can_update_memory_through_a_section(server, instant, monkeyp
         calls.append(args["action"])
         return await run(service, turn, signal, args)
 
-    monkeypatch.setattr(schedules.instant, "auxiliary", choose_memory)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", choose_memory)
     monkeypatch.setattr(service_documents, "run", observe)
     context = server.gateway.db.general_context
     context.write_markdown("first", "MEMORY.md", "## 조명\n기존 밝기 20\n## 다른 방\n유지할 내용\n")
-    path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-            if instant else await session(server, model="test"))
+    path = (await session(server, model='test'))
     response = await server.post(path + "/chat", headers=KEY, json={"message": "조명 섹션의 밝기를 40으로 기억해줘."})
     assert response.is_success, response.text
     assert calls == ["read_section", "update"]
     assert context.markdown("first", "MEMORY.md") == "## 조명\n기존 밝기 40\n## 다른 방\n유지할 내용\n"
 
 
-@pytest.mark.parametrize("instant", [False, True])
-async def test_selected_sections_in_one_parallel_batch(server, instant, monkeypatch):
+async def test_selected_sections_in_one_parallel_batch(server, monkeypatch):
     from app import schedules
 
     name = "knowledge/devices.md"
@@ -331,13 +324,9 @@ async def test_selected_sections_in_one_parallel_batch(server, instant, monkeypa
         await asyncio.wait_for(ready.wait(), 3)
         return await run(service, turn, signal, args)
 
-    monkeypatch.setattr(schedules.instant, "auxiliary", choose_memory)
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", choose_memory)
     monkeypatch.setattr(service_documents, "run", observe)
-    if instant:
-        sid = (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
-        path = "/v1/sessions/" + sid
-    else:
-        path = await session(server, model="test")
+    path = await session(server, model="test")
     response = await server.post(path + "/chat", headers=KEY, json={"message": "기기 ID와 조명 목록, 조회 방법을 알려줘."})
     assert response.is_success, response.text
     assert sorted(calls) == [("read_section", i) for i in (2, 3, 4)]

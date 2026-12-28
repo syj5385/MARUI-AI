@@ -9,7 +9,7 @@ const dialog = el("key-dialog");
 const endpoint = "/v1/admin";
 const backendNames = { codex: "Codex", antigravity: "Antigravity", claude: "Claude Code" };
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
-const INSTRUCTIONS_PLACEHOLDER = "일반 대화와 Instant에 적용할 지침을 작성하세요.";
+const INSTRUCTIONS_PLACEHOLDER = "일반 대화에 적용할 지침을 작성하세요.";
 
 const markdown = typeof window.markdownit === "function"
   ? window.markdownit({ html: false, linkify: false, breaks: true })

@@ -23,7 +23,7 @@ async def offline(runtime, owner, payload, wheels):
     return env["run"](payload["input"])
 
 
-@pytest.mark.parametrize("channel",["general","instant","service"])
+@pytest.mark.parametrize("channel",["general","service"])
 @pytest.mark.parametrize("fault",["timeout","backend_unavailable","context_unavailable","empty_response"])
 async def test_first_failure_survives_repair(server,monkeypatch,channel,fault):
     flow=await context(server,channel)
@@ -43,7 +43,7 @@ async def test_first_failure_survives_repair(server,monkeypatch,channel,fault):
         if fault=="context_unavailable":
             raise KeyError(marker)
         return "   "
-    monkeypatch.setattr(dev.instant,"auxiliary",broken)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",broken)
     ok,raw=await flow.call(dict(ARGS,scope="session",source=f"def run(args): raise ValueError('{marker}')"))
     err=json.loads(raw)
     assert not ok and err["error"]=="tool_test_failed",err
@@ -74,7 +74,7 @@ async def test_repaired_code_must_pass_both_suites(server,monkeypatch):
     async def fix(*args,**kw):
         return next(results)
     monkeypatch.setattr(tool_testing,"isolated",verify)
-    monkeypatch.setattr(dev.instant,"auxiliary",fix)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",fix)
     result=await dev.validate_candidate(flow.gateway,flow.turn,first,2,extra)
     assert calls==[2,3,2,2,3]
     assert result["first_failure"]["suite"]=="regression"
@@ -88,12 +88,12 @@ async def test_repaired_code_must_pass_both_suites(server,monkeypatch):
 
 
 async def test_new_failure_does_not_overwrite_first(server,monkeypatch):
-    flow=await context(server,"instant")
+    flow=await context(server,"general")
     item=dev.make(flow.owner,dict(ARGS,source="def run(args): return {'sum':4}"))
     original=item.version
     async def invalid(*a,**kw):
         return "def broken("
-    monkeypatch.setattr(dev.instant,"auxiliary",invalid)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",invalid)
     monkeypatch.setattr(tool_testing,"isolated",offline)
     with pytest.raises(SheetsMcpError) as err:
         await dev.validate_candidate(flow.gateway,flow.turn,item,1,[{"input":{"n":3},"expected":{"sum":5}}])
@@ -113,7 +113,7 @@ async def test_time_budget_and_cancel(server,monkeypatch):
     item=dev.make(flow.owner,dict(ARGS,source="def broken("))
     async def cancel(*a,**kw):
         raise BackendError("cancelled",409)
-    monkeypatch.setattr(dev.instant,"auxiliary",cancel)
+    monkeypatch.setattr(dev.auxiliary,"auxiliary",cancel)
     with pytest.raises(SheetsMcpError) as err:
         await dev.validate_candidate(flow.gateway,flow.turn|{"repair_deadline":loop.time()+10},item,3)
     assert err.value.detail["repair"]["status"]=="budget_exhausted"
@@ -122,7 +122,7 @@ async def test_time_budget_and_cancel(server,monkeypatch):
     assert len(await flow.db.all("SELECT * FROM tool_check_diagnostics"))==2
 
 
-@pytest.mark.parametrize("channel",["general","instant"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_extra_file_mock_without_publishing_or_using_secrets(server,monkeypatch,channel):
     flow=await context(server,channel)
     monkeypatch.setattr(tool_testing,"isolated",offline)

@@ -89,7 +89,7 @@ async def test_runner(server,tmp_path,monkeypatch,mode):
                 await db.run("UPDATE clients SET runner_enabled=1 WHERE owner_id='first'")
                 await db.run("INSERT INTO runner_channels VALUES('first','general',1)")
             cfg=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
-            assert (await save(server,cfg,{script.tool_id:{"links":["general","instant"],"key":"on_demand"}})).is_success
+            assert (await save(server,cfg,{script.tool_id:{"links":["general"],"key":"on_demand"}})).is_success
             args=dict(tool_id=script.tool_id,version=script.version,target="device")
             response=await server.post(path+"/chat",headers=KEY,json={"message":"test-secure-native "+encoded(args),
                 "attachments":[file("document","synthetic.xlsx",locked_book())]})

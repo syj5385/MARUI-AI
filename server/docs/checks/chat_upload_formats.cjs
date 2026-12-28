@@ -8,7 +8,7 @@ const session = (n, name, extra = {}) => ({
   session_id: "sess_" + String(n).repeat(32), name, status: "active",
   backend: "codex", model: "test", ...extra,
 });
-const instant = session(1, "Instant", { instant: true });
+const recentChat = session(1, "최근 대화", { });
 const first = session(2, "첫 대화"), second = session(3, "다음 대화");
 const service = session(4, "서비스 기록", { channel_type: "managed_service" });
 const sessions = [first, second, service];
@@ -34,7 +34,7 @@ async function check(browser, android) {
   }
   await page.route("**/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
-    const item = [instant, ...sessions].find(s => path.split("/")[3] === s.session_id);
+    const item = [recentChat, ...sessions].find(s => path.split("/")[3] === s.session_id);
     let json = { data: [], next_offset: null, services: [], settings: {} };
     if (path === "/v1/settings/general/attachment-limit") {
       assert.equal(route.request().method(), "PUT");
@@ -59,7 +59,7 @@ async function check(browser, android) {
       }
       json = { turn_id: "turn_test", status: "completed", message: { content: item.name + " 새 응답" } };
     }
-    if (path === "/v1/sessions/instant") json = instant;
+    if (path === "/v1/sessions/latest-general") json = recentChat;
     if (item && path.endsWith(item.session_id)) json = item;
     if (item && path.endsWith("/history")) json.data = [{ status: "completed", message: { content: item.name + " 답변" } }];
     return route.fulfill({ json });
@@ -70,7 +70,7 @@ async function check(browser, android) {
   };
   const all = Object.entries(groups).flatMap(([kind, extensions]) => extensions.map(ext => ({ext,kind})));
   await page.goto(chat);
-  await page.getByText("Instant 답변", {exact:true}).waitFor();
+  await page.getByText("최근 대화 답변", {exact:true}).waitFor();
   assert.equal(await page.locator("#file-input").getAttribute("accept"), null);
   const click = selector => android ? page.tap(selector) : page.click(selector);
   await click("#show-sessions");
@@ -90,7 +90,7 @@ async function check(browser, android) {
   assert(await page.locator("#display-settings-panel").evaluate(p=>p.scrollWidth<=p.clientWidth+1));
   await click("#close-chat-settings");
   await page.reload();
-  await page.getByText("Instant 답변", {exact:true}).waitFor();
+  await page.getByText("최근 대화 답변", {exact:true}).waitFor();
   await page.locator("#file-input").setInputFiles([
     {name:"README",mimeType:"application/octet-stream",buffer:Buffer.alloc(524288)},
     {name:"data.bin",mimeType:"application/octet-stream",buffer:Buffer.alloc(524289)}
