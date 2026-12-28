@@ -642,6 +642,53 @@ public class ServerUpdateTest {
         root.getViewTreeObserver().dispatchOnPreDraw();
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void lastIntentHoldsItsPositionDuringStreaming() throws Exception {
+        a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+        a.findViewById(R.id.login).setVisibility(View.GONE);
+        a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+        chat.current = obj("session_id", second, "backend", "codex");
+        chat.update(obj("turn_id","one","status","completed","input",obj("content","집 조명 상태"),
+                "message",obj("content","거실 조명이 켜져 있습니다.")));
+        layoutChat();
+        JSONObject message = obj("content","확인 중");
+        JSONObject turn = obj("turn_id","two","status","running","input",obj("content","1월 생활비를 조회해 줘."),
+                "created_at","2026-12-28T09:59:00Z","message",message);
+        chat.update(turn);
+        chat.bottom();
+        layoutChat();
+        turn.put("intent_chip",obj("title","1월 생활비 조회","icon","money",
+                "keywords",new JSONArray().put("1월").put("생활비").put("추가")));
+        turn.put("_workJobs",new JSONArray().put(obj("name","자료 조회","job_id","a","status","running"))
+                .put(obj("name","분류 확인","job_id","b","status","running")));
+        chat.update(turn);
+        layoutChat();
+        View row = chat.history.findViewByPosition(1);
+        LinearLayout pin = row.findViewById(R.id.intentHeader);
+        LinearLayout card = (LinearLayout)pin.getChildAt(0);
+        assertEquals(2, ((ViewGroup)((ViewGroup)card.getChildAt(1)).getChildAt(1)).getChildCount());
+        assertEquals(chat.list.getPaddingTop(),row.getTop());
+        assertNull(pin.getOutlineProvider());
+        RenderTest.capture(a.findViewById(R.id.root),"intent-running");
+        ((LinearLayout)card.getChildAt(0)).getChildAt(1).performClick();
+        layoutChat();
+        RenderTest.capture(a.findViewById(R.id.root),"intent-open");
+        ((LinearLayout)card.getChildAt(0)).getChildAt(1).performClick();
+        layoutChat();
+        chat.list.scrollBy(0,-80);
+        assertTrue(chat.history.findViewByPosition(1).getTop()>chat.list.getPaddingTop());
+        chat.list.scrollBy(0,10000);
+        for(int n:new int[]{2,5,20,40,60}) {
+            message.put("content","항목을 확인하고 있습니다.\n".repeat(n));
+            chat.transcript.updateWork(1);
+            layoutChat();
+            row = chat.history.findViewByPosition(1);
+            assertEquals(chat.list.getPaddingTop(),row.getTop()+row.findViewById(R.id.intentHeader).getY(),1f);
+        }
+    }
+
     private void assertBottom() {
         View last = chat.list.getChildAt(chat.list.getChildCount() - 1);
         assertEquals(

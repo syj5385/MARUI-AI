@@ -533,15 +533,48 @@ public class PreviewTest {
             View original = selected.web;
             selected.root.findViewById(R.id.previewExpand).performClick();
             assertSame(selected.expanded.body, selected.body.getParent());
-            assertSame(sibling.root, sibling.body.getParent());
+            assertSame(sibling.inline, sibling.body.getParent());
             assertNull(sibling.expanded);
             assertTrue(root.findViewById(R.id.answerBlocks).isAttachedToWindow());
             selected.expanded.close();
             await(() -> selected.expanded == null);
-            assertSame(selected.root, selected.body.getParent());
+            assertSame(selected.inline, selected.body.getParent());
             assertSame(original, selected.web);
         }
         assertTrue(api.writes.isEmpty());
+    }
+
+    @Test
+    public void portraitPreviewLimit() throws Exception {
+        checkInlineLimit();
+    }
+
+    @Test
+    @Config(qualifiers = "ko-rKR-w844dp-h390dp-land-mdpi")
+    public void landscapePreviewLimit() throws Exception {
+        checkInlineLimit();
+    }
+
+    private void checkInlineLimit() throws Exception {
+        Previews.Card card = new Previews.Card(cards,obj("name","chart.html","url",path)) {};
+        card.mount(parent);
+        View content = new View(a);
+        card.body.addView(content,-1,1400);
+        card.status("");
+        card.root.measure(View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        card.root.layout(0,0,card.root.getMeasuredWidth(),card.root.getMeasuredHeight());
+        assertEquals(390,card.root.getWidth());
+        assertEquals(390,card.root.getHeight());
+        assertTrue(((View)card.inline.getParent()).canScrollVertically(1));
+        card.root.findViewById(R.id.previewExpand).performClick();
+        assertTrue(card.expanded.isFullscreen(844));
+        assertSame(card.expanded.body,card.body.getParent());
+        assertSame(content,card.body.getChildAt(0));
+        card.expanded.close();
+        await(() -> card.expanded == null);
+        assertSame(card.inline,card.body.getParent());
+        assertSame(content,card.body.getChildAt(0));
     }
 
     @Test

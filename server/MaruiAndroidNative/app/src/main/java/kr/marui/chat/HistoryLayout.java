@@ -61,6 +61,20 @@ final class HistoryLayout extends LinearLayoutManager {
         scrollToPositionWithOffset(position, offset);
     }
 
+    // Give only the last question the unused viewport space. As the answer grows,
+    // the empty space shrinks, keeping the header fixed without a scroll animation.
+    @Override
+    public void measureChildWithMargins(View child, int widthUsed, int heightUsed) {
+        if (child instanceof MessageLayout row) {
+            RecyclerView.LayoutParams lp = (RecyclerView.LayoutParams) child.getLayoutParams();
+            int room = getHeight() - getPaddingTop() - getPaddingBottom() - lp.topMargin - lp.bottomMargin;
+            int min = row.rail != null && getPosition(row) == getItemCount() - 1
+                    ? Math.max(0, room) : 0;
+            if (row.getMinimumHeight() != min) row.setMinimumHeight(min);
+        }
+        super.measureChildWithMargins(child, widthUsed, heightUsed);
+    }
+
     @Override
     public void onLayoutChildren(RecyclerView.Recycler recycler, RecyclerView.State state) {
         if (state.isPreLayout()) {
@@ -85,6 +99,11 @@ final class HistoryLayout extends LinearLayoutManager {
             // scrollToPosition alone aligns an oversized row to its start.
             if (row != null && bottom(row) > previousEnd)
                 scrollVerticallyBy(bottom(row) - previousEnd, recycler, state);
+        }
+        // Internal bottom-follow scrolls can move a row without calling RecyclerView.onScrolled.
+        // Resolve the pinned position after those offsets and before the next draw.
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof MessageLayout message) message.pinHeader();
         }
     }
 }

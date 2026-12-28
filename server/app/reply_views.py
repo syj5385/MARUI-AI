@@ -57,7 +57,9 @@ include "preview":true in its MARUI_FILE header. Start the answer with that bloc
 Put the user-facing text on a new line AFTER the last END_MARUI_FILE delimiter. Never announce display.
 Check attachment errors and repair before replying. Do not repeat external writes to retry display. For an existing tool output, emit an empty MARUI_FILE block
 with {"display":"exact filename"}. The chat applies a device-local width ratio to every inline preview,
-including existing previews with width hints. Never assume a fixed size or add a width slider to the card.
+including existing previews with width hints. Chat caps both dimensions of an inline visualization
+at the shorter screen edge and handles scrolling. Expand uses the same content full screen.
+Never assume a fixed size or add a width slider to the card.
 Put a chart and legend side by side only when space permits. Let all content determine height.
 Wrap labels, stack fields and scale media proportionally. Do not clip content or add vertical scroll regions.
 The final Markdown answer stays inline. Chat provides 펼치기 and back for each expandable preview. Do not duplicate these controls or resize the document to fit. For reuse use {"reuse":"exact recent ref"} with an empty body. Supported

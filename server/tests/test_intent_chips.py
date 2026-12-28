@@ -41,7 +41,7 @@ def test_chip_metadata_is_optional_and_bounded():
     assert intent_chips.clean({"title": []}) is None
     assert intent_chips.clean({"title": "x"*41}) is None
     assert intent_chips.clean({"title":"a","icon":[], "keywords":["a","a",1,"b","c","d","e","f"]}) == {
-        "title":"a","icon":"chat","keywords":list("abcde")}
+        "title":"a","icon":"chat","keywords":list("ab")}
 
 
 @pytest.mark.asyncio

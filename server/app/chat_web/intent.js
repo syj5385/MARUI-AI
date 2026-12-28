@@ -43,7 +43,9 @@ const intentTimeline = (() => {
     const label = title(e);
     e.label.textContent = label;
     e.path.setAttribute("d", faces[e.chip?.icon] || faces.chat);
-    e.tags.replaceChildren(...(e.chip?.keywords || []).slice(0,5).map(w => node("span","",w)));
+    e.tags.replaceChildren(...(e.chip?.keywords || []).slice(0,2).map(w => node("span","",w)));
+    e.mark.replaceChildren(svgIcon([e.folded ? "M5 12h14M12 5v14" : "M5 12h14"],18));
+    e.arrow.setAttribute("d", e.open ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7");
     e.raw.setAttribute("aria-expanded", String(e.open));
     e.raw.setAttribute("aria-label", label + (e.open ? " 원문 접기" : " 원문 펼치기"));
     e.original.hidden = !e.open && !e.group.classList.contains("intent-follow");
@@ -74,7 +76,7 @@ const intentTimeline = (() => {
     const pin = e.pin = node("div","intent-pin");
     const card = node("div","intent-card");
     const line = node("div","intent-line");
-    const mark = node("span","intent-mark");
+    const mark = e.mark = node("span","intent-mark");
     mark.setAttribute("aria-hidden","true");
     const raw = e.raw = button("intent-title", "", () => toggle(e,"open"));
     const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -83,14 +85,31 @@ const intentTimeline = (() => {
     e.path = document.createElementNS(svg.namespaceURI,"path");
     svg.append(e.path);
     e.label = node("b");
-    raw.append(svg,e.label);
+    const arrow = svgIcon([""]);
+    arrow.classList.add("intent-arrow");
+    e.arrow = arrow.firstElementChild;
+    raw.append(svg,e.label,arrow);
     const stamp = e.user.querySelector("time")?.dateTime;
     const time = stamp ? new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul",hour:"2-digit",
       minute:"2-digit",hourCycle:"h23"}).format(new Date(stamp)) : "답변";
     e.toggle = button("intent-time",time,() => toggle(e,"folded"));
     if (stamp) e.toggle.setAttribute("data-time",stamp);
     e.tags = node("div","intent-words");
-    line.append(raw,e.toggle,e.tags);
+    const actions = node("div","intent-actions");
+    const copy = node("button","", "원문 복사");
+    bindMessageCopy(copy, e.user.querySelector(".content"), "원문");
+    const edit = button("", "수정해 다시 보내기", () => {
+      const prompt = el("prompt");
+      if (prompt.value && prompt.value !== e.input && !confirm("작성 중인 내용을 이 질문으로 바꿀까요?")) return;
+      reply(null);
+      prompt.value = e.input;
+      prompt.dispatchEvent(new Event("input", {bubbles:true}));
+      expandAndFocusPrompt();
+    });
+    actions.append(copy,edit);
+    const tools = node("div","intent-tools");
+    tools.append(actions,e.tags);
+    line.append(raw,e.toggle,tools);
     e.original = node("div","intent-original");
     card.append(line,e.original);
     pin.append(mark,card);
@@ -176,6 +195,11 @@ const intentTimeline = (() => {
   }
   function clear() { roots.clear(); reply(null); }
   function init() {
+    const viewport = el("history");
+    const size = new ResizeObserver(([entry]) => {
+      viewport.style.setProperty("--intent-room", entry.contentRect.height + "px");
+    });
+    size.observe(viewport);
     const field = el("chat-style");
     field.value = mode;
     window.addEventListener("storage", event => {

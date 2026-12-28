@@ -722,6 +722,13 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             info.setText(caption);
             info.setTextSize(a.theme.cardFont * .9f);
             Button button = row.findViewById(R.id.cancelJob);
+            if (IntentTimeline.active(a.theme) && !c.isService() && c.current.isNull("shared")) {
+                row.setMinimumHeight(a.theme.dp(28));
+                info.setPadding(0,0,0,0);
+                button.setMinHeight(a.theme.dp(28));
+                button.setMinimumHeight(a.theme.dp(28));
+                button.setPadding(a.theme.dp(6),0,a.theme.dp(6),0);
+            }
             button.setVisibility(done || cancel ? View.GONE : View.VISIBLE);
             button.setContentDescription(str(job, "name") + " 실행 취소");
             button.setOnClickListener(v -> stop.run());
