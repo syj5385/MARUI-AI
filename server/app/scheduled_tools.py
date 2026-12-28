@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import skill_versions, vault, tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
 from .sheets_mcp_client import SheetsMcpError
+from .recurrence import Recurrence
 from .store import digest, encoded, uid, utc
 
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
@@ -744,6 +745,46 @@ class DeviceSchedule(BaseModel):
     hours: int = Field(ge=1, le=9999)
     notify: bool
     date: str | None = Field(None, pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    rule: Recurrence | None = None
+
+
+def device_window(spec, first, remaining, now):
+    """Choose eligible slots before grouping. Bound work even after long offline periods."""
+    rule = spec.rule
+    def after(ts):
+        return int(rule.next_time(ts) or 0)
+
+    if not first or first > now:
+        return dict(start=0, due=0, next=first, remaining=remaining)
+    grace = (60, now, spec.hours * 3600)[spec.missed]
+    valid = first if first >= now-grace else after(now-grace-1)
+    if not valid or valid > now:
+        return dict(start=0, due=0, next=valid, remaining=remaining)
+    latest = valid
+    if spec.multiple:
+        # Find the last eligible occurrence using the same calendar rules as the server.
+        high = now
+        while latest < high:
+            middle = (latest + high + 1) // 2
+            candidate = after(middle-1)
+            if candidate and candidate <= now:
+                latest = candidate
+            else:
+                high = middle-1
+    start = latest if spec.multiple == 1 else valid
+    period = rule.interval_minutes * 60 if rule.interval_minutes else 86400
+    left = remaining-1 if remaining is not None else None
+    return dict(start=start-period, due=latest, next=after(latest) if left != 0 else 0, remaining=left)
+
+
+async def recurrence_state(db, row):
+    return await db.one("""SELECT * FROM mobile_recurrences
+        WHERE owner=? AND device=? AND sid=? AND id=?""", row)
+
+
+async def save_cursor(db, row, slot):
+    await db.run("""UPDATE mobile_recurrences SET next_due=?,remaining=?,pending=NULL
+        WHERE owner=? AND device=? AND sid=? AND id=?""", (slot["next"],slot["remaining"],*row))
 
 
 async def device_schedule(db, owner, sid, device, data, revision):
@@ -753,6 +794,9 @@ async def device_schedule(db, owner, sid, device, data, revision):
     if data["action"] == "unbind":
         await db.run("DELETE FROM mobile_schedules WHERE owner=? AND device=? AND sid=? AND id=?",row)
         return
+    if spec.rule and (spec.date or spec.rule.at.strftime("%H:%M") != spec.clock
+                      or spec.rule.at.second or spec.rule.at.microsecond):
+        raise PermissionError
     if spec.date:
         from datetime import datetime
         from .schedules import KST
@@ -763,15 +807,42 @@ async def device_schedule(db, owner, sid, device, data, revision):
         elif data.get("due") != occurrence:
             raise PermissionError
     review = Review(goal=data["goal"],max_steps=0)
-    fingerprint = digest(encoded([spec.model_dump(exclude_none=True),data["kind"],review.goal,revision,data.get("skill")]))
+    fingerprint = digest(encoded([spec.model_dump(mode="json",exclude_none=True),data["kind"],review.goal,revision,data.get("skill")]))
     if data["action"] == "bind":
         await db.run("""INSERT INTO mobile_schedules(owner, device, sid, id, binding, clock)
             VALUES(?,?,?,?,?,?) ON CONFLICT(owner,device,sid,id)
             DO UPDATE SET binding=excluded.binding,clock=excluded.clock""",(*row,fingerprint,spec.clock))
-        return
+        if spec.rule:
+            previous = await db.one("""SELECT last_due FROM mobile_schedules
+                WHERE owner=? AND device=? AND sid=? AND id=?""", row)
+            first = spec.rule.next_time(max(time.time(),previous["last_due"]))
+            if not first:
+                raise PermissionError
+            await db.run("""INSERT OR REPLACE INTO mobile_recurrences
+                (owner,device,sid,id,rule,next_due,remaining) VALUES(?,?,?,?,?,?,?)""",
+                (*row,spec.rule.model_dump_json(exclude_none=True),int(first),spec.rule.limit))
+            return {"next":int(first)}
+        await db.run("DELETE FROM mobile_recurrences WHERE owner=? AND device=? AND sid=? AND id=?",row)
+        return {}
     existing=await db.one("""SELECT binding,last_due FROM mobile_schedules
         WHERE owner=? AND device=? AND sid=? AND id=?""",row)
     if not existing or existing["binding"]!=fingerprint:
+        raise PermissionError
+    if spec.rule:
+        state = await recurrence_state(db,row)
+        if not state or Recurrence.model_validate_json(state["rule"]) != spec.rule:
+            raise PermissionError
+        if data["action"] == "window":
+            slot = device_window(spec,state["next_due"],state["remaining"],int(time.time()))
+            if slot["due"]:
+                await db.run("""UPDATE mobile_recurrences SET pending=?
+                    WHERE owner=? AND device=? AND sid=? AND id=?""",(slot["due"],*row))
+            else:
+                await save_cursor(db,row,slot)
+            return slot
+        if not state["pending"] or state["pending"] != data["due"]:
+            raise PermissionError
+    elif data["action"] == "window":
         raise PermissionError
     due=data["due"]
     if type(due) is not int or due <= existing["last_due"] or due>time.time()+120:
@@ -781,6 +852,12 @@ async def device_schedule(db, owner, sid, device, data, revision):
 
 async def complete_device_schedule(db,owner,sid,device,data,revision):
     spec = await device_schedule(db,owner,sid,device,data,revision)
+    if spec.rule:
+        row = (owner,device,sid,spec.id)
+        state = await recurrence_state(db,row)
+        remaining = state["remaining"]
+        await save_cursor(db,row,dict(next=int(spec.rule.next_time(data["due"]) or 0) if remaining != 1 else 0,
+                                     remaining=None if remaining is None else remaining-1))
     await db.run("""UPDATE mobile_schedules SET last_due=?
         WHERE owner=? AND device=? AND sid=? AND id=?""",
         (data["due"],owner,device,sid,spec.id))

@@ -2,6 +2,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .service_tools import tool_spec
+from .recurrence import Recurrence, KST
 
 
 class Query(BaseModel):
@@ -75,3 +76,39 @@ SCHEDULE_GUIDE = (
 )
 SCHEDULE_SPEC = tool_spec(SCHEDULE, "스마트폰 문자·앱 알림 한 번 또는 매일 분석 예약. " + SCHEDULE_GUIDE,
                           ScheduleRequest.model_json_schema())
+
+
+class PhoneReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    kind: Literal["sms","notification","both"]
+    goal: str = Field(min_length=1,max_length=1600)
+
+
+class PhoneSchedule(Recurrence):
+    location: Literal["this_phone"]
+    kind: Literal["tool"]
+    title: str = Field(min_length=1,max_length=80)
+    notify: bool = Field(True,strict=True)
+    tool: PhoneReview
+
+    def proposal(self):
+        from datetime import datetime
+        if self.at.second or self.at.microsecond or not self.next_time(datetime.now(KST).timestamp()):
+            raise ValueError("No future minute")
+        rule = self.model_dump(mode="json",include=set(Recurrence.model_fields),exclude_none=True)
+        return dict(title=self.title,notify=self.notify,clock=self.at.strftime("%H:%M"),
+                    rule=rule,**self.tool.model_dump())
+
+
+PHONE_GUIDE = (
+    "On this signed Android general chat, schedule a read-only SMS or app notification review with "
+    'schedule_tools action=create and exactly one spec: {"kind":"tool","location":"this_phone",'
+    '"title":"...","at":"YYYY-MM-DDTHH:mm+09:00","repeat":"interval","interval_minutes":60,'
+    '"tool":{"kind":"sms|notification|both","goal":"..."}}. Use the requested first KST minute, '
+    "repeat once/daily/weekdays/weekly/monthly/last/custom (days Mon=0)/interval (interval_minutes 1..525600), "
+    "optional limit, until, notify (default true). Each interval reviews its preceding period, other rules 24h. "
+    "The automatic approval and delivery rules for Gateway jobs apply only to Gateway execution. "
+    "Do not mix locations, execute now, delete or write externally. Require confirmation on the originating phone. "
+    "Only saved=true confirms registration. Check the local card and inbox. On cancellation stop. If uncertain, "
+    "check phone schedules without retrying or substituting a reminder. Manage existing phone schedules on the phone. "
+)

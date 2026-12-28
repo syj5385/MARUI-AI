@@ -552,7 +552,7 @@ final class Automation {
                                                 editor.close();
                                             }));
                     TextView location=p.text("실행 위치 · Gateway");
-                    EditText[] firstTime={null};
+                    ScheduleTiming[] timing={null};
                     JSONObject[] tool = {item == null ? null : item.optJSONObject("tool")};
                     String[] toolSid = {target[0]};
                     p.row(
@@ -565,15 +565,14 @@ final class Automation {
                                         r -> {
                                             List<String> kinds=MobileSchedules.available(arr(r,"device_tools"));
                                             if (item==null && calendarAt==null && !selected.isEmpty()) for (String type:kinds) {
-                                                tools.row(MobileSchedules.label(type),"이 스마트폰 · 한 번 또는 매일",()->{
+                                                tools.row(MobileSchedules.label(type),"이 스마트폰 · 반복 설정 가능",()->{
                                                     JSONObject seed=obj("kind",type,"session",selected,
                                                             "title",name.getText().toString().trim(),"goal",content[0],
                                                             "notify",alert[0]!=2);
                                                     try {
-                                                        LocalDateTime entered=LocalDateTime.parse(firstTime[0].getText());
-                                                        set(seed,"clock",entered.toLocalTime().toString());
-                                                    } catch(DateTimeException invalid) {
-                                                        a.notice("첫 실행 시각을 확인하세요.");
+                                                        set(seed,"rule",timing[0].read());
+                                                    } catch(RuntimeException invalid) {
+                                                        a.notice("첫 실행 시각과 반복 설정을 확인하세요.");
                                                         return;
                                                     }
                                                     tools.close();
@@ -648,41 +647,7 @@ final class Automation {
                                     calendarAt!=null?calendarAt:LocalDateTime.now(ZoneId.of("Asia/Seoul"))
                                             .plusHours(1)
                                             .toString());
-                    EditText date =
-                            p.input(
-                                    "첫 실행 기준 (한국 시간, YYYY-MM-DDTHH:mm)",
-                                    at.substring(0, Math.min(16, at.length())),
-                                    16);
-                    firstTime[0]=date;
-                    List<String> repeats =
-                            Arrays.asList(
-                                    "once",
-                                    "daily",
-                                    "weekdays",
-                                    "weekly",
-                                    "monthly",
-                                    "last",
-                                    "custom",
-                                    "interval");
-                    String[] repeat = {str(item, "repeat", "once")};
-                    p.select(
-                            "반복",
-                            Arrays.asList("한 번", "매일", "평일", "매주", "매월", "매월 말일", "요일 선택", "간격 반복"),
-                            repeats.indexOf(repeat[0]),
-                            i -> repeat[0] = repeats.get(i));
-                    EditText interval =
-                            p.input("반복 간격 (분)", str(item, "interval_minutes", "60"), 6);
-                    List<Switch> days = new ArrayList<>();
-                    String weeks = "월화수목금토일";
-                    p.heading("요일 선택");
-                    for (int i = 0; i < 7; i++)
-                        days.add(
-                                p.check(
-                                        weeks.substring(i, i + 1),
-                                        arr(item, "days").toString().contains("" + i),
-                                        null));
-                    EditText until = p.input("종료 시각 (선택)", str(item, "until"), 40),
-                            limit = p.input("남은 실행 횟수 (선택)", str(item, "remaining"), 5);
+                    timing[0]=new ScheduleTiming(p,item,at);
                     p.action(
                             "저장",
                             () -> {
@@ -693,10 +658,6 @@ final class Automation {
                                                     kind[0],
                                                     "title",
                                                     name.getText().toString(),
-                                                    "at",
-                                                    LocalDateTime.parse(date.getText()).toString(),
-                                                    "repeat",
-                                                    repeat[0],
                                                     "content",
                                                     content[0]);
                                     if (supportsAlerts && alert[0] != 0) spec.put("notify", alert[0] == 1);
@@ -711,23 +672,10 @@ final class Automation {
                                         }
                                         spec.put("tool", tool[0]).put("content", "");
                                     }
-                                    if (repeat[0].equals("interval"))
-                                        spec.put(
-                                                "interval_minutes",
-                                                Integer.parseInt(interval.getText().toString()));
-                                    if (repeat[0].equals("custom")) {
-                                        JSONArray selected = new JSONArray();
-                                        for (int i = 0; i < 7; i++)
-                                            if (days.get(i).isChecked()) selected.put(i);
-                                        spec.put("days", selected);
-                                    }
-                                    if (!repeat[0].equals("once")) {
-                                        if (until.length() > 0)
-                                            spec.put("until", until.getText().toString());
-                                        if (limit.length() > 0)
-                                            spec.put(
-                                                    "limit",
-                                                    Integer.parseInt(limit.getText().toString()));
+                                    JSONObject rule=timing[0].read();
+                                    for(Iterator<String> keys=rule.keys();keys.hasNext();) {
+                                        String key=keys.next();
+                                        spec.put(key,rule.get(key));
                                     }
                                     String url = S + "/" + target[0] + "/schedules";
                                     p.save(

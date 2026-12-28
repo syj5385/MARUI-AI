@@ -611,9 +611,13 @@ for line in sys.stdin:
                         arguments={"device":data["target"]}),write_reference=True)
             continue
         if text.startswith("schedule-device-probe "):
-            assert "mobile_schedule" in dynamic_tool_names[thread], dynamic_tool_names[thread]
+            args=json.loads(text.split(" ",1)[1])
+            name="schedule_tools" if "specs" in args else "mobile_schedule"
+            assert name in dynamic_tool_names[thread], dynamic_tool_names[thread]
+            if name=="schedule_tools":
+                assert "mobile_schedule" not in dynamic_tool_names[thread]
             send(id=rid,result=result)
-            memory_call(thread,turn,"mobile_schedule",json.loads(text.split(" ",1)[1]),write_reference=True)
+            memory_call(thread,turn,name,args,write_reference=True)
             continue
         if text.startswith("mobile-probe "):
             assert "sms_list" in dynamic_tool_names[thread], dynamic_tool_names[thread]

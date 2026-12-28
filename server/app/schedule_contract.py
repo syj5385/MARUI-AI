@@ -5,7 +5,7 @@ from .service_tools import tool_spec
 
 NAME = "schedule_tools"
 DEVICE_LIMIT = ("Gateway schedules cannot read Android SMS or app notifications. "
-                "For smartphone record reviews use mobile_schedule when offered. ")
+                "Use location=this_phone only if offered for this turn. Older clients offer mobile_schedule instead. ")
 RESULT_STYLE = (
     "사용자의 말투에 맞춰 핵심 결과와 의미부터 쉽게 설명하세요. 숫자·단위·시각을 유지하고 "
     "요청 접수와 실제 상태를 구분하세요. 확인된 실패 원인과 다음 조치를 알리고 원시 JSON이나 로그는 생략하세요."
