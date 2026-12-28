@@ -60,7 +60,18 @@ public class IntentTimelineTest {
             assertEquals(View.GONE,raw.getVisibility());
             assertTrue(line.getChildAt(0) instanceof android.widget.ImageView);
             assertNotNull(((android.widget.TextView)title).getCompoundDrawablesRelative()[2]);
-            LinearLayout tools = (LinearLayout)((android.view.ViewGroup)card.getChildAt(2)).getChildAt(0);
+            android.view.ViewGroup bar = (android.view.ViewGroup)card.getChildAt(2);
+            View tags = bar.getChildAt(0);
+            LinearLayout tools = (LinearLayout)bar.getChildAt(1);
+            for (int dp : new int[]{360,180}) {
+                int width = a.theme.dp(dp);
+                bar.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),0);
+                bar.layout(0,0,width,bar.getMeasuredHeight());
+                assertEquals(bar.getPaddingLeft(),tags.getLeft());
+                assertEquals(width,tools.getRight());
+                if (dp==360) assertTrue(tags.getRight()<=tools.getLeft());
+                else assertTrue(tags.getBottom()<=tools.getTop());
+            }
             assertEquals(View.VISIBLE, tools.getVisibility());
             String[] labels = {"원문 복사","다시 보내기","편집"};
             assertEquals(labels.length,tools.getChildCount());
@@ -169,7 +180,7 @@ public class IntentTimelineTest {
             draft.setText("후속 초안");
             LinearLayout header = cell.itemView.findViewById(R.id.intentHeader);
             LinearLayout tools = (LinearLayout)((android.view.ViewGroup)((LinearLayout)header
-                    .getChildAt(0)).getChildAt(2)).getChildAt(0);
+                    .getChildAt(0)).getChildAt(2)).getChildAt(1);
             View edit = tools.getChildAt(2);
             assertEquals("편집",edit.getContentDescription());
             edit.performClick();

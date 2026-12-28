@@ -387,7 +387,6 @@ final class IntentTimeline {
         });
         LinearLayout tools = new LinearLayout(c.a);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(t.dp(16),0,0,0);
         chipAction(c, tools, R.drawable.ic_copy, "원문 복사", () -> c.a.copy(input));
         chipAction(c, tools, R.drawable.ic_reload, "다시 보내기", () -> {
             Runnable fill = () -> {
@@ -495,24 +494,25 @@ final class IntentTimeline {
             this.actions = actions;
             tags = new Tags(c,words);
             gap = c.a.theme.dp(6);
-            addView(actions,-2,-2);
+            setPadding(c.a.theme.dp(25),0,0,0);
             addView(tags,-2,-2);
+            addView(actions,-2,-2);
         }
 
         @Override protected void onMeasure(int w, int h) {
             int width = MeasureSpec.getSize(w);
             measureChild(actions,w,h);
             measureChild(tags,w,h);
-            wrap = tags.getChildCount()>0 && actions.getMeasuredWidth()+gap+tags.getMeasuredWidth()>width;
+            wrap = tags.getChildCount()>0 && actions.getMeasuredWidth()+gap+tags.getMeasuredWidth()>width-getPaddingLeft();
             setMeasuredDimension(width,wrap ? actions.getMeasuredHeight()+tags.getMeasuredHeight()
                     : Math.max(actions.getMeasuredHeight(),tags.getMeasuredHeight()));
         }
 
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
-            int y = wrap ? 0 : (b-t-actions.getMeasuredHeight())/2;
-            actions.layout(0,y,actions.getMeasuredWidth(),y+actions.getMeasuredHeight());
-            y = wrap ? actions.getMeasuredHeight() : (b-t-tags.getMeasuredHeight())/2;
-            tags.layout(r-l-tags.getMeasuredWidth(),y,r-l,y+tags.getMeasuredHeight());
+            int y = wrap ? 0 : (b-t-tags.getMeasuredHeight())/2;
+            tags.layout(getPaddingLeft(),y,getPaddingLeft()+tags.getMeasuredWidth(),y+tags.getMeasuredHeight());
+            y = wrap ? tags.getMeasuredHeight() : (b-t-actions.getMeasuredHeight())/2;
+            actions.layout(r-l-actions.getMeasuredWidth(),y,r-l,y+actions.getMeasuredHeight());
         }
     }
 
@@ -556,7 +556,7 @@ final class IntentTimeline {
                     height=Math.max(height,v.getMeasuredHeight());
                     i++;
                 }
-                int x=width-used+gap;
+                int x=0;
                 for(int j=start;layout && j<i;j++){
                     View v=getChildAt(j);
                     v.layout(x,y,x+v.getMeasuredWidth(),y+v.getMeasuredHeight());

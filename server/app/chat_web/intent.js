@@ -499,7 +499,7 @@ const intentTimeline = (() => {
     edit.setAttribute("aria-haspopup","dialog");
     actions.append(copy,resend,edit);
     const tools = node("div","intent-tools");
-    tools.append(actions,e.tags);
+    tools.append(e.tags,actions);
     line.append(raw,e.toggle);
     e.original = node("div","intent-original");
     card.append(line,e.original,tools);

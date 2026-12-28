@@ -190,6 +190,15 @@ async function check(browser, width) {
   const name = editor.locator("#intent-edit-title");
   const word1 = editor.locator("#intent-edit-first"), word2 = editor.locator("#intent-edit-second");
   const save = editor.locator("#intent-edit-save");
+  const checkToolbar = () => chip.locator(".intent-tools").evaluate(row=>{
+    const words=row.querySelector(".intent-words"), tags=words.getBoundingClientRect();
+    const actions=row.querySelector(".intent-actions").getBoundingClientRect();
+    const bounds=row.getBoundingClientRect(), style=getComputedStyle(row);
+    return Math.abs(bounds.right-parseFloat(style.paddingRight)-actions.right)<1 &&
+      (!words.childElementCount || (Math.abs(tags.left-bounds.left-parseFloat(style.paddingLeft))<1 &&
+      (tags.right<=actions.left || tags.bottom<=actions.top)));
+  });
+  assert(await checkToolbar());
   const actions=chip.locator(".intent-actions button");
   assert.deepEqual(await actions.evaluateAll(buttons=>buttons.map(b=>b.getAttribute("aria-label"))),
     ["원문 복사","다시 보내기","편집"]);
@@ -245,6 +254,7 @@ async function check(browser, width) {
   await page.waitForFunction(()=>!history.state?.modal);
   assert.deepEqual(edits.at(-1),{title:"오후 공기질",keywords:[]});
   assert.equal(await chip.locator(".intent-words span").count(),0);
+  assert(await checkToolbar());
   await edit.tap();
   await page.goBack();
   await editor.waitFor({state:"hidden"});
