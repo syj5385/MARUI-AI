@@ -3098,7 +3098,9 @@ async def test_document_catalog_does_not_load_unselected_files(server):
     assert (await gateway.general_context_for_turn(turn))[3] is None
     assert "물을 하루" not in str(turn["document_context"])
     turn["selected_topics"]=["MEMORY.md","../private.md"]
-    assert (await gateway.general_context_for_turn(turn, use_tools=True))[3] == {"paths": ["MEMORY.md"]}
+    selected = (await gateway.general_context_for_turn(turn, use_tools=True))[3]
+    assert selected["paths"] == ["MEMORY.md"]
+    assert "물을 하루" not in str(selected) and "../private.md" not in str(selected)
 
 
 @pytest.mark.asyncio
@@ -3126,7 +3128,9 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
     async def ask(message):
         response = await server.post(path + "/chat", headers=KEY, json={"message":message})
         return json.loads(response.json()["message"]["content"])
-    assert (await ask("봄 식물 돌봄"))["lookup"] == {"paths": ["MEMORY.md"]}
+    hints = (await ask("봄 식물 돌봄"))["lookup"]
+    assert hints["paths"] == ["MEMORY.md"]
+    assert "튤립" not in str(hints) and "다른 소유자" not in str(hints)
     cache = await ask("test-cache-payload")
     assert [c["reply"] for c in cache] == ["서울 강남구"]
 
@@ -4067,13 +4071,14 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
         assert db.general_context.instructions("b") == "적용 후 편집"
         assert db.general_context.instructions("c") == ""
         from app import memory_language
-        from app.general_context import MEMORY_SEARCH_RULE, MEMORY_TOOL_ORDER_RULE
+        from app.general_context import MEMORY_SEARCH_RULE, MEMORY_TOOL_ORDER_RULE, MEMORY_SECTION_RULE
         prior = merge_shared_rules(originals["a"], (memory_language.RULE,), heading="## Memory save language")
         from app.general_context import MOBILE_RULE, MOBILE_SCHEDULE_RULE
         prior = merge_shared_rules(prior, (MOBILE_RULE,), heading="## Smartphone privacy")
         prior = merge_shared_rules(prior, (MOBILE_SCHEDULE_RULE,), heading="## Smartphone privacy")
         prior = merge_shared_rules(prior, (MEMORY_SEARCH_RULE,), heading="## Memory retrieval")
         prior = merge_shared_rules(prior, (MEMORY_TOOL_ORDER_RULE,), heading="## Memory retrieval")
+        prior = merge_shared_rules(prior, (MEMORY_SECTION_RULE,), heading="## Memory retrieval")
         assert db.general_context.instructions("a") == merge_shared_rules(prior)
         # Subsequent releases add only new rules and respect an earlier manual removal.
         from app.general_context import SHARED_REVISIONS

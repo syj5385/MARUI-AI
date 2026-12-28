@@ -192,6 +192,121 @@ async def test_search_requires_non_blank_query_and_keeps_other_actions_available
         assert "error" not in await call(action, **args)
 
 
+@pytest.mark.parametrize("instant", [False, True])
+async def test_shared_memory_sections_create_read_edit_and_conflict(server, instant):
+    call, _, root = await editor(server, instant)
+    path = "knowledge/lighting.md"
+    contents = ('---\r\ndescription: "Room lights"\r\n---\r\n'
+                '# 조명\r\n## 상태\r\n현재 밝기는 20입니다.\r\n'
+                '```md\r\n## 예제 제목\r\n```\r\n'
+                '### 세부 설정\r\n따뜻한 색\r\n## 상태\r\n다른 방 정보\r\n')
+    assert (await call("create", path, content=contents))["status"] == "updated"
+    result = await call("outline", path)
+    headings = result["sections"]
+    assert [(s["title"], s["parent_id"]) for s in headings] == [
+        ("조명", None), ("상태", 1), ("세부 설정", 2), ("상태", 1),
+    ]
+    schema = markdown_edit.personal_spec(server.gateway.db.general_context, "first")["inputSchema"]
+    base = dict(scope="shared", path=path)
+    tool_schema.validate(schema)
+    assert tool_schema.matches(base | {"action": "outline"}, schema)
+    assert not tool_schema.matches(base | {"action": "read_section", "section_id": 2}, schema)
+    assert not tool_schema.matches(base | {"action": "outline"}, markdown_edit.SPEC["inputSchema"])
+    revision = result["revision"]
+    args = dict(section_id=2, expected_revision=revision)
+    assert tool_schema.matches(base | dict(action="read_section", **args), schema)
+    assert (await call("read_section", path, **args, scope="service"))["error"] == "document_scope_conflict"
+    assert (await call("update", path, expected_revision=revision, previous="20입니다.", content="40입니다."))["error"] == "read_target_before_edit"
+    selected = await call("read_section", path, **args)
+    assert selected["content"] == contents[headings[1]["start"]:headings[1]["end"]]
+    assert selected["content"].endswith("따뜻한 색\r\n")
+    assert "다른 방 정보" not in selected["content"]
+    assert (await call("update", path, expected_revision=revision, previous="다른 방 정보", content="고친 내용"))["error"] == "read_target_before_edit"
+    assert (await call("update", path, expected_revision=revision, content="전체 교체"))["error"] == "read_target_before_edit"
+    changes = [dict(action="update", path=path, expected_revision=revision,
+                    previous="20입니다.", content="40입니다.")]
+    assert (await call("apply", changes=changes))["status"] == "updated"
+    assert (await call("read_section", path, **args))["error"] == "memory_version_conflict"
+    updated = await call("outline", path)
+    assert updated["revision"] != revision
+    assert "40입니다." in (await call("read_section", path, section_id=2,
+                                     expected_revision=updated["revision"]))["content"]
+    assert (root / path).read_bytes().decode() == contents.replace("20입니다.", "40입니다.")
+
+
+async def test_selected_outline_pagination_and_revision(server):
+    call, _, root = await editor(server)
+    path = "knowledge/tasks.md"
+    source = "# 작업\n" + "".join(f"## 항목 {i}\n본문 {i}\n" for i in range(40))
+    context = server.gateway.db.general_context
+    context.write_markdown("first", path, source)
+    context.write_markdown("first", "knowledge/other.md", "# 선택하지 않은 제목")
+    turn = dict(input='"작업"', owner_id="first", selected_topics=[path])
+    hints = (await server.gateway.general_context_for_turn(turn, use_tools=True))[3]
+    assert list(hints["outlines"]) == [path] and "본문" not in str(hints)
+    outline = hints["outlines"][path]
+    assert len(outline["sections"]) == outline["next_offset"] == 40
+    assert outline["sections"][1]["parent_id"] == 1
+    more = await call("outline", path, offset=outline["next_offset"], expected_revision=outline["revision"])
+    last, = more["sections"]
+    assert last["title"] == "항목 39"
+    (root / path).write_text("# 바뀐 제목\n")
+    stale = await call("read_section", path, section_id=1, expected_revision=outline["revision"])
+    assert stale["error"] == "memory_version_conflict"
+    fresh = (await server.gateway.general_context_for_turn(turn, use_tools=True))[3]
+    assert fresh["outlines"][path]["sections"][0]["title"] == "바뀐 제목"
+    turn["automation_kind"] = "ai"
+    assert (await server.gateway.general_context_for_turn(turn, use_tools=True))[3] == {"paths": [path]}
+
+
+async def test_shared_memory_section_continuation_and_legacy_fallback(server):
+    call, _, root = await editor(server)
+    path = "MEMORY.md"
+    (root / path).write_text("기존의 제목 없는 기억\n")
+    assert (await call("outline", path))["sections"] == []
+    assert "기존의 제목 없는 기억" in (await call("read", path))["content"]
+    long_section = "## 긴 섹션\n" + "가" * 17000 + "\n"
+    (root / path).write_text(long_section + "## 다음 섹션\n다음 내용")
+    outline = await call("outline", path)
+    args = dict(section_id=1, expected_revision=outline["revision"])
+    first = await call("read_section", path, **args)
+    assert first["truncated"]
+    page = first
+    chunks = [first["content"]]
+    while page["truncated"]:
+        page = await call("read_section", path, offset=page["next_offset"], **args)
+        chunks.append(page["content"])
+    assert "".join(chunks) == long_section
+    denied = await call("read_section", path, offset=outline["sections"][1]["start"], **args)
+    assert denied["error"] == "document_section_offset_out_of_range"
+
+
+@pytest.mark.parametrize("instant", [False, True])
+async def test_chat_can_update_memory_through_a_section(server, instant, monkeypatch):
+    from app import schedules
+
+    async def choose_memory(*args, **kwargs):
+        return json.dumps({"action": "none", "topics": ["MEMORY.md"]})
+
+    calls = []
+    run = service_documents.run
+
+    async def observe(service, turn, signal, args):
+        calls.append(args["action"])
+        return await run(service, turn, signal, args)
+
+    monkeypatch.setattr(schedules.instant, "auxiliary", choose_memory)
+    monkeypatch.setattr(service_documents, "run", observe)
+    context = server.gateway.db.general_context
+    context.write_markdown("first", "MEMORY.md", "## 조명\n기존 밝기 20\n## 다른 방\n유지할 내용\n")
+    path = ("/v1/sessions/" + (await server.post("/v1/sessions/instant", headers=KEY)).json()["session_id"]
+            if instant else await session(server, model="test"))
+    response = await server.post(path + "/chat", headers=KEY, json={"message": "조명 섹션의 밝기를 40으로 기억해줘."})
+    assert response.is_success, response.text
+    assert calls == ["read_section", "update"]
+    assert context.markdown("first", "MEMORY.md") == "## 조명\n기존 밝기 40\n## 다른 방\n유지할 내용\n"
+
+
 async def test_read_many_budget_errors_and_edit_gate(server):
     call,_,root=await editor(server)
     large, small = "knowledge/long.md","preferences/nested/report.md"

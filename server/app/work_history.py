@@ -25,6 +25,7 @@ OPERATIONS = {
                        "pause": "예약 일시정지", "resume": "예약 재개", "delete": "예약 삭제"},
     "markdown_document": {
         "list": "문서 목록 조회", "read": "문서 읽기", "read_many": "여러 문서 읽기", "search": "문서 검색",
+        "outline": "문서 목차 조회", "read_section": "문서 섹션 읽기",
         "history": "문서 이력 조회", "sources": "참고 자료 조회", "source": "출처 확인",
         "delegate": "문서 공유", "apply": "문서 변경", "create": "문서 작성",
         "update": "문서 수정", "delete": "문서 삭제", "restore": "문서 복원", "move": "문서 이동",

@@ -23,6 +23,23 @@ TOOL_DISCOVERY_ORDER = (
     "for the exact tool name in the excerpt or use its shortest distinctive service name. "
     "Use the normal tool discovery flow if memory does not identify the tool."
 )
+SECTION_ACTIONS = ("outline", "read_section")
+SECTION_GUIDANCE = (
+    "In General and Instant, selected shared topics and legacy MEMORY.md may include outlines keyed by path. "
+    "For a procedure, edit or insufficient excerpt, use a supplied section directly without calling outline first. "
+    "Request outline(path) if the needed outline is missing. "
+    "Use read_section(path, section_id, expected_revision) with the outline entry's id and the outline revision. "
+    "For more results use outline with next_offset and expected_revision. For a longer section use read_section with its next_offset "
+    "and the same section_id and revision. On a revision conflict get a fresh outline. "
+    "If there are no headings, use read."
+)
+SECTION_WRITING = (
+    "When using create, update or apply on these shared documents, organize multiple topics under descriptive "
+    "Markdown headings such as ## and ###. Keep short single-topic documents simple. Update the matching "
+    "section and add a heading when introducing a new topic. Preserve personal headings and unrelated text. "
+    "Refresh description when the scope changes. For a local edit after read_section use the exact unique "
+    "text as previous with the read revision. Use a full read for a full replacement."
+)
 FIELDS={
     "path":{"type":"string","description":"Relative .md path within the specified workspace. Directories are implicit."},
     "expected_revision":{"type":"string","description":"Latest read revision, or 'missing' for a deleted path when restoring."},
@@ -67,10 +84,28 @@ SPEC=tool_spec(NAME,
          {"type":"object","properties":{"action":{"type":"string","enum":OTHER_ACTIONS}}},
      ]})
 
+PERSONAL_SCHEMA = {
+    **SPEC["inputSchema"],
+    "properties": {
+        **SPEC["inputSchema"]["properties"],
+        "action": {"type": "string", "enum": [*SPEC["inputSchema"]["properties"]["action"]["enum"], *SECTION_ACTIONS]},
+        "section_id": {"type": "integer", "minimum": 1, "description": "Section ID from this revision's outline."},
+    },
+    "anyOf": [
+        *SPEC["inputSchema"]["anyOf"],
+        {"properties": {"action": {"const": "outline"}, "scope": {"const": "shared"}}, "required": ["path"]},
+        {"properties": {"action": {"const": "read_section"}, "scope": {"const": "shared"}},
+         "required": ["path", "section_id", "expected_revision"]},
+    ],
+}
+PERSONAL_SPEC = dict(SPEC, inputSchema=PERSONAL_SCHEMA,
+                     description=SPEC["description"] + " " + SECTION_GUIDANCE + " " + SECTION_WRITING)
+
+
 def personal_spec(context, owner):
     if not context.uses_knowledge(owner):
-        return SPEC
-    return dict(SPEC, description=SPEC["description"] +
+        return PERSONAL_SPEC
+    return dict(PERSONAL_SPEC, description=PERSONAL_SPEC["description"] +
                 " In shared scope store lasting facts and decisions in knowledge/<topic>.md only. "
                 "Update an existing topic first. Use memory/YYYY-MM-DD.md only to record dated journals, never as automatic recall. "
                 "On use_knowledge_document choose a topical path. See instructions/memory-management.md." + document_metadata.GUIDANCE)

@@ -95,6 +95,8 @@ MOBILE_SCHEDULE_RULE, = (r for r in ENGLISH_SHARED_RULES if "use mobile_schedule
 MEMORY_SEARCH_REVISION = "memory-search-first-v1"
 MEMORY_TOOL_ORDER_RULE, = (rule for rule in ENGLISH_SHARED_RULES if "tool discovery and memory lookup" in rule)
 MEMORY_TOOL_ORDER_REVISION = "memory-tool-discovery-order-v1"
+MEMORY_SECTION_RULE, = (rule for rule in ENGLISH_SHARED_RULES if "action=outline" in rule)
+MEMORY_SECTION_REVISION = "memory-sections-v1"
 SHARED_RULES = tuple(line for line in _shared_section.splitlines() if line.startswith("- ")) + (BATCH_RULE,)
 SHARED_REVISIONS = {hashlib.sha256(("workspace-v1:" + rule).encode()).hexdigest(): rule for rule in SHARED_RULES}
 # Wording changed only for future keys. Respect keys that already received or edited this rule.

@@ -1,12 +1,15 @@
 """Gateway document operations, scoped to a verified request and one workspace."""
 import json
 import time
+from dataclasses import asdict
 
 from . import topic_search, memory_language, document_metadata as meta, document_files as md, document_context as context, service_workspace as workspace
-from .general_context import AGENTS, DEFAULT_DOCUMENTS, GeneralContextStore, READ_WINDOW, page, validate_document
+from . import document_sections
+from .general_context import AGENTS, MEMORY, DEFAULT_DOCUMENTS, GeneralContextStore, READ_WINDOW, page, validate_document
 from .general_instructions import general_session_message, memory_veto, visible_request
 from .general_fact_policy import fact_policy
-from .markdown_edit import SPEC, NAME, WRITE, GUIDANCE, FIELDS, SERVICE_RULES
+from .markdown_edit import (SPEC, PERSONAL_SCHEMA, NAME, WRITE, GUIDANCE, FIELDS, SERVICE_RULES,
+                            SECTION_ACTIONS, SECTION_GUIDANCE, SECTION_WRITING)
 from .service_cache import invalidate_service_cache
 from .service_memory import MemoryError, service_topic
 from .service_tools import ServiceTool
@@ -36,7 +39,8 @@ async def guidance(db,turn):
         return ""
     async with db.lock:
         targets=await destinations(db,turn["owner_id"])
-    return GUIDANCE+"\nService workspaces: "+encoded([{k:r[k] for k in ("name","service_id")} for r in targets])
+    return (GUIDANCE + "\n" + SECTION_GUIDANCE + " " + SECTION_WRITING
+            + "\nService workspaces: " + encoded([{k:r[k] for k in ("name","service_id")} for r in targets]))
 
 
 async def target(db,owner,sid):
@@ -84,7 +88,7 @@ def check_version(before,item):
         raise MemoryError("memory_version_conflict",status=409)
 
 
-async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,scheduled=False):
+async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,section_reads=None,scheduled=False):
     """Preflight the final state including cross-file links before the first write."""
     if not isinstance(changes,list) or not changes or not isinstance(reason,str):
         fail()
@@ -130,7 +134,8 @@ async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,sche
                 fail("document_not_found")
             if reads is not None and before is not None:
                 version,offset=reads.get((scope,name),(None,0))
-                if version!=md.revision(before):
+                if version!=item["expected_revision"] and not (
+                        action == "update" and segment_was_read(before, item, (section_reads or {}).get(name))):
                     fail("read_target_before_edit")
                 if action=="update" and "content" in item and "previous" not in item and offset<len(before):
                     fail("complete_read_required")
@@ -251,6 +256,83 @@ def read_page(turn, scope, name, raw, offset=0, budget=READ_WINDOW):
     return {**data, "exists": True, "revision": rev}
 
 
+def segment_was_read(raw, item, receipt):
+    previous = item.get("previous")
+    if not receipt or receipt[0] != item["expected_revision"] or not isinstance(previous, str) or not previous:
+        return False
+    start = raw.find(previous)
+    return start >= 0 and any(lo <= start and start + len(previous) <= hi for lo, hi in receipt[1])
+
+
+OUTLINE_PAGE_SIZE = 40
+
+
+def selected_outlines(root, paths):
+    """Keep initial hints compact and use the same IDs and pagination as outline."""
+    outlines = {}
+    for name in paths:
+        if name != MEMORY and not name.startswith(meta.FOLDERS):
+            continue
+        try:
+            raw = md.read(root, name)
+        except (MemoryError, OSError, UnicodeError):
+            continue
+        if raw is None:
+            continue
+        sections = document_sections.outline(raw)
+        if sections:
+            outlines[name] = {
+                "revision": md.revision(raw),
+                "sections": [{"id": s.id, "level": s.level, "title": s.title, "parent_id": s.parent_id}
+                             for s in sections[:OUTLINE_PAGE_SIZE]],
+                "next_offset": OUTLINE_PAGE_SIZE if len(sections) > OUTLINE_PAGE_SIZE else None,
+            }
+    return outlines
+
+
+def section_document(root, turn, args, offset):
+    name = args.get("path")
+    if not isinstance(name, str) or (name != MEMORY and not name.startswith(meta.FOLDERS)):
+        fail("document_scope_conflict")
+    reading = args["action"] == "read_section"
+    fields = {"action", "scope", "path", "offset", "expected_revision"}
+    if reading:
+        fields.add("section_id")
+    if set(args) - fields:
+        fail()
+    raw = md.read(root, name)
+    if raw is None:
+        fail("document_not_found")
+    if reading or "expected_revision" in args:
+        check_version(raw, args)
+    revision = md.revision(raw)
+    versions = turn.get("_topic_versions")
+    if versions is not None and name.startswith(meta.FOLDERS) and versions.get(name, (None, False))[0] != revision:
+        versions[name] = (revision, False)
+    sections = document_sections.outline(raw)
+    if not reading:
+        stop = offset + OUTLINE_PAGE_SIZE
+        return {"path": name, "revision": revision, "sections": [asdict(s) for s in sections[offset:stop]],
+                "next_offset": stop if stop < len(sections) else None}
+    section_id = args.get("section_id")
+    if type(section_id) is not int or not 1 <= section_id <= len(sections):
+        fail("document_section_not_found")
+    section = sections[section_id - 1]
+    offset = args.get("offset", section.start)
+    if not section.start <= offset < section.end:
+        fail("document_section_offset_out_of_range")
+    data = page(name, raw[:section.end], offset)
+    reads = turn.setdefault("document_section_reads", {})
+    previous_revision, spans = reads.get(name, (None, []))
+    if previous_revision != revision:
+        spans = []
+    span = (offset, offset + len(data["content"]))
+    if span not in spans:
+        spans.append(span)
+    reads[name] = (revision, spans)
+    return {**data, "path": name, "revision": revision, "section_id": section_id}
+
+
 def read_many(root, turn, args, allowed):
     paths = args.get("paths")
     if (set(args) != {"action", "scope", "paths"} or not isinstance(paths, list)
@@ -285,10 +367,11 @@ def read_many(root, turn, args, allowed):
 
 async def run(service,turn,signal,args):
     db,owner=service.db,turn["owner_id"]
-    if not isinstance(args,dict) or set(args)-set(SPEC["inputSchema"]["properties"]):
+    if not isinstance(args,dict):
         fail()
     op,scope=args.get("action"),args.get("scope")
-    if scope not in ("shared","service") or op not in SPEC["inputSchema"]["properties"]["action"]["enum"]:
+    schema = PERSONAL_SCHEMA if op in SECTION_ACTIONS else SPEC["inputSchema"]
+    if scope not in ("shared","service") or op not in schema["properties"]["action"]["enum"] or set(args)-set(schema["properties"]):
         fail()
     sid=args.get("service_id")
     actor=turn.get("managed_service_id") or turn.get("service_connection_id")
@@ -308,6 +391,10 @@ async def run(service,turn,signal,args):
         scheduled=await db.one("SELECT kind,schedule_id FROM automation_messages WHERE turn_id=?",(root_id,))
         if scheduled and (not scheduled["schedule_id"] or scheduled["kind"] not in ("service","ai")):
             fail("document_source_unavailable")
+        if op in SECTION_ACTIONS:
+            if scope != "shared" or sid is not None or actor or scheduled or general_session_message(turn) is None:
+                fail("document_scope_conflict")
+            return section_document(db.general_context.scope(owner), turn, args, offset)
         if actor:
             if sid is not None or not src["handoff"] or not any(r["registration_id"]==actor for r in await destinations(db,owner)):
                 fail("service_changed")
@@ -467,8 +554,10 @@ async def run(service,turn,signal,args):
                 await db.event(turn,"settings.memory_unchanged",scope=scope)
                 return dict(receipt,replayed=True)
             fail("document_changed_since_commit")
+        section_reads = turn.get("document_section_reads") if scope == "shared" and not actor and not scheduled else None
         result=await apply(db,owner,row,changes,actor or ("instant" if turn.get("instant") else "general"),
-                           args.get("reason","대화에서 문서 관리"),allowed=allowed,reads=reads,scheduled=bool(scheduled))
+                           args.get("reason","대화에서 문서 관리"),allowed=allowed,reads=reads,
+                           section_reads=section_reads,scheduled=bool(scheduled))
         if signal.is_set():
             fail("cancelled")
         result.update(scope=scope,service_id=sid)
@@ -495,6 +584,11 @@ async def tool(service,turn,signal,args):
     except (ValueError,TypeError,KeyError,MemoryError,OSError) as exc:
         code=exc.code if isinstance(exc,MemoryError) else "document_io_error" if isinstance(exc,OSError) else "invalid_document_request"
         hint = meta.GUIDANCE if code=="invalid_document_metadata" else "Check scope and latest revision. Never claim a failed write."
+        if isinstance(args, dict) and args.get("action") in SECTION_ACTIONS:
+            if code == "memory_version_conflict":
+                hint = "Get a fresh outline and select a section from its current revision."
+            elif code in ("document_section_not_found", "document_section_offset_out_of_range"):
+                hint = "Use a section ID from outline and omit offset or use next_offset from the same section."
         return False,encoded({"error":code,"saved":False,"next":hint})
 
 

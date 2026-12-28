@@ -37,6 +37,7 @@ no_interrupt_event = set()
 approval_turns = {}
 tool_threads = set()
 dynamic_tool_names = {}
+memory_section_guidance = set()
 
 
 def send(**message):
@@ -116,6 +117,14 @@ for line in sys.stdin:
         event("item/completed", threadId=thread, turnId=turn, item={
             "id": request["id"], "type": "dynamicToolCall", "tool": request["id"].split("-", 1)[1],
         })
+        if context.get("memory_section"):
+            assert result["success"], output
+            target = {"scope": "shared", "path": "MEMORY.md"}
+            assert "기존 밝기 20" in output["content"] and "다른 방" not in output["content"]
+            memory_call(thread, turn, "markdown_document", dict(target, action="update",
+                        expected_revision=output["revision"], previous="기존 밝기 20", content="기존 밝기 40"),
+                        write_reference=True)
+            continue
         if context.get("schedule_request"):
             assert result["success"] and "instructions" in output
             change=context["schedule_request"]
@@ -337,6 +346,8 @@ for line in sys.stdin:
             elif instruction.strip().startswith(("This delegation permits only fresh", "Execute this approved", "Write the final answer", "Gateway terminal service workspace")):
                 pass
             elif instruction.startswith("Use markdown_document"):
+                if "read_section" in instruction:
+                    memory_section_guidance.add(thread)
                 if "Service workspaces: " in instruction:
                     service_destinations[thread]=json.loads(instruction.split("Service workspaces: ")[1])
             elif instruction.startswith("For multi-step work"):
@@ -702,6 +713,17 @@ for line in sys.stdin:
                  "tool": "marui_terminal", "arguments": {"command": "pwd"}})
             continue
         if "markdown_document" in dynamic_tool_names.get(thread, set()):
+            if text == "조명 섹션의 밝기를 40으로 기억해줘.":
+                assert thread in memory_section_guidance
+                send(id=rid, result=result)
+                outline = lookup["outlines"]["MEMORY.md"]
+                assert "기존 밝기 20" not in str(lookup)
+                section, = [item for item in outline["sections"] if item["title"] == "조명"]
+                memory_call(thread, turn, "markdown_document", {
+                    "action": "read_section", "scope": "shared", "path": "MEMORY.md",
+                    "section_id": section["id"], "expected_revision": outline["revision"],
+                }, memory_section="read")
+                continue
             if text == "마루이방 조명 꺼봐" and lookup:
                 assert lookup == {"paths": ["knowledge/smart-home-devices.md"]}
                 send(id=rid, result=result)

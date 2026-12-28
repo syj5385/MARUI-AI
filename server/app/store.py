@@ -1241,6 +1241,7 @@ class Store:
             ("native-mobile-schedule-v1", gc.MOBILE_SCHEDULE_RULE, "## Smartphone privacy"),
             (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
             (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
+            (gc.MEMORY_SECTION_REVISION, gc.MEMORY_SECTION_RULE, "## Memory retrieval"),
         ):
             if revision in revisions:
                 continue
