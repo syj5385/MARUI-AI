@@ -2680,9 +2680,10 @@ function paperclipIcon() {
 
 let activePreview = null;
 
-function addPreviewViewer(entry, label, media) {
+function addPreviewViewer(entry, label, media, secure) {
   // Build before mounting. Moving a connected iframe loses its script and form state.
   const viewer = node("dialog", "preview-viewer");
+  if (!secure) viewer.classList.add("bounded-preview");
   viewer.open = true;
   viewer.setAttribute("role", "group");
   viewer.setAttribute("aria-label", label);
@@ -2931,7 +2932,8 @@ function appendDownloads(article, files = [], eager = true) {
       } else if (file.preview === "interactive") appendInteractiveControls(entry, file, preview);
     }
     if (entry.dataset.previewWidth && file.preview !== "audio") {
-      addPreviewViewer(entry, label, file.preview === "image" || file.preview === "video");
+      addPreviewViewer(entry, label, file.preview === "image" || file.preview === "video",
+                       file.name === "secure-input.marui.json");
     }
     links.push(link);
     if (entry.childElementCount) list.append(entry);

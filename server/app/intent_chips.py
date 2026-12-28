@@ -5,7 +5,7 @@ In the SAME JSON object also include optional intent_chip for the current user m
 Use null for casual speech, sensitive content or unclear intent. Otherwise use
 {"title":"brief task in the user's language","icon":"chat","keywords":["explicit condition"]}.
 Keep the title within 40 characters. Pick one icon from chat, calendar, home, money, document,
-code, travel, weather, search. Include up to five short, distinct conditions (16 characters each).
+code, travel, weather, search. Include up to two short, distinct conditions (16 characters each).
 Never include credentials, private identifiers, inferred facts, results, or commands to execute.
 This field only labels the request. Do not change any action or selection for this field.
 """
@@ -27,7 +27,7 @@ def clean(value):
             if isinstance(word, str) and word.isprintable() and 0 < len(word.strip()) <= 16:
                 if word.strip() not in keywords:
                     keywords.append(word.strip())
-                if len(keywords) == 5:
+                if len(keywords) == 2:
                     break
     return {"title": title.strip(), "icon": icon if isinstance(icon, str) and icon in ICONS else "chat",
             "keywords": keywords}

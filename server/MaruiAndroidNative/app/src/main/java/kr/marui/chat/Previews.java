@@ -95,7 +95,8 @@ final class Previews {
         final Gateway api;
         final JSONObject file;
         final String path;
-        final LinearLayout root, body;
+        final PreviewLayout root;
+        final LinearLayout inline, body;
         final Button play;
         final TextView status;
         final String name;
@@ -110,7 +111,7 @@ final class Previews {
             a = owner.chat.a;
             api = a.api;
             root =
-                    (LinearLayout)
+                    (PreviewLayout)
                             a.getLayoutInflater()
                                     .inflate(
                                             R.layout.item_preview,
@@ -120,6 +121,21 @@ final class Previews {
             body = root.findViewById(R.id.previewBody);
             status = root.findViewById(R.id.previewStatus);
             play = root.findViewById(R.id.previewPlay);
+            root.bounded = !"secure-input.marui.json".equals(name);
+            if (root.bounded) {
+                // Keep 펼치기 outside the scrolling area, even for very tall HTML.
+                inline = new LinearLayout(a);
+                inline.setOrientation(LinearLayout.VERTICAL);
+                androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(a);
+                scroll.addView(inline, -1, -2);
+                for (View child : new View[]{body, status, play}) {
+                    root.removeView(child);
+                    inline.addView(child);
+                }
+                root.addView(scroll, -1, -2);
+            } else {
+                inline = root;
+            }
             ((TextView) root.findViewById(R.id.previewTitle)).setText(name);
             MainActivity.click(root, R.id.previewExpand, this::expand);
             root.addOnAttachStateChangeListener(
@@ -162,13 +178,13 @@ final class Previews {
         }
 
         void expand() {
-            if (disposed || expanded != null) return;
-            Page page = expanded = new Page(a, name, Page.Size.EXPANDED);
-            root.removeView(body);
+            if (disposed || expanded != null || !root.bounded) return;
+            Page page = expanded = new Page(a, name, Page.Size.PREVIEW);
+            inline.removeView(body);
             page.body.addView(body);
-            root.removeView(status);
+            inline.removeView(status);
             page.body.addView(status);
-            root.removeView(play);
+            inline.removeView(play);
             page.body.addView(play);
             page.dialog.setOnDismissListener(
                     d -> {
@@ -178,9 +194,9 @@ final class Previews {
                         page.body.removeView(play);
                         expanded = null;
                         if (!disposed) {
-                            root.addView(body);
-                            root.addView(status);
-                            root.addView(play);
+                            inline.addView(body);
+                            inline.addView(status);
+                            inline.addView(play);
                             if (!visible()) pause();
                         }
                     });

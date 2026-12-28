@@ -41,7 +41,9 @@ public final class MessageLayout extends LinearLayout {
     void pinHeader() {
         if (rail == null) return;
         View header = findViewById(R.id.intentHeader);
-        header.setTranslationY(Math.max(0, Math.min(-getTop(), getHeight()-header.getHeight())));
+        int start = getParent() instanceof androidx.recyclerview.widget.RecyclerView list
+                ? list.getPaddingTop() : 0;
+        header.setTranslationY(Math.max(0, Math.min(start-getTop(), getHeight()-header.getHeight())));
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -55,7 +57,7 @@ public final class MessageLayout extends LinearLayout {
         stroke.setColor(androidx.core.graphics.ColorUtils.blendARGB(rail.bgBase,rail.primary,.32f));
         stroke.setStrokeWidth(rail.dp(1.5f));
         float x = rail.dp(18);
-        canvas.drawLine(x,findViewById(R.id.intentHeader).getTranslationY()+rail.dp(40),x,getHeight(),stroke);
+        canvas.drawLine(x,findViewById(R.id.intentHeader).getTranslationY()+rail.dp(35),x,getHeight(),stroke);
     }
 
     private int percent = 80;
@@ -89,7 +91,7 @@ public final class MessageLayout extends LinearLayout {
         // User bubble stays right-aligned within cardWidth; peer bubble stays flush-left.
         LayoutParams bubble = (LayoutParams) sent.getLayoutParams();
         int horizontalGravity = bubble.gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
-        int gutter = Math.max(0, available - Math.max(0, cardWidth));
+        int gutter = rail == null ? Math.max(0, available - Math.max(0, cardWidth)) : 0;
         if (horizontalGravity == android.view.Gravity.START
                 || horizontalGravity == android.view.Gravity.LEFT) {
             bubble.leftMargin = 0;

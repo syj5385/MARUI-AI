@@ -347,13 +347,12 @@ for (const type of ["gesturestart", "gesturechange"]) {
     root.style.setProperty("--approval-secondary", readable(t.textMuted, t.bgSurface, t.textMain));
     root.style.setProperty("--secondary-readable", readable(t.secondary, t.bgSurface, t.textMain));
     root.style.setProperty("--secondary-soft-readable", readable(t.secondary, t.secondarySoft, t.textMain));
-    // Tint five keyword colors with the current chat palette.
+    // Tint two keyword colors with the current chat palette.
     const blend = (a,b,w) => "#" + [1,3,5].map(i => {
       const channel = x => parseInt(x.slice(i,i+2),16)
       return Math.round(channel(a)*(1-w)+channel(b)*w).toString(16).padStart(2,"0")
     }).join("")
-    const hues = [t.primary, blend("#4487db",t.primary,.18), t.secondary,
-      blend("#9661cb",t.secondary,.18), blend("#16a392",t.primary,.17)]
+    const hues = [t.primary, blend("#4487db",t.primary,.18)]
     hues.forEach((hue,i)=>{
       const bg=blend(t.bgSurface,hue,theme.isDark ? .32 : .23)
       root.style.setProperty("--tag-bg-"+(i+1),bg)

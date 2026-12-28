@@ -47,7 +47,17 @@ public class IntentTimelineTest {
             View title = line.getChildAt(1), raw = row.findViewById(R.id.user);
             assertEquals(1,row.<LinearLayout>findViewById(R.id.intentChildren).getChildCount());
             assertEquals(View.GONE,raw.getVisibility());
+            assertTrue(line.getChildAt(0) instanceof android.widget.ImageView);
+            assertNotNull(((android.widget.TextView)title).getCompoundDrawablesRelative()[2]);
+            LinearLayout tools = (LinearLayout)((android.view.ViewGroup)card.getChildAt(1)).getChildAt(0);
+            assertEquals(View.VISIBLE, tools.getVisibility());
+            tools.getChildAt(1).performClick();
+            assertEquals("일정 알려줘",c.prompt.getText().toString());
+            assertEquals(3,tr.items.size());
             title.performClick();
+            assertTrue(card.findViewById(R.id.user)==raw);
+            assertNull(raw.getBackground());
+            assertEquals(View.GONE,raw.findViewById(R.id.meta).getVisibility());
             card.performClick();
             assertEquals(View.VISIBLE,raw.getVisibility());
             assertTrue(row.hiddenAnswer);

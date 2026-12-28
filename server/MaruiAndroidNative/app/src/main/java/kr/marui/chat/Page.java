@@ -22,7 +22,7 @@ final class Page {
     final View page;
     final Appearance t;
     boolean saving;
-    enum Size { NORMAL, COMPACT, EXPANDED, SHEET }
+    enum Size { NORMAL, COMPACT, EXPANDED, SHEET, PREVIEW }
     private final Size size;
     private int loadVersion;
 
@@ -116,7 +116,7 @@ final class Page {
     }
 
     boolean isFullscreen(int screenWidth) {
-        return (size == Size.NORMAL || size == Size.EXPANDED) && screenWidth <= 640;
+        return size == Size.PREVIEW || ((size == Size.NORMAL || size == Size.EXPANDED) && screenWidth <= 640);
     }
 
     static void resize(MainActivity a, Dialog d) {
@@ -192,7 +192,7 @@ final class Page {
             case COMPACT -> 400;
             case SHEET -> 480;
             case NORMAL -> 600;
-            case EXPANDED -> 940;
+            case EXPANDED, PREVIEW -> 940;
         };
         return Math.max(1, Math.min(screenWidth - 32, limit));
     }

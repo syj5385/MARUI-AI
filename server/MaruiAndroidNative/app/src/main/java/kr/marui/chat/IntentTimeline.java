@@ -20,8 +20,16 @@ final class IntentTimeline {
 
     static void reset(MessageLayout row) {
         LinearLayout pin = row.findViewById(R.id.intentHeader);
+        if (row.rail != null) {
+            // Put the existing request views back before RecyclerView reuses this row.
+            View raw = row.findViewById(R.id.user), photos = row.findViewById(R.id.userPhotos);
+            ((ViewGroup) raw.getParent()).removeView(raw);
+            ((ViewGroup) photos.getParent()).removeView(photos);
+            row.addView(raw,1);
+            row.addView(photos,2);
+            raw.findViewById(R.id.meta).setVisibility(View.VISIBLE);
+        }
         pin.removeAllViews();
-        pin.setTranslationY(0);
         pin.setVisibility(View.GONE);
         row.<LinearLayout>findViewById(R.id.intentChildren).removeAllViews();
         row.restoreAnswer();
@@ -67,30 +75,32 @@ final class IntentTimeline {
         LinearLayout pin = row.findViewById(R.id.intentHeader);
         pin.setVisibility(View.VISIBLE);
         pin.setBackgroundColor(t.bgBase);
+        pin.setOutlineProvider(null); // z-order above the answer, without an elevation shadow
         pin.setPadding(0,t.dp(5),0,t.dp(5));
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(t.shape(t.secondarySoft, 17, false));
-        card.setPadding(t.dp(7),t.dp(3),t.dp(12),t.dp(6));
+        card.setPadding(t.dp(7),t.dp(2),t.dp(11),t.dp(3));
         pin.addView(card,-1,-2);
         LinearLayout line = new LinearLayout(c.a);
         line.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(line,-1,-2);
-        TextView mark = text(c,"",1,t.primaryContrast);
-        mark.setGravity(Gravity.CENTER);
+        ImageView mark = new ImageView(c.a);
+        mark.setScaleType(ImageView.ScaleType.CENTER);
         mark.setClickable(true); // consume taps without toggling
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         line.addView(mark,t.dp(22),t.dp(22));
         TextView title = text(c,"",1.04f,t.secondarySoftReadable);
         title.setPadding(t.dp(7),0,t.dp(5),0);
-        title.setMinHeight(t.dp(42));
+        title.setMinHeight(t.dp(34));
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         line.addView(title,-2,-2);
+        title.setCompoundDrawablePadding(t.dp(4));
         String stamp = Transcript.time(str(turn,"created_at"));
         TextView time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.78f,t.secondarySoftReadable);
         time.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        time.setMinHeight(t.dp(42));
+        time.setMinHeight(t.dp(34));
         time.setMinWidth(t.dp(46));
         line.addView(time,new LinearLayout.LayoutParams(0,-2,1));
         // Reserve room for time even when the title needs two lines.
@@ -98,10 +108,54 @@ final class IntentTimeline {
             int width = Math.max(t.dp(50),r-l-t.dp(80));
             if (title.getMaxWidth()!=width) title.setMaxWidth(width);
         });
-        JSONArray keywords = arr(chip,"keywords");
-        if (keywords.length()>0) card.addView(new Tags(c,keywords),-1,-2);
+        LinearLayout tools = new LinearLayout(c.a);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setPadding(t.dp(25),0,0,0);
+        TextView copy = text(c,"원문 복사",.8f,t.approvalAction);
+        copy.setMinHeight(t.dp(30));
+        copy.setOnClickListener(v -> c.a.copy(input));
+        tools.addView(copy,-2,-2);
+        TextView edit = text(c,"수정해 다시 보내기",.8f,t.approvalAction);
+        edit.setMinHeight(t.dp(30));
+        edit.setPadding(t.dp(12),0,0,0);
+        edit.setOnClickListener(v -> {
+            Runnable fill = () -> {
+                c.intentReply("", "");
+                c.prompt.setText(input);
+                c.expand();
+            };
+            if (c.prompt.length() > 0 && !input.contentEquals(c.prompt.getText()))
+                Page.confirm(c.a,"작성 중인 내용을 이 질문으로 바꿀까요?", "바꾸기", fill);
+            else fill.run();
+        });
+        tools.addView(edit,-2,-2);
+        card.addView(new ToolRow(c,tools,arr(chip,"keywords")),-1,-2);
+
+        // The raw text, files and photos stay inside the question, even while pinned.
         View raw = row.findViewById(R.id.user), photos = row.findViewById(R.id.userPhotos);
         boolean hasPhotos = photos.getVisibility()==View.VISIBLE;
+        row.removeView(raw);
+        row.removeView(photos);
+        raw.setBackground(null);
+        raw.findViewById(R.id.meta).setVisibility(View.GONE);
+        ((LinearLayout.LayoutParams)raw.getLayoutParams()).gravity = Gravity.START;
+        LinearLayout body = new LinearLayout(c.a);
+        body.setOrientation(LinearLayout.VERTICAL);
+        View divider = new View(c.a);
+        divider.setBackgroundColor(t.border);
+        body.addView(divider,-1,Math.max(1,t.dp(1)));
+        body.addView(raw);
+        body.addView(photos);
+        ScrollView original = new ScrollView(c.a) {
+            @Override protected void onMeasure(int width, int height) {
+                int room = c.list.getHeight();
+                int cap = room > 0 ? room / 3 : t.dp(160);
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+            }
+        };
+        original.setPadding(t.dp(16),0,0,0);
+        original.addView(body,-1,-2);
+        card.addView(original,-1,-2);
 
         TextView ask = row.findViewById(R.id.intentAsk);
         ask.setVisibility("completed".equals(str(turn,"status")) && !RunWatcher.pending(turn) && str(turn,"intent_parent").isEmpty() ? View.VISIBLE : View.GONE);
@@ -120,13 +174,18 @@ final class IntentTimeline {
         Runnable refresh = () -> {
             boolean opened = c.a.account.getBoolean(key+":raw",false);
             boolean folded = c.a.account.getBoolean(key+":fold",false) && !RunWatcher.pending(turn);
-            title.setText(symbol(str(chip,"icon"))+"  "+label+(opened?"  ⌃":"  ⌄"));
+            title.setText(symbol(str(chip,"icon"))+"  "+label);
+            android.graphics.drawable.Drawable arrow = c.a.getDrawable(
+                    opened ? R.drawable.ic_intent_collapse : R.drawable.ic_intent_expand).mutate();
+            arrow.setTint(t.secondarySoftReadable);
+            title.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow,null);
+            original.setVisibility(opened?View.VISIBLE:View.GONE);
             title.setContentDescription(label+(opened?" 원문 접기":" 원문 펼치기"));
             raw.setVisibility(opened?View.VISIBLE:View.GONE);
             photos.setVisibility(opened && hasPhotos?View.VISIBLE:View.GONE);
             row.showAnswer(!folded,t.dp(33));
-            mark.setText(folded?"＋":"−");
-            mark.setTextColor(folded?t.approvalAction:t.primaryContrast);
+            mark.setImageResource(folded ? R.drawable.ic_intent_plus : R.drawable.ic_intent_minus);
+            mark.setColorFilter(folded ? t.approvalAction : t.primaryContrast);
             mark.setBackground(t.shape(folded?t.bgSurface:t.primary,12,false));
             card.setContentDescription(stamp+(folded?" AI 답변 펼치기":" AI 답변 접기"));
             pin.setPadding(0,t.dp(5),0,t.dp(folded?15:5));
@@ -148,25 +207,63 @@ final class IntentTimeline {
         refresh.run();
     }
 
+    /** Allow the keyword pair to wrap as a unit instead of squeezing the edit action. */
+    private static final class ToolRow extends ViewGroup {
+        final LinearLayout actions;
+        final Tags tags;
+        final int gap;
+        boolean wrap;
+
+        ToolRow(Chat c, LinearLayout actions, JSONArray words) {
+            super(c.a);
+            this.actions = actions;
+            tags = new Tags(c,words);
+            gap = c.a.theme.dp(6);
+            addView(actions,-2,-2);
+            addView(tags,-2,-2);
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            int width = MeasureSpec.getSize(w);
+            measureChild(actions,w,h);
+            measureChild(tags,w,h);
+            wrap = tags.getChildCount()>0 && actions.getMeasuredWidth()+gap+tags.getMeasuredWidth()>width;
+            setMeasuredDimension(width,wrap ? actions.getMeasuredHeight()+tags.getMeasuredHeight()
+                    : Math.max(actions.getMeasuredHeight(),tags.getMeasuredHeight()));
+        }
+
+        @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
+            int y = wrap ? 0 : (b-t-actions.getMeasuredHeight())/2;
+            actions.layout(0,y,actions.getMeasuredWidth(),y+actions.getMeasuredHeight());
+            y = wrap ? actions.getMeasuredHeight() : (b-t-tags.getMeasuredHeight())/2;
+            tags.layout(r-l-tags.getMeasuredWidth(),y,r-l,y+tags.getMeasuredHeight());
+        }
+    }
+
     private static class Tags extends ViewGroup {
         Tags(Chat c, JSONArray tags) {
             super(c.a);
             Appearance t = c.a.theme;
-            int[] colors = {t.primary,0xff4487db,t.secondary,0xff9661cb,0xff16a392};
-            for(int i=0;i<Math.min(tags.length(),5);i++){
+            int[] colors = {t.primary,ColorUtils.blendARGB(0xff4487db,t.primary,.18f)};
+            for(int i=0;i<Math.min(tags.length(),2);i++){
                 int hue=colors[i];
-                if(i==1||i==3||i==4) hue=ColorUtils.blendARGB(hue,i==3?t.secondary:t.primary,.18f);
                 int bg=ColorUtils.blendARGB(t.bgSurface,hue,t.dark?.32f:.23f);
                 TextView tag=text(c,tags.optString(i),.8f,Appearance.readable(hue,bg,t.textMain));
-                tag.setPadding(t.dp(8),t.dp(3),t.dp(8),t.dp(3));
+                tag.setPadding(t.dp(6),t.dp(1.5f),t.dp(6),t.dp(1.5f));
                 tag.setBackground(t.shape(bg,8,false));
                 addView(tag,-2,-2);
             }
-            setPadding(t.dp(28),0,0,t.dp(5));
+            setPadding(0,0,0,t.dp(4));
         }
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
-            for(int i=0;i<getChildCount();i++) measureChild(getChildAt(i),w,h);
+            int natural = 0;
+            for(int i=0;i<getChildCount();i++) {
+                View child = getChildAt(i);
+                measureChild(child,w,h);
+                natural += child.getMeasuredWidth() + (i == 0 ? 0 : getPaddingBottom());
+            }
+            width = Math.min(width,natural);
             setMeasuredDimension(width,arrange(width,false));
         }
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
