@@ -53,6 +53,14 @@ async def test_host_only_secret_delivery(server,mode):
     out=flow.turn["artifact_output"]=ArtifactOutput()
     ok,result=await secure_actions.prepare(flow.db,flow.turn,args)
     assert ok,result
+    from app.marui import RouteStream
+    await server.gateway.emit_generated_delta(flow.turn, RouteStream(flow.turn), "보안 입력")
+    event = await flow.db.one(
+        "SELECT payload FROM events WHERE turn_id=? AND event_type='turn.progress'",
+        (flow.turn["turn_id"],))
+    progress = json.loads(event["payload"])
+    assert progress["stage"] == "preview" and progress["secure_input"] is True
+    assert not {"target", "tool_id", "binding", "nonce"} & progress.keys()
     raw=out.files["secure-input.marui.json"]
     assert not interactive_view.parse(encoded(json.loads(raw)|{"html":"untrusted"}))
     path=await attach(flow,raw)

@@ -1160,7 +1160,8 @@ class Gateway:
         visible = route_stream.accept(export.visible(delta) if export else delta)
         if export and not export.preparing and (stage := export.preview_stage()):
             export.preparing = True
-            await self.progress(turn, stage)
+            fields = {"secure_input": True} if "secure-input.marui.json" in export.display else {}
+            await self.progress(turn, stage, **fields)
             await work_history.milestone(self.db, turn, "시각화 카드 준비" if stage == "preview" else "첨부 파일 준비")
         if not was_planning and route_stream.batch_matched and turn.get("plan_mode") == 0:
             async with self.db.tx():

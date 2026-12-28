@@ -211,6 +211,7 @@ final class Page {
 
     void clear() {
         loadVersion++;
+        if (inline != null) inline.status("");
         body.removeAllViews();
         if (persistentHeader != null) body.addView(persistentHeader);
         footer.removeAllViews();
@@ -660,7 +661,8 @@ final class Page {
     <T> void load(Callable<T> job, Consumer<T> render) {
         clear();
         int generation = loadVersion;
-        text("불러오는 중…");
+        if (inline != null) inline.preparing("보안 입력 준비 중…");
+        else text("불러오는 중…");
         a.run(
                 job,
                 x -> {

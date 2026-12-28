@@ -235,6 +235,7 @@ public final class WorkProgress extends LinearLayout {
     }
 
     void bind(Appearance t, JSONObject data) {
+        CardGlow.clear(lines);
         turn = data;
         active = RunWatcher.pending(data);
         String summary = active ? "" : summary(data);
@@ -269,6 +270,9 @@ public final class WorkProgress extends LinearLayout {
             lines.setTextColor(t.textMuted);
             lines.setPadding(0, 0, 0, 0);
         }
+        if (active && "preview".equals(str(data, "_stage"))
+                && str(data, "progressText").contentEquals(lines.getText()))
+            CardGlow.show(lines, t);
         lines.setOnClickListener(hasTokens ? v -> {
             expanded = !expanded;
             lines.setText(summary + (expanded ? breakdownText(data) : ""));

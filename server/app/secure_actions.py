@@ -22,7 +22,7 @@ REVIEW_GUIDE = ("In live general, Instant and managed service requests the host 
 
 NAME="tool_secure_input"
 SPEC=tool_spec(NAME,REVIEW_GUIDE+"""For a linked or same-session chat tool with declared credential fields, open a native credential card in general or Instant.
-The host shows a lock and 보안 입력 heading after checking the secure controls. Never imitate this UI.
+The host shows a lock and 보안 입력 heading after checking the secure controls. The host handles the loading state. It does not confirm storage or delivery. Never imitate this UI.
 Use tool_id, version and stable public target. Omit arguments to discover tools and field bindings.
 For attachment passwords use binding=attachment with those three arguments and the exact user attachment_ref
 from gateway attachments list (optional for a single current upload). Also supported for legacy file input tools

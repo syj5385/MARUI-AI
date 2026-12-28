@@ -190,7 +190,14 @@ final class Previews {
             return !disposed && (root.isAttachedToWindow() || expanded != null && expanded.open());
         }
 
+        void preparing(String label) {
+            status(label);
+            CardGlow.show(status, a.theme);
+        }
+
         void status(String text) {
+            CardGlow.clear(status);
+            status.setTextColor(a.theme.textMuted);
             if (!text.contentEquals(status.getText())) status.setText(text);
             status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         }

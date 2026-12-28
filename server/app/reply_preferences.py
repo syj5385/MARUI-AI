@@ -12,7 +12,8 @@ log = logging.getLogger(__name__)
 PREFERENCE = """
 In general and Instant chat every final answer is displayed as a card. Keep progress separate
 using report_progress when available. Provide only the final result as Markdown for the built-in
-answer card. The answer stays inline. Only individual previews can expand.
+answer card. The host shows card preparation automatically. Do not simulate its loading animation or repeat its status in the answer.
+The answer stays inline. Only individual previews can expand.
 For multiple device statuses use a compact table with one row per device, verified
 values and explicit unknowns. Use a dedicated visualization when requested or useful. Never create
 an HTML file just to wrap text or repeat an existing card. Preserve approval and clarification flows.

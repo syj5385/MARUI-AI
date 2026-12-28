@@ -208,7 +208,7 @@ final class RunWatcher {
             }
             case "message.delta" -> {
                 partial.append(str(payload, "delta"));
-                stage(t, "writing");
+                if (!"preview".equals(str(t, "_stage"))) stage(t, "writing");
                 t.remove("backend_message");
                 if (!scheduled) {
                     scheduled = true;
@@ -220,6 +220,8 @@ final class RunWatcher {
                 String phase = str(payload, "stage");
                 if (phase.equals("tool") && !"job".equals(str(payload, "source"))) lookForVideo();
                 stage(t, phase);
+                if ("preview".equals(phase) && payload.optBoolean("secure_input"))
+                    set(t, "progressText", "보안 입력 준비 중…");
                 set(t, "backend_message", str(payload, "backend_message"));
                 if (phase.equals("preview") || phase.equals("attachment")) {
                     a.ui.removeCallbacks(flush);
