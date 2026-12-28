@@ -51,6 +51,7 @@ public class IntentTimelineTest {
             assertNotNull(((android.widget.TextView)title).getCompoundDrawablesRelative()[2]);
             LinearLayout tools = (LinearLayout)((android.view.ViewGroup)card.getChildAt(2)).getChildAt(0);
             assertEquals(View.VISIBLE, tools.getVisibility());
+            assertEquals("다시 보내기", ((android.widget.TextView)tools.getChildAt(1)).getText());
             tools.getChildAt(1).performClick();
             assertEquals("일정 알려줘",c.prompt.getText().toString());
             assertEquals(3,tr.items.size());

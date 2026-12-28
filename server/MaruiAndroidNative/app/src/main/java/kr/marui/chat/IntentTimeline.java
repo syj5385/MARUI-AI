@@ -196,10 +196,10 @@ final class IntentTimeline {
         copy.setMinHeight(t.dp(27));
         copy.setOnClickListener(v -> c.a.copy(input));
         tools.addView(copy,-2,-2);
-        TextView edit = text(c,"수정해 다시 보내기",.8f,t.approvalAction);
-        edit.setMinHeight(t.dp(27));
-        edit.setPadding(t.dp(12),0,0,0);
-        edit.setOnClickListener(v -> {
+        TextView resend = text(c,"다시 보내기",.8f,t.approvalAction);
+        resend.setMinHeight(t.dp(27));
+        resend.setPadding(t.dp(12),0,0,0);
+        resend.setOnClickListener(v -> {
             Runnable fill = () -> {
                 c.prompt.setText(input);
                 c.expand();
@@ -208,7 +208,7 @@ final class IntentTimeline {
                 Page.confirm(c.a,"작성 중인 내용을 이 질문으로 바꿀까요?", "바꾸기", fill);
             else fill.run();
         });
-        tools.addView(edit,-2,-2);
+        tools.addView(resend,-2,-2);
         card.addView(new ToolRow(c,tools,arr(chip,"keywords")),-1,-2);
 
         // The raw text, files and photos stay inside the question, even while pinned.

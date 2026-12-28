@@ -369,7 +369,7 @@ const intentTimeline = (() => {
     const actions = node("div","intent-actions");
     const copy = node("button","", "원문 복사");
     bindMessageCopy(copy, e.user.querySelector(".content"), "원문");
-    const edit = button("", "수정해 다시 보내기", () => {
+    const resend = button("", "다시 보내기", () => {
       const prompt = el("prompt");
       if (prompt.value && prompt.value !== e.input && !confirm("작성 중인 내용을 이 질문으로 바꿀까요?")) return;
       openSheet(true);
@@ -377,7 +377,7 @@ const intentTimeline = (() => {
       prompt.dispatchEvent(new Event("input", {bubbles:true}));
       expandAndFocusPrompt();
     });
-    actions.append(copy,edit);
+    actions.append(copy,resend);
     const tools = node("div","intent-tools");
     tools.append(actions,e.tags);
     line.append(raw,e.toggle);

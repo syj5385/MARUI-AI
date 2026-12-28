@@ -129,6 +129,15 @@ async function check(browser, width) {
   assert.equal(sent.length,2);
   assert.equal(sent[1].show_intent,true);
   assert(!sent[1].intent_parent);
+  await page.locator("[data-intent-id=a]").getByRole("button",{name:"다시 보내기",exact:true}).tap();
+  await state("expanded","prompt");
+  assert.equal(await page.inputValue("#prompt"),"거실 공기질 확인해 줘");
+  assert.equal(sent.length,2);
+  await page.fill("#prompt","");
+  await page.goBack();
+  await state("compact");
+  await click("#topic-close");
+  await state("closed");
   assert(await page.evaluate(() => el("history").scrollWidth <= el("history").clientWidth));
   await page.evaluate(() => {
     el("chat-style").value = "original";
