@@ -1,12 +1,11 @@
 """Per-key schedules. All scheduling decisions and their turn inserts share one SQLite transaction."""
 import asyncio
 from contextlib import nullcontext
-import calendar
 import json
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import Request
@@ -14,11 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from . import context_guides, instant, marui, preflight, scheduled_tools, result_inbox
 from .general_context import PERSONA, IDENTITY, SOUL, PROFILE
+from .recurrence import KST, Recurrence
 from .store import encoded, uid, utc
 from .service_cache import CACHE_SELECTION, cache_candidates
 
 log = logging.getLogger(__name__)
-KST = timezone(timedelta(hours=9))
 CLOCK = r"^(?:[01]\d|2[0-3]):[0-5]\d$"
 LABELS = {"once": "한 번", "daily": "매일", "weekdays": "평일", "weekly": "매주",
           "monthly": "매월", "last": "매월 말일", "custom": "선택 요일", "interval": "간격 반복"}
@@ -66,7 +65,7 @@ class Settings(Strict):
     notify_shared: bool = True
 
 
-class Spec(Strict):
+class Spec(Recurrence):
     # None keeps pre-existing schedules on their original category settings.
     notify: bool | None = Field(None, strict=True)
     title: str = Field(min_length=1, max_length=80)
@@ -75,57 +74,14 @@ class Spec(Strict):
     tool: scheduled_tools.Direct | None = None
     model: str | None = Field(None, max_length=120)
     service_id: str | None = Field(None, max_length=100)
-    at: datetime
-    repeat: Literal["once", "daily", "weekdays", "weekly", "monthly", "last", "custom", "interval"] = "once"
-    interval_minutes: int | None = Field(None,ge=1,le=525600,strict=True)
-    days: list[int] = Field(default_factory=list, max_length=7)
-    limit: int | None = Field(None, ge=1, le=10000)
-    until: datetime | None = None
 
     @model_validator(mode="after")
-    def validate_dates(self):
-        if (self.repeat=="interval") != (self.interval_minutes is not None):
-            raise ValueError("간격 반복은 분 단위 주기가 필요합니다.")
+    def validate_content(self):
         if (self.kind=="tool") != bool(self.tool) or (self.tool and (self.model or self.service_id)):
             raise ValueError("invalid tool schedule")
         if not self.tool and not self.content:
             raise ValueError("content required")
-        for key in ("at", "until"):
-            value = getattr(self, key)
-            if value:
-                value = value.replace(tzinfo=KST) if not value.tzinfo else value.astimezone(KST)
-                if not 2000 <= value.year <= 2100:
-                    raise ValueError("invalid year")
-                setattr(self, key, value)
-        if self.until and self.until < self.at:
-            raise ValueError("invalid end")
-        if self.repeat == "custom" and (not self.days or not set(self.days) <= set(range(7))):
-            raise ValueError("invalid weekdays")
         return self
-
-    def next_time(self, after):
-        if self.repeat=="interval":
-            period=self.interval_minutes*60
-            start=self.at.timestamp()
-            at=start+max(0,int((after-start)//period)+1)*period
-            return at if not self.until or at<=self.until.timestamp() else None
-        day = max(self.at.date(), datetime.fromtimestamp(after, KST).date())
-        for _ in range(33):
-            moment = datetime.combine(day, self.at.timetz())
-            if self.until and moment > self.until:
-                return None
-            last = calendar.monthrange(day.year, day.month)[1]
-            matches = {
-                "daily": True, "weekly": day.weekday() == self.at.weekday(),
-                "weekdays": day.weekday() < 5, "monthly": day.day == min(last, self.at.day),
-                "last": day.day == last, "custom": day.weekday() in self.days, "once": day == self.at.date()
-            }
-            if matches[self.repeat] and moment.timestamp() > after:
-                return moment.timestamp()
-            if self.repeat == "once":
-                break
-            day += timedelta(days=1)
-        return None
 
 
 class StoredSpec(Spec):
@@ -656,7 +612,7 @@ Only create/edit need spec. Preserve unchanged fields on edit. Spec includes tit
 (exact message or instructions at execution), and at (future ISO date with +09:00). For a relative time,
 use delay_seconds (positive integer inside spec) instead of at. Use now as the time reference.
 Example: 1분뒤에 안녕이라고 인사 => {"action":"create","spec":{"title":"인사","kind":"message","content":"안녕","delay_seconds":60}}.
-Use repeat (once,daily,weekdays,weekly,monthly,last for month end,custom), days (Mon=0 to Sun=6 for custom),
+Use repeat (once,daily,weekdays,weekly,monthly,last for month end,custom,interval with interval_minutes), days (Mon=0 to Sun=6 for custom),
 optional until (ISO), limit (integer), kind (message for simple reminders, ai to generate or research at that time,
 service for explicit matching task with service_id from services).
 All Gateway schedules deliver results once to the same key’s alarm-clock inbox (예약 실행 내역), independently of chat history. Closing or deleting a chat does not cancel schedules. Check current permissions, bindings and files before running. Never rerun to restore a missing result.
@@ -1111,9 +1067,15 @@ async def save_group(service,session,specs,existing,turn,*,key=None,offered,targ
     return ("예약을 수정했습니다." if key else "예약을 등록했습니다." if len(keys)==1 else f"예약 {len(keys)}건을 등록했습니다."),cards
 
 
-async def agent_tool(service,turn,arguments):
+async def agent_tool(service,turn,arguments,*,signal=None):
     # One public turn may issue parallel calls. Serialize list/check/write for this turn.
     async with turn.setdefault("_schedule_lock", asyncio.Lock()):
+        specs = arguments.get("specs") if isinstance(arguments,dict) else None
+        if isinstance(specs,list) and any(isinstance(s,dict) and s.get("location") == "this_phone" for s in specs):
+            from . import mobile_chat
+            if signal is None:
+                return False,encoded({"error":"mobile_schedule_unavailable"})
+            return await mobile_chat.create_on_phone(service,turn,signal,arguments)
         return await _agent_tool(service,turn,arguments)
 
 

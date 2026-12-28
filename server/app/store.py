@@ -743,6 +743,12 @@ CREATE TABLE IF NOT EXISTS mobile_schedules(
     PRIMARY KEY(owner,device,sid,id),
     FOREIGN KEY(owner,device) REFERENCES mobile_installations(owner,device) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS mobile_recurrences(
+    owner TEXT NOT NULL, device TEXT NOT NULL, sid TEXT NOT NULL, id TEXT NOT NULL,
+    rule TEXT NOT NULL, next_due INTEGER NOT NULL, remaining INTEGER, pending INTEGER,
+    PRIMARY KEY(owner,device,sid,id),
+    FOREIGN KEY(owner,device,sid,id) REFERENCES mobile_schedules(owner,device,sid,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS mobile_results(
     owner TEXT NOT NULL, device TEXT NOT NULL,
     sid TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
@@ -1246,7 +1252,7 @@ class Store:
         for revision, rule, heading in (
             (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
             ("native-mobile-v2", gc.MOBILE_RULE, "## Smartphone privacy"),
-            ("native-mobile-schedule-v1", gc.MOBILE_SCHEDULE_RULE, "## Smartphone privacy"),
+            ("native-mobile-schedule-v2", gc.MOBILE_SCHEDULE_RULE, "## Smartphone privacy"),
             (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
             (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
             (gc.MEMORY_SECTION_REVISION, gc.MEMORY_SECTION_RULE, "## Memory retrieval"),
@@ -1254,9 +1260,22 @@ class Store:
             if revision in revisions:
                 continue
             context = self.general_context
+            if rule == gc.MOBILE_SCHEDULE_RULE:
+                name = gc.SCHEDULE_DOCUMENT
+                guide = context.markdown(owner_id,name)
+                if guide and gc.LEGACY_PHONE_GUIDE in guide:
+                    changed = "".join(line.replace(gc.LEGACY_PHONE_GUIDE,gc.PHONE_DOCUMENT_RULE)
+                                      if line.strip() == gc.LEGACY_PHONE_GUIDE else line
+                                      for line in guide.splitlines(keepends=True))
+                    if changed != guide:
+                        document_files.publish(self,context.scope(owner_id),{name:guide},{name:changed})
             original = context.markdown(owner_id, AGENTS)
             if original is not None:
                 base = original
+                if rule == gc.MOBILE_SCHEDULE_RULE:
+                    base = "".join(line.replace(gc.LEGACY_SCHEDULE_RULE,rule)
+                                   if line.strip() == gc.LEGACY_SCHEDULE_RULE else line
+                                   for line in original.splitlines(keepends=True))
                 if rule == gc.MOBILE_RULE:
                     base = "".join(line.replace(gc.LEGACY_MOBILE_RULE, rule)
                                    if line.strip() == gc.LEGACY_MOBILE_RULE else line

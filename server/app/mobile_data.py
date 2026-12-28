@@ -116,7 +116,7 @@ async def device_proof(db, request):
         nonce = digest(encoded([device, data["nonce"]]))
         if not await db.run("INSERT OR IGNORE INTO mobile_nonces VALUES(?,?)",(nonce, now+300)):
             return ""
-        request.state.mobile_schedule = data.get("mobile_schedule") == 1
+        request.state.mobile_schedule = data.get("mobile_schedule") if data.get("mobile_schedule") in (1, 2) else 0
         request.state.mobile_tools = data.get("native_chat") == 1
         return device
     except Exception:
@@ -142,7 +142,7 @@ def routes(app, service, principal, error):
             if int(request.headers.get("content-length", 0)) > 330000:
                 raise ValueError
             device, data = verify(await request.json(), now)
-            if data["session"] != session_id or data["action"] not in ("route", "chat_check", "chat_result", "plan", "review", "bind", "history", "retention", "unbind"):
+            if data["session"] != session_id or data["action"] not in ("route", "chat_check", "chat_result", "plan", "review", "window", "bind", "history", "retention", "unbind"):
                 raise ValueError
             if not isinstance(data["goal"], str) or not 0 < len(data["goal"]) <= 4000:
                 raise ValueError
@@ -186,6 +186,8 @@ def routes(app, service, principal, error):
                 if data.get("revision") and data["revision"] != revision:
                     raise error("mobile_revision_changed", 409)
                 names = {s["name"] for s in specs}
+                if data["action"] == "window" and not data.get("scheduled"):
+                    raise PermissionError
                 if data.get("scheduled") or data.get("manual"):
                     from .schedules import config
                     if not (await config(db, owner)).enabled or await db.one(
@@ -202,7 +204,9 @@ def routes(app, service, principal, error):
                         if data["action"] == "bind" and "call" in data:
                             from . import mobile_chat
                             await mobile_chat.authorize_binding(service, owner, session_id, device, data)
-                        await scheduled_tools.device_schedule(db, owner, session_id, device, data, revision)
+                        cursor = await scheduled_tools.device_schedule(db, owner, session_id, device, data, revision)
+                        if data["action"] in ("bind","window"):
+                            return dict(cursor,revision=revision)
                     reads={k+"_list" for k in kinds}
                     specs = [s for s in specs if s["name"]=="mobile_summary" or s["name"] in reads
                              or custom.get(s["name"], (None,))[0] in reads]
@@ -211,6 +215,8 @@ def routes(app, service, principal, error):
                            data.get("due"), data.get("scheduled",False)]
                 if data["action"] == "bind":
                     return {"revision": revision}
+                if data.get("scheduled"):
+                    binding.append(digest(encoded(data["schedule"])))
                 if data["action"] == "review":
                     ticket = json.loads(db.key_cipher.decrypt(data["ticket"].encode(), ttl=300))
                     if ticket["binding"] != binding:

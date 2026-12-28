@@ -277,13 +277,15 @@ async def test_instant_has_no_mobile_tools(server):
 async def test_mobile_rule_upgrade_preserves_personal_text(server):
     from app import general_context as gc
     db=server.gateway.db
-    db.general_context.write_instructions("first","개인 문구\n"+gc.LEGACY_MOBILE_RULE+"\n사용자 설정")
+    db.general_context.write_instructions("first","개인 문구\n"+gc.LEGACY_MOBILE_RULE+"\n사용자 설정\n"+gc.LEGACY_SCHEDULE_RULE)
+    db.general_context.write_markdown("first",gc.SCHEDULE_DOCUMENT,gc.LEGACY_PHONE_GUIDE+"\n내 예약 메모")
     async with db.tx():
         await db.apply_shared_instructions("first")
         await db.apply_shared_instructions("first")
     value=db.general_context.instructions("first")
     assert "개인 문구\n"+gc.MOBILE_RULE+"\n사용자 설정" in value
-    assert value.count(gc.MOBILE_SCHEDULE_RULE)==1
+    assert value.count(gc.MOBILE_SCHEDULE_RULE)==1 and gc.LEGACY_SCHEDULE_RULE not in value
+    assert db.general_context.markdown("first",gc.SCHEDULE_DOCUMENT)==gc.PHONE_DOCUMENT_RULE+"\n내 예약 메모"
     assert gc.LEGACY_MOBILE_RULE not in value and value.count(gc.MOBILE_RULE)==1
 
 
@@ -367,21 +369,28 @@ async def test_schedule_options_require_native_proof_and_allowed_tools(server):
     assert shared.status_code == 200 and "device_tools" not in shared.json()
 
 
-@pytest.mark.parametrize("repeat", ["once","daily"])
+@pytest.mark.parametrize("repeat", ["once","daily","interval"])
 async def test_chat_schedule_confirmation_and_receipt(server, repeat):
     import asyncio
     key = ec.generate_private_key(ec.SECP256R1())
     path = await session(server, model="test")
     url = path+"/chat"
     headers = {**KEY, "X-Marui-Client":"android-native"}
-    proof = signed(url, key, method="POST", path=url, native_chat=1, mobile_schedule=1)
+    proof = signed(url, key, method="POST", path=url, native_chat=1, mobile_schedule=2 if repeat=="interval" else 1)
     args = dict(kind="both", repeat=repeat, clock="23:30", title="하루 요약", goal="today", notify=True)
     if repeat=="once":
         from datetime import datetime, timedelta
         from app.schedules import KST
         args["date"]=(datetime.now(KST)+timedelta(days=1)).date().isoformat()
+    request=args
+    if repeat=="interval":
+        rule=dict(at="2099-01-01T23:30:00+09:00",repeat=repeat,interval_minutes=60,days=[],limit=4)
+        request=dict(action="create",specs=[dict(**rule,kind="tool",location="this_phone",title=args["title"],
+                                                 tool=dict(kind="both",goal="today"))])
+        args.pop("repeat")
+        args["rule"]=rule
     resp = await server.post(url, headers={**headers,"X-Marui-Proof":json.dumps(proof)},
-                             json={"message":"schedule-device-probe "+json.dumps(args),"async":True})
+                             json={"message":"schedule-device-probe "+json.dumps(request),"async":True})
     tid = resp.json()["turn_id"]
     endpoint = path+"/turns/"+tid+"/events"
     stream = asyncio.create_task(server.get(endpoint+"?work=true",headers=native_headers(key,endpoint,"GET")))
@@ -407,6 +416,10 @@ async def test_chat_schedule_confirmation_and_receipt(server, repeat):
         if repeat=="once":
             spec["date"]=args["date"]
         params = dict(scheduled=True,schedule=spec,kind="both")
+        if repeat=="interval":
+            spec["rule"]=dict(rule,interval_minutes=1)
+            assert (await post("bind",call=token,**params)).status_code==403
+            spec["rule"]=rule
         assert (await post("bind",call="wrong",**params)).status_code==403
         assert (await post("bind",call=token,**dict(params,kind="sms"))).status_code==403
         assert not await server.gateway.db.one("SELECT 1 FROM mobile_schedules")
@@ -511,3 +524,93 @@ async def test_one_time_schedule_only_accepts_confirmed_kst_occurrence(server,mo
     assert (await post("plan",due)).status_code==200
     assert (await post("plan",due)).status_code==403
     assert (await post("plan",due+86400)).status_code==403
+
+
+async def test_phone_interval_cursor_and_completion(server,monkeypatch):
+    from datetime import datetime
+    from app import scheduled_tools
+    from app.recurrence import KST
+    path=await session(server)
+    headers={**KEY,"X-Marui-Client":"android-native"}
+    key=ec.generate_private_key(ec.SECP256R1())
+    first=int(time.time()//60)*60+60
+    at=datetime.fromtimestamp(first,KST)
+    schedule=dict(id=str(uuid4()),clock=at.strftime("%H:%M"),hours=6,missed=2,multiple=1,notify=True,
+                  rule=dict(at=at.isoformat(),repeat="interval",interval_minutes=60,limit=2))
+    async def send(action,**extra):
+        body=signed(path,key,action=action,scheduled=True,schedule=schedule,kind="both",**extra)
+        return await server.post(path+"/mobile",headers=headers,json=body)
+    async def model(service,turn,text,*,instructions):
+        if instructions==mobile_data.PLAN:
+            return '{"calls":[{"name":"sms_list","arguments":{}}]}'
+        return "검토 완료"
+    monkeypatch.setattr(mobile_data.instant,"auxiliary",model)
+    from types import SimpleNamespace
+    clock=SimpleNamespace(time=lambda:first-10)
+    monkeypatch.setattr(scheduled_tools,"time",clock)
+    binding=await send("bind")
+    assert binding.json()["next"]==first
+    assert (await send("window")).json()["due"]==0
+    assert (await send("plan",due=first)).status_code==403
+    for n in range(2):
+        due=first+3600*n
+        clock.time=lambda:due+5
+        slot=(await send("window")).json()
+        assert (slot["start"],slot["due"],slot["next"],slot["remaining"])==(due-3600,due,due+3600 if not n else 0,1-n)
+        assert (await send("plan",due=due-1)).status_code==403
+        plan=await send("plan",due=due)
+        assert plan.status_code==200,plan.text
+        result=await send("review",due=due,ticket=plan.json()["ticket"],results=[{"name":"sms_list","rows":[]}])
+        assert result.status_code==200,result.text
+        assert (await send("plan",due=due)).status_code==403
+    assert (await send("window")).json()["next"]==0
+    assert (await send("unbind")).status_code==200
+    assert not await server.gateway.db.one("SELECT 1 FROM mobile_recurrences")
+
+
+async def test_phone_missed_slots_and_month_end():
+    from app.scheduled_tools import DeviceSchedule,device_window
+    from datetime import datetime
+    first=int(datetime.fromisoformat("2028-01-31T12:00:00+09:00").timestamp())
+    spec=DeviceSchedule(id=str(uuid4()),clock="12:00",hours=6,missed=1,multiple=2,notify=True,
+                        rule=dict(at="2028-01-31T12:00",repeat="monthly",until="2028-02-29T12:00"))
+    slot=device_window(spec,first,None,first+60*86400)
+    assert slot==dict(start=first-86400,due=first+29*86400,next=0,remaining=None)
+    spec.rule.repeat="interval"
+    spec.rule.interval_minutes=60
+    spec.rule.until=None
+    spec.missed=2
+    now=first+10*3600+1
+    for mode,start,due in [(0,4,5),(1,9,10),(2,4,10)]:
+        spec.multiple=mode
+        assert device_window(spec,first,3,now)==dict(start=first+3600*start,due=first+3600*due,
+                                                    next=first+3600*(due+1),remaining=2)
+
+
+async def test_phone_contract_only_on_supported_private_channel(server):
+    import asyncio
+    from app import mobile_chat, schedule_contract, schedules
+    service=server.gateway
+    sid=(await session(server)).split("/")[-1]
+    turn=dict(turn_id="shared-rule",owner_id="first",session_id=sid,input=json.dumps("예약"))
+    spec=dict(kind="tool",location="this_phone",title="검토",at="2099-02-01T12:00",repeat="interval",
+              interval_minutes=60,tool=dict(kind="both",goal="검토"))
+    async def rejected(*specs):
+        ok,_=await schedules.agent_tool(service,turn,dict(action="create",specs=list(specs)),signal=asyncio.Event())
+        assert not ok
+    await rejected(spec)
+    channel=service.mobile_channels[turn["turn_id"]]=mobile_chat.Channel("first",sid,"phone",scheduling=1)
+    await rejected(spec)
+    channel.scheduling=2
+    turn["instant"]=True
+    await rejected(spec)
+    turn["instant"]=False
+    guide=mobile_chat.schedule_spec(service,turn,schedule_contract.GENERAL_SPEC)["description"]
+    assert "interval_minutes" in guide and "this_phone" in guide and "mobile_schedule" not in guide
+    await rejected(spec,dict(kind="message",content="추가"))
+    await rejected(dict(spec,interval_minutes=0))
+    await rejected(dict(spec,days=[],repeat="custom",interval_minutes=None))
+    await rejected(dict(spec,until="2099-01-01T12:00"))
+    assert not channel.pending
+    assert not await service.db.one("SELECT 1 FROM mobile_schedules")
+    assert not await service.db.one("SELECT 1 FROM schedules")

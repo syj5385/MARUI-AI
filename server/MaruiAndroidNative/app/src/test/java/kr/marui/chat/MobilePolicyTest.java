@@ -36,6 +36,21 @@ public class MobilePolicyTest {
         assertEquals(0,cutoff(obj("smsDays",0),"sms",40*DAY));
     }
 
+    @Test public void hourlyRuleSurvivesConfirmationAndCard() throws Exception {
+        JSONObject rule=obj("at","2030-05-01T01:50:00+09:00","repeat","interval","interval_minutes",60,"limit",3);
+        JSONObject args=obj("kind","both","clock","01:50","title","요약","goal","기록 검토","rule",rule);
+        JSONObject call=obj("schedule_id",uid(),"call","ticket","arguments",args);
+        JSONObject job=MobileSchedules.proposal("sid","turn",call);
+        JSONObject card=MobileSchedules.card(job);
+        assertEquals("interval",str(card,"repeat"));
+        assertEquals("60분마다",str(card,"repeat_label"));
+        assertTrue(ScheduleTiming.describe(rule).contains("3회"));
+        assertArrayEquals(new long[]{3600000,7200000,10800000},
+                MobileSchedules.times(obj("start",3600,"due",7200,"next",10800)));
+        args.put("clock","02:50");
+        assertThrows(IllegalArgumentException.class,()->MobileSchedules.proposal("sid","turn",call));
+    }
+
     @Test public void missedPolicyBeforeGrouping() {
         JSONObject j=obj("next",DAY*3,"missed",1);
         long now=DAY*5+100000;
