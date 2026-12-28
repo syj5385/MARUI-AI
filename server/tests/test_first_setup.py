@@ -303,17 +303,23 @@ async def test_card_layout_upgrades_only_unchanged_guide_lines(tmp_path):
             async with db.tx():
                 owner, _ = await keys.issue(db, "test", default_instructions=custom)
                 guide = db.general_context.markdown(owner, name)
+                scale = next(s for s in guide.splitlines() if "at 50% inline" in s)
+                previous = "- Chat supplies the card frame and Expand above it. Omit filenames," + scale.split("Omit filenames,",1)[1]
+                assert previous != scale
                 line = next(s for s in guide.splitlines() if "HTML uses the selected width" in s)
                 old = line.replace("HTML uses the selected width and grows with its content. Expand opens the same document without rerunning the action.",
                                    "Chat limits both dimensions of the inline preview to the shorter screen edge and handles scrolling. Expand removes that limit without rerunning the action.")
-                db.general_context.write_markdown(owner, name, old+"\r\n"+old+" 개인 문구")
+                db.general_context.write_markdown(owner, name, old+"\r\n"+old+" 개인 문구"+"\n"+previous+"\n"+previous+" custom")
                 await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
                              (owner, gc.CARD_LAYOUT_REVISION))
+                await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
+                             (owner, gc.CARD_SCALE_REVISION))
+                expected = line+"\r\n"+old+" 개인 문구"+"\n"+scale+"\n"+previous+" custom"
                 await db.apply_shared_instructions(owner)
                 await keys.rotate(db, owner)
-                assert db.general_context.markdown(owner, name) == line+"\r\n"+old+" 개인 문구"
+                assert db.general_context.markdown(owner, name) == expected
         await db.close()
         await db.open()
-        assert db.general_context.markdown(owner, name) == line+"\r\n"+old+" 개인 문구"
+        assert db.general_context.markdown(owner, name) == expected
     finally:
         await db.close()

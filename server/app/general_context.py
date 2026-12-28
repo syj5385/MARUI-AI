@@ -153,9 +153,20 @@ _CARD_LAYOUT_LINES = {
         '카드 테두리와 카드 위의 펼치기 버튼은 채팅창이 제공한다. 파일명, 중복 테두리, 바깥 여백과 빈 공간을 넣지 않는다.'),
 }
 
+CARD_SCALE_REVISION = "inline-card-scale-v1"
+_CARD_SCALE_LINES = {
+    "a1f577bc82000dd2598beb9004fe0fe67b7993cc55df836d079ad70e6aae11c0": (
+        'Chat supplies the card frame and Expand above it.',
+        'Chat supplies the frame, padding and Expand above it. Display-only content is shown at 50% inline and normal size when expanded. Keep controls separate from data-marui-content and do not compensate with extra scaling.'),
+    "f09ff93e892ceb8e523b246f7948856f877317de381d6175f2aad2874bcb6c1f": (
+        '카드 테두리와 카드 위의 펼치기 버튼은 채팅창이 제공한다.',
+        '카드 테두리와 안쪽 여백, 펼치기 버튼은 채팅창이 제공한다. 본문과 차트는 대화에서 50%, 펼치면 원래 크기로 보인다. 조작부는 data-marui-content와 분리하고 별도로 확대하거나 축소하지 않는다.'),
+}
+
 GUIDE_UPDATES = (
     (AUXILIARY_GUIDE_REVISION, (AGENTS, SCHEDULE_DOCUMENT, "instructions/skill-development.md"), _AUXILIARY_LINES),
     (CARD_LAYOUT_REVISION, (AGENTS, "instructions/visualization.md"), _CARD_LAYOUT_LINES),
+    (CARD_SCALE_REVISION, ("instructions/visualization.md",), _CARD_SCALE_LINES),
 )
 
 

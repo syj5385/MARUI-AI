@@ -232,21 +232,22 @@ async function check(browser, width) {
   await chart.waitFor();
   await page.waitForTimeout(450);
   const height=async loc=>(await loc.boundingBox()).height;
-  assert.equal(await height(chart),980);
+  assert.equal(await height(chart),490);
   assert(await chart.evaluate(e=>Math.abs(e.getBoundingClientRect().width-innerWidth)<2));
   const article=page.locator("article:has(iframe[title='기기.html'])");
   assert(await article.evaluate(el=>{
     const box=s=>el.querySelector(s).getBoundingClientRect();
     const viewer=box(".preview-viewer"), frame=box("iframe");
     return !el.innerText.includes("기기.html") && box(".preview-expand").bottom<=viewer.top+1 &&
-      viewer.width-frame.width<=3 && viewer.height-frame.height<=3 &&
+      Math.abs(viewer.width-frame.width-26)<=1 && Math.abs(viewer.height-frame.height-26)<=1 &&
+      Math.abs(frame.left-viewer.left-13)<=1 && Math.abs(frame.top-viewer.top-13)<=1 &&
       box(".card-files-toggle").top>=box(".message-footer").bottom-1;
   }));
   assert(await height(frame.locator("#act"))>=43);
   await frame.locator("#draft").fill("입력 유지");
   await frame.locator("#act").click();
   await page.waitForTimeout(250);
-  assert.equal(await height(chart),1600);
+  assert.equal(await height(chart),800);
   await article.locator(".card-files-toggle").click();
   const links=article.locator(".attachment-link");
   assert.deepEqual(await links.allTextContents(),["기기.html","가계부.xlsx"]);
@@ -267,10 +268,10 @@ async function check(browser, width) {
   await page.goBack();
   await page.waitForTimeout(220);
   assert.equal(await frame.locator("#act").textContent(),"1");
-  assert.equal(await height(chart),1600);
+  assert.equal(await height(chart),800);
   // Legacy forms also stay at their readable size and remain interactive.
   await page.route("**/artifacts/2*",r=>r.fulfill({contentType:"text/html",body:
-    '<h2>생활비</h2><table><tr><td>지출</td><td>273,064원</td></tr></table>'+
+    '<style>svg{display:block}</style><h2>생활비</h2><table><tr><td>지출</td><td>273,064원</td></tr></table>'+
     '<div style="height:700px"></div><svg viewBox="0 0 300 300" width="300">'+
     '<circle cx="150" cy="150" r="149" fill="blue"/></svg>'+layout}));
   await page.route("**/artifacts/3*",r=>r.fulfill({contentType:"text/html",body:
@@ -283,9 +284,16 @@ async function check(browser, width) {
   const legacy=page.frameLocator('iframe[title="legacy2.html"]');
   await legacy.locator("circle").waitFor();
   await page.waitForSelector(".html-preview iframe[title='legacy3.html']:visible");
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(350);
   assert(await legacy.locator("circle").evaluate(c=>c.getBoundingClientRect().bottom<=innerHeight+1));
+  assert(await legacy.locator("svg").evaluate(svg=>{
+    const box=svg.getBoundingClientRect();
+    return Math.abs(box.width-Math.min(300,innerWidth)/2)<=1 && Math.abs(box.bottom-innerHeight)<=1;
+  }));
+  assert.equal(await height(legacy.locator("div")),350);
   const mixed=page.frameLocator('iframe[title="legacy3.html"]');
+  assert.equal(await height(mixed.locator("div")),1400);
+  assert(await height(mixed.locator("button"))>=43);
   await click("li:has(> .html-preview iframe[title='legacy3.html']) > .preview-expand");
   await page.waitForSelector(".is-full iframe[title='legacy3.html']");
   await mixed.locator("button").click();

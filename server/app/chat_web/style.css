@@ -3468,7 +3468,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 #messages .card-loading rect:nth-child(2) { stroke-dasharray:10 90; opacity:.48; animation-delay:.21s; }
 #messages .card-loading rect:last-child { stroke-dasharray:15 85; opacity:.22; animation-delay:.42s; }
 #messages .preview-loading.card-loading ~ iframe.reply-preview {
-  position:absolute; visibility:hidden; height:1px !important; pointer-events:none;
+  visibility:hidden; height:1px !important; pointer-events:none;
 }
 #messages .interactive-controls:has(.card-loading) > summary { display:none; }
 @keyframes card-drift { from { background-position:90% 80%; } to { background-position:10% 20%; } }
@@ -3606,14 +3606,16 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 
 .bounded-preview:not(.is-full) .preview-body :is(img,video).reply-preview {max-height:var(--preview-content,65dvh);object-fit:contain}
 
-/* Expand is a sibling above the card. Only the document owns its inner spacing. */
+/* Keep the HTML inset outside the scaled document and the expand control above the card. */
 dialog.preview-viewer.html-preview:not(.is-full),
 dialog.preview-viewer.bounded-preview:not(.is-full) { padding:0; margin:0; }
-#messages dialog.preview-viewer:not(.is-full) > .preview-body:has(iframe.reply-preview, .file-image-preview, video.reply-preview) {
+#messages dialog.preview-viewer:not(.is-full) > .preview-body:has(.file-image-preview, video.reply-preview) {
   padding:0; border:0; border-radius:0; gap:0;
 }
 dialog.preview-viewer.html-preview:not(.is-full) > .preview-body { overflow:visible; }
-.preview-viewer.html-preview.is-full .preview-body { padding:0; }
+#messages dialog.preview-viewer.html-preview:not(.is-full) > .preview-body { padding:12px; border:0; border-radius:0; gap:0; }
+.preview-viewer.html-preview.is-full .preview-body { padding:14px 16px; }
+.html-preview .preview-body iframe.reply-preview { border-radius:0; }
 .intent-recovery {position:relative; z-index:2; display:flex; align-items:center; flex-wrap:wrap;
   gap:.15rem .8rem; padding:0 .85rem .15rem var(--intent-inset); font-size:.83rem; color:var(--secondary-soft-readable)}
 .intent-recovery span {margin-right:auto}

@@ -194,6 +194,7 @@ final class Previews {
             page.body.addView(status);
             inline.removeView(play);
             page.body.addView(play);
+            if (root.naturalHeight) theme();
             page.dialog.setOnDismissListener(
                     d -> {
                         a.dialogs.remove(page.dialog);
@@ -205,6 +206,7 @@ final class Previews {
                             inline.addView(body);
                             inline.addView(status);
                             inline.addView(play);
+                            if (root.naturalHeight) theme();
                             if (!visible()) pause();
                         }
                     });

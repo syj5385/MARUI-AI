@@ -2075,6 +2075,7 @@ function sendCardTheme(frame) {
   const tokens = ["bg", "surface", "border", "text", "muted", "accent", "accentFg", "accentSoft", "userBubble"];
   frame.contentWindow?.postMessage({
     type: "marui-card-theme", mode: root.dataset.mode,
+    compact: Boolean(frame.closest(".html-preview:not(.is-full)")),
     colors: Object.fromEntries(tokens.map(key => [key, style.getPropertyValue("--" + key).trim()])),
     font: getComputedStyle(document.body).fontFamily,
     size: root.style.getPropertyValue("--chat-card-font") || style.fontSize,
@@ -2708,10 +2709,14 @@ function addPreviewViewer(entry, label, media, secure) {
   const frame = body.querySelector("iframe.reply-preview");
   const historyPane = el("history");
   const pin = entry.closest(".intent-group:not(.intent-follow)")?.querySelector(".intent-pin");
-  // HTML reports its natural height. Never scale the document down to fit the chat viewport.
+  // HTML reports its own height at the current presentation scale.
   if (frame) viewer.classList.replace("bounded-preview", "html-preview");
   function fit() {
-    if (secure || frame || !viewer.isConnected) return;
+    if (secure || !viewer.isConnected) return;
+    if (frame) {
+      sendCardTheme(frame);
+      return;
+    }
     const dock = el("topic-sheet");
     const inset = dock.dataset.phase !== "closed" && intentTimeline.enabled(selected) ? dock.offsetHeight : 0;
     const room = Math.max(96, Math.floor((historyPane.clientHeight - (pin?.offsetHeight||0) - inset)*.75));

@@ -534,6 +534,9 @@ public class PreviewTest {
             assertNull(selected.root.getBackground());
             assertEquals(0, selected.root.getPaddingLeft() + selected.root.getPaddingRight());
             assertSame(selected.root, selected.inline);
+            assertTrue(selected.palette().getBoolean("compact"));
+            assertEquals(a.theme.dp(12), selected.body.getPaddingLeft());
+            assertEquals(a.theme.dp(12), selected.body.getPaddingBottom());
             selected.message("{\"method\":\"ready\"}");
             selected.message("{\"method\":\"height\",\"height\":1120}");
             assertEquals(a.theme.dp(1120), selected.web.getLayoutParams().height);
@@ -541,6 +544,9 @@ public class PreviewTest {
             View original = selected.web;
             selected.root.findViewById(R.id.previewExpand).performClick();
             assertSame(selected.expanded.body, selected.body.getParent());
+            assertFalse(selected.palette().getBoolean("compact"));
+            assertEquals(0, selected.body.getPaddingLeft());
+            assertTrue(sibling.palette().getBoolean("compact"));
             assertSame(sibling.inline, sibling.body.getParent());
             assertNull(sibling.expanded);
             assertTrue(root.findViewById(R.id.answerBlocks).isAttachedToWindow());
@@ -548,6 +554,8 @@ public class PreviewTest {
             await(() -> selected.expanded == null);
             assertSame(selected.inline, selected.body.getParent());
             assertSame(original, selected.web);
+            assertTrue(selected.palette().getBoolean("compact"));
+            assertEquals(a.theme.dp(12), selected.body.getPaddingTop());
         }
         assertTrue(api.writes.isEmpty());
     }

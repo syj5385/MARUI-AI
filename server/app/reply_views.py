@@ -34,7 +34,7 @@ Use await marui.loadState() and await marui.saveState(object) for small nonsecre
 Restore on DOMContentLoaded, catch errors, disable pending submits, never auto-run actions on load.
 For a linked tool or a current temporary tool prefer an action with tool_id and version from tool_describe
 instead of python. Inputs use id, label, optional kind string/integer/number/boolean, passed as strings.
-Chat supplies the outer border, surface and rounded corners. Do not duplicate them or imitate the host lock and 보안 입력 heading.
+Chat supplies the outer border, surface, rounded corners and padding. Do not duplicate them or imitate the host lock and 보안 입력 heading.
 Do not generate credential fields. Use tool_secure_input separately. The host resumes the pending request in that card on save. Do not add another submit action. No secrets in state or arguments.
 For general live video prefer a linked Tool Runner player. Search and describe the actual tool.
 For a player declaring gateway.preview, return ONE preview:true NAME.marui.json:
@@ -59,7 +59,8 @@ Check attachment errors and repair before replying. Do not repeat external write
 with {"display":"exact filename"}. The chat applies a device-local width ratio to every inline preview,
 including existing previews with width hints. For HTML use one responsive data-marui-content block for text, charts and tables.
 Place all inputs, interactive elements and actions OUTSIDE it in a sibling data-marui-controls block.
-Use the available width and natural content height. Avoid square wrappers, empty spacers and duplicate filenames.
+Chat scales display-only HTML and data-marui-content to 50% inline, with 12px padding. Expand shows normal size.
+Use the available width and natural content height. Do not apply extra zoom, outer padding, empty spacers or duplicate filenames.
 Chat places Expand above the card and a collapsible vertical download list below the timestamp. Keep them outside your HTML.
 Never assume a fixed size or add a width slider to the card.
 Put a chart and legend side by side only when space permits. Let all content determine height.
@@ -129,6 +130,11 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
 (() => {
   const body = document.body;
   if (!body) return;
+  if (document.compatMode === "BackCompat") {
+    // Quirks mode otherwise stretches the body to the prior frame height after shrinking.
+    document.documentElement.style.setProperty("height", "fit-content", "important");
+    body.style.setProperty("height", "fit-content", "important");
+  }
   let pending = false;
   let last = 0, lastReady = false;
   // Only the sandbox copy changes. Keep relative type and existing author proportions.
@@ -175,6 +181,17 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
   document.head.append(fitStyle);
   const sheet = fitStyle.sheet;
   const controls = "input:not([type=hidden]),textarea,select,button,a[href],[role=button],[contenteditable],video,audio,[tabindex],[onclick],[data-marui-controls]";
+  // Only scale display content. Unmarked legacy forms keep their normal hit targets.
+  // CSS zoom participates in layout, so the host measures the reduced height without a blank tail.
+  const compactStyle = document.createElement("style");
+  const passive = ":not(:is(" + controls + ")):not(:has(" + controls + "))";
+  const compact = "html[data-marui-compact] body";
+  compactStyle.textContent = [
+    compact + ":not(:has([data-marui-content]))" + passive,
+    compact + " [data-marui-content]" + passive + ":not([data-marui-content] *)"
+  ].map(selector => selector + "{zoom:.5!important}" +
+      selector + " :is(canvas,svg[viewBox],img){max-width:50%!important;height:auto}").join("");
+  document.head.append(compactStyle);
   let limit = 0, locked = false, previousLock = false;
   function fit() {
     while (sheet.cssRules.length) sheet.deleteRule(0);
@@ -263,6 +280,7 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
     }
     root.style.colorScheme = theme.mode;
     root.dataset.maruiMode = theme.mode;
+    root.toggleAttribute("data-marui-compact", theme.compact === true);
     window.dispatchEvent(new Event("marui-theme-change"));
     schedule();
   });
