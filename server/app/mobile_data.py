@@ -96,6 +96,36 @@ def sanitized_answer(answer, evidence):
     return answer.strip()[:4000]
 
 
+async def create_execution(db, origin, device, job_id):
+    from .result_inbox import space
+    owner = origin["owner_id"]
+    sid = await space(db, owner, origin)
+    await db.run("INSERT INTO mobile_executions(owner,device,origin,id,sid) VALUES(?,?,?,?,?)",
+                 (owner, device, origin["session_id"], job_id, sid))
+    await db.run("INSERT INTO mobile_sessions VALUES(?,?)", (sid, device))
+    return sid
+
+
+async def migrate_schedules(db):
+    # Keep the original signed address on the phone. Copy children before removing the old FK.
+    rows = await db.all("""SELECT s.*, m.device, m.id FROM mobile_schedules m
+        JOIN sessions s ON s.session_id=m.sid AND s.owner_id=m.owner
+        WHERE NOT EXISTS (SELECT 1 FROM automation_spaces a WHERE a.session_id=m.sid)
+        AND NOT s.ephemeral AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM friendships WHERE shared_session_id=m.sid)
+        AND NOT EXISTS (SELECT 1 FROM mobile_sessions p WHERE p.session_id=m.sid AND p.device<>m.device)""")
+    for row in rows:
+        key = (row["owner_id"], row["device"], row["session_id"], row["id"])
+        sid = await create_execution(db, row, row["device"], row["id"])
+        await db.run("""INSERT INTO mobile_schedules(owner,device,sid,id,binding,clock,last_due)
+            SELECT owner,device,?,id,binding,clock,last_due FROM mobile_schedules
+            WHERE owner=? AND device=? AND sid=? AND id=?""", (sid, *key))
+        await db.run("""INSERT INTO mobile_recurrences(owner,device,sid,id,rule,next_due,remaining,pending)
+            SELECT owner,device,?,id,rule,next_due,remaining,pending FROM mobile_recurrences
+            WHERE owner=? AND device=? AND sid=? AND id=?""", (sid, *key))
+        await db.run("DELETE FROM mobile_schedules WHERE owner=? AND device=? AND sid=? AND id=?", key)
+
+
 async def private_results(db, owner, device, sid):
     rows = await db.all("""SELECT at,payload FROM mobile_results
         WHERE owner=? AND device=? AND sid=? ORDER BY at DESC,rowid DESC LIMIT 50""",
@@ -142,7 +172,7 @@ def routes(app, service, principal, error):
             if int(request.headers.get("content-length", 0)) > 330000:
                 raise ValueError
             device, data = verify(await request.json(), now)
-            if data["session"] != session_id or data["action"] not in ("route", "chat_check", "chat_result", "plan", "review", "window", "bind", "history", "retention", "unbind"):
+            if data["session"] != session_id or data["action"] not in ("route", "chat_check", "chat_result", "plan", "review", "window", "bind", "history", "retention", "unbind", "pause", "options"):
                 raise ValueError
             if not isinstance(data["goal"], str) or not 0 < len(data["goal"]) <= 4000:
                 raise ValueError
@@ -165,12 +195,46 @@ def routes(app, service, principal, error):
                     raise PermissionError
                 await db.run("INSERT INTO mobile_nonces VALUES(?,?)", (nonce, now+300))
                 await require_access(db,session_id,device,error)
-                if data["action"] == "unbind":
-                    await scheduled_tools.device_schedule(db,owner,session_id,device,data,None)
+                from .schedules import expire_mobile_history
+                if await db.one("""SELECT 1 FROM mobile_installations WHERE owner=? AND device=?
+                                   AND days>0 AND seen+days*86400<=?""", (owner,device,now)):
+                    await expire_mobile_history(db, now)
+                action = data["action"]
+                sid = session_id
+                execution = None
+                if data.get("scheduled") or data.get("schedule_id"):
+                    job_id = (scheduled_tools.DeviceSchedule.model_validate(data["schedule"]).id
+                              if data.get("scheduled") else data["schedule_id"])
+                    if not data.get("scheduled") and not data.get("manual"):
+                        raise PermissionError
+                    key = (owner, device, session_id, job_id)
+                    execution = await db.one("""SELECT sid,paused FROM mobile_executions
+                        WHERE owner=? AND device=? AND origin=? AND id=?""", key)
+                    if execution:
+                        sid = execution["sid"]
+                        if execution["paused"] and action not in ("bind", "options", "pause", "unbind"):
+                            raise PermissionError
+                    elif action not in ("bind", "options", "unbind"):
+                        if data.get("release_completed"):
+                            raise error("mobile_schedule_missing", 404)
+                        raise PermissionError
+                if action in ("unbind", "pause", "options") and not data.get("scheduled"):
+                    raise PermissionError
+                if (data.get("scheduled") or data.get("manual")) and action in ("history", "retention"):
+                    raise PermissionError
+                if action == "options" and not execution:
+                    return {"reconnect": True}
+                if action == "unbind":
+                    await db.run("DELETE FROM mobile_executions WHERE owner=? AND device=? AND origin=? AND id=?", key)
                     return {"status":"removed"}
-                session, prefs, specs, custom, revision = await context(db, owner, session_id, data.get("skill"))
-                await db.run("DELETE FROM mobile_installations WHERE owner=? AND device=? AND days>0 AND seen+days*86400<=?",
-                             (owner,device,now))
+                if action == "pause":
+                    await db.run("UPDATE mobile_executions SET paused=1 WHERE sid=?", (sid,))
+                    return {"status":"paused"}
+                session, prefs, specs, custom, revision = await context(
+                    db, owner, sid, None if action == "options" else data.get("skill"))
+                if action == "options":
+                    names = {spec["name"] for spec in specs}
+                    return {"device_tools": [kind for kind in ("sms", "notification") if kind+"_list" in names]}
                 await db.run("""INSERT INTO mobile_installations(owner,device,seen) VALUES(?,?,?)
                     ON CONFLICT(owner,device) DO UPDATE SET seen=excluded.seen""", (owner,device,now))
                 if data["action"] == "history":
@@ -191,8 +255,8 @@ def routes(app, service, principal, error):
                 if data.get("scheduled") or data.get("manual"):
                     from .schedules import config
                     if not (await config(db, owner)).enabled or await db.one(
-                            "SELECT 1 FROM session_notifications WHERE session_id=? AND enabled=0",
-                            (session_id,)):
+                            "SELECT 1 FROM session_notifications WHERE session_id IN (?,?) AND enabled=0",
+                            (session_id, sid)):
                         raise PermissionError
                     kind = data["kind"]
                     if kind not in ("sms","notification","both"):
@@ -204,14 +268,21 @@ def routes(app, service, principal, error):
                         if data["action"] == "bind" and "call" in data:
                             from . import mobile_chat
                             await mobile_chat.authorize_binding(service, owner, session_id, device, data)
-                        cursor = await scheduled_tools.device_schedule(db, owner, session_id, device, data, revision)
+                        if action == "bind":
+                            if execution:
+                                await db.run("UPDATE mobile_executions SET paused=0 WHERE sid=?", (sid,))
+                            else:
+                                sid = await create_execution(db, session, device, job_id)
+                        cursor = await scheduled_tools.device_schedule(db, owner, sid, device, data, revision)
+                        if action == "window" and not cursor["due"] and not cursor["next"]:
+                            await db.run("DELETE FROM mobile_executions WHERE sid=?", (sid,))
                         if data["action"] in ("bind","window"):
                             return dict(cursor,revision=revision)
                     reads={k+"_list" for k in kinds}
                     specs = [s for s in specs if s["name"]=="mobile_summary" or s["name"] in reads
                              or custom.get(s["name"], (None,))[0] in reads]
                     names = {s["name"] for s in specs}
-                binding = [owner, device, session_id, revision, digest(data["goal"]), data.get("kind"),
+                binding = [owner, device, sid, revision, digest(data["goal"]), data.get("kind"),
                            data.get("due"), data.get("scheduled",False)]
                 if data["action"] == "bind":
                     return {"revision": revision}
@@ -248,22 +319,29 @@ def routes(app, service, principal, error):
             if evidence is None:
                 mobile_sdk.expand(result["calls"], custom)
             async with db.tx():
-                _, _, _, _, current = await context(db, owner, session_id, data.get("skill"))
+                _, _, _, _, current = await context(db, owner, sid, data.get("skill"))
                 await require_access(db,session_id,device,error)
+                if execution and not await db.one("SELECT 1 FROM mobile_executions WHERE sid=? AND paused=0", (sid,)):
+                    raise PermissionError
                 if current != revision:
                     raise error("mobile_revision_changed",409)
                 if data.get("scheduled"):
                     if evidence is not None or result.get("preview") or not result.get("calls"):
-                        await scheduled_tools.complete_device_schedule(db,owner,session_id,device,data,revision)
+                        await scheduled_tools.complete_device_schedule(db,owner,sid,device,data,revision)
+                        if data["schedule"].get("date") or (data.get("release_completed") and await db.one(
+                                "SELECT 1 FROM mobile_recurrences WHERE sid=? AND next_due=0", (sid,))):
+                            await db.run("DELETE FROM mobile_executions WHERE sid=?", (sid,))
                     else:
-                        await scheduled_tools.device_schedule(db,owner,session_id,device,data,revision)
+                        await scheduled_tools.device_schedule(db,owner,sid,device,data,revision)
                 if evidence is not None:
                     refs = data.get("refs", [])
                     if len(refs)>400 or any(set(r)!={"kind","id"} or r["kind"] not in ("sms","notification")
                             or not re.fullmatch("[0-9a-f-]{36}",r["id"]) for r in refs):
                         raise ValueError
                     payload = db.key_cipher.encrypt(encoded(dict(answer=result["answer"],refs=refs)).encode())
-                    await db.run("INSERT INTO mobile_results VALUES(?,?,?,?,?)",(owner,device,session_id,now,payload))
+                    await db.run("""INSERT INTO mobile_results(owner,device,sid,at,payload)
+                        SELECT ?,?,session_id,?,? FROM sessions WHERE owner_id=? AND session_id=?""",
+                        (owner,device,now,payload,owner,session_id))
                 if evidence is None and result["calls"]:
                     # Data stays on device until the native client acknowledges this transition.
                     if not data.get("scheduled") and not data.get("manual"):

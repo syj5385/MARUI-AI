@@ -784,9 +784,6 @@ async def device_schedule(db, owner, sid, device, data, revision):
     """Called in the authenticated device transaction. Never enqueue this from schedules.tick."""
     spec = DeviceSchedule.model_validate(data["schedule"])
     row = (owner, device, sid, spec.id)
-    if data["action"] == "unbind":
-        await db.run("DELETE FROM mobile_schedules WHERE owner=? AND device=? AND sid=? AND id=?",row)
-        return
     if spec.rule and (spec.date or spec.rule.at.strftime("%H:%M") != spec.clock
                       or spec.rule.at.second or spec.rule.at.microsecond):
         raise PermissionError

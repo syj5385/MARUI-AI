@@ -268,11 +268,12 @@ async def test_general_chat_device_tool_round_trip(server,monkeypatch,analyze):
 
 
 
-async def test_mobile_rule_upgrade_preserves_personal_text(server):
+@pytest.mark.parametrize("previous", [True, False])
+async def test_mobile_rule_upgrade_preserves_personal_text(server,previous):
     from app import general_context as gc
     db=server.gateway.db
-    db.general_context.write_instructions("first","개인 문구\n"+gc.LEGACY_MOBILE_RULE+"\n사용자 설정\n"+gc.LEGACY_SCHEDULE_RULE)
-    db.general_context.write_markdown("first",gc.SCHEDULE_DOCUMENT,gc.LEGACY_PHONE_GUIDE+"\n내 예약 메모")
+    db.general_context.write_instructions("first","개인 문구\n"+gc.LEGACY_MOBILE_RULE+"\n사용자 설정\n"+(gc.PREVIOUS_SCHEDULE_RULE if previous else gc.LEGACY_SCHEDULE_RULE))
+    db.general_context.write_markdown("first",gc.SCHEDULE_DOCUMENT,(gc.PREVIOUS_PHONE_GUIDE if previous else gc.LEGACY_PHONE_GUIDE)+"\n내 예약 메모")
     async with db.tx():
         await db.apply_shared_instructions("first")
         await db.apply_shared_instructions("first")
@@ -605,3 +606,85 @@ async def test_phone_contract_only_on_supported_private_channel(server):
     assert not channel.pending
     assert not await service.db.one("SELECT 1 FROM mobile_schedules")
     assert not await service.db.one("SELECT 1 FROM schedules")
+
+
+async def test_migrate_expired_phone_schedule_and_resume_after_deletion(server, monkeypatch):
+    from datetime import datetime
+    from app import schedules
+    from app.recurrence import KST
+
+    path = await session(server)
+    origin = path.split("/")[-1]
+    key = ec.generate_private_key(ec.SECP256R1())
+    headers = {**KEY, "X-Marui-Client":"android-native"}
+    job = dict(id=str(uuid4()), clock="23:50", hours=6, missed=2, multiple=1, notify=True,
+               rule=dict(at="2026-12-28T23:50", repeat="daily"))
+    def body(action, **extra):
+        return signed(path, key, action=action, scheduled=True, schedule=job, kind="both", **extra)
+
+    async def send(action, **extra):
+        return await server.post(path+"/mobile", headers=headers, json=body(action, **extra))
+
+    device, _ = mobile_data.verify(body("options"), time.time())
+    db = server.gateway.db
+    due = int(datetime(2026,12,28,23,50,tzinfo=KST).timestamp())
+    async with db.tx():
+        await db.run("UPDATE sessions SET status='expired',instructions='private' WHERE session_id=?", (origin,))
+        await db.run("INSERT INTO mobile_installations VALUES(?,?,0,30)", ("first",device))
+        await db.run("INSERT INTO mobile_sessions VALUES(?,?)", (origin,device))
+        address = ("first", device, origin, job["id"])
+        await db.run("INSERT INTO mobile_schedules VALUES(?,?,?,?,?,?,?)", (*address,"old","23:50",due-86400))
+        await db.run("INSERT INTO mobile_recurrences VALUES(?,?,?,?,?,?,?,?)",
+                     (*address,json.dumps(job["rule"]),due,3,due))
+        await mobile_data.migrate_schedules(db)
+        await mobile_data.migrate_schedules(db)
+        rows = await db.all("""SELECT s.*,m.binding,m.last_due,r.pending,r.remaining,r.next_due
+            FROM mobile_schedules m JOIN mobile_recurrences r USING(owner,device,sid,id)
+            JOIN sessions s ON s.session_id=m.sid""")
+        assert len(rows)==1
+        row = rows[0]
+        sid = row["session_id"]
+        assert sid != origin and not row["instructions"] and row["status"]=="active"
+        assert row["binding"]=="old" and row["last_due"]==due-86400
+        assert row["pending"]==row["next_due"]==due and row["remaining"]==3
+        await db.run("DELETE FROM sessions WHERE session_id=?", (origin,))
+    await schedules.tick(server.gateway)
+    assert (await server.get("/v1/sessions/"+sid, headers=KEY)).status_code==404
+    assert "sms" in (await send("options")).json()["device_tools"]
+    assert (await send("pause")).status_code==200
+    assert (await send("window")).status_code==403
+    assert (await send("options")).status_code==200
+    job["rule"]["limit"]=3
+    now=max(int(time.time()),due+60)
+    from app import scheduled_tools
+    from types import SimpleNamespace
+    clock=SimpleNamespace(time=lambda:now)
+    monkeypatch.setattr(scheduled_tools,"time",clock)
+    first=(await send("bind")).json()["next"]
+    assert first>now
+    assert (await send("window")).json()["due"]==0
+    clock.time=lambda:first+1
+    assert (await send("window")).json()["due"]==first
+
+    async def model(service,turn,text,*,instructions):
+        assert turn["session_id"]==sid
+        assert not json.loads(text)["session_instructions"]
+        if instructions==mobile_data.PLAN:
+            return '{"calls":[{"name":"notification_list","arguments":{}}]}'
+        return "검토 완료"
+    monkeypatch.setattr(mobile_data.auxiliary,"auxiliary",model)
+    plan=await send("plan",due=first)
+    result=await send("review",due=first,ticket=plan.json()["ticket"],
+                      results=[{"name":"notification_list","rows":[]}])
+    assert result.json()["answer"]=="검토 완료"
+    assert (await send("plan",due=first)).status_code==403
+    assert (await send("unbind")).status_code==200
+    assert not await db.one("SELECT 1 FROM sessions WHERE session_id=?", (sid,))
+    assert (await send("options")).json()=={"reconnect":True}
+    assert not await db.one("SELECT 1 FROM mobile_executions")
+    assert (await send("window", release_completed=True)).status_code==404
+    path=await session(server)
+    assert (await send("bind")).json()["next"]>first
+    assert (await send("pause")).status_code==200
+    assert (await send("unbind")).status_code==200
+    assert not await db.one("SELECT 1 FROM mobile_executions")

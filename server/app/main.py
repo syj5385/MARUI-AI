@@ -859,6 +859,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         db.diagnostic_tasks={}
         async with db.tx():
             await result_inbox.migrate(db)
+            await mobile_data.migrate_schedules(db)
             for row in await db.all("""SELECT owner_id FROM tool_notices
                                        UNION SELECT owner_id FROM tool_optimizations WHERE turn_id IS NULL"""):
                 await tool_optimization.flush(db, row["owner_id"])
