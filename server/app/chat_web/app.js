@@ -6882,6 +6882,11 @@ function renderThemeOptions() {
   }
   const lightCount = presets.filter((entry) => entry.mode === "light").length;
   const darkCount = presets.filter((entry) => entry.mode === "dark").length;
+  const counts = { all: ["전체", presets.length], light: ["라이트", lightCount], dark: ["다크", darkCount] };
+  for (const tab of document.querySelectorAll("#theme-filter-tabs [data-theme-filter]")) {
+    const [label, count] = counts[tab.dataset.themeFilter];
+    tab.textContent = `${label} ${count}`;
+  }
   const groups = themeFilter === "light"
     ? [["light", `라이트 (${lightCount})`]]
     : themeFilter === "dark"

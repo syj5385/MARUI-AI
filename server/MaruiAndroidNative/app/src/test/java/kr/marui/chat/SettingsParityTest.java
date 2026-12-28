@@ -244,13 +244,12 @@ public class SettingsParityTest {
     }
 
     @Test
-    public void allTenMultiHueThemesPersistAndSyncSystemBars() throws Exception {
+    public void allChatPalettesPersistAndSyncSystemBars() throws Exception {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         String bodyText = text(panel.body);
-        assertTrue(bodyText.contains("라이트 (7)"));
-        assertTrue(bodyText.contains("다크 (4)"));
-        Set<Integer> primaries = new HashSet<>();
+        assertTrue(bodyText.contains("라이트 (14)"));
+        assertTrue(bodyText.contains("다크 (12)"));
         int index = 1; // System selection comes first.
         int lightCount = 0, darkCount = 0;
         for (JSONObject theme : rows(a.theme.labels, "themes")) {
@@ -279,7 +278,17 @@ public class SettingsParityTest {
                             a.getWindow(), a.getWindow().getDecorView());
             assertEquals(!saved.dark, insets.isAppearanceLightStatusBars());
             assertEquals(!saved.dark, insets.isAppearanceLightNavigationBars());
-            assertTrue(primaries.add(saved.primary));
+            assertEquals(saved.colorOr(theme, "chatChrome", saved.bgBase), saved.chatChrome);
+            assertEquals(saved.colorOr(theme, "chatSend", saved.primary), saved.chatSend);
+            assertEquals(
+                    saved.chatChrome,
+                    ((android.graphics.drawable.ColorDrawable)
+                                    a.findViewById(R.id.header).getBackground())
+                            .getColor());
+            assertTrue(
+                    androidx.core.graphics.ColorUtils.calculateContrast(
+                                    saved.chatSendContrast, saved.chatSend)
+                            >= 4.5);
             for (int bg : new int[] {saved.bgBase, saved.bgSurface, saved.bgSubtle}) {
                 assertTrue(
                         androidx.core.graphics.ColorUtils.calculateContrast(saved.textMain, bg)
@@ -291,9 +300,21 @@ public class SettingsParityTest {
                             >= 4.5);
             if (index == 2) RenderTest.capture(panel.page, "multihue-themes");
         }
-        assertEquals(7, lightCount);
-        assertEquals(4, darkCount);
-        assertEquals(11, primaries.size());
+        assertEquals(14, lightCount);
+        assertEquals(12, darkCount);
+
+        a.theme.prefs.edit().putString("marui-chat-theme", "midnight-amber").apply();
+        Appearance migrated = new Appearance(a);
+        assertEquals("linen-sage-dark", migrated.themeId);
+        assertEquals(migrated.themeId, migrated.prefs.getString("marui-chat-theme", ""));
+        a.theme.prefs.edit().putString("marui-chat-theme", "pure-white").apply();
+        a.theme.setPureWhiteAccent("#265A55");
+        a.applyTheme();
+        settings.themes(panel);
+        assertTrue(text(panel.body).contains("직접 색 고르기"));
+        assertEquals(Color.WHITE, a.theme.bgBase);
+        assertEquals(Color.parseColor("#265A55"), a.theme.chatSend);
+        assertEquals("#265A55", new Appearance(a).pureWhiteAccent());
     }
 
     @Test
@@ -301,7 +322,7 @@ public class SettingsParityTest {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         RenderTest.capture(panel.page, "themes-grid");
-        assertEquals(12, views(panel.body, R.id.themeRow).size());
+        assertEquals(27, views(panel.body, R.id.themeRow).size());
         assertEquals(2, panel.body.<LinearLayout>findViewById(R.id.swatch).getChildCount());
         assertNotNull(panel.body.findViewById(R.id.themeSecondary));
         views(panel.body, R.id.themeRow).get(2).performClick();

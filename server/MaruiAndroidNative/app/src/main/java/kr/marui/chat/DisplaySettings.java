@@ -279,7 +279,7 @@ final class DisplaySettings {
 
     void themes(Page p) {
         p.clear();
-        p.text("시스템 설정은 밝을 때 보태니컬 테라코타, 어두울 때 미드나잇 앰버를 적용합니다.")
+        p.text("시스템 설정은 기기 밝기에 맞춰 린넨 · 더스티 블루 · 세이지의 라이트와 다크를 전환합니다.")
                 .setTextColor(t.textMuted);
         if (!t.themeDescription.isEmpty()) {
             TextView desc = p.text(t.themeName + " — " + t.themeDescription);
@@ -565,14 +565,15 @@ final class DisplaySettings {
         View item = a.getLayoutInflater().inflate(R.layout.item_theme_sample, host, false);
         host.addView(item);
         item.setBackgroundColor(t.color(theme, "bgBase"));
-        item.findViewById(R.id.themePanel).setBackgroundColor(t.color(theme, "bgSurface"));
+        item.findViewById(R.id.themePanel)
+                .setBackgroundColor(t.colorOr(theme, "chatChrome", t.color(theme, "bgSurface")));
         item.findViewById(R.id.themeRule).setBackgroundColor(t.color(theme, "border"));
         item.findViewById(R.id.themeBubble)
                 .setBackground(t.shape(t.color(theme, "bgSubtle"), 4, false));
         int primaryColor =
                 "pure-white".equals(str(theme, "id"))
                         ? Color.parseColor(t.pureWhiteAccent())
-                        : t.color(theme, "primary");
+                        : t.colorOr(theme, "chatSend", t.color(theme, "primary"));
         item.findViewById(R.id.themeAccent).setBackground(t.shape(primaryColor, 12, false));
         View sec = item.findViewById(R.id.themeSecondary);
         if (sec != null) sec.setBackground(t.shape(t.color(theme, "secondary"), 12, false));

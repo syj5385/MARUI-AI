@@ -48,7 +48,7 @@ public class NativeTest {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a = controller.get();
             assertEquals("마루이", a.getString(R.string.app_name));
-            assertEquals(11, arr(a.theme.labels, "themes").length());
+            assertEquals(26, arr(a.theme.labels, "themes").length());
             assertTrue(a.findViewById(R.id.login).isShown());
             a.findViewById(R.id.connect).performClick();
             assertNotNull(((EditText) a.findViewById(R.id.gatewayKey)).getError());

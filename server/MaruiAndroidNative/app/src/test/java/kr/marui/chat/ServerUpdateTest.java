@@ -285,7 +285,7 @@ public class ServerUpdateTest {
         assertNotNull(find(host, "이번만 허용"));
         host.findViewById(R.id.approvalToggle).performClick();
         Appearance t = a.theme;
-        assertEquals(11, arr(t.labels, "themes").length());
+        assertEquals(26, arr(t.labels, "themes").length());
         for (JSONObject theme : rows(t.labels, "themes")) {
             t.prefs.edit().putString("marui-chat-theme", str(theme, "id")).apply();
             t.load();
