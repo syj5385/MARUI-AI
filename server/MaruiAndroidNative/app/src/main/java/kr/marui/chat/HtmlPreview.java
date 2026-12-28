@@ -288,7 +288,7 @@ final class HtmlPreview extends Previews.Card {
                     }
                 });
         body.addView(web);
-        web.setBackgroundColor(a.theme.surface);
+        web.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         web.loadDataWithBaseURL(
                 ORIGIN + "/",
                 document(shell, content, palette(), file.optBoolean("inline")),
@@ -360,13 +360,13 @@ final class HtmlPreview extends Previews.Card {
 
     @Override
     void theme() {
-        body.setBackground(a.theme.shape(a.theme.bgSurface, 12, false));
+        body.setBackground(a.theme.shape(android.graphics.Color.TRANSPARENT, 16, expanded == null));
         body.setClipToOutline(true);
         // The full-screen page supplies its own insets.
         int inset = expanded == null ? a.theme.dp(12) : 0;
         body.setPadding(inset, inset, inset, inset);
         if (web != null) {
-            web.setBackgroundColor(a.theme.bgSurface);
+            web.setBackgroundColor(android.graphics.Color.TRANSPARENT);
             post(palette());
         }
     }

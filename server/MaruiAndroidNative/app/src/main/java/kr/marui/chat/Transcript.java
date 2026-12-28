@@ -490,6 +490,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             sent.setTag(R.id.requestText, tid);
         }
         click(root, R.id.copy, () -> a.copy(question));
+        if (nested) IntentTimeline.styleFollowUp(user, theme);
         if (humanOnly) {
             root.findViewById(R.id.sender).setVisibility(View.GONE);
             View wp = root.findViewById(R.id.workProgress);
@@ -689,6 +690,16 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     void plan(LinearLayout p, JSONObject turn, JSONObject plan) {
         String phase = str(plan, "phase");
         if (phase.equals("executing") && Approvals.count(turn) > 0) return;
+        if (phase.equals("approval")) {
+            LinearLayout outline = new LinearLayout(a);
+            outline.setOrientation(LinearLayout.VERTICAL);
+            outline.setTag("chat-outline");
+            int pad = a.theme.dp(12);
+            outline.setPadding(pad, pad, pad, pad);
+            a.theme.paint(outline);
+            p.addView(outline, -1, -2);
+            p = outline;
+        }
         label(
                 p,
                 switch (phase) {

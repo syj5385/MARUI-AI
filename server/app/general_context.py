@@ -163,10 +163,21 @@ _CARD_SCALE_LINES = {
         '카드 테두리와 안쪽 여백, 펼치기 버튼은 채팅창이 제공한다. 본문과 차트는 대화에서 50%, 펼치면 원래 크기로 보인다. 조작부는 data-marui-content와 분리하고 별도로 확대하거나 축소하지 않는다.'),
 }
 
+CARD_TRANSPARENCY_REVISION = "transparent-card-v1"
+_CARD_TRANSPARENCY_LINES = {
+    "2af54fa9399d3dafedc83cc0c05e1080a7c4c2d74c160d4b7db3bbe1c25a2b0e": (
+        'Chat supplies the frame, padding and Expand above it.',
+        'Chat supplies the frame, padding and Expand above it. Keep the outer canvas transparent. Chat adds a theme background only to downloaded HTML copies.'),
+    "63d929e46b1353b4f5132e02b6b82cef0f14e6a3c96f7be10a5a26a3cce1754d": (
+        '카드 테두리와 안쪽 여백, 펼치기 버튼은 채팅창이 제공한다.',
+        '카드 테두리와 안쪽 여백, 펼치기 버튼은 채팅창이 제공한다. 바깥 배경은 투명하게 둔다. 다운로드한 HTML 사본에만 채팅창이 테마 배경을 넣는다.'),
+}
+
 GUIDE_UPDATES = (
     (AUXILIARY_GUIDE_REVISION, (AGENTS, SCHEDULE_DOCUMENT, "instructions/skill-development.md"), _AUXILIARY_LINES),
     (CARD_LAYOUT_REVISION, (AGENTS, "instructions/visualization.md"), _CARD_LAYOUT_LINES),
     (CARD_SCALE_REVISION, ("instructions/visualization.md",), _CARD_SCALE_LINES),
+    (CARD_TRANSPARENCY_REVISION, ("instructions/visualization.md",), _CARD_TRANSPARENCY_LINES),
 )
 
 

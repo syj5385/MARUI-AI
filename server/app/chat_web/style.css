@@ -153,14 +153,36 @@ dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: 
 :is(#delete-dialog, #rename-dialog, #suggestion-dialog, #runner-decision, #library-menu, #skill-import-dialog) {
   width: min(400px, calc(100% - 2rem));
 }
-#intent-editor { width:min(400px, calc(100% - 2rem)); }
-#intent-edit-form { margin-top:.8rem; }
-#intent-editor label { display:flex; align-items:baseline; justify-content:space-between; gap:.4rem; font-weight:650; }
-#intent-editor label .muted { font-weight:400; font-size:.82rem; }
-#intent-editor input { min-width:0; width:100%; min-height:44px; font-size:max(16px,1rem); }
-.intent-keyword-fields { display:grid; gap:.55rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr)); }
-#intent-edit-title { margin-bottom:.45rem; }
-#intent-edit-error { margin:0; color:var(--danger); }
+#intent-editor[open] {
+  width:min(480px,100%); max-width:100%; margin:auto auto 0; padding:0;
+  border-radius:22px 22px 0 0; color:var(--text-main);
+}
+#intent-edit-form { margin:0; }
+#intent-edit-form::before { content:""; flex:none; width:38px; height:4px; margin:11px auto 0; background:var(--border); border-radius:4px; }
+.intent-edit-header { display:flex; align-items:center; gap:.4rem; padding:.55rem 1rem; border-bottom:1px solid var(--border); }
+#intent-editor-heading { flex:1; font-size:1.05rem; margin:0; }
+#intent-editor :is(#intent-restore,#intent-close,#intent-clear) { border:0; background:var(--bg-subtle); color:var(--text-muted); border-radius:2rem; font-size:.8rem; min-height:34px; padding:0 .65rem; }
+#intent-editor :is(#intent-close,#intent-clear) { font-size:1.2rem; width:34px; padding:0; }
+#intent-editor .fields { padding:.6rem 1.1rem; gap:.5rem; }
+#intent-editor .muted, #intent-editor small { font-size:.8rem; color:var(--text-muted); }
+.intent-sample { padding:.65rem; border:1px dashed var(--border); background:var(--bg-base); border-radius:16px; }
+#intent-preview { display:flex; align-items:center; gap:.55rem; padding:.72rem; background:var(--bg-surface); border:1px solid var(--border); border-radius:12px; }
+#intent-preview svg { flex:none; width:1.55rem; height:1.55rem; padding:4px; background:var(--primary-soft); stroke:var(--approval-action); stroke-width:2; fill:none; border-radius:6px; }
+#intent-preview div { flex:1; min-width:0; overflow-wrap:anywhere; }
+#intent-preview time { color:var(--text-muted); font-size:.78rem; }
+#intent-preview small { display:block; color:var(--approval-action); }
+#intent-editor label { display:flex; align-items:baseline; gap:.35rem; font-weight:650; margin-top:.48rem; }
+#intent-title-count { margin-left:auto; }
+.intent-edit-field { display:flex; align-items:center; background:var(--bg-subtle); border:1px solid var(--border); padding:0 .5rem; border-radius:12px; }
+.intent-edit-field:focus-within { outline:2px solid var(--primary); }
+.intent-edit-field b { color:var(--secondary); }
+#intent-editor input { min-width:0; width:100%; min-height:44px; font-size:max(16px,1rem); background:transparent; padding:.35rem; border:none; box-shadow:none; outline:none; color:var(--text-main); }
+.intent-keyword-fields { display:grid; gap:.55rem; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.intent-keyword-fields small { display:block; text-align:right; margin:.3rem .25rem 0; }
+#intent-editor .decision-actions { display:grid; grid-template-columns:1fr 2fr; gap:.65rem; padding:.85rem 1.1rem max(.9rem,env(safe-area-inset-bottom)); border-top:1px solid var(--border); }
+#intent-editor .decision-actions button { min-height:44px; background:var(--bg-subtle); color:var(--text-main); border-radius:12px; font-weight:700; }
+#intent-editor #intent-edit-save { background:var(--primary); color:var(--primary-contrast); }
+#intent-editor .over-limit, #intent-edit-error { margin-block:0; color:var(--danger); }
 #delete-form { margin: 0; }
 #delete-dialog .decision-body { padding-inline: 0; }
 #delete-caption { line-height: 1.5; overflow-wrap: anywhere; }
@@ -963,6 +985,13 @@ button.memory-tree-folder { background: transparent; border: 0; cursor: pointer;
   margin-inline:.25rem;
   width:calc(var(--chat-card-width,80%) - .5rem);
 }
+/* The inline viewer owns the single outline, including nested approvals and secure forms. */
+#messages :is(.tool-approval, .content:has(+ .plan-actions:not(:empty)), .audio-card, .youtube-card) {
+  background:transparent; border-color:var(--border); box-shadow:none;
+}
+#messages .preview-viewer:not(.is-full) > .preview-body {
+  background:transparent; border:0; box-shadow:none;
+}
 #messages .preview-body :is(.tool-approval, .card-approval, .tool-player, .youtube-card),
 #messages .secure-result .preview-viewer:not(.is-full) > .preview-body {
   width:100%; border:0; padding:0; background:transparent;
@@ -1242,7 +1271,7 @@ dialog.preview-viewer.is-full {
 .file-image-preview { display: block; padding: 0; width: 100%; border: 0; background: transparent; box-shadow: none; cursor: pointer; }
 .file-image-preview:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .reply-preview { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
-iframe.reply-preview { align-self:start; border:0; background:var(--surface); }
+iframe.reply-preview { align-self:start; border:0; background:transparent; }
 video.reply-preview { background: var(--bg); }
 /* Keep the caption and completion summary together until all cards paint. */
 .message.assistant:has(.preview-loading) > :is(.content,.message-footer,.work-result),
@@ -1513,9 +1542,10 @@ iframe.runner-preview { height:60dvh; }
 
 /* Keep the native disclosure and its contents mounted throughout enrollment. */
 .secure-title {
-  display:flex; align-items:center; gap:.48em; min-height:44px; min-width:0;
+  display:flex; flex-wrap:wrap; align-items:center; gap:.48em; min-height:44px; min-width:0;
   font-size:1.04em; font-weight:700; color:var(--ink); cursor:pointer; list-style:none;
 }
+.secure-title span { overflow-wrap:anywhere; }
 .secure-title::-webkit-details-marker { display:none; }
 .secure-title .secure-lock { color:var(--accent); width:1.2em; height:1.2em; flex:none; }
 .secure-title::after {
@@ -2264,7 +2294,7 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
   flex: none; display: flex; align-items: center; gap: 2px;
   padding: 8px 8px max(8px, env(safe-area-inset-bottom));
   margin-top: 0; border-top: 1px solid var(--border);
-  background: var(--bg-base);
+  background: inherit;
 }
 .drawer-settings-btn {
   margin-inline-end: auto; min-height: 44px; padding: 8px 10px; gap: 8px;
@@ -2352,11 +2382,13 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 .composer-controls { align-items: center; gap: 8px; }
 .setting-actions, .send-actions { display: flex; align-items: center; gap: 6px; }
 .attach-pill { min-width: 34px; padding: 5px 11px; font-size: .95rem; font-weight: 700; }
+#composer :is(#attach-picker, #plan-toggle, #settings-picker) {
+  background: transparent; border-color: transparent; box-shadow: none;
+}
 #plan-toggle::before { content: none; }
 #plan-toggle { color: var(--text-muted); }
 #plan-toggle[aria-pressed="true"],
 #plan-toggle.sec-on {
-  background: var(--secondary-soft); border-color: var(--secondary);
   color: var(--secondary-soft-readable, var(--secondary)); font-weight: 700;
 }
 .settings-trigger {
@@ -2472,8 +2504,8 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 
 /* Rounded 16px cards for visualization, secret, photo, and video/live-stream previews */
 dialog.preview-viewer:not(.is-full) {
-  background: var(--bg-surface); border: 1px solid var(--border);
-  border-radius: 16px; overflow: hidden; padding: 12px 14px; margin-top: 8px;
+  background:transparent; border:1px solid var(--border);
+  border-radius:16px; overflow:hidden; padding:12px 14px; margin-top:8px;
 }
 dialog.preview-viewer:not(.is-full) > .preview-body {
   border-radius: 12px; overflow: hidden;
@@ -2492,7 +2524,7 @@ dialog.preview-viewer.is-full { max-width:none; max-height:none; }
   border-radius: 12px; overflow: hidden;
 }
 .preview-body .secure-delivery {
-  background: var(--bg-surface); border-radius: 16px;
+  background:transparent; border-radius:16px;
 }
 .tool-player {
   background: var(--bg-surface); border: 1px solid var(--border);
@@ -3492,10 +3524,10 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   position: relative; padding-bottom: 1.5rem; min-width: 0;
 }
 .intent-group::before, .intent-pin::after {
-  content:""; position:absolute; left:calc(var(--axis) - 1px); top:1.7rem;
+  content:""; position:absolute; left:calc(var(--axis) - 1px); top:1.47rem;
   bottom:0; width:2px; background:var(--rail); pointer-events:none;
 }
-.intent-pin { position:sticky; top:0; z-index:2; background:var(--bg-base); padding:.35rem 0; }
+.intent-pin { position:sticky; top:0; z-index:2; background:var(--bg-base); padding:.1167rem 0 .35rem; }
 .intent-card { border:1px solid color-mix(in srgb,var(--secondary) 25%,var(--secondary-soft));
   border-radius:1.2rem; background:var(--secondary-soft); overflow-wrap:anywhere; }
 .intent-line { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto;
@@ -3536,11 +3568,11 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-original .message.user { border:0; border-radius:0; background:none; box-shadow:none; margin:0; width:100%; max-width:none; padding:.5rem 0; }
 .intent-answer { padding:.45rem 0 0 var(--intent-inset); min-width:0; }
 .intent-group.is-folded {padding-bottom:1rem}
-.intent-follow { padding:0 0 0 .85rem; border-left:2px solid var(--rail); }
+.intent-follow { padding:0; }
 .intent-follow::before,.intent-follow .intent-mark,.intent-follow .intent-line,.intent-follow .intent-pin::after {display:none}
 .intent-follow .intent-pin {position:static}
 .intent-follow .intent-card {background:none;border:0}
-.intent-follow .intent-original {display:block;margin:0;border:0}
+.intent-follow .intent-original {display:block;max-height:none;overflow:visible}
 .intent-follow .intent-answer {padding:0}
 .intent-group [hidden]:is(.intent-answer,.intent-original) {display:none}
 @media(max-width:600px){
@@ -3579,7 +3611,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .thread-mode #topic-pen.has-draft::after {content:"";position:absolute;right:0;top:0;background:var(--secondary);
   width:11px;height:11px;border:2px solid var(--bg-surface);border-radius:50%}
 .thread-mode #topic-pen:hover {transform:scale(1.04)}
-.history.topic-scroll {padding-left:.2rem; padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
+.history.topic-scroll {padding-top:clamp(.2833rem,1vw,.6667rem); padding-inline:.2rem; padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
 .intent-reply {display:flex;align-items:flex-end;gap:.4rem;border:1px solid var(--border);
   background:var(--bg-surface);padding:.28rem .35rem;border-radius:1.6rem;margin:.75rem 0 .2rem}
 .intent-reply[hidden],.intent-follow .intent-reply {display:none}
@@ -3609,8 +3641,20 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-actions button {pointer-events:auto}
 .intent-original {position:relative;z-index:2}
 .intent-follow .intent-tools {display:none}
-.intent-follow .intent-original {border:0;margin:0}
-.intent-mark {top:.94rem}
+.intent-follow .intent-original {
+  border:0; border-inline-start:2px solid var(--primary); margin:0; padding-inline-start:.6rem;
+}
+.intent-follow .intent-original .message.user {padding:.1rem 0 .25rem; box-sizing:border-box}
+.intent-follow .message.user header {gap:.4rem; margin:0; min-height:2rem}
+.intent-follow .message.user header .message-copy {margin:0;color:var(--approval-action)}
+.intent-follow .message-author {
+  background:var(--primary-soft); color:var(--approval-emphasis); border-radius:.35rem;
+  padding:.1rem .4rem; font-size:.78rem; font-weight:700;
+}
+.intent-follow .intent-original .content, .intent-follow .intent-original .content :is(p,span,strong,em,li) {
+  font-size:var(--chat-card-font,1rem); font-weight:700; color:var(--text-main);
+}
+.intent-mark {top:.707rem}
 
 .bounded-preview:not(.is-full) .preview-body :is(img,video).reply-preview {max-height:var(--preview-content,65dvh);object-fit:contain}
 

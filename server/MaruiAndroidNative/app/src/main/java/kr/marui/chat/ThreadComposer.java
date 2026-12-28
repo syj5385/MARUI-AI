@@ -19,7 +19,7 @@ final class ThreadComposer {
     final View composer;
     final ImageButton pencil, cancel;
     final View dot;
-    final int position, padding, leftPadding;
+    final int position, padding, leftPadding, rightPadding, topPadding;
     final ViewGroup.LayoutParams original;
     boolean mounted, showing;
     private int animation;
@@ -32,6 +32,8 @@ final class ThreadComposer {
         position = home.indexOfChild(composer);
         padding = c.list.getPaddingBottom();
         leftPadding = c.list.getPaddingLeft();
+        rightPadding = c.list.getPaddingRight();
+        topPadding = c.list.getPaddingTop();
         pencil = action(R.drawable.ic_topic_edit, "새 주제 작성", 12);
         cancel = action(R.drawable.ic_stop, "응답 중지", 74);
         dot = new View(c.a);
@@ -93,7 +95,8 @@ final class ThreadComposer {
                 c.collapsed = false;
                 c.prompt.setVisibility(View.VISIBLE);
             }
-            c.list.setPadding(mounted ? c.a.theme.dp(3) : leftPadding, c.list.getPaddingTop(), c.list.getPaddingRight(),
+            c.list.setPadding(mounted ? c.a.theme.dp(3) : leftPadding, mounted ? Math.round(topPadding / 3f) : topPadding,
+                    mounted ? c.a.theme.dp(3) : rightPadding,
                     mounted ? c.a.theme.dp(78) : padding);
         }
         buttons();

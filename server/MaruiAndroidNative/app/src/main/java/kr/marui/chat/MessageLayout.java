@@ -87,7 +87,7 @@ public final class MessageLayout extends LinearLayout {
         float x = rail.dp(IntentTimeline.AXIS_DP);
         View header = findViewById(R.id.intentHeader);
         float end = hiddenAnswer ? header.getY() + header.getHeight() : getHeight();
-        canvas.drawLine(x, header.getY() + rail.dp(32), x, end, stroke);
+        canvas.drawLine(x, header.getY() + header.getPaddingTop() + rail.dp(27), x, end, stroke);
     }
 
     private int percent = 80;
@@ -121,7 +121,8 @@ public final class MessageLayout extends LinearLayout {
         // User bubble stays right-aligned within cardWidth; peer bubble stays flush-left.
         LayoutParams bubble = (LayoutParams) sent.getLayoutParams();
         int horizontalGravity = bubble.gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
-        int gutter = rail == null ? Math.max(0, available - Math.max(0, cardWidth)) : 0;
+        int gutter = rail == null && bubble.width != LayoutParams.MATCH_PARENT
+                ? Math.max(0, available - Math.max(0, cardWidth)) : 0;
         if (horizontalGravity == android.view.Gravity.START
                 || horizontalGravity == android.view.Gravity.LEFT) {
             bubble.leftMargin = 0;

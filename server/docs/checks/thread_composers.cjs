@@ -77,6 +77,9 @@ async function check(browser, width) {
     updateControls();
     el("history").scrollTop = 0;
   });
+  assert(await page.evaluate(()=>["attach-picker","plan-toggle","settings-picker"].every(id=>
+    getComputedStyle(el(id)).backgroundColor==="rgba(0, 0, 0, 0)") &&
+    getComputedStyle(document.querySelector("#composer .send-btn")).backgroundColor!=="rgba(0, 0, 0, 0)"));
   async function checkDrawer() {
     await click("#show-sessions");
     await page.waitForFunction(()=>el("sidebar").classList.contains("open") &&
@@ -98,11 +101,26 @@ async function check(browser, width) {
       } finally { main.inert=covered; }
     });
     assert(above,"Composer covers the drawer");
+    assert(await page.evaluate(()=>getComputedStyle(el("sidebar")).backgroundColor ===
+      getComputedStyle(document.querySelector(".sidebar-footer")).backgroundColor));
     await page.goBack();
     await page.waitForFunction(()=>!el("sidebar").classList.contains("open"));
     await page.evaluate(()=>Promise.all(el("sidebar").getAnimations().map(a=>a.finished)));
   }
+  await state("closed");
+  assert(!await page.locator("#topic-sheet").isVisible());
+  await click("#topic-pen");
   await state("compact");
+  const gap=await page.evaluate(()=>{
+    const pane=el("history");
+    pane.scrollTop=0;
+    return document.querySelector(".intent-card").getBoundingClientRect().top-pane.getBoundingClientRect().top;
+  });
+  assert(await page.evaluate(()=>{
+    const pane=el("history").getBoundingClientRect(), card=document.querySelector(".intent-card").getBoundingClientRect();
+    return Math.abs((card.left-pane.left)-(pane.right-card.right))<=1;
+  }), "unequal chip margins");
+  assert(gap>0 && gap<=14, "chip gap "+gap);
   await checkDrawer();
   await page.goBack();
   await state("closed");
@@ -143,6 +161,14 @@ async function check(browser, width) {
   assert.equal(await word2.inputValue(),"오늘");
   assert(await editor.evaluate(d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().bottom<=innerHeight));
   if (process.env.CHIP_SHOTS) await page.screenshot({path:process.env.CHIP_SHOTS+width+".png"});
+  await name.fill("취소할 내용");
+  await word2.fill("내일");
+  assert.match(await editor.locator("#intent-preview").innerText(), /취소할 내용.*#거실.*#내일/s);
+  await editor.locator("#intent-clear").tap();
+  assert.equal(await name.inputValue(),"");
+  await editor.locator("#intent-restore").tap();
+  assert.equal(await name.inputValue(),"거실 공기질 확인");
+  assert.equal(await word2.inputValue(),"오늘");
   await name.fill("취소할 내용");
   await editor.locator("#intent-edit-cancel").tap();
   await page.waitForFunction(()=>!history.state?.modal);
@@ -209,6 +235,22 @@ async function check(browser, width) {
   await page.waitForSelector("[data-intent-id=b] [data-intent-id=t1]");
   assert.equal(sent.length,1);
   assert.equal(sent[0].intent_parent,"b");
+  if (process.env.FOLLOW_SHOT) {
+    await page.locator("[data-intent-id=t1]").scrollIntoViewIfNeeded();
+    await page.screenshot({path:process.env.FOLLOW_SHOT+width+".png"});
+  }
+  const follow = page.locator("[data-intent-id=t1].intent-follow");
+  assert.equal(await follow.locator(".message-author").innerText(),"나");
+  assert(await follow.locator(".message-copy").first().isVisible());
+  assert(await follow.evaluate(e=>{
+    const question=e.querySelector(".intent-original");
+    const user=question.querySelector(".message.user");
+    return getComputedStyle(question).borderLeftWidth==="2px" &&
+      getComputedStyle(e).borderLeftWidth==="0px" &&
+      getComputedStyle(user).backgroundColor==="rgba(0, 0, 0, 0)" &&
+      parseFloat(getComputedStyle(user.querySelector(".content")).fontWeight)>=600 &&
+      question.getBoundingClientRect().bottom<=e.querySelector(".intent-answer").getBoundingClientRect().top+1;
+  }));
   assert.equal(await page.inputValue(a),"첫 번째 초안");
   assert.equal(await page.inputValue("#prompt"),"새 질문 초안");
   await click("#topic-pen");
@@ -308,6 +350,16 @@ async function check(browser, width) {
   assert.deepEqual(await links.allTextContents(),["기기.html","가계부.xlsx"]);
   assert.equal(await links.locator("svg").count(),2);
   assert.equal(await links.last().getAttribute("download"),"가계부.xlsx");
+  for (const mode of ["dark","light"]) {
+    await page.evaluate(mode=>chatTheme.set(mode==="dark"?"linen-sage-dark":"linen-sage"),mode);
+    await frame.locator("html[data-marui-mode="+mode+"]").waitFor({state:"attached"});
+    assert((await links.first().getAttribute("href")).endsWith("?save_theme="+mode));
+    assert(!(await links.last().getAttribute("href")).includes("save_theme"));
+    assert(await frame.locator("body").evaluate(body=>[body,body.parentNode,body.querySelector("main")].every(
+      e=>getComputedStyle(e).backgroundColor==="rgba(0, 0, 0, 0)")));
+    assert(await article.evaluate(a=>[".preview-viewer",".preview-body","iframe"].every(
+      s=>getComputedStyle(a.querySelector(s)).backgroundColor==="rgba(0, 0, 0, 0)")));
+  }
   assert(await links.evaluateAll(([a,b])=>b.offsetTop>=a.offsetTop+a.offsetHeight-1 && b.offsetTop-a.offsetTop<40));
   await page.route("**/artifacts/4", route=>route.fulfill({contentType:"application/octet-stream",body:"mock"}));
   const download=page.waitForEvent("download");
@@ -375,6 +427,9 @@ async function check(browser, width) {
   assert(rail.x <= 18 && rail.x >= 11,JSON.stringify(rail));
   await click(".intent-undo");
   await page.locator('[data-intent-id="middle"]').waitFor();
+  await page.evaluate(()=>{ clearTranscript(); selected=null; intentTimeline.enter(); });
+  await state("compact");
+  assert(!await page.locator("#topic-pen").isVisible());
   assert.deepEqual(errors,[]);
   await page.close();
   console.log(width,"passed");

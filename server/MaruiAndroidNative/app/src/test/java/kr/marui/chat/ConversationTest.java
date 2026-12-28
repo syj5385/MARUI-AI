@@ -104,6 +104,9 @@ public class ConversationTest {
             assertEquals(paneWidth, pane.findViewById(R.id.history).getWidth());
             assertEquals(paneWidth, pane.findViewById(R.id.composer).getWidth());
             View composer = pane.findViewById(R.id.composer);
+            for (int id : new int[] {R.id.attach, R.id.plan, R.id.model})
+                org.junit.Assert.assertNull(composer.findViewById(id).getBackground());
+            org.junit.Assert.assertNotNull(composer.findViewById(R.id.send).getBackground());
             assertEquals(
                     paneWidth - composer.getPaddingLeft() - composer.getPaddingRight(),
                     pane.findViewById(R.id.box).getWidth());

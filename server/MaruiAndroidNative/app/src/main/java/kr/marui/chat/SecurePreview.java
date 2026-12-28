@@ -27,7 +27,7 @@ final class SecurePreview extends Previews.Card {
     @Override void theme() {
         int pad = a.theme.dp(16);
         root.setPadding(pad, pad, pad, pad);
-        root.setBackground(a.theme.shape(a.theme.bgSurface, 16, true));
+        root.setBackground(a.theme.shape(android.graphics.Color.TRANSPARENT, 16, true));
         root.setClipToOutline(true);
     }
 

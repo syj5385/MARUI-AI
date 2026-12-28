@@ -144,6 +144,9 @@ public class VaultLinksTest {
                 "secure-input.marui.json", "url", path));
         TextView pending = host.findViewById(R.id.previewStatus);
         assertEquals("보안 입력 준비 중…", pending.getText().toString());
+        View shell = (View) pending.getParent();
+        assertEquals(android.graphics.Color.TRANSPARENT,
+                ((android.graphics.drawable.GradientDrawable) shell.getBackground()).getColor().getDefaultColor());
         assertTrue(pending.getBackground() instanceof CardGlow);
         await(() -> find(host, "보안 입력 열기") != null);
         assertEquals(View.GONE, pending.getVisibility());

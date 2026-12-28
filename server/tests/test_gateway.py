@@ -2452,6 +2452,26 @@ async def test_web_auto_title(server):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("answer,expected", [
+    ('수원 이번 주 날씨 예보"title', "수원 이번 주 날씨 예보"),
+    ('{"title":"수원 날씨"}', "수원 날씨"),
+    ('HTML "title" 속성', 'HTML "title" 속성'),
+    ('문서의 "title"', '문서의 "title"'),
+    ('{"title":', '기본 질문'),
+])
+async def test_auto_title_response_format(server, monkeypatch, answer, expected):
+    async def generated(*args, **kwargs):
+        return answer
+    monkeypatch.setattr("app.auxiliary.auxiliary", generated)
+    path = await session(server)
+    response = await server.post(path + "/chat", headers=KEY,
+                                 json={"message":"기본 질문", "async":True, "auto_title":True})
+    assert response.status_code == 202
+    await asyncio.gather(*server.gateway.title_tasks.values())
+    assert (await server.get(path, headers=KEY)).json()["name"] == expected
+
+
+@pytest.mark.asyncio
 async def test_auto_title_respects_rename(server, monkeypatch):
     ready = asyncio.Event()
     async def delayed(*args, **kwargs):
@@ -3307,6 +3327,18 @@ async def test_inline_views_are_opt_in_private_seekable_and_reusable(server):
     export.catalog = {ref: file["name"]}
     read = await reply_views.read_html(server.gateway.db, export, {"ref": ref})
     assert read["source"] == (await server.get(file["url"], headers=KEY)).text
+    for theme, color in [("light","#FFFFFF"), ("dark","#17191D")]:
+        themed = file["url"]+"?save_theme="+theme
+        download = await server.get(themed, headers=KEY)
+        assert download.status_code == 200 and download.text.startswith(read["source"])
+        assert 'data-marui-download="'+theme+'"' in download.text
+        assert "background:"+color in download.text and "marui-card-theme" not in download.text
+        assert download.headers["content-disposition"].startswith("attachment")
+        assert (await server.get(themed, headers=OTHER)).status_code == 404
+        embedded = await server.get(themed+"&preview=true", headers={**KEY, "sec-fetch-dest":"iframe"})
+        assert embedded.content == frame.content
+    assert (await server.get(file["url"]+"?save_theme=invalid", headers=KEY)).status_code == 422
+    assert (await server.get(file["url"], headers=KEY)).text == read["source"]
     assert read["next_offset"] is None and frame.text.startswith(read["source"])
     assert "marui-preview-height" in frame.text and "marui-preview-height" not in read["source"]
     assert "marui-card-theme" in frame.text and "marui-card-theme" not in read["source"]
@@ -3319,6 +3351,8 @@ async def test_inline_views_are_opt_in_private_seekable_and_reusable(server):
     assert audio["preview_width"] == "medium"
     same = await chat("test-reuse " + ref)
     assert same["message"]["attachments"][0]["preview_width"] == "small"
+    assert (await server.get(audio["url"]+"?save_theme=dark", headers=KEY)).content == (
+        await server.get(audio["url"], headers=KEY)).content
     play = audio["url"] + "?preview=true"
     partial = await server.get(play, headers={**KEY, "Range": "bytes=0-3"})
     assert partial.status_code == 206 and partial.content == b"RIFF"
@@ -3332,6 +3366,14 @@ async def test_inline_views_are_opt_in_private_seekable_and_reusable(server):
     assert {a["preview"] for t in history["data"] for a in t["message"]["attachments"]} == {"audio", "ui"}
     assert all(a["preview_width"] == "small" for t in history["data"]
                for a in t["message"]["attachments"] if a["preview"] == "ui")
+    large = b"<!doctype html>" + b"x" * (1024**2+1)
+    async with server.gateway.db.tx():
+        await server.gateway.db.run("UPDATE reply_artifacts SET data=? WHERE turn_id=? AND position=0",
+                                    (large, ui["turn_id"]))
+    streamed = await server.get(file["url"]+"?save_theme=dark", headers=KEY)
+    assert streamed.content == large + reply_views.download_style("dark")
+    assert int(streamed.headers["content-length"]) == len(streamed.content)
+    assert (await server.get(file["url"], headers=KEY)).content == large
     plain = await chat("test-download")
     assert (await server.get(plain["message"]["attachments"][0]["url"] + "?preview=true", headers=KEY)).status_code == 404
 

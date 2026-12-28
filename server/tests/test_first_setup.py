@@ -314,6 +314,9 @@ async def test_card_layout_upgrades_only_unchanged_guide_lines(tmp_path):
                              (owner, gc.CARD_LAYOUT_REVISION))
                 await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
                              (owner, gc.CARD_SCALE_REVISION))
+                assert "outer canvas transparent" in scale
+                await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
+                             (owner, gc.CARD_TRANSPARENCY_REVISION))
                 expected = line+"\r\n"+old+" 개인 문구"+"\n"+scale+"\n"+previous+" custom"
                 await db.apply_shared_instructions(owner)
                 await keys.rotate(db, owner)

@@ -34,7 +34,7 @@ Use await marui.loadState() and await marui.saveState(object) for small nonsecre
 Restore on DOMContentLoaded, catch errors, disable pending submits, never auto-run actions on load.
 For a linked tool or a current temporary tool prefer an action with tool_id and version from tool_describe
 instead of python. Inputs use id, label, optional kind string/integer/number/boolean, passed as strings.
-Chat supplies the outer border, surface, rounded corners and padding. Do not duplicate them or imitate the host lock and 보안 입력 heading.
+Chat supplies a theme-colored outline, rounded corners and padding. Keep the card background transparent. Do not duplicate them or imitate the host lock and 보안 입력 heading.
 Do not generate credential fields. Use tool_secure_input separately. The host resumes the pending request in that card on save. Do not add another submit action. No secrets in state or arguments.
 For general live video prefer a linked Tool Runner player. Search and describe the actual tool.
 For a player declaring gateway.preview, return ONE preview:true NAME.marui.json:
@@ -60,7 +60,7 @@ with {"display":"exact filename"}. The chat applies a device-local width ratio t
 including existing previews with width hints. For HTML use one responsive data-marui-content block for text, charts and tables.
 Place all inputs, interactive elements and actions OUTSIDE it in a sibling data-marui-controls block.
 Chat scales display-only HTML and data-marui-content to 50% inline, with 12px padding. Expand shows normal size.
-Use the available width and natural content height. Do not apply extra zoom, outer padding, empty spacers or duplicate filenames.
+Keep HTML, body, chart canvases and wrapper backgrounds transparent. Use the available width and natural content height. Do not apply extra zoom, outer padding, empty spacers or duplicate filenames.
 Chat places Expand above the card and a collapsible vertical download list below the timestamp. Keep them outside your HTML.
 Never assume a fixed size or add a width slider to the card.
 Put a chart and legend side by side only when space permits. Let all content determine height.
@@ -75,7 +75,34 @@ HTML_POLICY = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-in
                "style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; "
                "form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
 
-# The preview response adds sizing support; the stored source and download stay byte-identical.
+def download_style(theme):
+    """A static CSS suffix for an explicitly themed HTML download. Never serialize the live DOM."""
+    if theme not in ("light", "dark"):
+        return b""
+    dark = theme == "dark"
+    bg, text, muted, line, accent, soft = (
+        ("#17191D", "#F4F5F7", "#B7BEC8", "#464B55", "#A9C8FF", "#243B57") if dark else
+        ("#FFFFFF", "#20242B", "#545D69", "#D7DCE3", "#234E91", "#DFEBFF")
+    )
+    return f"""
+<style data-marui-download="{theme}">
+:root {{
+  color-scheme:{theme}; --marui-bg:{bg}; --marui-surface:{bg}; --marui-text:{text};
+  --marui-muted:{muted}; --marui-border:{line}; --marui-accent:{accent};
+  --marui-accentFg:{bg}; --marui-accentSoft:{soft}; --marui-userBubble:{soft};
+}}
+:root, :root body {{ background:{bg} !important; color:{text} !important; }}
+:root body :is(main,.card,.panel,.surface,[data-marui-content],[data-marui-controls]) {{
+  background:transparent !important; color:{text} !important; border-color:{line} !important;
+}}
+:root body :is(h1,h2,h3,h4,h5,h6,label,legend) {{ color:{text} !important; }}
+:root body :is(.muted,small) {{ color:{muted} !important; }}
+:root body a {{ color:{accent} !important; }}
+</style>
+""".encode()
+
+
+# Inline styles and the sizing bridge exist only in the sandboxed preview.
 PREVIEW_LAYOUT = b"""
 <style>
 html, body { height: auto !important; min-height: 0 !important; max-height: none !important; }
@@ -87,13 +114,14 @@ body > :last-child { margin-block-end:0; }
 body :is(img,video,canvas,svg[viewBox]) { max-width:100%; height:auto; }
 body pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 html[data-marui-mode], html[data-marui-mode] body {
-  background-color:var(--marui-surface) !important; color:var(--marui-text) !important;
+  background:transparent !important; color:var(--marui-text) !important;
   font-family:var(--marui-font) !important; overflow-wrap:anywhere;
 }
 html[data-marui-mode] { accent-color:var(--marui-accent); }
 html[data-marui-mode] body { font-size:1rem !important; }
-html[data-marui-mode] :is(.card,.panel,.surface) {
-  background-color:var(--marui-surface) !important; color:var(--marui-text) !important; border-color:var(--marui-border) !important;
+html[data-marui-mode] :is(.card,.panel,.surface,[data-marui-content],[data-marui-controls]),
+html[data-marui-mode] body > main {
+  background:transparent !important; box-shadow:none !important; color:var(--marui-text) !important; border-color:var(--marui-border) !important;
 }
 html[data-marui-mode] :is(h1,h2,h3,h4,h5,h6,label,legend) { color:var(--marui-text) !important; }
 html[data-marui-mode] :is(.muted,small) { color:var(--marui-muted) !important; }
