@@ -1262,6 +1262,7 @@ class Store:
             (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
             (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
             (gc.MEMORY_SECTION_REVISION, gc.MEMORY_SECTION_RULE, "## Memory retrieval"),
+            (gc.THREAD_REVISION, gc.THREAD_RULE, "## Scope and authority"),
         ):
             if revision in revisions:
                 continue

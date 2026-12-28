@@ -106,6 +106,7 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     )
     assert m3.status_code == 200, m3.text
     assert not m3.json().get("human_only")
+    assert "topic" not in m3.json() and "intent_parent" not in m3.json()
     tid3 = m3.json()["turn_id"]
     items = (await client.get(f"/v1/sessions/{sid}/history?include_incomplete=true", headers=master_headers)).json()["data"]
     ai_turn_in_hist = next(t for t in items if t["turn_id"] == tid3)
@@ -202,7 +203,10 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
         },
     )
     assert up_res.status_code == 200, up_res.text
-    att_url = up_res.json()["input"]["attachments"][0]["url"]
+    # Synchronous chat returns the reply. Client-visible uploads are in history.
+    history = await client.get(f"/v1/sessions/{sid}/history?include_incomplete=true", headers=master_headers)
+    uploaded = next(t for t in history.json()["data"] if t["turn_id"] == up_res.json()["turn_id"])
+    att_url = uploaded["input"]["attachments"][0]["url"]
     assert "/uploads/0" in att_url
     dl = await client.get(att_url, headers=guest_headers)
     assert dl.status_code == 200
