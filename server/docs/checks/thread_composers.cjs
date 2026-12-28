@@ -491,6 +491,49 @@ async function check(browser, width) {
   assert(rail.x <= 18 && rail.x >= 11,JSON.stringify(rail));
   await click(".intent-undo");
   await page.locator('[data-intent-id="middle"]').waitFor();
+  // A mobile browser may enlarge paragraphs independently of the chat font controls.
+  await page.evaluate(()=>{
+    clearTranscript();
+    const turn=(id,parent)=>({turn_id:id,status:"completed",intent_parent:parent,
+      input:{content:parent?"아일랜드 조명 2분 동안 켜자":"스탠드 켜기"},
+      created_at:new Date().toISOString(),message:{content:"조명을 확인하고 2분 동안 켜지도록 설정할게요.\n\n".repeat(22)}});
+    renderHistoryPage([turn("lamp"),turn("island","lamp")],"s");
+    followLatest=false;
+    el("history").style.overflowAnchor="none";
+    el("history").scrollTop=0;
+    el("messages").style.webkitTextSizeAdjust="150%";
+    el("messages").style.textSizeAdjust="150%";
+    el("chat-card-font-reset").click();
+  });
+  for (const size of [null,12,24]) {
+    const result=await page.evaluate(async size=>{
+      if (size) {
+        const slider=el("chat-card-font");
+        slider.value=size;
+        slider.dispatchEvent(new Event("input"));
+      }
+      const history=el("history"), root=document.querySelector('[data-intent-id="lamp"]');
+      const pin=root.querySelector(".intent-pin"), follow=root.querySelector(".intent-follow .intent-original");
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      // Wait for reflow after changing the text size, then align the author under the chip.
+      await frame();
+      await frame();
+      history.scrollTop+=follow.getBoundingClientRect().top-history.getBoundingClientRect().top-28;
+      await frame();
+      await frame();
+      const rect=follow.getBoundingClientRect();
+      return {
+        top:rect.top, pinTop:pin.getBoundingClientRect().top,
+        hit:document.elementFromPoint(rect.left+20,rect.top+12)?.className,
+        covered:pin.contains(document.elementFromPoint(rect.left+20,rect.top+12)),
+        sizes:[follow.querySelector(".content"),root.querySelector(".intent-follow .message.assistant .content")]
+          .map(node=>getComputedStyle(node).fontSize),
+        expected:(size || el("font-size").value)+"px"
+      };
+    },size);
+    assert(result.covered,JSON.stringify({width,size,result}));
+    assert.deepEqual(result.sizes,[result.expected,result.expected]);
+  }
   await page.evaluate(()=>{ clearTranscript(); selected=null; intentTimeline.enter(); });
   await state("compact");
   assert(!await page.locator("#topic-pen").isVisible());

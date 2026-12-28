@@ -53,6 +53,9 @@ public class IntentTimelineTest {
             assertEquals(follow.getWidth(), question.getWidth());
             assertEquals("나", follow.<android.widget.TextView>findViewById(R.id.author).getText().toString());
             android.widget.TextView followText = follow.findViewById(R.id.requestText);
+            assertTrue(header.getZ() > row.findViewById(R.id.intentChildren).getZ());
+            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                    a.theme.cardFont,a.getResources().getDisplayMetrics()),followText.getTextSize(),.1f);
             assertTrue(followText.getTypeface().isBold() || followText.getPaint().isFakeBoldText());
             assertEquals(Math.round(a.theme.dp(5) / 3f), header.getPaddingTop());
             assertTrue(follow.<android.widget.TextView>findViewById(R.id.time).getText().length() == 5);
