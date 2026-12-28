@@ -144,7 +144,22 @@ async function check(browser, width) {
   assert.equal(rails[0],rails[1]);
   await toggleBoth();
 
+  const reply = page.locator("[data-intent-id=a] .intent-reply").first();
+  const submit = reply.locator("button");
+  const compact = await reply.evaluate(host=>host.offsetHeight);
+  assert(!await submit.isVisible());
+  assert(compact <= await page.locator(a).evaluate(field=>parseFloat(getComputedStyle(field).lineHeight)+5));
   await click(a);
+  assert(await submit.isVisible() && await submit.isDisabled());
+  assert(await reply.evaluate(host=>host.offsetHeight)>compact);
+  await page.fill(a,"첫 번째 초안\n다음 줄");
+  assert(await submit.isEnabled());
+  await page.goBack();
+  await state("closed");
+  assert(!await submit.isVisible());
+  assert.equal(await reply.evaluate(host=>host.offsetHeight),compact);
+  await click(a);
+  assert.equal(await page.inputValue(a),"첫 번째 초안\n다음 줄");
   await page.fill(a,"첫 번째 초안");
   await page.goBack();
   await state("closed");
@@ -239,6 +254,7 @@ async function check(browser, width) {
 
   await click(b);
   await page.fill(b,"그거 꺼 줘");
+  if (process.env.FOLLOW_SHOT) await page.screenshot({path:process.env.FOLLOW_SHOT+"expanded-"+width+".png"});
   await click("[data-intent-id=b] .intent-reply button");
   await page.waitForSelector("[data-intent-id=b] [data-intent-id=t1]");
   assert.equal(sent.length,1);

@@ -37,8 +37,15 @@ const intentTimeline = (() => {
     const send = button("send-btn", "", submit);
     send.setAttribute("aria-label","후속 질문 보내기");
     send.append(svgIcon(["M12 20V4M5 11l7-7 7 7"],19));
+    // Keep focus inside the composer until the pointer click has submitted the draft.
+    send.addEventListener("pointerdown", event => event.preventDefault());
     function resize() {
       send.disabled = !field.value.trim();
+      if (!host.matches(":focus-within")) {
+        field.style.removeProperty("height");
+        field.scrollTop = 0;
+        return;
+      }
       if (field.clientWidth) {
         field.style.height = "auto";
         field.style.height = field.scrollHeight+"px";
@@ -49,6 +56,7 @@ const intentTimeline = (() => {
       if (sending || !message || !enabled(selected) || selected?.session_id !== e.sid) return;
       const before = field.value;
       field.blur();
+      send.blur();
       void run(async () => {
         send.disabled = true;
         try {
@@ -81,7 +89,11 @@ const intentTimeline = (() => {
       resize();
       requestAnimationFrame(()=> keepFieldVisible(field));
     });
-    field.addEventListener("blur", releaseSoon);
+    host.addEventListener("focusout", event => {
+      if (host.contains(event.relatedTarget)) return;
+      resize();
+      releaseSoon();
+    });
     host.append(field,send);
     e.resize = resize;
     requestAnimationFrame(resize);
