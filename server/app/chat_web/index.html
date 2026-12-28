@@ -19,13 +19,13 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=v1.0.0">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=thread-2">
+  <link rel="stylesheet" href="/conversions/style.css?v=aux-rail-1">
   <script src="/conversions/theme.js?v=thread-2"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
   <script defer src="/conversions/intent.js?v=4"></script>
-  <script defer src="/conversions/app.js?v=thread-2"></script>
+  <script defer src="/conversions/app.js?v=aux-rail-1"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
@@ -415,7 +415,7 @@
             </div>
             <pre id="review-text"></pre>
             <label>최대 추가 실행 횟수 (0~5)<input type="number" name="max_steps" min="0" max="5" value="2"></label>
-            <small>0은 평가만 합니다. 검토마다 모델 사용량이 발생합니다. 결과와 목표는 해당 세션의 모델에 전달됩니다.</small>
+            <small>0은 평가만 합니다. 검토마다 모델 사용량이 발생합니다. 결과와 목표는 보조 모델에 전달됩니다. 기본값은 해당 세션의 모델입니다.</small>
             <label class="schedule-option"><input type="checkbox" name="allow_search">연결된 도구로 공개 웹 검색 허용</label>
             <details id="review-tools"><summary>후속 도구 후보</summary>
               <p>최대 5개까지 추가합니다. 모델은 목표에 따라 필요한 동작을 고릅니다. 검토 목표에 따라 새 입력과 후속 도구도 권한 내에서 자동 실행합니다.</p>
@@ -806,6 +806,20 @@
                   <label class="visually-hidden" for="default-session-reasoning">일반 대화 기본 추론 강도</label>
                   <input id="default-session-reasoning" class="reasoning-slider range-input" type="range" min="0" max="0" step="1" value="0" disabled>
                   <div id="default-session-reasoning-ticks" class="reasoning-slider-ticks pill-tabs"></div>
+                </div>
+              </div>
+            </section>
+            <section class="model-channel" aria-labelledby="auxiliary-session-heading">
+              <h4 id="auxiliary-session-heading">보조 모델<button type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="보조 모델 도움말" data-setting-help="의도와 기억 선택, 제목, 요약, 계획 검토, 도구 보정 등에 공통으로 사용합니다. 다른 공급자를 선택하면 해당 작업에 필요한 대화 내용이 그 공급자에게 전달됩니다. 주 모델 따르기를 선택하면 각 대화의 모델과 추론 강도를 그대로 사용합니다.">?</button></h4>
+              <div class="default-model-fields">
+                <div class="default-model-field">
+                  <label class="visually-hidden" for="auxiliary-session-model">보조 모델</label>
+                  <select id="auxiliary-session-model" hidden></select>
+                </div>
+                <div class="default-model-field">
+                  <label class="visually-hidden" for="auxiliary-session-reasoning">보조 모델 추론 강도</label>
+                  <input id="auxiliary-session-reasoning" class="reasoning-slider range-input" type="range" min="0" max="0" step="1" value="0" disabled>
+                  <div id="auxiliary-session-reasoning-ticks" class="reasoning-slider-ticks pill-tabs"></div>
                 </div>
               </div>
             </section>

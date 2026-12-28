@@ -1,5 +1,6 @@
 """Transient provider requests shared by chat, tools and scheduling."""
 import asyncio
+from dataclasses import replace
 import logging
 import time
 
@@ -25,10 +26,30 @@ async def release(conn, sid):
 
 async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
     """Run isolated classification or summarization without access to general tools."""
-    signal = service.cancel_signals[turn["turn_id"]] if "turn_id" in turn else turn.get("sdk_signal") or asyncio.Event()
+    # Resolve each call independently. Keep the main turn and its provider session intact.
+    async with service.db.lock:
+        prefs = await service.db.one("""
+            SELECT c.codex_access, c.claude_access, c.antigravity_access,
+                   g.auxiliary_backend, g.auxiliary_model, g.auxiliary_reasoning_effort
+            FROM clients c LEFT JOIN general_cache_settings g USING(owner_id)
+            WHERE c.owner_id=? AND c.enabled=1
+        """, (turn["owner_id"],))
+    if not prefs:
+        raise BackendError("invalid_api_key", 401)
+    if backend := prefs["auxiliary_backend"]:
+        if backend == "antigravity":
+            service.antigravity.require_owner(turn["owner_id"], prefs["antigravity_access"])
+        elif not prefs[backend + "_access"]:
+            raise BackendError(backend + "_access_required", 403)
+        turn = dict(turn, backend=backend, model=prefs["auxiliary_model"],
+                    reasoning_effort=prefs["auxiliary_reasoning_effort"])
+        if snapshot := turn.get("_snapshot"):
+            policy = (turn["model"], turn["reasoning_effort"], *snapshot.policy[2:])
+            turn["_snapshot"] = replace(snapshot, policy=policy)
     if turn["backend"] == "claude":
         from .claude_chat import prompt
         return (await prompt(service, turn, text, instructions))["text"]
+    signal = service.cancel_signals[turn["turn_id"]] if "turn_id" in turn else turn.get("sdk_signal") or asyncio.Event()
     if turn["backend"] == "antigravity":
         ag = service.antigravity
         sid, _ = await ag.open()

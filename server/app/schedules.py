@@ -532,7 +532,7 @@ direct_tools IDs and versions. No secret values or file references. For clock=tr
 {{date}}, {{time}}, {{datetime}} in argument string values resolve in Korea at execution.
 Registration, edits, execution, linked account use and permitted follow-ups run automatically.
 Never ask for approval. Respect explicit denials, account bindings and channel permissions. Delivery is always to the results inbox.
-A separate tool-free model call explains successful direct results in everyday language even without review.
+The configured auxiliary model (session model by default) uses no tools and explains successful direct results in everyday language even without review.
 Do not enable review merely for readability. Preserve the exact text of fixed reminders. For delegated conditional, multi-stage or adaptive work,
 add tool.review={goal,max_steps,allow_search,steps}. goal is the user's scope, max_steps 0..5
 extra executions, allow_search only for authorized public research. Optional steps are preconfigured

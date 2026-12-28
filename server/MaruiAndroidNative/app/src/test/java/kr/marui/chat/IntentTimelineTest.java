@@ -84,6 +84,36 @@ public class IntentTimelineTest {
         }
     }
 
+    @Test public void dismissedMiddleTurnLeavesLastVisibleRail() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            a.account = a.getSharedPreferences("middle-turn",0);
+            a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+            Chat c = a.primary;
+            c.topics.sync();
+            Transcript tr = c.transcript;
+            tr.clear();
+            JSONObject input = obj("content","온도");
+            tr.upsert(obj("turn_id","root","input",input,"status","completed"),false);
+            tr.upsert(obj("turn_id","middle","input",input,"status","cancelled"),false);
+            tr.upsert(obj("turn_id","follow","input",input,"status","completed","intent_parent","root"),false);
+            Transcript.Cell cell = tr.onCreateViewHolder(c.list,0);
+            tr.onBindViewHolder(cell,1);
+            MessageLayout row = (MessageLayout)cell.itemView;
+            assertFalse(tr.lastVisible(0));
+            row.dismissFailure.run();
+            assertTrue(tr.lastVisible(0));
+            tr.onBindViewHolder(cell,1);
+            assertEquals(0, ((android.view.ViewGroup.MarginLayoutParams)row.getLayoutParams()).bottomMargin);
+            tr.onBindViewHolder(cell,0);
+            assertNotNull(Transcript.childRow(row,"follow"));
+            assertNotNull(row.rail);
+            assertEquals(a.theme.dp(16), c.list.getPaddingLeft()+a.theme.dp(IntentTimeline.AXIS_DP));
+            a.account.edit().remove("dismissed:middle").apply();
+            assertFalse(tr.lastVisible(0));
+        }
+    }
+
     @Test public void cancelledRepliesAndRetryStayInPlace() {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a=controller.get();

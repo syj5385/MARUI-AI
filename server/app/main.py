@@ -314,6 +314,9 @@ class GeneralSettingsEdit(Strict):
     default_backend: Literal["codex", "antigravity", "claude"] | None = None
     default_model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
     default_reasoning_effort: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+    auxiliary_backend: Literal["codex", "antigravity", "claude"] | None = None
+    auxiliary_model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    auxiliary_reasoning_effort: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
 
 
 class ToolApprovalSettingsEdit(Strict):
@@ -2150,6 +2153,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "default_backend": settings["default_backend"],
             "default_model": settings["default_model"],
             "default_reasoning_effort": settings["default_reasoning_effort"],
+            "auxiliary_backend": settings["auxiliary_backend"],
+            "auxiliary_model": settings["auxiliary_model"],
+            "auxiliary_reasoning_effort": settings["auxiliary_reasoning_effort"],
             "services": services,
             "total_cached_count": sum(item["cached_count"] for item in services),
         }
@@ -2315,6 +2321,24 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.put(CHAT_GENERAL_SETTINGS_PATH)
     async def put_general_settings(body: GeneralSettingsEdit, who=Owner):
+        update_aux = body.model_fields_set & {"auxiliary_backend", "auxiliary_model", "auxiliary_reasoning_effort"}
+        backend, model, effort = body.auxiliary_backend, body.auxiliary_model, body.auxiliary_reasoning_effort
+        if update_aux and any(value is not None for value in (backend, model, effort)):
+            if not backend or not model:
+                raise ApiError("model_not_available", 422)
+            require_backend(who, backend)
+            if backend == "antigravity":
+                sid, _ = await antigravity.open()
+                try:
+                    await antigravity.configure(sid, model=model, reasoning=effort)
+                finally:
+                    await antigravity.close(sid)
+            elif backend == "codex":
+                model = await codex.model(model, effort)
+            elif model not in EFFORTS:
+                raise ApiError("model_not_available", 404)
+            elif effort is not None and effort not in EFFORTS[model]:
+                raise ApiError("unsupported_reasoning_effort", 422)
         async with db.tx():
             if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
                 raise ApiError("invalid_api_key", 401)
@@ -2331,6 +2355,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 default_reasoning_effort=body.default_reasoning_effort,
                 update_defaults=update_defaults,
             )
+            if update_aux:
+                await db.run("""UPDATE general_cache_settings
+                    SET auxiliary_backend=?, auxiliary_model=?, auxiliary_reasoning_effort=?
+                    WHERE owner_id=?""", (backend, model, effort, who["owner_id"]))
+                service.classifiers.discard_intent(who["owner_id"])
             return await general_settings_view(who["owner_id"])
 
     @app.get(CHAT_TOOL_APPROVAL_PATH)

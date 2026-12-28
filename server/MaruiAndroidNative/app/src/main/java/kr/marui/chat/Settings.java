@@ -406,13 +406,15 @@ final class Settings {
         JSONObject g = a.general;
         p.sectionLabel("기본 모델");
         LinearLayout modelCard = p.card();
-        ModelPreference generalModel = new ModelPreference(p, modelCard, this);
+        ModelPreference generalModel = new ModelPreference(p, modelCard, this, false);
+        ModelPreference auxiliaryModel = new ModelPreference(p, modelCard, this, true);
         p.page.setTag(
                 R.id.modelDropdown,
                 (Runnable)
                         () -> {
                             if (!p.saving) {
                                 generalModel.refresh();
+                                auxiliaryModel.refresh();
                             }
                         });
 
@@ -483,11 +485,8 @@ final class Settings {
     void savePreferences(
             Page p, JSONObject changes, Runnable next, Runnable restore) {
         if (p.saving) return;
-        JSONObject body = pick(
-                                a.general,
-                                "service_cache_enabled service_session_cache_enabled"
-                                        + " disabled_service_ids default_backend default_model"
-                                        + " default_reasoning_effort");
+        JSONObject body = pick(a.general,
+                "service_cache_enabled service_session_cache_enabled disabled_service_ids");
         p.lock(true);
         a.run(
                 () -> api.put(G, merge(body, changes)),

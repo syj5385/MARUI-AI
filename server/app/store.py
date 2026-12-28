@@ -417,6 +417,9 @@ CREATE TABLE IF NOT EXISTS general_cache_settings (
     disabled_service_ids TEXT NOT NULL DEFAULT '[]',
     default_backend TEXT,
     default_model TEXT,
+    auxiliary_backend TEXT,
+    auxiliary_model TEXT,
+    auxiliary_reasoning_effort TEXT,
     default_reasoning_effort TEXT,
     updated_at REAL NOT NULL
 );
@@ -941,6 +944,9 @@ class Store:
                 columns = {column["name"] for column in await self.all("PRAGMA table_info(general_cache_settings)")}
                 if "default_backend" not in columns:
                     await self.db.execute("ALTER TABLE general_cache_settings ADD COLUMN default_backend TEXT")
+                for field in ("auxiliary_backend", "auxiliary_model", "auxiliary_reasoning_effort"):
+                    if field not in columns:
+                        await self.db.execute(f"ALTER TABLE general_cache_settings ADD COLUMN {field} TEXT")
                 if "default_model" not in columns:
                     await self.db.execute("ALTER TABLE general_cache_settings ADD COLUMN default_model TEXT")
                 if "default_reasoning_effort" not in columns:
@@ -1291,6 +1297,14 @@ class Store:
                     document_files.publish(self, context.scope(owner_id), {AGENTS: original}, {AGENTS: updated})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
                            (owner_id, revision))
+        if gc.AUXILIARY_GUIDE_REVISION not in revisions:
+            context = self.general_context
+            for name in (AGENTS, gc.SCHEDULE_DOCUMENT, "instructions/skill-development.md"):
+                raw = context.markdown(owner_id, name)
+                if raw and (updated := gc.upgrade_auxiliary_guide(raw)) != raw:
+                    document_files.publish(self, context.scope(owner_id), {name: raw}, {name: updated})
+            await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
+                           (owner_id, gc.AUXILIARY_GUIDE_REVISION))
         pending = dict(SHARED_REVISIONS)
         for item in applied:
             pending.pop(item["revision"], None)

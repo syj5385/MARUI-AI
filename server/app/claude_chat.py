@@ -38,11 +38,11 @@ async def prompt(service, turn, text, instructions):
     signal = service.cancel_signals.get(turn.get("turn_id")) or turn.get("sdk_signal") or asyncio.Event()
     return await cancellable(client.prompt(owner=turn["owner_id"], session=turn.get("session_id") or "auxiliary",
                              model=turn["model"], kind="general", instructions=instructions, text=text,
-                             transient=True, auxiliary=True, on_delta=None), signal)
+                             effort=turn.get("reasoning_effort"), transient=True, auxiliary=True, on_delta=None), signal)
 
 
 async def prior_messages(service, turn):
-    from .auxiliary import SUMMARIZE
+    from .auxiliary import auxiliary
     db, sid = service.db, turn["session_id"]
     async with db.lock:
         checkpoint = await db.one("SELECT * FROM claude_summaries WHERE session_id=?", (sid,))
@@ -69,9 +69,9 @@ async def prior_messages(service, turn):
             size -= len(history[count][1])
             count += 1
         source = "\n".join(text for _, text in history[:count])
+        context = dict(turn, backend="claude")
         for pos in range(0, len(source), 60000):
-            result = await prompt(service, turn, summary + "\n" + source[pos:pos+60000], SUMMARIZE)
-            summary = result["text"].strip()
+            summary = (await auxiliary(service, context, summary + "\n" + source[pos:pos+60000])).strip()
             if not summary or len(summary) > 12000:
                 raise BackendError("claude_context_failed", 502)
         async with db.tx():

@@ -5,7 +5,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 
 async function check(browser, width) {
-  const page = await browser.newPage({viewport:{width, height:840}, hasTouch:true});
+  const page = await browser.newPage({viewport:{width, height:width===740?360:840}, hasTouch:true});
   const errors = [], sent = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", e => errors.push(e.message));
@@ -228,6 +228,26 @@ async function check(browser, width) {
   await page.goBack();
   await page.waitForSelector(".bounded-preview:has(iframe[title='legacy3.html']) .preview-lock:visible");
   assert.equal(await mixed.locator("button").textContent(),"1");
+  // A dismissed turn can sit between the root and its grouped follow-up in history.
+  await page.evaluate(()=>{
+    clearTranscript();
+    const turn=(id,status,parent)=>({turn_id:id,status,intent_parent:parent,input:{content:id},
+      created_at:new Date().toISOString(),message:{content:"답변"}});
+    renderHistoryPage([turn("base","completed"),turn("middle","cancelled"),turn("child","completed","base")],"s");
+  });
+  await click('[data-intent-id="middle"] .intent-delete');
+  const root=page.locator('[data-intent-id="base"]');
+  await root.locator(".intent-follow").waitFor();
+  const rail=await root.evaluate(group=>{
+    const mark=group.querySelector(".intent-mark").getBoundingClientRect();
+    return {height:parseFloat(getComputedStyle(group,"::before").height),
+      room:parseFloat(getComputedStyle(group).getPropertyValue("--intent-room")),
+      x:mark.left+mark.width/2-el("history").getBoundingClientRect().left};
+  });
+  assert(rail.height >= rail.room-35,JSON.stringify(rail));
+  assert(rail.x <= 18 && rail.x >= 11,JSON.stringify(rail));
+  await click(".intent-undo");
+  await page.locator('[data-intent-id="middle"]').waitFor();
   assert.deepEqual(errors,[]);
   await page.close();
   console.log(width,"passed");
@@ -236,6 +256,6 @@ async function check(browser, width) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [390,1280,320]) await check(browser,width);
+    for (const width of [740,390,1280,320]) await check(browser,width);
   } finally { await browser.close(); }
 })();

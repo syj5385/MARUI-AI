@@ -84,7 +84,7 @@ public final class MessageLayout extends LinearLayout {
         if (rail == null) return;
         stroke.setColor(androidx.core.graphics.ColorUtils.blendARGB(rail.bgBase,rail.primary,.32f));
         stroke.setStrokeWidth(rail.dp(1.5f));
-        float x = rail.dp(18);
+        float x = rail.dp(IntentTimeline.AXIS_DP);
         View header = findViewById(R.id.intentHeader);
         float end = hiddenAnswer ? header.getY() + header.getHeight() : getHeight();
         canvas.drawLine(x, header.getY() + rail.dp(32), x, end, stroke);

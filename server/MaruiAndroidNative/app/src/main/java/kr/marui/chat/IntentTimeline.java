@@ -12,6 +12,7 @@ import org.json.*;
 
 /** The adapter keeps the chronological turns. Only the presentation groups replies. */
 final class IntentTimeline {
+    static final int AXIS_DP = 13;
     static final String KEY = "marui-chat-style";
 
     static boolean active(Appearance t) {
@@ -160,7 +161,7 @@ final class IntentTimeline {
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(t.shape(t.secondarySoft, 17, false));
-        card.setPadding(t.dp(7),t.dp(1),t.dp(11),t.dp(2));
+        card.setPadding(t.dp(AXIS_DP - 11),t.dp(1),t.dp(11),t.dp(2));
         pin.addView(card,-1,-2);
         LinearLayout line = new LinearLayout(c.a);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -267,7 +268,7 @@ final class IntentTimeline {
             title.setContentDescription(label+(opened?" 원문 접기":" 원문 펼치기"));
             raw.setVisibility(opened?View.VISIBLE:View.GONE);
             photos.setVisibility(opened && hasPhotos?View.VISIBLE:View.GONE);
-            row.showAnswer(!folded,t.dp(33));
+            row.showAnswer(!folded,t.dp(AXIS_DP + 12));
             mark.setImageResource(folded ? R.drawable.ic_intent_plus : R.drawable.ic_intent_minus);
             mark.setColorFilter(folded ? t.approvalAction : t.primaryContrast);
             mark.setBackground(t.shape(folded?t.bgSurface:t.primary,12,false));

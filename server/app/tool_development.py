@@ -177,7 +177,7 @@ filesystem paths as source. submit returns a receipt. Check linked_channels. Ser
 Installation in a service links only that service. Link eligible service tools to chats explicitly in settings. Never use shell access to bypass missing SDK capabilities.
 """ + SDK_BOUNDARY + """
 Use requests for SDK contracts. Include mocks for every declared operation. Never retry uncertain effects.
-Use gateway.ai.infer for up to five non-secret text calls in general. Bash is available with subprocess.run inside the isolated worker.
+Use gateway.ai.infer for up to five non-secret text calls in general. Gateway selects the configured auxiliary model. Bash is available with subprocess.run inside the isolated worker.
 Only services use service operations. Chat SDKs are built into Gateway, no in-chat SDK development.
 For scripts without operations use run(args), otherwise run(job, operation). Return a dict. Supply name, description, source,
 object input_schema, output_schema, and synthetic tests with input and expected or assertions. Never embed user data or secrets.
