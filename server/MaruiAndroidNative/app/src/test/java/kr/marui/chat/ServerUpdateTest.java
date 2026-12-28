@@ -681,7 +681,10 @@ public class ServerUpdateTest {
         View row = chat.history.findViewByPosition(1);
         LinearLayout pin = row.findViewById(R.id.intentHeader);
         LinearLayout card = (LinearLayout)pin.getChildAt(0);
-        assertEquals(2, ((ViewGroup)((ViewGroup)card.getChildAt(2)).getChildAt(1)).getChildCount());
+        ViewGroup tags = (ViewGroup)((ViewGroup)card.getChildAt(2)).getChildAt(0);
+        assertEquals(2, tags.getChildCount());
+        assertEquals("1월", ((android.widget.TextView)tags.getChildAt(0)).getText().toString());
+        assertEquals("생활비", ((android.widget.TextView)tags.getChildAt(1)).getText().toString());
         assertEquals(chat.list.getPaddingTop(),row.getTop());
         assertNull(pin.getOutlineProvider());
         RenderTest.capture(a.findViewById(R.id.root),"intent-running");

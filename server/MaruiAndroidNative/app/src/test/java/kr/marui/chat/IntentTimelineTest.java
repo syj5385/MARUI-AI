@@ -115,6 +115,72 @@ public class IntentTimelineTest {
         }
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test public void railReturnsAfterExpandedWeatherTableLeavesViewport() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            a.account = a.getSharedPreferences("scroll-rail",0);
+            a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+            a.account.edit().putBoolean("intent:weather:fold",true).apply();
+            Chat c = a.primary;
+            c.topics.sync();
+            c.transcript.clear();
+            String answer = "**주말에는 추위가 이어질** 전망이에요.\n\n"
+                    + "|날짜|날씨|최저 / 최고|\n|---|---|---:|\n"
+                    + "|1/2 토|대체로 맑음|-13 / -1 °C|\n".repeat(28);
+            c.transcript.upsert(obj("turn_id","weather","status","completed","input",obj("content","수원 날씨"),
+                    "message",obj("content",answer)),false);
+            c.transcript.upsert(obj("turn_id","next","status","completed","input",obj("content","스탠드 켜기"),
+                    "message",obj("content","완료")),false);
+            c.history.keepPosition(0,0);
+            int width=a.theme.dp(360),height=a.theme.dp(480);
+            Runnable layout=()->{
+                c.list.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));
+                c.list.layout(0,0,width,height);
+            };
+            layout.run();
+            MessageLayout first=(MessageLayout)c.history.findViewByPosition(0);
+            assertTrue(first.hiddenAnswer);
+            first.<LinearLayout>findViewById(R.id.intentHeader).getChildAt(0).performClick();
+            c.history.keepPosition(0,0);
+            layout.run();
+            int color=androidx.core.graphics.ColorUtils.blendARGB(a.theme.bgBase,a.theme.primary,.32f);
+            android.graphics.Bitmap screen=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas=new android.graphics.Canvas(screen);
+            for (int scroll : new int[]{0,height,10*height,-height,-10*height}) {
+                c.list.scrollBy(0,scroll);
+                screen.eraseColor(a.theme.bgBase);
+                c.list.draw(canvas);
+                MessageLayout row=(MessageLayout)c.history.findViewByPosition(0);
+                if (scroll==10*height) {
+                    assertTrue(row==null || row.getBottom()<=c.list.getPaddingTop());
+                    continue;
+                }
+                assertNotNull(row);
+                View pin=row.findViewById(R.id.intentHeader);
+                int x=row.getLeft()+a.theme.dp(IntentTimeline.AXIS_DP);
+                int y=Math.round(row.getY()+pin.getY())+pin.getHeight()+a.theme.dp(4);
+                assertEquals("rail below chip after scroll "+scroll,color,screen.getPixel(x,y));
+                assertEquals(color,screen.getPixel(x,height/2));
+                if (scroll < 0) {
+                    // Replay only the viewport pass. A cached row need not run dispatchDraw again.
+                    screen.eraseColor(a.theme.bgBase);
+                    var state = new androidx.recyclerview.widget.RecyclerView.State();
+                    for (int i = 0; i < c.list.getItemDecorationCount(); i++)
+                        c.list.getItemDecorationAt(i).onDrawOver(canvas,c.list,state);
+                    assertEquals("rail on cached return",color,screen.getPixel(x,y));
+                    assertEquals(color,screen.getPixel(x,height/2));
+                    assertEquals(a.theme.bgBase,screen.getPixel(x, Math.round(row.getY()+pin.getY())+1));
+                }
+            }
+            android.widget.TextView text=c.history.findViewByPosition(0).findViewById(R.id.content);
+            assertTrue(text.getText().toString().startsWith("주말에는"));
+            assertEquals(0,text.getScrollY());
+            assertTrue(text.getBaseline()+text.getPaint().getFontMetricsInt().top>=0);
+        }
+    }
+
     @Test public void dismissedMiddleTurnLeavesLastVisibleRail() {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a = controller.get();

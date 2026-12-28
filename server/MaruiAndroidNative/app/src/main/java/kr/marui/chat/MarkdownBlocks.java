@@ -62,6 +62,8 @@ final class MarkdownBlocks extends AbstractMarkwonPlugin {
     static void bind(MainActivity a, LinearLayout container, String raw, int size) {
         TextView first = (TextView) container.getChildAt(0);
         container.removeViews(1, container.getChildCount() - 1);
+        // The first selectable paragraph is reused when a transcript row is rebound.
+        first.scrollTo(0, 0);
         first.setText("");
         first.setVisibility(View.GONE);
         style(a, first, size);
@@ -126,6 +128,9 @@ final class MarkdownBlocks extends AbstractMarkwonPlugin {
             style(a, view, size);
             container.addView(view);
         }
+        // Leave room for the ink of bold fallback glyphs at the first line's upper edge.
+        view.setPadding(view.getPaddingLeft(), Math.max(view.getPaddingTop(), a.theme.dp(2)),
+                view.getPaddingRight(), view.getPaddingBottom());
         view.setVisibility(View.VISIBLE);
         a.markdown.setParsedMarkdown(view, new SpannableStringBuilder(text, start, end));
     }

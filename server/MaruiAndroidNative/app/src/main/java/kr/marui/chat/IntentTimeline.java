@@ -39,6 +39,30 @@ final class IntentTimeline {
         row.rail = null;
     }
 
+    // A sticky header can move without invalidating the cached display list of its row.
+    // Draw in viewport coordinates on each list draw, including cached rows returning to view.
+    static final class Rails extends RecyclerView.ItemDecoration {
+        private final Paint stroke = new Paint();
+
+        @Override public void onDrawOver(Canvas canvas, RecyclerView list, RecyclerView.State state) {
+            for (int i = 0; i < list.getChildCount(); i++) {
+                if (!(list.getChildAt(i) instanceof MessageLayout row)
+                        || row.rail == null || row.getVisibility() != View.VISIBLE) continue;
+                View header = row.findViewById(R.id.intentHeader);
+                if (header.getVisibility() != View.VISIBLE) continue;
+                Appearance t = row.rail;
+                float x = row.getX() + t.dp(AXIS_DP);
+                float top = row.getY() + header.getY();
+                float start = top + header.getPaddingTop() + t.dp(27);
+                float end = row.hiddenAnswer ? top + header.getHeight() : row.getY() + row.getHeight();
+                if (end <= start) continue;
+                stroke.setColor(ColorUtils.blendARGB(t.bgBase,t.primary,.32f));
+                stroke.setStrokeWidth(t.dp(1.5f));
+                canvas.drawLine(x,start,x,end,stroke);
+            }
+        }
+    }
+
     static void pin(RecyclerView list) {
         for (int i = 0; i < list.getChildCount(); i++)
             if (list.getChildAt(i) instanceof MessageLayout row) row.pinHeader();
