@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from . import context_guides, instant, marui, preflight, scheduled_tools, result_inbox
+from . import context_guides, instant, intent_chips, marui, preflight, scheduled_tools, result_inbox
 from .general_context import PERSONA, IDENTITY, SOUL, PROFILE
 from .recurrence import KST, Recurrence
 from .store import encoded, uid, utc
@@ -655,12 +655,14 @@ APP_ROUTE = encoded([{"service_id": "marui", "intents": {"relay": MARUI_SCHEDULE
 
 
 class Intent(Strict):
+    intent_chip: object = None
     action: Literal["none", "schedule", "read_memory", "prepare_tools"]
     topics: list[str] = Field(default_factory=list, max_length=5)
     cache_ids: list[str] = Field(default_factory=list, max_length=3)
 
 
 class Decision(BaseModel):
+    intent_chip: object = None
     reset_context: bool = Field(False, strict=True)
     topics: list[str] = Field(default_factory=list, max_length=5)
     cache_ids: list[str] = Field(default_factory=list, max_length=3)
@@ -824,6 +826,8 @@ async def prepare_classification(service, session, text, turn):
     if not lean and turn and not service_channel and not session["instant"]:
         instructions += ("\nFor requests to review collected Android SMS or app notifications at a future time, "
                          "return action=none so the chat model can check device scheduling. Never create a Gateway timer for this.")
+    if turn and turn.get("intent_chip") == "{}" and not turn.get("intent_parent"):
+        instructions += intent_chips.GUIDE
     data = {"now": now.isoformat(timespec="minutes") if lean else now.isoformat(), "request": text}
     if not lean:
         data.update(services=targets, service_channel=service_channel,
@@ -967,6 +971,12 @@ async def command(service, session, text, turn=None):
         log.warning("Schedule intent unavailable: %s", type(exc).__name__)
         return None
     if turn:
+        if turn.get("intent_chip") == "{}" and not turn.get("intent_parent"):
+            chip = intent_chips.clean(decision.intent_chip)
+            if chip:
+                async with db.tx():
+                    await db.run("UPDATE turns SET intent_chip=? WHERE turn_id=?", (encoded(chip), turn["turn_id"]))
+                    await db.event(turn, "turn.intent", intent_chip=chip)
         if session["instant"]:
             turn["reset_context"] = decision.reset_context
         if not turn.get("reset_context"):

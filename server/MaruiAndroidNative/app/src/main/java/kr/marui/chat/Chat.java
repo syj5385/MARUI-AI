@@ -17,7 +17,7 @@ import java.util.*;
 
 final class Chat {
     static final class Draft {
-        String text = "", reason = "", idempotency, createKey, signature;
+        String text = "", reason = "", intentParent = "", intentTitle = "", idempotency, createKey, signature;
         int widgetId;
         boolean firstRequest, selectedModel;
         JSONObject model;
@@ -80,6 +80,7 @@ final class Chat {
 
                     @Override
                     public void onScrolled(RecyclerView rv, int dx, int dy) {
+                        IntentTimeline.pin(rv);
                         if (dy < 0 && !rv.canScrollVertically(-1)
                                 && olderRetry.getVisibility() == View.GONE) loadOlder();
                         if (dragging) {
@@ -314,7 +315,9 @@ final class Chat {
                 View row = history.findViewByPosition(index);
                 if (row != null && approvalPosition() == index) {
                     View cards = row.findViewById(R.id.pendingApprovals);
-                    list.scrollBy(0, row.getTop() + cards.getTop() - list.getPaddingTop());
+                    View header = row.findViewById(R.id.intentHeader);
+                    int inset = header.getVisibility() == View.VISIBLE ? header.getHeight() : 0;
+                    list.scrollBy(0, row.getTop() + cards.getTop() - list.getPaddingTop() - inset);
                 }
                 return true;
             }
@@ -376,7 +379,20 @@ final class Chat {
         return str(current, "status").matches("expired|closed");
     }
 
+    void intentReply(String id, String title) {
+        draft.intentParent = id;
+        draft.intentTitle = title;
+        if (!id.isEmpty()) expand();
+        controls();
+    }
+
     void controls() {
+        TextView context = view.findViewById(R.id.intentContext);
+        if (!IntentTimeline.active(a.theme)) draft.intentParent = "";
+        context.setVisibility(draft.intentParent.isEmpty() ? View.GONE : View.VISIBLE);
+        context.setTextColor(a.theme.approvalAction);
+        context.setText("↳ " + draft.intentTitle + "  ·  취소");
+        context.setOnClickListener(v -> intentReply("", ""));
         boolean service = isService(),
                 instant = isInstant(),
                 external = current.optBoolean("marui_execution") && remote.isChecked();
@@ -748,7 +764,8 @@ final class Chat {
                     olderRetry.setVisibility(View.GONE);
                     if (!added.isEmpty()) {
                         transcript.items.addAll(0, added);
-                        transcript.notifyItemRangeInserted(0, added.size());
+                        if (IntentTimeline.active(a.theme)) transcript.notifyDataSetChanged();
+                        else transcript.notifyItemRangeInserted(0, added.size());
                         controls();
                     }
                     if (added.isEmpty()) loadOlder();
@@ -792,8 +809,10 @@ final class Chat {
             }
         String sent = message.isEmpty() ? "첨부한 내용을 설명해 주세요." : message;
         boolean fresh = sid().isEmpty();
+        boolean showIntent = IntentTimeline.active(a.theme) && current.isNull("shared") && !external;
+        String intentParent = showIntent && reply == null ? d.intentParent : "";
         String signature =
-                sent
+                showIntent + "|" + intentParent + "|" + sent
                         + "|"
                         + d.plan
                         + "|"
@@ -885,6 +904,8 @@ final class Chat {
                     JSONObject payload =
                             obj("message", sent, "async", true, "plan_mode", !silentMode && d.plan);
                     if (silentMode) payload.put("silent", true);
+                    if (showIntent) payload.put("show_intent", true);
+                    if (!intentParent.isEmpty()) payload.put("intent_parent", intentParent);
                     if (d.firstRequest) payload.put("auto_title", true);
                     if (files.length() > 0) payload.put("attachments", files);
                     if (previous != null) payload.put("reply_to_clarification", previous);
@@ -906,6 +927,8 @@ final class Chat {
                     d.signature = null;
                     d.firstRequest = false;
                     if (reply == null) {
+                        d.intentParent = "";
+                        d.intentTitle = "";
                         prompt.setText("");
                         prompt.setHint(sample("promptPlaceholders"));
                         d.files.clear();

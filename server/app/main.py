@@ -551,6 +551,8 @@ class PlanDecision(Strict):
 
 
 class Chat(Strict):
+    show_intent: bool = False
+    intent_parent: str | None = Field(None, min_length=1, max_length=128)
     reply_to_clarification: str | None = Field(None, max_length=128)
     auto_title: bool = False
     plan_mode: bool = False
@@ -801,6 +803,8 @@ def view_turn(row, timings=None):
         "usage": json.loads(row["usage"]) if row["usage"] else None,
         **({"context_event": row["context_event"]} if row.get("context_event") else {}),
         "metrics": timings or {}, "error": row["error"],
+        **({"intent_chip": json.loads(row["intent_chip"])} if row.get("intent_chip") not in (None, "{}") else {}),
+        **({"intent_parent": row["intent_parent"]} if row.get("intent_parent") else {}),
         **({"backend_message": row["backend_message"]} if row.get("backend_message") else {}),
         **{name: utc(row[name]) for name in ("created_at", "started_at", "completed_at")},
     }
@@ -1199,6 +1203,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get("/conversions/style.css", include_in_schema=False)
     async def chat_styles():
         return FileResponse(CHAT_WEB / "style.css", media_type="text/css")
+
+    @app.get("/conversions/intent.js", include_in_schema=False)
+    async def intent_script():
+        return FileResponse(CHAT_WEB / "intent.js", media_type="application/javascript")
 
     @app.get("/conversions/app.js", include_in_schema=False)
     async def chat_script():
@@ -3415,6 +3423,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_idempotency_key", 400)
         fields = body.model_dump(mode="json")
         if isinstance(body, Chat):
+            if not body.show_intent:
+                fields.pop("show_intent")
+            if body.intent_parent is None:
+                fields.pop("intent_parent")
             if body.reply_to_clarification is None:
                 fields.pop("reply_to_clarification")
             if not body.plan_mode:
@@ -4554,6 +4566,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             )):
                         title_fallback = " ".join(body.message.split())[:60]
                         await db.run("UPDATE sessions SET name=? WHERE session_id=?", (title_fallback, session_id))
+                    intent_enabled = body.show_intent and not (shared_meta or connection_id or relay or session["marui_seen_at"])
+                    if body.intent_parent and (not intent_enabled or not await db.one("""
+                        SELECT 1 FROM turns WHERE session_id=? AND turn_id=? AND status='completed'
+                        AND input IS NOT NULL AND intent_parent IS NULL AND superseded_by_turn_id IS NULL
+                        AND marui_request_id IS NULL AND sender_owner_id IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id)
+                        AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                        """, (session_id, body.intent_parent))):
+                        raise ApiError("invalid_intent_parent", 422)
                     queue_message = message
                     display_input_encoded = None
                     if shared_meta:
@@ -4572,6 +4593,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             "UPDATE turns SET sender_owner_id=?, sender_name=?, display_input=? WHERE turn_id=?",
                             (owner, shared_meta["my_name"], display_input_encoded, tid),
                         )
+                    if intent_enabled:
+                        await db.run("UPDATE turns SET intent_chip='{}', intent_parent=? WHERE turn_id=?",
+                                     (body.intent_parent, tid))
                     for upload_id, kind, data in payloads:
                         await chat_uploads.save_payload(db, tid, upload_id, kind, data, binary)
                     payloads.clear()
