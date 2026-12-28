@@ -5,7 +5,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 
 async function check(browser, width) {
-  const page = await browser.newPage({viewport:{width, height:840}, hasTouch:true, serviceWorkers:"block"});
+  const page = await browser.newPage({viewport:{width, height:840}, hasTouch:true});
   const errors = [], sent = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", e => errors.push(e.message));
@@ -27,10 +27,12 @@ async function check(browser, width) {
     return route.fulfill({status:401, json:{error:"unauthorized"}});
   });
   await page.goto("http://localhost/conversions");
-  await page.evaluate(() => {
+  // Wait for the mocked 401 before replacing the sign-in screen.
+  await page.waitForSelector("#signin:visible");  await page.evaluate(() => {
     el("signin").hidden = el("signin-loading").hidden = true;
     el("app").hidden = false;
-    selected = {session_id:"sess_"+"1".repeat(32), backend:"codex", model:"fake", status:"active"};
+    el("signed-out-nav").hidden = true;
+    syncVisualViewport();    selected = {session_id:"sess_"+"1".repeat(32), backend:"codex", model:"fake", status:"active"};
     models = [{backend:"codex", name:"테스트", id:"fake"}];
     clearTranscript();
     const make = (id,title,answer) => ({
@@ -43,7 +45,11 @@ async function check(browser, width) {
     el("chat-settings").showModal();
     setSettingsView("conversation");
   });
-  const click = selector => page.locator(selector).first().tap();
+  const click = async selector => {
+    const target = page.locator(selector).first();
+    await target.waitFor({state:"visible"});
+    await target.tap();
+  };
   const state = async (phase,focus="") => {
     await page.waitForFunction(([phase,focus]) => {
       const active = document.activeElement;
@@ -59,6 +65,8 @@ async function check(browser, width) {
     updateControls();
     el("history").scrollTop = 0;
   });
+  await state("compact");
+  await page.goBack();
   await state("closed");
   const a = "[data-intent-id=a] .intent-field", b = "[data-intent-id=b] .intent-field";
   await click("[data-intent-id=a] .intent-title");
@@ -135,6 +143,91 @@ async function check(browser, width) {
   assert.equal(sent.length,3);
   assert.equal(sent[2].message,"기존 방식으로 질문");
   assert(!("show_intent" in sent[2]) && !("intent_parent" in sent[2]));
+  // Render real sandbox layout code and verify that only the visual block shrinks.
+  const layout = require("node:child_process").execFileSync(process.env.PYTHON || ".venv/bin/python",
+    ["-B","-c","from app.reply_views import PREVIEW_LAYOUT;print(PREVIEW_LAYOUT.decode())"],{encoding:"utf8"});
+  await page.route("**/artifacts/*",r=>r.fulfill({contentType:"text/html",body:
+    '<style>body{margin:0}#chart{height:980px;background:#888}</style>'+
+    '<main data-marui-content><div id="chart">차트</div></main>'+
+    '<footer data-marui-controls><input id="draft"><button id="act" onclick="this.textContent=String(+this.textContent+1);document.querySelector(\'#chart\').style.height=\'1600px\'">0</button></footer>'+layout}));
+  await page.evaluate(()=>{
+    el("chat-style").value="intent";
+    el("chat-style").dispatchEvent(new Event("change"));
+    clearTranscript();
+    const sid=selected.session_id;
+    const make=(id,status,parent)=>({turn_id:id,status,intent_parent:parent,input:{content:id},
+      created_at:new Date().toISOString(),message:{content:"기존 내용"}});
+    renderHistoryPage([make("r","completed"),make("f","cancelled","r"),make("s","failed")],sid);
+    const article=appendMessage("assistant","시각화").parentElement;
+    appendDownloads(article,[{name:"기기.html",kind:"file",preview:"ui",
+      url:"/v1/sessions/"+sid+"/turns/turn_"+"a".repeat(32)+"/artifacts/1"}]);
+  });
+  const failed = page.locator('[data-intent-id="s"]');
+  assert.equal(await page.locator(".failed-row").count(),0);
+  assert(await failed.evaluate(e=>e.classList.contains("is-folded")));
+  assert(await page.locator('[data-intent-id="r"] [data-intent-id="f"] .intent-recovery').isVisible());
+  await failed.locator(".intent-delete").click();
+  assert(await failed.isHidden());
+  await click(".intent-undo");
+  assert(await failed.isVisible());
+  const retry={turn_id:"r2",intent_parent:"r",intent_attempts:[{turn_id:"f",status:"cancelled",created_at:1}]};
+  let retryCount=0;
+  await page.route("**/turns/f/retry",r=>{
+    retryCount++;
+    assert.equal(r.request().headers()["idempotency-key"],"retry-f");
+    return r.fulfill({status:202,json:{...retry,status:"running"}});
+  });
+  await page.route("**/turns/r2",r=>r.fulfill({json:{...retry,status:"completed",message:{content:"완료"}}}));
+  page.once("dialog",d=>d.accept());
+  await click('[data-intent-id=f] .intent-recovery button');
+  await page.waitForSelector('[data-intent-id=r] .intent-follow[data-intent-id=r2] .attempt-log');
+  assert.equal(retryCount,1);
+  assert.equal(await page.locator('[data-intent-id=f]').count(),0);
+  const frame=page.frameLocator("iframe.reply-preview");
+  const chart=frame.locator("#chart");
+  await chart.waitFor();
+  await page.waitForTimeout(450);
+  const height=async loc=>(await loc.boundingBox()).height;
+  assert(await height(chart)<650);
+  assert(await height(frame.locator("#act"))>=43);
+  await frame.locator("#draft").fill("입력 유지");
+  await frame.locator("#act").click();
+  await page.waitForTimeout(250);
+  assert(await height(chart)<650);
+  assert(await page.locator(".bounded-preview .preview-body").evaluate(e=>e.scrollHeight<=e.clientHeight+2));
+  await click(".preview-expand");
+  await page.waitForTimeout(220);
+  assert(await height(chart)>=1599);
+  assert.equal(await frame.locator("#draft").inputValue(),"입력 유지");
+  await page.goBack();
+  await page.waitForTimeout(220);
+  assert.equal(await frame.locator("#act").textContent(),"1");
+  assert(await height(chart)<650);
+  // Legacy HTML has no region markers. Fit the whole chart, and require
+  // expansion for mixed forms instead of leaving tiny active buttons.
+  await page.route("**/artifacts/2*",r=>r.fulfill({contentType:"text/html",body:
+    '<h2>생활비</h2><table><tr><td>지출</td><td>273,064원</td></tr></table>'+
+    '<div style="height:700px"></div><svg viewBox="0 0 300 300" width="300">'+
+    '<circle cx="150" cy="150" r="149" fill="blue"/></svg>'+layout}));
+  await page.route("**/artifacts/3*",r=>r.fulfill({contentType:"text/html",body:
+    '<div style="height:1400px"></div><button onclick="this.textContent=1">0</button>'+layout}));
+  await page.evaluate(()=>{
+    const article=appendMessage("assistant","생활비").parentElement;
+    appendDownloads(article,[2,3].map(i=>({name:"legacy"+i+".html",kind:"file",preview:"ui",
+      url:"/v1/sessions/"+selected.session_id+"/turns/turn_"+"b".repeat(32)+"/artifacts/"+i})));
+  });
+  const legacy=page.frameLocator('iframe[title="legacy2.html"]');
+  await legacy.locator("circle").waitFor();
+  await page.waitForSelector(".bounded-preview:has(iframe[title='legacy3.html']) .preview-lock:visible");
+  await page.waitForTimeout(250);
+  assert(await legacy.locator("circle").evaluate(c=>c.getBoundingClientRect().bottom<=innerHeight+1));
+  const mixed=page.frameLocator('iframe[title="legacy3.html"]');
+  await click(".bounded-preview:has(iframe[title='legacy3.html']) .preview-lock:visible");
+  await page.waitForSelector(".is-full iframe[title='legacy3.html']");
+  await mixed.locator("button").click();
+  await page.goBack();
+  await page.waitForSelector(".bounded-preview:has(iframe[title='legacy3.html']) .preview-lock:visible");
+  assert.equal(await mixed.locator("button").textContent(),"1");
   assert.deepEqual(errors,[]);
   await page.close();
   console.log(width,"passed");

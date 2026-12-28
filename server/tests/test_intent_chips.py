@@ -114,3 +114,5 @@ async def test_retry_keeps_followup_in_topic(server):
     result = await wait_status(server, path + "/turns/" + retry.json()["turn_id"], "completed")
     assert result["intent_parent"] == root["turn_id"]
     assert result["topic"] == root["topic"]
+    assert result["intent_attempts"][0]["turn_id"] == reply.json()["turn_id"]
+    assert result["intent_attempts"][0]["status"] == "failed"

@@ -210,9 +210,107 @@ const intentTimeline = (() => {
     if (container.moveBefore && item.isConnected && container.isConnected) container.moveBefore(item, before);
     else container.insertBefore(item, before);
   }
+  function enter() {
+    if (!enabled(selected)) return;
+    if (el("chat-settings").open) {
+      el("chat-settings").addEventListener("close",()=> {
+        if (enabled(selected) && phase==="closed") openSheet(hasDraft());
+      },{once:true});
+    } else openSheet(hasDraft());
+  }
+
+  function ordered(history) {
+    if (!enabled(selected)) return history;
+    const slots = new Map();
+    for (const turn of history) {
+      const first = turn.intent_attempts?.[0]?.turn_id;
+      slots.set(first || turn.turn_id || turn,turn);
+    }
+    return [...slots.values()];
+  }
+
+  function replaceSlot(id) {
+    const e = roots.get(id);
+    if (!e) return null;
+    const slot = document.createComment("retry");
+    e.group.before(slot);
+    e.group.remove();
+    e.anchor.remove();
+    roots.delete(id);
+    updateIssues(e.parent);
+    return slot;
+  }
+
+  function updateIssues(id) {
+    const parent = roots.get(id);
+    if (!parent) return;
+    const count = [...roots.values()].filter(e => e.parent===id && e.problem && !e.group.hidden).length;
+    parent.issue.hidden = !count || !parent.folded;
+    parent.issue.textContent = count ? " · ! "+count : "";
+    parent.issue.title = "중단·실패한 후속 질문 "+count+"건";
+  }
+
+  const reasons = {cancelled:"응답 중단",failed:"응답 실패",timed_out:"응답 시간 초과",unknown:"결과 확인 필요"};
+  function dismiss(e) {
+    if (!e.group?.isConnected || e.group.hidden) return;
+    e.group.hidden = true;
+    updateIssues(e.parent);
+    const key = "marui-dismissed:"+e.id;
+    try { localStorage.setItem(key,"1"); } catch {}
+    const undo = button("intent-undo","이 기기에서 삭제됨 · 실행 취소",()=>{
+      try { localStorage.removeItem(key); } catch {}
+      if (e.group) e.group.hidden=false;
+      updateIssues(e.parent);
+      undo.remove();
+    });
+    el("composer-area").append(undo);
+    setTimeout(()=>undo.remove(),5000);
+  }
+  function recovery(e) {
+    if (!e.problem || (e.recovery && e.group.contains(e.recovery))) return;
+    const turn=e.turn;
+    const bar=e.recovery=node("div","intent-recovery "+turn.status);
+    const label=node("span","",reasons[turn.status]);
+    label.setAttribute("role","status");
+    bar.append(label,button("","재시도",()=>{
+      if (sending || isCurrentBusy()) return showFeedback("진행 중인 응답이 끝난 뒤 재시도하세요.");
+      if (confirm("이미 실행된 작업이 있는지 확인하세요. 원래 요청을 다시 보낼까요?"))
+        void retryFailedTurn(turn,e.source,e.user,e.assistant);
+    }));
+    if (e.parent) bar.append(button("","수정",()=>{
+      const field = roots.get(e.parent)?.ask.querySelector("textarea");
+      if (!field) return showFeedback("이전 질문을 먼저 불러오세요.");
+      if (field.value && field.value!==e.input && !confirm("작성 중인 초안을 바꿀까요?")) return;
+      field.value=e.input;
+      field.dispatchEvent(new Event("input"));
+      field.focus();
+    }));
+    const del=button("intent-delete","삭제",()=>dismiss(e));
+    del.setAttribute("aria-label","이 기기에서 삭제");
+    bar.append(del);
+    e.pin.querySelector(".intent-card").append(bar);
+    let start;
+    e.pin.addEventListener("touchstart",ev=>{start=ev.touches.length===1?ev.touches[0]:null;},{passive:true});
+    e.pin.addEventListener("touchend",ev=>{
+      const t=ev.changedTouches[0];
+      if (start && start.clientX-t.clientX>65 && Math.abs(t.clientY-start.clientY)<32) dismiss(e);
+      start=null;
+    },{passive:true});
+    try { e.group.hidden = localStorage.getItem("marui-dismissed:"+e.id)==="1"; } catch {}
+    updateIssues(e.parent);
+  }
   function paint(e) {
     const label = title(e);
     e.label.textContent = label;
+    recovery(e);
+    updateIssues(e.id);
+    if (e.turn?.intent_attempts?.length && !e.answer.querySelector(":scope > .attempt-log")) {
+      const log=node("details","attempt-log");
+      log.append(node("summary","","재시도 내역 "+e.turn.intent_attempts.length+"건"));
+      for (const a of e.turn.intent_attempts)
+        log.append(node("div","",(reasons[a.status]||a.status)+" · "+new Date(a.created_at*1000).toLocaleString("ko-KR")));
+      e.answer.prepend(log);
+    }
     e.path.setAttribute("d", faces[e.chip?.icon] || faces.chat);
     e.tags.replaceChildren(...(e.chip?.keywords || []).slice(0,2).map(w => node("span","",w)));
     e.mark.replaceChildren(svgIcon([e.folded ? "M5 12h14M12 5v14" : "M5 12h14"],18));
@@ -260,7 +358,8 @@ const intentTimeline = (() => {
     const arrow = svgIcon([""]);
     arrow.classList.add("intent-arrow");
     e.arrow = arrow.firstElementChild;
-    raw.append(svg,e.label,arrow);
+    e.issue=node("span","intent-issue");
+    raw.append(svg,e.label,e.issue,arrow);
     const stamp = e.user.querySelector("time")?.dateTime;
     const time = stamp ? new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul",hour:"2-digit",
       minute:"2-digit",hourCycle:"h23"}).format(new Date(stamp)) : "답변";
@@ -299,11 +398,12 @@ const intentTimeline = (() => {
   function regroup() {
     for (const e of roots.values()) {
       const parent = roots.get(e.parent);
-      if (!parent || parent === e || e.group.parentNode === parent.children) continue;
+      if (!parent || parent === e || !e.group) continue;
       e.group.classList.add("intent-follow");
       e.original.hidden = false;
       e.answer.hidden = false;
-      move(parent.children,e.group);
+      if (e.group.parentNode !== parent.children) move(parent.children,e.group);
+      updateIssues(parent.id);
       if (e.secure && parent.folded) toggle(parent,"folded");
     }
   }
@@ -314,6 +414,7 @@ const intentTimeline = (() => {
     e.anchor.remove();
     e.group.remove();
     e.group = null;
+    e.recovery=null;
   }
   function bind(user, assistant, turn, input) {
     if (!user || !assistant || !turn.turn_id || !user.classList.contains("user") ||
@@ -324,17 +425,21 @@ const intentTimeline = (() => {
         input:input?.content || "",open:false,folded:false};
       try {
         const flags = JSON.parse(localStorage.getItem("marui-fold:"+e.id));
-        if (Array.isArray(flags)) [e.open,e.folded] = flags;
+        if (Array.isArray(flags)) { [e.open,e.folded] = flags; e.savedFold=true; }
       } catch {}
     }
     const startingFollow = turn.intent_parent && !e.group && ["queued","running"].includes(turn.status);
     const completedFollow = turn.intent_parent && turn.status === "completed" && e.group && !e.done;
     e.parent = turn.intent_parent || e.parent;
     e.chip = turn.intent_chip || e.chip;
+    e.turn=turn;
+    e.source=input || {content:e.input,attachments:[]};
+    if (!e.problem && reasons[turn.status] && !e.parent && !e.savedFold) e.folded=true;
+    e.problem=Boolean(reasons[turn.status]);
     e.done = turn.status === "completed";
     e.secure = turn.message?.attachments?.some(f => f.name === "secure-input.marui.json");
     if (e.secure) e.folded = false;
-    if (!enabled(selected) || !["queued","running","completed"].includes(turn.status)) {
+    if (!enabled(selected) || turn.schedule_result || (!e.problem && !["queued","running","completed"].includes(turn.status))) {
       if (e.group) { restore(e); roots.delete(e.id); }
       return;
     }
@@ -342,7 +447,7 @@ const intentTimeline = (() => {
     else paint(e);
     if (e.parent) {
       const parent = roots.get(e.parent);
-      if (parent && (!e.done || e.secure) && parent.folded) toggle(parent,"folded");
+      if (parent && ((!e.done && !e.problem) || e.secure) && parent.folded) toggle(parent,"folded");
       regroup();
       if (parent && !parent.folded && (startingFollow || (completedFollow && followLatest))) {
         requestAnimationFrame(() => {
@@ -384,6 +489,7 @@ const intentTimeline = (() => {
     field.addEventListener("change", () => {
       mode = field.value;
       try { localStorage.setItem(preference,mode); } catch { showFeedback("이 화면에만 적용했습니다.",true); }
+      const reloadFailures = el("messages").querySelector(".failed-row,.intent-recovery,.attempt-log");
       if (enabled(selected)) {
         for (const article of el("messages").querySelectorAll(".message.user")) {
           const e = article._intent;
@@ -396,6 +502,9 @@ const intentTimeline = (() => {
       }
       sync();
       updateControls();
+      if (reloadFailures && selected && !isCurrentBusy()) {
+        void run(()=>openSession(selected.session_id));
+      } else if (enabled(selected)) enter();
       if (followLatest) scrollToEnd();
     });
   }
@@ -404,5 +513,5 @@ const intentTimeline = (() => {
     payload.show_intent = true;
     if (parent) payload.intent_parent = parent;
   }
-  return {bind,clear,init,prepare,regroup,reveal,remove,enabled,sync,openSheet,closeSheet,back};
+  return {enter,ordered,replaceSlot,bind,clear,init,prepare,regroup,reveal,remove,enabled,sync,openSheet,closeSheet,back};
 })();

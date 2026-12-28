@@ -806,6 +806,7 @@ def view_turn(row, timings=None):
         "metrics": timings or {}, "error": row["error"],
         **({"intent_chip": json.loads(row["intent_chip"])} if row.get("intent_chip") not in (None, "{}") else {}),
         **({"intent_parent": row["intent_parent"]} if row.get("intent_parent") else {}),
+        **({"intent_attempts": json.loads(row["intent_attempts"])} if row.get("intent_attempts") else {}),
         **({"topic": f"T{row['topic_no']}"} if row.get("topic_no") else {}),
         **({"backend_message": row["backend_message"]} if row.get("backend_message") else {}),
         **{name: utc(row[name]) for name in ("created_at", "started_at", "completed_at")},
@@ -4596,7 +4597,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             (owner, shared_meta["my_name"], display_input_encoded, tid),
                         )
                     if intent_enabled:
-                        await intent_chips.assign_topic(db, session_id, tid, body.intent_parent)
+                        retry_source = getattr(request.state, "retry_source", None)
+                        if retry_source and retry_source.get("topic_no"):
+                            attempts = json.loads(retry_source.get("intent_attempts") or "[]")
+                            attempts.append({key: retry_source[key] for key in ("turn_id", "status", "created_at")})
+                            await db.run("""UPDATE turns SET topic_no=?,intent_parent=?,intent_chip=?,intent_attempts=?
+                                            WHERE session_id=? AND turn_id=?""",
+                                         (retry_source["topic_no"], body.intent_parent, retry_source.get("intent_chip") or "{}",
+                                          encoded(attempts[-100:]), session_id, tid))
+                        else:
+                            await intent_chips.assign_topic(db, session_id, tid, body.intent_parent)
                     for upload_id, kind, data in payloads:
                         await chat_uploads.save_payload(db, tid, upload_id, kind, data, binary)
                     payloads.clear()
@@ -4975,8 +4985,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("turn_retry_unavailable", 409)
         value = json.loads(row["input"])
         fields = value if isinstance(value, dict) else {"message": value}
+        request.state.retry_source = row
         return await chat(request, session_id, Chat.model_validate({
-            **fields, "show_intent": bool(row.get("topic_no") or row.get("intent_parent")),
+            **fields, "show_intent": bool(row.get("topic_no") or row.get("intent_parent") or row.get("intent_chip")),
             "intent_parent": row.get("intent_parent"), "async": True, "plan_mode": bool(row["plan_mode"]), "marui_auto_route": bool(row["marui_auto_route"]),
         }), who)
 
