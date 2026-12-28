@@ -278,6 +278,9 @@ for line in sys.stdin:
                 assert params["dynamicTools"][0]["type"] == "function"
                 tool_threads.add(thread)
                 for spec in params["dynamicTools"]:
+                    if (spec["name"] == "markdown_document" and
+                            "read_section(path, section_id, expected_revision)" in spec["description"]):
+                        memory_section_guidance.add(thread)
                     if spec["name"] in ("report_progress", "tool_call"):
                         assert "작업 내역" in spec["description"]
                 dynamic_tool_names[thread] = {t["name"] for t in params["dynamicTools"]}

@@ -34,13 +34,15 @@ async def destinations(db,owner):
         WHERE c.owner_id=? AND NOT s.ephemeral AND s.status!='closed'""",(owner,owner))
 
 
-async def guidance(db,turn):
+async def guidance(db, turn, *, document_help):
     if general_session_message(turn) is None:
         return ""
     async with db.lock:
         targets=await destinations(db,turn["owner_id"])
-    return (PERSONAL_GUIDANCE + "\n" + SECTION_GUIDANCE + " " + SECTION_WRITING
-            + "\nService workspaces: " + encoded([{k:r[k] for k in ("name","service_id")} for r in targets]))
+    rules = [PERSONAL_GUIDANCE]
+    rules.extend(rule for rule in (SECTION_GUIDANCE, SECTION_WRITING) if rule not in document_help)
+    rules.append("Service workspaces: " + encoded([{k:r[k] for k in ("name","service_id")} for r in targets]))
+    return "\n".join(rules)
 
 
 async def target(db,owner,sid):
