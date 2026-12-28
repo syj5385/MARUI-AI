@@ -120,6 +120,27 @@ LEGACY_LOOKUP_RULES = {
 }
 
 
+# Replace only unchanged lines shipped with earlier Korean and English templates.
+AUXILIARY_GUIDE_REVISION = "auxiliary-model-guides-v1"
+_AUXILIARY_LINES = {
+    "8dc00188a6c76e17c540399152248352a34ac79cac5c575db1c9faba09eb87c8": ("the original session's model explains", 'the configured auxiliary model (by default the session model) explains'),
+    "5daa25177663438d0ca7261ef076debe0a529c391097ddbdcf49f5513d6bb720": ('원래 세션 모델이', '설정한 보조 모델(기본값은 세션 모델)이'),
+    "e12752e6a7b12f8e2e451e18881b940ed1afef02f7a12e850af23e11f9164473": ('gateway.ai.infer accepts', 'gateway.ai.infer uses the key’s auxiliary model (by default the session model) and accepts'),
+    "11dba93e48fc6af0d458f839a06b3db9f48a9ff74ca9c8c20ec3727fdcff90ac": ('gateway.ai.infer는', 'gateway.ai.infer는 키의 보조 모델(기본값은 세션 모델)로'),
+    "8ab542b9e7eb931e627c1856803fce109167987dc8aa5dfcd68fa2f24c3be724": ('gateway.ai.infer는', 'gateway.ai.infer는 키의 보조 모델(기본값은 세션 모델)로'),
+}
+
+
+def upgrade_auxiliary_guide(text):
+    lines = []
+    for line in text.splitlines(keepends=True):
+        key = hashlib.sha256(line.rstrip("\r\n").encode()).hexdigest()
+        if key in _AUXILIARY_LINES:
+            line = line.replace(*_AUXILIARY_LINES[key], 1)
+        lines.append(line)
+    return "".join(lines)
+
+
 def upgrade_lookup_rules(name, text):
     replacements = LEGACY_LOOKUP_RULES[name]
     present = set(text.splitlines())

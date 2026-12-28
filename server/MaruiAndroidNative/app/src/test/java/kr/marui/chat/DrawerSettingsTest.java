@@ -65,7 +65,7 @@ public class DrawerSettingsTest {
             if (method.equals("PUT")) {
                 puts.add(url);
                 if (reject) throw new IOException("저장 거부");
-                if (url.equals(G)) return general = new JSONObject(payload.toString());
+                if (url.equals(G)) return general = Settings.merge(new JSONObject(general.toString()), (JSONObject) payload);
             }
             if (url.equals(G)) return general;
             if (url.equals("/v1/capabilities"))
@@ -650,7 +650,7 @@ public class DrawerSettingsTest {
         RenderTest.capture(p.page, "general-settings");
         idle();
         LinearLayout modelCard = (LinearLayout) p.body.getChildAt(1);
-        assertEquals(1, modelCard.getChildCount());
+        assertEquals(2, modelCard.getChildCount());
         View normal = modelCard.getChildAt(0);
         Dropdown list = normal.findViewById(R.id.modelDropdown);
         assertEquals(3, list.getCount());
@@ -671,6 +671,17 @@ public class DrawerSettingsTest {
         await(() -> "claude".equals(str(api.general, "default_backend")) && !p.saving);
         assertTrue(api.general.isNull("default_reasoning_effort"));
         assertEquals("keep", arr(api.general, "disabled_service_ids").getString(0));
+        View auxiliary = modelCard.getChildAt(1);
+        Dropdown picker = auxiliary.findViewById(R.id.modelDropdown);
+        assertEquals(0, picker.getSelectedItemPosition());
+        picker.setSelection(1);
+        await(() -> "codex".equals(str(api.general, "auxiliary_backend")) && !p.saving);
+        auxiliary.<LinearLayout>findViewById(R.id.effortTicks).getChildAt(1).performClick();
+        await(() -> "medium".equals(str(api.general, "auxiliary_reasoning_effort")) && !p.saving);
+        assertEquals("claude", str(api.general, "default_backend"));
+        picker.setSelection(0);
+        await(() -> api.general.isNull("auxiliary_model") && !p.saving);
+        assertFalse(auxiliary.findViewById(R.id.reasoning).isEnabled());
         list.setSelection(0);
         RenderTest.capture(p.page, "auto-model");
         await(() -> api.general.isNull("default_backend") && !p.saving);

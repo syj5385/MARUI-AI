@@ -184,7 +184,8 @@ async def get_cache_settings(db, owner_id: str) -> dict:
     row = await db.one(
         """
         SELECT enabled, service_session_cache_enabled, disabled_service_ids,
-               default_backend, default_model, default_reasoning_effort
+               default_backend, default_model, default_reasoning_effort,
+               auxiliary_backend, auxiliary_model, auxiliary_reasoning_effort
         FROM general_cache_settings WHERE owner_id=?
         """,
         (owner_id,),
@@ -197,6 +198,9 @@ async def get_cache_settings(db, owner_id: str) -> dict:
             "default_backend": None,
             "default_model": None,
             "default_reasoning_effort": None,
+            "auxiliary_backend": None,
+            "auxiliary_model": None,
+            "auxiliary_reasoning_effort": None,
         }
     try:
         disabled = _normalize_service_ids(json.loads(row["disabled_service_ids"] or "[]"))
@@ -209,6 +213,9 @@ async def get_cache_settings(db, owner_id: str) -> dict:
         "default_backend": row["default_backend"] or None,
         "default_model": row["default_model"] or None,
         "default_reasoning_effort": row["default_reasoning_effort"] or None,
+        "auxiliary_backend": row["auxiliary_backend"] or None,
+        "auxiliary_model": row["auxiliary_model"] or None,
+        "auxiliary_reasoning_effort": row["auxiliary_reasoning_effort"] or None,
     }
 
 

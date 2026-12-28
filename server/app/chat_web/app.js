@@ -7925,35 +7925,65 @@ el("open-general").onclick = () => {
   });
 }
 
-const defaultReasoningSlider = el("default-session-reasoning");
-let defaultReasoningChoices = [];
+function modelPreference(channel, automatic) {
+  const select = el(channel + "-session-model");
+  const slider = el(channel + "-session-reasoning");
+  const backend = channel + "_backend", model = channel + "_model", effort = channel + "_reasoning_effort";
+  let choices = [];
 
-function populateDefaultReasoningSlider(modelValue, chosenReason) {
-  const entry = models.find((item) => item.backend + ":" + item.id === modelValue);
-  defaultReasoningChoices = buildReasoningChoices(entry, agentReasoning, "자동 기본값");
-  defaultReasoningChoices[0].shortLabel = "자동";
-  const selectedIndex = Math.max(0, defaultReasoningChoices.findIndex((option) => option.value === chosenReason));
-  renderReasoningSlider(defaultReasoningSlider, defaultReasoningChoices, selectedIndex, !entry, (index) => {
-    updateReasoningSliderValue(defaultReasoningSlider, defaultReasoningChoices, index);
-    void saveDefaultReasoning();
+  function renderEffort(value) {
+    const entry = models.find(item => item.backend + ":" + item.id === select.value);
+    choices = buildReasoningChoices(entry, agentReasoning, "자동 기본값");
+    choices[0].shortLabel = "자동";
+    const index = Math.max(0, choices.findIndex(option => option.value === value));
+    renderReasoningSlider(slider, choices, index, !entry, step => {
+      updateReasoningSliderValue(slider, choices, step);
+      void saveEffort();
+    });
+    return choices[index].value || null;
+  }
+
+  async function saveEffort() {
+    if (slider.disabled) return;
+    const value = choices[Number(slider.value)]?.value || null;
+    if (value === commonSettingsState[effort]) return;
+    const restoreFocus = document.activeElement === slider;
+    await saveCommonSettings({ [backend]: commonSettingsState[backend], [model]: commonSettingsState[model], [effort]: value });
+    if (restoreFocus && document.activeElement === document.body) slider.focus({ preventScroll: true });
+  }
+
+  slider.addEventListener("input", () => updateReasoningSliderValue(slider, choices, Number(slider.value)));
+  slider.addEventListener("change", saveEffort);
+  select.addEventListener("change", () => {
+    const entry = models.find(item => item.backend + ":" + item.id === select.value);
+    void saveCommonSettings({
+      [backend]: entry?.backend || null, [model]: entry?.id || null,
+      [effort]: entry ? renderEffort(commonSettingsState[effort]) : null,
+    });
   });
-  return defaultReasoningChoices[selectedIndex].value || null;
+
+  return {
+    disable() {
+      select.disabled = true;
+      setReasoningSliderDisabled(slider, true);
+    },
+    render(state) {
+      select.replaceChildren(new Option(automatic, ""));
+      for (const item of models) {
+        select.add(new Option(names[item.backend] + " · " + item.name, item.backend + ":" + item.id));
+      }
+      const value = state[model] ? state[backend] + ":" + state[model] : "";
+      if (value && !models.some(item => item.backend + ":" + item.id === value)) {
+        select.add(new Option((names[state[backend]] || state[backend]) + " · " + state[model], value));
+      }
+      select.value = value;
+      select.disabled = !models.length && !value;
+      renderEffort(state[effort]);
+    },
+  };
 }
 
-function populateDefaultModelSelect(backend, modelId, reasoningEffort) {
-  const select = el("default-session-model");
-  select.replaceChildren(new Option("자동 기본값", ""));
-  for (const item of models) {
-    select.add(new Option(names[item.backend] + " · " + item.name, item.backend + ":" + item.id));
-  }
-  const value = backend && modelId ? backend + ":" + modelId : "";
-  if (value && !models.some((item) => item.backend + ":" + item.id === value)) {
-    select.add(new Option((names[backend] || backend) + " · " + modelId, value));
-  }
-  select.value = value;
-  select.disabled = !models.length;
-  populateDefaultReasoningSlider(select.value, reasoningEffort);
-}
+const modelPreferences = [modelPreference("default", "자동 기본값"), modelPreference("auxiliary", "주 모델 따르기")];
 
 function renderCommonSettings(data) {
   commonSettingsState = {
@@ -7963,14 +7993,13 @@ function renderCommonSettings(data) {
     default_backend: data.default_backend || null,
     default_model: data.default_model || null,
     default_reasoning_effort: data.default_reasoning_effort || null,
+    auxiliary_backend: data.auxiliary_backend || null,
+    auxiliary_model: data.auxiliary_model || null,
+    auxiliary_reasoning_effort: data.auxiliary_reasoning_effort || null,
     services: Array.isArray(data.services) ? data.services : [],
     total_cached_count: Number(data.total_cached_count || 0),
   };
-  populateDefaultModelSelect(
-    commonSettingsState.default_backend,
-    commonSettingsState.default_model,
-    commonSettingsState.default_reasoning_effort,
-  );
+  modelPreferences.forEach(control => control.render(commonSettingsState));
   const master = el("service-cache-enabled");
   master.checked = commonSettingsState.service_cache_enabled;
   master.disabled = false;
@@ -8019,8 +8048,7 @@ function renderCommonSettings(data) {
 
 async function loadCommonSettings() {
   renderPwaInstallSection();
-  el("default-session-model").disabled = true;
-  setReasoningSliderDisabled(defaultReasoningSlider, true);
+  modelPreferences.forEach(control => control.disable());
   el("service-cache-enabled").disabled = true;
   el("service-session-cache-enabled").disabled = true;
   el("clear-service-cache").disabled = true;
@@ -8037,8 +8065,7 @@ async function loadCommonSettings() {
 }
 
 async function saveCommonSettings(patch) {
-  el("default-session-model").disabled = true;
-  setReasoningSliderDisabled(defaultReasoningSlider, true);
+  modelPreferences.forEach(control => control.disable());
   el("service-cache-enabled").disabled = true;
   el("service-session-cache-enabled").disabled = true;
   notice("common-settings-status", "설정을 저장하는 중…");
@@ -8052,10 +8079,7 @@ async function saveCommonSettings(patch) {
     ),
     disabled_service_ids: patch.disabled_service_ids !== undefined
       ? patch.disabled_service_ids : commonSettingsState.disabled_service_ids,
-    default_backend: patch.default_backend !== undefined ? patch.default_backend : commonSettingsState.default_backend,
-    default_model: patch.default_model !== undefined ? patch.default_model : commonSettingsState.default_model,
-    default_reasoning_effort: patch.default_reasoning_effort !== undefined
-      ? patch.default_reasoning_effort : commonSettingsState.default_reasoning_effort,
+    ...patch,
   };
   try {
     const data = await api("/v1/settings/general", "PUT", payload);
@@ -8067,33 +8091,6 @@ async function saveCommonSettings(patch) {
     notice("common-settings-status", describe(error), true);
   }
 }
-
-el("default-session-model").addEventListener("change", (event) => {
-  const raw = event.target.value;
-  if (!raw) {
-    void saveCommonSettings({ default_backend: null, default_model: null, default_reasoning_effort: null });
-    return;
-  }
-  const sep = raw.indexOf(":");
-  const backend = raw.slice(0, sep);
-  const modelId = raw.slice(sep + 1);
-  const reasoning = populateDefaultReasoningSlider(raw, commonSettingsState.default_reasoning_effort);
-  void saveCommonSettings({ default_backend: backend, default_model: modelId, default_reasoning_effort: reasoning });
-});
-
-async function saveDefaultReasoning() {
-  if (defaultReasoningSlider.disabled) return;
-  const reason = defaultReasoningChoices[Number(defaultReasoningSlider.value)]?.value || null;
-  if (reason === commonSettingsState.default_reasoning_effort) return;
-  const restoreFocus = document.activeElement === defaultReasoningSlider;
-  await saveCommonSettings({ default_reasoning_effort: reason });
-  if (restoreFocus && document.activeElement === document.body) defaultReasoningSlider.focus({ preventScroll: true });
-}
-
-defaultReasoningSlider.addEventListener("input", () => {
-  updateReasoningSliderValue(defaultReasoningSlider, defaultReasoningChoices, Number(defaultReasoningSlider.value));
-});
-defaultReasoningSlider.addEventListener("change", () => void saveDefaultReasoning());
 
 el("service-cache-enabled").addEventListener("change", (event) => {
   void saveCommonSettings({

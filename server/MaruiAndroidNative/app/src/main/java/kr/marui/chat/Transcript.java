@@ -187,6 +187,16 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         c.controls();
     }
 
+    boolean lastVisible(int index) {
+        if (index < 0 || index >= items.size()) return false;
+        for (int i = index + 1; i < items.size(); i++) {
+            JSONObject next = items.get(i);
+            if (!joined(next) && !(timeline(next) && IntentTimeline.hidden(c, next))
+                    && !("queued".equals(str(next, "status")) && c.active() != next)) return false;
+        }
+        return true;
+    }
+
     int owner(int index) {
         JSONObject t = items.get(index);
         return joined(t) ? find(str(t, "intent_parent")) : index;
@@ -379,7 +389,10 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             return;
         }
         IntentTimeline.reset((MessageLayout) root);
+        ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) root.getLayoutParams();
+        margins.bottomMargin = a.theme.dp(6);
         if (!nested && (joined(t) || timeline(t) && IntentTimeline.hidden(c,t))) {
+            margins.bottomMargin = 0;
             root.getLayoutParams().height = 0;
             root.setVisibility(View.GONE);
             return;

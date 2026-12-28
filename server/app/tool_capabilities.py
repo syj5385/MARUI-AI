@@ -10,7 +10,7 @@ from .tool_sqlite import OPS as SQLITE
 SDK = {
     "gateway.network":"Direct outbound LAN/Internet access on any available Tool Runner. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. General: binding=attachment or session for temporary fields, tool for permanent accounts. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
     "gateway.preview":"content as Base64 JPEG, up to 60 fps in a live viewer. No model delivery.",
-    "gateway.ai.infer": "Chat: text -> text, 5 calls per execution, 300s per call. No secrets. Service: once, automatic for scheduled execution, otherwise with approval.",
+    "gateway.ai.infer": "Uses the configured auxiliary model, defaulting to the session model. Chat: text -> text, 5 calls per execution, 300s per call. No secrets. Service: once, automatic for scheduled execution, otherwise with approval.",
     "gateway.runtime": "no arguments -> limits and declared SDK operations",
     "gateway.progress": "current, optional title/next/completed/total -> published",
     "gateway.confirm": "question up to 1000 characters, optional choices (distinct strings) and optional fields [{id,label}], returns choice and inputs or approved, timeout 90s. Scheduled jobs auto-approve a bare question and reject interactive fields or choices. Use secure input for passwords.",

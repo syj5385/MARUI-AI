@@ -17,7 +17,7 @@ description: "스킬을 개발·확장하거나 도구 코드를 수정할 때 S
 - 세션 및 라이브러리 스킬은 공통 SDK를 조합할 수 있다. 실제 실행은 외부·LAN 통신이 가능하다. 외부 통신은 gateway.network를 선언하고 대상과 보낼 내용을 안내한다. 설정한 SDK의 최초 확인, 같은 키의 등록 도구 자동 승인과 거절을 지킨다. 결과가 불확실한 작업을 반복하지 않는다.
 - gateway.network로 직접 통신할 때는 실제 기기와 프로토콜을 확인하고 승인된 접속 대상과 비밀값만 쓴다. 연결·승인·인증·실제 동작을 각각 확인한다.
 - gateway.state는 기본 세션 범위로 사용하고 같은 키의 도구 간 공유는 scope=key로 지정한다. gateway.sqlite는 키별로 이름을 지정한 독립 DB다. list와 create로 확인하고 execute나 batch에서 값은 params에 넣는다. 다른 키·시스템 DB에 접근하지 않는다. 삭제는 사용자가 요청한 DB 이름을 대조한다.
-- gateway.ai.infer는 비밀값 없는 텍스트만 실행당 최대 5회, 회당 300초 이내로 사용한다. gateway.confirm은 1,000자 이내 질문과 필요한 경우 choices 문자열 목록을 보낸다. 90초 시간 초과는 선택으로 간주하지 않는다.
+- gateway.ai.infer는 키의 보조 모델(기본값은 세션 모델)로 비밀값 없는 텍스트만 실행당 최대 5회, 회당 300초 이내로 사용한다. gateway.confirm은 1,000자 이내 질문과 필요한 경우 choices 문자열 목록을 보낸다. 90초 시간 초과는 선택으로 간주하지 않는다.
 - requests.tool_modules에 av와 PIL이 있으면 도구 안에서 RTSP 디코딩과 JPEG 변환을 수행한다. secret_fields와 target_field를 선언하고 tool_secure_input 및 승인된 보관함 필드를 사용한다. 인증정보는 대화·일반 카드·모델·인자·기록에 넣지 않는다.
 
 ## 수정 승인과 변경 범위

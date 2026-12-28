@@ -10,7 +10,7 @@ import org.json.*;
 
 import java.util.*;
 
-/** The two channels use different server fields, and only general permits an automatic model. */
+/** Shared model picker for the conversation default and auxiliary calls. */
 final class ModelPreference {
     final Page page;
     final Settings settings;
@@ -24,15 +24,22 @@ final class ModelPreference {
     String effort;
     boolean dragging;
 
-    ModelPreference(Page page, LinearLayout parent, Settings settings) {
+    ModelPreference(Page page, LinearLayout parent, Settings settings, boolean auxiliary) {
         this.page = page;
         this.settings = settings;
-        prefix = "default_";
-        title = "일반 대화";
+        prefix = auxiliary ? "auxiliary_" : "default_";
+        title = auxiliary ? "보조 모델" : "일반 대화";
         View row = page.a.getLayoutInflater().inflate(R.layout.item_model_preference, parent, false);
         parent.addView(row);
         page.t.paint(row);
         ((TextView) row.findViewById(R.id.modelChannel)).setText(title);
+        if (auxiliary) {
+            TextView hint = (TextView) page.a.getLayoutInflater().inflate(R.layout.item_text, (ViewGroup) row, false);
+            hint.setText("의도·기억 선택, 요약, 계획 검토 등 모든 보조 작업에 적용됩니다. 다른 공급자를 선택하면 작업에 필요한 내용이 해당 공급자에게 전달됩니다.");
+            page.t.paint(hint);
+            hint.setTextColor(page.t.muted);
+            ((ViewGroup) row).addView(hint);
+        }
         models = row.findViewById(R.id.modelDropdown);
         models.setContentDescription(title + " 기본 모델");
         slider = row.findViewById(R.id.reasoning);
@@ -82,7 +89,7 @@ final class ModelPreference {
         for (JSONObject m : options)
             names.add(
                     m.length() == 0
-                            ? ("자동 기본값")
+                            ? (prefix.equals("auxiliary_") ? "주 모델 따르기" : "자동 기본값")
                             : backend(str(m, "backend")) + " · " + str(m, "name", str(m, "id")));
         models.bind(
                 page,
@@ -93,7 +100,7 @@ final class ModelPreference {
                     renderSlider();
                     save();
                 });
-        models.setEnabled(!a.models.isEmpty());
+        models.setEnabled(!a.models.isEmpty() || !id.isEmpty());
         renderSlider();
     }
 

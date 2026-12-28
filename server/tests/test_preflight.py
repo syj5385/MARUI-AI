@@ -467,3 +467,83 @@ async def test_document_rules_sent_once_per_model_thread(server, monkeypatch, ki
             literal = json.dumps(rule, ensure_ascii=False)[1:-1]
             assert sum(raw.count(literal) for _, raw in calls) == expected
     assert db.general_context.instructions(owner) == saved
+
+
+async def test_auxiliary_preference_isolated_and_rechecked(server, monkeypatch):
+    path = "/v1/settings/general"
+    body = dict(service_cache_enabled=True, auxiliary_backend="codex", auxiliary_model="test",
+                auxiliary_reasoning_effort="low")
+    assert (await server.put(path, headers=KEY, json={**body, "auxiliary_reasoning_effort":"high"})).status_code == 422
+    assert (await server.put(path, headers=KEY, json=body)).status_code == 200
+    legacy = await server.put(path, headers=KEY, json={"service_cache_enabled":False})
+    assert legacy.json()["auxiliary_reasoning_effort"] == "low"
+    assert (await server.get(path, headers=OTHER)).json()["auxiliary_model"] is None
+    main = dict(owner_id="first", backend="claude", model="opus", reasoning_effort="high")
+    async def inspect(backend, signal, turn, text, instructions):
+        return turn["backend"], turn["model"], turn["reasoning_effort"]
+    monkeypatch.setattr(helpers, "codex_auxiliary", inspect)
+    gateway = server.gateway
+    assert await helpers.auxiliary(gateway, main, "summary") == ("codex", "test", "low")
+    assert main["model"] == "opus" and main["reasoning_effort"] == "high"
+    async with gateway.db.tx():
+        await gateway.db.run("UPDATE clients SET codex_access=0, claude_access=1 WHERE owner_id='first'")
+    with pytest.raises(BackendError):
+        await helpers.auxiliary(gateway, main, "summary")
+    body.update(auxiliary_backend="claude", auxiliary_model="sonnet", auxiliary_reasoning_effort="medium")
+    assert (await server.put(path, headers=KEY, json=body)).status_code == 200
+    from unittest.mock import AsyncMock
+    client = AsyncMock()
+    client.prompt.return_value = {"text":"ok"}
+    monkeypatch.setattr(gateway.backends, "resolve", lambda backend: client)
+    assert await helpers.auxiliary(gateway, main, "summary") == "ok"
+    assert client.prompt.call_args.kwargs["effort"] == "medium"
+    assert client.prompt.call_args.kwargs["model"] == "sonnet"
+    assert (await server.put(path, headers=KEY, json=dict(service_cache_enabled=True, auxiliary_model=None))).status_code == 200
+    await helpers.auxiliary(gateway, main, "summary")
+    assert client.prompt.call_args.kwargs["model"] == "opus"
+
+
+async def test_codex_chat_classifies_with_selected_claude_model(server):
+    from unittest.mock import AsyncMock
+    from test_first_setup import issue
+    owner, auth, (path, _) = await issue(server)
+    gateway = server.gateway
+    async with gateway.db.tx():
+        await gateway.db.run("UPDATE clients SET claude_access=1 WHERE owner_id=?", (owner,))
+    claude = AsyncMock()
+    claude.prompt.return_value = {"text": '{"action":"none","topics":[],"cache_ids":[]}'}
+    gateway.backends.register("claude", "default", claude)
+    settings = dict(service_cache_enabled=True, auxiliary_backend="claude", auxiliary_model="opus",
+                    auxiliary_reasoning_effort="max")
+    saved = await server.put("/v1/settings/general", headers=auth, json=settings)
+    assert saved.is_success, saved.text
+    answer = await server.post(path+"/chat", headers=auth, json={"message":"ping"})
+    assert answer.is_success, answer.text
+    calls = [call.kwargs for call in claude.prompt.await_args_list]
+    assert any("topic_catalog" in call["text"] for call in calls)
+    assert all(call["auxiliary"] and call["model"] == "opus" and call["effort"] == "max" for call in calls)
+    assert (await server.get(path, headers=auth)).json()["backend"] == "codex"
+
+
+async def test_auxiliary_antigravity_configuration(server, monkeypatch):
+    from unittest.mock import AsyncMock
+    gateway = server.gateway
+    ag = gateway.antigravity
+    monkeypatch.setattr(ag, "socket", "/fake")
+    monkeypatch.setattr(ag, "owner", "first")
+    monkeypatch.setattr(ag, "open", AsyncMock(side_effect=[("check", []), ("run", [])]))
+    for name in ("configure", "close", "delete"):
+        monkeypatch.setattr(ag, name, AsyncMock(return_value=True))
+    async def reply(sid, blocks, update, signal, timeout):
+        await update({"sessionUpdate":"agent_message_chunk", "content":{"text":"summary"}})
+        return "end_turn"
+    monkeypatch.setattr(ag, "prompt", reply)
+    body = dict(service_cache_enabled=True, auxiliary_backend="antigravity", auxiliary_model="demo",
+                auxiliary_reasoning_effort="high")
+    saved = await server.put("/v1/settings/general", headers=KEY, json=body)
+    assert saved.is_success, saved.text
+    ag.close.assert_awaited_once_with("check")
+    turn = dict(owner_id="first", backend="codex", model="test", reasoning_effort="low")
+    assert await helpers.auxiliary(gateway, turn, "test") == "summary"
+    ag.configure.assert_awaited_with("run", model="demo", reasoning="high")
+    ag.delete.assert_awaited_once_with("run")
