@@ -944,9 +944,6 @@ class Store:
                 columns = {column["name"] for column in await self.all("PRAGMA table_info(general_cache_settings)")}
                 if "default_backend" not in columns:
                     await self.db.execute("ALTER TABLE general_cache_settings ADD COLUMN default_backend TEXT")
-                for field in ("auxiliary_backend", "auxiliary_model", "auxiliary_reasoning_effort"):
-                    if field not in columns:
-                        await self.db.execute(f"ALTER TABLE general_cache_settings ADD COLUMN {field} TEXT")
                 if "default_model" not in columns:
                     await self.db.execute("ALTER TABLE general_cache_settings ADD COLUMN default_model TEXT")
                 if "default_reasoning_effort" not in columns:
@@ -1183,6 +1180,12 @@ class Store:
             if version < 55:
                 await skill_storage.migrate(self)
                 await self.run("PRAGMA user_version=55")
+            # Existing v56 databases can predate auxiliary settings. Check each column
+            # inside the startup transaction, including on partially upgraded databases.
+            settings_cols = {row["name"] for row in await self.all("PRAGMA table_info(general_cache_settings)")}
+            for field in ("auxiliary_backend", "auxiliary_model", "auxiliary_reasoning_effort"):
+                if field not in settings_cols:
+                    await self.run(f"ALTER TABLE general_cache_settings ADD COLUMN {field} TEXT")
             if not any(row["name"] == "claude_access" for row in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN claude_access INTEGER NOT NULL DEFAULT 0 CHECK(claude_access IN (0,1))")
             if not any(row["name"] == "display_name" for row in await self.all("PRAGMA table_info(clients)")):

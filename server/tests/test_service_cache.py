@@ -466,3 +466,48 @@ async def test_chat_cache_requires_model_selection_and_rechecks(server, monkeypa
     turn["input"] = json.dumps("지금 다시 확인해줘")
     assert not await gateway.service_cache_for_turn(turn)
     assert len(called) == int(choice != "empty")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partial", [False, True])
+async def test_existing_v56_auxiliary_settings_upgrade(tmp_path, monkeypatch, partial):
+    monkeypatch.setattr(backend_module, "WORKSPACE", tmp_path)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    db = Store(tmp_path / "db")
+    await db.open()
+    try:
+        async with db.tx():
+            await db.run("INSERT INTO clients(owner_id,token_hash,role,enabled,created_at,codex_access) "
+                         "VALUES ('first',?,'operator',1,0,1)", (digest("first"),))
+            await db.run("""INSERT INTO general_cache_settings
+                (owner_id,enabled,service_session_cache_enabled,disabled_service_ids,default_backend,
+                 default_model,default_reasoning_effort,auxiliary_backend,auxiliary_model,updated_at)
+                VALUES ('first',1,0,'["ledger"]','codex','test','low','codex','test',1)""")
+            await db.run("ALTER TABLE general_cache_settings DROP COLUMN auxiliary_reasoning_effort")
+            if not partial:
+                await db.run("ALTER TABLE general_cache_settings DROP COLUMN auxiliary_model")
+                await db.run("ALTER TABLE general_cache_settings DROP COLUMN auxiliary_backend")
+            await db.run("PRAGMA user_version=56")
+    finally:
+        await db.close()
+
+    for restart in range(2):
+        app = create_app(Store(tmp_path / "db"), Codex([sys.executable, str(FAKE)]))
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                         base_url="http://test", headers=KEY) as client:
+                result = await client.get("/v1/settings/general")
+                assert result.status_code == 200, result.text
+                settings = result.json()
+                assert settings["default_model"] == "test" and settings["default_reasoning_effort"] == "low"
+                assert not settings["service_session_cache_enabled"]
+                assert settings["disabled_service_ids"] == ["ledger"]
+                assert settings["auxiliary_backend"] == ("codex" if partial or restart else None)
+                assert settings["auxiliary_model"] == ("test" if partial or restart else None)
+                assert settings["auxiliary_reasoning_effort"] == ("low" if restart else None)
+                if not restart:
+                    saved = await client.put("/v1/settings/general", json={
+                        "service_cache_enabled": True, "disabled_service_ids": ["ledger"],
+                        "auxiliary_backend": "codex", "auxiliary_model": "test", "auxiliary_reasoning_effort": "low",
+                    })
+                    assert saved.status_code == 200, saved.text
