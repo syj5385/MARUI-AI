@@ -5,7 +5,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 
 async function check(browser, width) {
-  const page = await browser.newPage({viewport:{width, height:width===740?360:840}, hasTouch:true});
+  const page = await browser.newPage({viewport:{width, height:width===740?360:width===393?852:840}, hasTouch:true, isMobile:width===393});
   const errors = [], sent = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", e => errors.push(e.message));
@@ -32,6 +32,7 @@ async function check(browser, width) {
     el("signin").hidden = el("signin-loading").hidden = true;
     el("app").hidden = false;
     el("signed-out-nav").hidden = true;
+    el("show-sessions").hidden = false;
     syncVisualViewport();    selected = {session_id:"sess_"+"1".repeat(32), backend:"codex", model:"fake", status:"active"};
     models = [{backend:"codex", name:"테스트", id:"fake"}];
     clearTranscript();
@@ -58,6 +59,11 @@ async function check(browser, width) {
     },[phase,focus]);
     await page.evaluate(() => Promise.all(el("topic-sheet").getAnimations().map(a => a.finished)));
   };
+  const spacing=await page.evaluate(()=>{
+    const label=document.querySelector('#conversation-settings-panel label strong').getBoundingClientRect();
+    return el("chat-style-trigger").getBoundingClientRect().top-label.bottom;
+  });
+  assert(spacing>=0 && spacing<=24, "Style dropdown gap "+spacing);
   await click("#chat-style-trigger");
   await click("#chat-style-list .dropdown-item:nth-child(2)");
   await page.evaluate(() => {
@@ -65,9 +71,36 @@ async function check(browser, width) {
     updateControls();
     el("history").scrollTop = 0;
   });
+  async function checkDrawer() {
+    await click("#show-sessions");
+    await page.waitForFunction(()=>el("sidebar").classList.contains("open") &&
+      Math.abs(el("sidebar").getBoundingClientRect().left)<1);
+    await page.evaluate(()=>Promise.all(el("sidebar").getAnimations().map(a=>a.finished)));
+    const above=await page.evaluate(()=>{
+      const main=document.querySelector(".chat-main");
+      // Inert elements are painted but excluded from hit testing. Sample their actual stacking order.
+      const covered=main.inert;
+      main.inert=false;
+      try {
+        return covered && ["topic-sheet","topic-close","topic-pen"].every(id=>{
+          const node=el(id);
+          if (node.hidden || getComputedStyle(node).visibility==="hidden") return true;
+          const r=node.getBoundingClientRect();
+          const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+          return hit && (hit.closest("#sidebar") || hit.id==="drawer-backdrop");
+        });
+      } finally { main.inert=covered; }
+    });
+    assert(above,"Composer covers the drawer");
+    await page.goBack();
+    await page.waitForFunction(()=>!el("sidebar").classList.contains("open"));
+    await page.evaluate(()=>Promise.all(el("sidebar").getAnimations().map(a=>a.finished)));
+  }
   await state("compact");
+  await checkDrawer();
   await page.goBack();
   await state("closed");
+  await checkDrawer();
   const a = "[data-intent-id=a] .intent-field", b = "[data-intent-id=b] .intent-field";
   await click("[data-intent-id=a] .intent-title");
   assert.deepEqual(await page.evaluate(() => {
@@ -110,6 +143,7 @@ async function check(browser, width) {
   await state("closed");
   await click("#topic-pen");
   await state("expanded");
+  await checkDrawer();
   assert.equal(await page.inputValue("#prompt"),"새 질문 초안");
   await click("#topic-close");
   await state("closed");
@@ -286,6 +320,6 @@ async function check(browser, width) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [740,390,1280,320]) await check(browser,width);
+    for (const width of [393,740,390,1280,320]) await check(browser,width);
   } finally { await browser.close(); }
 })();
