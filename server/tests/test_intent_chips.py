@@ -27,10 +27,13 @@ async def test_optional_chip_uses_existing_call(server, monkeypatch, channel):
     assert follow["intent_parent"] == root["turn_id"]
     assert calls == [False, True, False]
     page = (await server.get(path+"/history", headers=KEY)).json()["data"]
+    assert "topic" not in page[0]
+    assert "topic" not in await send()
+    assert calls == [False, True, False, False]
     assert page[-2]["intent_chip"] == chip and page[-1]["input"]["content"] == "ping"
     assert (await server.put(schedules.BASE+"/settings", headers=KEY,json={"chat":False})).is_success
     assert "intent_chip" not in await send(show_intent=True)
-    assert len(calls) == 3
+    assert len(calls) == 4
     other = (await server.post("/v1/sessions", headers=KEY, json={})).json()["session_id"]
     bad = await server.post("/v1/sessions/"+other+"/chat", headers=KEY,
                             json={"message":"ping","show_intent":True,"intent_parent":root["turn_id"]})
