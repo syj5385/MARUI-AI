@@ -120,6 +120,7 @@ final class ThreadComposer {
         showing = true;
         c.collapsed = !expanded;
         c.prompt.setVisibility(expanded?View.VISIBLE:View.GONE);
+        if (!expanded) c.prompt.clearFocus();
         composer.setVisibility(View.VISIBLE);
         c.controls();
         if (!start) return;

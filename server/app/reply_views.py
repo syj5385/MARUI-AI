@@ -57,8 +57,9 @@ include "preview":true in its MARUI_FILE header. Start the answer with that bloc
 Put the user-facing text on a new line AFTER the last END_MARUI_FILE delimiter. Never announce display.
 Check attachment errors and repair before replying. Do not repeat external writes to retry display. For an existing tool output, emit an empty MARUI_FILE block
 with {"display":"exact filename"}. The chat applies a device-local width ratio to every inline preview,
-including existing previews with width hints. Chat caps both dimensions of an inline visualization
-at the shorter screen edge and handles scrolling. Expand uses the same content full screen.
+including existing previews with width hints. For HTML use one responsive data-marui-content block for text, charts and tables.
+Place all inputs, interactive elements and actions OUTSIDE it in a sibling data-marui-controls block.
+Chat fits the visual block to the available height and keeps controls at their normal size. Expand uses the same content full screen.
 Never assume a fixed size or add a width slider to the card.
 Put a chart and legend side by side only when space permits. Let all content determine height.
 Wrap labels, stack fields and scale media proportionally. Do not clip content or add vertical scroll regions.
@@ -163,7 +164,53 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
       if (child.matches("label,.field,input,select,textarea")) markFieldRow(child.parentElement);
     }
   }
+  // Size the sandbox copy only. CSSOM avoids attribute/resize feedback and
+  // preserves listeners, canvases and the live form during full-screen changes.
+  const fitStyle = document.createElement("style");
+  document.head.append(fitStyle);
+  const sheet = fitStyle.sheet;
+  const controls = "input:not([type=hidden]),textarea,select,button,a[href],[role=button],[contenteditable],video,audio,[tabindex],[onclick],[data-marui-controls]";
+  let limit = 0, locked = false, previousLock = false;
+  function fit() {
+    while (sheet.cssRules.length) sheet.deleteRule(0);
+    locked = false;
+    if (!limit || !innerWidth) return;
+    const html = document.documentElement;
+    const height = () => Math.ceil(html.getBoundingClientRect().height);
+    const visual = body.querySelector("[data-marui-content]");
+    const safe = visual && !visual.matches(controls) && !visual.querySelector(controls);
+    const target = safe ? visual : body;
+    const rect = target.getBoundingClientRect();
+    const room = limit - Math.max(0, height() - rect.height) - 5;
+    const width = Math.max(rect.width, target.scrollWidth);
+    const ratio = Math.min(1, room / Math.max(1,rect.height), rect.width / Math.max(1,width));
+    if (ratio >= 1 && height() <= limit) return;
+    function zoom(selector, scale, width) {
+      sheet.insertRule(selector + "{zoom:" + Math.max(.001,scale) +
+        " !important;box-sizing:border-box!important;width:" + width +
+        "px!important;max-width:none!important;margin-inline:auto!important}", 0);
+    }
+    if (safe && room > 0) {
+      for (const factor of [1,.95,.85]) {
+        zoom("html body [data-marui-content]",ratio*factor,width);
+        if (height() <= limit && html.scrollWidth <= innerWidth+1) return;
+        sheet.deleteRule(0);
+      }
+    }
+    // A legacy mixed form or a form taller than the available space becomes
+    // a read-only overview. The host opens the very same frame for interaction.
+    locked = !!body.querySelector(controls);
+    const w = Math.max(innerWidth,html.scrollWidth);
+    zoom("html body",Math.min(innerWidth/w,(limit-3)/Math.max(1,height())),body.getBoundingClientRect().width);
+    if (height()>limit) {
+      const current = parseFloat(sheet.cssRules[0].style.zoom);
+      const width = parseFloat(sheet.cssRules[0].style.width);
+      sheet.deleteRule(0);
+      zoom("html body",current*(limit-3)/height(),width);
+    }
+  }
   function measure(force = false) {
+    fit();
     const box = body.getBoundingClientRect();
     const root = document.documentElement;
     // The auto-height flow root includes margins collapsed through body. Its box,
@@ -173,10 +220,11 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
     const height = Math.max(1, content, Math.ceil(box.bottom), overflow);
     const ready = document.readyState === "complete" && (box.height > 0 || overflow > 0 ||
       Array.from(body.children).some(element => element.getBoundingClientRect().height > 0));
-    if (force || height !== last || ready !== lastReady) {
+    if (force || height !== last || ready !== lastReady || locked !== previousLock) {
+      previousLock = locked;
       last = height;
       lastReady = ready;
-      parent.postMessage({type: "marui-preview-height", height, ready}, "*");
+      parent.postMessage({type: "marui-preview-height", height, ready, locked}, "*");
     }
   }
   function schedule() {
@@ -187,6 +235,10 @@ html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !im
   window.addEventListener("message", event => {
     if (event.source !== parent) return;
     if (event.data === "marui-measure-preview") return measure(true);
+    if (event.data?.type === "marui-fit" && Number.isFinite(event.data.height)) {
+      limit = Math.max(0, Math.floor(event.data.height));
+      return measure(true);
+    }
     const theme = event.data;
     if (theme?.type !== "marui-card-theme" || !["light","dark"].includes(theme.mode)) return;
     const root = document.documentElement;

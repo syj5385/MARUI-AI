@@ -121,6 +121,7 @@ final class Previews {
             body = root.findViewById(R.id.previewBody);
             status = root.findViewById(R.id.previewStatus);
             play = root.findViewById(R.id.previewPlay);
+            root.chat = owner.chat;
             root.bounded = !"secure-input.marui.json".equals(name);
             if (root.bounded) {
                 // Keep 펼치기 outside the scrolling area, even for very tall HTML.
@@ -186,6 +187,7 @@ final class Previews {
             page.body.addView(status);
             inline.removeView(play);
             page.body.addView(play);
+            fit();
             page.dialog.setOnDismissListener(
                     d -> {
                         a.dialogs.remove(page.dialog);
@@ -197,10 +199,13 @@ final class Previews {
                             inline.addView(body);
                             inline.addView(status);
                             inline.addView(play);
+                            fit();
                             if (!visible()) pause();
                         }
                     });
         }
+
+        void fit() {}
 
         boolean visible() {
             return !disposed && (root.isAttachedToWindow() || expanded != null && expanded.open());

@@ -7,6 +7,32 @@ import android.widget.LinearLayout;
 
 /** Size both sides against the measured row, including the first layout of a split pane. */
 public final class MessageLayout extends LinearLayout {
+    Runnable dismissFailure;
+    private float swipeX,swipeY;
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (dismissFailure != null) {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                swipeX = event.getRawX();
+                swipeY = event.getRawY();
+            } else if (action == android.view.MotionEvent.ACTION_POINTER_DOWN) {
+                swipeX = Float.NEGATIVE_INFINITY;
+            } else if (action == android.view.MotionEvent.ACTION_UP) {
+                float dp = getResources().getDisplayMetrics().density;
+                if (swipeX-event.getRawX()>65*dp && Math.abs(swipeY-event.getRawY())<32*dp) {
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
+                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    dismissFailure.run();
+                    return true;
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
     Appearance rail;
     android.text.TextWatcher draftWatcher;
     String topicId;

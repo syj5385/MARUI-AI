@@ -67,6 +67,16 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         String id = str(item, "turn_id");
         if (item.has("superseded_by_turn_id") && !item.isNull("superseded_by_turn_id")) return;
         int index = id.isEmpty() ? -1 : find(id);
+        if (index < 0 && c.topics.enabled()) {
+            // A retry replaces only its explicit predecessor, never equal text.
+            for (JSONObject old : rows(item,"intent_attempts")) {
+                int prior = find(str(old,"turn_id"));
+                if (prior >= 0 && IntentTimeline.failed(items.get(prior))) {
+                    index = prior;
+                    break;
+                }
+            }
+        }
         if (RunWatcher.pending(item) && !item.has("_received"))
             set(
                     item,
@@ -87,7 +97,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         } else {
             JSONObject old = items.get(index);
             try {
-                for (String field : new String[] {"input", "created_at", "intent_chip", "intent_parent"})
+                for (String field : new String[] {"input", "created_at", "intent_chip", "intent_parent", "intent_attempts"})
                     if (!item.has(field) && old.has(field)) item.put(field, old.get(field));
             } catch (JSONException ignored) {
             }
@@ -369,7 +379,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             return;
         }
         IntentTimeline.reset((MessageLayout) root);
-        if (!nested && joined(t)) {
+        if (!nested && (joined(t) || timeline(t) && IntentTimeline.hidden(c,t))) {
             root.getLayoutParams().height = 0;
             root.setVisibility(View.GONE);
             return;
@@ -535,7 +545,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         // The server also includes a plain-text copy of the choices for older clients.
         MarkdownBlocks.bind(a, root.findViewById(R.id.answerBlocks),
                 asking ? str(q, "question") : copy, theme.cardFont);
-        if (!str(t, "error").isEmpty())
+        if (!str(t, "error").isEmpty() && !(timeline(t) && state.equals("cancelled")))
             label(extra, str(child(theme.labels, "errors"), str(t, "error"), str(t, "error")))
                     .setTextColor(theme.red);
         if (!str(t, "backend_message").isEmpty()) label(extra, str(t, "backend_message"));
@@ -573,7 +583,19 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
 
         reviews.notices(extra, t);
         if (running(t)) previews.activeTurn(extra, c.turn(t));
-        if (state.matches("failed|cancelled|timed_out|unknown") && !question.isEmpty()) {
+        if (timeline(t) && arr(t,"intent_attempts").length()>0) {
+            StringBuilder records = new StringBuilder();
+            for (JSONObject prior : rows(t,"intent_attempts"))
+                records.append(IntentTimeline.reason(prior)).append(" · ")
+                        .append(new java.util.Date(1000L*prior.optLong("created_at"))).append("\n");
+            TextView log = label(extra,records.toString().trim());
+            log.setVisibility(View.GONE);
+            c.button(extra,"재시도 내역 "+arr(t,"intent_attempts").length()+"건", () ->
+                    log.setVisibility(log.getVisibility()==View.GONE ? View.VISIBLE : View.GONE));
+        }
+        if (timeline(t) && IntentTimeline.failed(t)) {
+            if (nested) IntentTimeline.failure(c,actions,t,true);
+        } else if (state.matches("failed|cancelled|timed_out|unknown") && !question.isEmpty()) {
             c.button(
                     actions,
                     "재전송",
@@ -619,7 +641,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             LinearLayout children = root.findViewById(R.id.intentChildren);
             for (int i = pos + 1; i < items.size(); i++) {
                 JSONObject follow = items.get(i);
-                if (!tid.equals(str(follow, "intent_parent")) || !joined(follow)) continue;
+                if (!tid.equals(str(follow, "intent_parent")) || !joined(follow) || IntentTimeline.hidden(c,follow)) continue;
                 Cell cell = onCreateViewHolder(children, 0);
                 cell.itemView.setTag(R.id.intentChildren, str(follow, "turn_id"));
                 bindRow(cell, i, true);
@@ -635,7 +657,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         return IntentTimeline.active(a.theme) && !c.isService() && c.current.isNull("shared")
                 && !str(t, "turn_id").isEmpty() && !str(child(t, "input"), "content").isEmpty()
                 && !t.has("external_request_id") && !t.optBoolean("human_only")
-                && str(t, "status").matches("queued|running|completed");
+                && str(t, "status").matches("queued|running|completed|failed|cancelled|timed_out|unknown");
     }
 
     private boolean joined(JSONObject t) {

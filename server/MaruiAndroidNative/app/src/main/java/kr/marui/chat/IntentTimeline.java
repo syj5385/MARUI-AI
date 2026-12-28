@@ -19,6 +19,7 @@ final class IntentTimeline {
     }
 
     static void reset(MessageLayout row) {
+        row.dismissFailure = null;
         LinearLayout pin = row.findViewById(R.id.intentHeader);
         if (row.rail != null) {
             // Put the existing request views back before RecyclerView reuses this row.
@@ -64,6 +65,85 @@ final class IntentTimeline {
             case "search" -> "⚲";
             default -> "◫";
         };
+    }
+
+    static boolean failed(JSONObject t) {
+        return str(t,"status").matches("failed|cancelled|timed_out|unknown");
+    }
+
+    static String reason(JSONObject t) {
+        return switch (str(t,"status")) {
+            case "cancelled" -> "응답 중단";
+            case "timed_out" -> "응답 시간 초과";
+            case "unknown" -> "결과 확인 필요";
+            default -> "응답 실패";
+        };
+    }
+
+    static boolean hidden(Chat c, JSONObject t) {
+        return failed(t) && c.a.account.getBoolean("dismissed:"+str(t,"turn_id"),false);
+    }
+
+    private static void dismiss(Chat c, JSONObject t) {
+        String id = str(t,"turn_id"), key = "dismissed:"+id;
+        if (hidden(c,t)) return;
+        var prefs = c.a.account;
+        Runnable refresh = () -> {
+            int i = c.transcript.find(id);
+            if (i>=0) c.transcript.refreshRow(i);
+        };
+        prefs.edit().putBoolean(key,true).apply();
+        refresh.run();
+        Button undo = new Button(c.a);
+        undo.setText("이 기기에서 삭제됨   ·   실행 취소");
+        undo.setTextColor(c.a.theme.textMain);
+        undo.setBackground(c.a.theme.shape(c.a.theme.bgSurface,16,true));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
+        lp.bottomMargin = c.a.theme.dp(92);
+        FrameLayout stage = c.topics.stage;
+        stage.addView(undo,lp);
+        undo.setOnClickListener(v -> {
+            prefs.edit().remove(key).apply();
+            stage.removeView(undo);
+            refresh.run();
+        });
+        stage.postDelayed(() -> stage.removeView(undo),5000);
+    }
+
+    static void failure(Chat c, LinearLayout parent, JSONObject t, boolean nested) {
+        Appearance theme = c.a.theme;
+        LinearLayout bar = new LinearLayout(c.a);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(theme.dp(nested?0:25),0,0,0);
+        parent.addView(bar,-1,-2);
+        TextView status = text(c,reason(t),.8f,str(t,"status").equals("cancelled") ? theme.textMuted :
+                str(t,"status").equals("failed") ? theme.red : theme.secondarySoftReadable);
+        bar.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+        c.button(bar,"재시도",()->Page.confirm(c.a,
+                "이미 실행된 작업이 있는지 확인하세요. 원래 요청을 다시 보낼까요?",
+                "재시도",()->c.command(t,"retry")));
+        if (nested) c.button(bar,"수정",()->{
+            String id = str(t,"intent_parent"), input = str(child(t,"input"),"content");
+            Runnable edit = () -> {
+                c.draft.replies.put(id,input);
+                int pos = c.transcript.find(id);
+                if (pos<0) return;
+                View root = c.history.findViewByPosition(pos);
+                if (root == null) return;
+                ChatPrompt field = root.findViewById(R.id.topicPrompt);
+                field.setText(input);
+                field.setSelection(input.length());
+                field.requestFocus();
+                c.a.keyboard(true);
+            };
+            if (c.draft.replies.containsKey(id)) Page.confirm(c.a,"작성 중인 초안을 바꿀까요?","바꾸기",edit);
+            else edit.run();
+        });
+        c.button(bar,"삭제",()->dismiss(c,t));
+        View container = parent;
+        while (!(container instanceof MessageLayout) && container.getParent() instanceof View v)
+            container = v;
+        if (container instanceof MessageLayout row) row.dismissFailure = () -> dismiss(c,t);
     }
 
     static void bind(Chat c, MessageLayout row, JSONObject turn, String input) {
@@ -161,9 +241,12 @@ final class IntentTimeline {
 
         if ("completed".equals(str(turn,"status")) && !RunWatcher.pending(turn)
                 && str(turn,"intent_parent").isEmpty()) c.topics.bindInput(row,id,label);
+        if (failed(turn)) failure(c,card,turn,false);
         boolean protectedInput = Approvals.count(turn) > 0;
+        int issues = 0;
         for (JSONObject childTurn : c.transcript.items) {
             if (!id.equals(str(childTurn, "intent_parent"))) continue;
+            if (failed(childTurn) && !hidden(c,childTurn)) issues++;
             if (RunWatcher.pending(childTurn) || Approvals.count(childTurn)>0) protectedInput = true;
             for (JSONObject file : rows(child(childTurn, "message"), "attachments"))
                 if ("secure-input.marui.json".equals(str(file, "name"))) protectedInput = true;
@@ -171,10 +254,11 @@ final class IntentTimeline {
         for(JSONObject file: rows(child(turn,"message"), "attachments"))
             if ("secure-input.marui.json".equals(str(file,"name"))) protectedInput = true;
         if (protectedInput) c.a.account.edit().remove(key+":fold").apply();
+        String suffix = issues>0 ? " · ! "+issues : "";
         Runnable refresh = () -> {
             boolean opened = c.a.account.getBoolean(key+":raw",false);
-            boolean folded = c.a.account.getBoolean(key+":fold",false) && !RunWatcher.pending(turn);
-            title.setText(symbol(str(chip,"icon"))+"  "+label);
+            boolean folded = c.a.account.getBoolean(key+":fold",failed(turn)) && !RunWatcher.pending(turn);
+            title.setText(symbol(str(chip,"icon"))+"  "+label+(folded?suffix:""));
             android.graphics.drawable.Drawable arrow = c.a.getDrawable(
                     opened ? R.drawable.ic_intent_collapse : R.drawable.ic_intent_expand).mutate();
             arrow.setTint(t.secondarySoftReadable);

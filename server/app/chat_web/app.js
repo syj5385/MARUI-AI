@@ -2069,6 +2069,7 @@ window.addEventListener("message", event => {
     if (frame.contentWindow === event.source) {
       // The common card owns the border. The sandbox reports its content height.
       frame.style.height = height + "px";
+      frame.fitLock?.(event.data.locked === true);
       if (event.data.ready === true) frame.dispatchEvent(new Event("previewready"));
       break;
     }
@@ -2681,6 +2682,15 @@ function paperclipIcon() {
 
 let activePreview = null;
 
+const previewSize = new ResizeObserver(entries => {
+  for (const {target} of entries) {
+    if (target.fitPreview) target.fitPreview();
+    else document.querySelectorAll(".bounded-preview").forEach(viewer => viewer.fitPreview?.());
+  }
+});
+previewSize.observe(el("history"));
+previewSize.observe(el("topic-sheet"));
+
 function addPreviewViewer(entry, label, media, secure) {
   // Build before mounting. Moving a connected iframe loses its script and form state.
   const viewer = node("dialog", "preview-viewer");
@@ -2703,6 +2713,36 @@ function addPreviewViewer(entry, label, media, secure) {
   entry.append(viewer, expand);
 
   const frame = body.querySelector("iframe.reply-preview");
+  const historyPane = el("history");
+  const pin = entry.closest(".intent-group:not(.intent-follow)")?.querySelector(".intent-pin");
+  const lock = node("button","preview-lock","펼쳐서 조작");
+  lock.type = "button";
+  lock.hidden = true;
+  lock.onclick = show;
+  if (frame && !secure) {
+    viewer.append(lock);
+    frame.fitLock = value => {
+      frame.inert = !viewer.classList.contains("is-full") && value;
+      lock.hidden = !frame.inert;
+    };
+    frame.addEventListener("load", fit);
+  }
+  function fit() {
+    if (secure || !viewer.isConnected) return;
+    const full = viewer.classList.contains("is-full");
+    const dock = el("topic-sheet");
+    const inset = dock.dataset.phase !== "closed" && intentTimeline.enabled(selected) ? dock.offsetHeight : 0;
+    const room = Math.max(96, Math.floor((historyPane.clientHeight - (pin?.offsetHeight||0) - inset)*.75));
+    viewer.style.setProperty("--preview-room",room+"px");
+    if (full) frame?.fitLock?.(false);
+    const chrome = Math.max(0,viewer.offsetHeight - body.offsetHeight) + (body.offsetHeight - body.clientHeight);
+    const padding = getComputedStyle(body);
+    const cap = Math.max(48, room-chrome-parseFloat(padding.paddingTop)-parseFloat(padding.paddingBottom)-2);
+    viewer.style.setProperty("--preview-content",cap+"px");
+    frame?.contentWindow?.postMessage({type:"marui-fit",height:full?0:cap},"*");
+  }
+  viewer.fitPreview = fit;
+  if (!secure) previewSize.observe(viewer);
   let inlineHeight;
   let chatScrollTop;
   let observer;
@@ -2716,6 +2756,7 @@ function addPreviewViewer(entry, label, media, secure) {
     viewer.removeAttribute("role");
     viewer.classList.add("is-full");
     viewer.showModal();
+    fit();
     activePreview = { restore };
     pushModalHistory("card-preview");
     body.scrollTop = 0;
@@ -2737,6 +2778,7 @@ function addPreviewViewer(entry, label, media, secure) {
     // Restore the inline geometry before releasing the slot. Otherwise the browser
     // anchors the message using the frame's still-current full-screen height.
     if (frame) frame.style.height = inlineHeight;
+    fit();
     entry.style.removeProperty("height");
     if (viewer.isConnected) {
       el("history").scrollTop = chatScrollTop;
@@ -3218,7 +3260,8 @@ async function retryFailedTurn(turn, input, failedRow, assistantArticle) {
       renderDetails();
     }
     const next = await api(base + "/turns/" + encodeURIComponent(turn.turn_id) + "/retry", "POST", undefined,
-      { "Idempotency-Key": newRequestId() });
+      { "Idempotency-Key": intentTimeline.enabled(selected) ? "retry-"+turn.turn_id : newRequestId() });
+    const anchor = token === viewToken ? intentTimeline.replaceSlot(turn.turn_id) : null;
     markTurnRetried(turn.turn_id);
     if (failedRow?.isConnected) failedRow.remove();
     if (assistantArticle?.isConnected) assistantArticle.remove();
@@ -3229,8 +3272,15 @@ async function retryFailedTurn(turn, input, failedRow, assistantArticle) {
       textEl = appendMessage("assistant", "");
     }
     sending = false;
+    if (anchor && userEl) {
+      anchor.before(userEl);
+      if (userEl._attachedMedia) anchor.before(userEl._attachedMedia);
+      anchor.before(textEl.parentElement);
+      anchor.remove();
+      followLatest = false;
+    }
     void startBackgroundTurn(sid, next.turn_id, next.status,
-      { ...input, intent_parent: next.intent_parent || input.intent_parent }, { userEl, textEl });
+      { ...input, intent_parent: next.intent_parent || turn.intent_parent || input.intent_parent }, { userEl, textEl });
   } catch (error) {
     if (error.status === 401) top.location.reload();
     else showFeedback(describe(error), true);
@@ -3432,6 +3482,7 @@ function showTurnOutcome(text, turn, input, userArticle = null) {
     if (turn.status === "cancelled") text.append(node("p", "muted", "예약 실행이 취소됐습니다."));
     return;
   }
+  if (userArticle?._intent?.group && intentTimeline.enabled(selected)) return;
   const hasAssistantBody = Boolean(messageSources.get(text) || turn.message?.images?.length
     || turn.message?.attachments?.length || details.length);
   const badge = node("span", "send-failure");
@@ -3944,7 +3995,7 @@ async function loadInstantPage(token, before = null) {
 function renderHistoryPage(history, sid, fragment = null, older = false) {
   const restoredRequests = new Set();
   const renderedTurnIds = new Set();
-  for (const turn of history) {
+  for (const turn of intentTimeline.ordered(history)) {
     if (turn.turn_id && retriedTurns.has(turn.turn_id)) continue;
     if (turn.turn_id) renderedTurnIds.add(turn.turn_id);
     if (turn.external_request_id) restoredRequests.add(turn.external_request_id);
@@ -4178,6 +4229,7 @@ async function openSession(id) {
   remember(selected);
   const historyInfo = await loadHistory(token);
   if (token !== viewToken || historyInfo === null) return;
+  intentTimeline.enter();
   renderFirstSetup(session.first_setup, id);
   const { restoredRequests, renderedTurnIds } = historyInfo;
   if (isServiceChannel()) return;
@@ -4262,6 +4314,7 @@ function newSession({ keepSidebar = false } = {}) {
   syncSessionHistory();
   agentOptions = [];
   clearTranscript();
+  intentTimeline.enter();
   if (!keepSidebar) closeSidebar();
   refreshPromptPlaceholder();
   setModelControls();
@@ -5429,6 +5482,8 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
   }
 }
 
+// Keep one receipt per unsent draft when a network error leaves delivery uncertain.
+const uncertainDrafts = new Map();
 async function sendMessage(message, { keepOpen = false, clarificationTurn = null, topicParent = null } = {}) {
   if (sending) return;
   const files = clarificationTurn || topicParent ? [] : attachments;
@@ -5499,7 +5554,27 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     intentTimeline.prepare(payload,targetSession,topicParent);
     if (autoTitle) payload.auto_title = true;
     if (files.length) payload.attachments = files;
-    const turn = await api(sessionPath(targetSession.session_id) + "/chat", "POST", chatPayload(payload), { "Idempotency-Key": newRequestId() });
+    const slot = targetSession.session_id+":"+(topicParent||"new");
+    const previous = payload.show_intent && uncertainDrafts.get(slot);
+    const same = previous && previous.message===message && previous.planMode===planMode &&
+      previous.files.length===files.length && files.every((file,i)=>file===previous.files[i]);
+    const receipt = same ? previous.receipt : newRequestId();
+    if (same && previous.autoTitle) payload.auto_title=true;
+    let turn;
+    try {
+      turn = await api(sessionPath(targetSession.session_id) + "/chat", "POST", chatPayload(payload),
+        { "Idempotency-Key": receipt });
+      uncertainDrafts.delete(slot);
+    } catch (error) {
+      if (!payload.show_intent || error.status===401) throw error;
+      const unknown = !error.status || error.status>=500;
+      if (unknown) uncertainDrafts.set(slot,{message,planMode,files:files.slice(),receipt,autoTitle:payload.auto_title});
+      if (token===viewToken) {
+        const label = unknown ? "전송 결과 확인 필요" : "전송 실패";
+        showFeedback(label+" · 초안 유지 · "+describe(error),true);
+      }
+      return false;
+    }
     if (autoTitle) void watchTitle(targetSession.session_id);
     if (!clarificationTurn && !topicParent && token === viewToken) {
       if (intentTimeline.enabled(targetSession)) {

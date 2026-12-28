@@ -39,6 +39,8 @@
         if (msg.type === "marui-card-theme") {
           theme = msg;
           paint();
+        } else if (msg.type === "marui-fit") {
+          frame().postMessage(msg, "*");
         } else if (msg.type === "marui-action-result") {
           frame().postMessage(msg, "*");
         } else if (reply && msg.sequence === sequence) {
@@ -53,6 +55,9 @@
     if (event.source !== frame() || event.origin !== "null") return;
     const d = event.data;
     if (d?.type === "marui-preview-height" && Number.isSafeInteger(d.height) && d.height > 0) {
+      const iframe = document.querySelector("iframe");
+      iframe.inert = d.locked === true;
+      document.body.onclick = iframe.inert ? () => channel?.postMessage('{"method":"expand"}') : null;
       height = Math.min(d.height,1800);
       if (channel) channel.postMessage(JSON.stringify({method:"height",height}));
       return;

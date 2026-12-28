@@ -2476,8 +2476,7 @@ dialog.preview-viewer:not(.is-full) > .preview-body {
 /* Bound only inline visualizations. A modal keeps the same mounted document. */
 dialog.preview-viewer.bounded-preview:not(.is-full) {
   box-sizing:border-box;
-  max-width:100vmin; max-height:100vmin;
-  max-width:100dvmin; max-height:100dvmin;
+  max-width:100%; max-height:var(--preview-room,75dvh);
   display:flex; flex-direction:column;
 }
 dialog.preview-viewer.bounded-preview:not(.is-full) > .preview-body {
@@ -3614,3 +3613,25 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-follow .intent-tools {display:none}
 .intent-follow .intent-original {border:0;margin:0}
 .intent-mark {top:.94rem}
+
+.bounded-preview:not(.is-full) .preview-body :is(img,video).reply-preview {max-height:var(--preview-content,65dvh);object-fit:contain}
+.bounded-preview:not(.is-full):has(.preview-lock) {position:relative}
+.preview-lock:not([hidden]) {position:absolute;inset:0;display:grid;align-items:end;justify-content:center;
+  color:var(--primary);background:transparent;border:none;cursor:pointer;font:inherit}
+.preview-lock:hover {text-decoration:underline}
+
+.intent-recovery {position:relative; z-index:2; display:flex; align-items:center; flex-wrap:wrap;
+  gap:.15rem .8rem; padding:0 .85rem .15rem 2.35rem; font-size:.83rem; color:var(--secondary-soft-readable)}
+.intent-recovery span {margin-right:auto}
+.intent-recovery.cancelled {color:var(--text-muted)}
+.intent-recovery.failed,.intent-issue {color:var(--danger)}
+.intent-recovery button {font:inherit;cursor:pointer;color:var(--primary);background:none;border:none;box-shadow:none;padding:.4rem 0}
+.intent-recovery button:hover {text-decoration:underline}
+.intent-follow .intent-recovery {padding-left:0}
+.attempt-log {font-size:.85rem;color:var(--text-muted)}
+.intent-undo {position:absolute;bottom:6rem;left:50%;transform:translateX(-50%);z-index:12;
+ background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border);border-radius:1.4rem;padding:.7rem 1rem;white-space:nowrap}
+@media(hover:hover) {
+ .intent-recovery .intent-delete {opacity:0}
+ .intent-card:hover .intent-delete,.intent-recovery:focus-within .intent-delete {opacity:1}
+}

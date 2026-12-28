@@ -714,6 +714,7 @@ final class Chat {
             }
         }
         if (!topics.enabled()) collapse(false);
+        else topics.open(topics.hasDraft());
         files();
         queue();
         bottom();
@@ -967,7 +968,8 @@ final class Chat {
                 e -> {
                     if (alive(stamp)) {
                         sending = false;
-                        status(a.error(e));
+                        String failure = e instanceof Failure f && f.status<500 ? "전송 실패" : "전송 결과 확인 필요";
+                        status((topics.enabled() ? failure+" · 초안 유지 · " : "") + a.error(e));
                         controls();
                     }
                 });
@@ -1056,15 +1058,24 @@ final class Chat {
         String p = turn(t);
         int stamp = generation;
         if (sending) return;
+        String retryKey = !verb.equals("retry") ? null : topics.enabled()
+                ? "retry-"+str(t,"turn_id") : uid();
         sending = true;
         controls();
         a.run(
                 () ->
                         a.api.request(
-                                p + "/" + verb, "POST", null, verb.equals("retry") ? uid() : null),
+                                p + "/" + verb, "POST", null, retryKey),
                 result -> {
                     if (!alive(stamp)) return;
                     sending = false;
+                    if (verb.equals("retry") && topics.enabled() && result.has("turn_id")) {
+                        transcript.upsert(result,true);
+                        queue();
+                        controls();
+                        if (RunWatcher.pending(result)) watch(str(result,"turn_id"));
+                        return;
+                    }
                     if (verb.equals("retry")) replace(str(t, "turn_id"));
                     JSONArray ids = arr(result, "superseded_turn_ids");
                     for (int i = 0; i < ids.length(); i++) replace(ids.optString(i));

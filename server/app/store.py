@@ -1194,7 +1194,7 @@ class Store:
             if "topic_no" not in turn_cols:
                 await self.run("ALTER TABLE turns ADD COLUMN topic_no INTEGER")
             await self.run("CREATE INDEX IF NOT EXISTS turn_topic ON turns(session_id,topic_no)")
-            for field in ("intent_chip", "intent_parent"):
+            for field in ("intent_chip", "intent_parent", "intent_attempts"):
                 if field not in turn_cols:
                     await self.run(f"ALTER TABLE turns ADD COLUMN {field} TEXT")
             if "display_input" not in turn_cols:

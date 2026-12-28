@@ -564,8 +564,8 @@ public class PreviewTest {
         card.root.measure(View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         card.root.layout(0,0,card.root.getMeasuredWidth(),card.root.getMeasuredHeight());
-        assertEquals(390,card.root.getWidth());
-        assertEquals(390,card.root.getHeight());
+        assertEquals(800,card.root.getWidth());
+        assertEquals(card.root.inlineLimit(),card.root.getHeight());
         assertTrue(((View)card.inline.getParent()).canScrollVertically(1));
         card.root.findViewById(R.id.previewExpand).performClick();
         assertTrue(card.expanded.isFullscreen(844));

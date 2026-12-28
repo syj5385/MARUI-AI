@@ -84,6 +84,39 @@ public class IntentTimelineTest {
         }
     }
 
+    @Test public void cancelledRepliesAndRetryStayInPlace() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            a.account=a.getSharedPreferences("failed-row-test",0);
+            a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+            Chat c=a.primary;
+            Transcript tr=c.transcript;
+            tr.clear();
+            JSONObject question=obj("content","조회");
+            tr.upsert(obj("turn_id","root","input",question,"status","completed"),false);
+            tr.upsert(obj("turn_id","stop","intent_parent","root","input",question,"status","cancelled"),false);
+            tr.upsert(obj("turn_id","other","input",question,"status","failed"),false);
+            Transcript.Cell cell=tr.onCreateViewHolder(c.list,0);
+            tr.onBindViewHolder(cell,0);
+            assertNotNull(Transcript.childRow(cell.itemView,"stop"));
+            assertNotNull(((MessageLayout)Transcript.childRow(cell.itemView,"stop")).dismissFailure);
+            tr.onBindViewHolder(cell,2);
+            MessageLayout row=(MessageLayout)cell.itemView;
+            assertTrue(row.hiddenAnswer);
+            assertNotNull(row.dismissFailure);
+            row.dismissFailure.run();
+            assertTrue(IntentTimeline.hidden(c,tr.items.get(2)));
+            tr.upsert(obj("turn_id","again","intent_parent","root","input",question,"status","completed",
+                    "intent_attempts",new JSONArray().put(obj("turn_id","stop","status","cancelled"))),false);
+            assertEquals(3,tr.items.size());
+            assertEquals(1,tr.find("again"));
+            assertEquals(0,tr.owner(1));
+            tr.onBindViewHolder(cell,0);
+            assertNotNull(Transcript.childRow(row,"again"));
+            assertNull(row.dismissFailure);
+        }
+    }
+
     @Test public void threadInputsAndTwoStepBack() throws Exception {
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a=controller.get();
@@ -98,8 +131,7 @@ public class IntentTimelineTest {
             Chat c=a.primary;
             c.open(ConversationTest.second);
             ConversationTest.await(()->ConversationTest.second.equals(c.sid()) && c.send.isEnabled());
-            assertEquals(View.VISIBLE,c.topics.pencil.getVisibility());
-            c.topics.pencil.performClick();
+            assertEquals(View.GONE,c.topics.pencil.getVisibility());
             assertTrue(c.collapsed && c.topics.showing);
             assertFalse(c.prompt.hasFocus());
             c.expand();
