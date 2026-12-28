@@ -64,8 +64,6 @@ public final class MessageLayout extends LinearLayout {
         }
     }
 
-    private final android.graphics.Paint stroke = new android.graphics.Paint();
-
     void pinHeader() {
         if (rail == null) return;
         View header = findViewById(R.id.intentHeader);
@@ -77,17 +75,6 @@ public final class MessageLayout extends LinearLayout {
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed,l,t,r,b);
         pinHeader();
-    }
-
-    @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
-        super.dispatchDraw(canvas);
-        if (rail == null) return;
-        stroke.setColor(androidx.core.graphics.ColorUtils.blendARGB(rail.bgBase,rail.primary,.32f));
-        stroke.setStrokeWidth(rail.dp(1.5f));
-        float x = rail.dp(IntentTimeline.AXIS_DP);
-        View header = findViewById(R.id.intentHeader);
-        float end = hiddenAnswer ? header.getY() + header.getHeight() : getHeight();
-        canvas.drawLine(x, header.getY() + header.getPaddingTop() + rail.dp(27), x, end, stroke);
     }
 
     private int percent = 80;

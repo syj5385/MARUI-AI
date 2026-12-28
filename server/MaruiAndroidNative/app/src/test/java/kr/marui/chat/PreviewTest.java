@@ -611,6 +611,24 @@ public class PreviewTest {
     }
 
     @Test
+    public void recycledTableIntroStartsAtTheFirstLine() {
+        LinearLayout parent = new LinearLayout(a);
+        MarkdownBlocks.add(a,parent,"긴 답변\n".repeat(40),16);
+        LinearLayout blocks = (LinearLayout)parent.getChildAt(0);
+        TextView intro=(TextView)blocks.getChildAt(0);
+        for (int size : new int[]{12,16,24}) {
+            intro.scrollTo(0,a.theme.dp(4));
+            MarkdownBlocks.bind(a,blocks,"**주말에는 추위가 이어질** 전망이에요.\n\n|날짜|날씨|\n|---|---|\n|1/2|맑음|",size);
+            blocks.measure(View.MeasureSpec.makeMeasureSpec(a.theme.dp(320),View.MeasureSpec.EXACTLY),0);
+            blocks.layout(0,0,blocks.getMeasuredWidth(),blocks.getMeasuredHeight());
+            assertTrue(blocks.getChildAt(1) instanceof MarkdownTable);
+            assertEquals(0,intro.getScrollY());
+            assertTrue(intro.getBaseline()+intro.getPaint().getFontMetricsInt().top>=0);
+            assertTrue(intro.getBottom()<=blocks.getChildAt(1).getTop());
+        }
+    }
+
+    @Test
     public void ledgerTablesStayAlignedAsCardWidthChanges() throws Exception {
         String answer =
                 "회계기간은 **11월 21일~12월 20일**입니다.\n거래원장의 "
