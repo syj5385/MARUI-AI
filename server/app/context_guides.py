@@ -90,9 +90,10 @@ def phase(turn):
     text = turn["phase_guidance"]
     guides = turn.get("_guides", {})
     if "plan" in guides and text.startswith(guides["plan"]):
+        from .chat_plan import AUTO_PLAN
         text = (
-            "Gateway execution protocol for THIS turn. Handle one general request directly. "
-            "For compound requests read guide plan first for the current "
+            "Gateway execution protocol for THIS turn. " + AUTO_PLAN +
+            "Only when planning read guide plan first for the current "
             "JSON execution_plan schema and destinations. No premature execution or invented routing. "
             "Respect opt-outs, user preferences and required approvals. Current turn: "
             + turn["turn_id"] + " " + text[len(guides["plan"]):])
