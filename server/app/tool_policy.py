@@ -295,6 +295,26 @@ def search_metadata(script):
             "context": skill_format.description(script.skill)}
 
 
+def candidate_catalog(links, config):
+    """Only unique names of deferred general tools can be suggested by name."""
+    from collections import Counter
+    counts = Counter(item["name"] for item in links.values())
+    catalog, refs = [], {}
+    remaining = EXECUTION_BYTES
+    for item in links.values():
+        name, tid = item["name"], item["id"]
+        if (counts[name] != 1 or "general" not in rule(config, tid)["links"]
+                or mode(config, tid, "general") != "on_demand"):
+            continue
+        entry = {"name": name, "description": item["search"]["description"][:160]}
+        size = len(encoded(entry).encode()) + 2
+        if size <= remaining:
+            catalog.append(entry)
+            refs[name] = (tid, item["version"])
+            remaining -= size
+    return catalog, refs
+
+
 class Dispatch:
     """Freeze alias-to-ID mappings for a turn and recheck live bindings before each call."""
     def __init__(self, db, owner, channel, config, specs, scripts=None, service_stamp=None, backend="codex", request=None, authoring=None):
@@ -573,6 +593,21 @@ class Dispatch:
                 return await self.execution_results(primary, related)
             return True, encoded({"tools": primary + related})
         return await self.dispatch_tool(name, args, invoke)
+
+    async def suggested_tools(self, refs):
+        """Hints use the same live version, permissions and size budget as tool_search."""
+        if self.channel != "general":
+            return []
+        summaries = []
+        for tid, version in refs[:EXECUTION_LIMIT]:
+            item = self.discover.get(tid)
+            if item and item.version == version:
+                summaries.append(dict(tool_id=tid, version=version, mode=item.mode,
+                                      name=item.spec["name"], description=item.spec["description"][:360]))
+        if not summaries:
+            return []
+        ok, raw = await self.execution_results(summaries)
+        return json.loads(raw)["tools"] if ok else []
 
     async def execution_results(self, summaries, related=()):
         """Expand a bounded set using the same checks as standalone description."""
