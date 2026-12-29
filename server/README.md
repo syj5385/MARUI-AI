@@ -2,6 +2,10 @@
 
 [R-7 일반 대화 검증 결과](docs/R7_VALIDATION.md) · [50문항 비교 대시보드](docs/R7_DASHBOARD.html)
 
+[R-8 Plan 인식과 가계부 조회 검증](docs/R8_VALIDATION.md) · [가계부 10문항 비교](docs/R8_BUDGET.csv)
+
+일반 대화에서 진행 안내 뒤에 여러 줄로 작성된 Plan도 기존 승인 설정에 따라 처리합니다. 가계부 스킬의 [사용 지침 예시](examples/skill-guides/budget/references/tool-usage.md)는 저장 도구가 검증한 위치와 내역을 재사용하고, 확인할 수 없는 저장 결과는 미확인으로 안내합니다. 기존 키에는 예시 파일이 자동으로 설치되지 않습니다.
+
 ## 일반 대화 저장 구조와 업그레이드
 
 Gateway DB 버전 59부터 스킬별 설정은 키 소유자와 스킬 ID 단위로 저장합니다. 스킬 이름을 바꿔도 설정은 유지됩니다. 스킬을 삭제하면 해당 설정이 삭제되며, 같은 이름의 새 스킬로 자동 이전되지 않습니다. [설정 이전과 검증 기록](docs/R5_SKILL_SETTINGS.md)을 참고하세요.

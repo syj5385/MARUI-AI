@@ -1370,9 +1370,10 @@ async def test_clarification_waits_and_accepts_one_reply(server, plan_mode):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("approve_first", [True, False])
-async def test_general_execution_plan(server, approve_first):
+@pytest.mark.parametrize("prompt", ["test-approved-plan", "test-progress-plan"])
+async def test_general_execution_plan(server, approve_first, prompt):
     path = await session(server)
-    response = await server.post(path + "/chat", headers=KEY, json={"message":"test-approved-plan","plan_mode":approve_first})
+    response = await server.post(path + "/chat", headers=KEY, json={"message":prompt,"plan_mode":approve_first})
     assert response.status_code == 200, response.text
     turn = response.json()
     url = path + "/turns/" + turn["turn_id"]

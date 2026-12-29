@@ -1044,10 +1044,16 @@ for line in sys.stdin:
                     "preview":"{{step:1}} {{step:2}}","tasks":[
                     {"source":text,"request":"문서 충돌 단계","approach":"문서 변경","after":[]},
                     {"source":text,"request":"write a short greeting","approach":"결과 보고","after":[1]}]})
-            elif text == "test-approved-plan":
+            # Plan fixture extension point
+            elif text in ("test-approved-plan", "test-progress-plan"):
                 answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["인사"], "preview": "- {{step:1}}", "tasks": [
                     {"source": text,
                      "approach": "짧은 인사말을 작성합니다.", "request": "write a short greeting", "after": []}]})
+                if text == "test-progress-plan":
+                    event("item/agentMessage/delta", threadId=thread, turnId=turn, itemId="progress", delta="계획을 정리합니다.")
+                    event("item/completed", threadId=thread, turnId=turn,
+                          item={"id":"progress", "type":"agentMessage", "phase":"commentary", "text":"계획을 정리합니다."})
+                    answer = json.dumps(json.loads(answer), indent=2)
             elif text.startswith('{"original"') and "write a short greeting" in text:
                 answer = "최종 인사입니다."
             elif text == "test-multipart-markdown":

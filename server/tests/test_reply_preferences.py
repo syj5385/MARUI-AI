@@ -28,7 +28,8 @@ def with_backend(server, tmp_path):
                 assert "USER.md" in instruction and "registered_previews" in instruction
                 assert document_snapshots[thread]["USER.md"] == "개인 선호 확인"
             elif instruction.startswith(("Execute this approved"''')
-    target = '            elif text == "test-approved-plan":'
+    target = "            # Plan fixture extension point"
+    assert src.count(target) == 1
     fake.write_text(src.replace(target, r'''            elif text.startswith("plan-card-"):
                 answer = json.dumps({"execution_plan":plan_turns.pop(thread),"deliverables":["자료"],
                     "preview":"{{step:1}}","tasks":[{"source":text,

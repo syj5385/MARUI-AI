@@ -374,7 +374,10 @@ class Gateway:
         if state != "completed" and turn.get("plan_mode"):
             async with self.db.tx():
                 await self.db.run("DELETE FROM chat_plans WHERE turn_id=? AND phase='planning'", (turn["turn_id"],))
-        raw = (fields.get("output") or "").strip()
+        # Parse only the final reply when the provider marked commentary.
+        # Keep the original output and boundary for normal chat responses.
+        output = fields.get("output") or ""
+        raw = output.removeprefix(turn.get("progress_prefix") or "").strip()
         planning = state == "completed" and turn.get("plan_mode") is not None
         payload = chat_plan.response_payload(turn, raw) if planning else None
         if planning and chat_plan.clarification(raw):

@@ -127,7 +127,7 @@ def response_payload(turn, raw):
     if raw.startswith("{") and '"execution_plan"' in raw[:120]:
         return raw
     # Codex may introduce the final protocol message with a progress update.
-    header = r'^[ \t]*\{[ \t]*"execution_plan"[ \t]*:[ \t]*' + re.escape(json.dumps(turn["turn_id"]))
+    header = r'^[ \t]*\{[ \t\r\n]*"execution_plan"[ \t\r\n]*:[ \t\r\n]*' + re.escape(json.dumps(turn["turn_id"]))
     match = re.search(header, raw, re.MULTILINE)
     return raw[match.start():] if match else None
 
