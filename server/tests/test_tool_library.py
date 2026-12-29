@@ -202,6 +202,9 @@ async def test_json_reference_loss_rejected_before_invocation(server, channel):
     ok, raw = await dispatch.call("tool_describe", {"tool_id": "gateway.general_fact_lookup"}, invoke)
     assert ok and isinstance(raw, str)
     d = json.loads(raw)
+    search = {"query": "general_fact_lookup", "detail": "execution"}
+    ok, raw = await dispatch.call("tool_search", search, invoke)
+    assert ok and json.loads(raw)["tools"] == [d]
     inputs = {"query": "private-input"}
     # JS omits both undefined fields when serializing a reference read from a string.
     ok, raw = await dispatch.call("tool_call", {"arguments": inputs}, invoke)
@@ -223,3 +226,39 @@ async def test_json_reference_loss_rejected_before_invocation(server, channel):
     assert not calls
     assert (await dispatch.call("tool_call", ref | {"arguments": inputs}, invoke))[0]
     assert calls == [("general_fact_lookup", inputs)]
+
+
+@pytest.mark.asyncio
+async def test_execution_search_budgets_and_live_access(server, monkeypatch):
+    from app import tool_policy
+
+    db = server.gateway.db
+    specs = [dict(name=f"demo{i}", description="demo", inputSchema={"type": "object"})
+             for i in range(4)]
+    dispatch = tool_policy.Dispatch(db, "first", "general", await tool_policy.settings(db, "first"), specs)
+
+    async def search(**options):
+        ok, raw = await dispatch.call("tool_search", options, None)
+        assert ok
+        return json.loads(raw)["tools"]
+
+    summaries = await search()
+    assert summaries == await search(detail="summary")
+    assert len(summaries) == 4 and all("input_schema" not in s for s in summaries)
+    assert not (await dispatch.call("tool_search", {"detail": "invalid"}, None))[0]
+    assert await search(query="absent", detail="execution") == []
+    results = await search(detail="execution")
+    assert all(r["input_schema"] == {"type":"object"} for r in results[:3])
+    assert results[3] == summaries[3] | {"detail_omitted":"limit"}
+    monkeypatch.setattr(tool_policy, "EXECUTION_BYTES", 1)
+    small = await search(query="demo0", detail="execution")
+    assert small == [summaries[0] | {"detail_omitted":"size"}]
+    tid = summaries[0]["tool_id"]
+    ok, raw = await dispatch.call("tool_describe", {"tool_id": tid}, None)
+    assert ok and "input_schema" in json.loads(raw)
+    async with db.tx():
+        await db.run("INSERT INTO tool_rules VALUES(?,?,?)",
+                     ("first", 1, json.dumps({tid: {"general": "disabled"}})))
+    assert await search(query="demo0", detail="execution") == []
+    ok, raw = await dispatch.execution_results(summaries[:1])
+    assert not ok and json.loads(raw)["error"] == "tool_disabled"

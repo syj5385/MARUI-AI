@@ -115,7 +115,7 @@ async def test_card_restart_and_instructions(tmp_path):
     from app import keys, first_setup, context_guides, markdown_edit
     from app.general_context import (
         MEMORY_SEARCH_REVISION, MEMORY_SEARCH_RULE, MEMORY_TOOL_ORDER_REVISION, MEMORY_TOOL_ORDER_RULE,
-        MEMORY_SECTION_REVISION, MEMORY_SECTION_RULE, MEMORY_GUIDE, THREAD_REVISION, THREAD_RULE,
+        MEMORY_SECTION_REVISION, MEMORY_SECTION_RULE, MEMORY_GUIDE, THREAD_REVISION, THREAD_RULE, EXECUTION_SEARCH_RULE,
     )
     from app.store import Store
     db = Store(tmp_path)
@@ -134,6 +134,7 @@ async def test_card_restart_and_instructions(tmp_path):
                 core = context_guides.prepare(turn, saved[owner], [spec])
                 assert MEMORY_SEARCH_RULE in core
                 assert core.splitlines().count(THREAD_RULE) == 1
+                assert core.splitlines().count(EXECUTION_SEARCH_RULE) == 1
                 assert markdown_edit.MEMORY_LOOKUP in spec["description"]
                 assert "defaults" in await first_setup.view(db,owner)
                 await first_setup.save(db,owner,first_setup.Submission(name="나비"))
@@ -152,6 +153,8 @@ async def test_card_restart_and_instructions(tmp_path):
                          (owner, MEMORY_SECTION_REVISION))
             await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
                          (owner, THREAD_REVISION))
+            await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
+                         (owner, "execution-search-v1"))
         await db.close()
         await db.open()
         upgraded = db.general_context.instructions(owner)
@@ -161,6 +164,7 @@ async def test_card_restart_and_instructions(tmp_path):
         assert upgraded.splitlines().count(MEMORY_TOOL_ORDER_RULE) == 1
         assert upgraded.splitlines().count(MEMORY_SECTION_RULE) == 1
         assert upgraded.splitlines().count(THREAD_RULE) == 1
+        assert upgraded.splitlines().count(EXECUTION_SEARCH_RULE) == 1
         saved[owner] = upgraded
         await db.close()
         await db.open()

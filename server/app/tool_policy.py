@@ -195,6 +195,11 @@ def denied(code="tool_not_allowed"):
     return False, encoded({"error": code})
 
 
+# Bound the extra context and the number of live catalog lookups per search.
+EXECUTION_LIMIT = 3
+EXECUTION_BYTES = 12_288
+
+
 class Dispatch:
     """Freeze alias-to-ID mappings for a turn and recheck live bindings before each call."""
     def __init__(self, db, owner, channel, config, specs, scripts=None, service_stamp=None, backend="codex", request=None, authoring=None):
@@ -404,7 +409,9 @@ class Dispatch:
             return await self.session_call("tool_call",dict(tool_id=tid,version=version,arguments=args),direct=True)
         if name == "tool_search":
             query,scope = args.get("query",""),args.get("scope","available")
-            if (set(args)-{"query","scope"} or not isinstance(query,str) or len(query)>200
+            detail = args.get("detail", "summary")
+            if (set(args)-{"query","scope","detail"} or not isinstance(query,str) or len(query)>200
+                    or detail not in ("summary", "execution")
                     or scope not in ("available","direct","on_demand")):
                 return denied("invalid_tool_arguments")
             result = []
@@ -457,7 +464,34 @@ class Dispatch:
                     summary["direct_name"]=alias
                 if query.strip().casefold() in (" ".join(summary.values())+" "+script.entry["description"]+" "+skill_format.description(script.skill)).casefold():
                     result.append(summary)
+            if detail == "execution":
+                return await self.execution_results(result)
             return True, encoded({"tools":result})
+        return await self.dispatch_tool(name, args, invoke)
+
+    async def execution_results(self, summaries):
+        """Expand a bounded set using the same checks as standalone description."""
+        remaining = EXECUTION_BYTES
+        for index, summary in enumerate(summaries):
+            if index >= EXECUTION_LIMIT:
+                summary["detail_omitted"] = "limit"
+                continue
+            # Search releases the DB lock before the live lookup. Never mix versions.
+            ok, raw = await self.dispatch_tool("tool_describe", {"tool_id": summary["tool_id"]}, None)
+            if not ok:
+                return False, raw
+            details = json.loads(raw)
+            if details["version"] != summary["version"] or details["mode"] != summary["mode"]:
+                return denied("tool_version_changed")
+            size = len(raw.encode("utf-8"))
+            if size > remaining:
+                summary["detail_omitted"] = "size"
+                continue
+            summaries[index] = details
+            remaining -= size
+        return True, encoded({"tools": summaries})
+
+    async def dispatch_tool(self, name, args, invoke):
         if name in library.COMMON_NAMES:
             if detail := library.common_error(name, args):
                 return False, encoded({"error": "invalid_tool_arguments", "detail": detail})
