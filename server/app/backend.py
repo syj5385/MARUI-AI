@@ -330,6 +330,11 @@ class Codex:
                 await self.connection.start()
                 self.restarts = 0
                 self.retry_at = 0
+            except asyncio.CancelledError:
+                # A cancelled prefetch must never publish a half-initialized connection.
+                partial, self.connection = self.connection, None
+                await partial.stop()
+                raise
             except (OSError, BackendError):
                 await self.connection.stop()
                 self.connection = None

@@ -1280,8 +1280,25 @@ class Gateway:
                     await self.db.run("UPDATE turns SET status='failed' WHERE turn_id=? AND status='completed'",
                                       (turn["turn_id"],))
 
+    async def prepare_general_inputs(self, turn):
+        """Read only prior turns. Selected memory and all permissions stay on the main path."""
+        from .schedules import recent_notifications
+        started = time.monotonic()
+        if self.codex.connection is None and self.codex.live:
+            try:
+                await self.codex.get()
+            except BackendError:
+                pass  # Normal thread creation handles availability and backoff.
+        messages = await self.recent_user_inputs(turn)
+        notifications = await recent_notifications(self.db, turn)
+        async with self.db.lock:
+            files = await reply_views.recent_files(self.db, turn)
+        preflight.elapsed(turn, "main_prefetch_ms", started)
+        return messages, notifications, files
+
     async def execute(self, turn):
-        from .schedules import handle_chat, recent_notifications
+        from .schedules import handle_chat, recent_notifications, lean_chat
+        prefetch = None
         turn["_aux_usage"] = {}
         turn_id = turn["turn_id"]
         try:
@@ -1308,10 +1325,18 @@ class Gateway:
                 async with self.db.tx():
                     await self.finish(turn, "failed", error=code, http_status=getattr(exc, "status", 503))
                 return
+            prepared = None
+            if ("_preflight" in turn and not turn.get("secure_resume") and lean_chat(turn)
+                    and general_session_message(turn) is not None):
+                prefetch = asyncio.create_task(self.prepare_general_inputs(turn))
             if not turn.get("secure_resume") and await handle_chat(self, turn):
                 return
             turn.pop("_classifier_epoch", None)
-            turn["notification_context"] = await recent_notifications(self.db, turn)
+            if prefetch is not None:
+                waiting = time.monotonic()
+                prepared = await prefetch
+                preflight.elapsed(turn, "main_prefetch_wait_ms", waiting)
+            turn["notification_context"] = prepared[1] if prepared else await recent_notifications(self.db, turn)
             if turn.get("automation_kind") == "ai":
                 async with self.db.lock:
                     turn["requested_alert"] = bool(await self.db.one(
@@ -1347,7 +1372,7 @@ class Gateway:
                     await self.db.event(turn, "plan.preparing")
             if turn.get("plan_mode") is not None:
                 if not turn.get("automation_kind") and general_session_message(turn) is not None:
-                    turn["plan_source_messages"] = await self.recent_user_inputs(turn)
+                    turn["plan_source_messages"] = prepared[0] if prepared else await self.recent_user_inputs(turn)
                 if ("terminal", "dispatch") in chat_plan.service_route_markers(turn):
                     channel = "general"
                     direct = await key_runner.channel_enabled(self.db, turn["owner_id"], channel)
@@ -1434,8 +1459,11 @@ class Gateway:
                     if turn.get("plan_revision_note"):
                         turn["phase_guidance"] += "User plan revision (data): " + encoded(turn["plan_revision_note"])
                 elif personal and not turn["read_only_plan"]:
-                    async with self.db.lock:
-                        export.catalog = await reply_views.recent_files(self.db, turn)
+                    if prepared:
+                        export.catalog = prepared[2]
+                    else:
+                        async with self.db.lock:
+                            export.catalog = await reply_views.recent_files(self.db, turn)
                     turn["preview_runner_connected"] = await key_runner.channel_enabled(
                         self.db, turn["owner_id"], "general")
                     turn["_card_protocol"] = reply_views.guidance(export.catalog)
@@ -1447,6 +1475,9 @@ class Gateway:
             else:
                 await self.execute_agent(turn)
         finally:
+            if prefetch is not None:
+                prefetch.cancel()
+                await asyncio.gather(prefetch, return_exceptions=True)
             preview = turn.pop("_schedule_preview", None)
             if preview is not None:
                 preview.cancel()
