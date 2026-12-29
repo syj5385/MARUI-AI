@@ -1,0 +1,14 @@
+﻿id,scenario,session,elapsed_s,main_calls,aux_calls,total_tokens,cached_input,candidates,actions,verification
+Q51,개인 일정 생성,new,20.945,6,1,130167,117897,calendar_create,markdown_document tool_search calendar_list calendar_create calendar_list,temp_db
+Q52,같은 달 조회,continued,7.817,2,1,53571,50650,calendar_list,calendar_list,temp_db
+Q53,같은 일정 변경,continued,13.403,3,1,84295,80771,calendar_update,calendar_update calendar_list,temp_db
+Q54,같은 일정 삭제,continued,9.183,2,1,63610,60750,calendar_delete,calendar_delete,temp_db
+Q55,예약 조회,new,10.234,2,1,45384,37551,,markdown_document markdown_document schedule_tools,mock_list
+Q56,즉시 알림,new,12.817,3,1,63369,56369,,markdown_document send_notification,mock_queued
+Q57,스킬 작성 템플릿,new,14.593,3,1,76208,47785,tool_develop,tool_describe tool_develop,template_path
+Q58,CSV 합계,new,5.869,1,1,25027,18688,,,sum_42
+Q59,CSV 후속 조회,continued,4.021,1,1,26971,24948,,,value_29
+Q60,보호된 엑셀,new,12.424,3,1,64844,54966,,markdown_document general_fact_lookup tool_secure_input,fixture_ref_mock_card
+Q61,이번 달 카드,new,18.456,3,1,70762,58106,household_sheets,markdown_document markdown_document markdown_document household_sheets,mock_card
+Q62,지난달 후속 카드,continued,10.724,2,1,58003,53073,household_sheets,household_sheets,mock_card
+Q63,지난달 신규 카드,new,18.133,3,1,70310,60603,household_sheets,markdown_document markdown_document markdown_document household_sheets,mock_card
