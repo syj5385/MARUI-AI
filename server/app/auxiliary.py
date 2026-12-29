@@ -97,14 +97,23 @@ async def codex_auxiliary(backend, signal, turn, text, instructions):
     from . import preflight
     snapshot = turn.get("_snapshot")
     cached = backend.connection.classifier_state if snapshot and backend.connection else None
+    preparing = time.monotonic()
+
+    def connected():
+        nonlocal preparing
+        preparing = preflight.elapsed(turn, "schedule_connect_ms", preparing)
+
     if cached:
         conn = await backend.ready()
+        connected()
         if conn.classifier_state is not cached:
             raise BackendError("classifier_context_changed")
         sid, prior = cached
     else:
         conn, sid = await backend.thread(turn["model"], instructions, ephemeral=True,
-                                         dynamic_tools=[], classifier=classifier)
+                                         dynamic_tools=[], classifier=classifier, on_ready=connected if classifier else None)
+        if classifier:
+            preflight.elapsed(turn, "schedule_thread_ms", preparing)
         prior = None
     if snapshot:
         text = preflight.incremental_input(turn["_input"], snapshot, prior)
@@ -119,6 +128,8 @@ async def codex_auxiliary(backend, signal, turn, text, instructions):
 
     conn.tool_handlers[sid] = handle
     try:
+        submitted = time.monotonic()
+        first_delta = None
         result = await conn.call("turn/start", {"threadId": sid, "approvalPolicy": "never",
             "clientUserMessageId": uid("turn"),
             **({"effort": turn["reasoning_effort"]} if turn.get("reasoning_effort") else {}),
@@ -134,6 +145,8 @@ async def codex_auxiliary(backend, signal, turn, text, instructions):
                 compacted = True
             if snapshot and event.get("turnId") and event["turnId"] != result["turn"]["id"]:
                 continue
+            if classifier and method == "item/agentMessage/delta" and event.get("delta") and first_delta is None:
+                first_delta = preflight.elapsed(turn, "schedule_first_delta_ms", submitted)
             if method == "thread/tokenUsage/updated":
                 if usage_meter.sample(meter, event):
                     counts = event.get("tokenUsage") or {}
@@ -163,6 +176,10 @@ async def codex_auxiliary(backend, signal, turn, text, instructions):
                     if item.get("type") == "agentMessage":
                         answers[item["id"]] = item.get("text", "")
                 answer = "\n".join(answers.values()).strip()
+                if classifier:
+                    preflight.elapsed(turn, "schedule_response_ms", submitted)
+                    if first_delta is not None:
+                        preflight.elapsed(turn, "schedule_after_delta_ms", first_delta)
                 completed = True
                 return answer
         raise BackendError("cancelled", 409)

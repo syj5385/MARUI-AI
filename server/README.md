@@ -198,6 +198,18 @@ Codex 일반 대화에서 보조 모델도 Codex일 때 의도 판단에는 키�
 
 `intent_thread_reused`는 해당 요청의 보조 스레드 재사용 여부, `catalog_sent`는 문서 후보 목록 전송 여부입니다. 모델 입력의 캐시 적중 여부는 별도 사용량의 `auxiliary.cached_input_tokens`로 확인합니다. `/v1/metrics`의 `pre_submit_ms`는 수신부터 본 모델 호출 직전, `main_prepare_ms`는 본 모델 준비 시간입니다. `setup_ms`와 `schedule_ms`는 해당 보조 판단 호출 시간이며 `parallel`이면 겹칩니다. `queue_wait_ms`는 DB 등록부터 실행 배정까지이며 기존 `queue_ms`에는 사전 판단이 포함됩니다.
 
+Codex 일반 대화의 `timings`에는 실행한 구간만 밀리초 단위로 추가합니다. 재시도한 구간은 누적합니다. 상위 시간과 하위 시간을 합산하지 마세요.
+
+- `schedule_input_ms`, `classifier_epoch_ms`, `schedule_parse_ms`, `schedule_apply_ms`는 각각 분류 입력 구성, 최초 인증 상태 확인, JSON 검증, 결과 반영입니다. 분류 호출 시간 밖에서 측정합니다.
+- `schedule_ms` 안에서 `schedule_identity_ms`는 분류 실행기 대여 시 인증 확인, `schedule_connect_ms`는 Codex 연결 및 계정 확인, `schedule_thread_ms`는 새 임시 스레드 생성, `schedule_response_ms`는 요청 제출부터 응답 완료까지입니다. 스레드를 재사용하면 생성 시간은 없습니다.
+- 첫 텍스트 조각을 받으면 `schedule_first_delta_ms`와 `schedule_after_delta_ms`로 응답 시간을 나눕니다. 전송과 대기를 포함하며 모델 내부의 첫 토큰 생성 시각은 알 수 없습니다.
+- `main_prepare_ms` 안에서 `main_context_ms`, `main_tools_ms`, `main_thread_ms`, `main_guidance_ms`, `main_inject_ms`는 각각 기억·이전 결과, 도구 준비, 스레드 확보, 지침 구성, 지침 전달에 사용한 시간입니다. 이외의 준비 작업도 상위 시간에 포함됩니다.
+
+Codex 일반 대화에서 새 의도 판단 스레드를 정상적으로 사용한 뒤에는 다음 요청에 대비해 Gateway 전체에서 빈 연결을 최대 하나 더 준비합니다. 준비 중이거나 준비에 실패하면 기존 연결 절차를 따릅니다. 빈 연결에는 스레드와 대화 내용이 없으며 준비 완료 후 120초가 지나면 폐기합니다. 같은 키와 인증 상태에서만 사용할 수 있고 사용 전에 격리와 계정을 다시 확인합니다. 다른 키는 이 연결을 사용하지 않습니다.
+
+- `schedule_prewarmed`는 미리 준비한 빈 연결을 사용한 경우입니다. 새 스레드를 시작하므로 이전 대화의 판단을 이어서 사용하는 `intent_thread_reused`와 구분합니다. 연결을 준비하는 동안에는 모델에 요청을 보내지 않습니다.
+- `main_prefetch_ms`는 분류와 병행한 주 모델 연결 준비 및 직전 메시지·알림·첨부 목록 조회 시간입니다. `main_prefetch_wait_ms`는 분류 후 남은 대기 시간입니다. 두 필드는 `main_prepare_ms` 앞에서 기록하며, 전체 시간에 별도로 더하지 않습니다. 선택한 기억과 이전 서비스 결과 반영, 권한 확인, 스레드 생성 및 지침 전달은 분류 후 진행합니다.
+
 ## 실행 결과 검토와 계획 수정
 
 일반 대화에서 실행 계획의 각 작업 묶음이 끝나면 모델이 결과가 충분한지 확인합니다. 필요하면 공개 자료를 검색하거나 실패 단계를 재시도하고 남은 계획을 수정합니다. 검색 도구와 계정의 기존 승인 조건은 유지됩니다. 도구 없는 추가 분석과 허용된 공개 검색 외에 실행 내용을 바꾸거나 다시 실행할 때는 변경 승인을 요청합니다. 취소해도 끝난 작업은 유지됩니다. 대화에서 계획 검토 기록을 펼쳐 변경 사유를 확인할 수 있습니다.

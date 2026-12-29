@@ -330,6 +330,11 @@ class Codex:
                 await self.connection.start()
                 self.restarts = 0
                 self.retry_at = 0
+            except asyncio.CancelledError:
+                # A cancelled prefetch must never publish a half-initialized connection.
+                partial, self.connection = self.connection, None
+                await partial.stop()
+                raise
             except (OSError, BackendError):
                 await self.connection.stop()
                 self.connection = None
@@ -383,10 +388,12 @@ class Codex:
         return params
 
     async def thread(self, model, instructions=None, *, old=None, fork=False, ephemeral=False, tools=False,
-                     dynamic_tools=None, load_instructions=None, classifier=False):
+                     dynamic_tools=None, load_instructions=None, classifier=False, on_ready=None):
         if classifier and (old or fork or not ephemeral or tools or dynamic_tools or load_instructions):
             raise ValueError("classifier requires a fresh tool-free ephemeral thread")
         conn = await self.ready()
+        if on_ready is not None:
+            on_ready()
         if old and not fork and old in self.loaded:
             return conn, old
         if load_instructions is not None:

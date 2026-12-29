@@ -337,6 +337,185 @@ async def test_incremental_catalog_and_real_reply(server,monkeypatch):
     assert "history" not in seen[-1][1] and "topic_catalog" not in seen[-1][1]
 
 
+async def wait_for_spare(pool):
+    if pool.warming:
+        await asyncio.wait_for(asyncio.shield(pool.warming[1]), 5)
+    assert pool.spare is not None
+    return pool.spare[2]
+
+
+async def test_spare_serves_only_a_fresh_thread_and_keeps_account_checks(server, monkeypatch):
+    first = await setup(server, "general", "done")
+    second = await setup(server, "general", "done")
+    pool = server.gateway.classifiers
+
+    async def ask(path):
+        response = await server.post(path + "/chat", headers=KEY, json={"message": "ping"})
+        assert response.is_success
+        return response.json()["metrics"]
+
+    assert not (await ask(first))["schedule_prewarmed"]
+    spare = await wait_for_spare(pool)
+    assert not spare.loaded and spare.connection.classifier_state is None
+    assert (await ask(first))["intent_thread_reused"]
+    assert pool.spare[2] is spare
+    checks = []
+    original_verify = spare.verify_isolation
+    original_call = spare.connection.call
+
+    async def verify():
+        checks.append("isolation")
+        return await original_verify()
+
+    async def call(method, params=None):
+        checks.append(method)
+        return await original_call(method, params)
+
+    monkeypatch.setattr(spare, "verify_isolation", verify)
+    monkeypatch.setattr(spare.connection, "call", call)
+    metrics = await ask(second)
+    assert metrics["schedule_prewarmed"] and not metrics["intent_thread_reused"]
+    assert metrics["catalog_sent"] and "schedule_thread_ms" in metrics
+    assert checks[:4] == ["isolation", "account/read", "thread/start", "turn/start"]
+    assert pool.idle[("first", "schedule", second.split("/")[-1])][0] is spare
+
+
+async def test_spare_owner_auth_expiry_and_shutdown(server):
+    pool = server.gateway.classifiers
+    stamp = ("first", preflight.auth_revision())
+    pool.replenish("first", stamp)
+    pool.replenish("second", stamp)
+    spare = await wait_for_spare(pool)
+    assert pool.take_spare("second", stamp) is None
+    assert pool.take_spare("first", ("rotated", stamp[1])) is None
+    assert pool.spare is None
+    pool.replenish("first", stamp)
+    pending = await wait_for_spare(pool)
+    assert pool.spare[3].when() - asyncio.get_running_loop().time() <= 120
+    pool.discard_owner("first")
+    assert pool.spare is None
+    pool.replenish("first", stamp)
+    await pool.close()
+    assert not spare.connection.alive and not pending.connection.alive
+    assert not pool.spare and not pool.warming and not pool.retiring
+
+
+async def test_cancelling_connection_start_drops_incomplete_transport(monkeypatch):
+    backend = Codex(["unused"])
+    entered = asyncio.Event()
+    stopped = []
+
+    async def pending(conn):
+        entered.set()
+        await asyncio.Event().wait()
+
+    async def stop(conn):
+        stopped.append(conn)
+
+    monkeypatch.setattr(Connection, "start", pending)
+    monkeypatch.setattr(Connection, "stop", stop)
+    task = asyncio.create_task(backend.get())
+    await asyncio.wait_for(entered.wait(), 3)
+    partial = backend.connection
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert backend.connection is None and stopped == [partial]
+
+
+async def test_unfinished_spare_does_not_block_fresh_request(server, monkeypatch):
+    first = await setup(server, "general", "done")
+    pool = server.gateway.classifiers
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original_get = Codex.get
+
+    async def delayed_get(backend):
+        if pool.warming and asyncio.current_task() is pool.warming[1]:
+            started.set()
+            await release.wait()
+        return await original_get(backend)
+
+    monkeypatch.setattr(Codex, "get", delayed_get)
+    pool.replenish("first", ("first", preflight.auth_revision()))
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        response = await asyncio.wait_for(
+            server.post(first + "/chat", headers=KEY, json={"message": "ping"}), 10)
+        metrics = response.json()["metrics"]
+        assert not metrics["schedule_prewarmed"]
+        assert not metrics["intent_thread_reused"]
+        assert "schedule_response_ms" in metrics
+    finally:
+        release.set()
+
+
+async def test_failed_spare_is_retired_and_replenished(server, monkeypatch):
+    pool = server.gateway.classifiers
+    stamp = ("first", preflight.auth_revision())
+
+    async def fail(backend):
+        raise BackendError("backend_disconnected")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Codex, "get", fail)
+        pool.replenish("first", stamp)
+        await asyncio.wait_for(pool.warming[1], 5)
+    assert not pool.spare and not pool.warming
+    pool.replenish("first", stamp)
+    assert (await wait_for_spare(pool)).connection.alive
+
+
+async def test_main_prefetch_overlaps_intent_without_starting_inference(server, monkeypatch):
+    path = await setup(server, "general", "done")
+    gateway = server.gateway
+    reading, deciding = asyncio.Event(), asyncio.Event()
+    read = gateway.recent_user_inputs
+    classify = preflight.classify
+    calls = 0
+
+    async def history(turn):
+        nonlocal calls
+        calls += 1
+        reading.set()
+        await asyncio.wait_for(deciding.wait(), 5)
+        return await read(turn)
+
+    async def decision(*args, **kwargs):
+        deciding.set()
+        await asyncio.wait_for(reading.wait(), 5)
+        assert not gateway.codex.loaded
+        return await classify(*args, **kwargs)
+
+    monkeypatch.setattr(gateway, "recent_user_inputs", history)
+    monkeypatch.setattr(preflight, "classify", decision)
+    response = await server.post(path + "/chat", headers=KEY, json={"message": "ping"})
+    assert response.is_success and calls == 1
+    metrics = response.json()["metrics"]
+    assert metrics["main_prefetch_ms"] >= 0 and metrics["main_prefetch_wait_ms"] >= 0
+    assert "schedule_response_ms" in metrics
+
+
+async def test_general_phase_metrics_for_new_and_reused_threads(server):
+    path = await setup(server, "general", "done")
+    for reused in (False, True):
+        response = await server.post(path + "/chat", headers=KEY, json={"message": "ping"})
+        assert response.is_success
+        metrics = response.json()["metrics"]
+        assert metrics["intent_thread_reused"] is reused
+        assert ("schedule_thread_ms" in metrics) is not reused
+        for phase in ("schedule_input", "classifier_epoch", "schedule_identity",
+                      "schedule_connect", "schedule_response", "schedule_parse", "schedule_apply",
+                      "main_context", "main_tools", "main_thread", "main_guidance"):
+            assert metrics[phase + "_ms"] >= 0
+        assert metrics["schedule_ms"] + 0.01 >= metrics["schedule_response_ms"]
+        if "schedule_first_delta_ms" in metrics:
+            assert abs(metrics["schedule_first_delta_ms"] + metrics["schedule_after_delta_ms"]
+                       - metrics["schedule_response_ms"]) < 1
+        else:
+            assert "schedule_after_delta_ms" not in metrics
+
+
 async def test_intent_session_isolation_and_retirement(server,monkeypatch):
     a=await setup(server,"general","done")
     b="/v1/sessions/"+(await server.post("/v1/sessions",headers=KEY,json={})).json()["session_id"]

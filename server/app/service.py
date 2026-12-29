@@ -1280,8 +1280,25 @@ class Gateway:
                     await self.db.run("UPDATE turns SET status='failed' WHERE turn_id=? AND status='completed'",
                                       (turn["turn_id"],))
 
+    async def prepare_general_inputs(self, turn):
+        """Read only prior turns. Selected memory and all permissions stay on the main path."""
+        from .schedules import recent_notifications
+        started = time.monotonic()
+        if self.codex.connection is None and self.codex.live:
+            try:
+                await self.codex.get()
+            except BackendError:
+                pass  # Normal thread creation handles availability and backoff.
+        messages = await self.recent_user_inputs(turn)
+        notifications = await recent_notifications(self.db, turn)
+        async with self.db.lock:
+            files = await reply_views.recent_files(self.db, turn)
+        preflight.elapsed(turn, "main_prefetch_ms", started)
+        return messages, notifications, files
+
     async def execute(self, turn):
-        from .schedules import handle_chat, recent_notifications
+        from .schedules import handle_chat, recent_notifications, lean_chat
+        prefetch = None
         turn["_aux_usage"] = {}
         turn_id = turn["turn_id"]
         try:
@@ -1308,10 +1325,18 @@ class Gateway:
                 async with self.db.tx():
                     await self.finish(turn, "failed", error=code, http_status=getattr(exc, "status", 503))
                 return
+            prepared = None
+            if ("_preflight" in turn and not turn.get("secure_resume") and lean_chat(turn)
+                    and general_session_message(turn) is not None):
+                prefetch = asyncio.create_task(self.prepare_general_inputs(turn))
             if not turn.get("secure_resume") and await handle_chat(self, turn):
                 return
             turn.pop("_classifier_epoch", None)
-            turn["notification_context"] = await recent_notifications(self.db, turn)
+            if prefetch is not None:
+                waiting = time.monotonic()
+                prepared = await prefetch
+                preflight.elapsed(turn, "main_prefetch_wait_ms", waiting)
+            turn["notification_context"] = prepared[1] if prepared else await recent_notifications(self.db, turn)
             if turn.get("automation_kind") == "ai":
                 async with self.db.lock:
                     turn["requested_alert"] = bool(await self.db.one(
@@ -1347,7 +1372,7 @@ class Gateway:
                     await self.db.event(turn, "plan.preparing")
             if turn.get("plan_mode") is not None:
                 if not turn.get("automation_kind") and general_session_message(turn) is not None:
-                    turn["plan_source_messages"] = await self.recent_user_inputs(turn)
+                    turn["plan_source_messages"] = prepared[0] if prepared else await self.recent_user_inputs(turn)
                 if ("terminal", "dispatch") in chat_plan.service_route_markers(turn):
                     channel = "general"
                     direct = await key_runner.channel_enabled(self.db, turn["owner_id"], channel)
@@ -1434,8 +1459,11 @@ class Gateway:
                     if turn.get("plan_revision_note"):
                         turn["phase_guidance"] += "User plan revision (data): " + encoded(turn["plan_revision_note"])
                 elif personal and not turn["read_only_plan"]:
-                    async with self.db.lock:
-                        export.catalog = await reply_views.recent_files(self.db, turn)
+                    if prepared:
+                        export.catalog = prepared[2]
+                    else:
+                        async with self.db.lock:
+                            export.catalog = await reply_views.recent_files(self.db, turn)
                     turn["preview_runner_connected"] = await key_runner.channel_enabled(
                         self.db, turn["owner_id"], "general")
                     turn["_card_protocol"] = reply_views.guidance(export.catalog)
@@ -1447,6 +1475,9 @@ class Gateway:
             else:
                 await self.execute_agent(turn)
         finally:
+            if prefetch is not None:
+                prefetch.cancel()
+                await asyncio.gather(prefetch, return_exceptions=True)
             preview = turn.pop("_schedule_preview", None)
             if preview is not None:
                 preview.cancel()
@@ -1602,11 +1633,13 @@ class Gateway:
                 use_memory_tools = use_fact_tools = general_session_message(turn) is not None
                 turn["uses_general_memory_tools"] = use_memory_tools
                 turn["uses_general_fact_tools"] = use_fact_tools
+                context_started = time.monotonic()
                 current, memory_index, relevant, selected_memory, prior_user_messages = await self.general_context_for_turn(
                     turn, use_tools=use_memory_tools,
                 )
                 cached_services = await self.service_cache_for_turn(turn)
                 memory = self.conversation_memory(turn, current, relevant, prior_user_messages)
+                preflight.elapsed(turn, "main_context_ms", context_started)
                 turn["instructions_memory"] = memory
                 is_managed = managed_service is not None
                 single_lookup = bool(service_task and service_task["single_lookup"])
@@ -1615,6 +1648,7 @@ class Gateway:
                 if is_managed and not managed_service["enabled"]:
                     raise BackendError("service_paused", 409)
                 interactive = general_session_message(turn) is not None
+                tools_started = time.monotonic()
                 active_skills = selected_service_skills(client["skills"], managed_service) if is_managed else []
                 if is_managed and managed_service["service_id"] == "web-search" and not has_web_tools(active_skills):
                     raise BackendError("web_search_skill_unavailable", 409)
@@ -1716,6 +1750,7 @@ class Gateway:
                     dynamic_tools = dispatch.direct
                     if is_managed:
                         allowed_service_tools = {spec["name"] for spec in dynamic_tools}
+                preflight.elapsed(turn, "main_tools_ms", tools_started)
                 if single_lookup:
                     # Never replace the long-lived service thread with a restricted tool set.
                     turn["codex_thread_id"] = None
@@ -1745,6 +1780,7 @@ class Gateway:
                     if is_managed:
                         turn["instructions"] = await load_service_instructions()
                 else:
+                    thread_started = time.monotonic()
                     try:
                         conn, thread_id = await self.codex.thread(
                             turn["model"], turn["instructions"],
@@ -1764,6 +1800,7 @@ class Gateway:
                                 await self.db.run("UPDATE sessions SET codex_thread_id=? WHERE session_id=?", (thread_id, session_id))
                         else:
                             raise
+                    preflight.elapsed(turn, "main_thread_ms", thread_started)
                     if not single_lookup and not turn["ephemeral"] and not turn["codex_thread_id"]:
                         if restore_history:
                             async with self.db.lock:
@@ -1964,6 +2001,7 @@ class Gateway:
                     params["model"] = await self.codex.model(turn["schedule_model"],turn["reasoning_effort"])
                 if turn["reasoning_effort"]:
                     params["effort"] = turn["reasoning_effort"]
+                guidance_started = time.monotonic()
                 instructions = []
                 base_context = None
                 document_help = markdown_edit.document_help(dynamic_tools)
@@ -2065,6 +2103,7 @@ class Gateway:
                     instructions.append(context_guides.phase(turn))
                 if export:
                     instructions.append(export.prompt())
+                injection_started = preflight.elapsed(turn, "main_guidance_ms", guidance_started)
                 if instructions and conn:
                     await conn.call("thread/inject_items", {
                         "threadId": thread_id,
@@ -2072,6 +2111,7 @@ class Gateway:
                             "type": "input_text", "text": text,
                         }]} for text in instructions],
                     })
+                    preflight.elapsed(turn, "main_inject_ms", injection_started)
                 if conn and base_context is not None and not (turn["ephemeral"] or single_lookup):
                     conn.general_context[thread_id] = set(base_context)
                 await self.approvals.checkpoint(turn)

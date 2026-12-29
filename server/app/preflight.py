@@ -16,6 +16,15 @@ IDLE_SECONDS = 30 * 60
 CONTEXT_LIMIT = 16_000
 
 
+def elapsed(turn, name, start):
+    """Accumulate monotonic wall time only on instrumented turns."""
+    end = time.monotonic()
+    metrics = turn.get("_preflight") if turn else None
+    if metrics is not None:
+        metrics[name] = round(metrics.get(name, 0) + (end - start) * 1000, 3)
+    return end
+
+
 @dataclass(frozen=True)
 class Snapshot:
     """Only fingerprints of the bounded, owner-scoped input survive in the pool."""
@@ -79,6 +88,63 @@ class Classifiers:
         self.idle = {}
         self.active = 0
         self.retiring = set()
+        # One additional thread-free connection across the whole gateway.
+        self.spare = None
+        self.warming = None
+        self.closed = False
+
+    def discard_spare(self, owner=None):
+        if self.spare and (owner is None or self.spare[0] == owner):
+            _, _, backend, timer = self.spare
+            self.spare = None
+            timer.cancel()
+            self.retire(backend)
+        if self.warming and (owner is None or self.warming[0] == owner):
+            self.warming[1].cancel()
+
+    def replenish(self, owner, stamp):
+        if self.closed or self.spare or self.warming:
+            return
+
+        async def prepare():
+            main = self.service.codex
+            backend = Codex(main.command if main.test else None)
+            try:
+                await backend.get()  # initialize only, never send a prompt or open a thread
+                if self.closed or auth_revision() != stamp[1]:
+                    return
+                timer = asyncio.get_running_loop().call_later(120, self.discard_spare)
+                self.spare = owner, stamp, backend, timer
+            except (BackendError, OSError, TimeoutError):
+                # Preparation is optional. The next request can still connect normally.
+                return
+            finally:
+                if not self.spare or self.spare[2] is not backend:
+                    self.retire(backend)
+
+        task = asyncio.create_task(prepare())
+        self.warming = owner, task
+        task.add_done_callback(self.finished_warming)
+
+    def finished_warming(self, task):
+        if self.warming and self.warming[1] is task:
+            self.warming = None
+        if not task.cancelled():
+            task.exception()
+
+    def take_spare(self, owner, stamp):
+        if not self.spare or self.spare[0] != owner:
+            return None
+        _, previous, backend, timer = self.spare
+        self.spare = None
+        timer.cancel()
+        conn = backend.connection
+        if (previous == stamp and conn and conn.alive and not conn.classifier_state
+                and not backend.loaded and not conn.listeners and not conn.tool_handlers
+                and not conn.pending and not conn.tool_tasks):
+            return backend
+        self.retire(backend)
+        return None
 
     def retire(self, backend):
         task = asyncio.create_task(backend.stop())
@@ -94,6 +160,7 @@ class Classifiers:
             self.retire(backend)
 
     def discard_intent(self, owner):
+        self.discard_spare(owner)
         for key in list(self.idle):
             if key[0] == owner and len(key) == 3:
                 self.expire(key)
@@ -102,11 +169,16 @@ class Classifiers:
         self.expire((owner, "schedule", session_id))
 
     def discard_owner(self, owner):
+        self.discard_spare(owner)
         for key in list(self.idle):
             if key[0] == owner:
                 self.expire(key)
 
     async def close(self):
+        self.closed = True
+        self.discard_spare()
+        if self.warming:
+            await asyncio.gather(self.warming[1], return_exceptions=True)
         for key in list(self.idle):
             self.expire(key)
         await asyncio.gather(*self.retiring, return_exceptions=True)
@@ -127,7 +199,9 @@ class Classifiers:
     async def lease(self, turn, role, signal):
         if signal.is_set():
             raise BackendError("cancelled", 409)
+        checked = time.monotonic()
         stamp = await self.identity(turn)
+        elapsed(turn, role + "_identity_ms", checked)
         # Each request uses one key generation across both decisions.
         if turn["_classifier_epoch"] != stamp:
             raise BackendError("classifier_identity_changed", 409)
@@ -143,7 +217,8 @@ class Classifiers:
         if reuse and snapshot:
             state = entry[0].connection.classifier_state
             reuse = bool(state and snapshot.follows(state[1], turn["_input"]["history"]))
-        backend = entry[0] if reuse else Codex(main.command if main.test else None)
+        spare = self.take_spare(key[0], stamp) if snapshot and not reuse else None
+        backend = entry[0] if reuse else (spare or Codex(main.command if main.test else None))
         self.active += 1
         keep = False
         try:
@@ -151,7 +226,9 @@ class Classifiers:
                 await asyncio.shield(self.retire(entry[0]))
             while self.idle and self.active + len(self.idle) > self.limit:
                 self.expire(next(iter(self.idle)))
-            if reuse and not await backend.verify_isolation():
+            if snapshot:
+                turn["_preflight"]["schedule_prewarmed"] = spare is not None
+            if (reuse or spare is not None) and not await backend.verify_isolation():
                 raise BackendError("isolation_policy_unavailable")
             if signal.is_set():
                 raise BackendError("cancelled", 409)
@@ -168,6 +245,8 @@ class Classifiers:
                     and (not snapshot or conn.classifier_state is not None))
         finally:
             self.active -= 1
+            if keep and snapshot and not reuse:
+                self.replenish(key[0], stamp)
             if keep and key not in self.idle and self.active + len(self.idle) < self.limit:
                 timer = asyncio.get_running_loop().call_later(IDLE_SECONDS if snapshot else 120, self.expire, key)
                 self.idle[key] = backend, stamp, timer
@@ -179,7 +258,9 @@ async def classify(service, turn, role, text, instructions):
     from . import auxiliary
     metrics = turn.setdefault("_preflight", {})
     if "_classifier_epoch" not in turn:
+        checked = time.monotonic()
         turn["_classifier_epoch"] = await service.classifiers.identity(turn)
+        elapsed(turn, "classifier_epoch_ms", checked)
     started = time.monotonic()
     try:
         context = {key: turn[key] for key in ("session_id", "turn_id", "owner_id", "model",
