@@ -16,6 +16,15 @@ IDLE_SECONDS = 30 * 60
 CONTEXT_LIMIT = 16_000
 
 
+def elapsed(turn, name, start):
+    """Accumulate monotonic wall time only on instrumented turns."""
+    end = time.monotonic()
+    metrics = turn.get("_preflight") if turn else None
+    if metrics is not None:
+        metrics[name] = round(metrics.get(name, 0) + (end - start) * 1000, 3)
+    return end
+
+
 @dataclass(frozen=True)
 class Snapshot:
     """Only fingerprints of the bounded, owner-scoped input survive in the pool."""
@@ -127,7 +136,9 @@ class Classifiers:
     async def lease(self, turn, role, signal):
         if signal.is_set():
             raise BackendError("cancelled", 409)
+        checked = time.monotonic()
         stamp = await self.identity(turn)
+        elapsed(turn, role + "_identity_ms", checked)
         # Each request uses one key generation across both decisions.
         if turn["_classifier_epoch"] != stamp:
             raise BackendError("classifier_identity_changed", 409)
@@ -179,7 +190,9 @@ async def classify(service, turn, role, text, instructions):
     from . import auxiliary
     metrics = turn.setdefault("_preflight", {})
     if "_classifier_epoch" not in turn:
+        checked = time.monotonic()
         turn["_classifier_epoch"] = await service.classifiers.identity(turn)
+        elapsed(turn, "classifier_epoch_ms", checked)
     started = time.monotonic()
     try:
         context = {key: turn[key] for key in ("session_id", "turn_id", "owner_id", "model",

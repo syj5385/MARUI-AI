@@ -1602,11 +1602,13 @@ class Gateway:
                 use_memory_tools = use_fact_tools = general_session_message(turn) is not None
                 turn["uses_general_memory_tools"] = use_memory_tools
                 turn["uses_general_fact_tools"] = use_fact_tools
+                context_started = time.monotonic()
                 current, memory_index, relevant, selected_memory, prior_user_messages = await self.general_context_for_turn(
                     turn, use_tools=use_memory_tools,
                 )
                 cached_services = await self.service_cache_for_turn(turn)
                 memory = self.conversation_memory(turn, current, relevant, prior_user_messages)
+                preflight.elapsed(turn, "main_context_ms", context_started)
                 turn["instructions_memory"] = memory
                 is_managed = managed_service is not None
                 single_lookup = bool(service_task and service_task["single_lookup"])
@@ -1615,6 +1617,7 @@ class Gateway:
                 if is_managed and not managed_service["enabled"]:
                     raise BackendError("service_paused", 409)
                 interactive = general_session_message(turn) is not None
+                tools_started = time.monotonic()
                 active_skills = selected_service_skills(client["skills"], managed_service) if is_managed else []
                 if is_managed and managed_service["service_id"] == "web-search" and not has_web_tools(active_skills):
                     raise BackendError("web_search_skill_unavailable", 409)
@@ -1716,6 +1719,7 @@ class Gateway:
                     dynamic_tools = dispatch.direct
                     if is_managed:
                         allowed_service_tools = {spec["name"] for spec in dynamic_tools}
+                preflight.elapsed(turn, "main_tools_ms", tools_started)
                 if single_lookup:
                     # Never replace the long-lived service thread with a restricted tool set.
                     turn["codex_thread_id"] = None
@@ -1745,6 +1749,7 @@ class Gateway:
                     if is_managed:
                         turn["instructions"] = await load_service_instructions()
                 else:
+                    thread_started = time.monotonic()
                     try:
                         conn, thread_id = await self.codex.thread(
                             turn["model"], turn["instructions"],
@@ -1764,6 +1769,7 @@ class Gateway:
                                 await self.db.run("UPDATE sessions SET codex_thread_id=? WHERE session_id=?", (thread_id, session_id))
                         else:
                             raise
+                    preflight.elapsed(turn, "main_thread_ms", thread_started)
                     if not single_lookup and not turn["ephemeral"] and not turn["codex_thread_id"]:
                         if restore_history:
                             async with self.db.lock:
@@ -1964,6 +1970,7 @@ class Gateway:
                     params["model"] = await self.codex.model(turn["schedule_model"],turn["reasoning_effort"])
                 if turn["reasoning_effort"]:
                     params["effort"] = turn["reasoning_effort"]
+                guidance_started = time.monotonic()
                 instructions = []
                 base_context = None
                 document_help = markdown_edit.document_help(dynamic_tools)
@@ -2065,6 +2072,7 @@ class Gateway:
                     instructions.append(context_guides.phase(turn))
                 if export:
                     instructions.append(export.prompt())
+                injection_started = preflight.elapsed(turn, "main_guidance_ms", guidance_started)
                 if instructions and conn:
                     await conn.call("thread/inject_items", {
                         "threadId": thread_id,
@@ -2072,6 +2080,7 @@ class Gateway:
                             "type": "input_text", "text": text,
                         }]} for text in instructions],
                     })
+                    preflight.elapsed(turn, "main_inject_ms", injection_started)
                 if conn and base_context is not None and not (turn["ephemeral"] or single_lookup):
                     conn.general_context[thread_id] = set(base_context)
                 await self.approvals.checkpoint(turn)

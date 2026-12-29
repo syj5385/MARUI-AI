@@ -337,6 +337,26 @@ async def test_incremental_catalog_and_real_reply(server,monkeypatch):
     assert "history" not in seen[-1][1] and "topic_catalog" not in seen[-1][1]
 
 
+async def test_general_phase_metrics_for_new_and_reused_threads(server):
+    path = await setup(server, "general", "done")
+    for reused in (False, True):
+        response = await server.post(path + "/chat", headers=KEY, json={"message": "ping"})
+        assert response.is_success
+        metrics = response.json()["metrics"]
+        assert metrics["intent_thread_reused"] is reused
+        assert ("schedule_thread_ms" in metrics) is not reused
+        for phase in ("schedule_input", "classifier_epoch", "schedule_identity",
+                      "schedule_connect", "schedule_response", "schedule_parse", "schedule_apply",
+                      "main_context", "main_tools", "main_thread", "main_guidance"):
+            assert metrics[phase + "_ms"] >= 0
+        assert metrics["schedule_ms"] + 0.01 >= metrics["schedule_response_ms"]
+        if "schedule_first_delta_ms" in metrics:
+            assert abs(metrics["schedule_first_delta_ms"] + metrics["schedule_after_delta_ms"]
+                       - metrics["schedule_response_ms"]) < 1
+        else:
+            assert "schedule_after_delta_ms" not in metrics
+
+
 async def test_intent_session_isolation_and_retirement(server,monkeypatch):
     a=await setup(server,"general","done")
     b="/v1/sessions/"+(await server.post("/v1/sessions",headers=KEY,json={})).json()["session_id"]

@@ -684,9 +684,12 @@ class Classification:
             result = await preflight.classify(service, turn, "schedule", text, self.instructions)
         else:
             result = await auxiliary.auxiliary(service, turn or session, text, instructions=self.instructions)
+        parsing = time.monotonic()
         raw = result.strip().removeprefix("```json").removesuffix("```").strip()
         if turn and turn.get("_lean"):
-            return Decision(**Intent.model_validate_json(raw).model_dump())
+            decision = Decision(**Intent.model_validate_json(raw).model_dump())
+            preflight.elapsed(turn, "schedule_parse_ms", parsing)
+            return decision
         return Decision.model_validate_json(raw)
 
     def matches(self, current):
@@ -835,7 +838,9 @@ async def command(service, session, text, turn=None):
             preview = None
         if turn and service.cancel_signals[turn["turn_id"]].is_set():
             return "예약 요청을 취소했습니다.", []
+        preparing = time.monotonic()
         request = await prepare_classification(service, session, text, turn)
+        preflight.elapsed(turn, "schedule_input_ms", preparing)
         if not isinstance(request, Classification):
             return request
         now, existing, data = request.now, request.existing, request.data
@@ -878,6 +883,7 @@ async def command(service, session, text, turn=None):
             raise
         log.warning("Schedule intent unavailable: %s", type(exc).__name__)
         return None
+    applying = time.monotonic()
     if turn:
         if turn.get("intent_chip") == "{}" and not turn.get("intent_parent"):
             chip = intent_chips.clean(decision.intent_chip)
@@ -892,6 +898,7 @@ async def command(service, session, text, turn=None):
         if "topics" in decision.model_fields_set:
             offered = {item["file"] for item in data.get("topic_catalog", [])}
             turn["selected_topics"] = [n for n in dict.fromkeys(decision.topics) if n in offered]
+    preflight.elapsed(turn, "schedule_apply_ms", applying)
     verb = decision.action
     if verb == "none":
         return None
