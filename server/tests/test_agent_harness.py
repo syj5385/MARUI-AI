@@ -132,8 +132,38 @@ def test_tool_discovery_order_reaches_model_in_shared_chats():
     assert TOOL_DISCOVERY_ORDER in "\n".join(messages.values())
     assert "alongside independent memory reads or searches" in TOOL_DISCOVERY_ORDER
     assert "consult memory first" in TOOL_DISCOVERY_ORDER
+    assert "complete matches without searching" in TOOL_DISCOVERY_ORDER
+    assert "missing its schema use tool_describe" in TOOL_DISCOVERY_ORDER
+    assert "Only search for unresolved needs" in TOOL_DISCOVERY_ORDER
     search = next(spec for spec in COMMON_SPECS if spec["name"] == "tool_search")
     assert "consult that memory before searching the tool catalog" in search["description"]
+
+
+@pytest.mark.parametrize("registered", [False, True])
+@pytest.mark.parametrize("visible", ["both", "json", "search", "neither"])
+def test_execution_help_falls_back_per_rule(registered, visible):
+    from app import tool_development, tool_library
+
+    rules = {"json": tool_library.JSON_RESULTS, "search": tool_library.EXECUTION_SEARCH}
+    description = " ".join(v for k, v in rules.items() if visible in (k, "both"))
+    specs = [dict(name="tool_search", description=description)]
+    text = tool_development.guidance(specs, registered=registered)
+    shown = text + (description if registered else "")
+    for rule in rules.values():
+        assert shown.count(rule) == 1
+    assert "tool_not_allowed: stop" in text
+    assert "detail.executed=false" in text
+    assert "Preserve all approvals" in text
+
+
+def test_registered_search_help_does_not_depend_on_other_tool_descriptions():
+    from app import tool_development, tool_library
+
+    specs = [dict(name="tool_search"), dict(name="tool_call", description=tool_library.JSON_RESULTS)]
+    text = tool_development.guidance(specs, registered=True)
+    assert tool_library.JSON_RESULTS in text
+    assert tool_library.EXECUTION_SEARCH in text
+    assert tool_library.EXECUTION_SEARCH not in tool_development.guidance([], registered=True)
 
 
 @pytest.mark.parametrize("phrase", ["이번만", "이번에만", "이번 한 번만", "이번 답변만"])

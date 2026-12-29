@@ -727,8 +727,16 @@ async def prepare_classification(service, session, text, turn):
         async with db.lock:
             policy = await tool_policy.general_settings(db, owner)
             raw = await skill_files.stored_json(db, owner)
+            client = await db.one("SELECT role FROM clients WHERE owner_id=? AND enabled=1", (owner,))
         links = tool_policy.linked_scripts(owner, raw, policy, "general")
-        catalog, refs = tool_policy.candidate_catalog(links, policy)
+        from .keys import can_approve_general_tools
+        from . import calendar_contract, tool_development
+        native = []
+        if can_approve_general_tools(client) and not session.get("plan_mode"):
+            native.extend(calendar_contract.SPECS)
+            if db.tool_runtime.loop is not None:
+                native.append(tool_development.SPEC)
+        catalog, refs = tool_policy.candidate_catalog(links, policy, native=native)
         if catalog:
             instructions += TOOL_HINTS
             data["tool_catalog"] = catalog

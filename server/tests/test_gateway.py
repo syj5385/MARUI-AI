@@ -685,7 +685,9 @@ async def test_bearer_instructions_update_existing_codex_session(server):
         return response.json()["message"]["content"]
 
     from app.context_guides import split
-    core, detail = split(seed_custom_instructions("처음"))
+    core, detail = split(seed_custom_instructions("처음"), covered={
+        "lookup", "order", "sections", "language", "progress", "reply", "no_phone", "execution_search",
+    })
     assert detail and (await answer()) == "대화 지침\n" + core
     assert (await server.patch(route + "/instructions", headers=bearer,
                                json={"default_instructions": "금지"})).status_code == 403

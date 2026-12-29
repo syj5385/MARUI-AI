@@ -37,6 +37,7 @@ no_interrupt_event = set()
 approval_turns = {}
 tool_threads = set()
 dynamic_tool_names = {}
+search_descriptions = {}
 memory_section_guidance = set()
 
 
@@ -145,6 +146,12 @@ for line in sys.stdin:
             assert output["status"]=="selected" and output["approval_required"]
             memory_call(thread,turn,"tool_call",dict(tool_id=output["tool_id"],version=output["version"],
                         arguments={"device":output["target"]}),write_reference=True)
+            continue
+        if "calendar_input" in context:
+            assert result["success"],output
+            entry=next(t for t in output["tools"] if t["tool_id"]=="gateway.calendar_create")
+            memory_call(thread, turn, "tool_call", dict(tool_id=entry["tool_id"],version=entry["version"],
+                        arguments=context["calendar_input"]),write_reference=True)
             continue
         if context.get("library") == "search" and result["success"]:
             memory_call(thread, turn, "tool_describe", {"tool_id":output["tools"][0]["tool_id"]}, library="describe")
@@ -271,6 +278,7 @@ for line in sys.stdin:
     elif method in {"thread/start", "thread/fork", "thread/resume"}:
         if method != "thread/resume":
             inherited_tools = dynamic_tool_names.get(thread)
+            inherited_search = search_descriptions.get(thread, "")
             new = uuid.uuid4().hex
             threads[new] = list(threads.get(thread, ()))
             thread = new
@@ -278,6 +286,8 @@ for line in sys.stdin:
                 assert params["dynamicTools"][0]["type"] == "function"
                 tool_threads.add(thread)
                 for spec in params["dynamicTools"]:
+                    if spec["name"] == "tool_search":
+                        search_descriptions[thread] = spec["description"]
                     if (spec["name"] == "markdown_document" and
                             "read_section(path, section_id, expected_revision)" in spec["description"]):
                         memory_section_guidance.add(thread)
@@ -287,6 +297,7 @@ for line in sys.stdin:
             elif inherited_tools:
                 tool_threads.add(thread)
                 dynamic_tool_names[thread] = inherited_tools
+                search_descriptions[thread] = inherited_search
         else:
             threads.setdefault(thread, [])
         thread_instructions[thread] = params.get("developerInstructions") or ""
@@ -315,7 +326,9 @@ for line in sys.stdin:
                 key_skills[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Use a suitable visible tool directly."):
                 if "tool_search" in dynamic_tool_names.get(thread, ()):
-                    assert "JSON.parse(raw)" in instruction and "detail.executed=false" in instruction
+                    search_help = search_descriptions.get(thread, "") + "\n" + instruction
+                    assert search_help.count("JSON.parse(raw)") == 1
+                    assert "detail.executed=false" in instruction
                 if "tool_develop" in dynamic_tool_names.get(thread, ()):
                     assert "search before build" in instruction
             elif instruction.startswith("Gateway general session instructions editor"):
@@ -640,9 +653,12 @@ for line in sys.stdin:
             memory_call(thread,turn,"send_notification",json.loads(text.split(" ",1)[1]),write_reference=True)
             continue
         if text.startswith("calendar-probe "):
-            assert "calendar_create" in dynamic_tool_names[thread]
             send(id=rid,result=result)
-            memory_call(thread,turn,"calendar_create",{"event":json.loads(text.split(" ",1)[1])},write_reference=True)
+            args={"event":json.loads(text.split(" ",1)[1])}
+            if "calendar_create" in dynamic_tool_names[thread]:
+                memory_call(thread,turn,"calendar_create",args,write_reference=True)
+            else:
+                memory_call(thread,turn,"tool_search",dict(query="calendar_create",detail="execution"),calendar_input=args)
             continue
         if text.startswith("retry-secure-file "):
             send(id=rid,result=result)

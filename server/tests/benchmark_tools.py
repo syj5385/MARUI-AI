@@ -82,16 +82,25 @@ def score(key, run):
     }
 
 
-def compare(keys, baseline, candidate):
+def compare(keys, baseline, candidate, *, deferred=()):
+    """Require the exact same tool universe even in an explicit exposure experiment."""
+    moved = set(deferred)
+    check(len(moved) == len(deferred), "Duplicate deferred names")
     answers = index(keys)
     trials = [index(baseline), index(candidate)]
     for trial in trials:
         check(trial.keys() == answers.keys(), "Mismatched question sets")
     for qid, key in answers.items():
         left, right = (trial[qid] for trial in trials)
-        for field in ("aux_models", "catalog_size"):
-            check(left[field] == right[field], f"{qid}: inconsistent {field}")
-        check(left["sizes"]["registered"] == right["sizes"]["registered"], f"{qid}: tool count")
+        check(left["aux_models"] == right["aux_models"], f"{qid}: inconsistent aux_models")
+        check(left["catalog_size"] + len(moved) == right["catalog_size"], f"{qid}: inconsistent catalog_size")
+        check(left["sizes"]["registered"] == right["sizes"]["registered"] + len(moved), f"{qid}: tool count")
+        if moved:
+            before, after = (set(r["sizes"].get("names", [])) for r in (left, right))
+            check(len(before) == left["sizes"]["registered"] and len(after) == right["sizes"]["registered"]
+                  and before == after | moved and not after & moved, f"{qid}: unexpected direct tools")
+            check(sorted(moved) == sorted(right.get("native_options", []))
+                  and right.get("skill_options") == left["catalog_size"], f"{qid}: unexpected candidates")
         check(left["timing"].get("schedule_prewarmed") == right["timing"].get("schedule_prewarmed"),
               f"{qid}: different connection warmup")
         for label, row in zip(("baseline", "candidate"), (left, right)):
@@ -115,9 +124,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("answers", "baseline", "candidate", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--defer", action="append", default=[], help="One audited tool moved from direct to eligible candidates")
     args = parser.parse_args()
     rows = list(compare(*(json.loads(path.read_text(encoding="utf-8"))
-                          for path in (args.answers, args.baseline, args.candidate))))
+                          for path in (args.answers, args.baseline, args.candidate)), deferred=args.defer))
     with args.out.open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, rows[0].keys())
         writer.writeheader()

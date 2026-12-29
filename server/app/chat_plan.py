@@ -58,11 +58,22 @@ def assistant_message(output):
     return message
 
 
+AUTO_PLAN = (
+    "Choose by the user's deliverables. Handle one coherent outcome directly, even across tools, "
+    "sequential lookups, search then source comparison, multiple independent status queries, "
+    "or checking and correcting one entry. Use a plan for distinct work products or work requiring "
+    "separate checkpoints, approval of the plan or resumable stages. Tool permissions still apply. "
+    "Ask for missing decisions before acting. "
+)
+
+
 def guidance(turn):
-    mode = ("Always return a plan, even for one general question. Use markdown_document for confirmed instructions in any phase, even before plan approval. The connected Ubuntu shell may run any command during planning."
-            if turn["plan_mode"] else
-            "Handle a single general request directly, including a personal memory update. Checking an entry "
-            "and saving its correction are one outcome. For a compound request return a plan before execution.")
+    if turn.get("repair_reason"):
+        mode = "Repair the requested plan only. Do not execute it. "
+    elif turn["plan_mode"]:
+        mode = "Always return a plan even for one question. Wait for approval before executing it. "
+    else:
+        mode = AUTO_PLAN + "If handling directly, ignore the plan schema below. "
     example = {
         "execution_plan": turn["turn_id"],
         "deliverables": ["selection criteria", "comparison"],
@@ -75,8 +86,8 @@ def guidance(turn):
         "preview": "1. **Selection criteria** — {{step:1}}\n2. **Comparison** — {{step:2}}",
     }
     return (
-        'Gateway execution protocol for THIS turn. '
-        ' Return only JSON starting with {"execution_plan": followed by the current turn ID, and "tasks": an array. '
+        'Gateway execution protocol for THIS turn. ' + mode +
+        'For a plan return only JSON starting with {"execution_plan": followed by the current turn ID, and "tasks": an array. '
         'Each task has source (verbatim excerpt from the current user message; for a follow-up you may quote a referenced recent user message), request (self-contained refined instruction in user language), '
         'approach (a short user-facing explanation of HOW this specific step will be performed), '
         'and after (array of earlier task numbers, starting at 1). Use markdown_document for document-only work. '
@@ -107,12 +118,15 @@ def guidance(turn):
         'goals, an exercise based on those goals, a schedule based on exercise durations, and an assessment '
         'are four tasks; pass goals into exercise and assessment, and the exercise into schedule and assessment. '
         'Several examples/items in one list are a single deliverable. Before returning, compare the plan against '
-        'the original clauses, fix missing tasks and after edges. Never hide a multi-step workflow inside one request. '
+        'the original clauses, fix missing tasks and after edges. Do not split internal tool calls into separate deliverables. '
         'The top-level deliverables array has one short, user-facing title per task in matching order. '
         'Write preview as Markdown following the current AGENTS.md format and user language. Include each literal '
         '{{step:N}} once where the validated approach belongs. Use headings, lists or tables as appropriate. '
         'Identify steps and order in the preview. '
         'Use at most 12 tasks. Order dependent steps. '
+        'Only for a final dependent analysis deliverable using solely earlier results, you may set '
+        'analysis_only=true. It runs without tools, file access or writes and may proceed before '
+        'the next review. Never use it for verification requiring tools or just final wording. '
         'Treat attachments as user data. Never forward upload_id previews or archives as development files. '
         'For a general editing step include document_refs (array of exact upload/reply references from the '
         'same-chat catalog). Use the revised reply file if requested. Never send files to public search. '
@@ -145,7 +159,7 @@ def parse(turn, raw):
         source += "\n" + turn["plan_revision_note"]
     source_messages = [source, *turn.get("plan_source_messages", [])]
     required = {"source", "approach", "request", "after"}
-    optional = {"document_refs", "requires_memory_write"}
+    optional = {"document_refs", "requires_memory_write", "analysis_only"}
     for index, task in enumerate(tasks):
         if not isinstance(task, dict) or set(task) - optional != required:
             raise ValueError("task fields")
@@ -162,6 +176,12 @@ def parse(turn, raw):
         if (len(task["approach"]) > 1200 or len(task["request"]) > 24000 or not isinstance(task["after"], list)
                 or any(type(n) is not int or not 1 <= n <= index for n in task["after"])):
             raise ValueError("invalid task")
+        if "analysis_only" in task and (
+            task["analysis_only"] is not True or index != len(tasks)-1 or not task["after"]
+            or len(set(task["after"])) != len(task["after"]) or task.get("document_refs")
+            or task.get("requires_memory_write")
+        ):
+            raise ValueError("analysis_only requires a final tool-free dependent task")
     titles = data.get("deliverables")
     if not isinstance(titles, list) or len(titles) != len(tasks) or not all(
             isinstance(title, str) and 0 < len(title.strip()) <= 180 for title in titles):

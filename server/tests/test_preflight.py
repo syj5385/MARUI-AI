@@ -314,7 +314,15 @@ async def test_incremental_catalog_and_real_reply(server,monkeypatch):
     second=await ask("그 다음은?")
     assert second["usage"]["auxiliary"]["cached_input_tokens"]==80
     delta=seen[-1][1]
-    assert set(delta)=={"now","request","previous_reply"}
+    # A key with no user skills now has native candidates. Keep their current
+    # access-sensitive metadata on follow-ups, but omit unchanged document bodies.
+    assert set(delta)=={"now","request","previous_reply","tool_catalog"}
+    assert delta["tool_catalog"] == seen[0][1]["tool_catalog"]
+    expected = {"calendar_create","calendar_list","calendar_update","calendar_delete"}
+    if server.gateway.db.tool_runtime.loop is not None:
+        expected.add("tool_develop")
+    assert {item["name"] for item in delta["tool_catalog"]} == expected
+    assert all(set(item)=={"name","description"} for item in delta["tool_catalog"])
     assert delta["previous_reply"]["assistant"]==first["message"]["content"]
     name="knowledge/sample.md"
     for description in ("식당","도서관"):
