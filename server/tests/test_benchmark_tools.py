@@ -54,3 +54,15 @@ def test_rejects_incomplete_or_noncomparable_pairs():
               [dict(a, catalog_size=3)], [dict(a, rounds=[])], [dict(a, rounds=[[99, 75, 15]])]):
         with pytest.raises(ValueError):
             list(compare([case(1)], [a], b))
+
+
+def test_explicit_deferred_experiment_requires_exact_names():
+    a,b = trace(1),trace(1)
+    a["sizes"]["names"] = list("abcdefgh")
+    b.update(native_options=["h"],skill_options=4,catalog_size=5,sizes=dict(names=list("abcdefg"),registered=7))
+    with pytest.raises(ValueError):
+        list(compare([case(1)], [a], [b]))
+    assert len(list(compare([case(1)], [a], [b], deferred=["h"]))) == 2
+    b["sizes"]["names"][0] = "other"
+    with pytest.raises(ValueError):
+        list(compare([case(1)], [a], [b], deferred=["h"]))

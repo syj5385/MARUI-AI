@@ -207,7 +207,21 @@ _EXECUTION_SEARCH_LINES = {
         '상세 검색과 tool_call로'),
 }
 
+AUTHORING_REVISION = "skill-outcome-guides-v1"
+_AUTHORING_LINES = {
+    "4f2d7330d46bd856c4b5cd4a1ebea4c189c256a6713295bfdd8e49bbeb7103cb": (
+        "Check skill_template in tool_develop requests and match the actual implementation.",
+        "Check skill_template in tool_develop requests and match the actual implementation."
+        " When tool_develop is deferred, get tool_describe for gateway.tool_develop and use tool_call"
+        " with the returned ID, version and nested arguments. Group frequent requests by user outcome"
+        " with entry, required fields and one example. For shared executable guidance use"
+        " references/tool-usage.md (public text, up to 1000 characters). Link longer procedures only when needed."
+        " Let the model choose the supported output. Test matching text and card data, units, totals,"
+        " missing results and safe recovery without repeating writes."),
+}
+
 GUIDE_UPDATES = (
+    (AUTHORING_REVISION, ("instructions/skill-development.md",), _AUTHORING_LINES),
     ("execution-search-guides-v1", (AGENTS, "instructions/skill-management.md"), _EXECUTION_SEARCH_LINES),
     (AUXILIARY_GUIDE_REVISION, (AGENTS, SCHEDULE_DOCUMENT, "instructions/skill-development.md"), _AUXILIARY_LINES),
     (CARD_LAYOUT_REVISION, (AGENTS, "instructions/visualization.md"), _CARD_LAYOUT_LINES),

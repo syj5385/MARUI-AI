@@ -85,3 +85,74 @@ async def test_native_discovery_and_revocation(server):
         new=tool_policy.Dispatch(db,"first","general",cfg,specs,compact=True)
         assert (specs[0] in new.direct)==(setting=="always")
     assert invoked == [("calendar_list",args["arguments"])]
+
+
+@pytest.mark.asyncio
+async def test_development_guide_migrates_once_without_touching_user_text(tmp_path):
+    from app import keys, general_context as gc
+    from app.store import Store
+
+    db = Store(tmp_path)
+    await db.open()
+    name = "instructions/skill-development.md"
+    expected = {}
+    try:
+        for custom in (None, "", "개인 지침"):
+            async with db.tx():
+                owner, _ = await keys.issue(db,"test",default_instructions=custom)
+                guide = db.general_context.markdown(owner, name)
+                current = next(s for s in guide.splitlines() if "references/tool-usage.md" in s)
+                old, new = next(iter(gc._AUTHORING_LINES.values()))
+                previous = current.replace(new, old)
+                assert current != previous
+                edited = previous+" 개인 설정"
+                db.general_context.write_markdown(owner, name, previous+"\n"+edited)
+                await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
+                             (owner,gc.AUTHORING_REVISION))
+                await db.apply_shared_instructions(owner)
+                await keys.rotate(db,owner)
+                expected[owner] = current+"\n"+edited
+                assert db.general_context.markdown(owner,name) == expected[owner]
+        await db.close()
+        await db.open()
+        for owner, text in expected.items():
+            assert db.general_context.markdown(owner,name) == text
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_deferred_developer_requests_use_live_contract(server,monkeypatch):
+    from app import sdk_packages
+    from test_tool_development import context
+
+    flow = await context(server, "general")
+    async def no_network(*args):
+        return {}
+    monkeypatch.setattr(sdk_packages,"tool_inventory",no_network)
+    d = tool_policy.Dispatch(flow.db,"first","general",await tool_policy.settings(flow.db,"first"),
+                             [tool_development.SPEC],authoring=flow,compact=True)
+    ok, raw = await d.call("tool_search",dict(query="tool_develop",detail="execution"),None)
+    assert ok
+    entry, = json.loads(raw)["tools"]
+    assert entry["tool_id"] == "gateway.tool_develop"
+    async def invoke(name,args):
+        assert name=="tool_develop"
+        return await flow.call(args)
+    ok, raw = await d.call("tool_call",dict(tool_id=entry["tool_id"],version=entry["version"],
+                                          arguments={"action":"requests"}),invoke)
+    assert ok
+    assert json.loads(raw)["skill_template"] == skill_authoring.TEMPLATE
+
+
+def test_no_deferred_native_alias_collision_and_no_non_codex_override():
+    tid = "gateway.calendar_create"
+    cfg = {"rules":{"skill.fixture":tool_policy.chat_install_rule()}}
+    links = {"alias":dict(name="calendar_create",id="skill.fixture",version="opaque",search={"description":"sample"})}
+    items,refs=tool_policy.candidate_catalog(links,cfg,native=calendar_contract.SPECS)
+    assert "calendar_create" not in refs and len(items)==3
+    assert tool_policy.presentation_mode(cfg,tid,"general",False)=="always"
+    cfg["automatic"]={tid:["general"]}
+    assert tool_policy.presentation_mode(cfg,tid,"general",True)=="always"
+    cfg["rules"][tid]={"key":"disabled"}
+    assert tool_policy.presentation_mode(cfg,tid,"general",True)=="disabled"
