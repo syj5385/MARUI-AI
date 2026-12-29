@@ -40,12 +40,12 @@ from .artifacts import copy_artifacts, disposition as artifact_disposition, refe
 from .attachments import CHAT_MEDIA_TYPE, CHAT_METADATA_LIMIT, ATTACHMENT_BODY_LIMIT, Attachment, image_reference, reply_reference
 from .backend import BackendError, CODEX_VERSION, Codex
 from .general_instructions import InstructionText
-from .keys import can_approve_general_tools, can_approve_service_terminal, copy_token, issue, revoke
+from .keys import can_approve_general_tools, can_approve_shell, can_approve_service_terminal, copy_token, issue, revoke
 from .managed_services import (
     HOUSEHOLD_LEDGER_SERVICE_ID, SERVICE_CATALOG, get_service_definition,
     normalize_mcp_bindings, primary_mcp_ref, serialize_ledger_ref, service_readiness, service_view,
 )
-from .service_memory import MemoryError as ServiceMemoryError
+from .memory_core import MemoryError as ServiceMemoryError
 from .marui import (
     EXPIRED_QUEUE_REPLY, EXPIRED_RUN_REPLY, MARUI_ONLINE_SECONDS, MARUI_QUEUE_SECONDS,
     MARUI_RUN_SECONDS, MARUI_TEXT_LIMIT, result_view,
@@ -57,10 +57,12 @@ from . import plan_lookup
 from .service import Gateway, MAX_QUEUE, MAX_TURNS, RETENTION
 from . import library_ui, execution_approval, tool_access, tool_diagnostics, tool_optimization, tool_testing, chat_plan, scheduled_tools, schedules, task_progress, tool_library, tool_history, tool_policy, tool_runtime, tool_files, skill_files as packages
 from .service_batch import batch_view
+from . import document_ops, model_settings
 from .service_cache import (
     get_cache_settings, invalidate_service_cache, list_cacheable_services, record_service_cache, save_cache_settings,
 )
-from .service_tools import BANK_SKILL_ID, has_web_tools, script_tools, selected_service_skills
+from .service_tools import BANK_SKILL_ID, script_tools, selected_service_skills
+from .skill_runtime import has_web_tools, script_tools as validate_scripts
 from .sheets_mcp_client import SheetsMcpError
 from .store import Store, TERMINAL, digest, encoded, uid, utc
 from .web_login import COOKIE, PASSWORD_MAX, SESSION_SECONDS, WebLogin
@@ -1065,7 +1067,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return {
             "owner_id": row["owner_id"], "purpose": row["purpose"], "display_name": row.get("display_name"), "role": row["role"],
             "enabled": bool(row["enabled"]), "created_at": utc(row["created_at"]), "backends": backends,
-            "shell_access": can_approve_service_terminal(row),
+            "shell_access": can_approve_shell(row),
             "runner_file_access": row["role"]=="operator" or bool(row["runner_file_access"]),
             "tool_runner_root": bool(row["tool_runner_root"]),
             "runner_enabled": bool(row["runner_enabled"]),
@@ -1529,7 +1531,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if item.get("tools") or any((file["path"].startswith("scripts/") and file["path"].endswith(".py"))
                for file in item["files"]):
             try:
-                script_tools([item])
+                validate_scripts([item])
                 for file in item["files"]:
                     if file["path"].startswith("scripts/") and file["path"].endswith(".py"):
                         compile(file["content"], file["path"], "exec")
@@ -1632,19 +1634,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             reinstall=body.imported_index is not None and skills[body.imported_index]["id"] in by_id
             return await persist_skills(owner_id, current, skills, "reinstall" if reinstall else "edit", origins)
 
-    async def brave_skill_id(owner, skills):
-        if owner != os.getenv("BRAVE_KEY_OWNER_ID"):
-            return None
-        row = await db.one("""SELECT p.skill_ids FROM managed_services m
-            JOIN managed_service_profiles p USING(registration_id)
-            WHERE m.owner_id=? AND m.service_id='web-search'""", (owner,))
-        linked = json.loads(row["skill_ids"]) if row else []
-        return next((s["id"] for s in skills if s["id"] in linked and has_web_tools([s])), None)
+    from .service_sources import web_settings_skill
 
     async def skills_view(owner):
         async with db.lock:
             result = await key_skills(owner)
-            skill_id = await brave_skill_id(owner, result["skills"])
+            skill_id = await web_settings_skill(db, owner, result["skills"])
             if skill_id:
                 key = web_research.BRAVE_KEY
                 result["brave_key"] = {"skill_id": skill_id, "configured": key.is_file() and key.stat().st_size > 0}
@@ -2119,7 +2114,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         owner = who["owner_id"]
         async with db.lock:
             current = await key_skills(owner)
-            if body.skill_id != await brave_skill_id(owner, current["skills"]):
+            if body.skill_id != await web_settings_skill(db, owner, current["skills"]):
                 raise ApiError("brave_key_forbidden", 403)
             try:
                 web_research.save_brave_key(body.value)
@@ -2145,7 +2140,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not ctx.markdown_path(owner,"AGENTS.md").exists() and body.expected_revision!=digest(""):
                 raise ApiError("memory_version_conflict",409)
             try:
-                await service_documents.apply(db, owner, None, [{
+                await document_ops.apply(db, owner, None, [{
                     "action":"update" if ctx.markdown(owner,"AGENTS.md") is not None else "create",
                     "path":"AGENTS.md","expected_revision":body.expected_revision,
                     "content":body.default_instructions or ""}],"settings","설정에서 직접 편집")
@@ -2155,6 +2150,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def general_settings_view(owner_id: str) -> dict:
         settings = await get_cache_settings(db, owner_id)
+        settings.update(await model_settings.read(db, owner_id))
         services = await list_cacheable_services(db, owner_id)
         setup = await first_setup.view(db, owner_id)
         return {
@@ -2364,15 +2360,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 enabled=body.service_cache_enabled,
                 service_session_cache_enabled=body.service_session_cache_enabled,
                 disabled_service_ids=body.disabled_service_ids,
-                default_backend=body.default_backend,
-                default_model=body.default_model,
-                default_reasoning_effort=body.default_reasoning_effort,
-                update_defaults=update_defaults,
+            )
+            await model_settings.save(
+                db, who["owner_id"],
+                primary=(body.default_backend, body.default_model, body.default_reasoning_effort) if update_defaults else None,
+                auxiliary=(backend, model, effort) if update_aux else None,
             )
             if update_aux:
-                await db.run("""UPDATE general_cache_settings
-                    SET auxiliary_backend=?, auxiliary_model=?, auxiliary_reasoning_effort=?
-                    WHERE owner_id=?""", (backend, model, effort, who["owner_id"]))
                 service.classifiers.discard_intent(who["owner_id"])
             return await general_settings_view(who["owner_id"])
 
@@ -2490,7 +2484,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
                 raise ApiError("invalid_api_key", 401)
             try:
-                return await service_documents.settings_save(db,who["owner_id"],None,name,body)
+                return await document_ops.settings_save(db,who["owner_id"],None,name,body)
             except ServiceMemoryError as exc:
                 raise ApiError(exc.code, exc.status, exc.message) from exc
 
@@ -2498,7 +2492,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def save_general_document(name: str, body: GeneralMemoryPutBody, who=Owner):
         async with db.tx():
             try:
-                return await service_documents.settings_save(db,who["owner_id"],None,name,body)
+                return await document_ops.settings_save(db,who["owner_id"],None,name,body)
             except ServiceMemoryError as exc:
                 raise ApiError(exc.code, exc.status, exc.message) from exc
 
@@ -2717,7 +2711,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     if await managed_service_busy(registration_id, current["session_id"]):
                         raise ApiError("service_channel_busy", 409)
                     await db.run("""UPDATE sessions SET backend=?,model=?,codex_thread_id=NULL,
-                        service_tool_signature=NULL,service_config_revision=0 WHERE session_id=? AND owner_id=?""",
+                        tool_signature=NULL,service_config_revision=0 WHERE session_id=? AND owner_id=?""",
                         (provider,model,current["session_id"],owner_id))
                 if body.expected_revision is not None and body.expected_revision != (current["revision"] or 0):
                     raise ApiError("service_config_changed", 409)
@@ -3101,7 +3095,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 WITH base(id) AS (
                     SELECT ?
                     UNION ALL
-                    SELECT part_turn_id FROM service_batch_parts WHERE batch_turn_id=?
+                    SELECT part_turn_id FROM turn_parts WHERE batch_turn_id=?
                 ),
                 related(id) AS (
                     SELECT id FROM base
@@ -3315,7 +3309,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             recovery = await db.one("SELECT history FROM plan_recovery WHERE turn_id=?",(result["turn_id"],))
             if recovery:
                 state["changes"] = json.loads(recovery["history"])
-                state["reviewing"] = bool(await db.one("""SELECT 1 FROM service_batch_parts b
+                state["reviewing"] = bool(await db.one("""SELECT 1 FROM turn_parts b
                     JOIN turns t ON t.turn_id=b.part_turn_id WHERE batch_turn_id=? AND position<0
                     AND t.status IN ('queued','running')""",(result["turn_id"],)))
                 state["amendment"] = phase=="approval" and bool(state["changes"])
@@ -3401,7 +3395,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             # The original turn can finish before its children. Project verified memory
             # receipts on reload without replaying writes or appending events after completion.
             notices += await db.all("""
-                SELECT COALESCE(n.code, t.error) AS code FROM service_batch_parts b
+                SELECT COALESCE(n.code, t.error) AS code FROM turn_parts b
                 JOIN turns t ON t.turn_id=b.part_turn_id AND t.session_id=?
                 LEFT JOIN turn_notices n ON n.turn_id=t.turn_id AND (n.code GLOB 'general_*' OR n.code GLOB 'library_edit:*')
                 WHERE b.batch_turn_id=? AND b.service_id IN ('general','summary')
@@ -3416,7 +3410,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if result.get("superseded_by_turn_id"):
             item["superseded_by_turn_id"] = result["superseded_by_turn_id"]
         cards=await db.all("""WITH source(id) AS (
-            SELECT ? UNION ALL SELECT part_turn_id FROM service_batch_parts WHERE batch_turn_id=?),
+            SELECT ? UNION ALL SELECT part_turn_id FROM turn_parts WHERE batch_turn_id=?),
             links AS (
               SELECT turn_id,0 AS pos,schedule_id FROM automation_cards WHERE turn_id IN source
               UNION ALL SELECT turn_id,position,schedule_id FROM automation_extra_cards WHERE turn_id IN source)
@@ -4005,7 +3999,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                   AND NOT EXISTS (SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id)
                   AND NOT EXISTS (SELECT 1 FROM friendships f WHERE f.shared_session_id=s.session_id)
                   AND NOT EXISTS (SELECT 1 FROM automation_messages a WHERE a.turn_id=t.turn_id)
-                  AND NOT EXISTS (SELECT 1 FROM service_batch_parts p WHERE p.part_turn_id=t.turn_id)
+                  AND NOT EXISTS (SELECT 1 FROM turn_parts p WHERE p.part_turn_id=t.turn_id)
                 ORDER BY t.ordinal DESC LIMIT 1""",(who["owner_id"],who.get("mobile_device","")))
         return {"session_id": row["session_id"] if row else None}
 
@@ -4073,7 +4067,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def create_master_shared_session(master_who, title):
         master_owner = master_who["owner_id"]
-        settings = await get_cache_settings(db, master_owner)
+        settings = await model_settings.read(db, master_owner)
         pref_backend = settings.get("default_backend")
         pref_model = settings.get("default_model")
         pref_effort = settings.get("default_reasoning_effort")
@@ -4168,7 +4162,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 SELECT turn_id, status, input, created_at, EXISTS(SELECT 1 FROM vault_resumes WHERE turn_id=turns.turn_id) AS resumed FROM turns WHERE session_id=? AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id) AND status IN ('running','queued')
                     AND marui_request_id IS NULL AND superseded_by_turn_id IS NULL
                     AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
-                    AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                    AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
                 ORDER BY (status='running') DESC, urgent DESC, ordinal
             """, (session_id,))
             pending = {"turn_id": pending_rows[0]["turn_id"], "status": pending_rows[0]["status"]} if pending_rows else None
@@ -4437,7 +4431,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     if body.reply_to_clarification is not None:
                         latest = await db.one("""SELECT turn_id, status, output FROM turns
                             WHERE session_id=? AND superseded_by_turn_id IS NULL AND marui_request_id IS NULL
-                              AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                              AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
                             ORDER BY ordinal DESC LIMIT 1""", (session_id,))
                         if (not latest or latest["turn_id"] != body.reply_to_clarification
                                 or latest["status"] != "completed" or not chat_plan.clarification(latest["output"])):
@@ -4557,7 +4551,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         AND input IS NOT NULL AND intent_parent IS NULL AND superseded_by_turn_id IS NULL
                         AND marui_request_id IS NULL AND sender_owner_id IS NULL
                         AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id)
-                        AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                        AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
                         """, (session_id, body.intent_parent))):
                         raise ApiError("invalid_intent_parent", 422)
                     queue_message = message
@@ -4737,7 +4731,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                                         general_memory_tools=original["general_memory_tools"])
                 for row in await db.all("""
                     SELECT * FROM turns WHERE session_id=? AND status='completed' AND superseded_by_turn_id IS NULL
-                        AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                        AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
                         AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
                     ORDER BY ordinal
                 """, (session_id,)):
@@ -4812,7 +4806,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         WHERE session_id=? AND marui_request_id IS NULL AND superseded_by_turn_id IS NULL AND (
                             status='completed' OR (? AND status IN ('failed','cancelled','timed_out','unknown')))
                           AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
-                          AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                          AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
                         UNION ALL
                         SELECT request_id, 1, created_at FROM marui_requests
                         WHERE session_id=? AND (status='completed' OR (? AND status='failed'))
@@ -4826,7 +4820,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             else:
                 rows = await db.all("""
                     SELECT * FROM turns WHERE session_id=?
-                        AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                        AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
                         AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
                     ORDER BY ordinal LIMIT ? OFFSET ?
                 """, (session_id, limit + 1, offset))
@@ -4866,7 +4860,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if (not row["input"] or row["intent_parent"] or row["superseded_by_turn_id"]
                     or row["marui_request_id"] or row["sender_owner_id"] or row["human_only"]
                     or await db.one("""SELECT 1 FROM automation_messages WHERE turn_id=?
-                        UNION ALL SELECT 1 FROM service_batch_parts WHERE part_turn_id=?""", (turn_id, turn_id))):
+                        UNION ALL SELECT 1 FROM turn_parts WHERE part_turn_id=?""", (turn_id, turn_id))):
                 raise ApiError("intent_chip_unavailable", 409)
             # Only display metadata changes. Older requests may have no generated chip.
             old = json.loads(row["intent_chip"] or "{}")
@@ -5527,7 +5521,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 running_row = await db.one("""
                     SELECT * FROM turns WHERE session_id=? AND status='running' AND marui_request_id IS NULL
                         AND superseded_by_turn_id IS NULL
-                        AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+                        AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
                     ORDER BY ordinal LIMIT 1
                 """, (session_id,))
                 merged = merge_turn_inputs(running_row, queued_row)
@@ -5704,7 +5698,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                           SELECT 1 FROM chat_plans WHERE turn_id=t.turn_id AND phase IN ('executing','summarizing','planning')
                         ) OR EXISTS (
                           SELECT 1 FROM service_tasks WHERE source_turn_id IN (
-                            SELECT t.turn_id UNION ALL SELECT part_turn_id FROM service_batch_parts WHERE batch_turn_id=t.turn_id
+                            SELECT t.turn_id UNION ALL SELECT part_turn_id FROM turn_parts WHERE batch_turn_id=t.turn_id
                           ) AND status IN ('running','queued')
                         ) AS active FROM turns t JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
                         WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled=1

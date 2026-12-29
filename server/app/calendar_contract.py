@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone, date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 
 KST = timezone(timedelta(hours=9))
 MONTH = r"^20[0-9]{2}-(0[1-9]|1[0-2])$"

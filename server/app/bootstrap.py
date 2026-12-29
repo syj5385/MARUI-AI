@@ -9,7 +9,7 @@ from . import auxiliary, preflight
 from .backend import BackendError
 from .general_context import AGENTS, BOOTSTRAP, IDENTITY, SOUL, PROFILE, PERSONA, KST, insert_entry
 from .general_instructions import general_session_message, memory_veto, visible_request, QUOTED_TEXT
-from .service_memory import MemoryError
+from .memory_core import MemoryError
 from .store import encoded
 
 FIELDS = {

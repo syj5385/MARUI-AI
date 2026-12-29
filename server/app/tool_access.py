@@ -52,7 +52,7 @@ async def review(db, owner, channel, item, args, *, temporary=False):
     if (channel not in tool_policy.CHAT_CHANNELS or "gateway.preview" not in ops
             or not tool_schema.matches(args, item.entry["input_schema"])):
         raise SheetsMcpError("invalid_preview_action")
-    cfg = await tool_policy.settings(db, owner)
+    cfg = await tool_policy.general_settings(db, owner)
     if (not temporary and channel not in tool_policy.rule(cfg,item.tool_id)["links"]) or tool_policy.mode(cfg,item.tool_id,channel)=="disabled":
         raise SheetsMcpError("tool_not_allowed")
     client = await db.one("""SELECT general_tool_approval_mode AS mode FROM clients WHERE owner_id=?

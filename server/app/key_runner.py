@@ -74,6 +74,8 @@ async def channel_enabled(db, owner, channel):
                 WHERE m.owner_id=? AND m.session_id=? AND m.enabled=1 AND m.ubuntu_runner=1
                   AND c.enabled=1 AND c.runner_enabled=1
             """, (owner, channel.removeprefix("service:"))))
+        if channel != "general":
+            return False
         row = await db.one("""
             SELECT 1 FROM clients JOIN runner_channels USING(owner_id)
             WHERE owner_id=? AND clients.enabled=1 AND runner_enabled=1

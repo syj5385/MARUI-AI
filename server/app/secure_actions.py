@@ -1,7 +1,7 @@
 """Host-only credential enrollment. A conversation cannot overwrite vault entries."""
 import json
 import time
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 from . import temporary_secrets as temporary, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid
@@ -57,9 +57,9 @@ async def available(db,owner,sid):
         AND service_connection_id IS NULL""",(owner,sid))
     vault.require(row,"secure_input_unavailable")
     channel="general"
-    cfg=await tool_policy.settings(db,owner)
+    cfg=await tool_policy.general_settings(db,owner)
     vault.require(tool_policy.mode(cfg,"gateway."+NAME,channel)!="disabled","tool_not_allowed")
-    data=await vault.catalog(db,owner,secure=True)
+    data=await vault.catalog(db,owner,secure=True,chat_only=True)
     disabled={r["name"] for r in await db.all(
         "SELECT name FROM session_tool_settings WHERE session_id=? AND mode='disabled'",(sid,))}
     data["tools"]=[t for t in data["tools"] if
@@ -147,7 +147,7 @@ async def active(db,owner,sid,turn,action):
     from . import vault
     # A general step can publish its card on the original plan's final answer.
     card=await db.one("""SELECT c.* FROM vault_cards c
-        LEFT JOIN service_batch_parts p ON p.part_turn_id=c.turn_id AND p.service_id='general'
+        LEFT JOIN turn_parts p ON p.part_turn_id=c.turn_id AND p.service_id='general'
         WHERE c.id=? AND c.owner_id=? AND c.sid=? AND COALESCE(p.batch_turn_id,c.turn_id)=?
         AND c.revision=?""",(action.connection,owner,sid,turn,action.revision))
     vault.require(card,"secure_target_unavailable")
@@ -205,7 +205,7 @@ async def source_step(db, card):
         SELECT t.input,t.output,t.ordinal,t.session_id,s.context_start,
                root.turn_id AS root_id,root.ordinal AS root_ordinal, root.input AS root_input
         FROM turns t JOIN sessions s USING(session_id)
-        LEFT JOIN service_batch_parts p ON p.part_turn_id=t.turn_id
+        LEFT JOIN turn_parts p ON p.part_turn_id=t.turn_id
         JOIN turns root ON root.turn_id=COALESCE(p.batch_turn_id,t.turn_id) AND root.session_id=t.session_id
         WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=?
         AND t.status='completed' AND root.status='completed'
@@ -315,7 +315,7 @@ async def select_attachment(db, turn, data, ref):
     if selected:
         return selected
     rows = await db.all("""SELECT r.turn_id FROM vault_resumes r JOIN vault_cards c ON c.id=r.card_id
-        LEFT JOIN service_batch_parts p ON p.part_turn_id=c.turn_id AND p.service_id='general'
+        LEFT JOIN turn_parts p ON p.part_turn_id=c.turn_id AND p.service_id='general'
         WHERE c.sid=? AND c.owner_id=? AND COALESCE(p.batch_turn_id,c.turn_id)=? AND c.used=1
         AND NOT EXISTS(SELECT 1 FROM temporary_secrets WHERE card_id=c.id)""",
         (turn["session_id"],turn["owner_id"],root))

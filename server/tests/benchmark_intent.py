@@ -92,8 +92,8 @@ async def run_matrix(db):
                 async with db.tx():
                     await db.run("INSERT INTO sessions(session_id,owner_id,model,reasoning_effort,status,created_at,updated_at,last_used_at,ttl_seconds) VALUES(?,?,?,'medium','active',?,?,?,3600)",
                                  (sid,owner,MODELS[0],now,now,now))
-                    await db.run("""INSERT INTO general_cache_settings(owner_id,updated_at,auxiliary_backend,auxiliary_model,auxiliary_reasoning_effort)
-                                 VALUES(?,?,'codex',?,'medium') ON CONFLICT(owner_id) DO UPDATE SET auxiliary_model=excluded.auxiliary_model""",(owner,now,model))
+                    await db.run("""INSERT INTO general_model_settings(owner_id,auxiliary_backend,auxiliary_model,auxiliary_reasoning_effort)
+                                 VALUES(?,'codex',?,'medium') ON CONFLICT(owner_id) DO UPDATE SET auxiliary_model=excluded.auxiliary_model""",(owner,model))
                 turn=dict(owner_id=owner,session_id=sid,turn_id=sid,model=MODELS[0],reasoning_effort="medium",
                           backend="codex",_preflight={},_lean=True,created_at=now,_aux_usage={})
                 service.cancel_signals[sid]=asyncio.Event()

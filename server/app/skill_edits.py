@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from . import (document_context, skill_review, skill_format, session_skills, session_tools, skill_storage, skill_files, skill_history, tool_capabilities, tool_history,
                tool_management, tool_packages, tool_policy, tool_testing, tool_assertions)
 from .backend import BackendError
-from .service_tools import script_tools
+from .skill_runtime import script_tools
 from .sheets_mcp_client import SheetsMcpError
 from .store import encoded, uid
 
@@ -72,7 +72,7 @@ async def context(flow):
         row = await db.one("""SELECT t.turn_id FROM turns t WHERE session_id=? AND ordinal>=?
             AND t.turn_id IN (SELECT original_id FROM document_continuations WHERE turn_id=?
             UNION SELECT c.turn_id FROM vault_cards c JOIN vault_resumes r ON c.id=r.card_id WHERE r.turn_id=?
-            UNION SELECT batch_turn_id FROM service_batch_parts WHERE part_turn_id=?)""",
+            UNION SELECT batch_turn_id FROM turn_parts WHERE part_turn_id=?)""",
             (turn["session_id"],src["context_start"],root,root,root))
         if not row:
             break

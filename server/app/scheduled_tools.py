@@ -159,11 +159,11 @@ async def allowed(db,owner,sid):
     s=await active_session(db,owner,sid)
     if not s or s["managed_service_id"] and not s["runner_enabled"]:
         return []
-    cfg=await tool_policy.settings(db,owner)
+    cfg=await tool_policy.execution_settings(db,owner,s["managed_service_id"])
     if s["managed_service_id"] and not cfg["service_enabled"]:
         return []
     rid=s["managed_service_id"]
-    channel="service:"+rid if rid else "general"
+    channel=tool_policy.execution_channel(s)
     if rid:
         svc=await db.one("""SELECT p.skill_ids FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
             WHERE m.owner_id=? AND m.registration_id=? AND m.session_id=? AND m.enabled AND m.ubuntu_runner""",(owner,rid,sid))

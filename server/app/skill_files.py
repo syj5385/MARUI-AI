@@ -5,8 +5,9 @@ import re
 from pathlib import Path
 
 from .store import digest, encoded
-from .service_memory import _safe_segment
-from .service_tools import BANK_SKILL_ID, bank_skill, default_skills
+from .memory_core import _safe_segment
+from .skill_runtime import default_skills
+from .service_tools import BANK_SKILL_ID, bank_skill
 
 
 def child(root, name):

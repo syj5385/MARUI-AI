@@ -193,7 +193,7 @@ class Runtime:
                         prior["approval"]!=authorization(prior,arguments)):
                     raise SheetsMcpError("job_conflict")
                 return receipt(prior)
-            row = await db.one("SELECT managed_service_id FROM sessions WHERE session_id=? AND owner_id=?",
+            row = await db.one("SELECT managed_service_id FROM sessions WHERE session_id=? AND owner_id=? AND service_connection_id IS NULL",
                                (session,owner))
             if not row:
                 raise SheetsMcpError("tool_not_allowed")
@@ -202,11 +202,11 @@ class Runtime:
                     AND error='tool_sdk_repair_ready'""",(owner,session,turn,tid)):
                 raise SheetsMcpError("tool_sdk_repair_ready")
             rid = row["managed_service_id"]
-            channel = "service:"+rid if rid else "general"
+            channel = tool_policy.execution_channel(row)
             binding = await tool_policy.service_stamp(db,owner,rid) if rid else None
             if expected and expected != binding:
                 raise SheetsMcpError("tool_binding_changed")
-            cfg = await tool_policy.settings(db,owner)
+            cfg = await tool_policy.execution_settings(db,owner,rid)
             limit = tool_policy.rule(cfg,tid)["timeout"]
             bound_version=bound_version or bool(occurrence)
             if bound_version and channel in tool_policy.CHAT_CHANNELS:
@@ -286,7 +286,9 @@ class Runtime:
         if (row["role"]!="operator" and not row["runner_file_access"]
                 and await db.one("SELECT 1 FROM tool_file_inputs WHERE job_id=?",(j["job_id"],))):
             raise SheetsMcpError("runner_file_access_required")
-        config = await tool_policy.settings(db, owner)
+        if channel != tool_policy.execution_channel(row):
+            raise SheetsMcpError("tool_binding_changed")
+        config = await tool_policy.execution_settings(db, owner, row["managed_service_id"])
         if tool_policy.mode(config,tid,channel)=="disabled":
             raise SheetsMcpError("tool_not_allowed")
         if j["turn_id"] and not await db.one("""SELECT 1 FROM turns WHERE turn_id=? AND session_id=?

@@ -6,7 +6,6 @@ import time
 from .artifacts import copy_artifacts, finalize_plan
 from . import plan_lookup, plan_evidence, development, document_context, plan_review
 from .managed_services import service_route_markers
-from .marui import result_view
 from .store import TERMINAL, encoded, uid
 
 
@@ -215,24 +214,18 @@ def parse(turn, raw):
 
 async def results(db, parent, now):
     rows = await db.all("""
-        SELECT p.position,p.part_turn_id,p.display_name,p.service_id,t.status,t.output,t.error,m.status AS managed_status,
-               m.reply AS managed_reply,json_extract(m.result_json, '$.web_providers') AS web_providers,m.message AS managed_request,m.task_id,
-               json_extract(m.result_json, '$.execution') AS execution,r.request_id,r.status AS relay_status,r.reply,r.message,
-               r.created_at,r.completed_at,r.claimed_at,
-               EXISTS(SELECT 1 FROM turn_notices n WHERE n.code IN
-                   ('approval_user_denied','approval_policy_denied','approval_timed_out','time_extension_stopped')
-                   AND (n.turn_id=t.turn_id OR n.turn_id IN
-                        (SELECT turn_id FROM turns WHERE service_task_id=m.task_id))) AS declined
-        FROM service_batch_parts p JOIN turns t ON t.turn_id=p.part_turn_id
-        LEFT JOIN service_tasks m ON m.source_turn_id=t.turn_id LEFT JOIN marui_requests r ON r.source_turn_id=t.turn_id
-        WHERE p.batch_turn_id=? AND p.position>=0 ORDER BY p.position
+        SELECT p.position,p.turn_id AS part_turn_id,p.display_name,p.target AS service_id,
+               t.status,t.output,t.error,NULL AS task_id,NULL AS request_id,NULL AS web_providers,
+               NULL AS managed_request,NULL AS execution,NULL AS message,
+               EXISTS(SELECT 1 FROM turn_notices n WHERE n.turn_id=t.turn_id AND n.code IN
+                   ('approval_user_denied','approval_policy_denied','approval_timed_out','time_extension_stopped')) AS declined
+        FROM plan_steps p JOIN turns t ON t.turn_id=p.turn_id
+        WHERE p.plan_id=? AND p.position>=0 ORDER BY p.position
     """, (parent,))
+    if any(row["service_id"] not in ("general", "summary") for row in rows):
+        from .service_sources import attach_dispatch_results
+        await attach_dispatch_results(db, parent, rows, now)
     for row in rows:
-        if row["task_id"]:
-            row.update(status=row["managed_status"], output=row["managed_reply"])
-        elif row["request_id"]:
-            relay = result_view({**row, "status": row["relay_status"]}, now)
-            row.update(status=relay["status"], output=relay["reply"])
         if row["status"] == "completed" and clarification(row["output"]):
             row["status"] = "awaiting_confirmation"
     return rows
@@ -242,7 +235,7 @@ async def child(db, parent, pos, target, label, message, status):
     tid = uid("turn")
     await db.run("""INSERT INTO turns(turn_id,session_id,request_id,input,status,created_at)
                     VALUES(?,?,?,?,?,?)""", (tid, parent["session_id"], parent["request_id"], encoded(message), status, time.time()))
-    await db.run("INSERT INTO service_batch_parts VALUES(?,?,?,?,?)", (parent["turn_id"], tid, pos, target, label))
+    await db.run("INSERT INTO plan_steps VALUES(?,?,?,?,?)", (parent["turn_id"], tid, pos, target, label))
     return {**parent, "turn_id": tid, "input": encoded(message), "plan_mode": None}
 
 
@@ -298,8 +291,8 @@ async def advance(service, parent):
             reply = with_search_providers(reply, rows.values())
             # Final synthesis cannot erase a verified receipt or turn a failed edit into success.
             receipts = await db.all("""SELECT json_extract(e.payload,'$.receipt') AS receipt FROM events e
-                JOIN service_batch_parts b ON e.turn_id=b.part_turn_id
-                WHERE b.batch_turn_id=? AND e.event_type='service_document.result' ORDER BY b.position,e.sequence""",(pid,))
+                JOIN plan_steps b ON e.turn_id=b.turn_id
+                WHERE b.plan_id=? AND e.event_type='service_document.result' ORDER BY b.position,e.sequence""",(pid,))
             for entry in receipts:
                 if entry["receipt"] not in reply:
                     reply += "\n\n" + entry["receipt"]

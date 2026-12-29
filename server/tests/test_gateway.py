@@ -2333,7 +2333,7 @@ async def test_general_execution_plan(server, approve_first):
         assert turn["plan"]["phase"] == "approval"
         db = server.gateway.db
         async with db.lock:
-            assert not await db.one("SELECT 1 FROM service_batch_parts WHERE batch_turn_id=?", (turn["turn_id"],))
+            assert not await db.one("SELECT 1 FROM turn_parts WHERE batch_turn_id=?", (turn["turn_id"],))
         decision = {"action":"revise", "revision":1, "note":"간단하게 답해줘"}
         assert (await server.post(url + "/plan", headers=OTHER,json=decision)).status_code == 404
         assert (await server.post(url + "/plan", headers=KEY,json=decision)).status_code == 200
@@ -2428,7 +2428,7 @@ async def test_model_splits_plan_before_approval(server):
     assert turn["message"]["content"].endswith("기준\n비교")
     async with server.gateway.db.lock:
         assert not await server.gateway.db.one(
-            "SELECT 1 FROM service_batch_parts WHERE batch_turn_id=?", (turn["turn_id"],))
+            "SELECT 1 FROM turn_parts WHERE batch_turn_id=?", (turn["turn_id"],))
 
 
 
@@ -3043,7 +3043,7 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("needs_body", [False, True])
 async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, needs_body):
-    from app import schedules, service_documents
+    from app import schedules, document_ops
 
     context = server.gateway.db.general_context
     document = "knowledge/smart-home-devices.md"
@@ -3059,7 +3059,7 @@ async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, 
         return json.dumps({"action": "none", "topics": [document]})
 
     calls = []
-    run = service_documents.run
+    run = document_ops.run
 
     async def observe(service, turn, signal, args):
         result = await run(service, turn, signal, args)
@@ -3067,7 +3067,7 @@ async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, 
         return result
 
     monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
-    monkeypatch.setattr(service_documents, "run", observe)
+    monkeypatch.setattr(document_ops, "run", observe)
     path = await session(server)
     response = await server.post(path + "/chat", headers=KEY, json={"message": "마루이방 조명 꺼봐"})
     assert response.is_success
@@ -3815,7 +3815,7 @@ async def test_new_key_personal_instructions_include_shared_rules(server, instru
         assert stored.startswith(instructions)
     import re
     assert not re.search(r"[가-힣]", stored.removeprefix(instructions or ""))
-    from app import context_guides, markdown_edit, service_documents
+    from app import context_guides, markdown_edit, document_ops
     from app.service import general_base_messages
     turn = dict(owner_id=owner, input=json.dumps("확인"), session_id="synthetic", ordinal=1)
     current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
@@ -3831,7 +3831,7 @@ async def test_new_key_personal_instructions_include_shared_rules(server, instru
         assert core.startswith(instructions)
     assert "instructions/scheduling.md" in prompt and "instructions/notifications.md" in prompt
     paths = ["instructions/scheduling.md", "instructions/notifications.md"]
-    results = service_documents.read_many(
+    results = document_ops.read_many(
         context.scope(owner), turn, dict(action="read_many", scope="shared", paths=paths), None
     )
     assert not results["errors"] and not results["missing"]

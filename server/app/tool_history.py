@@ -4,7 +4,7 @@ from .skill_format import declarations
 import time
 from dataclasses import dataclass
 
-from .service_tools import script_tools
+from .skill_runtime import script_tools
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, utc
 

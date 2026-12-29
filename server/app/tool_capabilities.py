@@ -104,7 +104,7 @@ class GeneralOperations:
         self.call_id=uid("aux")
 
     async def inference_scope(self):
-        from .tool_development import access
+        from .chat_access import access
         async with self.db.lock:
             _, channel, linked = await access(self.db,self.turn)
             if linked is not None:
@@ -115,7 +115,7 @@ class GeneralOperations:
         if not isinstance(name,str) or name not in self.permissions or name not in GENERAL or not isinstance(args,dict):
             raise SheetsMcpError("skill_operation_denied")
         async with self.db.lock:
-            from .tool_development import access
+            from .chat_access import access
             _,_,linked=await access(self.db,self.turn)
             if linked is not None:
                 raise SheetsMcpError("skill_operation_denied")

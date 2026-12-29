@@ -63,7 +63,7 @@ async def upload(db, turn, ref=None):
         AND ordinal BETWEEN ? AND ? AND (status='completed' OR (status='running' AND turn_id=?))
         AND NOT cancel_requested AND superseded_by_turn_id IS NULL AND marui_request_id IS NULL
         AND service_task_id IS NULL AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=?)
-        AND NOT EXISTS(SELECT 1 FROM service_batch_parts WHERE part_turn_id=?)""",
+        AND NOT EXISTS(SELECT 1 FROM turn_parts WHERE part_turn_id=?)""",
         (turn["session_id"],root,await document_context.boundary(db,src),src["ordinal"],src["turn_id"],root,root))
     ensure(row,"attachment_unavailable")
     data=json.loads(row["input"] or "null")
@@ -217,7 +217,7 @@ async def resolve(db,owner,script,args,channel,session,turn_id,cid):
     # require the currently active version, even if an earlier job had been approved.
     from . import skill_files, tool_policy
     from .tool_runtime import temporary_target
-    cfg=await tool_policy.settings(db,owner)
+    cfg=await tool_policy.general_settings(db,owner)
     ensure(tool_policy.mode(cfg,"gateway.tool_secure_input",channel)!="disabled"
            and tool_policy.mode(cfg,script.tool_id,channel)!="disabled","tool_not_allowed")
     current=tool_history.target(owner,await skill_files.load(db,owner),script.tool_id)

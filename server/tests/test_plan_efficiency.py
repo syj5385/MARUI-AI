@@ -135,7 +135,7 @@ async def test_verified_only(server,monkeypatch,quick,case):
     assert (await server.get(url,headers=OTHER)).status_code==404
     assert not await db.all("pragma foreign_key_check")
     assert bool(await db.one("SELECT 1 FROM plan_direct_answers"))==(case=="allow")
-    assert bool(await db.one("SELECT 1 FROM service_batch_parts WHERE service_id='summary'"))==(case!="allow")
+    assert bool(await db.one("SELECT 1 FROM turn_parts WHERE service_id='summary'"))==(case!="allow")
     assert (await server.get(url,headers=KEY)).json()["message"]==final["message"]
 
 
@@ -165,7 +165,7 @@ async def test_limited_review_reads_only_prior_result(server,monkeypatch,quick,c
             return '{"action":"continue"}'
         if case=="stale":
             async with g.db.tx():
-                await g.db.run("UPDATE turns SET output='changed' WHERE turn_id IN (SELECT part_turn_id FROM service_batch_parts WHERE position=0)")
+                await g.db.run("UPDATE turns SET output='changed' WHERE turn_id IN (SELECT part_turn_id FROM turn_parts WHERE position=0)")
         return json.dumps(dict(action="inspect",step=7 if case=="wrong_id" else 1,
                                offset=0 if case=="bad_offset" else 4200))
     monkeypatch.setattr(helpers,"auxiliary",model)

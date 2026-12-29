@@ -92,7 +92,7 @@ async def destination(db, turn):
             AND m.service_session_id=s.session_id AND m.status='running'
         LEFT JOIN managed_service_profiles profile ON profile.registration_id=m.registration_id
         JOIN turns src ON src.turn_id=COALESCE(m.source_turn_id,t.turn_id)
-        LEFT JOIN service_batch_parts p ON p.part_turn_id=src.turn_id
+        LEFT JOIN turn_parts p ON p.part_turn_id=src.turn_id
         JOIN turns root ON root.turn_id=COALESCE(p.batch_turn_id,src.turn_id) AND root.session_id=src.session_id
         JOIN sessions dest ON dest.session_id=src.session_id AND dest.owner_id=s.owner_id
         WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled=1

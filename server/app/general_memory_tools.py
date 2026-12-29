@@ -2,7 +2,7 @@
 from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from .general_fact_policy import IDENTIFIER
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 
 class Facts:
     def __init__(self,current,policy):

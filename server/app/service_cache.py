@@ -6,7 +6,7 @@ import re
 import time
 
 from .general_context import HANGUL, TOKEN, _korean_pairs, _terms
-from .service_memory import FORBIDDEN_PATTERNS
+from .memory_core import FORBIDDEN_PATTERNS
 from .store import encoded, uid, utc
 
 TTL_TIERS: dict[str, int] = {
@@ -181,105 +181,35 @@ def _normalize_service_ids(service_ids) -> list[str]:
 
 
 async def get_cache_settings(db, owner_id: str) -> dict:
-    row = await db.one(
-        """
-        SELECT enabled, service_session_cache_enabled, disabled_service_ids,
-               default_backend, default_model, default_reasoning_effort,
-               auxiliary_backend, auxiliary_model, auxiliary_reasoning_effort
-        FROM general_cache_settings WHERE owner_id=?
-        """,
-        (owner_id,),
-    )
+    row = await db.one("""SELECT enabled,service_session_cache_enabled,disabled_service_ids
+        FROM general_cache_settings WHERE owner_id=?""", (owner_id,))
     if row is None:
-        return {
-            "enabled": True,
-            "service_session_cache_enabled": True,
-            "disabled_service_ids": [],
-            "default_backend": None,
-            "default_model": None,
-            "default_reasoning_effort": None,
-            "auxiliary_backend": None,
-            "auxiliary_model": None,
-            "auxiliary_reasoning_effort": None,
-        }
+        return {"enabled": True, "service_session_cache_enabled": True, "disabled_service_ids": []}
     try:
         disabled = _normalize_service_ids(json.loads(row["disabled_service_ids"] or "[]"))
     except ValueError:
         disabled = []
-    return {
-        "enabled": bool(row["enabled"]),
-        "service_session_cache_enabled": bool(row["service_session_cache_enabled"]),
-        "disabled_service_ids": disabled,
-        "default_backend": row["default_backend"] or None,
-        "default_model": row["default_model"] or None,
-        "default_reasoning_effort": row["default_reasoning_effort"] or None,
-        "auxiliary_backend": row["auxiliary_backend"] or None,
-        "auxiliary_model": row["auxiliary_model"] or None,
-        "auxiliary_reasoning_effort": row["auxiliary_reasoning_effort"] or None,
-    }
+    return {"enabled": bool(row["enabled"]),
+            "service_session_cache_enabled": bool(row["service_session_cache_enabled"]),
+            "disabled_service_ids": disabled}
 
 
-async def save_cache_settings(
-    db,
-    owner_id: str,
-    *,
-    enabled: bool,
-    disabled_service_ids: list[str],
-    service_session_cache_enabled: bool | None = None,
-    default_backend: str | None = None,
-    default_model: str | None = None,
-    default_reasoning_effort: str | None = None,
-    update_defaults: bool = False,
-    now: float | None = None,
-) -> dict:
-    now = time.time() if now is None else now
+async def save_cache_settings(db, owner_id, *, enabled, disabled_service_ids, service_session_cache_enabled=None):
     normalized = _normalize_service_ids(disabled_service_ids)
-    current = await get_cache_settings(db, owner_id)
     if service_session_cache_enabled is None:
-        service_session_cache_enabled = current["service_session_cache_enabled"]
-    if not update_defaults:
-        default_backend = current["default_backend"]
-        default_model = current["default_model"]
-        default_reasoning_effort = current["default_reasoning_effort"]
-    else:
-        default_backend = (default_backend or "").strip() or None
-        default_model = (default_model or "").strip() or None
-        default_reasoning_effort = (default_reasoning_effort or "").strip() or None
-        if not default_model:
-            default_backend = None
-            default_reasoning_effort = None
-    await db.run(
-        """
-        INSERT INTO general_cache_settings (
-            owner_id, enabled, service_session_cache_enabled, disabled_service_ids,
-            default_backend, default_model, default_reasoning_effort, updated_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(owner_id) DO UPDATE SET
-            enabled=excluded.enabled,
+        service_session_cache_enabled = (await get_cache_settings(db, owner_id))["service_session_cache_enabled"]
+    await db.run("""INSERT INTO general_cache_settings
+        (owner_id, enabled, service_session_cache_enabled, disabled_service_ids, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(owner_id) DO UPDATE SET enabled=excluded.enabled,
             service_session_cache_enabled=excluded.service_session_cache_enabled,
-            disabled_service_ids=excluded.disabled_service_ids,
-            default_backend=excluded.default_backend,
-            default_model=excluded.default_model,
-            default_reasoning_effort=excluded.default_reasoning_effort,
-            updated_at=excluded.updated_at
-        """,
-        (owner_id, 1 if enabled else 0, 1 if service_session_cache_enabled else 0, encoded(normalized),
-         default_backend, default_model, default_reasoning_effort, now),
-    )
+            disabled_service_ids=excluded.disabled_service_ids, updated_at=excluded.updated_at""",
+        (owner_id, int(enabled), int(service_session_cache_enabled), encoded(normalized), time.time()))
     if not enabled or not service_session_cache_enabled:
         await invalidate_service_cache(db, owner_id)
-    elif normalized:
+    else:
         for service_id in normalized:
             await invalidate_service_cache(db, owner_id, service_id)
-    return {
-        "enabled": bool(enabled),
-        "service_session_cache_enabled": bool(service_session_cache_enabled),
-        "disabled_service_ids": normalized,
-        "default_backend": default_backend,
-        "default_model": default_model,
-        "default_reasoning_effort": default_reasoning_effort,
-    }
 
 
 async def list_cacheable_services(db, owner_id: str, *, now: float | None = None) -> list[dict]:
@@ -406,7 +336,7 @@ async def record_service_cache(
     if source_turn_id:
         row = await db.one("""
             SELECT json_extract(p.tasks, '$[' || b.position || '].cache_tier') AS tier
-            FROM service_batch_parts b JOIN chat_plans p ON p.turn_id=b.batch_turn_id
+            FROM turn_parts b JOIN chat_plans p ON p.turn_id=b.batch_turn_id
             JOIN turns t ON t.turn_id=b.part_turn_id JOIN sessions s USING(session_id)
             WHERE b.part_turn_id=? AND b.service_id=? AND s.owner_id=?
         """, (source_turn_id, service_id, owner_id))

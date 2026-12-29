@@ -21,17 +21,34 @@ def chat_install_rule():
     return {"links": list(CHAT_CHANNELS), "key": "on_demand"}
 
 
-async def settings(db, owner):
+async def general_settings(db, owner):
     row = await db.one("SELECT revision,rules FROM tool_rules WHERE owner_id=?", (owner,))
     rules = json.loads(row["rules"]) if row else {}
-    dev = await db.one("SELECT retries,service_register FROM tool_development_settings WHERE owner_id=?",(owner,))
+    dev = await db.one("SELECT retries FROM tool_development_settings WHERE owner_id=?",(owner,))
     automatic={}
     for auto in await db.all("SELECT tool_id,channel FROM tool_auto_load WHERE owner_id=?",(owner,)):
         automatic.setdefault(auto["tool_id"],[]).append(auto["channel"])
-    switch = await db.one("SELECT enabled FROM service_tool_switch WHERE owner_id=?",(owner,))
     return {"automatic": automatic, "revision": row["revision"] if row else 0, "rules": rules,
-            "retries":dev["retries"] if dev else 3,"service_register":bool(dev["service_register"]) if dev else True,
-            "service_enabled": bool(switch["enabled"]) if switch else True}
+            "retries": dev["retries"] if dev else 3}
+
+
+async def settings(db, owner):
+    config = await general_settings(db, owner)
+    dev = await db.one("SELECT service_register FROM tool_development_settings WHERE owner_id=?", (owner,))
+    switch = await db.one("SELECT enabled FROM service_tool_switch WHERE owner_id=?", (owner,))
+    return dict(config, service_register=bool(dev["service_register"]) if dev else True,
+                service_enabled=bool(switch["enabled"]) if switch else True)
+
+
+async def execution_settings(db, owner, registration):
+    return await (settings if registration else general_settings)(db, owner)
+
+
+def execution_channel(session):
+    # Derive the execution scope from the persisted session, never from tool arguments.
+    registration = session["managed_service_id"]
+    return "service:" + registration if registration else "general"
+
 
 
 def rule(config, tid):
@@ -352,7 +369,7 @@ class Dispatch:
 
     async def load_session_tools(self):
         """Expose only explicitly pinned session scripts, using an alias separate from library names."""
-        from .service_tools import tool_spec
+        from .skill_runtime import tool_spec
         async with self.db.lock:
             cfg=await self.live_policy()
             if not self.session_enabled(cfg):
@@ -375,6 +392,10 @@ class Dispatch:
                 self.display_names[alias] = item.name
                 self.direct.append(tool_spec(alias,item.name+" · "+item.entry["description"],item.entry["input_schema"]))
 
+    async def current_settings(self):
+        loader = general_settings if self.channel in CHAT_CHANNELS else settings
+        return await loader(self.db, self.owner)
+
     async def live_policy(self, *, development=False):
         # Local publications refresh authoring and progress only. Preserve the original live aliases.
         stamp = self.stamp
@@ -387,7 +408,7 @@ class Dispatch:
         if not client or not (client[self.backend+"_access"] or
                               (self.backend=="antigravity" and self.owner==os.getenv("ANTIGRAVITY_OWNER_ID"))):
             return None
-        return await settings(self.db,self.owner)
+        return await self.current_settings()
 
     def allowed(self,item,current):
         return self.restriction(item,current) is None
@@ -413,7 +434,7 @@ class Dispatch:
 
     async def publication(self,tid):
         # Never silently rebind a direct alias. A publication is addressable by ID and version.
-        from .service_tools import tool_spec
+        from .skill_runtime import tool_spec
         async with self.db.lock:
             current=await self.live_policy(development=True)
             if not self.session_enabled(current):
@@ -680,7 +701,7 @@ class Dispatch:
                             return denied("tool_version_changed")
                         check=await self.db.one("SELECT status,error FROM tool_checks WHERE owner_id=? AND tool_id=? AND version=?",
                                                 (self.owner,tid,item.version))
-                        cfg=await settings(self.db,self.owner)
+                        cfg=await self.current_settings()
                     details["skill_name"] = script.skill["name"]
                     if script.name != details["name"]:
                         details["registered_name"] = script.name
@@ -769,7 +790,7 @@ def exposure(config, channel):
 def linked_scripts(owner, raw, config, channel):
     """Only linked scripts with general-safe operations can enter a general conversation."""
     from . import tool_history
-    from .service_tools import default_skills, tool_spec
+    from .skill_runtime import default_skills, tool_spec
     from .reply_preferences import html_contract
     if not any(channel in r.get("links", []) for r in config["rules"].values()):
         return {}

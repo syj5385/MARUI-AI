@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import unquote
 
-from .service_memory import MemoryError, _atomic_write_text
+from .memory_core import MemoryError, _atomic_write_text
 
 RESERVED = {"workspace", "tool_databases", "skills", "imports"}
 LINK = re.compile(r'\]\(<?([^)>\n]+?\.md)(?:#[^)>\n]*)?>?\)', re.I)

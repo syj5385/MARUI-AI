@@ -69,7 +69,7 @@ async def context(db, owner, sid, selected):
             "SELECT 1 FROM friendships WHERE shared_session_id=?", (sid,)):
         raise PermissionError
     channel = "general"
-    cfg = await tool_policy.settings(db, owner)
+    cfg = await tool_policy.general_settings(db, owner)
     specs = [s for s in SPECS if tool_policy.mode(cfg, "gateway."+s["name"], channel) != "disabled"]
     guidance = plan_review.guidance(db, session)
     custom = {}

@@ -57,7 +57,7 @@ async def prior_messages(service, turn):
               AND status='completed' AND superseded_by_turn_id IS NULL
               AND service_task_id IS NULL AND marui_request_id IS NULL AND input IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id)
-              AND NOT EXISTS (SELECT 1 FROM service_batch_parts p WHERE p.part_turn_id=turns.turn_id)
+              AND NOT EXISTS (SELECT 1 FROM turn_parts p WHERE p.part_turn_id=turns.turn_id)
             ORDER BY ordinal
         """, (sid, turn["ordinal"], start))
     history = [(r["ordinal"], encoded({"user": general_session_message(r), "assistant": r["output"]}))

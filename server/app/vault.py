@@ -89,7 +89,11 @@ def device(script,args):
 
 
 def scope(channel):
-    return channel if channel.startswith("service:") else "chat"
+    # Execution uses general. Approval renewal can pass the stored scope itself.
+    if channel in ("general", "chat"):
+        return "chat"
+    require(isinstance(channel, str) and channel.startswith("service:") and channel[8:], "tool_not_allowed")
+    return channel
 
 
 def cipher(db,owner):
@@ -110,15 +114,17 @@ def open_values(db,record):
         raise SheetsMcpError("vault_unavailable") from None
 
 
-async def catalog(db,owner,*,secure=False):
+async def catalog(db,owner,*,secure=False,chat_only=False):
     await enabled(db,owner)
     skills=(await skill_files.load(db,owner))["skills"]
-    services=await db.all("""SELECT m.registration_id,m.session_id,p.skill_ids,COALESCE(p.display_name,m.service_id) name
+    services=[] if chat_only else await db.all("""SELECT m.registration_id,m.session_id,p.skill_ids,COALESCE(p.display_name,m.service_id) name
         FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
         WHERE m.owner_id=? AND m.enabled AND m.ubuntu_runner""",(owner,))
     tools=[]
-    local_rows=await db.all("""SELECT DISTINCT skill,session_id,managed_service_id FROM local_scripts JOIN sessions USING(session_id)
+    local_rows=await db.all("""SELECT DISTINCT skill,session_id,managed_service_id,service_connection_id FROM local_scripts JOIN sessions USING(session_id)
                     WHERE owner_id=? AND status IN ('active','idle')""",(owner,))
+    if chat_only:
+        local_rows = [row for row in local_rows if not row["managed_service_id"] and not row["service_connection_id"]]
     sessions={json.loads(r["skill"])["id"]:r["session_id"] for r in local_rows}
     managed={json.loads(r["skill"])["id"]:r["managed_service_id"] for r in local_rows if r["managed_service_id"]}
     for s in tool_history.scripts(owner,skills+[json.loads(r["skill"]) for r in local_rows]):
@@ -138,6 +144,8 @@ async def catalog(db,owner,*,secure=False):
     for i in items:i["fields"]=json.loads(i["fields"])
     links=await db.all("""SELECT l.*, m.mapping FROM vault_links l LEFT JOIN vault_field_maps m
         USING(owner_id,tool_id,scope,target) WHERE l.owner_id=? ORDER BY l.tool_id,l.scope,l.target""",(owner,))
+    if chat_only:
+        links = [row for row in links if row["scope"] == "chat"]
     for link in links:
         mapping=link.pop("mapping")
         if mapping:
@@ -316,14 +324,14 @@ async def review_links(db,session,versions,target=None):
     from . import tool_schema
     owner,sid = session["owner_id"],session["session_id"]
     service = session["managed_service_id"]
-    channel = "service:"+service if service else "general"
+    channel = tool_policy.execution_channel(session)
     if session["service_connection_id"] or session["ephemeral"] or session["status"] not in ("active","idle"):
         return []
     if service and not await db.one("""SELECT 1 FROM managed_services WHERE owner_id=? AND registration_id=?
             AND session_id=? AND enabled AND ubuntu_runner""",(owner,service,sid)):
         return []
-    data = await catalog(db,owner,secure=True)
-    config = await tool_policy.settings(db,owner)
+    data = await catalog(db,owner,secure=True,chat_only=not service)
+    config = await tool_policy.execution_settings(db,owner,service)
     disabled = {r["name"] for r in await db.all(
         "SELECT name FROM session_tool_settings WHERE session_id=? AND mode='disabled'", (sid,))}
     tools = {t["id"]:t for t in data["tools"]}
@@ -399,7 +407,7 @@ async def timed_out_reviews(db, tid):
 async def expired_cards(db, tid):
     # The visible chat may own a plan step or a managed service's internal turn.
     sources = await db.all("""WITH roots(id) AS (
-            SELECT ? UNION SELECT part_turn_id FROM service_batch_parts WHERE batch_turn_id=?),
+            SELECT ? UNION SELECT part_turn_id FROM turn_parts WHERE batch_turn_id=?),
         sources(id) AS (SELECT id FROM roots UNION SELECT t.turn_id FROM service_tasks j
             JOIN turns t ON t.service_task_id=j.task_id AND t.session_id=j.service_session_id
             WHERE j.source_turn_id IN roots)
@@ -650,7 +658,7 @@ async def approve(gateway,turn,signal,request,spec,args,*,operations=None):
                         channel = "general"
                         current = await permanent_auth(db,owner,script,args,channel)
                         require(current["proof"] == auth["proof"], "vault_changed")
-                        data = await catalog(db,owner,secure=True)
+                        data = await catalog(db,owner,secure=True,chat_only=True)
                         link = next((l for l in data["links"] if l["tool_id"] == script.tool_id
                                      and l["scope"] == "chat" and l["target"] == auth["target"]), None)
                         require(link and not link["review"] and link["mode"] != "auto","vault_changed")

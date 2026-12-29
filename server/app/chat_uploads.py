@@ -310,7 +310,7 @@ _VISIBLE = """
       AND t.superseded_by_turn_id IS NULL AND t.cancel_requested=0
       AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM automation_messages m WHERE m.turn_id=t.turn_id)
-      AND NOT EXISTS (SELECT 1 FROM service_batch_parts p WHERE p.part_turn_id=t.turn_id)
+      AND NOT EXISTS (SELECT 1 FROM turn_parts p WHERE p.part_turn_id=t.turn_id)
 """
 _LIST = """
     SELECT t.ordinal,t.created_at,t.turn_id||'/'||a.position AS ref,

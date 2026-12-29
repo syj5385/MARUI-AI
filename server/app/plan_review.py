@@ -6,8 +6,6 @@ import logging
 from . import plan_lookup, plan_evidence, auxiliary, skill_files, tool_policy, tool_schema
 from .store import encoded, digest
 from .general_context import PERSONA
-from .managed_services import service_readiness
-from .service_tools import has_web_tools, selected_service_skills
 
 log = logging.getLogger(__name__)
 MAX_CHANGES = 3
@@ -72,7 +70,7 @@ if plan_evidence.ENABLED:
 async def catalog(db, turn):
     owner = turn["owner_id"]
     channel = "general"
-    policy = await tool_policy.settings(db, owner)
+    policy = await tool_policy.general_settings(db, owner)
     scripts = tool_policy.linked_scripts(owner, await skill_files.stored_json(db, owner), policy, channel)
     return {alias: script for alias, script in scripts.items()
             if script["operations"] and tool_policy.mode(policy, script["id"], channel) != "disabled"}
@@ -91,7 +89,7 @@ def guidance(db, turn):
             "documents": {name: context.markdown(owner, name) or "" for name in PERSONA}}
 
 
-async def search_routes(db, turn, *, scripts=None):
+async def linked_search_routes(db, turn, *, scripts=None):
     """Caller holds the DB lock. Separate model-facing capabilities from private bindings."""
     owner = turn["owner_id"]
     bindings, specs = {}, {}
@@ -112,17 +110,13 @@ async def search_routes(db, turn, *, scripts=None):
         specs[alias] = dict(name=alias, description=script["spec"]["description"],
                             inputs={"action":"search", "query":"public text, up to 400 characters"})
 
-    svc = await db.one("""SELECT m.*,p.skill_ids,p.mcp_bindings,p.display_name,s.status AS session_status
-        FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
-        JOIN sessions s ON s.session_id=m.session_id AND s.owner_id=m.owner_id
-        WHERE m.owner_id=? AND m.service_id='web-search' AND m.enabled=1""", (owner,))
-    if svc:
-        stamp = await tool_policy.service_stamp(db, owner, svc["registration_id"])
-        ready, _, _ = service_readiness(svc,codex_access=bool(stamp),session_status=svc["session_status"])
-        if ready and has_web_tools(selected_service_skills(await skill_files.stored_json(db,owner),svc)):
-            bindings["web-search"] = dict(service="web-search",stamp=stamp)
-            specs["web-search"] = dict(name="web-search",description=svc["display_name"],
-                                       inputs={"query":"public research and source verification"})
+    return bindings, specs
+
+
+async def search_routes(db, turn, *, scripts=None):
+    from .service_sources import add_search_route
+    bindings, specs = await linked_search_routes(db, turn, scripts=scripts)
+    await add_search_route(db, turn["owner_id"], bindings, specs)
     return bindings, specs
 
 
@@ -189,7 +183,7 @@ async def linked_search(service, turn, provider, query):
         script = scripts.get(provider["alias"])
         link = await db.one("""SELECT target FROM vault_links WHERE owner_id=? AND tool_id=?
             AND scope='chat' AND revision=?""", (owner, provider["tool"], provider["link"]))
-        config = await tool_policy.settings(db, owner)
+        config = await tool_policy.general_settings(db, owner)
     if not script or not link:
         return False, "tool_binding_changed"
     args = search_arguments(script["spec"]["inputSchema"], link["target"], query)
@@ -268,7 +262,7 @@ async def execute(service, turn, task=None):
             if not task:
                 # Commit only the binding for this review alongside its result, never the initial plan's choice.
                 await db.run("""UPDATE plan_recovery SET provider=? WHERE turn_id=(
-                    SELECT batch_turn_id FROM service_batch_parts WHERE part_turn_id=? AND position<0)""",
+                    SELECT plan_id FROM plan_steps WHERE turn_id=? AND position<0)""",
                     (encoded(provider if ok else None),turn["turn_id"]))
             await service.finish(turn, "completed" if ok else "failed", output=output if ok else None,
                                  error=None if ok else error, http_status=200 if ok else 502)
@@ -379,8 +373,8 @@ async def review(db, parent, tasks, rows, original, child):
         latest = history[-1] if history else {}
         return latest if latest.get("number",0)-1 not in rows else None
     wave = -len(rows)
-    result = await db.one("""SELECT t.status,t.output,t.error,t.input FROM service_batch_parts b JOIN turns t ON t.turn_id=b.part_turn_id
-                             WHERE b.batch_turn_id=? AND b.position=?""", (pid,wave))
+    result = await db.one("""SELECT t.status,t.output,t.error,t.input FROM plan_steps b JOIN turns t ON t.turn_id=b.turn_id
+                             WHERE b.plan_id=? AND b.position=?""", (pid,wave))
     if not result:
         evidence = []
         for i,t in enumerate(tasks):

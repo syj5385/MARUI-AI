@@ -125,7 +125,7 @@ async def test_upgrade_v53_reopen(tmp_path):
         db=Store(tmp_path/"upgrade")
         await db.open()
         try:
-            assert (await db.one("PRAGMA user_version"))["user_version"]==56
+            assert (await db.one("PRAGMA user_version"))["user_version"]==57
             assert (await session_skills.load(db,"chat","general"))==[first.skill]
             assert len(await db.all("SELECT * FROM temporary_scripts"))==1
             assert len(await db.all("SELECT * FROM session_skill_versions"))==1

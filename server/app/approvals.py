@@ -22,13 +22,18 @@ async def scheduled_turn(db,owner,tid):
     """Only the server's occurrence or its bound service task can be unattended."""
     if not tid:
         return False
-    return bool(await db.one("""SELECT 1 FROM turns t JOIN sessions s USING(session_id)
-        LEFT JOIN service_tasks j ON j.task_id=t.service_task_id AND j.owner_id=s.owner_id
-            AND j.service_session_id=t.session_id
-        JOIN automation_messages a ON a.turn_id=COALESCE(j.source_turn_id,t.turn_id)
-        JOIN schedules q ON q.schedule_id=a.schedule_id
-            AND q.session_id=COALESCE(j.source_session_id,t.session_id)
-        WHERE t.turn_id=? AND s.owner_id=? AND a.kind IN ('ai','service')""",(tid,owner)))
+    row = await db.one("""SELECT t.service_task_id, EXISTS(
+            SELECT 1 FROM automation_messages a JOIN schedules q USING(schedule_id)
+            WHERE a.turn_id=t.turn_id AND q.session_id=t.session_id AND a.kind IN ('ai','service')
+        ) AS direct FROM turns t JOIN sessions s USING(session_id)
+        WHERE t.turn_id=? AND s.owner_id=?""", (tid, owner))
+    if not row or not row["service_task_id"]:
+        return bool(row and row["direct"])
+    return bool(await db.one("""SELECT 1 FROM turns t JOIN service_tasks j
+        ON j.task_id=t.service_task_id AND j.service_session_id=t.session_id
+        JOIN automation_messages a ON a.turn_id=j.source_turn_id
+        JOIN schedules q ON q.schedule_id=a.schedule_id AND q.session_id=j.source_session_id
+        WHERE t.turn_id=? AND j.owner_id=? AND a.kind IN ('ai','service')""", (tid, owner)))
 
 
 def approval_policy_blocks(instructions):

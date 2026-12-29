@@ -34,7 +34,7 @@ async def snapshot(db, owner, current, version, *, retired=False):
 async def bound(db,owner,sid,tid,version,channel,*,library_only=False):
     """A pin identifies code only. Recheck current membership and channel policy."""
     from .tool_runtime import temporary_target
-    cfg=await tool_policy.settings(db,owner)
+    cfg=await tool_policy.general_settings(db,owner)
     if channel not in tool_policy.CHAT_CHANNELS or tool_policy.mode(cfg,tid,channel)=="disabled":
         raise SheetsMcpError("tool_not_allowed")
     catalog=await skill_files.load(db,owner)

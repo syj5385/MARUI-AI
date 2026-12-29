@@ -64,7 +64,7 @@ async def schedule_allowed(db, channel, kind):
         return False
     if await db.one("SELECT 1 FROM session_notifications WHERE session_id=? AND enabled=0", (channel.session,)):
         return False
-    policy = await tool_policy.settings(db, channel.owner)
+    policy = await tool_policy.general_settings(db, channel.owner)
     kinds = ("sms", "notification") if kind == "both" else (kind,)
     return all(tool_policy.mode(policy, "gateway."+k+"_list", "general") != "disabled" for k in kinds)
 
@@ -76,7 +76,7 @@ async def allowed(db, channel, name):
         AND NOT EXISTS (SELECT 1 FROM friendships WHERE shared_session_id=s.session_id)
         AND NOT EXISTS (SELECT 1 FROM mobile_sessions m WHERE m.session_id=s.session_id AND m.device<>?)""",
         (channel.session, channel.owner, channel.device))
-    return bool(row and tool_policy.mode(await tool_policy.settings(db, channel.owner),
+    return bool(row and tool_policy.mode(await tool_policy.general_settings(db, channel.owner),
                                          "gateway."+name, "general") != "disabled")
 
 

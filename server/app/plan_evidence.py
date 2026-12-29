@@ -51,14 +51,14 @@ async def inspect_result(db, turn, payload, proposal):
     if not lo <= offset < hi:
         raise ValueError("invalid evidence offset")
     async with db.lock:
-        root = await db.one("""SELECT b.batch_turn_id FROM service_batch_parts b
-            JOIN turns t ON t.turn_id=b.batch_turn_id JOIN sessions s USING(session_id)
+        root = await db.one("""SELECT b.plan_id FROM plan_steps b
+            JOIN turns t ON t.turn_id=b.plan_id JOIN sessions s USING(session_id)
             JOIN chat_plans p ON p.turn_id=t.turn_id
-            WHERE b.part_turn_id=? AND b.position<0 AND b.service_id='review'
+            WHERE b.turn_id=? AND b.position<0 AND b.target='review'
             AND t.session_id=? AND s.owner_id=? AND p.phase='executing' AND t.cancel_requested=0""",
             (turn["turn_id"],turn["session_id"],turn["owner_id"]))
         if root:
-            rows = await results(db,root["batch_turn_id"],time.time())
+            rows = await results(db,root["plan_id"],time.time())
             for row in rows:
                 value = row["output"] or ""
                 if (row["position"] == step-1 and row["status"] == "completed"

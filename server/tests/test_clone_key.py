@@ -65,10 +65,12 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
             await db.run("INSERT OR REPLACE INTO workspace_permissions(owner_id, rules) VALUES (?, ?)", (src_owner, "allow:all"))
             await db.run("INSERT OR REPLACE INTO memory_language_settings(owner_id, language) VALUES (?, ?)", (src_owner, "conversation"))
             await db.run("INSERT OR REPLACE INTO chat_attachment_settings(owner_id, limit_mib) VALUES (?, ?)", (src_owner, 80))
+            await db.run("""INSERT INTO general_model_settings(owner_id, default_backend, default_model,
+                default_reasoning_effort, auxiliary_backend, auxiliary_model, auxiliary_reasoning_effort)
+                VALUES (?, 'codex', 'gpt-5.4', 'high', 'codex', 'helper', 'low')""", (src_owner,))
             await db.run(
                 """INSERT OR REPLACE INTO general_cache_settings(owner_id, enabled, service_session_cache_enabled,
-                   disabled_service_ids, default_backend, default_model, default_reasoning_effort, updated_at)
-                   VALUES (?, 1, 1, '[]', 'codex', 'gpt-5.4', 'high', ?)""",
+                   disabled_service_ids, updated_at) VALUES (?, 1, 1, '[]', ?)""",
                 (src_owner, time.time()),
             )
 
@@ -154,8 +156,11 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
         assert (await db.one("SELECT language FROM memory_language_settings WHERE owner_id=?", (dst_owner,)))["language"] == "conversation"
         assert (await db.one("SELECT limit_mib FROM chat_attachment_settings WHERE owner_id=?", (dst_owner,)))["limit_mib"] == 80
         cache_row = await db.one("SELECT * FROM general_cache_settings WHERE owner_id=?", (dst_owner,))
-        assert cache_row["default_backend"] == "codex"
-        assert cache_row["default_model"] == "gpt-5.4"
+        assert cache_row["enabled"] == 1
+        models = await db.one("SELECT * FROM general_model_settings WHERE owner_id=?", (dst_owner,))
+        assert models == dict(owner_id=dst_owner, default_backend="codex", default_model="gpt-5.4",
+                              default_reasoning_effort="high", auxiliary_backend="codex",
+                              auxiliary_model="helper", auxiliary_reasoning_effort="low")
 
         # 4. Verify all memory docs copied AND fresh initial BOOTSTRAP.md installed for General chat first_setup
         assert db.general_context.markdown(dst_owner, "knowledge/home.md") == "# 집 정보\n- 거실 조명 연동\n"

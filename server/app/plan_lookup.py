@@ -8,15 +8,13 @@ import re
 import time
 
 from . import tool_policy
+from .skill_runtime import READ_METHODS, READ_OPERATIONS
 from .store import digest, encoded
 from .sheets_mcp_client import SheetsMcpError
 from .managed_services import normalize_mcp_bindings
 
 COMPACT = os.getenv("GATEWAY_COMPACT_LOOKUP","1") == "1"
 REUSE = os.getenv("GATEWAY_VERIFIED_REPLY","1") == "1"
-READ_METHODS = frozenset({"sheets_read_range","sheets_list_tabs","sheets_list_spreadsheets"})
-READ_OPERATIONS = frozenset({"state.get","state.list","gateway.state.get","gateway.state.list","memory.read","context",
-                             *("mcp.google-sheets."+method for method in READ_METHODS)})
 LOOKUP = """
 Single lookup exception ONLY for one explicit, self-contained current-message read in an eligible
 managed service. No follow-ups, history-dependent scope, writes, bookings, approvals, analysis,
@@ -165,7 +163,7 @@ async def _certified(db,parent,tasks,rows):
         JOIN turns i USING(turn_id) JOIN service_tasks m ON m.task_id=i.service_task_id
         JOIN sessions internal ON internal.session_id=i.session_id AND internal.owner_id=m.owner_id
             AND internal.managed_service_id=m.registration_id AND internal.status IN ('active','idle')
-        JOIN service_batch_parts b ON b.part_turn_id=m.source_turn_id AND b.position=0
+        JOIN turn_parts b ON b.part_turn_id=m.source_turn_id AND b.position=0
         JOIN chat_plans p ON p.turn_id=b.batch_turn_id JOIN sessions s ON s.session_id=m.source_session_id
         JOIN clients c ON c.owner_id=s.owner_id
         WHERE p.turn_id=? AND m.task_id=? AND m.owner_id=? AND s.owner_id=? AND m.source_session_id=?
@@ -235,5 +233,5 @@ async def previous_answer(db,turn):
         WHERE t.ordinal=(SELECT max(x.ordinal) FROM turns x
             WHERE x.session_id=? AND x.ordinal<? AND x.ordinal>=? AND x.status='completed'
               AND x.superseded_by_turn_id IS NULL AND x.service_task_id IS NULL AND x.marui_request_id IS NULL
-              AND NOT EXISTS(SELECT 1 FROM service_batch_parts b WHERE b.part_turn_id=x.turn_id))""",
+              AND NOT EXISTS(SELECT 1 FROM turn_parts b WHERE b.part_turn_id=x.turn_id))""",
         (turn["session_id"],turn["ordinal"],turn.get("context_start") or 0))

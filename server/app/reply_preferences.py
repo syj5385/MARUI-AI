@@ -83,8 +83,8 @@ def stage_html(turn, tool, result):
 async def step_pages(db, turn):
     """Only completed siblings of this summary. No access to older turns or other sessions."""
     rows = await db.all("""
-        SELECT a.turn_id,a.position,a.name,v.mime FROM service_batch_parts summary
-        JOIN service_batch_parts part ON part.batch_turn_id=summary.batch_turn_id
+        SELECT a.turn_id,a.position,a.name,v.mime FROM turn_parts summary
+        JOIN turn_parts part ON part.batch_turn_id=summary.batch_turn_id
         JOIN turns t ON t.turn_id=part.part_turn_id
         JOIN reply_artifacts a ON a.turn_id=t.turn_id
         LEFT JOIN reply_views v ON v.turn_id=a.turn_id AND v.position=a.position

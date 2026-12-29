@@ -11,7 +11,7 @@ import aiohttp
 from . import tool_capabilities
 from . import web_research
 from .managed_services import normalize_mcp_bindings, parse_ledger_ref
-from .service_memory import MemoryError
+from .memory_core import MemoryError
 from .sheets_mcp_client import SheetsMcpError
 from .store import encoded
 

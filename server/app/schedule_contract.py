@@ -1,7 +1,7 @@
 """Chat-only entry point for direct schedules that need tool discovery first."""
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 
 NAME = "schedule_tools"
 DEVICE_LIMIT = ("Gateway schedules cannot read Android SMS or app notifications. "

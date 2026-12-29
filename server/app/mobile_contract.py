@@ -1,7 +1,7 @@
 """Native-only operations for signed general chat and device-initiated schedules."""
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 from .recurrence import Recurrence, KST
 
 

@@ -9,7 +9,7 @@ import re
 import shutil
 from . import document_files as md, document_metadata as meta, topic_search
 
-from .service_memory import (
+from .memory_core import (
     MemoryError, _atomic_write_text, _safe_segment, validate_memory_content,
 )
 

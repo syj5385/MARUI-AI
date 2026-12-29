@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app import markdown_edit, service_documents, tool_schema
+from app import markdown_edit, document_ops, tool_schema
 from app.general_context import DEFAULT_DOCUMENTS
 from test_gateway import KEY, OTHER, server, session
 
@@ -284,14 +284,14 @@ async def test_chat_can_update_memory_through_a_section(server, monkeypatch):
         return json.dumps({"action": "none", "topics": ["MEMORY.md"]})
 
     calls = []
-    run = service_documents.run
+    run = document_ops.run
 
     async def observe(service, turn, signal, args):
         calls.append(args["action"])
         return await run(service, turn, signal, args)
 
     monkeypatch.setattr(schedules.auxiliary, "auxiliary", choose_memory)
-    monkeypatch.setattr(service_documents, "run", observe)
+    monkeypatch.setattr(document_ops, "run", observe)
     context = server.gateway.db.general_context
     context.write_markdown("first", "MEMORY.md", "## 조명\n기존 밝기 20\n## 다른 방\n유지할 내용\n")
     path = (await session(server, model='test'))
@@ -314,7 +314,7 @@ async def test_selected_sections_in_one_parallel_batch(server, monkeypatch):
         return json.dumps({"action": "none", "topics": [name]})
 
     calls = []
-    run = service_documents.run
+    run = document_ops.run
     ready = asyncio.Event()
 
     async def observe(service, turn, signal, args):
@@ -325,7 +325,7 @@ async def test_selected_sections_in_one_parallel_batch(server, monkeypatch):
         return await run(service, turn, signal, args)
 
     monkeypatch.setattr(schedules.auxiliary, "auxiliary", choose_memory)
-    monkeypatch.setattr(service_documents, "run", observe)
+    monkeypatch.setattr(document_ops, "run", observe)
     path = await session(server, model="test")
     response = await server.post(path + "/chat", headers=KEY, json={"message": "기기 ID와 조명 목록, 조회 방법을 알려줘."})
     assert response.is_success, response.text
@@ -369,5 +369,5 @@ async def test_read_many_partial_failure_and_scope(server):
     paths=["knowledge/x.md","knowledge/foreign.md","knowledge/bad.md","USER.md"]
     result=await call("read_many",paths=paths)
     assert len(result["errors"])==3 and [v["content"] for v in result["files"]]==["visible"]
-    denied=service_documents.read_many(root,{},dict(scope="shared",action="read_many",paths=paths[:2]),{"knowledge/other.md"})
+    denied=document_ops.read_many(root,{},dict(scope="shared",action="read_many",paths=paths[:2]),{"knowledge/other.md"})
     assert not denied["files"] and len(denied["errors"])==2

@@ -6,8 +6,11 @@ import time
 from .store import digest, uid
 
 
-def can_approve_service_terminal(key):
+def can_approve_shell(key):
     return key["role"] == "operator" or bool(key["shell_access"])
+
+
+can_approve_service_terminal = can_approve_shell
 
 
 def can_approve_general_tools(key):

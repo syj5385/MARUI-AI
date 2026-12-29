@@ -4,7 +4,7 @@ import time
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .general_instructions import general_session_message
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 from .store import encoded
 
 NAME = "send_notification"
@@ -67,7 +67,7 @@ async def send(service, turn, signal, arguments):
             """, (tid,sid,owner))
         if not row or row["kind"] != turn.get("automation_kind") or (row["kind"] and not row["requested"]):
             return tool_policy.denied()
-        policy = await tool_policy.settings(db, owner)
+        policy = await tool_policy.general_settings(db, owner)
         if tool_policy.mode(policy, "gateway."+NAME, "general") == "disabled":
             return tool_policy.denied("tool_disabled")
         if await db.one("""SELECT 1 FROM android_chat_alerts WHERE turn_id=?

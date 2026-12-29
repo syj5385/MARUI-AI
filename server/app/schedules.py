@@ -15,6 +15,7 @@ from . import context_guides, auxiliary, intent_chips, marui, preflight, schedul
 from .general_context import PERSONA, IDENTITY, SOUL, PROFILE
 from .recurrence import KST, Recurrence
 from .store import encoded, uid, utc
+from .service_sources import connected_services, schedule_targets
 from .service_cache import CACHE_SELECTION, cache_candidates
 
 log = logging.getLogger(__name__)
@@ -77,15 +78,6 @@ class StoredSpec(Spec):
     target: str | None = None
     tool_name: str | None = None
     follow_grants: list[str] = Field(default_factory=list)
-
-
-async def connected_services(db, owner):
-    return await db.all("""SELECT DISTINCT c.service_id,
-        CASE WHEN c.service_id='marui' THEN '마루이 서비스' ELSE c.service_id END AS display_name
-        FROM service_connections c JOIN sessions s ON s.session_id=c.session_id AND s.owner_id=c.owner_id
-        WHERE c.owner_id=? AND s.status NOT IN ('closed','unavailable')
-        AND NOT EXISTS (SELECT 1 FROM managed_services m WHERE m.owner_id=c.owner_id AND m.service_id=c.service_id)
-        """, (owner,))
 
 
 def view(row):
@@ -665,7 +657,7 @@ async def scheduling_context(db, session, now, *, compact=False, defer_topics=Fa
         WHERE s.owner_id=? AND t.session_id=? AND t.ordinal>=s.context_start AND t.ordinal<?
           AND t.status='completed' AND t.superseded_by_turn_id IS NULL
           AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
-          AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=t.turn_id)
+          AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=t.turn_id)
           AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=t.turn_id)
         ORDER BY t.ordinal DESC LIMIT 8""", (owner, session["session_id"], session.get("ordinal", 2**63-1)))
     history = []
@@ -729,20 +721,6 @@ def public_schedules(items):
     return [{k:v for k,v in item.items() if k not in {"tool","target"}} for item in items]
 
 
-async def schedule_targets(db, session, turn):
-    owner = session["owner_id"]
-    targets = await db.all("""SELECT service_id FROM managed_services WHERE owner_id=? AND enabled=1
-        AND (? IS NULL OR registration_id=?)""", (owner, session["managed_service_id"], session["managed_service_id"]))
-    if session["service_connection_id"]:
-        targets = []
-    elif not session["managed_service_id"]:
-        allowed = {entry["service_id"] for entry in json.loads(turn.get("service_route_config") or "[]")
-                   if "relay" in entry["intents"]} if turn else None
-        targets.extend(item for item in await connected_services(db, owner)
-                       if allowed is None or item["service_id"] in allowed)
-    return targets
-
-
 async def prepare_classification(service, session, text, turn):
     db, owner, sid = service.db, session["owner_id"], session["session_id"]
     lean = turn is not None and lean_chat(session)
@@ -785,7 +763,7 @@ async def prepare_classification(service, session, text, turn):
                              "explicitly confirms resumption. Do not resume after a reset or if overdue.\n")
         if not lean:
             from . import tool_policy, schedule_contract
-            cfg = await tool_policy.settings(db, owner)
+            cfg = await tool_policy.general_settings(db, owner)
             channel = "general"
             blocked = not service_channel and tool_policy.mode(cfg, "gateway."+schedule_contract.NAME, channel) == "disabled"
             direct = [] if blocked else await scheduled_tools.agent_choices(db,owner,sid)
@@ -809,7 +787,7 @@ async def prepare_classification(service, session, text, turn):
     if lean:
         from . import tool_policy, skill_files
         async with db.lock:
-            policy = await tool_policy.settings(db, owner)
+            policy = await tool_policy.general_settings(db, owner)
             raw = await skill_files.stored_json(db, owner)
         links = tool_policy.linked_scripts(owner, raw, policy, "general")
         catalog, refs = tool_policy.candidate_catalog(links, policy)
@@ -1015,7 +993,7 @@ async def save_group(service,session,specs,existing,turn,*,key=None,offered,targ
             raise ValueError("대화가 비활성 상태입니다.")
         if (any(s.tool for s in specs) or (turn and turn.get("schedule_intent"))) and not fresh["managed_service_id"]:
             from . import tool_policy, schedule_contract
-            policy=await tool_policy.settings(db,owner)
+            policy=await tool_policy.general_settings(db,owner)
             if tool_policy.mode(policy,"gateway."+schedule_contract.NAME,"general")=="disabled":
                 raise ValueError("대화에서 도구 예약이 비활성화됐습니다.")
         keys=[await save(db,fresh,s,key) for s in specs]
@@ -1106,7 +1084,7 @@ async def _agent_tool(service,turn,arguments):
                     "SELECT 1 FROM sessions WHERE session_id=? AND owner_id=? AND status IN ('active','idle')",(sid,owner)):
                     return False,encoded({"error":"schedule_changed"})
                 from . import tool_policy, schedule_contract
-                policy = await tool_policy.settings(db, owner)
+                policy = await tool_policy.general_settings(db, owner)
                 if tool_policy.mode(policy, "gateway."+schedule_contract.NAME, "general") == "disabled":
                     return False,encoded({"error":"schedule_unavailable"})
                 await action(service,turn,key,request.action,until)

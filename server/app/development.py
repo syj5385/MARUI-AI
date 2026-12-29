@@ -122,7 +122,7 @@ async def verify(db, turn, task):
             WHERE session_id=? AND ordinal>=? AND ordinal<? AND status='completed'
             AND superseded_by_turn_id IS NULL AND service_task_id IS NULL AND marui_request_id IS NULL
             AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id)
-            AND NOT EXISTS (SELECT 1 FROM service_batch_parts WHERE part_turn_id=turns.turn_id)
+            AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
             ORDER BY ordinal DESC LIMIT 12""", (turn["session_id"],row["context_start"] or 0,row["ordinal"]))
         for ref in refs:
             match = next((r for r in history if ref["quote"] in (r[ref["role"]] or "")), None)
@@ -143,7 +143,7 @@ async def verify(db, turn, task):
 
 async def delivery(db, task):
     origin = await db.one("""SELECT p.batch_turn_id AS turn_id, p.position, c.tasks
-        FROM service_batch_parts p JOIN chat_plans c ON c.turn_id=p.batch_turn_id
+        FROM turn_parts p JOIN chat_plans c ON c.turn_id=p.batch_turn_id
         JOIN turns t ON t.turn_id=p.batch_turn_id
         WHERE p.part_turn_id=? AND p.service_id='terminal' AND t.session_id=?""",
         (task["source_turn_id"], task["source_session_id"]))
@@ -167,7 +167,7 @@ async def remember_project(db, task, ctx):
     if not ctx.get("select_project"):
         return
     if not await db.one("""SELECT 1 FROM turns t JOIN sessions s USING(session_id)
-            JOIN service_batch_parts b ON b.batch_turn_id=t.turn_id
+            JOIN turn_parts b ON b.batch_turn_id=t.turn_id
             WHERE b.part_turn_id=? AND s.owner_id=? AND t.ordinal>=s.context_start
             AND t.superseded_by_turn_id IS NULL""", (task["source_turn_id"],task["owner_id"])):
         return

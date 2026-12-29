@@ -9,8 +9,8 @@ from . import mobile_contract, notification_tool, calendar_contract, schedule_co
 from .backend import TERMINAL_SPEC
 from .general_memory_tools import GENERAL_MEMORY_TOOLS
 from .managed_services import normalize_mcp_bindings
-from .service_tools import (BANK_SKILL_ID, TERMINAL_SKILL_ID, default_skills, script_tools,
-                            selected_service_skills, tool_spec)
+from .service_tools import BANK_SKILL_ID, script_tools, selected_service_skills
+from .skill_runtime import TERMINAL_SKILL_ID, default_skills, tool_spec, script_tools as validate_scripts
 from .sheets_mcp_client import SheetsMcpError
 from .store import encoded
 from . import tool_history
@@ -109,7 +109,7 @@ def build(owner, snapshot, skills):
         sid = skill["id"]
         try:
             # Validate with the real legacy parser. No runner, bridge or connector is created.
-            script_tools([skill])
+            validate_scripts([skill])
             files = {f["path"]: f["content"] for f in skill.get("files", [])}
             manifest = declarations(skill)
             entries = []

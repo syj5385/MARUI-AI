@@ -1,5 +1,5 @@
 """One document protocol in personal and delegated conversations."""
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 from . import document_metadata, tool_schema
 
 NAME="markdown_document"

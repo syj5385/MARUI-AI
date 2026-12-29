@@ -95,7 +95,7 @@ async def heavy_thread(db, turn):
                 OR superseded_by_turn_id IS NOT NULL OR service_task_id IS NOT NULL OR marui_request_id IS NOT NULL
                 OR EXISTS(SELECT 1 FROM chat_plans p WHERE p.turn_id=t.turn_id)
                 OR EXISTS(SELECT 1 FROM automation_messages a WHERE a.turn_id=t.turn_id)
-                OR EXISTS(SELECT 1 FROM service_batch_parts p WHERE p.part_turn_id=t.turn_id)
+                OR EXISTS(SELECT 1 FROM turn_parts p WHERE p.part_turn_id=t.turn_id)
                 THEN 1 ELSE 0 END) unsafe
             FROM turns t WHERE session_id=? AND ordinal<? AND ordinal>=?""", args)
         return bool(row and 1 <= row["n"] <= 80 and not row["unsafe"] and (row["bytes"] or 0) <= 48000)

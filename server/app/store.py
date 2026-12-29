@@ -259,6 +259,26 @@ CREATE TABLE IF NOT EXISTS service_batch_parts (
     display_name TEXT NOT NULL,
     PRIMARY KEY (batch_turn_id, position)
 );
+CREATE TABLE IF NOT EXISTS plan_steps (
+    plan_id TEXT NOT NULL REFERENCES chat_plans(turn_id) ON DELETE CASCADE,
+    turn_id TEXT NOT NULL UNIQUE REFERENCES turns(turn_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    target TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    PRIMARY KEY (plan_id, position)
+);
+-- Both kinds of nested turns must remain hidden from user history and attached
+-- to the correct parent for permissions, replay, work history and accounting.
+CREATE VIEW IF NOT EXISTS turn_parts AS
+    SELECT plan_id AS batch_turn_id, turn_id AS part_turn_id, position,
+           target AS service_id, display_name FROM plan_steps
+    UNION ALL
+    SELECT batch_turn_id, part_turn_id, position, service_id, display_name FROM service_batch_parts;
+CREATE TABLE IF NOT EXISTS general_model_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
+    default_backend TEXT, default_model TEXT, default_reasoning_effort TEXT,
+    auxiliary_backend TEXT, auxiliary_model TEXT, auxiliary_reasoning_effort TEXT
+);
 CREATE TABLE IF NOT EXISTS chat_attachment_settings (
     owner_id TEXT PRIMARY KEY REFERENCES clients(owner_id) ON DELETE CASCADE,
     limit_mib INTEGER NOT NULL CHECK(limit_mib BETWEEN 1 AND 500)
@@ -778,7 +798,7 @@ CREATE TABLE IF NOT EXISTS lab_settings (
 );
 """
 
-SCHEMA_VERSION = 56
+SCHEMA_VERSION = 57
 
 
 def uid(prefix):
@@ -890,7 +910,7 @@ class Store:
                     )
                 await self.db.execute("PRAGMA user_version=17")
             if version < 18:
-                from .service_tools import TERMINAL_SKILL_ID, terminal_skill
+                from .skill_runtime import TERMINAL_SKILL_ID, terminal_skill
 
                 for row in await self.all("SELECT owner_id, skills FROM client_skills"):
                     skills = json.loads(row["skills"])
@@ -908,7 +928,7 @@ class Store:
                     )
                 await self.db.execute("PRAGMA user_version=18")
             if version < 19:
-                from .service_tools import TERMINAL_SKILL_ID, terminal_skill
+                from .skill_runtime import TERMINAL_SKILL_ID, terminal_skill
 
                 output_field = terminal_skill()["tools"]["terminal_run_code"]["input_schema"]["properties"]["output_files"]
                 for row in await self.all("SELECT owner_id, skills FROM client_skills"):
@@ -991,7 +1011,7 @@ class Store:
                         await self.db.execute(f"ALTER TABLE chat_plans ADD COLUMN {field} TEXT")
                 await self.db.execute("PRAGMA user_version=32")
             if version < 33:
-                from .service_tools import terminal_skill
+                from .skill_runtime import terminal_skill
                 # Update only the previously shipped text; retain user-authored skill instructions.
                 for row in await self.all("SELECT owner_id, skills FROM client_skills"):
                     skills = json.loads(row["skills"])
@@ -1239,6 +1259,10 @@ class Store:
                 from .migrate_v56 import migrate
                 await migrate(self)
                 await self.run("PRAGMA user_version=56")
+            if version < 57:
+                from .migrate_v57 import migrate
+                await migrate(self)
+                await self.run("PRAGMA user_version=57")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")
                 or await self.one("SELECT 1 FROM android_devices LIMIT 1")

@@ -13,8 +13,9 @@ async def migrate(db):
     columns = {r["name"] for r in await db.all("PRAGMA table_info(sessions)")}
     if "instant" in columns:
         from .service import REBUILD_THREAD
-        await db.run("""UPDATE sessions SET last_used_at=max(last_used_at,?),
-            service_tool_signature=CASE WHEN backend IN ('codex','antigravity') THEN ? ELSE service_tool_signature END,
+        signature = "tool_signature" if "tool_signature" in columns else "service_tool_signature"
+        await db.run(f"""UPDATE sessions SET last_used_at=max(last_used_at,?),
+            {signature}=CASE WHEN backend IN ('codex','antigravity') THEN ? ELSE {signature} END,
             name=CASE WHEN name IS NULL OR name='Instant' THEN '이전 대화' ELSE name END
             WHERE instant=1""", (time.time(), REBUILD_THREAD))
         await db.run("DROP INDEX IF EXISTS instant_owner")
