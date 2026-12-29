@@ -83,12 +83,12 @@ def stage_html(turn, tool, result):
 async def step_pages(db, turn):
     """Only completed siblings of this summary. No access to older turns or other sessions."""
     rows = await db.all("""
-        SELECT a.turn_id,a.position,a.name,v.mime FROM turn_parts summary
-        JOIN turn_parts part ON part.batch_turn_id=summary.batch_turn_id
-        JOIN turns t ON t.turn_id=part.part_turn_id
+        SELECT a.turn_id,a.position,a.name,v.mime FROM plan_steps summary
+        JOIN plan_steps part ON part.plan_id=summary.plan_id
+        JOIN turns t ON t.turn_id=part.turn_id
         JOIN reply_artifacts a ON a.turn_id=t.turn_id
         LEFT JOIN reply_views v ON v.turn_id=a.turn_id AND v.position=a.position
-        WHERE summary.part_turn_id=? AND summary.service_id='summary'
+        WHERE summary.turn_id=? AND summary.target='summary'
         AND part.position>=0 AND part.position<summary.position AND t.status='completed'
         AND t.session_id=? AND lower(a.name) LIKE '%.html'
     """, (turn["turn_id"], turn["session_id"]))
@@ -120,7 +120,7 @@ async def resolve(service, turn, out):
                   if name.lower().endswith(".html") and name not in out.display
                   and name not in out.download_only]
     # An explicit display decision is already validated by Gateway.finish. Resolve omissions
-    # once, without exposing file bytes, tool inputs, earlier conversations or service results.
+    # once, without exposing file bytes, tool inputs, earlier conversations or tool results.
     if candidates and not out.reuse and not any(n.endswith(".marui.json") for n in out.files):
         original = turn.get("original_plan_input") or turn["input"]
         context = {"channel": "general",

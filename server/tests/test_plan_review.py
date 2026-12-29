@@ -137,7 +137,7 @@ async def test_mid_plan_revision_approval_and_no_replay(server,monkeypatch,decis
 
 
 def test_change_guards():
-    a=dict(service_id="general",intent="answer",after=[],request="one",source="one")
+    a=dict(after=[],request="one",source="one")
     b=dict(a,request="two",after=[1])
     retry=dict(action="retry",step=1,reason="retry")
     failed={0:{"status":"failed"}}

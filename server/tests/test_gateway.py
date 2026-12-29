@@ -834,9 +834,10 @@ def sample_skill():
 async def test_portable_skill_migration_preserves_files_and_owner(tmp_path, monkeypatch):
     from app import skill_files
     from app.legacy_skills import BANK_SKILL_ID
-    from app.store import LEGACY_SKILLS_SCHEMA
+    from app.migrate_legacy import LEGACY_SKILLS_SCHEMA
     db = Store(tmp_path)
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     monkeypatch.setenv("LEGACY_LEDGER_OWNER_ID", "first")
     bank = sample_skill() | {"id": BANK_SKILL_ID}
     custom = {"name": "메모", "content": "# 메모", "files": [{"path": "references/note.md", "content": "첫째\r\n둘째"}]}
@@ -1379,7 +1380,7 @@ async def test_general_execution_plan(server, approve_first):
         assert turn["plan"]["phase"] == "approval"
         db = server.gateway.db
         async with db.lock:
-            assert not await db.one("SELECT 1 FROM turn_parts WHERE batch_turn_id=?", (turn["turn_id"],))
+            assert not await db.one("SELECT 1 FROM plan_steps WHERE plan_id=?", (turn["turn_id"],))
         decision = {"action":"revise", "revision":1, "note":"간단하게 답해줘"}
         assert (await server.post(url + "/plan", headers=OTHER,json=decision)).status_code == 404
         assert (await server.post(url + "/plan", headers=KEY,json=decision)).status_code == 200
@@ -1412,7 +1413,7 @@ async def test_model_splits_plan_before_approval(server):
     assert turn["message"]["content"].endswith("기준\n비교")
     async with server.gateway.db.lock:
         assert not await server.gateway.db.one(
-            "SELECT 1 FROM turn_parts WHERE batch_turn_id=?", (turn["turn_id"],))
+            "SELECT 1 FROM plan_steps WHERE plan_id=?", (turn["turn_id"],))
 
 
 @pytest.mark.asyncio
@@ -1709,7 +1710,7 @@ async def test_schedule_ai(server,kind):
     from app.execution_approval import descriptor
     db=server.gateway.db
     executed=await db.one("""SELECT t.*,s.owner_id FROM turns t JOIN sessions s USING(session_id)
-        WHERE t.service_task_id IS NOT NULL OR EXISTS(
+        WHERE EXISTS(
             SELECT 1 FROM automation_messages a WHERE a.turn_id=t.turn_id AND a.kind='ai')""")
     assert executed and await scheduled_turn(db,executed["owner_id"],executed["turn_id"])
     assert not await scheduled_turn(db,"another-owner",executed["turn_id"])
@@ -1903,7 +1904,7 @@ def test_one_cohesive_task_allowed_with_sequencing_words():
     from app.chat_plan import parse
     text = "먼저 기준을 정하고 마지막으로 비교해줘"
     turn = {"input": json.dumps(text), "turn_id": "plan-1"}
-    task = {"service_id":"general", "intent":"answer", "source":text,
+    task = {"source":text,
             "request":"비교표", "approach":"하나의 비교표", "after":[]}
     data = {"execution_plan":"plan-1", "deliverables":["비교표"], "tasks":[task], "preview":"{{step:1}}"}
     assert parse(turn, json.dumps(data))[0] == [task | {"title":"비교표"}]
@@ -2109,7 +2110,7 @@ async def test_skill_import_preview_install_and_key_isolation(server):
     assert [s["id"] for s in state["skills"]] == ["terminal"]
     saved = await server.put("/v1/skills", headers=OTHER, json={"revision":0,"skills":[*state["skills"],skill]})
     assert saved.status_code == 200 and saved.json()["skills"][-1]["name"] == "요약"
-    assert not await db.one("SELECT 1 FROM managed_service_profiles")
+    assert not await db.one("SELECT 1 FROM sqlite_master WHERE name='managed_service_profiles'")
     assert len((await load(db,"first"))["skills"]) == 1
 
 
@@ -2269,7 +2270,7 @@ async def test_interactive_preview_action_and_stream(server, monkeypatch):
 def test_followup_plan_can_cite_recent_user_request():
     from app import chat_plan
     turn = {"turn_id": "retry", "input": json.dumps("다시해봐"), "plan_source_messages": ["최근 지출 내역도 표시해줘"]}
-    task = {"service_id": "general", "intent": "answer", "source": "최근 지출 내역", "approach": "내역을 확인합니다.",
+    task = {"source": "최근 지출 내역", "approach": "내역을 확인합니다.",
             "request": "내역을 표시해줘", "after": []}
     plan = {"execution_plan": "retry", "deliverables": ["내역"], "tasks": [task], "preview": "{{step:1}}"}
     assert chat_plan.parse(turn, json.dumps(plan))[0][0]["source"] == "최근 지출 내역"
@@ -2307,10 +2308,8 @@ async def test_invalid_upload_card_has_static_companion_and_no_runner_actions(se
     db = server.gateway.db
     async with db.tx():
         await db.run("DELETE FROM reply_views WHERE turn_id=?", (reply.json()["turn_id"],))
-        await db.run("PRAGMA user_version=45")
-    migrated = Store(db.path)
-    await migrated.open()
-    await migrated.close()
+        from app.migrate_legacy import restore_v45_html
+        await restore_v45_html(db)
     history = (await server.get(path + "/history", headers=KEY)).json()
     assert history["data"][-1]["message"]["attachments"] == [card, page]
 
@@ -2334,7 +2333,8 @@ async def test_v46_skill_catalog_upgrade_is_atomic_and_owner_scoped(tmp_path, mo
     from app import skill_files
     from app.legacy_skills import BANK_SKILL_ID
     db = Store(tmp_path)
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     original = sample_skill() | {"id": BANK_SKILL_ID, "content": "# private\r\n"}
     profile = tmp_path / "profiles.json"
     profile.write_text(json.dumps({digest("first"): {"payment_methods": ["A"]}}))

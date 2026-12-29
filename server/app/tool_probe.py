@@ -54,8 +54,7 @@ async def check(flow,item,permanent,index):
     entry=item.entry
     ops=entry.get("operations",[])
     tests=entry.get("tests",[])
-    if (not 0<=index<len(tests) or entry.get("secret_fields") or not set(ops)<=SUPPORTED or
-            flow.turn.get("managed_service_id")):
+    if (not 0<=index<len(tests) or entry.get("secret_fields") or not set(ops)<=SUPPORTED):
         return {"status":"partial","reason":"synthetic_only","executed":False}
     args=tests[index]["input"]
     spec=execution_approval.descriptor(item.tool_id,item.version,item.name,ops,permanent)
@@ -64,8 +63,8 @@ async def check(flow,item,permanent,index):
     await vault.approve(flow.gateway,flow.turn,flow.signal,req,spec,args)
     async def guard():
         async with flow.db.lock:
-            cfg,channel,linked=await access(flow.db,flow.turn)
-            if flow.signal.is_set() or linked is not None:
+            cfg,channel=await access(flow.db,flow.turn)
+            if flow.signal.is_set():
                 raise SheetsMcpError("cancelled")
             if not permanent and item.tool_id in getattr(flow,"session_ids",()):
                 if not await flow.session_target({"tool_id":item.tool_id,"version":item.version},cfg,channel):

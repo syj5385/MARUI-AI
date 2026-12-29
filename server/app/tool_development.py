@@ -322,7 +322,7 @@ async def move_session(db, owner, sid, channel, item, library_name):
     return vault_review
 
 
-async def link_install(db, owner, catalog, current, channel, linked, item):
+async def link_install(db, owner, catalog, current, channel, item):
     catalog["skills"].append(item.skill)
     for entry in tool_history.scripts(owner,[item.skill]):
         current["rules"][entry.tool_id]=tool_policy.chat_install_rule()
@@ -587,7 +587,7 @@ class Development:
         handles=self.published()
         if not handles or tid is not None and tid not in handles:
             return {}
-        _,actual,linked=await access(self.db,self.turn,config=config)
+        _,actual=await access(self.db,self.turn,config=config)
         if actual!=channel:
             raise SheetsMcpError("tool_binding_changed")
         if tool_policy.mode(config,"gateway.tool_develop",channel)=="disabled":
@@ -616,7 +616,7 @@ class Development:
         """Caller holds the store lock. Do not expose inactive turns or other channels."""
         if self.signal.is_set():
             raise SheetsMcpError("cancelled")
-        _, actual, _ = await access(self.db, self.turn, config=config)
+        _, actual = await access(self.db, self.turn, config=config)
         if actual != channel:
             raise SheetsMcpError("tool_session_mismatch")
         return [s for s in await self._stored_scripts(channel)
@@ -678,7 +678,7 @@ class Development:
             if action in ("submit","promote"):
                 rid=uid("install")
                 async with self.db.lock:
-                    config,channel,_=await access(self.db,self.turn)
+                    config,channel=await access(self.db,self.turn)
                     if action=="promote":
                         script=await self.session_target(args,config,channel)
                         if not script:
@@ -731,7 +731,7 @@ class Development:
             return await skill_edits.handle(self,args)
         if action=="source":
             async with db.lock:
-                config,channel,linked=await access(db,self.turn)
+                config,channel=await access(db,self.turn)
                 script=await self.session_target(args,config,channel)
                 if script:
                     return dict(tool_management.source_page(script,args),scope="session")
@@ -746,7 +746,7 @@ class Development:
         if action in {"diagnose","diagnosis"}:
             from . import tool_diagnostics
             async with db.lock:
-                cfg,ch,linked=await access(db,self.turn)
+                cfg,ch=await access(db,self.turn)
                 tid=args["tool_id"]
                 catalog=await skill_files.load(db,owner)
                 script=tool_history.target(owner,catalog,tid)
@@ -786,13 +786,13 @@ class Development:
                 raise SheetsMcpError("tool_version_changed")
             if item.tool_id in self.session_ids:
                 async with db.lock:
-                    cfg,ch,_=await access(db,self.turn)
+                    cfg,ch=await access(db,self.turn)
                     if not await self.session_target(args,cfg,ch):
                         raise SheetsMcpError("tool_binding_changed")
             return await tool_probe.check(self,item,permanent,args.get("test_index",0))
         if action=="requests":
             async with db.lock:
-                _,channel,linked=await access(db,self.turn)
+                _,channel=await access(db,self.turn)
             from . import sdk_packages
             allowed=tool_capabilities.GENERAL
             return {"languages":["python","javascript"],"skill_template":skill_authoring.TEMPLATE,"test_contract":TEST_GUIDANCE,"credential_contract":secret_contract.CONTRACT,"attachment_contract":secret_contract.ATTACHMENT, **await sdk_packages.tool_inventory(db.tool_runtime),
@@ -800,9 +800,9 @@ class Development:
         candidate=None
         if action=="build":
             async with db.lock:
-                policy,ch,service=await access(db,self.turn)
+                policy,ch=await access(db,self.turn)
                 prior=await skill_files.load(db,owner)
-                if self.searched!=(prior["revision"],policy["revision"],ch,service):
+                if self.searched!=(prior["revision"],policy["revision"],ch):
                     raise SheetsMcpError("search_required_or_limit")
                 if promote:
                     saved=await self.session_target(args,policy,ch)
@@ -830,9 +830,9 @@ class Development:
                     if install or args.get("scope")=="library" and args.get("reusable"):
                         await tool_management.skill_notice(self,name,"등록")
         async with db.lock:
-            config,channel,linked=await access(db,self.turn)
+            config,channel=await access(db,self.turn)
             catalog=await skill_files.load(db,owner)
-            stamp=(catalog["revision"],config["revision"],channel,linked)
+            stamp=(catalog["revision"],config["revision"],channel)
             if action=="search":
                 tools=[{"name":s.name,"skill_id":s.skill["id"],"scope":"library","library_name":s.skill["name"],"description":str(s.entry.get("description",""))[:180],
                         "tool_id":s.tool_id,"version":s.version,"operations":s.entry.get("operations",[]),
@@ -952,9 +952,9 @@ class Development:
                                           args["tests"] if action=="repair" else None,
                                           args.get("mocks") if action=="repair" else None,check=check,reports=reports)
         async with db.tx():
-            current,scope,skills=await access(db,self.turn)
+            current,scope=await access(db,self.turn)
             existing=await skill_files.load(db,owner)
-            if self.signal.is_set() or (existing["revision"],current["revision"],scope,skills)!=stamp:
+            if self.signal.is_set() or (existing["revision"],current["revision"],scope)!=stamp:
                 raise SheetsMcpError("tool_binding_changed")
             vault_review=False
             if promote:
@@ -982,7 +982,7 @@ class Development:
                             raise SheetsMcpError("tool_in_use")
                         catalog["skills"].remove(collision)
                         current["rules"].pop(replacing.tool_id,None)
-                    await link_install(db,owner,catalog,current,channel,linked,item)
+                    await link_install(db,owner,catalog,current,channel,item)
                 await tool_history.record(db,owner,existing["revision"],existing["skills"],"baseline")
                 await publish(db,owner,catalog,item,"ai_build" if action=="build" else "repair",origin)
                 if install:

@@ -302,9 +302,9 @@ _VISIBLE = """
     WHERE s.session_id=? AND c.owner_id=? AND c.enabled=1
       AND t.ordinal BETWEEN ? AND ? AND (t.status='completed' OR t.turn_id=?)
       AND t.superseded_by_turn_id IS NULL AND t.cancel_requested=0
-      AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
+      AND t.archived=0
       AND NOT EXISTS (SELECT 1 FROM automation_messages m WHERE m.turn_id=t.turn_id)
-      AND NOT EXISTS (SELECT 1 FROM turn_parts p WHERE p.part_turn_id=t.turn_id)
+      AND NOT EXISTS (SELECT 1 FROM plan_steps p WHERE p.turn_id=t.turn_id)
 """
 _LIST = """
     SELECT t.ordinal,t.created_at,t.turn_id||'/'||a.position AS ref,
@@ -415,8 +415,7 @@ async def read(db, turn, args, operation="read"):
                 or "query" in args and (not isinstance(args["query"],str) or not 1<=len(args["query"])<=256)):
             return invalid
     unavailable = {"error":"attachment_unavailable"}
-    if any(turn.get(k) for k in ("automation_kind","ephemeral","managed_service_id","service_task_id",
-                                "service_connection_id","marui_request_id")):
+    if any(turn.get(k) for k in ("automation_kind","ephemeral","archived")):
         return unavailable
     async with db.lock:
         src = await document_context.origin(db,turn)

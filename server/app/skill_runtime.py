@@ -41,7 +41,7 @@ class Tool:
         except SheetsMcpError as exc:
             return False, encoded({"error": exc.code})
         except (aiohttp.ClientError, TimeoutError, ValueError):
-            return False, encoded({"error": "service_tool_unavailable"})
+            return False, encoded({"error": "skill_tool_unavailable"})
 
 
 def skill_package(skill_id, name, directory):

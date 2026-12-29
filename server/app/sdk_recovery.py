@@ -32,7 +32,7 @@ async def recover(runtime,job,arguments,error):
         current=await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND finished IS NULL",(job["job_id"],))
         require(current and not signal.is_set() and not current["cancel"])
         await runtime.check(current,arguments,bound_version=False)
-        config,ch,linked=await dev.access(db,turn)
+        config,ch=await dev.access(db,turn)
         require(ch==channel and config["retries"] and not tool_policy.rule(config,tid)["protected"]
                 and tool_policy.mode(config,"gateway.tool_develop",ch)!="disabled")
         require(not await approvals.scheduled_turn(db,owner,job["turn_id"]))

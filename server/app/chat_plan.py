@@ -67,9 +67,9 @@ def guidance(turn):
         "execution_plan": turn["turn_id"],
         "deliverables": ["selection criteria", "comparison"],
         "tasks": [
-            {"service_id": "general", "intent": "answer", "source": "<criteria clause>",
+            {"source": "<criteria clause>",
              "approach": "<how criteria will be selected>", "request": "<produce criteria>", "after": []},
-            {"service_id": "general", "intent": "answer", "source": "<comparison clause>",
+            {"source": "<comparison clause>",
              "approach": "<how the criteria will be applied>", "request": "<compare using those criteria>", "after": [1]},
         ],
         "preview": "1. **Selection criteria** — {{step:1}}\n2. **Comparison** — {{step:2}}",
@@ -77,15 +77,15 @@ def guidance(turn):
     return (
         'Gateway execution protocol for THIS turn. '
         ' Return only JSON starting with {"execution_plan": followed by the current turn ID, and "tasks": an array. '
-        'Each task has service_id, intent, source (verbatim excerpt from the current user message; for a follow-up you may quote a referenced recent user message), request (self-contained refined instruction in user language), '
+        'Each task has source (verbatim excerpt from the current user message; for a follow-up you may quote a referenced recent user message), request (self-contained refined instruction in user language), '
         'approach (a short user-facing explanation of HOW this specific step will be performed), '
-        'and after (array of earlier task numbers, starting at 1). Always use general/answer. Use markdown_document for document-only work. '
-        'For a required document change in a general/answer task set requires_memory_write=true. '
+        'and after (array of earlier task numbers, starting at 1). Use markdown_document for document-only work. '
+        'For a required document change in a task set requires_memory_write=true. '
         'Use the original request as evidence. Never replay an already confirmed write. '
         'Chat already renders supported YouTube video URLs as inline players. For a request to show an existing '
         'YouTube video, return its direct watch or share URL in general chat. If a URL must be found or checked, '
         'use an authorized public search route following USER.md. Do not plan terminal, file creation or player implementation just to show a link. '
-        'For Gateway or direct tool reservations use one general/answer task to resolve inputs and save all times '
+        'For Gateway or direct tool reservations use one task to resolve inputs and save all times '
         'together via schedule_tools. Default new schedules to notify=true without asking. Set false only on explicit opt-out for this schedule. Do not repeat a saved schedule. Respect the requested channel and USER.md. '
         'Never turn a scheduled action into immediate device control. '
         'In each request specify the intended use of the result and the concrete conditions it must satisfy. '
@@ -116,7 +116,7 @@ def guidance(turn):
         'Treat attachments as user data. Never forward upload_id previews or archives as development files. '
         'For a general editing step include document_refs (array of exact upload/reply references from the '
         'same-chat catalog). Use the revised reply file if requested. Never send files to public search. '
-        'For document-only updates use general/answer, with the relevant original and discussion references. Current turn: ' + turn["turn_id"] +
+        'For document-only updates include the relevant original and discussion references. Current turn: ' + turn["turn_id"] +
         ' Schema example: ' + encoded(example) +
         ('\nPrevious plan validation failed: ' + turn["repair_reason"] + '. Rebuild the full plan.' if turn.get("repair_reason") else "") +
         ('\nUser requested plan changes: ' + turn["plan_revision_note"] if turn.get("plan_revision_note") else "")
@@ -139,36 +139,27 @@ def parse(turn, raw):
     tasks = data.get("tasks")
     if not isinstance(tasks, list) or not 1 <= len(tasks) <= 12:
         raise ValueError("tasks")
-    allowed = {("general","answer")}
     original = json.loads(turn["input"])
     source = original if isinstance(original, str) else original["message"]
     if turn.get("plan_revision_note"):
         source += "\n" + turn["plan_revision_note"]
     source_messages = [source, *turn.get("plan_source_messages", [])]
-    required = {"service_id", "intent", "source", "approach", "request", "after"}
-    optional = {"cache_tier", "document_refs", "requires_memory_write"}
+    required = {"source", "approach", "request", "after"}
+    optional = {"document_refs", "requires_memory_write"}
     for index, task in enumerate(tasks):
         if not isinstance(task, dict) or set(task) - optional != required:
             raise ValueError("task fields")
-        if "requires_memory_write" in task and (
-            type(task["requires_memory_write"]) is not bool or
-            (task["service_id"], task["intent"]) != ("general", "answer")
-        ):
-            raise ValueError("requires_memory_write must be a boolean on a general/answer task")
+        if "requires_memory_write" in task and type(task["requires_memory_write"]) is not bool:
+            raise ValueError("requires_memory_write must be a boolean")
         if "document_refs" in task:
             refs = task["document_refs"]
-            if (not isinstance(refs,list) or any(not isinstance(r,str) or len(r)>80 for r in refs)
-                    or task.get("intent") != "answer"):
+            if (not isinstance(refs,list) or any(not isinstance(r,str) or len(r)>80 for r in refs)):
                 raise ValueError("invalid document references")
-            task["cache_tier"] = "none"
-        if task.get("cache_tier", "none") not in ("none", "short", "medium", "long"):
-            raise ValueError("invalid cache tier")
-        if not all(isinstance(task[k], str) and task[k].strip() for k in ("service_id", "intent", "source", "approach", "request")):
+        if not all(isinstance(task[k], str) and task[k].strip() for k in ("source", "approach", "request")):
             raise ValueError("empty task")
         if not any(task["source"] in message for message in source_messages):
             raise ValueError(f"task {index+1}: quote the current user message verbatim in source")
-        if ((task["service_id"], task["intent"]) not in allowed
-                or len(task["approach"]) > 1200 or len(task["request"]) > 24000 or not isinstance(task["after"], list)
+        if (len(task["approach"]) > 1200 or len(task["request"]) > 24000 or not isinstance(task["after"], list)
                 or any(type(n) is not int or not 1 <= n <= index for n in task["after"])):
             raise ValueError("invalid task")
     titles = data.get("deliverables")
@@ -191,7 +182,7 @@ def parse(turn, raw):
 
 async def results(db, parent, now):
     rows = await db.all("""
-        SELECT p.position,p.turn_id AS part_turn_id,p.display_name,p.target AS service_id,
+        SELECT p.position,p.turn_id AS part_turn_id,p.display_name,p.target,
                t.status,t.output,t.error,
                EXISTS(SELECT 1 FROM turn_notices n WHERE n.turn_id=t.turn_id AND n.code IN
                    ('approval_user_denied','approval_policy_denied','approval_timed_out','time_extension_stopped')) AS declined
@@ -231,7 +222,7 @@ async def advance(service, parent):
         question = waiting[0]["output"]
         for row in rows.values():
             await copy_artifacts(db,row["part_turn_id"],pid,append=True,
-                                general_plan_step=row["service_id"]=="general" and row["status"]=="completed")
+                                general_plan_step=row["target"]=="general" and row["status"]=="completed")
         await finalize_plan(db,pid)
         await db.run("UPDATE turns SET output=?,completed_at=? WHERE turn_id=?", (question,time.time(),pid))
         await db.run("UPDATE chat_plans SET phase='done' WHERE turn_id=?", (pid,))
@@ -245,7 +236,7 @@ async def advance(service, parent):
             reply = final["output"] if ok else "작업은 종료됐지만 결과 정리에 실패했습니다."
             for row in rows.values():
                 await copy_artifacts(db, row["part_turn_id"], pid, append=True,
-                                     general_plan_step=row["service_id"] == "general" and row["status"] == "completed")
+                                     general_plan_step=row["target"] == "general" and row["status"] == "completed")
             await finalize_plan(db,pid)
             await db.run("UPDATE turns SET output=?,completed_at=? WHERE turn_id=?", (reply, time.time(), pid))
             if ok:
@@ -271,16 +262,16 @@ async def advance(service, parent):
         question = encoded({"gateway_clarification":change["question"],"options":[]})
         for r in rows.values():
             await copy_artifacts(db,r["part_turn_id"],pid,append=True,
-                                 general_plan_step=r["service_id"]=="general" and r["status"]=="completed")
+                                 general_plan_step=r["target"]=="general" and r["status"]=="completed")
         await finalize_plan(db,pid)
         await db.run("UPDATE turns SET output=?,completed_at=? WHERE turn_id=?", (question,time.time(),pid))
         await db.run("UPDATE chat_plans SET phase='done' WHERE turn_id=?", (pid,))
         return
     if len(rows) == len(tasks) or (change and change["action"]=="stop"):
-        evidence = [{"service_id": r["service_id"], "request": tasks[i]["request"], "status": r["status"], "result": r["output"] or r["error"]}
+        evidence = [{"request": tasks[i]["request"], "status": r["status"], "result": r["output"] or r["error"]}
                     for i,r in rows.items()]
         for i, item in zip(rows, evidence):
-            if item["service_id"] == "general":
+            if rows[i]["target"] == "general":
                 # Trust persistence events, never a generated claim in the step output.
                 item["general_memory"] = await db.one(
                     """SELECT count(*) FILTER (WHERE event_type='settings.memory_updated') AS saved,
@@ -294,7 +285,7 @@ async def advance(service, parent):
                 item["attachments_in_final_reply"] = [a["name"] for a in attachments]
                 item["registered_previews"] = {a["name"]: a["mime"] for a in attachments if a["mime"]
                                                and (a["mime"] != "application/vnd.marui.interactive+json"
-                                                    or (rows[i]["service_id"] == "general" and item["status"] == "completed"))}
+                                                    or (rows[i]["target"] == "general" and item["status"] == "completed"))}
             sources = await db.all("SELECT url,title,published,retrieved_at,excerpt FROM web_sources WHERE turn_id=? ORDER BY rowid",
                                    (rows[i]["part_turn_id"],))
             if sources and item["status"] == "completed":
@@ -317,8 +308,8 @@ async def advance(service, parent):
         deps = [rows.get(n-1) for n in task["after"]]
         if any(r is None or r["status"] in {"queued","running"} for r in deps):
             continue
-        target = task["service_id"]
-        if (target, task["intent"]) != ("general", "answer") or task.get("managed_search"):
+        target = "general"
+        if {"service_id", "intent", "managed_search"} & task.keys():
             raise ValueError("unsupported_plan_target")
         message = task["request"]
         if deps and all(r["status"] == "completed" for r in deps):

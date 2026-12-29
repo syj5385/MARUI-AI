@@ -46,7 +46,7 @@ async def test_local_build_and_repair(server,monkeypatch,channel):
 @pytest.mark.parametrize("limit",[0,1,2])
 async def test_budget(server,monkeypatch,limit):
     flow=await context(server,"general")
-    await flow.db.run("insert into tool_development_settings values('first',?,1)",(limit,))
+    await flow.db.run("insert into tool_development_settings values('first',?)",(limit,))
     await flow.handle({"action":"search"})
     calls=[]
     async def fix(*a,**kw):
@@ -121,7 +121,7 @@ async def test_budget_timeout(server):
 async def test_correct_definition_and_recheck_failure(server,monkeypatch):
     flow=await context(server,"general")
     await flow.handle({"action":"search"})
-    await flow.db.run("insert into tool_development_settings values('first',1,1)")
+    await flow.db.run("insert into tool_development_settings values('first',1)")
     a=local()
     del a["secret_fields"][0]["label"]
     del a["secret_fields"][0]["purpose"]
@@ -266,7 +266,7 @@ async def test_draft_dependencies_still_require_approval(server,monkeypatch):
 
 async def test_zero_retries_draft_not_changed(server):
     flow=await context(server,"general")
-    await flow.db.run("insert into tool_development_settings values('first',0,1)")
+    await flow.db.run("insert into tool_development_settings values('first',0)")
     await flow.handle({"action":"search"})
     a=copy.deepcopy(ARGS)
     del a["output_schema"]

@@ -5,7 +5,7 @@ import getpass
 import os
 import sys
 
-from app.keys import can_approve_shell, issue, remember_original, revoke, rotate
+from app.keys import issue, remember_original, revoke, rotate
 from app.store import Store
 from app.web_login import PASSWORD_MAX, PASSWORD_MIN, set_password
 
@@ -58,14 +58,13 @@ async def manage(args):
             if args.action == "list":
                 configured_owner = os.getenv("ANTIGRAVITY_OWNER_ID")
                 for row in await db.all("""
-                    SELECT owner_id, role, enabled, purpose, antigravity_access, codex_access, shell_access
+                    SELECT owner_id, role, enabled, purpose, antigravity_access, codex_access
                     FROM clients WHERE enabled=1 ORDER BY created_at
                 """):
                     has_access = row["enabled"] and (row["antigravity_access"] or row["owner_id"] == configured_owner)
                     print(row["owner_id"], row["role"], "enabled" if row["enabled"] else "revoked",
                           row["purpose"] or "미지정", "antigravity" if has_access else "-",
-                          "codex" if row["enabled"] and row["codex_access"] else "-",
-                          "shell" if row["enabled"] and can_approve_shell(row) else "-", sep="\t")
+                          "codex" if row["enabled"] and row["codex_access"] else "-", sep="\t")
                 return
             if args.action in {"allow-antigravity", "deny-antigravity"}:
                 allow = args.action == "allow-antigravity"
@@ -84,7 +83,7 @@ async def manage(args):
                 return
             if args.action == "create":
                 owner, token = await issue(
-                    db, args.purpose, role=args.role, antigravity=args.antigravity, shell=args.shell,
+                    db, args.purpose, role=args.role, antigravity=args.antigravity,
                 )
             else:
                 owner = args.owner_id
@@ -115,7 +114,6 @@ if __name__ == "__main__":
     create.add_argument("--role", choices=("user", "operator"), default="user")
     create.add_argument("--purpose", type=purpose_label, help="Label identifying where this key is used")
     create.add_argument("--antigravity", action="store_true", help="Allow access to the signed-in Antigravity account")
-    create.add_argument("--shell", action="store_true", help="Allow the key to approve code execution on the Ubuntu runner")
     for name in ("rotate", "revoke", "allow-antigravity", "deny-antigravity"):
         actions.add_parser(name).add_argument("owner_id")
     asyncio.run(manage(parser.parse_args()))

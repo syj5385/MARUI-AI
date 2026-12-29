@@ -77,7 +77,7 @@ async def send_pending(db):
         messages = await db.all("""SELECT a.*,t.output,t.status,s.owner_id,t.session_id
             FROM automation_messages a JOIN turns t USING(turn_id) JOIN sessions s USING(session_id)
             JOIN clients c USING(owner_id)
-            WHERE a.kind!='service' AND a.pushed=0 AND a.ready<=? AND c.enabled=1 LIMIT 50""", (now - 6,))
+            WHERE NOT t.archived AND NOT s.archived AND a.pushed=0 AND a.ready<=? AND c.enabled=1 LIMIT 50""", (now - 6,))
     for msg in messages:
         owner = msg["owner_id"]
         async with db.tx():

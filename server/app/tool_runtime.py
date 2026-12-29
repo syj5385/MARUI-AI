@@ -193,7 +193,7 @@ class Runtime:
                         prior["approval"]!=authorization(prior,arguments)):
                     raise SheetsMcpError("job_conflict")
                 return receipt(prior)
-            row = await db.one("SELECT managed_service_id FROM sessions WHERE session_id=? AND owner_id=? AND managed_service_id IS NULL AND service_connection_id IS NULL",
+            row = await db.one("SELECT 1 FROM sessions WHERE session_id=? AND owner_id=? AND archived=0",
                                (session,owner))
             if not row:
                 raise SheetsMcpError("tool_not_allowed")
@@ -201,12 +201,11 @@ class Runtime:
                     WHERE owner_id=? AND session_id=? AND turn_id=? AND tool_id=? AND bridge=1
                     AND error='tool_sdk_repair_ready'""",(owner,session,turn,tid)):
                 raise SheetsMcpError("tool_sdk_repair_ready")
-            rid = row["managed_service_id"]
-            channel = tool_policy.execution_channel(row)
+            channel = "general"
             binding = None
             if expected and expected != binding:
                 raise SheetsMcpError("tool_binding_changed")
-            cfg = await tool_policy.execution_settings(db,owner,rid)
+            cfg = await tool_policy.general_settings(db,owner)
             limit = tool_policy.rule(cfg,tid)["timeout"]
             bound_version=bound_version or bool(occurrence)
             if bound_version and channel in tool_policy.CHAT_CHANNELS:
@@ -275,20 +274,20 @@ class Runtime:
     async def check(self, j, args=None, *, for_result=False, bound_version=None):
         """Caller holds the store lock. Never trust a model-provided scope or environment."""
         db, owner, tid, channel = self.db, j["owner_id"], j["tool_id"], j["channel"]
-        row = await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.claude_access,c.antigravity_access,c.shell_access,c.runner_enabled,c.runner_file_access,
-            s.context_start,s.managed_service_id,s.service_connection_id,s.backend
+        row = await db.one("""SELECT c.role,c.codex_access,c.claude_access,c.antigravity_access,c.runner_enabled,c.runner_file_access,
+            s.context_start,s.archived,s.backend
             FROM clients c JOIN sessions s USING(owner_id) WHERE c.enabled=1
             AND s.session_id=? AND c.owner_id=? AND s.status IN ('active','idle')""", (j["session_id"],owner))
-        if (not row or row["managed_service_id"] or row["service_connection_id"] or row["backend"]!=j["backend"]
+        if (not row or row["archived"] or row["backend"]!=j["backend"]
                 or not (row[j["backend"]+"_access"] or
                         (j["backend"]=="antigravity" and os.getenv("ANTIGRAVITY_OWNER_ID")==owner))):
             raise SheetsMcpError("tool_not_allowed")
         if (row["role"]!="operator" and not row["runner_file_access"]
                 and await db.one("SELECT 1 FROM tool_file_inputs WHERE job_id=?",(j["job_id"],))):
             raise SheetsMcpError("runner_file_access_required")
-        if channel != tool_policy.execution_channel(row):
+        if channel != "general":
             raise SheetsMcpError("tool_binding_changed")
-        config = await tool_policy.execution_settings(db, owner, row["managed_service_id"])
+        config = await tool_policy.general_settings(db, owner)
         if tool_policy.mode(config,tid,channel)=="disabled":
             raise SheetsMcpError("tool_not_allowed")
         if j["turn_id"] and not await db.one("""SELECT 1 FROM turns WHERE turn_id=? AND session_id=?
@@ -338,7 +337,7 @@ class Runtime:
                 raise SheetsMcpError("gateway_capability_pending")
         if bool(ops)!=bool(j["bridge"]):
             raise SheetsMcpError("skill_operation_denied")
-        if (not set(ops)<=tool_capabilities.GENERAL or row["managed_service_id"] or (not temporary and channel not in tool_policy.rule(config,tid)["links"])
+        if (not set(ops)<=tool_capabilities.GENERAL or (not temporary and channel not in tool_policy.rule(config,tid)["links"])
               ):
             raise SheetsMcpError("tool_not_allowed")
         return item
@@ -625,7 +624,7 @@ class Runtime:
                     await self.api("POST",path+"/send",{"sequence":sequence,"value":reply})
                 await asyncio.sleep(.02 if state.get("operation") else .12 if j["bridge"] else .3)
         except (aiohttp.ClientError,TimeoutError,OSError):
-            # Reconnect by ID. A service SDK call with an uncertain outcome is never repeated.
+            # Reconnect by ID. An SDK call with an uncertain outcome is never repeated.
             if j and j["bridge"]:
                 self.callbacks.pop(jid,None)
                 await self.abort(j,"operation_interrupted")

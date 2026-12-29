@@ -355,10 +355,10 @@ class Gateway:
         async with self.db.lock:
             rows = await self.db.all("""
                 SELECT input FROM turns WHERE session_id=? AND ordinal<? AND ordinal>=? AND status='completed'
-                  AND service_task_id IS NULL AND marui_request_id IS NULL AND input IS NOT NULL
+                  AND archived=0 AND input IS NOT NULL
                   AND superseded_by_turn_id IS NULL
                   AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id)
-                  AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
+                  AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id)
                 ORDER BY ordinal DESC LIMIT 4
             """, (turn["session_id"], turn["ordinal"], turn.get("context_start") or 0))
         return [text[:4000] for row in rows if (text := general_session_message(row))]
@@ -689,7 +689,7 @@ class Gateway:
         if name in ("general_web_search", "general_web_open") or (
                 name == FACT_LOOKUP and isinstance(arguments, dict) and
                 (arguments.get("service"), arguments.get("connector")) == ("gateway", "public_web")):
-            return False, encoded({"error": "web_search_service_required"})
+            return False, encoded({"error": "web_search_skill_required"})
         if name==FACT_LOOKUP and turn.get("uses_general_fact_tools") and not signal.is_set():
             try:
                 return await self.lookup_general_fact(turn,signal,arguments)
@@ -841,11 +841,11 @@ class Gateway:
                         SELECT t.*, vr.card_id AS secure_resume, s.model, auto.model AS schedule_model, auto.kind AS automation_kind, s.reasoning_effort, COALESCE(cp.note,parent_plan.note) AS plan_revision_note, cp.repair_reason,
                             origin.input AS original_plan_input, ps.target AS plan_target,
                             ps.position AS plan_position, parent_plan.tasks AS parent_tasks,
-                            CASE WHEN s.managed_service_id IS NULL THEN s.instructions END AS instructions,
+                            s.instructions,
                             s.ephemeral, s.parent_session_id, s.codex_thread_id, s.general_memory_tools, s.tool_signature,
                             EXISTS(SELECT 1 FROM runner_channels WHERE owner_id=s.owner_id AND channel='general') AS general_runner_configured,
                             s.context_start,
-                            s.backend, s.owner_id, s.antigravity_session_id, s.managed_service_id, s.service_connection_id
+                            s.backend, s.owner_id, s.antigravity_session_id
                         FROM turns t JOIN sessions s USING(session_id)
                         LEFT JOIN vault_resumes vr ON vr.turn_id=t.turn_id
                         LEFT JOIN automation_messages auto ON auto.turn_id=t.turn_id
@@ -855,9 +855,9 @@ class Gateway:
                         LEFT JOIN chat_plans parent_plan ON parent_plan.turn_id=ps.plan_id
                         LEFT JOIN document_continuations resumed ON resumed.turn_id=parent_plan.turn_id
                         LEFT JOIN turns origin ON origin.turn_id=COALESCE(resumed.original_id,parent_plan.turn_id) AND origin.session_id=t.session_id
-                            AND origin.service_task_id IS NULL AND origin.marui_request_id IS NULL
+                            AND origin.archived=0
                             AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=origin.turn_id)
-                        WHERE t.status='queued' AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND t.service_task_id IS NULL AND t.marui_request_id IS NULL ORDER BY t.urgent DESC, t.ordinal""")
+                        WHERE t.status='queued' AND s.archived=0 AND t.archived=0 ORDER BY t.urgent DESC, t.ordinal""")
                     active = {t["session_id"] for t in await self.db.all(
                         "SELECT session_id FROM turns WHERE status='running'"
                     )}
@@ -1116,7 +1116,7 @@ class Gateway:
         async with self.db.lock:
             client = await self.db.one(
                 """
-                SELECT codex_access, claude_access, role, shell_access, service_development_access
+                SELECT codex_access, claude_access, role
                 FROM clients
                 WHERE owner_id=? AND enabled=1
                 """,
@@ -1131,7 +1131,7 @@ class Gateway:
         try:
             async with self.approvals.execution_time(turn, TURN_TIMEOUT, signal):
                 if not claude and turn.get("plan_target") == "summary":
-                    # Wait out a transient reconnect before summarizing; never replay the completed service actions.
+                    # Wait out a transient reconnect before summarizing; never replay the completed tool actions.
                     try:
                         await self.codex.get()
                     except BackendError as exc:
@@ -1239,8 +1239,8 @@ class Gateway:
                                 history = await self.db.all("""
                                     SELECT input,output,topic_no FROM turns WHERE session_id=? AND ordinal<? AND ordinal>=?
                                     AND status='completed' AND superseded_by_turn_id IS NULL
-                                    AND service_task_id IS NULL AND marui_request_id IS NULL
-                                    AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
+                                    AND archived=0
+                                    AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id)
                                     ORDER BY ordinal
                                 """, (session_id, turn["ordinal"], turn.get("context_start") or 0))
                             for prior in history:
@@ -1684,7 +1684,7 @@ class Gateway:
                 async with self.db.lock:
                     client = await self.db.one(
                         """
-                        SELECT antigravity_access, role, shell_access, service_development_access
+                        SELECT antigravity_access, role
                         FROM clients
                         WHERE owner_id=? AND enabled=1
                         """,
@@ -1749,8 +1749,8 @@ class Gateway:
                             restored = await self.db.all("""
                                 SELECT input,output FROM turns WHERE session_id=? AND ordinal>=? AND ordinal<?
                                 AND status='completed' AND superseded_by_turn_id IS NULL
-                                AND service_task_id IS NULL AND marui_request_id IS NULL
-                                AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=turns.turn_id)
+                                AND archived=0
+                                AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id)
                                 AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id)
                                 ORDER BY ordinal DESC LIMIT 12""",
                                 (turn["session_id"], turn["context_start"] or 0, turn["ordinal"]))

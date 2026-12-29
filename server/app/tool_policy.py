@@ -24,8 +24,6 @@ def chat_install_rule():
 async def general_settings(db, owner):
     row = await db.one("SELECT revision,rules FROM tool_rules WHERE owner_id=?", (owner,))
     rules = json.loads(row["rules"]) if row else {}
-    for item in rules.values():
-        item.pop("services", None)
     dev = await db.one("SELECT retries FROM tool_development_settings WHERE owner_id=?",(owner,))
     automatic={}
     for auto in await db.all("SELECT tool_id,channel FROM tool_auto_load WHERE owner_id=? AND channel='general'",(owner,)):
@@ -35,20 +33,6 @@ async def general_settings(db, owner):
 
 
 settings = general_settings
-
-
-async def execution_settings(db, owner, registration):
-    if registration:
-        raise ValueError("unsupported_channel")
-    return await general_settings(db, owner)
-
-
-def execution_channel(session):
-    # Derive the execution scope from the persisted session, never from tool arguments.
-    if session["managed_service_id"]:
-        raise ValueError("unsupported_channel")
-    return "general"
-
 
 
 def rule(config, tid):
@@ -75,11 +59,11 @@ async def save(db, owner, report, edits, revision, retries=None):
         if not row or row["rev"] != report["revision"]:
             raise library.CatalogChanged
         if retries is not None:
-            await db.run("""INSERT INTO tool_development_settings VALUES(?,?,1)
+            await db.run("""INSERT INTO tool_development_settings VALUES(?,?)
                 ON CONFLICT(owner_id) DO UPDATE SET retries=excluded.retries""",(owner,retries))
         allowed = {t["id"]: t for t in report["tools"]}
         for tid, edit in edits.items():
-            if tid=="gateway.markdown_document" or tid not in allowed or edit.get("services"):
+            if tid=="gateway.markdown_document" or tid not in allowed:
                 raise ValueError
             if allowed[tid]["kind"] in {"script","mcp"}:
                 if edit["links"] and (allowed[tid]["kind"]=="mcp" or not set(allowed[tid]["operations"])<=tool_capabilities.GENERAL):
@@ -143,7 +127,7 @@ async def decorate(db, owner, report):
         note="필요할 때 불러오는 도구, 연결한 스크립트 또는 도구 개발 기능이 있는 대화에 자동으로 제공됩니다."
         if name==tool_development.NAME:
             note=" · ".join(reasons) or "일반 대화에서 Ubuntu 연결 없이 개발 가능"
-            note+=". 서비스는 Runner 연결이 필요하며 연결된 등록 도구와 세션 도구의 소스 수정은 추가 승인이 없습니다. 읽기 전용 계획 단계에서는 사용할 수 없습니다."
+            note+=". 연결된 등록 도구와 세션 도구의 소스 수정은 추가 승인이 없습니다. 읽기 전용 계획 단계에서는 사용할 수 없습니다."
         report["tools"].append({"id":"gateway."+name,"version":fingerprint(spec),"name":name,
             "kind":"native","source":"Gateway","bindings":[],"configurable":False,
             "description":spec["description"],"management":note})

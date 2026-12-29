@@ -41,7 +41,8 @@ async def seed(db):
 @pytest.mark.asyncio
 async def test_v56_split_preserves_mixed_history_and_restart(tmp_path):
     db = Store(tmp_path)
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     try:
         async with db.tx():
             await seed(db)
@@ -68,24 +69,23 @@ async def test_v56_split_preserves_mixed_history_and_restart(tmp_path):
             async with db.tx():
                 assert not await db.all("PRAGMA foreign_key_check")
                 assert (await db.one("SELECT tool_signature FROM sessions WHERE session_id='chat'")) == {"tool_signature":"resume"}
-                assert await db.all("SELECT * FROM service_batches") == [{"turn_id":"batch","general_reply":"old reply"}]
+                assert await db.one("SELECT 1 FROM turns WHERE turn_id='part' AND archived")
                 assert [r["turn_id"] for r in await db.all("SELECT * FROM plan_steps ORDER BY position")] == [
                     "review", "step", "summary"]
-                assert len(await db.all("SELECT * FROM turn_parts")) == 4
+                assert len(await db.all("SELECT * FROM plan_steps")) == 3
                 prefs = await model_settings.read(db, "one")
                 assert tuple(prefs.values()) == ("codex", "primary", "high", "codex", "new" if attempt else "aux", "medium")
                 if not attempt:
                     await model_settings.save(db, "one", auxiliary=("codex","new","medium"))
-                    await db.run("DELETE FROM general_cache_settings")
                     continue
                 with pytest.raises(sqlite3.IntegrityError):
                     await db.run("INSERT INTO plan_steps VALUES('p','foreign',2,'general','x')")
                 with pytest.raises(sqlite3.IntegrityError):
-                    await db.run("INSERT INTO service_batch_parts VALUES('batch','step',2,'legacy','x')")
+                    await db.run("INSERT INTO plan_steps VALUES('p','part',2,'general','x')")
                 await db.run("DELETE FROM turns WHERE turn_id='p'")
                 assert not await db.all("SELECT * FROM plan_steps")
                 assert await db.one("SELECT 1 FROM turns WHERE turn_id='step' AND output='saved'")
-                assert len(await db.all("SELECT * FROM turn_parts")) == 1
+                assert not await db.all("SELECT * FROM plan_steps")
         finally:
             await db.close()
 
@@ -109,7 +109,7 @@ async def test_general_execution_does_not_consult_managed_registration(tmp_path,
             turn = dict(owner_id="one", session_id="chat", turn_id="step")
             assert (await document_context.origin(db, turn))["turn_id"] == "p"
             assert (await chat_plan.results(db, "p", 1))[0]["output"] == "saved"
-            assert "service_enabled" not in await tool_policy.execution_settings(db, "one", None)
+            assert "service_enabled" not in await tool_policy.general_settings(db, "one")
             assert await plan_review.linked_search_routes(db, turn, scripts={}) == ({}, {})
     finally:
         await db.close()

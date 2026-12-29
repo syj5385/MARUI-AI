@@ -105,9 +105,7 @@ class GeneralOperations:
     async def inference_scope(self):
         from .chat_access import access
         async with self.db.lock:
-            _, channel, linked = await access(self.db,self.turn)
-            if linked is not None:
-                raise SheetsMcpError("skill_operation_denied")
+            _, channel = await access(self.db,self.turn)
             return self.turn["owner_id"],channel
 
     async def __call__(self,name,args):
@@ -115,9 +113,7 @@ class GeneralOperations:
             raise SheetsMcpError("skill_operation_denied")
         async with self.db.lock:
             from .chat_access import access
-            _,_,linked=await access(self.db,self.turn)
-            if linked is not None:
-                raise SheetsMcpError("skill_operation_denied")
+            await access(self.db,self.turn)
         if name=="gateway.ai.infer":
             return await infer(self,args)
         return await operation(self,name,args)

@@ -11,7 +11,7 @@ from test_execution_approval import wait_card, decide
 async def test_detached_many_builds_and_retries(server,monkeypatch):
     flow=await context(server,"general")
     async with flow.db.tx():
-        await flow.db.run("UPDATE clients SET runner_enabled=0,role='user',service_development_access=0")
+        await flow.db.run("UPDATE clients SET runner_enabled=0,role='user'")
         await flow.db.run("DELETE FROM runner_channels")
     config=(await server.get("/v1/tool-library",headers=KEY)).json()["configuration"]
     assert "enabled" not in config and "auto_register" not in config

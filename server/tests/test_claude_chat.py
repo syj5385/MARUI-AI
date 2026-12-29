@@ -114,19 +114,15 @@ async def test_claude_only_agent_flow(server):
             return {"text": '{"action":"none"}'}
         calls.append(kw)
         guidance = kw["instructions"]
-        if kw["kind"] == "service":
-            return {"text":"service complete"}
+        assert kw["kind"] == "general"
         if kw["text"].endswith("call tools"):
             assert "send_notification" in {spec["name"] for spec in kw["tools"]}
             tools.append(await kw["on_tool"]("unregistered", {}))
             tools.append(await kw["on_tool"]("report_progress", {"current":"진행 상황을 확인하고 있습니다."}))
-        if kw["text"].endswith("delegate"):
-            marker = re.search(r'\{"service_route":"[^"]+","service_id":"notes","intent":"dispatch"\}', guidance.replace(chr(92), ""))
-            return {"text": marker[0] if marker else "no route"}
         if kw["text"].endswith("greet"):
             tid = guidance.split("Current turn: ", 1)[1].split()[0]
             return {"text":json.dumps({"execution_plan":tid,"deliverables":["인사"],"preview":"- {{step:1}}",
-                "tasks":[{"service_id":"general","intent":"answer","source":"greet","approach":"인사합니다.",
+                "tasks":[{"source":"greet","approach":"인사합니다.",
                           "request":"write a greeting","after":[]}]})}
         return {"text": "Claude OK", "usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}
 

@@ -22,12 +22,12 @@ async def scheduled_turn(db,owner,tid):
     """Only the server's occurrence or its bound turn can be unattended."""
     if not tid:
         return False
-    row = await db.one("""SELECT t.service_task_id, EXISTS(
+    row = await db.one("""SELECT t.archived, EXISTS(
             SELECT 1 FROM automation_messages a JOIN schedules q USING(schedule_id)
             WHERE a.turn_id=t.turn_id AND q.session_id=t.session_id AND a.kind='ai'
         ) AS direct FROM turns t JOIN sessions s USING(session_id)
         WHERE t.turn_id=? AND s.owner_id=?""", (tid, owner))
-    return bool(row and not row["service_task_id"] and row["direct"])
+    return bool(row and not row["archived"] and row["direct"])
 
 
 def approval_policy_blocks(instructions):
@@ -360,7 +360,7 @@ class Approvals:
         decision = "deny"
         async with self.db.tx():
             client = await self.db.one("""
-                SELECT role, shell_access, service_development_access, general_tool_approval_mode
+                SELECT role, general_tool_approval_mode
                 FROM clients WHERE owner_id=? AND enabled=1
             """, (turn["owner_id"],))
             if signal.is_set() or client is None:

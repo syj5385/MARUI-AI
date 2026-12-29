@@ -50,7 +50,7 @@ async def test_dynamic_metadata_and_journal_exclusion(server):
     path="knowledge/k.md"
     async def save(*changes):
         async with db.tx():
-            return await document_ops.apply(db,owner,None,list(changes),"general","test")
+            return await document_ops.apply(db,owner,list(changes),"general","test")
     with pytest.raises(MemoryError):
         await save(dict(action="create",path=path,content="no header"))
     assert ctx.markdown(owner,path) is None
@@ -162,7 +162,7 @@ async def test_scoped_index_reconciles_on_commit(server,monkeypatch):
     name="preferences/32.md"
     async def change(**kw):
         async with db.tx():
-            await document_ops.apply(db,owner,None,[dict(path=name,expected_revision=digest(ctx.markdown(owner,name)),**kw)],"settings","test")
+            await document_ops.apply(db,owner,[dict(path=name,expected_revision=digest(ctx.markdown(owner,name)),**kw)],"settings","test")
     await change(action="update",content=note("수정","unique01234"))
     assert ctx.subject_index(owner,query="unique01234")[0]["file"]==name
     assert name not in [e['file'] for e in ctx.subject_index(other,query="unique01234")]

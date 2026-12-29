@@ -249,7 +249,7 @@ async def test_notification_limits_and_private_preview(server):
     await settings(server,preview=False)
     for override in [dict(owner_id="second"),dict(session_id="other"),dict(turn_id="other"),
                      dict(automation_kind="ai"),dict(read_only_plan=True),dict(ephemeral=True),
-                     dict(managed_service_id="service"),dict(plan_target="summary")]:
+                     dict(archived=1),dict(plan_target="summary")]:
         assert "error" in await call(**override)
     for args in [None,{},dict(ALERT,title="  "),dict(ALERT,body="a"*241),
                  dict(ALERT,body="a\nb"),dict(ALERT,recipient="other")]:

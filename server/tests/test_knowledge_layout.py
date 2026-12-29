@@ -84,7 +84,7 @@ async def test_restart_preserves_old_key_and_blocks_restore(tmp_path):
             v=await db.one("SELECT id FROM markdown_versions WHERE owner_id=?",(owner,))
         with pytest.raises(MemoryError,match="knowledge"):
             async with db.tx():
-                await document_ops.apply(db,owner,None,[dict(action="restore",path=MEMORY,version=v['id'],expected_revision="missing")],"settings","fixture")
+                await document_ops.apply(db,owner,[dict(action="restore",path=MEMORY,version=v['id'],expected_revision="missing")],"settings","fixture")
         await db.close()
         db=Store(tmp_path)
         await db.open()

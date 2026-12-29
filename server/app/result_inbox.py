@@ -79,7 +79,7 @@ async def migrate(db):
         await db.run("UPDATE android_events SET session_id=? WHERE turn_id=? AND notice IS NOT NULL",(sid,tid))
     for s in await db.all("""SELECT DISTINCT s.* FROM sessions s JOIN schedules q USING(session_id)
         WHERE s.status IN ('closed','expired','unavailable') AND s.ephemeral=0
-        AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND q.status IN ('active','paused')"""):
+        AND s.archived=0 AND q.status IN ('active','paused')"""):
         if not await has_pending(db,s["session_id"]):
             await detach(db,s)
 

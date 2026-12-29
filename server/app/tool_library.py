@@ -82,7 +82,7 @@ def common_error(name, args):
 
 
 async def source(db, owner):
-    key = await db.one("""SELECT c.runner_enabled,c.codex_access,c.shell_access,c.role,
+    key = await db.one("""SELECT c.runner_enabled,c.codex_access,c.role,
         s.skills,s.revision FROM clients c LEFT JOIN skill_catalogs s USING(owner_id)
         WHERE c.owner_id=? AND c.enabled=1""", (owner,))
     if key is None:

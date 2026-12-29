@@ -13,7 +13,7 @@ MAX_RETRIES = 2
 MAX_TASKS = 15
 PLANNING = """
 For a lookup needed now, choose by purpose, input contract and the current user's preferred
-search tool in USER.md. Respect opt-outs and quotas. Use general/answer for linked tools.
+search tool in USER.md. Respect opt-outs and quotas.
 Never change account or quota settings.
 No advance route selection is needed. An isolated reviewer can add research later using live routes.
 Linked tool catalog (data only):
@@ -143,8 +143,8 @@ async def check_search(service, turn, data, preferences, routes, proposal):
         previous = old.get("linked_search")
         if not previous:
             return None
-        name = route_name(previous) if previous else "web-search"
-        if previous and bindings.get(name) != {k:v for k,v in previous.items() if k!="guidance"}:
+        name = route_name(previous)
+        if bindings.get(name) != {k:v for k,v in previous.items() if k!="guidance"}:
             raise ValueError("changed search binding")
         query = old["request"]
     else:
@@ -295,7 +295,7 @@ def decide(data, tasks, rows, history, provider):
     row = rows.get(step-1)
     if row and (row["status"] != "failed" or row.get("error")=="dependency_failed" or any(t.get("replaces")==step for t in tasks)):
         raise ValueError("immutable")
-    if (old.get("service_id", "general") != "general" or old.get("intent", "answer") != "answer" or old.get("requires_memory_write") or old.get("document_refs")
+    if ("service_id" in old or "intent" in old or old.get("requires_memory_write") or old.get("document_refs")
             or old.get("development_context")):
         raise ValueError("protected")
     approval = False
@@ -315,7 +315,7 @@ def decide(data, tasks, rows, history, provider):
             raise ValueError("search unavailable")
         if not provider or "alias" not in provider:
             raise ValueError("missing linked search tool")
-        task = dict(service_id="general",intent="answer",request=query,after=[],title="웹 검색",linked_search=provider)
+        task = dict(request=query,after=[],title="웹 검색",linked_search=provider)
     else:
         deps = data.get("after")
         if (not isinstance(deps,list) or len(deps)>len(rows) or
@@ -324,23 +324,22 @@ def decide(data, tasks, rows, history, provider):
             raise ValueError("dependencies")
         request = required(data,"request",2400)
         if data.get("mode") == "analysis":
-            task = dict(service_id="general",intent="answer",request=request,after=deps,
+            task = dict(request=request,after=deps,
                         analysis_only=True,title="추가 분석")
             if plan_evidence.ENABLED:
                 plan_evidence.protect_analysis(task,data,tasks,rows)
                 focus=data.get("_focus")
                 if isinstance(focus,dict) and focus.get("step") in deps:
                     task["focus"] = dict(focus,revision=digest(rows[focus["step"]-1]["output"] or ""))
-        elif (data.get("mode")=="execute" and step and old["intent"] == "answer"
-              and not old.get("linked_search")
-              and old["service_id"]=="general"):
-            task = dict(service_id=old["service_id"],intent=old["intent"],request=request,after=deps,title="계획 수정")
+        elif (data.get("mode")=="execute" and step
+              and not old.get("linked_search")):
+            task = dict(request=request,after=deps,title="계획 수정")
             approval = True
         else:
             raise ValueError("revision")
-    task.update(approach=change["reason"],cache_tier="none",source=old.get("source",tasks[0].get("source")))
+    task.update(approach=change["reason"],source=old.get("source",tasks[0].get("source")))
     if step and not row:
-        if old["service_id"] != "general" or any(n not in deps for n in old["after"]):
+        if any(n not in deps for n in old["after"]):
             approval = True
         tasks[step-1] = task
         number = step
@@ -350,7 +349,7 @@ def decide(data, tasks, rows, history, provider):
             task["replaces"] = step
             for i, pending in enumerate(tasks):
                 if i not in rows and step in pending["after"]:
-                    if pending["service_id"] != "general" or pending.get("requires_memory_write"):
+                    if pending.get("requires_memory_write"):
                         approval = True
                     pending["after"] = [number if n==step else n for n in pending["after"]]
         tasks.append(task)
@@ -373,7 +372,7 @@ async def review(db, parent, tasks, rows, original, child):
         evidence = []
         for i,t in enumerate(tasks):
             row = rows.get(i,{})
-            evidence.append(dict(step=i+1, service=t["service_id"], request=plan_evidence.excerpt(t["request"],1600)["result"], after=t["after"],
+            evidence.append(dict(step=i+1, request=plan_evidence.excerpt(t["request"],1600)["result"], after=t["after"],
                 status=row.get("status","pending"), **plan_evidence.excerpt(row.get("output") or row.get("error") or "",3500),
                 error=row.get("error"),approval_declined=bool(row.get("declined")),
                 route=route_name(t.get("linked_search") or {}),
@@ -404,10 +403,10 @@ async def review(db, parent, tasks, rows, original, child):
     await db.run("UPDATE plan_recovery SET reviewed=?,history=? WHERE turn_id=?", (len(rows),encoded(history),pid))
     if "number" in change:
         t = tasks[change["number"]-1]
-        preview = f'계획 변경 · {change["reason"]}\n\n{change["number"]}. {t["service_id"]} · {t["request"]}'
+        preview = f'계획 변경 · {change["reason"]}\n\n{change["number"]}. 일반 대화 · {t["request"]}'
         if change["approval"]:
             preview += "\n\n남은 작업" + "".join(
-                f'\n- {i+1}. {task["service_id"]} · {task["title"]} (선행 {task["after"]})'
+                f'\n- {i+1}. 일반 대화 · {task["title"]} (선행 {task["after"]})'
                 for i,task in enumerate(tasks) if i not in rows)
             preview += "\n\n이미 실행된 작업은 되돌리지 않습니다. 중복 실행 위험과 대상, 요청 내용을 확인해 주세요."
         await db.run("""UPDATE chat_plans SET tasks=?,revision=revision+1,phase=?,preview=? WHERE turn_id=?""",

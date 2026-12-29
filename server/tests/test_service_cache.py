@@ -24,8 +24,8 @@ async def server(tmp_path, monkeypatch):
     async with app.router.lifespan_context(app):
         async with db.tx():
             await db.run(
-                "INSERT INTO clients (owner_id,token_hash,role,enabled,created_at,codex_access,marui_execution) "
-                "VALUES ('first',?,'operator',1,0,1,1)",
+                "INSERT INTO clients (owner_id,token_hash,role,enabled,created_at,codex_access) "
+                "VALUES ('first',?,'operator',1,0,1)",
                 (digest("first"),),
             )
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
@@ -165,7 +165,8 @@ async def test_existing_v56_auxiliary_settings_upgrade(tmp_path, monkeypatch, pa
     monkeypatch.setattr(backend_module, "WORKSPACE", tmp_path)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     db = Store(tmp_path / "db")
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     try:
         async with db.tx():
             await db.run("INSERT INTO clients(owner_id,token_hash,role,enabled,created_at,codex_access) "

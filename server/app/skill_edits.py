@@ -54,9 +54,9 @@ def sensitive(path):
 async def context(flow):
     from .tool_development import access
     db,turn = flow.db,flow.turn
-    cfg,ch,service = await access(db,turn)
+    cfg,ch = await access(db,turn)
     require(await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled AND role IN ('operator','user')",(flow.owner,)))
-    require(service is None and not turn.get("automation_kind") and not flow.signal.is_set()
+    require(not turn.get("automation_kind") and not flow.signal.is_set()
             and tool_policy.mode(cfg,"gateway.tool_develop",ch)!="disabled")
     src = await document_context.origin(db,turn)
     require(src and src["session_id"]==turn["session_id"] and src["ordinal"]>=src["context_start"])
@@ -68,7 +68,7 @@ async def context(flow):
         row = await db.one("""SELECT t.turn_id FROM turns t WHERE session_id=? AND ordinal>=?
             AND t.turn_id IN (SELECT original_id FROM document_continuations WHERE turn_id=?
             UNION SELECT c.turn_id FROM vault_cards c JOIN vault_resumes r ON c.id=r.card_id WHERE r.turn_id=?
-            UNION SELECT batch_turn_id FROM turn_parts WHERE part_turn_id=?)""",
+            UNION SELECT plan_id FROM plan_steps WHERE turn_id=?)""",
             (turn["session_id"],src["context_start"],root,root,root))
         if not row:
             break
@@ -272,7 +272,7 @@ async def prepare(flow,args):
         require(item and item.skill["id"] in accessible and (local or manageable(cfg,ch,item)))
         require(item.version==args["version"],"tool_version_changed")
         if action=="repair":
-            require(flow.searched==(catalog["revision"],cfg["revision"],ch,None),"search_required_or_limit")
+            require(flow.searched==(catalog["revision"],cfg["revision"],ch),"search_required_or_limit")
         before=item.skill
     else:
         before,local=accessible.get(args.get("skill_id"),(None,None))
@@ -503,10 +503,10 @@ async def commit(flow,edit):
 async def document_target(db,owner,sid,skill_id,version,channel=None):
     """Both UI and foreground promotion operate on one owner, session and exact revision."""
     from . import keys
-    row=await db.one("""SELECT c.role,c.service_development_access,c.codex_access,c.claude_access,c.antigravity_access,
+    row=await db.one("""SELECT c.role,c.codex_access,c.claude_access,c.antigravity_access,
         s.backend FROM sessions s JOIN clients c USING(owner_id)
         WHERE owner_id=? AND session_id=? AND c.enabled AND s.status IN ('active','idle')
-        AND NOT s.ephemeral AND s.service_connection_id IS NULL AND s.managed_service_id IS NULL""",(owner,sid))
+        AND NOT s.ephemeral AND s.archived=0""",(owner,sid))
     require(row and keys.can_approve_general_tools(row) and row[row["backend"]+"_access"])
     ch="general"
     cfg=await tool_policy.settings(db,owner)

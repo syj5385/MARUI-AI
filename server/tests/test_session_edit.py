@@ -145,7 +145,7 @@ async def test_repair_failed_and_concurrent(server,monkeypatch):
     monkeypatch.setattr(tool_testing,"verify",verify)
     await flow.handle({"action":"search"})
     item=await flow.handle(dict(ARGS,scope="session"))
-    await flow.db.run("INSERT INTO tool_development_settings VALUES('first',0,1)")
+    await flow.db.run("INSERT INTO tool_development_settings VALUES('first',0)")
     change=dict(source=ARGS["source"]+"\n# changed",tests=ARGS["tests"])
     async def fail(*a):
         raise SheetsMcpError("tool_test_failed")

@@ -47,13 +47,14 @@ async def test_retired_sessions_hidden_with_original_history_intact(server):
     managed, connected, general = [await session(server) for _ in range(3)]
     db = server.gateway.db
     async with db.tx():
-        sid = managed.split("/")[-1]
-        await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at)
-            VALUES('r','first','legacy',?,'test',1,1)""",(sid,))
-        await db.run("UPDATE sessions SET managed_service_id='r' WHERE session_id=?", (sid,))
-        sid = connected.split("/")[-1]
-        await db.run("INSERT INTO service_connections VALUES('c','first','demo','inactive',?)",(sid,))
-        await db.run("UPDATE sessions SET service_connection_id='c' WHERE session_id=?", (sid,))
+        for old in (managed, connected):
+            await db.run("UPDATE sessions SET archived=1 WHERE session_id=?", (old.split("/")[-1],))
+        await db.run("""INSERT INTO turns(turn_id,session_id,status,request_id,created_at,output,archived)
+            VALUES('hidden',?,'completed','old',0,'private',1)""", (general.split("/")[-1],))
+    for suffix in ("/turns", "/history"):
+        response = await server.get(general + suffix, headers=KEY)
+        assert response.status_code == 200 and not response.json()["data"]
+    assert (await server.get(general + "/turns/hidden", headers=KEY)).status_code == 404
     items=(await server.get("/v1/sessions",headers=KEY)).json()["data"]
     assert [item["session_id"] for item in items] == [general.split("/")[-1]]
     for old in (managed, connected):
@@ -65,7 +66,8 @@ async def test_retired_sessions_hidden_with_original_history_intact(server):
 @pytest.mark.asyncio
 async def test_upgrade_quiesces_old_work_and_preserves_personal_rules(tmp_path):
     db = Store(tmp_path)
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     try:
         async with db.tx():
             await seed(db)
@@ -88,7 +90,7 @@ async def test_upgrade_quiesces_old_work_and_preserves_personal_rules(tmp_path):
             assert await db.one("SELECT 1 FROM chat_plans WHERE turn_id='p' AND phase='cancelled'")
             assert await db.one("SELECT 1 FROM chat_plans WHERE turn_id='review' AND phase='cancelled'")
             assert await db.one("SELECT 1 FROM turns WHERE turn_id='step' AND status='unknown' AND error='channel_retired'")
-            assert await db.one("SELECT 1 FROM schedules WHERE schedule_id='old' AND status='paused' AND retry_at IS NULL")
+            assert await db.one("SELECT 1 FROM schedules WHERE schedule_id='old' AND status='cancelled' AND retry_at IS NULL")
             assert await db.one("SELECT 1 FROM schedules WHERE schedule_id='keep' AND status='active'")
             assert db.general_context.instructions("one").count("개인 문구 유지")==1
             assert not await db.all("PRAGMA foreign_key_check")

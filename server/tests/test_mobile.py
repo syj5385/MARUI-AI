@@ -294,7 +294,7 @@ async def test_recheck_mobile_deletion_and_expire_on_cancellation(server):
     device,_ = mobile_data.verify(signed(path,key),time.time())
     turn = dict(turn_id="fixture",owner_id="first",session_id=sid)
     channel = service.mobile_channels["fixture"] = mobile_chat.Channel("first",sid,device)
-    for flag in ("automation_kind","managed_service_id","service_connection_id","read_only_plan"):
+    for flag in ("automation_kind","archived","read_only_plan"):
         assert not mobile_chat.available(service,dict(turn,**{flag:True}))
     stop = asyncio.Event()
     task = asyncio.create_task(mobile_chat.invoke(service,turn,stop,"sms_delete",{"query":"example"}))

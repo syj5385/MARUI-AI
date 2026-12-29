@@ -39,7 +39,7 @@ async def status(db, owner):
 async def inspect_tool(db, owner, tool, reports=None):
     tid, name = tool["id"], tool["name"]
     async with db.lock:
-        c = await db.one("""SELECT runner_enabled,role,service_development_access,shell_access FROM clients
+        c = await db.one("""SELECT runner_enabled,role FROM clients
             WHERE owner_id=? AND enabled""", (owner,))
         if not c:
             return "disabled","key_disabled"

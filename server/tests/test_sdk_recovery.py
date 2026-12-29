@@ -72,7 +72,7 @@ async def test_fail_closed(server,monkeypatch,mode):
     db=runtime.db
     original=await current()
     calls=[]
-    if mode=="disabled":await db.run("insert into tool_development_settings values('first',0,1)")
+    if mode=="disabled":await db.run("insert into tool_development_settings values('first',0)")
     if mode=="denial":await db.run("insert into skill_denials values(?,?)",(j["turn_id"],original.skill["id"]))
     if mode=="cancel":await db.run("UPDATE tool_jobs SET cancel=1")
     if mode=="protected":await db.run("INSERT INTO tool_rules VALUES(?,?,?)",("first",1,json.dumps({j["tool_id"]:{"protected":True}})))

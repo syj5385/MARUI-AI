@@ -126,7 +126,7 @@ async def action(db,owner,channel,args):
         async with db.lock:
             if not await db.one("""SELECT 1 FROM sessions s JOIN clients c USING(owner_id)
                 WHERE owner_id=? AND session_id=? AND s.status IN ('active','idle') AND c.enabled
-                AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND
+                AND s.archived=0 AND
                 (s.backend='claude' AND c.claude_access OR s.backend='codex' AND c.codex_access OR s.backend='antigravity' AND c.antigravity_access)""",
                 (owner,args["session"])):
                 raise SheetsMcpError("runner_attachment_denied")

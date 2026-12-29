@@ -18,8 +18,8 @@ GUIDANCE = (
     "action or verified result, and optionally the next step and measured counts. Never guess progress, "
     "claim final success, repeat unchanged reports, wait just to report, or include reasoning, private "
     "instructions, credentials, raw records, commands or tool output. Only describe this request. "
-    "In general, Plan and delegated work, the original chat keeps accepted current updates and tool names in expandable 작업 내역. Before using a custom tool or runner in multi-step work, report its concrete purpose in plain words when the tool name alone is unclear. Never include private details or repeat the tool list. A call or receipt is not proof of effect. Check actual results and report failures or uncertainty without replaying writes. The UI already shows elapsed time and job stages. Report new facts, not timer updates; send completed and total together only for measured units. If a report is rejected, omit sensitive details and continue the task. The Gateway relays delegated work automatically; "
-    "do not poll, repeat the request or invent updates. "
+    "In general chat and Plan steps, the original chat keeps accepted current updates and tool names in expandable 작업 내역. Before using a custom tool or runner in multi-step work, report its concrete purpose in plain words when the tool name alone is unclear. Never include private details or repeat the tool list. A call or receipt is not proof of effect. Check actual results and report failures or uncertainty without replaying writes. The UI already shows elapsed time and job stages. Report new facts, not timer updates; send completed and total together only for measured units. If a report is rejected, omit sensitive details and continue the task. "
+    "Do not poll, repeat the request or invent updates. "
     "In interactive general and Plan turns the Gateway asks the owner "
     "on a card after the execution budget (default 15 minutes per step) and after every 10-minute "
     "extension. Do not ask for time in text, grant time, or restart work. A card expires after "
@@ -48,7 +48,7 @@ class Report(BaseModel):
         return self
 
 
-SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general chat. The original chat saves current in 작업 내역 alongside automatic tool activity, including delegated work. Use a short public current and optional next. Omit secrets, commands, arguments, raw data and reasoning. Never report planned steps as done. Pair completed with total only for measured work. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan, extend execution time or grant approval. Only the owner can extend an interactive step by 10 minutes on the Gateway card.",
+SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text progress update separate from the final result card in general chat. The original chat saves current in 작업 내역 alongside automatic tool activity, including Plan steps. Use a short public current and optional next. Omit secrets, commands, arguments, raw data and reasoning. Never report planned steps as done. Pair completed with total only for measured work. Report verified outcomes and gaps, including after tool installation or repair. This does not change the plan, extend execution time or grant approval. Only the owner can extend an interactive step by 10 minutes on the Gateway card.",
         "inputSchema": Report.model_json_schema()}
 
 
@@ -70,10 +70,10 @@ async def publish(db, turn, signal, arguments):
                 return True, encoded({"updated": False})
         now = time.time()
         await db.run("""
-            INSERT INTO work_reports(turn_id,root_id,task_id,label,payload,updated_at,revision)
-            VALUES(?,?,?,?,?,?,1) ON CONFLICT(turn_id) DO UPDATE SET
+            INSERT INTO work_reports(turn_id,root_id,label,payload,updated_at,revision)
+            VALUES(?,?,?,?,?,1) ON CONFLICT(turn_id) DO UPDATE SET
             payload=excluded.payload,updated_at=excluded.updated_at,revision=revision+1
-        """, (tid, row["root"], row["task_id"], row["label"], encoded(report), now))
+        """, (tid, row["root"], row["label"], encoded(report), now))
         current = report["current"]
         if "total" in report:
             current += f" ({report['completed']}/{report['total']})"
@@ -85,13 +85,12 @@ async def publish(db, turn, signal, arguments):
 
 async def snapshot(db, root):
     rows = await db.all("""
-        SELECT r.payload,r.label,r.updated_at,r.task_id,t.status
+        SELECT r.payload,r.label,r.updated_at,t.status
         FROM work_reports r JOIN turns t USING(turn_id)
         WHERE r.root_id=? ORDER BY r.updated_at DESC
     """, (root,))
     return [{**json.loads(r["payload"]), "label": r["label"], "updated_at": r["updated_at"],
-             "task_id": r["task_id"], "active": r["status"] == "running" and
-             not r["task_id"]} for r in rows]
+             "active": r["status"] == "running"} for r in rows]
 
 
 async def job_stage(db, job, stage):

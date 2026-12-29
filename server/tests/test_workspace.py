@@ -173,7 +173,7 @@ async def test_oversized_required_document_kept_and_private_turns_excluded(serve
     owner, headers = await issue(server)
     ctx = server.gateway.db.general_context
     sid = (await server.post("/v1/sessions", headers=headers, json={})).json()["session_id"]
-    for flag in ("service_task_id", "ephemeral", "automation_kind", "plan_target", "service_connection_id", "managed_service_id"):
+    for flag in ("archived", "ephemeral", "automation_kind", "plan_target"):
         assert not await bootstrap.handle(server.gateway,{flag:"active", "input":json.dumps("시작")})
     ctx.write_instructions(owner, "가"*65000)
     result = await server.post("/v1/sessions/"+sid+"/chat",headers=headers,json={"message":"안녕"})

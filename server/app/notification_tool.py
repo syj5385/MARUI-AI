@@ -61,9 +61,8 @@ async def send(service, turn, signal, arguments):
             LEFT JOIN schedule_alerts p ON p.turn_id=t.turn_id
             WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled
             AND t.status='running' AND NOT t.cancel_requested AND NOT s.ephemeral
-            AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
-            AND s.status NOT IN ('closed','unavailable') AND s.managed_service_id IS NULL
-            AND s.service_connection_id IS NULL
+            AND t.archived=0
+            AND s.status NOT IN ('closed','unavailable') AND s.archived=0
             """, (tid,sid,owner))
         if not row or row["kind"] != turn.get("automation_kind") or (row["kind"] and not row["requested"]):
             return tool_policy.denied()

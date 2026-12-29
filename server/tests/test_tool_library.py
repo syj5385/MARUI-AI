@@ -87,7 +87,7 @@ async def test_catalog_changes_and_stale_snapshot(tmp_path, monkeypatch):
             await skill_files.save(db,"a",3,[sample()])
         result=await lib.inventory(db,"a")
         assert result["revision"]==4 and not scripts(result)
-        assert (await db.one("PRAGMA user_version"))["user_version"]==57
+        assert (await db.one("PRAGMA user_version"))["user_version"]==58
         assert not await db.all("PRAGMA foreign_key_check")
     finally:
         await db.close()
@@ -131,7 +131,8 @@ async def test_unified_document_tool_is_always_available(server):
 async def test_old_v48_backup_restore_and_reindex(tmp_path):
     """Existing schema without the three additive tables, then backup and reopen."""
     db = Store(tmp_path)
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     async with db.tx():
         await add_owner(db, "original")
         await skill_files.save(db, "original", 4, [sample()])

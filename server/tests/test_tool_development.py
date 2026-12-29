@@ -99,14 +99,7 @@ async def context(server,channel):
     turn=dict(owner_id="first",turn_id="turn_demo",session_id=sid,model="test",backend="codex")
     async with db.tx():
         await db.run("UPDATE clients SET runner_enabled=1 WHERE owner_id='first'")
-        if channel=="service":
-            await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at,ubuntu_runner)
-                VALUES('rid','first','demo',?,'test',0,0,1)""",(sid,))
-            await db.run("INSERT INTO managed_service_profiles(registration_id) VALUES('rid')")
-            await db.run("UPDATE sessions SET managed_service_id='rid' WHERE session_id=?",(sid,))
-            turn["managed_service_id"]="rid"
-        else:
-            await db.run("INSERT INTO runner_channels VALUES('first',?,1)",(channel,))
+        await db.run("INSERT INTO runner_channels VALUES('first',?,1)",(channel,))
         await db.run("""INSERT INTO turns(turn_id,session_id,status,created_at,request_id) VALUES('turn_demo',?,'running',0,'r1')""",(sid,))
     return dev.Development(server.gateway,turn,asyncio.Event())
 
@@ -271,7 +264,7 @@ async def test_temporary_sdk_preflight_is_offline_and_never_bound(server,monkeyp
     flow=await context(server,channel)
     if channel=="service":
         flow.bridge=object()
-        await flow.db.run("INSERT INTO tool_development_settings VALUES('first',3,0)")
+        await flow.db.run("INSERT INTO tool_development_settings VALUES('first',3)")
     async def no_approval(*args,**kwargs):
         pytest.fail("offline checks must not request a live grant")
     async def verify(runtime,owner,payload,wheels):

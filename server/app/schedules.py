@@ -70,8 +70,6 @@ class Spec(Recurrence):
 
 class StoredSpec(Spec):
     # Only the server selects the transport. Never switch transports on retry.
-    relay: Literal[False] = False
-    service_id: None = None
     execution_channel: str | None = None
     target: str | None = None
     tool_name: str | None = None
@@ -80,8 +78,6 @@ class StoredSpec(Spec):
 
 def view(row):
     public = json.loads(row["spec"])
-    public.pop("relay", None)
-    public.pop("service_id", None)
     public.pop("follow_grants",None)
     if public.get("kind")=="tool":
         public["tool"].pop("approval",None)
@@ -111,8 +107,8 @@ async def config(db, owner):
 
 async def items(db, owner, sid=None):
     rows = await db.all("""SELECT a.* FROM schedules a JOIN sessions s USING(session_id)
-        WHERE s.owner_id=? AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
-        AND json_extract(a.spec,'$.service_id') IS NULL AND COALESCE(json_extract(a.spec,'$.execution_channel'),'general')='general'
+        WHERE s.owner_id=? AND s.archived=0
+        AND COALESCE(json_extract(a.spec,'$.execution_channel'),'general')='general'
         AND COALESCE(json_extract(a.spec,'$.kind'),'message') IN ('message','ai','tool')
         AND (? IS NULL OR s.session_id=?) AND a.status IN ('active','paused')
         ORDER BY a.status,a.next_run_at,a.schedule_id""", (owner, sid, sid))
@@ -138,7 +134,7 @@ async def save(db, session, spec, key=None):
         from .claude_chat import EFFORTS
         if spec.model not in EFFORTS:
             raise ValueError("Claude 모델을 선택하세요.")
-    if session.get("managed_service_id") or session.get("service_connection_id"):
+    if session.get("archived"):
         raise ValueError("일반 대화에서만 예약할 수 있습니다.")
     binding={}
     auth=None
@@ -284,7 +280,7 @@ async def finalize(db, now):
         FROM automation_messages a JOIN turns t USING(turn_id) JOIN sessions s USING(session_id)
         LEFT JOIN schedules q ON q.schedule_id=a.schedule_id
         WHERE a.ready IS NULL AND t.status NOT IN ('queued','running')
-        AND a.kind != 'service'""")
+        AND NOT t.archived AND NOT s.archived""")
     for r in rows:
         status = r["status"]
         spec = json.loads(r["spec"] or "{}")
@@ -367,8 +363,7 @@ async def tick(service, *, deliver_tools=True):
         await finalize(db, now)
         await deliver_agent_results(db, now)
         for row in await db.all("""SELECT q.* FROM schedules q JOIN sessions s USING(session_id)
-            JOIN clients c USING(owner_id) WHERE c.enabled=1 AND s.managed_service_id IS NULL
-            AND s.service_connection_id IS NULL AND COALESCE(json_extract(q.spec,'$.kind'),'message') IN ('message','ai','tool')
+            JOIN clients c USING(owner_id) WHERE c.enabled=1 AND s.archived=0 AND COALESCE(json_extract(q.spec,'$.kind'),'message') IN ('message','ai','tool')
             AND ((q.status='active' AND q.next_run_at<=? AND q.retry_at IS NULL) OR q.retry_at<=?
              OR (q.status='paused' AND q.pause_until<=?)) ORDER BY q.next_run_at""", (now, now, now)):
             session = await db.one("SELECT * FROM sessions WHERE session_id=?", (row["session_id"],))
@@ -552,14 +547,14 @@ class Decision(BaseModel):
 
 
 def single_pass(session):
-    return not any(session.get(k) for k in ("managed_service_id", "service_connection_id",
+    return not any(session.get(k) for k in ("archived",
                                              "ephemeral", "automation_kind", "plan_target", "repair_reason"))
 
 
 def general_schedule_contract(session):
     # Codex fixes tool schemas at thread start. Keep the same schema across phases.
     return session.get("backend") == "codex" and not any(session.get(k) for k in (
-        "ephemeral", "managed_service_id", "service_connection_id"))
+        "ephemeral", "archived"))
 
 
 def lean_chat(session):
@@ -586,7 +581,7 @@ JSON is never a chat reply. Only current paused_request fields apply. Never repe
 
 async def scheduling_context(db, session, now, *, compact=False, defer_topics=False, lean=False):
     """Collect only this key's preferences and this conversation's recent user turns under db.lock."""
-    if session["managed_service_id"] or session["service_connection_id"] or session.get("ephemeral"):
+    if session["archived"] or session.get("ephemeral"):
         return {}
     owner = session["owner_id"]
     context = db.general_context
@@ -610,8 +605,8 @@ async def scheduling_context(db, session, now, *, compact=False, defer_topics=Fa
         FROM turns t JOIN sessions s USING(session_id)
         WHERE s.owner_id=? AND t.session_id=? AND t.ordinal>=s.context_start AND t.ordinal<?
           AND t.status='completed' AND t.superseded_by_turn_id IS NULL
-          AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
-          AND NOT EXISTS (SELECT 1 FROM turn_parts WHERE part_turn_id=t.turn_id)
+          AND t.archived=0
+          AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=t.turn_id)
           AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=t.turn_id)
         ORDER BY t.ordinal DESC LIMIT 8""", (owner, session["session_id"], session.get("ordinal", 2**63-1)))
     history = []
@@ -921,7 +916,7 @@ async def save_group(service,session,specs,existing,turn,*,key=None,offered):
         fresh=await db.one("SELECT * FROM sessions WHERE session_id=? AND owner_id=?",(sid,owner))
         if not fresh or fresh["status"] not in ("active","idle"):
             raise ValueError("대화가 비활성 상태입니다.")
-        if (any(s.tool for s in specs) or (turn and turn.get("schedule_intent"))) and not fresh["managed_service_id"]:
+        if (any(s.tool for s in specs) or (turn and turn.get("schedule_intent"))):
             from . import tool_policy, schedule_contract
             policy=await tool_policy.general_settings(db,owner)
             if tool_policy.mode(policy,"gateway."+schedule_contract.NAME,"general")=="disabled":
@@ -1040,8 +1035,7 @@ async def _agent_tool(service,turn,arguments):
 
 
 async def recent_notifications(db, turn):
-    if (turn.get("ephemeral") or turn.get("service_connection_id")
-            or turn.get("managed_service_id") or turn.get("marui_request_id") or turn.get("service_task_id")):
+    if turn.get("ephemeral") or turn.get("archived"):
         return None
     async with db.lock:
         rows = await db.all("""SELECT substr(t.output,1,2000) AS message FROM turns t
@@ -1056,8 +1050,8 @@ async def recent_notifications(db, turn):
 
 
 async def handle_chat(service, turn):
-    if (turn.get("plan_mode") != 0 or turn.get("plan_target") or turn.get("service_task_id") or turn.get("marui_request_id")
-            or turn.get("ephemeral") or turn.get("managed_service_id") or turn.get("service_connection_id")):
+    if (turn.get("plan_mode") != 0 or turn.get("plan_target")
+            or turn.get("ephemeral")):
         return False
     text = json.loads(turn["input"])
     if isinstance(text, dict):
@@ -1121,7 +1115,7 @@ def routes(app, service, owner_dependency, session_row, current_turn, error):
         async with db.lock:
             sessions = await db.all("""SELECT s.session_id,s.name,s.backend,s.status,
                 EXISTS(SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id) AS detached,
-                s.created_at FROM sessions s WHERE s.owner_id=? AND s.ephemeral=0 AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
+                s.created_at FROM sessions s WHERE s.owner_id=? AND s.ephemeral=0 AND s.archived=0
                 AND NOT EXISTS(SELECT 1 FROM mobile_executions e WHERE e.sid=s.session_id)
                 AND NOT EXISTS(SELECT 1 FROM automation_spaces z WHERE z.session_id=s.session_id AND z.purpose='results')
                 AND NOT EXISTS(SELECT 1 FROM mobile_sessions ms WHERE ms.session_id=s.session_id AND ms.device<>?)
@@ -1252,7 +1246,7 @@ def routes(app, service, owner_dependency, session_row, current_turn, error):
                     JOIN mobile_sessions p ON p.session_id=e.origin AND p.device=m.device
                     JOIN sessions s ON s.session_id=e.origin AND s.owner_id=m.owner
                     WHERE m.owner=? AND m.device=? AND e.origin=? AND s.ephemeral=0
-                    AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
+                    AND s.archived=0
                     AND NOT EXISTS (SELECT 1 FROM friendships WHERE shared_session_id=e.origin)""",
                     (owner, who["mobile_device"], sid))
                 result["device_schedule_ids"] = [row["id"] for row in links]

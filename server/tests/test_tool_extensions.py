@@ -94,7 +94,7 @@ async def test_host_only_secret_delivery(server,mode):
 
 
 async def test_review_is_not_runtime_authority(server):
-    flow=await context(server,"service")
+    flow=await context(server,"general")
     args=dict(action="request_capability",capability="gateway.demo",name="demo",reason="Read a bounded mock")
     assert not (await flow.call(args|{"reason":"token=sample"}))[0]
     assert not (await flow.call(args))[0]
@@ -332,8 +332,8 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
         async with db.tx():
             await db.run("""INSERT INTO turns(turn_id,session_id,status,created_at,request_id,input)
                 VALUES('part',?,'completed',0,'step',?)""",(sid,encoded("pending")))
-            await db.run("INSERT INTO service_batches VALUES(?, '')",(root,))
-            await db.run("INSERT INTO service_batch_parts VALUES(?,'part',0,'general','test')",(root,))
+            await db.run("INSERT INTO chat_plans(turn_id,phase) VALUES(?, 'done')",(root,))
+            await db.run("INSERT INTO plan_steps VALUES(?,'part',0,'general','test')",(root,))
             await db.run("UPDATE vault_cards SET turn_id='part' WHERE turn_id=?",(root,))
     headers={"Origin":"https://test","X-Chat-Client":"web","X-Forwarded-Proto":"https"}
     login=await server.post("/v1/browser/login",headers=headers|KEY)

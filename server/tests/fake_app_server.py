@@ -676,7 +676,7 @@ for line in sys.stdin:
                 memory_call(thread, turn, "ubuntu_runner_shell", {"script": "pwd"}, reply="invalid plan")
                 continue
             reply = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["인사"],
-                "preview": "- {{step:1}}", "tasks": [{"service_id": "general", "intent": "answer",
+                "preview": "- {{step:1}}", "tasks": [{
                 "source": text, "approach": "인사를 작성합니다.", "request": "write a short greeting", "after": []}]})
             memory_call(thread, turn, "ubuntu_runner_shell", {"script": "touch demo && cat demo && rm demo"}, reply=reply)
             continue
@@ -990,7 +990,7 @@ for line in sys.stdin:
                      "approach": "거실 전등의 현재 상태를 확인합니다.", "request": "거실 전등 상태를 조회해 주세요.", "after": []},
                     {"service_id": "household-ledger", "intent": "dispatch", "source": "생활비 조회",
                      "approach": "장부에서 생활비 사용액을 합산합니다.", "request": "생활비 사용액을 집계해 주세요.", "after": []},
-                    {"service_id": "general", "intent": "answer", "source": "인사",
+                    {"source": "인사",
                      "approach": "짧은 인사말을 작성합니다.", "request": "write a short greeting", "after": [1]}]})
             elif text.startswith('{"original"') and "전등 점검" in text:
                 evidence = json.loads(text)["results"]
@@ -1003,13 +1003,13 @@ for line in sys.stdin:
                 titles = ["기준", "비교"]
                 answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": titles,
                     "preview": "\n".join("{{step:" + str(i+1) + "}}" for i in range(len(titles))),
-                    "tasks": [{"service_id":"general", "intent":"answer", "source":text, "request":title,
+                    "tasks": [{"source":text, "request":title,
                                "approach":title, "after":[1] if i else []} for i,title in enumerate(titles)]})
             elif text.startswith("https://www.musinsa.com/products/7562179"):
                 titles = ["목록 생성", "규칙 저장"]
                 answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": titles,
                     "preview": "{{step:1}} + {{step:2}}",
-                    "tasks": [{"service_id":"general", "intent":"answer", "source":text,
+                    "tasks": [{"source":text,
                                "request":request, "requires_memory_write":True, "approach":titles[i], "after":[1] if i else []}
                               for i,request in enumerate(["wishlist-item-invalid" if "invalid" in text else
                                   "wishlist-item-skipped" if "skipped" in text else "wishlist-item", "wishlist-rule"])]})
@@ -1042,11 +1042,11 @@ for line in sys.stdin:
             elif text == "승인 절차 변경 요청 후 결과 보고":
                 answer = json.dumps({"execution_plan":plan_turns.pop(thread),"deliverables":["변경","보고"],
                     "preview":"{{step:1}} {{step:2}}","tasks":[
-                    {"service_id":"general","intent":"answer","source":text,"request":"문서 충돌 단계","approach":"문서 변경","after":[]},
-                    {"service_id":"general","intent":"answer","source":text,"request":"write a short greeting","approach":"결과 보고","after":[1]}]})
+                    {"source":text,"request":"문서 충돌 단계","approach":"문서 변경","after":[]},
+                    {"source":text,"request":"write a short greeting","approach":"결과 보고","after":[1]}]})
             elif text == "test-approved-plan":
                 answer = json.dumps({"execution_plan": plan_turns.pop(thread), "deliverables": ["인사"], "preview": "- {{step:1}}", "tasks": [
-                    {"service_id": "general", "intent": "answer", "source": text,
+                    {"source": text,
                      "approach": "짧은 인사말을 작성합니다.", "request": "write a short greeting", "after": []}]})
             elif text.startswith('{"original"') and "write a short greeting" in text:
                 answer = "최종 인사입니다."

@@ -149,7 +149,7 @@ def test_memory_requirement_is_boolean_and_only_for_general_tasks():
     from app import chat_plan
 
     turn = {"turn_id": "plan", "input": json.dumps("책상은 두 개야. 기억해 줘.")}
-    task = {"service_id": "general", "intent": "answer", "source": "책상은 두 개야.",
+    task = {"source": "책상은 두 개야.",
             "request": "책상 수량 저장", "after": [], "approach": "수량을 확인하고 저장합니다."}
     plan = {"execution_plan": "plan", "deliverables": ["기억"], "preview": "{{step:1}}"}
     for extra in ({}, {"requires_memory_write": True}, {"requires_memory_write": False}):
@@ -157,5 +157,5 @@ def test_memory_requirement_is_boolean_and_only_for_general_tasks():
         assert parsed[0].get("requires_memory_write") is extra.get("requires_memory_write")
     for extra in ({"requires_memory_write": 1}, {"requires_memory_write": "true"},
                   {"service_id": "unrelated", "intent": "dispatch", "requires_memory_write": True}):
-        with pytest.raises(ValueError, match="requires_memory_write"):
+        with pytest.raises(ValueError, match="task fields" if "service_id" in extra else "requires_memory_write"):
             chat_plan.parse(turn, json.dumps(dict(plan, tasks=[task | extra])))

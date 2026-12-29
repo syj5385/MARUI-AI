@@ -206,7 +206,7 @@ public final class WorkProgress extends LinearLayout {
                         ? "계획"
                         : "작업";
         for (JSONObject r : rows(t, "reports"))
-            if (!str(r, "title").isEmpty() && str(r, "task_id").isEmpty()) {
+            if (!str(r, "title").isEmpty()) {
                 subject = str(r, "title");
                 break;
             }

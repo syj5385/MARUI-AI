@@ -99,7 +99,7 @@ async def migrate_snapshots(db):
     # Store.open holds BEGIN IMMEDIATE. A missing file rolls back the entire upgrade.
     if not any(c["name"] == "folder" for c in await db.all("PRAGMA table_info(skill_catalogs)")):
         return
-    from .store import CATALOG_SCHEMA
+    from .migrate_legacy import CATALOG_SCHEMA
     await db.run("ALTER TABLE skill_catalogs RENAME TO old_skill_catalogs")
     await db.run(CATALOG_SCHEMA)
     # An operator may supply owner-specific UI defaults from a pre-47 installation.

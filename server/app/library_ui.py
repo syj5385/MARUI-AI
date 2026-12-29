@@ -38,7 +38,7 @@ async def decorate(db, owner, report):
 
 
 async def session_rows(db, owner, sid=None):
-    client = await db.one("SELECT role,runner_enabled,service_development_access,codex_access,claude_access,antigravity_access FROM clients WHERE owner_id=? AND enabled", (owner,))
+    client = await db.one("SELECT role,runner_enabled,codex_access,claude_access,antigravity_access FROM clients WHERE owner_id=? AND enabled", (owner,))
     if not client:
         return
     config = await tool_policy.settings(db, owner)
@@ -46,7 +46,7 @@ async def session_rows(db, owner, sid=None):
         SELECT t.*,s.name title,s.backend
         FROM session_sources t JOIN sessions s USING(session_id)
         WHERE s.owner_id=? AND s.status IN ('active','idle') AND NOT s.ephemeral
-            AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND (? IS NULL OR s.session_id=?)
+            AND s.archived=0 AND (? IS NULL OR s.session_id=?)
         ORDER BY s.last_used_at DESC,t.name""", (owner, sid, sid))
     for row in rows:
         channel = "general"
@@ -85,8 +85,7 @@ async def list_sessions(db, owner):
         for row in await db.all("""SELECT d.session_id,d.channel,d.skill_id,s.name,s.backend,v.body
             FROM session_documents d JOIN sessions s USING(session_id)
             JOIN session_skill_versions v USING(session_id,skill_id,revision)
-            WHERE s.owner_id=? AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.managed_service_id IS NULL
-            AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND d.channel='general'""",(owner,)):
+            WHERE s.owner_id=? AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.archived=0 AND d.channel='general'""",(owner,)):
             if not client[row["backend"]+"_access"] or tool_policy.mode(cfg,"gateway.tool_develop",row["channel"])=="disabled":
                 continue
             skill=json.loads(row["body"])
@@ -183,10 +182,9 @@ async def promote(gateway, owner, body):
             saved, row, config, catalog = await read()
             if saved.skill != item.skill:
                 raise SheetsMcpError("tool_binding_changed")
-            linked = None
             review = await dev.move_session(db, owner, sid, channel, item, body.name)
             await tool_history.record(db, owner, catalog["revision"], catalog["skills"], "baseline")
-            await dev.link_install(db, owner, catalog, config, channel, linked, item)
+            await dev.link_install(db, owner, catalog, config, channel, item)
             await dev.publish(db, owner, catalog, item, "ai_build")
             await dev.receipt(db, turn, channel, rid, item.skill["name"], item=item)
             await dev.remember_publication(db,sid,item,channel,rid,review,request)

@@ -24,8 +24,6 @@ COPYABLE_CLIENT_COLUMNS = (
     "codex_access",
     "antigravity_access",
     "claude_access",
-    "shell_access",
-    "service_development_access",
     "default_instructions",
     "general_tool_approval_mode",
     "runner_enabled",
@@ -160,7 +158,7 @@ async def clone_key(
             ("chat_attachment_settings", ("limit_mib",)),
             ("calendar_filters", ("personal", "tools")),
             ("first_use_settings", ("operations",)),
-            ("tool_development_settings", ("retries", "service_register")),
+            ("tool_development_settings", ("retries",)),
             ("tool_optimization_settings", ("policy", "next_run")),
             ("runner_channels", ("channel", "connected")),
             ("secure_targets", ("connection", "url", "scheme", "revision")),
@@ -306,25 +304,21 @@ async def clone_key(
                 ),
             )
 
-        # Clone tool_rules with remapped script tool_ids (clear dangling service bindings)
+        # Clone tool_rules with remapped script tool_ids
         rules_row = await db.one("SELECT revision, rules FROM tool_rules WHERE owner_id=?", (src_owner,))
         if rules_row:
             src_rules = json.loads(rules_row["rules"])
             dst_rules = {}
             for old_tid, rule_val in src_rules.items():
                 new_rule = dict(rule_val)
-                if "services" in new_rule:
-                    new_rule["services"] = {}
                 dst_rules[remap_tid(old_tid)] = new_rule
             await db.run(
                 "INSERT INTO tool_rules(owner_id, revision, rules) VALUES (?, ?, ?)",
                 (dst_owner, rules_row["revision"], encoded(dst_rules)),
             )
 
-        # Clone tool_auto_load (non-service channels)
+        # Clone tool_auto_load
         for row in await db.all("SELECT tool_id, channel FROM tool_auto_load WHERE owner_id=?", (src_owner,)):
-            if row["channel"].startswith("service:"):
-                continue
             await db.run(
                 "INSERT OR IGNORE INTO tool_auto_load(owner_id, tool_id, channel) VALUES (?, ?, ?)",
                 (dst_owner, remap_tid(row["tool_id"]), row["channel"]),
@@ -411,8 +405,6 @@ async def clone_key(
 
         copied_links = 0
         for row in await db.all("SELECT * FROM vault_links WHERE owner_id=?", (src_owner,)):
-            if row["scope"].startswith("service:"):
-                continue
             mapped_item = item_id_map.get(row["item"])
             if not mapped_item:
                 continue

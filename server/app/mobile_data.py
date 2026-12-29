@@ -65,7 +65,7 @@ def parse_plan(text, names):
 
 async def context(db, owner, sid, selected):
     session = await scheduled_tools.active_session(db, owner, sid)
-    if not session or session["managed_service_id"] or await db.one(
+    if not session or session["archived"] or await db.one(
             "SELECT 1 FROM friendships WHERE shared_session_id=?", (sid,)):
         raise PermissionError
     channel = "general"
@@ -111,7 +111,7 @@ async def migrate_schedules(db):
     rows = await db.all("""SELECT s.*, m.device, m.id FROM mobile_schedules m
         JOIN sessions s ON s.session_id=m.sid AND s.owner_id=m.owner
         WHERE NOT EXISTS (SELECT 1 FROM automation_spaces a WHERE a.session_id=m.sid)
-        AND NOT s.ephemeral AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
+        AND NOT s.ephemeral AND s.archived=0
         AND NOT EXISTS (SELECT 1 FROM friendships WHERE shared_session_id=m.sid)
         AND NOT EXISTS (SELECT 1 FROM mobile_sessions p WHERE p.session_id=m.sid AND p.device<>m.device)""")
     for row in rows:

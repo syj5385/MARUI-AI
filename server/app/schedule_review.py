@@ -70,8 +70,6 @@ async def validate_steps(db,session,tool):
         item=direct.Direct(**step.model_dump(),delivery=tool.delivery,recipient=tool.recipient)
         script,channel,auth=await direct.resolve(db,session["owner_id"],session["session_id"],item,register=True)
         grants.append(digest(encoded([step.model_dump(),auth and auth["proof"]])))
-    if session.get("managed_service_id") and tool.review.allow_search:
-        raise ValueError("서비스 예약에는 일반 대화의 검색 도구를 연결할 수 없습니다.")
     return grants
 
 
@@ -196,7 +194,7 @@ async def decide(service,row):
             binding={"instructions":digest(encoded(prefs)),"schedule":digest(schedule["spec"])}
             return {"action":"next","step":1}, "작업을 마치고 결과 확인을 기다리고 있습니다.", binding,steps,[]
         options=await direct.agent_choices(db,row["owner_id"],row["session_id"])
-        routes=await plan_review.search_routes(db,session) if review.allow_search and not session["managed_service_id"] else ({},{})
+        routes=await plan_review.search_routes(db,session) if review.allow_search else ({},{})
         # Only the bound chat-tool transport runs in the scheduled queue.
         routes=tuple({k:v for k,v in items.items() if k!="web-search"} for items in routes)
     from .schedules import KST

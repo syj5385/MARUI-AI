@@ -17,7 +17,7 @@ def test_repeat_and_evidence():
     assert sample["result"].startswith("first") and sample["result"].endswith("last")
     assert sample["omitted"]==[1750,len(raw)-1750]
     assert plan_evidence.excerpt(raw,3500,False)=={"result":raw[:3500]}
-    tasks=[dict(service_id="general",intent="answer",request="data",after=[])]
+    tasks=[dict(request="data",after=[])]
     rows={0:dict(status="completed",output=raw)}
     change=dict(step=0,action="revise",mode="analysis",reason="check",request="compare",after=[1],
                 missing_requirement="price",new_method="cost",completion_criteria="one table")
@@ -56,7 +56,7 @@ async def test_limited_review_reads_only_prior_result(server,monkeypatch,quick,c
             return '{"action":"continue"}'
         if case=="stale":
             async with g.db.tx():
-                await g.db.run("UPDATE turns SET output='changed' WHERE turn_id IN (SELECT part_turn_id FROM turn_parts WHERE position=0)")
+                await g.db.run("UPDATE turns SET output='changed' WHERE turn_id IN (SELECT turn_id FROM plan_steps WHERE position=0)")
         return json.dumps(dict(action="inspect",step=7 if case=="wrong_id" else 1,
                                offset=0 if case=="bad_offset" else 4200))
     monkeypatch.setattr(helpers,"auxiliary",model)

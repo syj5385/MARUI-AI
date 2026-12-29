@@ -46,9 +46,6 @@ CREATE TABLE IF NOT EXISTS vault_schedules(
  tool_id TEXT NOT NULL, target TEXT NOT NULL, item TEXT NOT NULL, blocked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS vault_runs(
  id TEXT PRIMARY KEY REFERENCES scheduled_tool_runs ON DELETE CASCADE, stamp TEXT NOT NULL);
-CREATE TRIGGER IF NOT EXISTS vault_service_removed AFTER DELETE ON managed_services BEGIN
- DELETE FROM vault_links WHERE owner_id=OLD.owner_id AND scope='service:'||OLD.registration_id;
-END;
 """ + temporary.SCHEMA
 PATH="/v1/tool-library/vault"
 
@@ -117,9 +114,9 @@ async def catalog(db,owner,*,secure=False):
     await enabled(db,owner)
     skills=(await skill_files.load(db,owner))["skills"]
     tools=[]
-    local_rows=await db.all("""SELECT DISTINCT skill,session_id,managed_service_id,service_connection_id FROM local_scripts JOIN sessions USING(session_id)
+    local_rows=await db.all("""SELECT DISTINCT skill,session_id,archived FROM local_scripts JOIN sessions USING(session_id)
                     WHERE owner_id=? AND status IN ('active','idle')""",(owner,))
-    local_rows = [row for row in local_rows if not row["managed_service_id"] and not row["service_connection_id"]]
+    local_rows = [row for row in local_rows if not row["archived"]]
     sessions={json.loads(r["skill"])["id"]:r["session_id"] for r in local_rows}
     for s in tool_history.scripts(owner,skills+[json.loads(r["skill"]) for r in local_rows]):
         if not fields(s): continue
@@ -313,12 +310,11 @@ async def review_links(db,session,versions,target=None):
     """Called under the store lock. Never include plaintext or stored field values."""
     from . import tool_schema
     owner,sid = session["owner_id"],session["session_id"]
-    service = session["managed_service_id"]
     channel = "general"
-    if service or session["service_connection_id"] or session["ephemeral"] or session["status"] not in ("active","idle"):
+    if session["archived"] or session["ephemeral"] or session["status"] not in ("active","idle"):
         return []
     data = await catalog(db,owner,secure=True)
-    config = await tool_policy.execution_settings(db,owner,service)
+    config = await tool_policy.general_settings(db,owner)
     disabled = {r["name"] for r in await db.all(
         "SELECT name FROM session_tool_settings WHERE session_id=? AND mode='disabled'", (sid,))}
     tools = {t["id"]:t for t in data["tools"]}
@@ -335,7 +331,7 @@ async def review_links(db,session,versions,target=None):
             if (tool["session"]!=sid or tool["name"] in disabled
                     or tool_policy.mode(config,"gateway.tool_develop",channel)=="disabled"):
                 continue
-        elif not service and channel not in tool_policy.rule(config,tool["id"])["links"]:
+        elif channel not in tool_policy.rule(config,tool["id"])["links"]:
             continue
         audience = next((s["name"] for s in tool["scopes"] if s["id"]==link["scope"]),None)
         fields,_ = temporary.partition(tool["fields"])
@@ -348,7 +344,7 @@ async def review_links(db,session,versions,target=None):
         except SheetsMcpError:
             continue
         public = dict(tool_id=tool["id"],name=tool["name"],version=tool["version"],
-                      scope="이 대화" if tool.get("session") and not service else audience,
+                      scope="이 대화" if tool.get("session") else audience,
                       target=link["target"],target_field=tool["target"],alias=account["label"],
                       mode=link["mode"],conditions=link["conditions"],
                       fields=[dict(id=f["id"],label=f["label"],purpose=f["purpose"],
@@ -449,7 +445,7 @@ async def link_decision(db, session, turn, login, approval_id, action, nonce):
 async def request_reviews(gateway,turn,signal,versions,target=None):
     """Suspend the original call before execution. No new turn or replay on approval."""
     from .approvals import scheduled_turn
-    if any(turn.get(k) for k in ("automation_kind","read_only_plan","marui_request_id","ephemeral")):
+    if any(turn.get(k) for k in ("automation_kind","read_only_plan","archived","ephemeral")):
         return False
     db = gateway.db
     async with db.lock:

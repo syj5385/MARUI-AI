@@ -3414,7 +3414,7 @@ function followHistoryGestures() {
   const history = el("history");
   const atBottom = () => history.scrollHeight - history.scrollTop - history.clientHeight <= 2;
   // Remember the reader's position before layout grows, including delayed images,
-  // streamed Markdown, the keyboard and the final replacement of a service answer.
+  // streamed Markdown, the keyboard and the final replacement of a streamed answer.
   let lastHeight = history.clientHeight;
   const resize = new ResizeObserver(() => {
     lastHeight = history.clientHeight;
@@ -4749,7 +4749,7 @@ function showWorkResult(text, turn) {
   const cancelled = plan?.phase === "cancelled" || turn.status === "cancelled";
   const failed = failures.length || plan?.phase === "summary_failed" || retryable.has(turn.status);
   const waiting = turn.message?.clarification || statuses.includes("awaiting_confirmation");
-  const title = reports.find(r => !r.task_id)?.title;
+  const title = reports.find(r => r.title)?.title;
   const subject = plan ? "계획" : title || "작업";
   const reason = turn.error;
   const failure = plan?.phase === "summary_failed" ? "결과 정리 실패" :

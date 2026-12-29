@@ -26,7 +26,7 @@ async def test_legacy_general_web_access_is_closed():
     for name, args in [("general_web_open", {}), ("general_web_search", {}),
                        ("general_fact_lookup", {"service": "gateway", "connector": "public_web", "tool": "general_web_open"})]:
         ok, result = await Gateway.call_general_tool(None, {}, asyncio.Event(), name, args)
-        assert not ok and "web_search_service_required" in result
+        assert not ok and "web_search_skill_required" in result
 
 
 @pytest.mark.parametrize("url", ["http://example.org", "https://localhost", "https://user:pass@example.org",

@@ -144,18 +144,18 @@ from . import result_inbox
 
 
 async def active_session(db,owner,sid):
-    return await db.one("""SELECT s.*,c.role,c.service_development_access,c.runner_file_access,c.runner_enabled
+    return await db.one("""SELECT s.*,c.role,c.runner_file_access,c.runner_enabled
         FROM sessions s JOIN clients c USING(owner_id) WHERE owner_id=? AND s.session_id=? AND c.enabled
-        AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.service_connection_id IS NULL
+        AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.archived=0
         AND ((s.backend='claude' AND c.claude_access OR s.backend='codex' AND c.codex_access) OR (s.backend='antigravity' AND c.antigravity_access))""",(owner,sid))
 
 
 async def allowed(db,owner,sid):
     s=await active_session(db,owner,sid)
-    if not s or s["managed_service_id"]:
+    if not s or s["archived"]:
         return []
-    cfg=await tool_policy.execution_settings(db,owner,s["managed_service_id"])
-    channel=tool_policy.execution_channel(s)
+    cfg=await tool_policy.general_settings(db,owner)
+    channel="general"
     catalog=await skill_files.load(db,owner)
     checks={(r["tool_id"],r["version"]):r["status"] for r in await db.all(
         "SELECT tool_id,version,status FROM tool_checks WHERE owner_id=?",(owner,))}

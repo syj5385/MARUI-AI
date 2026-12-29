@@ -31,11 +31,10 @@ REASONS={
     "test_example_required": ("테스트 입력 또는 기대 결과가 규격에 맞지 않습니다.","테스트를 규격에 맞게 수정하고 요구사항이 모호한 경우만 질문하세요."),
     "invalid_candidate": ("도구 정의에 누락되거나 잘못된 항목이 있습니다.","도구 이름, 소스, 입출력 규격, 기대 결과와 SDK 모의 응답을 확인하세요."),
     "isolation_unavailable": ("Tool Runner가 응답하지 않습니다.","설정 → 실행환경 관리 → Tool Runner의 실행 현황을 새로고침해 공용 슬롯과 내 대기 작업을 확인하세요. 실제 작업을 중복 실행하지 마세요."),
-    "runner_disconnected": ("작업공간에 연결되지 않았습니다.","일반 대화는 설정 → 실행환경 관리 → Task Runner → 상태 보기에서 연결 설정을 확인하세요. 서비스는 해당 서비스의 Runner 연결을 확인하세요."),
+    "runner_disconnected": ("작업공간에 연결되지 않았습니다.","일반 대화는 설정 → 실행환경 관리 → Task Runner → 상태 보기에서 연결 설정을 확인하세요."),
     "tool_binding_changed": ("검증 중 도구 또는 연결 설정이 변경되었습니다.","search로 현재 버전을 다시 확인하세요."),
 }
 REASONS.update({
-    "skill_service_linked": ("서비스와 공유하는 원본입니다.","일반 대화에서 원본을 변경하지 마세요. 필요하면 별도 사본을 제안하세요."),
     "skill_edit_denied": ("스킬 수정이 거절되었거나 만료되었습니다.","같은 요청에서 다시 묻거나 교체로 우회하지 마세요."),
 })
 def explain(code,detail=None):

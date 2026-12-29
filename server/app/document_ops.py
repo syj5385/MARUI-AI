@@ -20,16 +20,10 @@ def general_guidance(document_help):
     return "\n".join(rules)
 
 
-async def guidance(db, turn, *, document_help, destinations=None):
+async def guidance(db, turn, *, document_help):
     if general_session_message(turn) is None:
         return ""
-    if destinations is None:
-        return general_guidance(document_help)
-    async with db.lock:
-        targets=await destinations(db,turn["owner_id"])
-    rules = [general_guidance(document_help)]
-    rules.append("Service workspaces: " + encoded([{k:r[k] for k in ("name","service_id")} for r in targets]))
-    return "\n".join(rules)
+    return general_guidance(document_help)
 
 
 async def publish(db,owner,scope,root,old,new,actor,reason):
@@ -49,21 +43,19 @@ def check_version(before,item):
         raise MemoryError("memory_version_conflict",status=409)
 
 
-async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,section_reads=None,scheduled=False):
+async def apply(db,owner,changes,actor,reason,*,allowed=None,reads=None,section_reads=None,scheduled=False):
     """Preflight the final state including cross-file links before the first write."""
     if not isinstance(changes,list) or not changes or not isinstance(reason,str):
         fail()
     validate_document("MEMORY.md",reason)
-    if row:
-        fail("document_scope_conflict")
     root = db.general_context.scope(owner)
-    scope=row["registration_id"] if row else "shared"
+    scope="shared"
     old,new={},{}
-    modern = not row and db.general_context.uses_knowledge(owner)
+    modern = db.general_context.uses_knowledge(owner)
     def stage(name,text, *, require_description=False):
         if name in new or (allowed is not None and name not in allowed):
             fail("document_scope_conflict")
-        if not row and text is not None:
+        if text is not None:
             db.general_context.check_destination(owner, name)
         original=md.read(root,name)
         if scheduled and (name in DEFAULT_DOCUMENTS or text is None or
@@ -167,9 +159,7 @@ async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,sect
          "deleted" if v is None else "created" if old[k] is None else "updated"} for k,v in new.items()]}
 
 
-async def settings_save(db,owner,row,name,body):
-    if row:
-        fail("document_scope_conflict")
+async def settings_save(db,owner,name,body):
     db.general_context.ensure_documents(owner)
     root = db.general_context.scope(owner)
     before=md.read(root,name)
@@ -180,7 +170,7 @@ async def settings_save(db,owner,row,name,body):
     text=GeneralContextStore.receive_upload(root,name,body) if hasattr(body,"chunk") else body.content
     if isinstance(text,dict):
         return text
-    result=await apply(db,owner,row,[dict(action="update",path=name,expected_revision=body.expected_revision,
+    result=await apply(db,owner,[dict(action="update",path=name,expected_revision=body.expected_revision,
                                       content=text)],"settings","설정에서 직접 편집")
     # Body-only edits can inherit the previous YAML. Return the committed content and revision.
     text=md.read(root,name)
@@ -330,8 +320,6 @@ async def run(service,turn,signal,args):
     schema = PERSONAL_SCHEMA if op in SECTION_ACTIONS else SPEC["inputSchema"]
     if scope != "shared" or op not in schema["properties"]["action"]["enum"] or set(args)-set(schema["properties"]):
         fail()
-    sid=args.get("service_id")
-    actor=turn.get("managed_service_id") or turn.get("service_connection_id")
     offset=args.get("offset",0)
     if type(offset) is not int or offset<0:
         fail()
@@ -340,37 +328,27 @@ async def run(service,turn,signal,args):
             JOIN clients c ON s.owner_id=c.owner_id WHERE t.turn_id=? AND s.session_id=? AND s.owner_id=?
             AND t.status='running' AND NOT t.cancel_requested AND NOT s.ephemeral AND c.enabled
             AND t.superseded_by_turn_id IS NULL AND s.status IN ('active','idle')
-            AND s.managed_service_id IS ? AND s.service_connection_id IS ?""",
-            (turn["turn_id"],turn["session_id"],owner,turn.get("managed_service_id"),turn.get("service_connection_id"))):
+            AND NOT s.archived AND NOT t.archived""",
+            (turn["turn_id"],turn["session_id"],owner)):
             fail("document_request_inactive")
         src=await source_turn(db,turn)
         root_id=src["turn_id"]
         scheduled=await db.one("SELECT kind,schedule_id FROM automation_messages WHERE turn_id=?",(root_id,))
-        if scheduled and (not scheduled["schedule_id"] or scheduled["kind"] not in ("service","ai")):
+        if scheduled and (not scheduled["schedule_id"] or scheduled["kind"] != "ai"):
             fail("document_source_unavailable")
         if op in SECTION_ACTIONS:
-            if scope != "shared" or sid is not None or actor or scheduled or general_session_message(turn) is None:
+            if scope != "shared" or scheduled or general_session_message(turn) is None:
                 fail("document_scope_conflict")
             return section_document(db.general_context.scope(owner), turn, args, offset)
         allowed=None
         if op == "guide":
-            if actor:
-                fail("guide_unavailable")
             from .context_guides import read
             result = read(turn, args)
             if "error" in result:
                 fail(result["error"])
             return result
-        if op == "read_many" and scope != "shared":
-            fail("document_scope_conflict")
-        if scope == "shared" and not actor:
-            if sid is not None:
-                fail()
-            row = None
-            root = db.general_context.scope(owner)
-        else:
-            fail("document_scope_conflict")
-        scope_id=row["registration_id"] if row else "shared"
+        root = db.general_context.scope(owner)
+        scope_id = "shared"
         name=args.get("path")
         reads=turn.setdefault("document_reads",{})
         if op == "read_many":
@@ -387,7 +365,7 @@ async def run(service,turn,signal,args):
             for key in md.files(root):
                 if op == "search" and name is not None and key != name:
                     continue
-                if not row and key.startswith("memory/") and db.general_context.uses_knowledge(owner):
+                if key.startswith("memory/") and db.general_context.uses_knowledge(owner):
                     continue
                 if allowed is not None and key not in allowed:
                     continue
@@ -399,7 +377,7 @@ async def run(service,turn,signal,args):
                         continue
                     index=max(index-80,0)
                 excerpt=text[index:index+240] if op=="search" else text.partition("\n")[0][:120]
-                if op=="list" and not row and key.startswith(meta.FOLDERS) and db.general_context.uses_knowledge(owner):
+                if op=="list" and key.startswith(meta.FOLDERS) and db.general_context.uses_knowledge(owner):
                     excerpt=meta.description(text) or ""
                 items.append(dict(path=key,revision=md.revision(text),offset=index,excerpt=excerpt))
             results = items[offset:offset+40]
@@ -433,7 +411,7 @@ async def run(service,turn,signal,args):
                 return {"exists":False,"path":name,"revision":"missing"}
             return read_page(turn,scope_id,name,raw,offset)
         if op in ("sources","source") or "ref" in args:
-            if actor or scheduled:
+            if scheduled:
                 fail("document_source_unavailable")
             catalog=await context.references(db,src)
             if op=="sources":
@@ -461,7 +439,7 @@ async def run(service,turn,signal,args):
                 fail("shared_history_private")
             if "observation" in entry:
                 from .general_memory_tools import FactEvidence
-                if actor or scheduled or scope!="shared" or entry.get("action") not in ("create","update"):
+                if scheduled or scope!="shared" or entry.get("action") not in ("create","update"):
                     fail("invalid_fact_destination")
                 if any(k in entry for k in ("content","append","previous")):
                     fail()
@@ -486,8 +464,8 @@ async def run(service,turn,signal,args):
                 await db.event(turn,"settings.memory_unchanged",scope=scope)
                 return dict(receipt,replayed=True)
             fail("document_changed_since_commit")
-        section_reads = turn.get("document_section_reads") if scope == "shared" and not actor and not scheduled else None
-        result=await apply(db,owner,row,changes,actor or ("general"),
+        section_reads = turn.get("document_section_reads") if scope == "shared" and not scheduled else None
+        result=await apply(db,owner,changes,"general",
                            args.get("reason","대화에서 문서 관리"),allowed=allowed,reads=reads,
                            section_reads=section_reads,scheduled=bool(scheduled))
         if signal.is_set():
@@ -497,7 +475,7 @@ async def run(service,turn,signal,args):
         for f in result["files"]:
             event={"deleted":"settings.memory_deleted","unchanged":"settings.memory_unchanged"}.get(f["status"],"settings.memory_updated")
             await db.event(turn,event,document=f["path"],scope=scope)
-            if not row and f["status"]!="unchanged":
+            if f["status"]!="unchanged":
                 if f["path"]=="AGENTS.md":
                     await db.event(turn,"settings.instructions_updated")
                 elif f["path"]=="USER.md":

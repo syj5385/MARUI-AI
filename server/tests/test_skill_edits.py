@@ -141,7 +141,8 @@ async def test_script_approval_repair_and_shared_rollback(server,monkeypatch):
 
 async def test_default_personal_empty_and_restart(tmp_path):
     db=Store(tmp_path/"db")
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     owners=[]
     try:
         async with db.tx():

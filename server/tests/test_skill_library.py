@@ -106,7 +106,8 @@ async def test_import_not_optimized(server):
 
 async def test_upgrade_v53_reopen(tmp_path):
     db=Store(tmp_path/"upgrade")
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     try:
         async with db.tx():
             owner,_=await issue(db,"test")
@@ -125,7 +126,7 @@ async def test_upgrade_v53_reopen(tmp_path):
         db=Store(tmp_path/"upgrade")
         await db.open()
         try:
-            assert (await db.one("PRAGMA user_version"))["user_version"]==57
+            assert (await db.one("PRAGMA user_version"))["user_version"]==58
             assert (await session_skills.load(db,"chat","general"))==[first.skill]
             assert len(await db.all("SELECT * FROM temporary_scripts"))==1
             assert len(await db.all("SELECT * FROM session_skill_versions"))==1

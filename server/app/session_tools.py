@@ -48,7 +48,7 @@ async def manage(flow, args):
     db, owner, sid = flow.db, flow.owner, flow.turn["session_id"]
     action = args["action"]
     async with db.tx():
-        cfg,ch,_ = await access(db,flow.turn)
+        cfg,ch = await access(db,flow.turn)
         item = await flow.session_target(args,cfg,ch)
         if not item:
             return None
@@ -100,7 +100,7 @@ async def manage(flow, args):
         diagnosis = dict(status="failed",reason=exc.code)
     diagnosis["checked"] = time.time()
     async with db.tx():
-        cfg,ch,_ = await access(db,flow.turn)
+        cfg,ch = await access(db,flow.turn)
         if (not await flow.session_target(args,cfg,ch) or
                 (await settings(db,sid,item.name))["revision"]!=state["revision"]):
             raise SheetsMcpError("tool_binding_changed")

@@ -6,27 +6,20 @@ import time
 from .store import digest, uid
 
 
-def can_approve_shell(key):
-    return key["role"] == "operator" or bool(key["shell_access"])
-
-
-
-
 def can_approve_general_tools(key):
     return key is not None and key["role"] in {"operator","user"}
 
 
-async def issue(db, purpose, *, display_name=None, codex=True, antigravity=False, claude=False, shell=False, general_tools=False, role="user",
+async def issue(db, purpose, *, display_name=None, codex=True, antigravity=False, claude=False, role="user",
                 default_instructions=None):
     owner = uid("owner")
     token = "gw_" + secrets.token_urlsafe(32)
     resolved_name = (display_name or "").strip() or None
     await db.run(
         """INSERT INTO clients (owner_id, token_hash, role, created_at, purpose, display_name, codex_access, antigravity_access, claude_access,
-           shell_access, service_development_access, token_ciphertext)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (owner, digest(token), role, time.time(), purpose, resolved_name, int(codex), int(antigravity), int(claude), int(shell),
-         int(general_tools), db.key_cipher.encrypt(token.encode())),
+           token_ciphertext)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (owner, digest(token), role, time.time(), purpose, resolved_name, int(codex), int(antigravity), int(claude), db.key_cipher.encrypt(token.encode())),
     )
     db.general_context.initialize_key(owner, default_instructions, rollback=db.rollback_actions)
     await db.apply_shared_instructions(owner, template_seeded=True)
@@ -43,10 +36,7 @@ async def revoke(db, owner):
     if busy:
         return False
     await db.run("DELETE FROM idempotency WHERE owner_id=?", (owner,))
-    await db.run("DELETE FROM ledger_drafts WHERE owner_id=?", (owner,))
-    await db.run("DELETE FROM service_tasks WHERE owner_id=?", (owner,))
     await db.run("DELETE FROM sessions WHERE owner_id=?", (owner,))
-    await db.run("DELETE FROM managed_services WHERE owner_id=?", (owner,))
     deleted = await db.run("DELETE FROM clients WHERE owner_id=?", (owner,))
     if deleted:
         db.general_context.purge(owner)

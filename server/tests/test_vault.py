@@ -32,7 +32,7 @@ from app.store import Store
 
 async def install(db):
     async with db.tx():
-        owner,_=await keys.issue(db,"vault",general_tools=True)
+        owner,_=await keys.issue(db,"vault",)
         script=dev.make(owner,candidate())
         await skill_files.save(db,owner,1,[script.skill],notify=False)
         await tool_history.record(db,owner,1,[script.skill],"test")

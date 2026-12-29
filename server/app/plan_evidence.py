@@ -62,7 +62,7 @@ async def inspect_result(db, turn, payload, proposal):
             for row in rows:
                 value = row["output"] or ""
                 if (row["position"] == step-1 and row["status"] == "completed"
-                        and row["service_id"] == entry["service"] and digest(value) == entry["revision"]):
+                        and row["target"] == "general" and digest(value) == entry["revision"]):
                     return {"step":step, "offset":offset, "text":value[offset:min(hi,offset+6000)]}
     raise ValueError("stale evidence")
 

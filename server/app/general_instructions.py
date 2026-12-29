@@ -13,8 +13,7 @@ InstructionText = Annotated[str, StringConstraints(strip_whitespace=True), After
 QUOTED_TEXT = re.compile(r'```[\s\S]*?(?:```|\Z)|~~~[\s\S]*?(?:~~~|\Z)|^\s*>[^\n]*|\x60[^\x60\n]*\x60|"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’', re.MULTILINE)
 KOREAN_LOCAL_ONLY = re.compile(r"(?<!\w)이번(?:에)?만(?!\w)|(?:이번|이|현재)\s*(?:한\s*번|대화|세션|채널|답변|요청)\s*(?:에서)?\s*만")
 def general_session_message(turn):
-    if any(turn.get(key) for key in ("ephemeral", "managed_service_id", "service_task_id",
-                                     "service_connection_id", "marui_request_id")):
+    if any(turn.get(key) for key in ("ephemeral", "archived")):
         return None
     value = json.loads(turn["input"])
     message = value.get("message") if isinstance(value, dict) else value

@@ -10,7 +10,7 @@ async def test_plan_commit_no_replay_and_shared(server,monkeypatch,tmp_path):
     injection='''        if text=="plan-durable":
             send(id=rid,result=result)
             plan=json.dumps({"execution_plan":plan_turns.pop(thread),"deliverables":["보고"],"preview":"{{step:1}}",
-                    "tasks":[{"service_id":"general","intent":"answer","source":text,"request":"write a short greeting","approach":"보고합니다.","after":[]}]})
+                    "tasks":[{"source":text,"request":"write a short greeting","approach":"보고합니다.","after":[]}]})
             write_md(thread,turn,dict(scope="shared",path="AGENTS.md",append="\\n공통 지침 확인"),reply=plan)
             continue
 '''

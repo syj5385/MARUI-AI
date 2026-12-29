@@ -53,8 +53,7 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
                 codex=True,
                 antigravity=True,
                 claude=True,
-                shell=True,
-                general_tools=True,
+
             )
             await db.run(
                 """UPDATE clients SET runner_enabled=1, runner_disk_gib=16, runner_external_network=1,
@@ -86,7 +85,7 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
             await tool_history.record(db, src_owner, 1, [src_script.skill], "ai_build")
             await db.run(
                 "INSERT INTO tool_rules(owner_id, revision, rules) VALUES (?, 1, ?)",
-                (src_owner, encoded({src_script.tool_id: {"key": "on_demand", "general": "always", "links": ["general"], "services": {}, "protected": False, "timeout": 120}})),
+                (src_owner, encoded({src_script.tool_id: {"key": "on_demand", "general": "always", "links": ["general"], "protected": False, "timeout": 120}})),
             )
             await db.run("INSERT INTO tool_auto_load(owner_id, tool_id, channel) VALUES (?, ?, 'general')", (src_owner, src_script.tool_id))
             src_spec = execution_approval.descriptor(
@@ -139,8 +138,6 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
         assert dst_client["purpose"] == "은주"
         assert dst_client["antigravity_access"] == 1
         assert dst_client["claude_access"] == 1
-        assert dst_client["shell_access"] == 1
-        assert dst_client["service_development_access"] == 1
         assert dst_client["runner_enabled"] == 1
         assert dst_client["runner_disk_gib"] == 16
         assert dst_client["general_tool_approval_mode"] == "auto"
@@ -148,8 +145,6 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
         assert (await db.one("SELECT rules FROM workspace_permissions WHERE owner_id=?", (dst_owner,)))["rules"] == "allow:all"
         assert (await db.one("SELECT language FROM memory_language_settings WHERE owner_id=?", (dst_owner,)))["language"] == "conversation"
         assert (await db.one("SELECT limit_mib FROM chat_attachment_settings WHERE owner_id=?", (dst_owner,)))["limit_mib"] == 80
-        cache_row = await db.one("SELECT * FROM general_cache_settings WHERE owner_id=?", (dst_owner,))
-        assert cache_row is None
         models = await db.one("SELECT * FROM general_model_settings WHERE owner_id=?", (dst_owner,))
         assert models == dict(owner_id=dst_owner, default_backend="codex", default_model="gpt-5.4",
                               default_reasoning_effort="high", auxiliary_backend="codex",
