@@ -202,6 +202,9 @@ async def test_json_reference_loss_rejected_before_invocation(server, channel):
     ok, raw = await dispatch.call("tool_describe", {"tool_id": "gateway.general_fact_lookup"}, invoke)
     assert ok and isinstance(raw, str)
     d = json.loads(raw)
+    search = {"query": "general_fact_lookup", "detail": "execution"}
+    ok, raw = await dispatch.call("tool_search", search, invoke)
+    assert ok and json.loads(raw)["tools"] == [d]
     inputs = {"query": "private-input"}
     # JS omits both undefined fields when serializing a reference read from a string.
     ok, raw = await dispatch.call("tool_call", {"arguments": inputs}, invoke)
@@ -223,3 +226,130 @@ async def test_json_reference_loss_rejected_before_invocation(server, channel):
     assert not calls
     assert (await dispatch.call("tool_call", ref | {"arguments": inputs}, invoke))[0]
     assert calls == [("general_fact_lookup", inputs)]
+
+
+@pytest.mark.asyncio
+async def test_execution_search_budgets_and_live_access(server, monkeypatch):
+    from app import tool_policy
+
+    db = server.gateway.db
+    specs = [dict(name=f"demo{i}", description="demo", inputSchema={"type": "object"})
+             for i in range(4)]
+    dispatch = tool_policy.Dispatch(db, "first", "general", await tool_policy.settings(db, "first"), specs)
+
+    async def search(**options):
+        ok, raw = await dispatch.call("tool_search", options, None)
+        assert ok
+        return json.loads(raw)["tools"]
+
+    summaries = await search()
+    assert summaries == await search(detail="summary")
+    assert len(summaries) == 4 and all("input_schema" not in s for s in summaries)
+    assert not (await dispatch.call("tool_search", {"detail": "invalid"}, None))[0]
+    assert await search(query="absent", detail="execution") == []
+    results = await search(detail="execution")
+    assert all(r["input_schema"] == {"type":"object"} for r in results[:3])
+    assert results[3] == summaries[3] | {"detail_omitted":"limit"}
+    monkeypatch.setattr(tool_policy, "EXECUTION_BYTES", 1)
+    repeat = await search(query="demo0", detail="execution")
+    assert repeat == [summaries[0] | {"detail_omitted":"already_returned"}]
+    small = await search(query="demo3", detail="execution")
+    assert small == [summaries[3] | {"detail_omitted":"size"}]
+    tid = summaries[0]["tool_id"]
+    ok, raw = await dispatch.call("tool_describe", {"tool_id": tid}, None)
+    assert ok and "input_schema" in json.loads(raw)
+    async with db.tx():
+        await db.run("INSERT INTO tool_rules VALUES(?,?,?)",
+                     ("first", 1, json.dumps({tid: {"general": "disabled"}})))
+    assert await search(query="demo0", detail="execution") == []
+    ok, raw = await dispatch.execution_results(summaries[:1])
+    assert not ok and json.loads(raw)["error"] == "tool_disabled"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("channel", ["general", "service:demo"])
+async def test_search_rank_reuse_and_multi_query(server, channel):
+    from app import tool_policy
+    import asyncio
+
+    db = server.gateway.db
+    cfg = await tool_policy.settings(db, "first")
+    specs = []
+    scripts = {}
+    for index, (name, description) in enumerate([
+        ("report_card", "Display a report"),
+        ("records", "Read Google Sheets"),
+        ("records_archive", "Historical records"),
+    ]):
+        alias = f"alias_{index}"
+        specs.append(dict(name=alias, description=description + " · Google Sheets",
+                          inputSchema={"type": "object"}))
+        scripts[alias] = dict(id=f"service.{index}", version="v1", name=name,
+                              search=dict(name=name, skill_name="my-ledger", description=description,
+                                          context="Google Sheets"))
+
+    def start_turn():
+        return tool_policy.Dispatch(db, "first", channel, cfg, specs, scripts)
+
+    dispatch = start_turn()
+
+    async def search(dispatch, **options):
+        ok, raw = await dispatch.call("tool_search", dict(detail="execution", **options), None)
+        assert ok
+        return json.loads(raw)["tools"]
+
+    result = await search(dispatch, query="RECORDS")
+    assert [r["name"] for r in result] == ["alias_1", "alias_2"]
+    assert "input_schema" in result[0] and result[1]["detail_omitted"] == "related"
+    result = await search(dispatch, query="Google Sheets", also=["report_card", "records"])
+    assert len(result) == 3
+    assert result[0]["detail_omitted"] == "already_returned"
+    assert "input_schema" in result[1] and result[2]["detail_omitted"] == "related"
+    assert (await dispatch.call("tool_describe", {"tool_id": result[0]["tool_id"]}, None))[0]
+    fresh = start_turn()
+    lookups = await asyncio.gather(search(fresh, query="records"), search(fresh, query="records"))
+    assert sum("input_schema" in result[0] for result in lookups) == 1
+    assert len(await search(start_turn(), query="my-ledger")) == 3
+    for invalid in [{"also":["x"]}, {"query":"x", "also":[" "]},
+                    {"query":"x", "also":["a","b","c"]}, {"query":"x", "also":"y"}]:
+        assert not (await dispatch.call("tool_search", invalid, None))[0]
+
+
+def test_combined_search_ranks_original_names_and_falls_back_on_compound_terms():
+    from app.tool_policy import ranked_matches
+
+    def search(*terms):
+        candidates = []
+        for name, description in [("store_sheets", "가계부 Google Sheets"),
+                                  ("store_report_card", "정산 결과를 카드로 표시"),
+                                  ("store_backup", "워크시트 백업")]:
+            meta = dict(name=name, skill_name="store-sheets", description=description,
+                        context="가계부 Google Sheets")
+            candidates.append((dict(name="alias_"+name, tool_id=name, mode="on_demand", description=description), meta))
+        best, rest = ranked_matches(candidates, terms)
+        return [s["tool_id"] for s in best], [s["tool_id"] for s in rest]
+
+    assert search("store_sheets") == (["store_sheets"], [])
+    assert search("store-sheets")[0] == ["store_sheets","store_report_card","store_backup"]
+    assert search("google sheets")[0] == ["store_sheets"]
+    assert search("google_sheets")[0] == ["store_sheets"]
+    assert search("google-sheets")[0] == ["store_sheets"]
+    assert search("report card")[0] == ["store_report_card"]
+    assert search("_-_") == ([], [])
+    assert search("google sheets","가계부 보고서 카드")[0] == ["store_sheets","store_report_card"]
+    assert search("google sheets read","가계부 보고서 카드")[0] == ["store_sheets","store_report_card"]
+    assert search("store","report card")[0] == ["store_sheets","store_report_card","store_backup"]
+    assert search("missing sheets") == ([], [])
+    assert search("store_report_card","카드") == (["store_report_card"], [])
+
+
+def test_mixed_search_preserves_explicit_direct_lookup():
+    from app.tool_policy import ranked_matches
+
+    direct = dict(name="secure_input", mode="always", tool_id="gateway.secure_input", description="보안 카드")
+    deferred = dict(name="report", mode="on_demand", tool_id="skill.report", description="정산 카드")
+    candidates = [(direct, {}), (deferred, {})]
+    assert ranked_matches(candidates, ["카드"]) == ([deferred], [direct])
+    assert ranked_matches(candidates, ["secure_input"]) == ([direct], [])
+    assert ranked_matches(candidates, ["카드","secure_input"]) == ([deferred, direct], [])
+    assert ranked_matches([(direct, {})], ["카드"]) == ([direct], [])

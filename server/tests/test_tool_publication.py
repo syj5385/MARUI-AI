@@ -51,6 +51,8 @@ async def test_publish_and_run(server,monkeypatch,channel):
     desc=json.loads(out)
     assert ok and desc["same_turn"] and desc["version"]==item["version"] and desc["scope"]=="library"
     assert desc["input_schema"]==ARGS["input_schema"] and "source" not in desc
+    ok, result = await d.call("tool_search", dict(query="news_search", detail="execution"), None)
+    assert ok and json.loads(result)["tools"] == [desc]
     args=dict(ref(item),arguments={"n":2})
     assert not (await d.call("tool_call",args|{"version":"old"},None))[0]
     assert not (await d.call("tool_call",args|{"arguments":{}},None))[0]

@@ -461,6 +461,15 @@ async def test_shared_library_migration_discovery_and_manual_unlink(server,monke
         return True,"{}"
     ok,result=await dispatch.call("tool_search",{"scope":"on_demand"},invoke)
     assert ok and [t["tool_id"] for t in json.loads(result)["tools"]]==[tid]
+    registered = ARGS["name"]
+    search = {"query": registered.upper(), "detail": "execution"}
+    ok, result = await dispatch.call("tool_search", search, invoke)
+    assert ok
+    hit, = json.loads(result)["tools"]
+    assert hit["registered_name"] == registered and hit["name"] == name
+    assert hit["tool_id"] == tid and hit["input_schema"] == ARGS["input_schema"]
+    ok, result = await dispatch.call("tool_search", search, invoke)
+    assert ok and json.loads(result)["tools"][0]["detail_omitted"] == "already_returned"
     args=dict(tool_id=tid,version=info["version"],arguments={"n":2})
     assert (await dispatch.call("tool_call",args,invoke))[0] and called==[name]
 

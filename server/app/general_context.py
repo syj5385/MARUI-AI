@@ -175,7 +175,40 @@ _CARD_TRANSPARENCY_LINES = {
         '카드 테두리와 안쪽 여백, 펼치기 버튼은 채팅창이 제공한다. 바깥 배경은 투명하게 둔다. 다운로드한 HTML 사본에만 채팅창이 테마 배경을 넣는다.'),
 }
 
+COMBINED_SEARCH_RULE, = (r for r in ENGLISH_SHARED_RULES if r.startswith("- If tool_search offers also"))
+EXECUTION_SEARCH_RULE, = (r for r in ENGLISH_SHARED_RULES if r.startswith("- When tool_search offers detail"))
+_EXECUTION_SEARCH_LINES = {
+    "5da8ab952e969b6243109aa85d295046bb144d60cf62e0021364e8c7c3ab970f": (
+        '제공된 tool_search, tool_describe로 현재 채널의 연결과 입력 규격을 확인한 후',
+        'tool_search(detail="execution")로 현재 채널에서 찾고 입력 규격이 생략되면 tool_describe로 확인한 후'),
+    "c1e880960fef9744af533ab5333b1c3c8e797114e73c7aacf5eee5159c6117d6": (
+        'tool_search → tool_describe → tool_call로 재사용한다.',
+        '상세 검색 후 tool_call로 재사용한다.'),
+    "bea9625c1080690c4d0c0a0a0145db29d2f2dfc969ef36322321d0a077f9d713": (
+        'For tools loaded on demand, use tool_search, tool_describe, then tool_call. ',
+        ''),
+    "5ff8f8330f67eac15459fc4ef6e494d40077ff4a0397f4acbed7f40916024901": (
+        'use tool_search, then tool_describe to verify connection and inputs, then tool_call.',
+        'use tool_search with detail="execution", tool_describe if input_schema is missing, then tool_call.'),
+    "a3318fa9a7695a5bd7384bcff504718c41746aaab086fba01f9644492fe4feb1": (
+        'through tool_search, tool_describe, and tool_call.',
+        'through execution search and tool_call.'),
+    "00e69f753a161ff6d1ed48631150266d5fca8210e30062aa2985612a30090212": (
+        'through tool_search, tool_describe, and tool_call.',
+        'through execution search and tool_call.'),
+    "aa71bf35aa6edc042c9cc24d0301857297c67f1f7343d1e640114b84b61cf9c9": (
+        'tool_search → tool_describe → tool_call 순서로 사용한다.',
+        'tool_search(detail="execution") 후 input_schema가 없을 때만 tool_describe를 거쳐 tool_call로 실행한다.'),
+    "04506485006c968c4ec74ce943bef6c3e399ae548a4fd71c28823c7db2cdde3b": (
+        'tool_search로 찾고 tool_describe로 연결 상태와 입력 규격을 확인한 뒤',
+        'tool_search(detail="execution")로 찾고 input_schema가 없을 때만 tool_describe로 확인한 뒤'),
+    "7b8d30d9cc272c82ca6ecad62bd8b535d6508d73cd968a4249f1f6934eaaa457": (
+        'tool_search → tool_describe → tool_call로',
+        '상세 검색과 tool_call로'),
+}
+
 GUIDE_UPDATES = (
+    ("execution-search-guides-v1", (AGENTS, "instructions/skill-management.md"), _EXECUTION_SEARCH_LINES),
     (AUXILIARY_GUIDE_REVISION, (AGENTS, SCHEDULE_DOCUMENT, "instructions/skill-development.md"), _AUXILIARY_LINES),
     (CARD_LAYOUT_REVISION, (AGENTS, "instructions/visualization.md"), _CARD_LAYOUT_LINES),
     (CARD_SCALE_REVISION, ("instructions/visualization.md",), _CARD_SCALE_LINES),

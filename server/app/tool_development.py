@@ -19,10 +19,10 @@ from .store import encoded, uid, utc
 SDK_BOUNDARY = (
     "In general, tools declaring a string html output return inline. For staged_html copy the decoded display_block (card) or download_block (file only) verbatim on two lines. Do not rerun or duplicate it. For a requested live action after install, check installed and linked_channels. When next=run, use tool_develop run once with returned tool_id, version and arguments. Same-turn library search, describe and tool_call share that handle. Never call both routes. Respect grants. On tool_catalog_stale wait for a fresh turn. Stop on disabled, unlinked, unapproved or uncertain actions. Service library history is version metadata only. Check management_actions and keep reporting progress. "
     "Library tools installed or auto-registered from general link to general chat on that key, "
-    "on demand by default. Check linked_channels and current search results before reuse. Use tool_search, "
-    "tool_describe and tool_call when deferred. Do not reinstall for the other chat. Respect disabled links, "
+    "on demand by default. Check linked_channels and current search results before reuse. Use execution search and "
+    "tool_call when deferred. Do not reinstall for the other chat. Respect disabled links, "
     "runner access and execution approvals. Temporary, session and service scopes stay local. "
-    "For scope=session, linked_channels=[] is normal. Reuse across turns via tool_search, tool_describe and tool_call in the same session. "
+    "For scope=session, linked_channels=[] is normal. Reuse across turns via execution search and tool_call in the same session. "
     "For timed on/off requests use one supported device-side action. A model sleep cannot guarantee cleanup. "
     "Keep device and service actions (e.g. camera status, movement, snapshot and live view) in tools. "
     "In general and managed services choose Python or Node.js JavaScript yourself from requirements, dependencies and runtime. "
@@ -135,7 +135,7 @@ def guidance(specs, *, registered=False):
         rules.append("When offered, scope=session tools default to on_demand in this conversation, including after secure input. "
                      "Do not reinstall. tool_not_found: refresh search once. tool_session_mismatch: use the original chat. "
                      "tool_not_allowed: stop and explain the access restriction. Confirm success from the actual result.")
-        rules.append("Search by purpose, then tool_describe. For on_demand use tool_call with top-level tool_id, "
+        rules.append(tool_library.EXECUTION_SEARCH + " For on_demand use tool_call with top-level tool_id, "
                      "version and nested arguments. Refresh stale versions once. Correct the listed request fields "
                      "when detail.stage=request_validation and detail.executed=false. Check missing and invalid "
                      "fields before blaming the device or credentials. Preserve all approvals.")

@@ -458,6 +458,7 @@ async def test_session_dispatch_next_turn(server, monkeypatch, channel):
         assert [t["tool_id"] for t in found] == ([] if scope=="direct" else [item["tool_id"]])
     ref = {"tool_id":item["tool_id"]}
     detail = await call("tool_describe", ref)
+    assert (await call("tool_search", {"query":"add_two", "detail":"execution"}))["tools"] == [detail]
     assert detail["scope"]=="session" and detail["mode"]=="on_demand" and detail["channel"]==ch
     assert detail["input_schema"] == ARGS["input_schema"] and detail["output_schema"] == ARGS["output_schema"]
     assert not detail["constraints"]["direct_schedule"] and "source" not in detail
