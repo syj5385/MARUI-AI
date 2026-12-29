@@ -1,0 +1,2 @@
+﻿id,group,arm,expected,selected,business_sequence,recommended,exact,simulation_exact,recommendation_exact,memory_exact,elapsed_s,first_token_s,classification_s,pre_submit_s,main_calls,aux_calls,business_calls,all_tool_calls,searches,describes,guides,documents,read_sections,progress,secure_input,invalid_arguments,first_input,first_cached,main_input,aux_input,main_output,aux_output,main_cached,aux_cached,total_tokens
+Q45,복합 요청,candidate,smartthings_home tapo_c211,,,tapo_c211,0,0,0,1,18.973,,6.28784,6.95014,2,1,0,3,1,0,1,2,1,0,0,0,23949,15360,55866,6227,465,209,39306,5888,62767

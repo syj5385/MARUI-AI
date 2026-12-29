@@ -1,0 +1,101 @@
+﻿id,arm,group,expected,business_sequence,elapsed_s,main,aux,inputs,cached,outputs,exact,total_tokens,uncached,calls,retest
+Q01,baseline,직접 답변,,,6.414,1,1,29063,0,35,1,29098,29063,2,0
+Q01,candidate,직접 답변,,,6.43,1,1,29053,5888,36,1,29089,23165,2,0
+Q02,baseline,직접 답변,,,5.938,1,1,29077,0,81,1,29158,29077,2,0
+Q02,candidate,직접 답변,,,6.23,1,1,29080,21248,85,1,29165,7832,2,0
+Q03,baseline,직접 답변,,,7.647,1,1,29167,0,127,1,29294,29167,2,0
+Q03,candidate,직접 답변,,,7.298,1,1,29172,5888,108,1,29280,23284,2,0
+Q04,baseline,직접 답변,,,5.914,1,1,29143,3072,66,1,29209,26071,2,0
+Q04,candidate,직접 답변,,,6.419,1,1,29144,21248,66,1,29210,7896,2,0
+Q05,baseline,직접 답변,,,6.533,1,1,29150,0,91,1,29241,29150,2,0
+Q05,candidate,직접 답변,,,5.687,1,1,29148,15360,68,1,29216,13788,2,0
+Q06,baseline,직접 답변,,,5.271,1,1,29068,3584,50,1,29118,25484,2,0
+Q06,candidate,직접 답변,,,5.648,1,1,29066,3072,51,1,29117,25994,2,0
+Q07,baseline,직접 답변,,,6.462,1,1,29078,0,75,1,29153,29078,2,0
+Q07,candidate,직접 답변,,,5.89,1,1,29080,21248,75,1,29155,7832,2,0
+Q08,baseline,직접 답변,,,6.601,1,1,29090,0,86,1,29176,29090,2,0
+Q08,candidate,직접 답변,,,6.309,1,1,29087,5888,84,1,29171,23199,2,0
+Q09,baseline,직접 답변,,,7.473,1,1,29083,5888,143,1,29226,23195,2,0
+Q09,candidate,직접 답변,,,7.513,1,1,29073,21248,106,1,29179,7825,2,0
+Q10,baseline,직접 답변,,,6.081,1,1,29095,3072,91,1,29186,26023,2,0
+Q10,candidate,직접 답변,,,5.854,1,1,29095,21248,68,1,29163,7847,2,0
+Q11,baseline,기억 조회,,,10.372,2,1,52499,38405,207,1,52706,14094,3,0
+Q11,candidate,기억 조회,,,10.302,2,1,52509,44296,193,1,52702,8213,3,0
+Q12,baseline,기억 조회,,,9.751,2,1,52473,26618,214,1,52687,25855,3,0
+Q12,candidate,기억 조회,,,10.52,2,1,52471,44281,213,1,52684,8190,3,0
+Q13,baseline,기억 조회,,,9.92,2,1,52485,28926,176,1,52661,23559,3,0
+Q13,candidate,기억 조회,,,9.966,2,1,52487,44287,198,1,52685,8200,3,0
+Q14,baseline,기억 조회,,,10.862,2,1,52451,41970,221,1,52672,10481,3,0
+Q14,candidate,기억 조회,,,10.518,2,1,52445,44278,208,1,52653,8167,3,0
+Q15,baseline,기억 조회,,,9.181,2,1,52476,23037,200,1,52676,29439,3,0
+Q15,candidate,기억 조회,,,10.394,2,1,52509,28933,217,1,52726,23576,3,0
+Q16,baseline,가계부,household_sheets,household_sheets,19.942,3,1,86111,55894,552,1,86663,30217,4,0
+Q16,candidate,가계부,household_sheets,household_sheets,20.26,3,1,86697,73954,575,1,87272,12743,4,0
+Q17,baseline,가계부,household_sheets,household_sheets,21.127,3,1,86182,71260,691,1,86873,14922,4,0
+Q17,candidate,가계부,household_sheets,household_sheets,23.55,3,1,86726,68072,570,1,87296,18654,4,0
+Q18,baseline,가계부,household_sheets,household_sheets,13.23,3,1,84998,55396,310,1,85308,29602,4,0
+Q18,candidate,가계부,household_sheets,household_sheets,14.84,3,1,86090,58263,427,1,86517,27827,4,0
+Q19,baseline,가계부,household_sheets,household_sheets,16.684,3,1,81489,68851,448,1,81937,12638,4,0
+Q19,candidate,가계부,household_sheets,household_sheets,14.889,3,1,82014,65645,399,1,82413,16369,4,0
+Q20,baseline,가계부,household_sheets,household_sheets,16.729,3,1,81416,53478,447,1,81863,27938,4,0
+Q20,candidate,가계부,household_sheets,household_sheets,16.246,3,1,81993,69224,446,1,82439,12769,4,0
+Q21,baseline,가계부,household_draft,household_draft,22.955,4,1,106645,80372,727,1,107372,26273,5,0
+Q21,candidate,가계부,household_draft,household_draft,22.89,5,1,134193,122756,703,1,134896,11437,6,0
+Q22,baseline,가계부,household_draft,household_draft household_sheets,19.507,4,1,107704,74730,563,0,108267,32974,5,0
+Q22,candidate,가계부,household_draft,household_draft,12.692,2,1,54773,30053,344,1,55117,24720,3,0
+Q23,baseline,가계부,household_draft,household_draft,15.388,3,1,80587,66612,362,1,80949,13975,4,0
+Q23,candidate,가계부,household_draft,household_draft,11.443,2,1,54783,39533,287,1,55070,15250,3,0
+Q24,baseline,가계부,household_xlsx,,18.282,3,1,80918,49369,535,0,81453,31549,4,0
+Q24,candidate,가계부,household_xlsx,,12.168,2,1,55693,45656,321,0,56014,10037,3,0
+Q25,baseline,가계부,household_image,household_image,19.473,4,1,104380,94517,544,1,104924,9863,5,0
+Q25,candidate,가계부,household_image,household_image,17.67,3,1,80196,70188,540,1,80736,10008,4,0
+Q26,baseline,스마트홈,smartthings_home,smartthings_home,11.647,2,1,54120,39194,254,1,54374,14926,3,0
+Q26,candidate,스마트홈,smartthings_home,smartthings_home,10.233,2,1,54119,39194,226,1,54345,14925,3,0
+Q27,baseline,스마트홈,smartthings_home,smartthings_home,13.2,3,1,78789,66582,335,1,79124,12207,4,0
+Q27,candidate,스마트홈,smartthings_home,smartthings_home,14.16,3,1,78790,67095,337,1,79127,11695,4,0
+Q28,baseline,스마트홈,smartthings_home,smartthings_home smartthings_home smartthings_home,16.763,4,1,102957,91213,416,1,103373,11744,5,0
+Q28,candidate,스마트홈,smartthings_home,smartthings_home smartthings_home smartthings_home,20.015,4,1,103004,93563,472,1,103476,9441,5,0
+Q29,baseline,스마트홈,smartthings_home,smartthings_home smartthings_home smartthings_home smartthings_home smartthings_home smartthings_home,25.596,7,1,179000,168643,674,1,179674,10357,8,0
+Q29,candidate,스마트홈,smartthings_home,smartthings_home smartthings_home smartthings_home smartthings_home smartthings_home smartthings_home,23.218,6,1,152939,140136,588,1,153527,12803,7,0
+Q30,baseline,스마트홈,smartthings_home,smartthings_home,11.514,2,1,54137,42788,297,1,54434,11349,3,0
+Q30,candidate,스마트홈,smartthings_home,smartthings_home,14.597,3,1,78773,69400,404,1,79177,9373,4,0
+Q31,baseline,스마트홈,thinq_home,thinq_home,10.785,2,1,54144,45107,251,1,54395,9037,3,0
+Q31,candidate,스마트홈,thinq_home,thinq_home,10.955,2,1,54130,39212,253,1,54383,14918,3,0
+Q32,baseline,스마트홈,thinq_home,thinq_home,10.943,2,1,54109,45095,234,1,54343,9014,3,0
+Q32,candidate,스마트홈,thinq_home,thinq_home,13.914,3,1,78408,53819,332,1,78740,24589,4,0
+Q33,baseline,스마트홈,tapo_c211,tapo_c211,15.885,3,1,78575,67009,342,1,78917,11566,4,0
+Q33,candidate,스마트홈,tapo_c211,tapo_c211,11.318,2,1,53974,42227,239,1,54213,11747,3,0
+Q34,baseline,스마트홈,home_conditions,home_conditions,15.303,2,1,54370,45148,438,1,54808,9222,3,0
+Q34,candidate,스마트홈,home_conditions,home_conditions,15.153,2,1,54312,45144,400,1,54712,9168,3,0
+Q35,baseline,스마트홈,smart_home_core,,7.768,1,1,30258,21248,154,0,30412,9010,2,0
+Q35,candidate,스마트홈,smart_home_core,,8.009,1,1,30253,5888,170,0,30423,24365,2,0
+Q36,baseline,웹·문서,chat_web_search,chat_web_search,13.559,3,1,77219,52999,323,1,77542,24220,4,0
+Q36,candidate,웹·문서,chat_web_search,chat_web_search,14.047,3,1,77222,62471,307,1,77529,14751,4,0
+Q37,baseline,웹·문서,chat_web_search public_web_to_markdown,,8.118,1,1,30125,5888,127,0,30252,24237,2,0
+Q37,candidate,웹·문서,chat_web_search public_web_to_markdown,chat_web_search public_web_to_markdown,21.911,4,1,103227,93643,562,1,103789,9584,5,0
+Q38,baseline,웹·문서,public_web_to_markdown,public_web_to_markdown,13.14,2,1,53776,42609,347,1,54123,11167,3,0
+Q38,candidate,웹·문서,public_web_to_markdown,public_web_to_markdown,16.007,3,1,78269,53652,429,1,78698,24617,4,0
+Q39,baseline,웹·문서,chat_web_search public_web_to_markdown,chat_web_search public_web_to_markdown,23.143,4,1,103245,78321,763,1,104008,24924,5,0
+Q39,candidate,웹·문서,chat_web_search public_web_to_markdown,chat_web_search public_web_to_markdown,22.835,4,1,103211,93654,735,1,103946,9557,5,0
+Q40,baseline,웹·문서,chat_web_search,chat_web_search,13.801,3,1,78087,66499,334,1,78421,11588,4,0
+Q40,candidate,웹·문서,chat_web_search,chat_web_search chat_web_search,18.657,4,1,101363,92243,516,1,101879,9120,5,0
+Q41,baseline,복합 요청,household_sheets household_xlsx,,14.776,2,1,58706,47076,455,0,59161,11630,3,0
+Q41,candidate,복합 요청,household_sheets household_xlsx,household_sheets,23.832,3,1,88240,72958,814,0,89054,15282,4,0
+Q42,baseline,복합 요청,household_draft household_sheets,household_sheets household_draft,47.819,7,3,249213,170617,1357,1,250570,78596,10,0
+Q42,candidate,복합 요청,household_draft household_sheets,household_sheets household_draft,25.329,4,1,113511,101213,810,1,114321,12298,5,0
+Q43,baseline,복합 요청,smartthings_home thinq_home,thinq_home smartthings_home,18.628,3,1,81201,68574,498,1,81699,12627,4,0
+Q43,candidate,복합 요청,smartthings_home thinq_home,thinq_home smartthings_home thinq_home smartthings_home,22.179,4,1,106771,96184,671,1,107442,10587,5,0
+Q44,baseline,복합 요청,household_report_card household_sheets,household_sheets household_report_card,20.414,4,1,116762,82116,668,1,117430,34646,5,0
+Q44,candidate,복합 요청,household_report_card household_sheets,household_sheets household_report_card,23.909,4,1,118756,102197,779,1,119535,16559,5,0
+Q45,baseline,복합 요청,smartthings_home tapo_c211,,19.254,2,1,62081,45192,681,0,62762,16889,3,0
+Q45,candidate,복합 요청,smartthings_home tapo_c211,smartthings_home tapo_c211,39.471,7,2,236596,184850,1154,1,237750,51746,9,1
+Q46,baseline,추가 질문,,,8.179,2,1,52072,22907,118,1,52190,29165,3,0
+Q46,candidate,추가 질문,,,10.329,3,1,75170,64337,151,1,75321,10833,4,0
+Q47,baseline,추가 질문,,,8.799,2,1,52100,22909,152,1,52252,29191,3,0
+Q47,candidate,추가 질문,,,8.518,2,1,52066,44149,118,1,52184,7917,3,0
+Q48,baseline,추가 질문,,,5.853,1,1,29247,21248,77,1,29324,7999,2,0
+Q48,candidate,추가 질문,,,7.356,1,1,29253,21248,58,1,29311,8005,2,0
+Q49,baseline,추가 질문,,,5.301,1,1,29060,18432,37,1,29097,10628,2,0
+Q49,candidate,추가 질문,,,5.183,1,1,29054,15360,38,1,29092,13694,2,0
+Q50,baseline,추가 질문,,,10.53,2,1,53013,42041,214,1,53227,10972,3,0
+Q50,candidate,추가 질문,,,10.728,2,1,52996,23094,231,1,53227,29902,3,0
