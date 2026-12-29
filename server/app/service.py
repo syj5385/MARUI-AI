@@ -13,7 +13,7 @@ from weakref import WeakValueDictionary
 import aiohttp
 
 from . import work_history, document_files, intent_chips
-from . import mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, auxiliary, chat_plan, plan_review, markdown_edit, workspace_files
+from . import tool_presentation, mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, auxiliary, chat_plan, plan_review, markdown_edit, workspace_files
 from .antigravity import PRODUCT_GUIDE
 from .approvals import Approvals, proposal
 from . import key_runner, reply_views, interactive_view, reply_preferences, memory_language
@@ -1182,6 +1182,8 @@ class Gateway:
                     document_spec = markdown_edit.personal_spec(self.db.general_context, turn["owner_id"])
                     schedule_spec = schedule_contract.GENERAL_SPEC if general_schedule_contract(turn) else schedule_contract.SPEC
                     schedule_spec = mobile_chat.schedule_spec(self,turn,schedule_spec)
+                    if not claude:
+                        runner_signature += tool_presentation.SIGNATURE
                     runner_signature += ":memory-"+tool_library.fingerprint([GENERAL_MEMORY_TOOLS, document_spec,notification_tool.SPEC,schedule_spec,*calendar_contract.SPECS])
                     runner_signature += ":alert:" + str(bool(turn.get("requested_alert")))
                     runner_signature += ":sdk-v2:"+str(bool(can_approve_general_tools(client) and not turn.get("automation_kind")))
@@ -1240,7 +1242,7 @@ class Gateway:
                     conn, thread_id = await self.codex.thread(
                         turn["model"], turn["instructions"],
                         old=turn["codex_thread_id"], ephemeral=bool(turn["ephemeral"]),
-                        tools=interactive, dynamic_tools=tool_development.advertised(dynamic_tools),
+                        tools=interactive, dynamic_tools=tool_presentation.compact(tool_development.advertised(dynamic_tools)),
                     )
                     preflight.elapsed(turn, "main_thread_ms", thread_started)
                     if not turn["ephemeral"] and not turn["codex_thread_id"]:

@@ -1,11 +1,13 @@
 """Existing public chat IDs survive a tool-list migration."""
 import json
 import pytest
+from app import tool_presentation
 from test_gateway import KEY, server, session
 
 
 @pytest.mark.asyncio
-async def test_existing_thread_refreshes_memory_tools_once(server):
+@pytest.mark.parametrize("migration", ["legacy", "compact"])
+async def test_existing_thread_refreshes_memory_tools_once(server, migration):
     path = await session(server)
     sid = path.split("/")[-1]
     db = server.gateway.db
@@ -21,9 +23,12 @@ async def test_existing_thread_refreshes_memory_tools_once(server):
     await probe("before-memory-upgrade")
     old = await current()
     assert ":memory-" in old["tool_signature"]
+    assert tool_presentation.SIGNATURE in old["tool_signature"]
+    previous = ("previous-memory-tool-list" if migration == "legacy" else
+                old["tool_signature"].replace(tool_presentation.SIGNATURE, ""))
     async with db.tx():
         await db.run("UPDATE sessions SET tool_signature=? WHERE session_id=?",
-                     ("previous-memory-tool-list",sid))
+                     (previous,sid))
     after = await probe("after-memory-upgrade")
     assert "markdown_document" in after["names"]
     assert "library-probe before-memory-upgrade" in after["history"]
