@@ -1,0 +1,16 @@
+﻿name,previous_description,previous_schema,previous_json,current_description,current_schema,current_json,saved_chars,previous_calls,current_calls
+general_fact_lookup,1441,446,1967,793,352,1225,742,5,4
+markdown_document,3417,3565,7066,3053,3061,6198,868,39,36
+marui_terminal,124,112,311,124,112,311,0,0,0
+tool_secure_input,4260,287,4649,2309,287,2674,1975,1,0
+send_notification,1138,382,1598,694,305,1077,521,0,0
+schedule_tools,816,513,1404,816,411,1302,102,0,0
+calendar_list,217,1489,1780,217,192,483,1297,0,0
+calendar_create,419,1514,2009,419,924,1419,590,0,0
+calendar_update,574,1601,2251,574,1300,1950,301,0,0
+calendar_delete,232,1442,1750,232,460,768,982,0,0
+tool_develop,554,2262,2889,554,2262,2889,0,0,0
+report_progress,611,562,1249,611,460,1147,102,0,0
+tool_search,1435,557,2068,1102,557,1735,333,1,0
+tool_describe,646,112,832,390,112,576,256,2,1
+tool_call,2608,192,2870,754,192,1016,1854,43,40

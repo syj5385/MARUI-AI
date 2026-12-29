@@ -16,6 +16,8 @@
 
 ## 일반 대화 지침 전달
 
+[7-2C-3A 검증 기록](docs/C3A_VALIDATION.md) · [50문항 비교](docs/C3A_DASHBOARD.html) · [도구별 크기](docs/C3A_TOOLS.csv)
+
 일반 Codex 대화에서 모델에 등록할 기본 도구의 설명과 입력 규격을 줄였습니다. 실행용 입력 검증, 승인과 스킬 설정은 유지합니다. 기존 대화는 다음 사용 시 서버가 공개 대화 ID를 유지한 채 이전 대화 기록을 복원하고 내부 스레드의 도구를 한 번 갱신합니다.
 
 [7-2C-1 측정 보고서](docs/C1_VALIDATION.md) · [R-9와 50문항 비교](docs/C1_DASHBOARD.html)
