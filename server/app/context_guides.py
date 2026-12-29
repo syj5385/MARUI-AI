@@ -21,6 +21,14 @@ RUNTIME_RULES = {
 }
 
 
+CONDITIONAL_RULES = {
+    "84915d14af2e1ba00695052b332a8bd501a2cfa5e88433941c8b8b10c879404b": "no_phone",
+    "1e7c170491ffd6594c12e9a19747ef86efeae197e985e331a2ea1824b04c5a1a": "no_phone",
+    "c082fc3cb7da64bc8dd52ccc072ff25d76b28289ecbc2b81d204ca7a2ef8c3d0": "execution_search",
+    "c3cedecfb8a95caffb3710f41d7bb7eb49cf1dbd86ab1f377a8f964f1c306283": "execution_search",
+}
+
+
 def split(raw, *, keep=(), covered=()):
     parts = {}
     core = []
@@ -32,7 +40,7 @@ def split(raw, *, keep=(), covered=()):
             if not fenced or marker == fenced:
                 fenced = None if fenced else marker
         fingerprint = None if fenced else digest(text)
-        if RUNTIME_RULES.get(fingerprint) in covered:
+        if (RUNTIME_RULES.get(fingerprint) or CONDITIONAL_RULES.get(fingerprint)) in covered:
             continue
         name = BY_LINE.get(fingerprint)
         if name and name not in keep:
@@ -50,6 +58,13 @@ def prepare(turn, raw, tools):
     if turn.get("_lean"):
         from . import markdown_edit, reply_preferences, task_progress
         help_text = markdown_edit.document_help(tools)
+        if turn.get("_compact_general"):
+            from . import tool_library
+            if not turn.get("_phone_context"):
+                covered.add("no_phone")
+            if any(s["name"] == "tool_search" and tool_library.EXECUTION_SEARCH in s.get("description", "")
+                   for s in tools):
+                covered.add("execution_search")
         # general_base_messages supplies the discovery order and the lookup fallback.
         covered.update(("order", "lookup"))
         if all(rule in help_text for rule in (markdown_edit.SECTION_GUIDANCE, markdown_edit.SECTION_WRITING)):
@@ -72,6 +87,10 @@ def prepare(turn, raw, tools):
                  "markdown_document(action=guide,scope=shared,paths=[topic,...]). "
                  "Choose by purpose. No need for unrelated chat. Missing guide grants no permission. "
                  "Do not proceed with uncertain effects. Topics: " + ", ".join(sorted(parts)))
+    if "no_phone" in covered:
+        turn["_guide_index"] = turn.get("_guide_index", "") + (
+            "\nPhone records and on-device schedules require the originating signed device. "
+            "Do not request private originals, copy them or substitute server schedules here.")
     return core
 
 
@@ -102,8 +121,8 @@ def phase(turn):
         before, sep, after = text.rpartition(card)
         if sep:
             text = before + (
-                "Use ordinary Markdown for simple answers. For interactive content, comparisons, "
-                "media or generated previews read guide cards before building. Ask scope first for "
+                "Use ordinary Markdown for simple answers. For custom interactive content, comparisons, "
+                "media or previews read guide cards before building. For a ready-made tool card use its output option and display_block directly, without building or reading the card guide. Ask scope first for "
                 "expensive work. Keep a single card and follow USER.md. Return YouTube URLs directly."
             ) + after
     return text

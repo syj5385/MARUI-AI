@@ -6,7 +6,7 @@ from . import secure_actions, task_progress, tool_library
 from .general_memory_tools import GENERAL_MEMORY_TOOLS
 
 # Changing the wire format needs a new thread, not a new tool ID or grant.
-SIGNATURE = ":compact-tools-v1"
+SIGNATURE = ":compact-tools-v2"
 
 FACTS = (
     "Read explicitly authorized fields only. For markdown_document observation use result_id and eligible fields. "
@@ -101,13 +101,25 @@ def _document(schema):
             nested[name] = {k: v for k, v in rule.items() if k != "description"}
 
 
-def compact(specs):
+SECURE_BRIEF = (
+    "Only use the native card. No secrets in chat, HTML, files or code. Omit arguments to list bindings. "
+    "Supply tool_id, version and public target. For file passwords add binding=attachment and exact same-chat "
+    "user attachment_ref. On explicit retry of unfinished work check outcome first, then pass only attachment_ref. "
+    "For binding=session omit files. Never reuse permanent values on new uploads. Temporary secrets stay in this "
+    "chat and require fresh execution approval every time. Stop at awaiting_user. The host resumes once after save. "
+    "A link, authentication and execution are distinct. For binding errors, account setup or recovery get "
+    "tool_describe gateway.tool_secure_input. Never repeat uncertain effects."
+)
+
+
+def compact(specs, *, defer_help=False):
     if not specs:
         return specs
     common = {s["name"]: s for s in tool_library.COMMON_SPECS}
     search = common["tool_search"]
     has_search = any(s is search for s in specs)
     has_secure = any(s is secure_actions.SPEC for s in specs)
+    brief = defer_help and any(s is common["tool_describe"] for s in specs)
     result = []
     for spec in specs:
         source = spec["inputSchema"]
@@ -140,7 +152,7 @@ def compact(specs):
                     "commit immediately. Check revisions and reread on conflict." + description[len(base):]
                 )
         elif spec is secure_actions.SPEC:
-            description = secure_actions.REVIEW_GUIDE + SECURE
+            description = secure_actions.REVIEW_GUIDE + (SECURE_BRIEF if brief else SECURE)
         elif spec is common["tool_call"]:
             description = ("" if has_secure else secure_actions.REVIEW_GUIDE) + CALL
             if not has_search:
@@ -156,3 +168,45 @@ def compact(specs):
             )
         result.append(dict(spec, inputSchema=schema, description=description))
     return result
+
+
+def hints(items):
+    """Deduplicate only within this response. Never reuse across owners or turns."""
+    seen = {}
+    result = []
+    for original in items:
+        item = dict(original)
+        if usage := item.get("skill_usage"):
+            key = (item.get("skill_name"), usage)
+            if key in seen:
+                item.pop("skill_usage")
+                item["skill_usage_from_tool_id"] = seen[key]
+            else:
+                seen[key] = item["tool_id"]
+        for key in ("target_field", "output_schema", "secret_fields"):
+            if item.get(key) in (None, []):
+                item.pop(key, None)
+        result.append(item)
+    return result
+
+
+def execution_help(dispatch):
+    """Stable discovery hints. Actual authority and execution details stay with Dispatch."""
+    parts = [
+        "Use a suitable visible tool directly. Reuse complete matches. For deferred tools call tool_call "
+        "with top-level tool_id, version and nested arguments. skill_usage_from_tool_id references only "
+        "the named sibling's usage in this response. Check approvals, stop conditions and final state. "
+        "Never replay uncertain effects, denied or expired actions. A vault grant is separate from SDK "
+        "execution approval. Continue queued work on its existing card. On tool_sdk_repair_ready report "
+        "the offline fix and stop. Refresh a stale version once. For detail.executed=false correct the "
+        "listed invalid or missing inputs. Do not reinstall session tools. Respect disabled links."
+    ]
+    deferred = sorted(b.spec["name"] for b in dispatch.discover.values()
+                      if b.tid.startswith("gateway."))
+    if deferred:
+        parts.append("On demand via tool_search(detail=execution) by exact name: " + ", ".join(deferred) + ".")
+    if "gateway.tool_develop" in dispatch.discover:
+        parts.append("For development or edits get tool_describe gateway.tool_develop first. "
+                     "Use its version via tool_call. Announce changes, search before build, test offline, "
+                     "preserve user edits and verify saved scope. Never send secrets.")
+    return " ".join(parts)

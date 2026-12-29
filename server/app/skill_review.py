@@ -4,7 +4,7 @@ import posixpath
 import re
 from urllib.parse import unquote
 
-from . import tool_schema
+from . import skill_format, tool_schema
 
 LINK = re.compile(r'\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+"[^"]*")?\s*\)')
 FENCE = re.compile(r'^\s*([\x60]{3,}|~{3,})\s*(.*)$')
@@ -18,6 +18,14 @@ def warnings(skill):
     def warn(code, line, message):
         if len(result) < 12:
             result.append(dict(code=code, line=line, message=message))
+
+    if tools:
+        for file in skill.get("files", []):
+            if file["path"] == skill_format.USAGE_PATH:
+                if file.get("encoding") or not file.get("content", "").strip():
+                    warn("usage_unavailable", 1, "references/tool-usage.md는 공개 가능한 일반 텍스트로 작성하세요.")
+                elif len(file["content"].strip()) > skill_format.USAGE_LIMIT:
+                    warn("usage_too_long", 1, "references/tool-usage.md가 1,000자를 넘으면 실행 규격에는 경로만 제공됩니다.")
 
     def check_example(body, label, context, line):
         parts = label.split()

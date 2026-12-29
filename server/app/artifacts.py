@@ -272,7 +272,17 @@ class ArtifactOutput:
             return "preview"
         return "attachment"
 
-    def prompt(self):
+    def prompt(self, *, compact=False, runner=False):
+        if compact and self.chat:
+            return (
+                "Gateway downloadable files for this turn only. Attach exact files, never guess bytes or links. "
+                "Previews first, downloads after reply. Use one unfenced block per file with delimiters on own lines:\n"
+                + self.start + '{"name":"example.txt","encoding":"text"}\nfile contents\n' + self.end +
+                "\nBinary uses base64. Printable filename 1-180 chars, no outer spaces, leading dot, slash, "
+                "backslash or colon. Limit 2M characters including base64. More than five downloads zip. "
+                "Check attachment_errors. Retry missing files only, never repeat writes or claim display."
+                + (" Use ubuntu_runner_shell output_files without printing bytes." if runner else "")
+            )
         return (
             "Gateway downloadable files for this turn only. When the user wants a file, attach its exact generated "
             "contents using one block per file. For inline previews, display or reuse start directly with the "

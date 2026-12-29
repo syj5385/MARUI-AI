@@ -289,10 +289,22 @@ def search_metadata(script):
             "context": skill_format.description(script.skill)}
 
 
-def candidate_catalog(links, config):
+# Stable per-thread defaults. Never override a saved exposure or automatic pin.
+DEFERRED = frozenset({"gateway.tool_develop", *("gateway."+name for name in library.calendar_contract.NAMES)})
+
+
+def presentation_mode(config, tid, channel, compact):
+    if (compact and channel == "general" and tid in DEFERRED and tid not in config["rules"]
+            and channel not in config.get("automatic", {}).get(tid, [])):
+        return "on_demand"
+    return mode(config, tid, channel)
+
+
+def candidate_catalog(links, config, *, native=()):
     """Only unique names of deferred general tools can be suggested by name."""
     from collections import Counter
     counts = Counter(item["name"] for item in links.values())
+    counts.update(s["name"] for s in native)
     catalog, refs = [], {}
     remaining = EXECUTION_BYTES
     for item in links.values():
@@ -306,12 +318,26 @@ def candidate_catalog(links, config):
             catalog.append(entry)
             refs[name] = (tid, item["version"])
             remaining -= size
+    for spec in native:
+        name = spec["name"]
+        tid = "gateway." + name
+        if counts[name] != 1 or tid not in DEFERRED or presentation_mode(config, tid, "general", True) != "on_demand":
+            continue
+        purpose = ("Build, test, repair or manage skills and tools. Not for using existing tools."
+                   if name == "tool_develop" else "Personal calendar events, KST. Not reminders or scheduled tasks.")
+        entry = {"name": name, "description": purpose}
+        size = len(encoded(entry).encode()) + 2
+        if size <= remaining:
+            catalog.append(entry)
+            refs[name] = (tid, fingerprint(spec))
+            remaining -= size
     return catalog, refs
 
 
 class Dispatch:
     """Freeze alias-to-ID mappings for a turn and recheck live bindings before each call."""
-    def __init__(self, db, owner, channel, config, specs, scripts=None, backend="codex", request=None, authoring=None):
+    def __init__(self, db, owner, channel, config, specs, scripts=None, backend="codex", request=None, authoring=None, compact=False):
+        self.compact = compact and backend == "codex"
         self.authoring = authoring
         self.request=request
         self.db, self.owner, self.channel = db, owner, channel
@@ -334,7 +360,7 @@ class Dispatch:
                 tid, version = "gateway."+name, fingerprint(spec)
             else:
                 tid, version = "dynamic."+fingerprint([channel, name]), fingerprint(spec)
-            setting = mode(config, tid, channel)
+            setting = presentation_mode(config, tid, channel, self.compact)
             binding = Binding(spec, tid, version, setting)
             self.bindings[name] = binding
             if setting == "always":
@@ -395,7 +421,7 @@ class Dispatch:
             return "tool_binding_changed" if None is not None else "tool_not_allowed"
         if item.tid.startswith("skill.") and self.channel in CHAT_CHANNELS and self.channel not in rule(current,item.tid)["links"]:
             return "tool_not_linked"
-        setting=mode(current,item.tid,self.channel)
+        setting=presentation_mode(current,item.tid,self.channel,self.compact)
         if setting=="disabled":
             return "tool_disabled"
         if setting!=item.mode:
@@ -623,6 +649,11 @@ class Dispatch:
             details = json.loads(raw)
             if details["version"] != summary["version"] or details["mode"] != summary["mode"]:
                 return denied("tool_version_changed")
+            if self.compact and summary["tool_id"] == "gateway.tool_develop":
+                # Keep the explicit describe route for the full SDK and authoring manual.
+                from .tool_development import DIRECT_DESCRIPTION
+                details["description"] = DIRECT_DESCRIPTION
+                raw = encoded(details)
             signature = fingerprint(details)
             if signature in self.sent_details:
                 summary["detail_omitted"] = "already_returned"
