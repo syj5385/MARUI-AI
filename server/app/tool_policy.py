@@ -200,6 +200,101 @@ EXECUTION_LIMIT = 3
 EXECUTION_BYTES = 12_288
 
 
+def search_words(text):
+    """Compare spaced product names and identifiers without rewriting the executable ID."""
+    return " ".join(text.replace("_", " ").replace("-", " ").split())
+
+
+def search_rank(term, names, skill, description, context):
+    """Order explicit model searches without choosing an action or invoking a tool."""
+    if not term or term in names:
+        return 0
+    if term == skill:
+        return 1
+    if any(term in name for name in names):
+        return 2
+    if term in description:
+        return 3
+    words = search_words(term)
+    if words and (any(words in search_words(name) for name in names[:2]) or words in search_words(description)):
+        return 4
+    if term in skill or term in context:
+        return 5
+    return None
+
+
+def partial_match(term, names, skill, description, context):
+    """Fallback for compound searches with no literal result, including spaced tool names."""
+    # Keep identifiers intact. Only free-text phrases support partial matching.
+    words = set(term.split())
+    if len(words) < 2:
+        return None
+    specific = " ".join((*names, description))
+    matched = sum(word in specific for word in words)
+    if not matched:
+        return None
+    total = sum(word in specific or word in skill or word in context for word in words)
+    if total < 2:
+        return None
+    return (-matched, -total)
+
+
+def ranked_matches(candidates, terms):
+    """Keep the strongest matches per query and return each tool only once."""
+    groups = [[] for _ in terms]
+    fallback = [[] for _ in terms]
+    for summary, metadata in candidates:
+        alias = summary["name"]
+        original = metadata.get("name", alias)
+        skill = metadata.get("skill_name", "")
+        names = (original.casefold(), alias.casefold(), summary["tool_id"].casefold())
+        context = " ".join((*summary.values(), metadata.get("context", ""))).casefold()
+        description = metadata.get("description", summary["description"]).casefold()
+        if original != alias:
+            summary["registered_name"] = original
+        if skill:
+            summary["skill_name"] = skill
+        for term, group, partial in zip(terms, groups, fallback):
+            rank = search_rank(term, names, skill.casefold(), description, context)
+            if rank is not None:
+                group.append((rank, summary))
+            elif not group:
+                score = partial_match(term, names, skill.casefold(), description, context)
+                if score is not None:
+                    partial.append((score, summary))
+
+    preferred = {}
+    related = {}
+    ties = {}
+    for group, partial in zip(groups, fallback):
+        matches = sorted(group or partial, key=lambda match: match[0])
+        if not matches:
+            continue
+        best = matches[0][0]
+        # An always-loaded tool already exposes its inputs. Keep exact lookups
+        # and direct-only searches intact, including full development help.
+        mixed = best != 0 and any(rank == best and entry["mode"] == "on_demand"
+                                  for rank, entry in matches)
+        first = True
+        for rank, summary in matches:
+            tid = summary["tool_id"]
+            if rank != best or (mixed and summary["mode"] == "always"):
+                related.setdefault(tid, summary)
+            elif first:
+                preferred.setdefault(tid, summary)
+                first = False
+            else:
+                ties.setdefault(tid, summary)
+    primary = preferred | ties
+    return list(primary.values()), [s for tid, s in related.items() if tid not in primary]
+
+
+def search_metadata(script):
+    return {"name": script.name, "skill_name": script.skill["name"],
+            "description": script.entry.get("description") or script.name,
+            "context": skill_format.description(script.skill)}
+
+
 class Dispatch:
     """Freeze alias-to-ID mappings for a turn and recheck live bindings before each call."""
     def __init__(self, db, owner, channel, config, specs, scripts=None, service_stamp=None, backend="codex", request=None, authoring=None):
@@ -209,6 +304,8 @@ class Dispatch:
         self.stamp, self.backend = service_stamp, backend
         self.bindings, self.discover = {}, {}
         self.session_direct = {}
+        self.search_metadata = {alias: script.get("search", {}) for alias, script in (scripts or {}).items()}
+        self.sent_details = set()
         self.display_names = {alias: script["name"] for alias, script in (scripts or {}).items()
                               if script.get("name")}
         self.direct = []
@@ -357,7 +454,8 @@ class Dispatch:
                 ops = entry.get("operations", [])
                 requires_runner = not chat or any(op.startswith("gateway.file.") and op != "gateway.file.input" for op in ops)
                 return True, encoded(dict(tool_id=tid, version=script.version, name=script.name,
-                    channel=self.channel, scope="session", mode="always" if pinned else "on_demand",
+                    channel=self.channel, scope="session", skill_name=script.skill["name"],
+                    mode="always" if pinned else "on_demand",
                     direct_name=alias if pinned else None,
                     description=entry["description"], input_schema=entry["input_schema"],
                     output_schema=entry["output_schema"], operations=ops,
@@ -410,11 +508,16 @@ class Dispatch:
         if name == "tool_search":
             query,scope = args.get("query",""),args.get("scope","available")
             detail = args.get("detail", "summary")
-            if (set(args)-{"query","scope","detail"} or not isinstance(query,str) or len(query)>200
+            also = args.get("also", [])
+            if (set(args)-{"query","scope","detail","also"} or not isinstance(query,str) or len(query)>200
+                    or not isinstance(also, list) or len(also) > 2
+                    or any(not isinstance(q, str) or not q.strip() or len(q) > 200 for q in also)
+                    or (also and not query.strip())
                     or detail not in ("summary", "execution")
                     or scope not in ("available","direct","on_demand")):
                 return denied("invalid_tool_arguments")
-            result = []
+            terms = list(dict.fromkeys(q.strip().casefold() for q in (query, *also)))
+            candidates = []
             async with self.db.lock:
                 original=await self.live_policy()
                 current=original
@@ -440,16 +543,18 @@ class Dispatch:
                 summary={"tool_id":item.tid, "version":item.version, "name":item.spec["name"],
                          "description":item.spec["description"][:360],"mode":item.mode,
                          "validation":checks.get((item.tid,item.version),"legacy" if item.tid.startswith("skill.") else "native")}
-                text=" ".join(summary.values())+" "+item.spec["description"]
-                if query.strip().casefold() in text.casefold() and self.allowed(item,current):
-                    result.append(summary)
+                if self.allowed(item, current):
+                    metadata = self.search_metadata.get(item.spec["name"]) or {
+                        "name": self.display_names.get(item.spec["name"], item.spec["name"]),
+                        "description": item.spec["description"],
+                    }
+                    candidates.append((summary, metadata))
             if scope!="direct":
                 for script in published.values():
                     summary=dict(tool_id=script.tool_id,version=script.version,name=script.name,
                                  description=script.entry["description"][:360],scope="library",mode="on_demand",
                                  validation=checks.get((script.tool_id,script.version),"verified"))
-                    if query.strip().casefold() in (" ".join(summary.values())+" "+script.entry["description"]+" "+skill_format.description(script.skill)).casefold():
-                        result.append(summary)
+                    candidates.append((summary, search_metadata(script)))
             for script in sessions:
                 if mode(current, script.tool_id, self.channel) == "disabled":
                     continue
@@ -462,16 +567,17 @@ class Dispatch:
                                mode="always" if pinned else "on_demand", validation="synthetic_only")
                 if pinned:
                     summary["direct_name"]=alias
-                if query.strip().casefold() in (" ".join(summary.values())+" "+script.entry["description"]+" "+skill_format.description(script.skill)).casefold():
-                    result.append(summary)
+                candidates.append((summary, search_metadata(script)))
+            primary, related = ranked_matches(candidates, terms)
             if detail == "execution":
-                return await self.execution_results(result)
-            return True, encoded({"tools":result})
+                return await self.execution_results(primary, related)
+            return True, encoded({"tools": primary + related})
         return await self.dispatch_tool(name, args, invoke)
 
-    async def execution_results(self, summaries):
+    async def execution_results(self, summaries, related=()):
         """Expand a bounded set using the same checks as standalone description."""
         remaining = EXECUTION_BYTES
+        expanded = []
         for index, summary in enumerate(summaries):
             if index >= EXECUTION_LIMIT:
                 summary["detail_omitted"] = "limit"
@@ -483,12 +589,28 @@ class Dispatch:
             details = json.loads(raw)
             if details["version"] != summary["version"] or details["mode"] != summary["mode"]:
                 return denied("tool_version_changed")
+            signature = fingerprint(details)
+            if signature in self.sent_details:
+                summary["detail_omitted"] = "already_returned"
+                continue
             size = len(raw.encode("utf-8"))
             if size > remaining:
                 summary["detail_omitted"] = "size"
                 continue
-            summaries[index] = details
+            expanded.append((index, details, signature))
             remaining -= size
+        # No awaits between checking and recording: concurrent searches may finish together.
+        for index, details, signature in expanded:
+            if signature in self.sent_details:
+                summaries[index]["detail_omitted"] = "already_returned"
+            else:
+                summaries[index] = details
+                self.sent_details.add(signature)
+        for item in related:
+            if item["mode"] == "always":
+                # A direct tool can be selected by its visible name.
+                item = dict(item, description=item["description"][:96])
+            summaries.append(dict(item, detail_omitted="related"))
         return True, encoded({"tools": summaries})
 
     async def dispatch_tool(self, name, args, invoke):
@@ -524,6 +646,9 @@ class Dispatch:
                         check=await self.db.one("SELECT status,error FROM tool_checks WHERE owner_id=? AND tool_id=? AND version=?",
                                                 (self.owner,tid,item.version))
                         cfg=await settings(self.db,self.owner)
+                    details["skill_name"] = script.skill["name"]
+                    if script.name != details["name"]:
+                        details["registered_name"] = script.name
                     if published:
                         details.update(scope="library",same_turn=True)
                     details.update(secret_fields=script.entry.get("secret_fields",[]),target_field=script.entry.get("target_field"),output_schema=script.entry.get("output_schema"),operations=script.entry.get("operations",[]),
@@ -597,7 +722,7 @@ def script_aliases(owner, skills):
         for item in tool_history.scripts(owner, [skill]):
             reserved = skill["id"] in (BANK_SKILL_ID, TERMINAL_SKILL_ID) and item.entry.get("operations")
             alias = item.name if reserved else f"skill_{position}_{item.name[:52]}"
-            result[alias] = {"id": item.tool_id, "version": item.version, "name": item.name}
+            result[alias] = {"id": item.tool_id, "version": item.version, "name": item.name, "search": search_metadata(item)}
     return result
 
 
@@ -628,7 +753,7 @@ def linked_scripts(owner, raw, config, channel):
                          + hint + " First use follows declared SDKs. Vault permissions are separate.",
                          script.entry["input_schema"])
         entries[alias] = {"id": script.tool_id, "version": script.version, "spec": spec, "name": script.name,
-                          "html_result": html_result, "packages": bool(script.entry.get("packages")),
+                          "search": search_metadata(script), "html_result": html_result, "packages": bool(script.entry.get("packages")),
                           "operations": script.entry.get("operations", [])}
     return entries
 

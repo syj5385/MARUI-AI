@@ -3963,8 +3963,9 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
         prior = merge_shared_rules(prior, (MEMORY_SECTION_RULE,), heading="## Memory retrieval")
         from app.general_context import THREAD_RULE
         prior = merge_shared_rules(prior, (THREAD_RULE,), heading="## Scope and authority")
-        from app.general_context import EXECUTION_SEARCH_RULE
+        from app.general_context import EXECUTION_SEARCH_RULE, COMBINED_SEARCH_RULE
         prior = merge_shared_rules(prior, (EXECUTION_SEARCH_RULE,), heading="## Tools and schedules")
+        prior = merge_shared_rules(prior, (COMBINED_SEARCH_RULE,), heading="## Tools and schedules")
         assert db.general_context.instructions("a") == merge_shared_rules(prior)
         # Subsequent releases add only new rules and respect an earlier manual removal.
         from app.general_context import SHARED_REVISIONS

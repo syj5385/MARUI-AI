@@ -25,17 +25,20 @@ JSON_RESULTS = (
     "Stop on parse failure. Check errors and verify nonempty tool_id and version strings before reusing a reference."
 )
 EXECUTION_SEARCH = (
-    'For execution use tool_search(query=..., detail="execution"). Each tools entry with input_schema '
-    'already includes tool_describe details. Use its tool_id, version and arguments matching input_schema '
-    'directly with tool_call for on_demand. Call always-loaded tools directly. '
-    'For detail_omitted or missing input_schema use tool_describe on the selected ID. '
-    'Respect approvals and refresh a stale version once before execution.'
+    'Search once with detail="execution" and a short, distinctive source name. Keep product names '
+    'in their original spelling. For lookup alone omit also. If the task also requires a visual report, '
+    'include its specific purpose in that same search, e.g. also=["카드"]. Reuse results this turn. '
+    'For on_demand tools use tool_call with returned tool_id, version and arguments matching input_schema. '
+    'registered_name is for discovery. Use visible tools directly. For already_returned reuse the earlier '
+    'schema; for missing details use tool_describe on the selected ID. Check approvals and results.'
 )
 COMMON_SPECS = [
     tool_spec("tool_search", "Find callable tools by name or purpose, including this turn’s verified library publications. Use the exact tool name when known, or a short distinctive service name. When shared memory may identify an unknown tool, consult that memory before searching the tool catalog. Scope available includes direct and on-demand tools, including scope=session in this conversation only. Use on_demand for deferred tools. When tool_develop is available, use its search for linked library or session source and repair, archived candidates, diagnosis, session history, restore or promotion. Read the tools array. " + EXECUTION_SEARCH + " " + JSON_RESULTS,
               {"type": "object", "properties": {"scope":{"type":"string","enum":["available","on_demand","direct"]},"query": {"type": "string", "maxLength": 200},
+               "also": {"type": "array", "maxItems": 2, "items": {"type":"string", "minLength":1, "maxLength":200},
+                        "description": 'Up to two additional needs. Omit for lookup alone. Include ["카드"] for a card report.'},
                "detail": {"type": "string", "enum": ["summary", "execution"],
-                          "description": "Default summary. Use execution for input schemas and constraints of up to three matches."}},
+                          "description": "Default summary. Use execution for input schemas and constraints of up to three best matches across query and also."}},
                "additionalProperties": False}),
     tool_spec("tool_describe", "Use when search lacks input_schema. Describe a callable tool, including a new library ID returned this turn, including a session tool after secure input. Get version, input/output contracts, required operations, validation and execution limits. Use direct_name when returned for an always-loaded tool. " + JSON_RESULTS,
               {"type": "object", "properties": {"tool_id": {"type": "string"}},

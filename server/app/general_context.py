@@ -175,6 +175,7 @@ _CARD_TRANSPARENCY_LINES = {
         '카드 테두리와 안쪽 여백, 펼치기 버튼은 채팅창이 제공한다. 바깥 배경은 투명하게 둔다. 다운로드한 HTML 사본에만 채팅창이 테마 배경을 넣는다.'),
 }
 
+COMBINED_SEARCH_RULE, = (r for r in ENGLISH_SHARED_RULES if r.startswith("- If tool_search offers also"))
 EXECUTION_SEARCH_RULE, = (r for r in ENGLISH_SHARED_RULES if r.startswith("- When tool_search offers detail"))
 _EXECUTION_SEARCH_LINES = {
     "5da8ab952e969b6243109aa85d295046bb144d60cf62e0021364e8c7c3ab970f": (

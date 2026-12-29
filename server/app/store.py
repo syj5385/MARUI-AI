@@ -1283,6 +1283,7 @@ class Store:
             (gc.MEMORY_SECTION_REVISION, gc.MEMORY_SECTION_RULE, "## Memory retrieval"),
             (gc.THREAD_REVISION, gc.THREAD_RULE, "## Scope and authority"),
             ("execution-search-v1", gc.EXECUTION_SEARCH_RULE, "## Tools and schedules"),
+            ("combined-search-v1", gc.COMBINED_SEARCH_RULE, "## Tools and schedules"),
         ):
             if revision in revisions:
                 continue
