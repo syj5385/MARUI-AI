@@ -65,10 +65,9 @@ async def projects(db,owner):
     async with db.lock:
         return {p["project"]:p for p in await db.all("""
             SELECT c.project,c.title,COUNT(DISTINCT p.session_id) AS links,
-                   MAX(CASE WHEN t.status IN ('running','queued') THEN 1 ELSE 0 END) AS busy
+                   MAX(EXISTS(SELECT 1 FROM turns t WHERE t.session_id=p.session_id AND t.status IN ('queued','running'))) AS busy
             FROM terminal_project_catalog c LEFT JOIN terminal_projects p ON p.project=c.project AND
                 p.session_id IN (SELECT session_id FROM sessions WHERE owner_id=c.owner_id)
-            LEFT JOIN service_tasks t ON t.source_session_id=p.session_id AND t.owner_id=c.owner_id AND t.service_id='terminal'
             WHERE c.owner_id=? GROUP BY c.project""",(owner,))}
 
 

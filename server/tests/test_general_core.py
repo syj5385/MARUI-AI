@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import chat_plan, document_context, model_settings, plan_review, service_cache, tool_policy
+from app import chat_plan, document_context, model_settings, plan_review, tool_policy
 from app.connectors import Connector
 from app.general_fact_policy import fact_policy
 from app.general_facts import lookup_general_fact
@@ -76,7 +76,7 @@ async def test_v56_split_preserves_mixed_history_and_restart(tmp_path):
                 assert tuple(prefs.values()) == ("codex", "primary", "high", "codex", "new" if attempt else "aux", "medium")
                 if not attempt:
                     await model_settings.save(db, "one", auxiliary=("codex","new","medium"))
-                    await service_cache.save_cache_settings(db, "one", enabled=False, disabled_service_ids=[])
+                    await db.run("DELETE FROM general_cache_settings")
                     continue
                 with pytest.raises(sqlite3.IntegrityError):
                     await db.run("INSERT INTO plan_steps VALUES('p','foreign',2,'general','x')")
@@ -158,8 +158,7 @@ def test_chat_vault_scope_never_inherits_unknown_channels():
     from app.vault import scope
 
     assert scope("general") == scope("chat") == "chat"
-    assert scope("service:isolated") == "service:isolated"
-    for value in ("service:", "unknown", None):
+    for value in ("service:isolated", "service:", "unknown", None):
         with pytest.raises(SheetsMcpError):
             scope(value)
 

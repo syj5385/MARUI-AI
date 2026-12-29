@@ -74,9 +74,6 @@ async def upgrade_defaults(db):
     # Match only complete shipped lines. Leave personalized instructions and memory untouched.
     import hashlib
     from pathlib import Path
-    from . import service_workspace
-    from .service_documents import persist_instructions
-    from .service_cache import invalidate_service_cache
 
     replacements = json.loads(Path(__file__).with_name("v56-defaults.json").read_text())
     def replace(raw, changes):
@@ -99,14 +96,3 @@ async def upgrade_defaults(db):
             raw = context.markdown(owner, name) if changes else None
             if raw and (updated := replace(raw, changes)) != raw:
                 document_files.publish(db, context.scope(owner), {name: raw}, {name: updated})
-    for item in await db.all("""SELECT owner_id,registration_id FROM managed_services
-                                UNION ALL SELECT owner_id,connection_id FROM service_connections"""):
-        owner, reg = item["owner_id"], item["registration_id"]
-        root = service_workspace.directory(db, owner, reg)
-        name = general_context.AGENTS
-        raw = document_files.read(root, name) if root.is_dir() else None
-        if raw and (updated := replace(raw, replacements["service/AGENTS.md"])) != raw:
-            row = await service_workspace.registration(db, owner, reg)
-            document_files.publish(db, root, {name: raw}, {name: updated})
-            await persist_instructions(db, owner, reg, row["connected"], row["revision"], raw, updated, "일반 대화 전환")
-            await invalidate_service_cache(db, owner, row["service_id"])

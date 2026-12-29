@@ -33,7 +33,7 @@ async def test_separate_usage(server):
 
 
 @pytest.mark.asyncio
-async def test_request_token_totals_include_service_and_plan_subtasks(server):
+async def test_request_token_totals_include_plan_subtasks(server):
     import json, time
     path = await session(server)
     sid = path.split("/")[-1]
@@ -41,53 +41,19 @@ async def test_request_token_totals_include_service_and_plan_subtasks(server):
     now = time.time()
     async with db.tx():
         await db.run(
-            "INSERT INTO managed_services(registration_id,owner_id,service_id,model,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-            ("reg_tok", "first", "terminal", "test", now, now),
-        )
-        # 1) Single turn + service_forward (with main + aux + service internal turn)
-        await db.run(
-            "INSERT INTO turns(turn_id,session_id,request_id,status,output,usage,created_at,completed_at) VALUES(?,?,?,?,?,?,?,?)",
-            ("turn_svc_root", sid, "req1", "completed", "done",
-             json.dumps({"input_tokens": 1000, "output_tokens": 100, "auxiliary": {"input_tokens": 250, "output_tokens": 25}}),
-             now - 3, now),
-        )
-        await db.run(
-            """INSERT INTO service_tasks(task_id,owner_id,registration_id,service_id,source_session_id,source_turn_id,
-                request_id,service_session_id,message,status,reply,created_at,completed_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            ("task_tok_1", "first", "reg_tok", "terminal", sid, "turn_svc_root", "req1", sid, "run", "completed", "ok", now - 3, now),
-        )
-        await db.run(
-            "INSERT INTO turns(turn_id,session_id,request_id,status,output,usage,created_at,completed_at,service_task_id) VALUES(?,?,?,?,?,?,?,?,?)",
-            ("turn_svc_child", sid, "req1b", "completed", "ok",
-             json.dumps({"input_tokens": 3000, "output_tokens": 400}), now - 2, now, "task_tok_1"),
-        )
-        # 2) Batch / plan turn with part turn + service task internal turn
-        await db.run(
             "INSERT INTO turns(turn_id,session_id,request_id,status,output,usage,created_at,completed_at) VALUES(?,?,?,?,?,?,?,?)",
             ("turn_batch_root", sid, "req2", "completed", "summary",
              json.dumps({"input_tokens": 500, "output_tokens": 50}), now - 4, now),
         )
-        await db.run("INSERT INTO service_batches(turn_id,general_reply) VALUES(?,?)", ("turn_batch_root", "summary"))
+        await db.run("INSERT INTO chat_plans(turn_id,phase) VALUES(?,?)", ("turn_batch_root", "done"))
         await db.run(
             "INSERT INTO turns(turn_id,session_id,request_id,status,output,usage,created_at,completed_at) VALUES(?,?,?,?,?,?,?,?)",
             ("turn_batch_part", sid, "req2p", "completed", "part",
              json.dumps({"input_tokens": 700, "output_tokens": 70}), now - 3, now),
         )
         await db.run(
-            "INSERT INTO service_batch_parts(batch_turn_id,part_turn_id,position,service_id,display_name) VALUES(?,?,?,?,?)",
-            ("turn_batch_root", "turn_batch_part", 0, "terminal", "터미널"),
-        )
-        await db.run(
-            """INSERT INTO service_tasks(task_id,owner_id,registration_id,service_id,source_session_id,source_turn_id,
-                request_id,service_session_id,message,status,reply,created_at,completed_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            ("task_tok_2", "first", "reg_tok", "terminal", sid, "turn_batch_part", "req2s", sid, "step", "completed", "ok", now - 2, now),
-        )
-        await db.run(
-            "INSERT INTO turns(turn_id,session_id,request_id,status,output,usage,created_at,completed_at,service_task_id) VALUES(?,?,?,?,?,?,?,?,?)",
-            ("turn_batch_svc", sid, "req2si", "completed", "ok",
-             json.dumps({"input_tokens": 900, "output_tokens": 90}), now - 1, now, "task_tok_2"),
+            "INSERT INTO plan_steps VALUES(?,?,?,?,?)",
+            ("turn_batch_root", "turn_batch_part", 0, "general", "일반 대화"),
         )
         # 3) Antigravity-style context-only usage should omit token_totals
         await db.run(
@@ -95,20 +61,15 @@ async def test_request_token_totals_include_service_and_plan_subtasks(server):
             ("turn_ag", sid, "req3", "completed", "ok",
              json.dumps({"scope": "session", "context_used_tokens": 1200, "context_window_tokens": 100000}), now - 1, now),
         )
-    svc_turn = (await server.get(path + "/turns/turn_svc_root", headers=KEY)).json()
-    assert svc_turn["token_totals"] == {"input_tokens": 4250, "output_tokens": 525}
-    assert svc_turn["service_forward"]["token_totals"] == {"input_tokens": 4250, "output_tokens": 525}
-    task_resp = (await server.get("/v1/services/tasks/task_tok_1", headers=KEY)).json()
-    assert task_resp["token_totals"] == {"input_tokens": 4250, "output_tokens": 525}
     batch_turn = (await server.get(path + "/turns/turn_batch_root", headers=KEY)).json()
-    assert batch_turn["token_totals"] == {"input_tokens": 2100, "output_tokens": 210}
+    assert batch_turn["token_totals"] == {"input_tokens": 1200, "output_tokens": 120}
     ag_turn = (await server.get(path + "/turns/turn_ag", headers=KEY)).json()
     assert "token_totals" not in ag_turn
 
 
 def test_registered_only_deduplicates_exposed_sections():
     from app import tool_development as dev
-    for spec in (dev.SPEC,dev.SERVICE_SPEC):
+    for spec in (dev.SPEC,):
         summary=dev.guidance([spec],registered=True)
         assert dev.SDK_BOUNDARY not in summary
         assert dev.SDK_BOUNDARY in spec["description"]
@@ -155,7 +116,7 @@ def test_only_exact_defaults_deferred():
 @pytest.mark.asyncio
 async def test_selective_guide(server):
     from test_memory_edit import editor
-    from app import context_guides as g, markdown_edit, service_documents as docs
+    from app import context_guides as g, markdown_edit, document_ops as docs
     import json,asyncio
     call,signal,_=await editor(server)
     db=server.gateway.db
@@ -177,7 +138,7 @@ async def test_selective_guide(server):
 async def test_deferred_sdk_details(server):
     import json
     from app import tool_development as dev, tool_library as lib, tool_policy
-    for spec in (dev.SPEC,dev.SERVICE_SPEC):
+    for spec in (dev.SPEC,):
         wire=dev.advertised([spec,*lib.COMMON_SPECS])[0]
         assert len(wire["description"])<800 and wire["inputSchema"]==spec["inputSchema"]
         assert dev.advertised([spec])==[spec]

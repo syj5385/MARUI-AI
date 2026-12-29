@@ -146,14 +146,6 @@
                 android:tag="effect"
                 android:visibility="gone" />
             <include layout="@layout/view_composer" />
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:id="@+id/serviceNotice"
-                android:tag="muted"
-                android:text="@string/service_notice_text"
-                android:visibility="gone"
-                android:padding="16dp" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/attachMenu"

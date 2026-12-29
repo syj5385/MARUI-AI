@@ -7,7 +7,7 @@ import pytest
 from aiohttp import web
 
 from app import key_runner, tool_controller, tool_files, tool_history, tool_policy, tool_runtime, tool_schema
-from app.service_tools import ServiceTool, tool_spec
+from app.skill_runtime import Tool as ServiceTool, tool_spec
 from app.sheets_mcp_client import SheetsMcpError
 from test_gateway import KEY, OTHER, server, session
 
@@ -170,29 +170,6 @@ async def test_job_card_keeps_origin_after_later_turn(server):
         assert (await server.get(path+"/tool-jobs",headers=OTHER)).status_code==404
     finally:
         runtime.loop=None
-
-
-@pytest.mark.asyncio
-async def test_service_binding_and_mcp_identity(server):
-    db=server.gateway.db
-    async with db.tx():
-        await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,model,created_at,updated_at)
-            VALUES('rid','first','notes','test',0,0)""")
-        await db.run("INSERT INTO managed_service_profiles(registration_id) VALUES('rid')")
-        stamp=await tool_policy.service_stamp(db,"first","rid")
-        config=await tool_policy.settings(db,"first")
-    spec=tool_spec("mcp_1_read","read",{"type":"object"})
-    remote=ServiceTool(spec,None,("sheets","read","private_reference"))
-    mapping=await tool_policy.remember_remote(db,"first","rid",stamp,{"mcp_1_read":remote})
-    response=await server.get(LIB,headers=KEY)
-    assert "private_reference" not in response.text
-    assert mapping["mcp_1_read"]["id"] in response.text
-    dispatch=tool_policy.Dispatch(db,"first","service:rid",config,[spec],mapping,stamp)
-    assert await dispatch.valid(dispatch.bindings["mcp_1_read"])
-    async with db.tx():
-        await db.run("UPDATE managed_service_profiles SET revision=revision+1 WHERE registration_id='rid'")
-    assert not await dispatch.valid(dispatch.bindings["mcp_1_read"])
-    assert mapping["mcp_1_read"]["id"] not in (await server.get(LIB,headers=KEY)).text
 
 
 def test_limits_priority_and_schema():

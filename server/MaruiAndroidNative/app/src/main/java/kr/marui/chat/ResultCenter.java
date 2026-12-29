@@ -404,7 +404,7 @@ final class ResultCenter {
                 meter(detail,"Task Runner · 워크스페이스",disk,files,()->files(channel,"",false,0));
             });
             meter(p,"캐시 및 임시 데이터",cache,max,()->Page.confirm(a,
-                    "서비스 응답 캐시와 다시 생성할 수 있는 도구 색인을 비울까요?","비우기",
+                    "다시 생성할 수 있는 도구 색인을 비울까요?","비우기",
                     ()->p.save(()->api.post(STORAGE,obj("action","cache","confirm",true)),r->storage(p))));
             meter(p,"휴지통",trash,max,()->files(channel,"",true,0));
             if(data.optInt("skipped")>0) p.text("일부 보호 경로나 집계 한도를 넘은 항목은 제외했습니다.");
@@ -419,7 +419,7 @@ final class ResultCenter {
         detail.text("첨부 및 생성 파일 "+size(row.optLong("file_bytes")));
         detail.text("유지되는 예약 "+row.optInt("reservations")+"개");
         if(row.optBoolean("busy")||row.optBoolean("protected")){
-            detail.text(row.optBoolean("busy")?"작업 또는 승인 대기 중입니다.":"서비스 전용 대화입니다.");
+            detail.text(row.optBoolean("busy")?"작업 또는 승인 대기 중입니다.":"정리할 수 없는 대화입니다.");
             return;
         }
         if(row.optLong("file_bytes")>0)detail.action("첨부 정리",()->Page.confirm(a,

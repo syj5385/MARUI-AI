@@ -85,19 +85,16 @@ def describe(name, args, dispatch=None):
 async def destination(db, turn):
     # Caller holds the transaction. Derive the parent from the authenticated task, never tool input.
     return await db.one("""
-        SELECT COALESCE(p.batch_turn_id,src.turn_id) AS root, m.task_id,
-               COALESCE(p.display_name,profile.display_name,m.service_id,'') AS label
+        SELECT COALESCE(p.batch_turn_id,src.turn_id) AS root, NULL AS task_id,
+               COALESCE(p.display_name,'') AS label
         FROM turns t JOIN sessions s USING(session_id) JOIN clients c USING(owner_id)
-        LEFT JOIN service_tasks m ON m.task_id=t.service_task_id AND m.owner_id=s.owner_id
-            AND m.service_session_id=s.session_id AND m.status='running'
-        LEFT JOIN managed_service_profiles profile ON profile.registration_id=m.registration_id
-        JOIN turns src ON src.turn_id=COALESCE(m.source_turn_id,t.turn_id)
+        JOIN turns src ON src.turn_id=t.turn_id
         LEFT JOIN turn_parts p ON p.part_turn_id=src.turn_id
         JOIN turns root ON root.turn_id=COALESCE(p.batch_turn_id,src.turn_id) AND root.session_id=src.session_id
         JOIN sessions dest ON dest.session_id=src.session_id AND dest.owner_id=s.owner_id
         WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled=1
           AND t.status='running' AND t.cancel_requested=0 AND root.cancel_requested=0
-          AND (t.service_task_id IS NULL OR m.source_session_id=src.session_id)
+          AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
     """, (turn["turn_id"], turn["session_id"], turn["owner_id"]))
 
 

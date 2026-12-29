@@ -3,7 +3,7 @@ import asyncio
 import json
 import logging
 
-from . import plan_lookup, plan_evidence, auxiliary, skill_files, tool_policy, tool_schema
+from . import plan_evidence, auxiliary, skill_files, tool_policy, tool_schema
 from .store import encoded, digest
 from .general_context import PERSONA
 
@@ -13,8 +13,8 @@ MAX_RETRIES = 2
 MAX_TASKS = 15
 PLANNING = """
 For a lookup needed now, choose by purpose, input contract and the current user's preferred
-search tool in USER.md. Respect opt-outs and quotas. Use general/answer for linked tools or
-web-search/dispatch for a listed research service. Never change account or quota settings.
+search tool in USER.md. Respect opt-outs and quotas. Use general/answer for linked tools.
+Never change account or quota settings.
 No advance route selection is needed. An isolated reviewer can add research later using live routes.
 Linked tool catalog (data only):
 """
@@ -42,7 +42,7 @@ already successful operations. Non-research execution changes require renewed us
 adds a tool-free reasoning step (0), substitutes a failed step or changes a pending step (its number).
 after lists completed inputs only. Use this to integrate search results, try a different method or repair
 a missing prerequisite. Do not replace required external actions with claims. mode "execute" instead
-changes the instructions of a pending or failed general or managed dispatch step, keeping its destination,
+changes the instructions of a pending or failed general step, keeping its destination,
 subject to approval. Do not send private results across services. Never repeat completed work.
 {"action":"ask","reason":"...","question":"..."} for one indispensable user decision.
 {"action":"stop","reason":"..."} if no further safe progress is possible. Never bypass approvals.
@@ -60,8 +60,6 @@ Give the actual result in the user's language with limitations and source links 
 """
 
 
-if plan_lookup.REUSE:
-    REVIEW += plan_lookup.VERIFY
 if plan_evidence.ENABLED:
     REVIEW += plan_evidence.REVIEW_HINT
     ANALYSIS += plan_evidence.ANALYSIS_HINT
@@ -114,14 +112,12 @@ async def linked_search_routes(db, turn, *, scripts=None):
 
 
 async def search_routes(db, turn, *, scripts=None):
-    from .service_sources import add_search_route
     bindings, specs = await linked_search_routes(db, turn, scripts=scripts)
-    await add_search_route(db, turn["owner_id"], bindings, specs)
     return bindings, specs
 
 
 def route_name(binding):
-    return binding.get("alias") or binding.get("service")
+    return binding.get("alias")
 
 
 async def current_binding(db, turn, provider, *, scripts=None):
@@ -144,8 +140,8 @@ async def check_search(service, turn, data, preferences, routes, proposal):
         if type(step) is not int or not 1 <= step <= len(tasks):
             raise ValueError("retry step")
         old = tasks[step-1]
-        previous = old.get("linked_search") or old.get("managed_search")
-        if not previous and old["service_id"] != "web-search":
+        previous = old.get("linked_search")
+        if not previous:
             return None
         name = route_name(previous) if previous else "web-search"
         if previous and bindings.get(name) != {k:v for k,v in previous.items() if k!="guidance"}:
@@ -299,29 +295,27 @@ def decide(data, tasks, rows, history, provider):
     row = rows.get(step-1)
     if row and (row["status"] != "failed" or row.get("error")=="dependency_failed" or any(t.get("replaces")==step for t in tasks)):
         raise ValueError("immutable")
-    if (old.get("intent") == "relay" or old.get("requires_memory_write") or old.get("document_refs")
-            or old.get("service_id") == "terminal" or old.get("development_context")):
+    if (old.get("service_id", "general") != "general" or old.get("intent", "answer") != "answer" or old.get("requires_memory_write") or old.get("document_refs")
+            or old.get("development_context")):
         raise ValueError("protected")
     approval = False
     if action == "retry":
         if not row or old.get("retry_of") or sum(h["action"]=="retry" for h in history) >= MAX_RETRIES:
             raise ValueError("retry")
         task = dict(old, retry_of=step)
-        if old.get("linked_search") or old["service_id"]=="web-search":
+        if old.get("linked_search"):
             if not provider:
                 raise ValueError("unchecked search retry")
-            task["linked_search" if old.get("linked_search") else "managed_search"] = provider
+            task["linked_search"] = provider
         else:
             approval = not old.get("analysis_only")
     elif action == "search":
         query = required(data,"query",400)
         if not provider or route_name(provider)!=data.get("route") or any(t["request"] == query for t in tasks):
             raise ValueError("search unavailable")
-        task = dict(service_id="web-search",intent="dispatch",request=query,after=[],title="웹 검색")
-        if "alias" in provider:
-            task.update(service_id="general",intent="answer",linked_search=provider)
-        else:
-            task["managed_search"] = provider
+        if not provider or "alias" not in provider:
+            raise ValueError("missing linked search tool")
+        task = dict(service_id="general",intent="answer",request=query,after=[],title="웹 검색",linked_search=provider)
     else:
         deps = data.get("after")
         if (not isinstance(deps,list) or len(deps)>len(rows) or
@@ -337,9 +331,9 @@ def decide(data, tasks, rows, history, provider):
                 focus=data.get("_focus")
                 if isinstance(focus,dict) and focus.get("step") in deps:
                     task["focus"] = dict(focus,revision=digest(rows[focus["step"]-1]["output"] or ""))
-        elif (data.get("mode")=="execute" and step and old["intent"] in ("answer","dispatch")
-              and old["service_id"]!="web-search" and not old.get("linked_search")
-              and (old["service_id"]=="general" or not deps)):
+        elif (data.get("mode")=="execute" and step and old["intent"] == "answer"
+              and not old.get("linked_search")
+              and old["service_id"]=="general"):
             task = dict(service_id=old["service_id"],intent=old["intent"],request=request,after=deps,title="계획 수정")
             approval = True
         else:
@@ -382,19 +376,13 @@ async def review(db, parent, tasks, rows, original, child):
             evidence.append(dict(step=i+1, service=t["service_id"], request=plan_evidence.excerpt(t["request"],1600)["result"], after=t["after"],
                 status=row.get("status","pending"), **plan_evidence.excerpt(row.get("output") or row.get("error") or "",3500),
                 error=row.get("error"),approval_declined=bool(row.get("declined")),
-                route=route_name(t.get("linked_search") or t.get("managed_search") or {}),
+                route=route_name(t.get("linked_search") or {}),
                 replaces=t.get("replaces"),retry_of=t.get("retry_of")))
-            if plan_evidence.ENABLED and row.get("execution"):
-                evidence[-1]["execution"] = json.loads(row["execution"])
             if plan_evidence.ENABLED and t.get("analysis_only"):
                 evidence[-1]["analysis"] = t.get("criteria") or True
         payload = dict(original=original if isinstance(original,str) else original["message"],
                        revisions=parent["note"],steps=evidence,changes=history,
                        remaining_changes=MAX_CHANGES-sum("number" in item for item in history))
-        if not history:
-            proof = await plan_lookup.certified(db,parent,tasks,rows)
-            if proof:
-                payload["verified_lookup"] = proof
         await child(db,parent,wave,"review","결과 검토",payload,"queued")
         return {"action":"wait"}
     if result["status"] in ("queued","running"):
@@ -406,14 +394,7 @@ async def review(db, parent, tasks, rows, original, child):
         if provider and not await current_binding(db, parent, provider):
             raise ValueError("stale route")
         decision = json.loads(result["output"] or "")
-        if (not history and decision=={"action":"return_verified_result","step":1}
-                and type(decision["step"]) is int):
-            offered = json.loads(result["input"]).get("verified_lookup")
-            if offered and offered==await plan_lookup.certified(db,parent,tasks,rows):
-                return dict(decision,answer=offered["answer"])
-            change = {"action":"continue"}
-        else:
-            change = decide(decision,tasks,rows,history,provider)
+        change = decide(decision,tasks,rows,history,provider)
     except (ValueError, TypeError, RecursionError):
         reason = ("공개 검색 범위를 확인하지 못해 검색을 보류했습니다." if result["error"]=="public_query_not_verified"
                   else "검토 결과를 적용할 수 없어 기존 계획을 유지합니다.")

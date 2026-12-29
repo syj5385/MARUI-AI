@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-    printf 'Usage: %s [create PURPOSE [--antigravity] [--shell] [--marui-execution] | list | remember-original | purge-revoked | revoke OWNER_ID | allow-antigravity OWNER_ID | deny-antigravity OWNER_ID | web-password]\n' "${0##*/}" >&2
+    printf 'Usage: %s [create PURPOSE [--antigravity] [--shell] | list | remember-original | purge-revoked | revoke OWNER_ID | allow-antigravity OWNER_ID | deny-antigravity OWNER_ID | web-password]\n' "${0##*/}" >&2
     exit 2
 }
 
@@ -30,7 +30,7 @@ case "$#" in
         shift 2
         for option do
             case "$option" in
-                --antigravity|--shell|--marui-execution) ;;
+                --antigravity|--shell) ;;
                 *) usage ;;
             esac
         done

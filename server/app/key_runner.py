@@ -25,7 +25,7 @@ CHAT_GUIDANCE = (
 ATTACHMENT_NOTE = (" Check attached_files and any preview_errors. Attachment does not confirm display. "
                    "Repair invalid cards before replying. Never repeat a write to retry display.")
 NAME = "ubuntu_runner_shell"
-SERVICE_SPEC = {
+SHELL_SPEC = {
     "name": NAME, "type": "function",
     "description": ("Run Bash as root inside the connected key’s Ubuntu guest, subject to the channel approval policy. The guest disk persists until the owner confirms a full reset in Task Runner status. Recheck dependencies after a reset. To attach generated or existing files to the user's conversation, "
                     "provide output_files with their workspace paths. For existing files omit script." + ATTACHMENT_NOTE),
@@ -39,7 +39,7 @@ SERVICE_SPEC = {
 
 
 SPEC = {
-    **SERVICE_SPEC,
+    **SHELL_SPEC,
     "description": ("Run Bash as root in the connected Ubuntu Runner at /workspace without shell or file "
                     "approval in general chat, including Plan. A user reset in Task Runner status erases this disk. Check files and packages before reuse. Disk changes persist. "
                     "Use output_files for regular files inside /workspace. Use printable basenames up to 180 characters without leading dot, colon or outer spaces. Duplicate downloads get numbered. Check attachment_errors. Omit script to attach existing files." + ATTACHMENT_NOTE),
@@ -68,12 +68,6 @@ async def channel_enabled(db, owner, channel):
     if not available(db, owner):
         return False
     async with db.lock:
-        if channel.startswith("service:"):
-            return bool(await db.one("""
-                SELECT 1 FROM managed_services m JOIN clients c USING(owner_id)
-                WHERE m.owner_id=? AND m.session_id=? AND m.enabled=1 AND m.ubuntu_runner=1
-                  AND c.enabled=1 AND c.runner_enabled=1
-            """, (owner, channel.removeprefix("service:"))))
         if channel != "general":
             return False
         row = await db.one("""
@@ -149,7 +143,7 @@ async def shell_with_files(db, owner, channel, arguments, cancel, export):
     if run_script and not isinstance(arguments.get("script"), str):
         return {"error": "invalid_runner_script"}
     if any(
-        not isinstance(path, str) or not path.isprintable() or not valid_name(Path(path).name,chat=not channel.startswith("service:"))
+        not isinstance(path, str) or not path.isprintable() or not valid_name(Path(path).name,chat=True)
         or ".." in Path(path).parts or (Path(path).is_absolute() and not path.startswith("/workspace/"))
         for path in paths
     ):
@@ -191,43 +185,10 @@ class SkillRunner:
         self.cancel = cancel
         self.timeout_seconds = timeout_seconds
 
-    def for_tool(self, skill_id, name, entry, sources):
-        from . import tool_history
-        scoped = copy.copy(self)
-        scoped.binding = (tool_history.script_id(self.owner, skill_id, name),
-                          tool_history.version(entry, {f["path"]:f["source"] for f in sources}))
-        return scoped
-
     async def run(self, source, arguments):
         return await self.workflow([{"path": "skill.py", "source": source}], arguments, None)
 
     async def workflow(self, files, arguments, operations):
-        if self.binding:
-            try:
-                if self.cancel.is_set() or not await channel_enabled(self.db,self.owner,self.channel):
-                    raise SheetsMcpError("runner_disconnected")
-                runtime = self.db.tool_runtime
-                sid = self.channel.removeprefix("service:")
-                proof=None
-                if operations is not None and self.channel.startswith("service:"):
-                    from . import vault
-                    script,auth,_=await vault.resolve_for_call(runtime.gateway,operations.bridge.turn,self.cancel,
-                        self.owner,sid,*self.binding,arguments["arguments"],"service:"+operations.bridge.registration_id)
-                    if auth:
-                        if auth["ask"]:
-                            req={"title":"서비스 계정 사용 승인 · "+script.name,"single_use":True,"vault_confirmation":True,
-                                 "details":auth["target"]+" · "+auth["alias"]}
-                            vault.require(await runtime.gateway.approvals.request(operations.bridge.turn,self.cancel,
-                                req,scope="general_other"),"tool_not_allowed")
-                        proof=auth["proof"]
-                item = await runtime.enqueue(self.owner, sid, *self.binding,
-                    arguments["arguments"] if operations is not None else arguments, uuid.uuid4().hex,
-                    background=False, operations=operations, timeout=self.timeout_seconds,
-                    expected=self.stamp, turn=self.turn, secret_proof=proof)
-                return await runtime.wait(item["job_id"],self.owner,self.cancel,detach=bool(self.turn and operations is None))
-            finally:
-                if operations is not None:
-                    await operations.close()
         process = None
         pending = []
         try:

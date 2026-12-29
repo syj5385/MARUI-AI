@@ -37,9 +37,8 @@ async def has_pending(db,sid):
         UNION ALL SELECT 1 FROM automation_messages a JOIN turns t USING(turn_id) LEFT JOIN schedule_outbox o USING(turn_id)
             WHERE t.session_id=? AND (a.ready IS NULL OR o.delivered=0)
         UNION ALL SELECT 1 FROM tool_jobs WHERE session_id=? AND finished IS NULL
-        UNION ALL SELECT 1 FROM service_tasks WHERE source_session_id=? AND status IN ('queued','running')
         UNION ALL SELECT 1 FROM chat_plans p JOIN turns t USING(turn_id) WHERE t.session_id=? AND p.phase NOT IN ('done','cancelled','summary_failed')
-        LIMIT 1""",(sid,)*5)
+        LIMIT 1""",(sid,)*4)
 
 
 async def detach(db,session):

@@ -27,8 +27,6 @@ COPYABLE_CLIENT_COLUMNS = (
     "shell_access",
     "service_development_access",
     "default_instructions",
-    "marui_execution",
-    "ledger_execution",
     "general_tool_approval_mode",
     "runner_enabled",
     "runner_disk_gib",
@@ -157,15 +155,6 @@ async def clone_key(
             ("workspace_permissions", ("rules",)),
             ("key_instruction_updates", ("revision",)),
             ("memory_language_settings", ("language",)),
-            (
-                "general_cache_settings",
-                (
-                    "enabled",
-                    "service_session_cache_enabled",
-                    "disabled_service_ids",
-                    "updated_at",
-                ),
-            ),
             ("general_model_settings", ("default_backend", "default_model", "default_reasoning_effort",
                                         "auxiliary_backend", "auxiliary_model", "auxiliary_reasoning_effort")),
             ("chat_attachment_settings", ("limit_mib",)),
@@ -173,8 +162,6 @@ async def clone_key(
             ("first_use_settings", ("operations",)),
             ("tool_development_settings", ("retries", "service_register")),
             ("tool_optimization_settings", ("policy", "next_run")),
-            ("service_tool_switch", ("enabled",)),
-            ("marui_routing_skills", ("policy",)),
             ("runner_channels", ("channel", "connected")),
             ("secure_targets", ("connection", "url", "scheme", "revision")),
             ("tool_media", ("connection", "mime")),
@@ -209,7 +196,6 @@ async def clone_key(
             ("skill_blobs", ("sha", "content")),
             ("skill_versions", ("skill_id", "revision", "origin", "stamp", "body", "changed", "reason")),
             ("client_skills", ("skills", "revision")),
-            ("client_service_skill_overrides", ("skill_id", "skill_json")),
         ):
             if not await _table_exists(db, table):
                 continue

@@ -67,3 +67,10 @@ def _atomic_write_text(path: Path, text: str) -> None:
         except OSError:
             pass
         raise
+
+
+CREDENTIAL = re.compile(r"(?i)\b(?:bearer\s+\S+|(?:password|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+|sk-[\w-]{16,})|://[^/\s]+:[^/\s]+@")
+
+
+def sensitive(text):
+    return any(pattern.search(text) for pattern in FORBIDDEN_PATTERNS) or bool(CREDENTIAL.search(text))

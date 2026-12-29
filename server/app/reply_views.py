@@ -25,10 +25,7 @@ document flow; avoid nested scroll panels, viewport-relative heights, fixed-heig
 For long collections prefer pagination or a show-more control. External assets, native actions, forms submissions and network calls are unavailable.
 In chat, these previews are called 시각화 카드. Keep one task in ONE card. Update its content in place
 for progress, errors, retries, results and repeat input. Never attach a duplicate companion HTML or simulate success.
-For a shared household expense input/upload card use ONLY a preview:true expense.marui.json containing exactly
-{"template":"shared_expense"}. The host handles the connected service, review, confirmation, readback and refresh.
-Do not claim a sheet write until verified. Never invent window.ledgerRunner or attach a separate Python bridge.
-For other custom action forms set "inline":true alongside html and actions. In a button click handler call
+For custom action forms set "inline":true alongside html and actions. In a button click handler call
 await window.marui.invoke("calculate",{value:String(value)}) to receive the result after host approval.
 Use await marui.loadState() and await marui.saveState(object) for small nonsecret JSON state (16 KiB).
 Restore on DOMContentLoaded, catch errors, disable pending submits, never auto-run actions on load.

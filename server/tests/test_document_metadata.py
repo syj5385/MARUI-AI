@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import document_metadata as meta, keys, service_documents, topic_search as search, schedules
+from app import document_metadata as meta, keys, document_ops, topic_search as search, schedules
 from app.general_context import MEMORY_GUIDE, journal_name
-from app.service_memory import MemoryError
+from app.memory_core import MemoryError
 from app.store import digest, encoded
 from test_gateway import server
 
@@ -50,7 +50,7 @@ async def test_dynamic_metadata_and_journal_exclusion(server):
     path="knowledge/k.md"
     async def save(*changes):
         async with db.tx():
-            return await service_documents.apply(db,owner,None,list(changes),"general","test")
+            return await document_ops.apply(db,owner,None,list(changes),"general","test")
     with pytest.raises(MemoryError):
         await save(dict(action="create",path=path,content="no header"))
     assert ctx.markdown(owner,path) is None
@@ -162,7 +162,7 @@ async def test_scoped_index_reconciles_on_commit(server,monkeypatch):
     name="preferences/32.md"
     async def change(**kw):
         async with db.tx():
-            await service_documents.apply(db,owner,None,[dict(path=name,expected_revision=digest(ctx.markdown(owner,name)),**kw)],"settings","test")
+            await document_ops.apply(db,owner,None,[dict(path=name,expected_revision=digest(ctx.markdown(owner,name)),**kw)],"settings","test")
     await change(action="update",content=note("수정","unique01234"))
     assert ctx.subject_index(owner,query="unique01234")[0]["file"]==name
     assert name not in [e['file'] for e in ctx.subject_index(other,query="unique01234")]

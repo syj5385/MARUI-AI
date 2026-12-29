@@ -23,7 +23,7 @@ async def offline(runtime, owner, payload, wheels):
     return env["run"](payload["input"])
 
 
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 @pytest.mark.parametrize("fault",["timeout","backend_unavailable","context_unavailable","empty_response"])
 async def test_first_failure_survives_repair(server,monkeypatch,channel,fault):
     flow=await context(server,channel)

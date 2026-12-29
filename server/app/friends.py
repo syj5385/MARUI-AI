@@ -109,7 +109,7 @@ async def load_client(db, owner_id: str):
     return await db.one(
         """SELECT owner_id, role, token_hash, purpose, display_name, enabled,
                   codex_access, antigravity_access, claude_access, shell_access,
-                  service_development_access, marui_execution, ledger_execution
+                  service_development_access
            FROM clients WHERE owner_id=? AND enabled=1""",
         (owner_id,),
     )

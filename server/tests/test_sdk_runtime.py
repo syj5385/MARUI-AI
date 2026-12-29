@@ -140,7 +140,7 @@ async def test_builtin_sdk_details_and_owner_policy(server):
     for name, item in original.items():
         assert item["kind"] == "builtin" and item["contract"] == caps.SDK[name]
         assert item["description"] and item["policy"]
-        assert ("관리형 서비스" in item["channels"]) == (name in caps.SERVICE)
+        assert "관리형 서비스" not in item["channels"]
         assert item["first_use"] == (name.startswith("gateway.file.") or name == "gateway.network")
     assert (await server.put("/v1/tool-library/first-use", headers=KEY, json=["gateway.progress"])).is_success
     changed = await catalog(KEY)

@@ -14,7 +14,6 @@ from cryptography.fernet import Fernet
 
 from . import memory_language
 from .general_context import AGENTS, GeneralContextStore, SHARED_REVISIONS, merge_shared_rules
-from .routing_skill import INSTALL_POLICY
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 TERMINAL = {"completed", "failed", "cancelled", "timed_out", "unknown"}
@@ -877,11 +876,6 @@ class Store:
                 await self.db.execute("ALTER TABLE clients ADD COLUMN token_ciphertext BLOB")
             if version < 11:
                 await self.db.execute("ALTER TABLE turns ADD COLUMN marui_policy TEXT")
-                await self.db.execute("""
-                    INSERT INTO marui_routing_skills (owner_id, policy)
-                    SELECT owner_id, ? FROM clients WHERE enabled=1 AND marui_execution=1
-                    ON CONFLICT(owner_id) DO NOTHING
-                """, (INSTALL_POLICY.model_dump_json(),))
             if version < 12:
                 await self.db.execute("ALTER TABLE sessions ADD COLUMN service_connection_id TEXT REFERENCES service_connections ON DELETE SET NULL")
             if version < 13:
@@ -896,18 +890,6 @@ class Store:
                 await self.db.execute("ALTER TABLE sessions ADD COLUMN service_tool_signature TEXT")
                 await self.db.execute("ALTER TABLE service_tasks ADD COLUMN route_intent TEXT NOT NULL DEFAULT 'legacy'")
             if version < 17:
-                from .managed_services import normalize_mcp_bindings
-                # Skill overrides are migrated once, with their owner, at version 37.
-                for row in await self.all("""
-                    SELECT p.registration_id, p.mcp_bindings, m.mcp_connection_ref
-                    FROM managed_service_profiles p
-                    JOIN managed_services m USING (registration_id)
-                """):
-                    normalized = normalize_mcp_bindings(row["mcp_bindings"], row["mcp_connection_ref"])
-                    await self.db.execute(
-                        "UPDATE managed_service_profiles SET mcp_bindings=? WHERE registration_id=?",
-                        (encoded(normalized), row["registration_id"]),
-                    )
                 await self.db.execute("PRAGMA user_version=17")
             if version < 18:
                 from .skill_runtime import TERMINAL_SKILL_ID, terminal_skill
@@ -1240,10 +1222,6 @@ class Store:
             await recover(self)
             self.rollback_actions = ExitStack()
             self.document_commits = []
-            if not await self.one("SELECT 1 FROM migration_markers WHERE name='result-inbox-v1'"):
-                from .service_workspace import upgrade_document_guidance
-                await upgrade_document_guidance(self)
-                await self.run("INSERT INTO migration_markers VALUES('result-inbox-v1')")
             # Older databases only acquire the referenced columns during migration above.
             await self.run("""CREATE TRIGGER IF NOT EXISTS invalidate_execution_permissions
                 AFTER UPDATE OF enabled,role ON clients
@@ -1263,6 +1241,10 @@ class Store:
                 from .migrate_v57 import migrate
                 await migrate(self)
                 await self.run("PRAGMA user_version=57")
+            if not await self.one("SELECT 1 FROM migration_markers WHERE name='general-only-v1'"):
+                from .retire_channels import retire
+                await retire(self)
+                await self.run("INSERT INTO migration_markers VALUES('general-only-v1')")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")
                 or await self.one("SELECT 1 FROM android_devices LIMIT 1")
@@ -1347,6 +1329,23 @@ class Store:
                     document_files.publish(self, context.scope(owner_id), {name: raw}, {name: updated})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
                            (owner_id, revision))
+        if "general-only-guidance-v1" not in revisions:
+            context = self.general_context
+            for name in (gc.AGENTS, *gc.INSTRUCTION_DOCUMENTS):
+                raw = context.markdown(owner_id, name)
+                if not raw:
+                    continue
+                lines = []
+                for line in raw.splitlines(keepends=True):
+                    text = line.rstrip("\r\n")
+                    updated = gc.RETIRED_GUIDANCE.get(digest(text), text)
+                    if updated or not text:
+                        lines.append(updated + line[len(text):])
+                content = "".join(lines)
+                if content != raw:
+                    document_files.publish(self, context.scope(owner_id), {name: raw}, {name: content})
+            await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
+                           (owner_id, "general-only-guidance-v1"))
         pending = dict(SHARED_REVISIONS)
         for item in applied:
             pending.pop(item["revision"], None)

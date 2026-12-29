@@ -23,7 +23,7 @@ async def recover(runtime,job,arguments,error):
     chat=channel in tool_policy.CHAT_CHANNELS
     turn=dict(owner_id=owner,session_id=sid,turn_id=job["turn_id"],backend=job["backend"])
     if not chat:
-        turn["managed_service_id"]=channel.removeprefix("service:")
+        raise SheetsMcpError("tool_not_allowed")
     signal=getattr(runtime.gateway,"cancel_signals",{}).get(job["turn_id"],asyncio.Event())
     flow=dev.Development(runtime.gateway,turn,signal)
 
@@ -48,12 +48,11 @@ async def recover(runtime,job,arguments,error):
         else:
             require(await dev.author(db,owner,item)=="ai" and
                     await skill_history.origin(db,owner,item.skill["id"])=="tool")
-            require(skill_edits.linked(config,ch,item) if chat else item.skill["id"] in linked)
+            require(skill_edits.linked(config,ch,item))
         require(item.version==job["version"] and item.entry.get("operations") and item.entry.get("tests")
                 and not item.shared and len(item.manifest)==1 and not item.entry.get("includes"))
         if chat:
             _,_,root,_=await skill_edits.context(flow)
-            require(not await skill_edits.shared(db,owner,item.skill["id"]))
             require(not await db.one("SELECT 1 FROM skill_denials WHERE root=? AND skill_id=?",(root,item.skill["id"])))
         if vault.fields(item):
             await vault.check_job(db,current,item,arguments)
@@ -89,18 +88,13 @@ async def recover(runtime,job,arguments,error):
         require(rebuilt and rebuilt.version==candidate.version)
         async with db.tx():
             await guard()
-            if local and chat:
+            if local:
                 await session_skills.save(db,owner,sid,channel,candidate.skill,"repair",original.skill)
                 await vault.expire_reactivated(db,owner,candidate)
-            elif local:
-                await session_tools.replace(flow,candidate,dict(action="repair",tool_id=tid,version=original.version),
-                                            await tool_policy.settings(db,owner),channel,stamp[3][1][candidate.name],
-                                            completed_job=job["job_id"])
             else:
                 catalog["skills"]=[candidate.skill if s["id"]==candidate.skill["id"] else s
                                    for s in catalog["skills"]]
                 await dev.publish(db,owner,catalog,candidate,"repair")
-            await db.run("DELETE FROM service_response_cache WHERE owner_id=?",(owner,))
         status="verified"
         return "sdk_repair"
     except SheetsMcpError as exc:

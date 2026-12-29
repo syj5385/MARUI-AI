@@ -201,46 +201,6 @@ async def test_denied_approval_blocks_replay(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_managed_search_added_after_first_plan(server,monkeypatch):
-    from pathlib import Path
-    from app import web_research
-    from app.service_tools import skill_package
-    from app.builtin_skills.web_search.scripts.public_web import run
-
-    async def workflow(_,files,job,operations):
-        return await run(job,lambda action,**kwargs: operations(action,kwargs))
-
-    async def offline(target):
-        if target.host == "www.bing.com":
-            return str(target),"application/rss+xml","<rss><channel><item><link>https://example.org/contact</link></item></channel></rss>"
-        return "https://example.org/contact","text/html","<title>시험 기관</title><p>시험 기관 주소는 서울시 중구입니다.</p>"
-
-    monkeypatch.setattr("app.key_runner.SkillRunner.workflow",workflow)
-    monkeypatch.setattr(web_research,"download",offline)
-    db=server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE clients SET runner_enabled=1 WHERE owner_id='first'")
-    skill=skill_package(None,"web-search",Path(web_research.__file__).parent/"builtin_skills/web_search")
-    saved=await server.put("/v1/skills",headers=KEY,json={"revision":0,"skills":[skill]})
-    path=await session(server)
-    initial=await server.post(path+"/chat",headers=KEY,json={"message":"test-approved-plan","plan_mode":True})
-    url=path+"/turns/"+initial.json()["turn_id"]
-    plan=await wait_plan(server,url,"approval")
-    managed=await server.post("/v1/managed-services",headers=KEY,json={
-        "service_id":"web-search","model":"test","display_name":"공개 조회","ubuntu_runner":True,
-        "skill_ids":[saved.json()["skills"][0]["id"]]})
-    assert managed.status_code==201
-    seen=intercept(monkeypatch,[dict(action="search",route="web-search",reason="공개 자료 확인",query="시험 기관 공식 주소 확인")])
-    reply=await server.post(url+"/plan",headers=KEY,json={"action":"approve","revision":plan["plan"]["revision"]})
-    assert reply.is_success
-    result=await wait_plan(server,url,"done")
-    assert seen[0]["search_routes"][0]["name"]=="web-search"
-    assert result["plan"]["step_statuses"]==["completed","completed"],result
-    assert result["plan"]["deliveries"][0]["request"]=="시험 기관 공식 주소 확인"
-    assert len(seen)==2
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("changed", ["profile","version","account","disabled","key","session"])
 async def test_stale_or_foreign_route_blocked(server,monkeypatch,changed):
     db=server.gateway.db

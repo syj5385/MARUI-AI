@@ -9,8 +9,7 @@ from .store import encoded
 async def origin(db, turn):
     """Resolve a service/plan step to its actual human request. Caller holds DB lock."""
     if turn.get("managed_service_id") or turn.get("service_connection_id") or turn.get("service_task_id") or turn.get("marui_request_id"):
-        from .service_documents import delegated_origin
-        return await delegated_origin(db, turn)
+        raise ValueError("invalid_document_origin")
     return await db.one(
         """
         SELECT src.turn_id,src.ordinal,src.session_id,COALESCE(prior.input,src.input) AS input,s.context_start,
@@ -107,7 +106,7 @@ async def source(db, src, ref, catalog):
 
 
 async def selected(db, turn, task):
-    from .development import sensitive
+    from .memory_core import sensitive
 
     src = await origin(db, turn)
     if not src:

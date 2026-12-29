@@ -16,7 +16,7 @@
 | GET /v1/models | 없음 | `{"object":"list","data":[{"id":"<actual-model>","object":"model","created":0,"owned_by":"openai"}]}` |
 | POST /v1/chat/completions | 아래 Completion | 200 JSON 또는 OpenAI SSE |
 | POST /v1/sessions | 아래 SessionCreate | 201 Session |
-| GET /v1/sessions | 선택 `status`, `backend`, `limit`, `offset`, `marui_only` | 200 Page of Session |
+| GET /v1/sessions | 선택 `status`, `backend`, `limit`, `offset` | 200 Page of Session |
 | GET S | 없음 | 200 Session과 `current_turn` |
 | PATCH S | 필수 `name` 문자열 또는 null | 200 Session |
 | POST S/chat | 아래 SessionChat | 200 Turn 또는 SSE, async는 202 Turn |
@@ -32,24 +32,6 @@
 | GET /v1/metrics | 선택 `format=json\|csv`, 기본 json | 200 최근 10,000건까지 집계 및 해당 행 |
 | GET /metrics | 운영자 키 | 200 Prometheus 텍스트 |
 | GET /openapi.json | Bearer 키 | 200 OpenAPI 문서 |
-
-### 마루이 외부 실행
-
-관리 화면에서 **외부 기기에서의 실행**을 허용한 Gateway 키로 사용합니다.
-
-- `GET /v1/sessions?marui_only=true`는 이 키로 등록된 마루이 대화만 최근 연결 순으로 반환합니다. 이미 세션 ID를 알고 있다면 `GET S`로 해당 대화만 확인합니다.
-- `marui_execution: true`는 앱이 대화를 등록했고 키에 외부 실행 권한이 있다는 뜻입니다. `marui_online: true`는 Gateway가 최근 30초 이내에 앱 연결을 확인했다는 뜻입니다. 외부 앱은 온라인인 세션을 실행 대상으로 표시할 수 있습니다.
-- `status`는 LLM 대화 상태입니다. `active`와 `idle`은 전송 가능 상태이며, `closed`와 `expired`는 재개가 필요합니다. 마루이 앱은 외부 요청 처리 중 세션 재개가 필요하면 기존 세션을 자동으로 재개합니다.
-
-- `POST S/marui/requests`에 `{"request_id":"<UUID>","message":"거실 조명 꺼줘"}`를 보내면 202와 요청 상태를 받습니다. 같은 요청을 재전송할 때는 같은 UUID를 사용합니다.
-- `GET S/marui/requests/{request_id}`에서 상태를 확인합니다. `queued`와 `running`은 진행 중이며, `completed` 또는 `failed`의 `reply`에 결과가 들어갑니다.
-- 마루이 앱은 같은 키로 `POST S/marui/claim`에서 요청을 인수하고, `POST S/marui/requests/{request_id}/result`로 결과를 돌려줍니다. 앱이 인수한 요청은 자동으로 다시 인수되지 않습니다.
-
-### 연결되지 않은 대화에서 자동 전달
-
-외부 실행 권한이 있는 키의 일반 웹 대화에서는 모델이 명시적인 스마트홈 요청을 판별합니다. 같은 키의 온라인 세션 중 다른 요청을 처리하지 않는 `active` 세션을 우선 선택합니다. 여러 활성 후보가 있으면 가장 최근에 연결된 한 곳을 사용합니다. 활성 후보가 없으면 온라인 `idle` 또는 `expired` 세션 중 가장 최근에 사용한 한 곳을 재개합니다. 재개에 성공하고 앱이 여전히 온라인일 때만 전달합니다. `closed`와 `unavailable` 세션은 후보에서 제외합니다.
-
-Bearer API 클라이언트는 연결되지 않은 세션에 `POST S/chat`으로 `{"message":"거실 조명 켜줘","marui_auto_route":true}`를 보내 자동 전달을 사용할 수 있습니다. 웹에서도 일반 대화 요청에 `marui_auto_route: false`를 보낼 수 있는 클라이언트는 자동 전달을 건너뜁니다. 전달되면 원래 턴 응답의 `marui_forward`에 대상 `session_id`, `request_id`, 전달 상태가 포함됩니다. 비동기 실행 상태는 대상 세션의 `GET S/marui/requests/{request_id}`에서 확인하며, 원래 턴을 다시 조회하면 완료된 실행 결과도 볼 수 있습니다.
 
 **SessionCreate**의 필드는 모두 선택입니다. `name`은 최대 120자, `model`은 실제 모델 ID 또는 기본값 `codex` 별칭, `instructions`는 최대 32,000자의 지시, `reasoning_effort`는 null 또는 모델이 지원하는 `none|minimal|low|medium|high|xhigh|max`입니다. `ttl_seconds`는 1–604800 범위이며 배포 기본값은 3600입니다.
 

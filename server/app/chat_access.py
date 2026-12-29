@@ -18,13 +18,6 @@ async def access(db,turn,*,config=None):
     rid=row["managed_service_id"]
     if rid != turn.get("managed_service_id"):
         raise SheetsMcpError("tool_binding_changed")
-    if config is None:
-        config = await tool_policy.execution_settings(db, owner, rid)
-    channel = tool_policy.execution_channel(row)
     if rid:
-        link=await db.one("""SELECT p.skill_ids FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
-            WHERE m.owner_id=? AND m.registration_id=? AND m.session_id=? AND m.enabled AND m.ubuntu_runner""",
-            (owner,rid,turn["session_id"]))
-        if not link or not row["runner_enabled"] or not config["service_enabled"] or not (row["role"]=="operator" or row["service_development_access"]):
-            raise SheetsMcpError("runner_disconnected")
-    return config,channel,json.loads(link["skill_ids"]) if rid else None
+        raise SheetsMcpError("tool_not_allowed")
+    return (config if config is not None else await tool_policy.general_settings(db, owner)), "general", None

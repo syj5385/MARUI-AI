@@ -19,8 +19,8 @@ GUIDANCE = (
     "claim final success, repeat unchanged reports, wait just to report, or include reasoning, private "
     "instructions, credentials, raw records, commands or tool output. Only describe this request. "
     "In general, Plan and delegated work, the original chat keeps accepted current updates and tool names in expandable 작업 내역. Before using a custom tool or runner in multi-step work, report its concrete purpose in plain words when the tool name alone is unclear. Never include private details or repeat the tool list. A call or receipt is not proof of effect. Check actual results and report failures or uncertainty without replaying writes. The UI already shows elapsed time and job stages. Report new facts, not timer updates; send completed and total together only for measured units. If a report is rejected, omit sensitive details and continue the task. The Gateway relays delegated work automatically; "
-    "do not poll, repeat the request or invent service updates. "
-    "In interactive general, Plan and managed service turns the Gateway asks the owner "
+    "do not poll, repeat the request or invent updates. "
+    "In interactive general and Plan turns the Gateway asks the owner "
     "on a card after the execution budget (default 15 minutes per step) and after every 10-minute "
     "extension. Do not ask for time in text, grant time, or restart work. A card expires after "
     "5 minutes. Denial or expiry ends the step. Check existing results before resuming any later request. "
@@ -85,14 +85,13 @@ async def publish(db, turn, signal, arguments):
 
 async def snapshot(db, root):
     rows = await db.all("""
-        SELECT r.payload,r.label,r.updated_at,r.task_id,t.status,m.status AS service_status
+        SELECT r.payload,r.label,r.updated_at,r.task_id,t.status
         FROM work_reports r JOIN turns t USING(turn_id)
-        LEFT JOIN service_tasks m ON m.task_id=r.task_id
         WHERE r.root_id=? ORDER BY r.updated_at DESC
     """, (root,))
     return [{**json.loads(r["payload"]), "label": r["label"], "updated_at": r["updated_at"],
              "task_id": r["task_id"], "active": r["status"] == "running" and
-             (not r["task_id"] or r["service_status"] == "running")} for r in rows]
+             not r["task_id"]} for r in rows]
 
 
 async def job_stage(db, job, stage):

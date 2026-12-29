@@ -131,11 +131,12 @@ async def test_limits_and_choice(server,monkeypatch):
 
 async def test_service_card_target_and_script_controls():
     from app.interactive_view import View
-    view=View.model_validate({"actions":[{"id":"ask","label":"서비스 요청","service_id":"assistant","message":"요약"},
+    with pytest.raises(ValueError):
+        View.model_validate({"actions":[{"id":"ask","label":"서비스 요청","service_id":"assistant","message":"요약"}]})
+    view=View.model_validate({"actions":[
       {"id":"code","label":"결과 조회","python":"def run(args): return {}"}],
       "stream":{"label":"라이브","tool_id":"skill."+"b"*64,"version":"c"*64,"arguments":{"stream":"video"}}})
-    assert "python" not in view.controls()["actions"][1]
-    assert view.actions[0].service_id=="assistant"
+    assert "python" not in view.controls()["actions"][0]
     with pytest.raises(ValueError):
         View.model_validate({"actions":[{"id":"a","label":"test","service_id":"service","message":"text","python":"code"}]})
 

@@ -54,16 +54,6 @@ async def test_management_exchange(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_service_cannot_manage_key(server,monkeypatch):
-    flow,ref=await linked(server,monkeypatch,"service")
-    ok,raw=await flow.call(dict(ref,action="history"))
-    assert ok and json.loads(raw)["current"]==ref["version"]
-    assert all(set(entry)=={"version","reason","changed_at"} for entry in json.loads(raw)["items"])
-    for action in ("configure","optimize","export","import","archive","usage","restore"):
-        assert not (await flow.call(dict(ref,action=action)))[0]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("channel",["general"])
 async def test_bounded_inference(server,monkeypatch,channel):
     from app import auxiliary as helpers,tool_capabilities
@@ -111,13 +101,6 @@ async def test_restore_after_approval(server,monkeypatch):
     assert ok,reply
     saved=await skill_files.load(flow.db,"first")
     assert tool_history.target("first",saved,ref["tool_id"]).version==ref["version"]
-
-
-@pytest.mark.asyncio
-async def test_service_sdk_discovery_matches_policy(server):
-    flow=await context(server,"service")
-    sdk=(await flow.handle({"action":"requests"}))["sdk"]
-    assert "gateway.ai.infer" in sdk and "gateway.card" not in sdk and "gateway.file.read" not in sdk
 
 
 @pytest.mark.asyncio
@@ -171,7 +154,7 @@ def test_source_pages_exclude_other_tools_in_package():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_session_source_and_promotion(server,monkeypatch,channel):
     import asyncio
     from app import tool_development as dev, skill_files, tool_history
@@ -323,7 +306,7 @@ async def test_session_promotion_preserves_vault_with_review(server,monkeypatch)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_promote_under_distinct_library_name(server,monkeypatch,channel):
     from app import tool_development as dev,skill_files,tool_history
     flow=await context(server,channel)

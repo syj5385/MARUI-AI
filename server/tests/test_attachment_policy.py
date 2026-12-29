@@ -90,8 +90,6 @@ async def test_fifty_mib_recall_and_limits(server):
     assert (await server.post(path+"/chat",headers=KEY,json=dict(message="x",attachments=eleven))).is_success
     five=[dict(kind="image",name="photo.jpg",frames=["/9j//9k="])]*5
     assert (await server.post(path+"/chat",headers=KEY,json=dict(message="x",attachments=five))).is_success
-    with pytest.raises(chat_uploads.UploadError):
-        chat_uploads.prepare([Attachment(**eleven[0])]*5,service=True)
 
 
 @pytest.mark.asyncio
@@ -226,7 +224,7 @@ async def test_web_budget_and_unreadable_file(server):
     assert (await server.post("https://test/v1/browser/login", headers=KEY | browser)).is_success
     url = "https://test/v1/settings/general"
     assert (await server.put(url+"/attachment-limit",headers=browser,json={"attachment_limit_mib":3})).is_success
-    r = await server.put(url,headers=browser,json={"service_cache_enabled":False})
+    r = await server.put(url,headers=browser,json={})
     assert r.json()["attachment_limit_mib"] == 3
     bad = dict(kind="document",name="bad.pdf",data=base64.b64encode(b"\0not a PDF").decode())
     r = await server.post("https://test"+path+"/chat", headers=browser,

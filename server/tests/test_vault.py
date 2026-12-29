@@ -90,14 +90,6 @@ async def test_service_isolation_change_and_revocation(tmp_path,monkeypatch):
     await db.open()
     try:
         o,s=await install(db)
-        async with db.tx():
-            for rid in ["living","office"]:
-                await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds)
-                    VALUES(?,?,'test','idle',0,0,0,3600)""",(rid,o))
-                await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at,ubuntu_runner)
-                    VALUES(?,?,?,?,'test',0,0,1)""",(rid,o,rid,rid))
-                await db.run("INSERT INTO managed_service_profiles(registration_id,skill_ids) VALUES(?,?)",
-                             (rid,json.dumps([s.skill["id"]])))
         raw={"username":"fake","password":"fake-only"}
         item=(await modify(db,o,"bind",**binding(s),values=raw,label="shared"))["item"]
         with pytest.raises(InvalidToken):
@@ -106,14 +98,12 @@ async def test_service_isolation_change_and_revocation(tmp_path,monkeypatch):
         stale=await vault.catalog(db,o)
         for rid in ["living","office"]:
             opts=binding(s)|dict(scope="service:"+rid,mode="conditional",conditions={"field":"device","equals":"cam"})
-            await modify(db,o,"bind",**opts,item=item)
-            assert not (await vault.resolve(db,o,s,args,"service:"+rid))["ask"]
-            with pytest.raises(SheetsMcpError):await vault.resolve(db,o,s,args,"service:"+rid,schedule=True)
+            with pytest.raises(SheetsMcpError):
+                await modify(db,o,"bind",**opts,item=item)
+            await modify(db,o,"bind",**binding(s,"other"),item=item)
         with pytest.raises(SheetsMcpError,match="vault_changed"):
             await vault.change(db,o,dict(revision=stale["revision"],action="delete",confirm=True,item=item))
-        async with db.tx():await db.run("DELETE FROM managed_services WHERE registration_id='living'")
         with pytest.raises(SheetsMcpError):await vault.resolve(db,o,s,args,"service:living")
-        assert (await vault.resolve(db,o,s,args,"service:office"))["item"]==item
         async with db.tx():await skill_files.save(db,o,2,[],notify=False)
         data=await vault.catalog(db,o)
         assert not data["links"] and data["items"][0]["id"]==item
@@ -232,18 +222,11 @@ async def test_move_vault_link_requires_fresh_revision_and_free_destination(tmp_
             with pytest.raises(SheetsMcpError,match=error):
                 await modify(db,owner,"bind",**binding(script,target),item=item,edit_link=revision,confirm=True)
             assert await vault.catalog(db,owner)==original
-        async with db.tx():
-            await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds)
-                VALUES('svc',?,'test','idle',0,0,0,3600)""",(owner,))
-            await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at,ubuntu_runner)
-                VALUES('svc',?,'svc','svc','test',0,0,1)""",(owner,))
-            await db.run("INSERT INTO managed_service_profiles(registration_id,skill_ids) VALUES('svc',?)",
-                         (json.dumps([script.skill["id"]]),))
-        change=binding(script,"new")|dict(scope="service:svc",mode="ask",edit_link=link["revision"],confirm=True)
+        change=binding(script,"new")|dict(scope="chat",mode="ask",edit_link=link["revision"],confirm=True)
         await modify(db,owner,"bind",**change,item=item)
         data=await vault.catalog(db,owner)
-        assert {(l["target"],l["scope"]) for l in data["links"]}=={("other","chat"),("new","service:svc")}
-        assert (await vault.resolve(db,owner,script,{"device":"new"},"service:svc"))["ask"]
+        assert {(l["target"],l["scope"]) for l in data["links"]}=={("other","chat"),("new","chat")}
+        assert (await vault.resolve(db,owner,script,{"device":"new"},"chat"))["ask"]
         with pytest.raises(SheetsMcpError,match="credential_required"):
             await vault.resolve(db,owner,script,{"device":"cam"},"general")
     finally:

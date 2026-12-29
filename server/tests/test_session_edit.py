@@ -6,7 +6,6 @@ import pytest
 
 from app import skill_files, tool_development as dev, tool_policy, tool_testing, vault, key_runner
 from app.sheets_mcp_client import SheetsMcpError
-from app.skill_bridge import SkillBridge
 from test_gateway import server
 from test_tool_development import context, ARGS
 from test_vault import candidate, modify
@@ -26,7 +25,7 @@ async def checked(flow, action, handle, error=None, **kw):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_session_repair_and_management(server,monkeypatch,channel):
     flow=await context(server,channel)
     db,sid=flow.db,flow.turn["session_id"]
@@ -86,14 +85,12 @@ async def test_session_repair_and_management(server,monkeypatch,channel):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_local_network_repair_vault_and_approval(server,monkeypatch,channel):
     flow=await context(server,channel)
     db,sid=flow.db,flow.turn["session_id"]
     service=channel=="service"
     ch="service:rid" if service else "chat"
-    flow.bridge=SkillBridge(db,flow.gateway.memory,{},flow.gateway.session_lock,"first","rid",flow.turn,None,None)
-    flow.bridge.gateway=flow.gateway
     monkeypatch.setattr(key_runner,"available",lambda *args:True)
     async def approve(*a,**kw):
         return True
@@ -127,7 +124,6 @@ async def test_local_network_repair_vault_and_approval(server,monkeypatch,channe
         patches.setattr(db.tool_runtime,"loop",SimpleNamespace(done=lambda:False))
         if service:
             script=(await flow._stored_scripts(ch))[0]
-            bound=flow.bridge.bind(script.skill["id"],["gateway.network"])
             assert script.skill["id"] in json.loads((await bound.active_service())["skill_ids"])
         assert await checked(flow,"run",new,arguments={"device":"fixture"})=={"ok":True}
     job,=await db.all("SELECT * FROM tool_jobs")
@@ -165,29 +161,7 @@ async def test_repair_failed_and_concurrent(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_service_session_capacity_and_legacy_execution(server,monkeypatch):
-    flow=await context(server,"service")
-    db=flow.db
-    async def verify(*a):pass
-    monkeypatch.setattr(tool_testing,"verify",verify)
-    first=None
-    for i in range(21):
-        fresh=dev.Development(server.gateway,flow.turn,flow.signal)
-        await fresh.handle({"action":"search"})
-        item=await fresh.handle(dict(ARGS,name=f"test_{i}",scope="session"))
-        first=first or item
-    await db.run("DELETE FROM temporary_scripts")
-    results=await fresh.handle({"action":"search"})
-    assert sum(item.get("scope")=="session" for item in results["tools"])==21
-    async def wait(*a,**kw):return {"sum":4}
-    with monkeypatch.context() as patches:
-        patches.setattr(db.tool_runtime,"loop",SimpleNamespace(done=lambda:False))
-        patches.setattr(db.tool_runtime,"wait",wait)
-        assert await checked(fresh,"run",first,arguments={"n":2})=={"sum":4}
-    assert (await db.one("SELECT channel FROM tool_jobs"))["channel"]=="service:rid"
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 @pytest.mark.parametrize("outcome",["renew","deny","stale","cancel","library","timeout","timeout_changed"])
 async def test_repair_pauses_for_browser_vault_decision(server,monkeypatch,channel,outcome):
     from test_gateway import KEY, OTHER, CHAT_COOKIE
@@ -203,8 +177,6 @@ async def test_repair_pauses_for_browser_vault_decision(server,monkeypatch,chann
     async def verify(*a,**kw):pass
     monkeypatch.setattr(tool_testing,"verify",verify)
     monkeypatch.setattr(key_runner,"available",lambda *a:True)
-    flow.bridge=SkillBridge(db,flow.gateway.memory,{},flow.gateway.session_lock,"first","rid",flow.turn,None,None)
-    flow.bridge.gateway=flow.gateway
     await flow.handle({"action":"search"})
     args=candidate()
     async def install(*a,**kw):return True
@@ -324,15 +296,13 @@ async def test_repair_pauses_for_browser_vault_decision(server,monkeypatch,chann
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_blocked_call_continues_once_after_link_renewal(server,monkeypatch,channel):
     from test_gateway import KEY, CHAT_COOKIE
     from test_execution_approval import wait_card, decide
     flow=await context(server,channel)
     db,sid=flow.db,flow.turn["session_id"]
     scope="service:rid" if channel=="service" else "chat"
-    flow.bridge=SkillBridge(db,flow.gateway.memory,{},flow.gateway.session_lock,"first","rid",flow.turn,None,None)
-    flow.bridge.gateway=flow.gateway
     async def verify(*a,**kw):pass
     async def allow(*a,**kw):return True
     async def wait(*a,**kw):return {"ok":True}
@@ -373,51 +343,20 @@ async def test_blocked_call_continues_once_after_link_renewal(server,monkeypatch
 
 
 def test_vault_renewal_guidance():
-    from app import secure_actions, tool_library, development
+    from app import secure_actions, tool_library
     from app.general_context import SHARED_RULES
     rule,=[r for r in SHARED_RULES if "vault_reapproved" in r]
     assert "재승인하고 계속" in rule
-    for tools in ([dev.SPEC],[dev.SERVICE_SPEC],[secure_actions.SPEC],tool_library.COMMON_SPECS):
+    for tools in ([dev.SPEC],[secure_actions.SPEC],tool_library.COMMON_SPECS):
         assert "vault_reapproved" in dev.guidance(tools)
         assert any("재승인하고 계속" in s["description"] for s in tools)
-    assert "vault_reapproved" in development.AGENT
     expired,=[r for r in SHARED_RULES if "vault_review_expired" in r]
     assert "연결만 재승인" in expired and "별도" in expired
-    for tools in ([dev.SPEC],[dev.SERVICE_SPEC],[secure_actions.SPEC],tool_library.COMMON_SPECS):
+    for tools in ([dev.SPEC],[secure_actions.SPEC],tool_library.COMMON_SPECS):
         assert "연결만 재승인" in dev.guidance(tools)
         assert any("vault_review_expired" in s["description"] for s in tools)
-    assert "연결만 재승인" in development.AGENT
     assert len([r for r in SHARED_RULES if "카드의 ‘기술 정보’" in r]) == 1
-    assert "기술 정보" in development.AGENT and "새로고침" in development.AGENT
-    for tools in ([dev.SPEC],[dev.SERVICE_SPEC],[secure_actions.SPEC],tool_library.COMMON_SPECS):
+    for tools in ([dev.SPEC],[secure_actions.SPEC],tool_library.COMMON_SPECS):
         assert "기술 정보" in dev.guidance(tools) and "새로고침" in dev.guidance(tools)
         assert any("새로고침 update banner" in s["description"] for s in tools)
         assert any("기술 정보" in s["description"] for s in tools)
-
-
-@pytest.mark.asyncio
-async def test_expired_review_projected_to_service_history(server):
-    from test_gateway import session, KEY
-    flow=await context(server,"service")
-    db=flow.db
-    parent=await session(server)
-    sid=parent.split("/")[-1]
-    async with db.tx():
-        await db.run("INSERT INTO turns(turn_id,session_id,status,created_at,request_id,output) VALUES('parent',?,'completed',100,'r2','done')",(sid,))
-        await db.run("""INSERT INTO service_tasks(task_id,owner_id,registration_id,service_id,source_session_id,source_turn_id,
-          request_id,service_session_id,message,status,created_at,reply) VALUES('task','first','rid','demo',?,'parent','r2',?,'test','completed',100,'done')""",
-          (sid,flow.turn["session_id"]))
-        await db.run("UPDATE turns SET service_task_id='task',status='completed',output='done' WHERE turn_id='turn_demo'")
-        await db.event(flow.turn,'approval.requested',approval=dict(id='a',vault_review=dict(name='test',target='fixture')))
-        await db.event(flow.turn,'approval.resolved',approval_id='a',decision='deny',reason='approval_timed_out')
-        await db.notice(flow.turn,'approval_timed_out')
-    expected=[dict(id='a',name='test',target='fixture',renewed=False,turn_id='turn_demo',session_id=flow.turn['session_id'])]
-    assert (await server.get(parent+'/history',headers=KEY)).json()['data'][0]['expired_vault_reviews']==expected
-    assert (await server.get('/v1/services/tasks/task',headers=KEY)).json()['expired_vault_reviews']==expected
-    async with db.tx():
-        await db.run("INSERT INTO turns(turn_id,session_id,status,created_at,request_id,output) VALUES('plan',?,'completed',105,'r3','done')",(sid,))
-        await db.run("INSERT INTO service_batches VALUES('plan','done')")
-        await db.run("INSERT INTO service_batch_parts VALUES('plan','parent',0,'demo','demo')")
-        assert await vault.expired_cards(db,'plan')==expected
-        await db.run("DELETE FROM events WHERE turn_id='turn_demo'")
-        assert await vault.expired_cards(db,'plan')==[]

@@ -17,7 +17,7 @@ def test_interactive_limits_and_guidance():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "service"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_extend_only_live_step_multiple_times(server, monkeypatch, channel):
     flow = await context(server, channel)
     prompts = flow.gateway.approvals
@@ -25,7 +25,7 @@ async def test_extend_only_live_step_multiple_times(server, monkeypatch, channel
     async with prompts.execution_time(flow.turn, .08, flow.signal):
         first = await wait_card(flow)
         assert first["scope"] == "time_extension" and first["single_use"]
-        assert prompts.service_deadline("turn_demo", 0) == float("inf")
+        assert prompts.budgets["turn_demo"].deadline is None
         assert (await decide(server, flow, first, "extend_time", OTHER)).status_code == 404
         for verb in ("tool_auto", "allow", "allow_turn", "allow_service"):
             assert not (await decide(server, flow, first, verb)).is_success

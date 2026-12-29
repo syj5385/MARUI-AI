@@ -161,11 +161,10 @@
               <label class="model-chip"><input type="radio" name="runner_ram_gib" value="8"> 8</label>
               <label class="model-chip"><input type="radio" name="runner_ram_gib" value="16"> 16</label>
             </div>
-            <small class="option-help">같은 키의 대화와 서비스가 공유하는 실행 메모리입니다. 작업 중에는 한도 축소가 보류될 수 있습니다.</small>
+            <small class="option-help">같은 키의 대화가 공유하는 실행 메모리입니다. 작업 중에는 한도 축소가 보류될 수 있습니다.</small>
           </fieldset>
           <label for="issue-runner-disk">저장공간 한도 (GiB)</label>
           <input id="issue-runner-disk" type="number" min="1" max="2147483647" step="1" value="8" required>
-          <label class="option"><input id="issue-shell-access" type="checkbox">서비스의 Runner 실행 승인 허용</label>
           <label class="option"><input id="issue-tool-root" type="checkbox">도구 러너 내부 root 권한 허용</label>
           <small class="option-help">이 키의 도구가 일회성 컨테이너의 시스템 파일을 변경할 수 있습니다. 작업 종료 시 변경 사항은 사라집니다. 외부 통신과 실행 승인은 별도입니다.</small>
           <label class="option"><input id="issue-runner-network" type="checkbox">외부 네트워크 접근 허용 (인터넷 및 LAN)</label>
@@ -236,11 +235,10 @@
               <label class="model-chip"><input type="radio" name="runner_ram_gib" value="8"> 8</label>
               <label class="model-chip"><input type="radio" name="runner_ram_gib" value="16"> 16</label>
             </div>
-            <small class="option-help">같은 키의 대화와 서비스가 공유하는 실행 메모리입니다. 작업 중에는 한도 축소가 보류될 수 있습니다.</small>
+            <small class="option-help">같은 키의 대화가 공유하는 실행 메모리입니다. 작업 중에는 한도 축소가 보류될 수 있습니다.</small>
           </fieldset>
           <label for="edit-runner-disk">저장공간 한도 (GiB)</label>
           <input id="edit-runner-disk" type="number" min="1" max="2147483647" step="1" value="8" required>
-          <label class="option"><input id="edit-shell-access" type="checkbox">서비스의 Runner 실행 승인 허용</label>
           <label class="option"><input id="edit-tool-root" type="checkbox">도구 러너 내부 root 권한 허용</label>
           <small class="option-help">이 키의 도구가 일회성 컨테이너의 시스템 파일을 변경할 수 있습니다. 작업 종료 시 변경 사항은 사라집니다. 외부 통신과 실행 승인은 별도입니다.</small>
           <label class="option"><input id="edit-runner-network" type="checkbox">외부 네트워크 접근 허용 (인터넷 및 LAN)</label>

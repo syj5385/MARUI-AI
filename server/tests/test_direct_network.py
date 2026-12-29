@@ -1,7 +1,7 @@
 import json
 import pytest
 from app import tool_capabilities as caps, tool_controller as tc
-from app import tool_development as dev, development
+from app import tool_development as dev
 from app.general_context import SHARED_RULES
 from app.sheets_mcp_client import SheetsMcpError
 
@@ -11,8 +11,7 @@ def test_protocol_selection_and_isolation(monkeypatch):
     for op in ("gateway.http","gateway.media"):
         with pytest.raises(SheetsMcpError):
             caps.network_mode(["gateway.network",op])
-    with pytest.raises(SheetsMcpError):
-        caps.network_mode(["gateway.network","gateway.state.put"],service=True)
+    assert caps.network_mode([]) is False
     for direct,network in [(False,"none"),(True,"demo-tool-egress")]:
         limits=tc.limits("name","demo",tc.NETWORK,direct=direct)
         assert limits[limits.index("--network")+1]==network
@@ -29,5 +28,5 @@ async def test_tool_module_discovery_is_separate_from_wheels():
             return {"items":[],"tool_modules":["av","PIL"]}
     assert await sdk_packages.tool_inventory(None)=={"tool_modules":[],"packages":[]}
     assert await sdk_packages.tool_inventory(Controller())=={"tool_modules":["av","PIL"],"packages":[]}
-    for text in (dev.SPEC["description"],dev.guidance([dev.SPEC]),development.AGENT," ".join(SHARED_RULES)):
+    for text in (dev.SPEC["description"],dev.guidance([dev.SPEC])," ".join(SHARED_RULES)):
         assert "tool_modules" in text and "request_capability" not in text

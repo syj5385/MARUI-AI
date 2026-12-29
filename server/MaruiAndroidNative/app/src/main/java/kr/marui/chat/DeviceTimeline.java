@@ -44,7 +44,7 @@ final class DeviceTimeline {
 
     boolean eligible() {
         Chat c=transcript.c;
-        return !c.sid().isEmpty() && !c.isService() && c.current.isNull("shared")
+        return !c.sid().isEmpty() && c.current.isNull("shared")
                 && !c.a.mobileScope.isEmpty();
     }
 

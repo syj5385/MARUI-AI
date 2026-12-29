@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app import (general_context, key_runner, sdk_packages, service_tools,
+from app import (general_context, key_runner, sdk_packages, skill_runtime,
                  skill_authoring, skill_edits, skill_import, tool_development as dev,
                  tool_schema, tool_testing, tool_history, session_skills)
 from test_gateway import server
@@ -17,8 +17,8 @@ def examples(text):
 
 
 def test_default_packages_and_examples():
-    root=Path(service_tools.__file__).parent/"builtin_skills"
-    for skill in (service_tools.terminal_skill(), service_tools.skill_package("web","web-search",root/"web_search")):
+    root=Path(skill_runtime.__file__).parent/"builtin_skills"
+    for skill in (skill_runtime.terminal_skill(), skill_runtime.skill_package("web","web-search",root/"web_search")):
         text=skill["content"]
         data=skill_import.metadata(text)
         assert data["name"]==skill["name"].lower() and data["description"]
@@ -69,14 +69,14 @@ def test_edit_keeps_metadata_and_updates_related_files_together():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_authoring_in_visible_contract_and_saved_skill(server,monkeypatch,channel):
     flow=await context(server,channel)
     async def no_packages(*args):return {}
     async def verified(*args):pass
     monkeypatch.setattr(sdk_packages,"tool_inventory",no_packages)
     monkeypatch.setattr(tool_testing,"verify",verified)
-    spec=dev.SERVICE_SPEC if channel=="service" else dev.SPEC
+    spec=dev.TURN_SPEC if channel=="service" else dev.SPEC
     result=await flow.handle({"action":"requests"})
     assert result["skill_template"]==skill_authoring.TEMPLATE
     assert "skill_template" in spec["inputSchema"]["properties"]["instructions"]["description"]
@@ -102,7 +102,7 @@ async def test_authoring_in_visible_contract_and_saved_skill(server,monkeypatch,
 def test_shared_authoring_rules_reach_default_and_custom_text_once():
     rules=[s for s in general_context.SHARED_RULES if "스킬 작성 기준" in s or "스킬을 수정하기 전에" in s]
     assert len(rules)==2
-    default=(Path(service_tools.__file__).parent/"general_defaults/AGENT.md").read_text()
+    default=(Path(skill_runtime.__file__).parent/"general_defaults/AGENT.md").read_text()
     for personal in (default,"개인 지침",""):
         merged=general_context.merge_shared_rules(personal)
         assert all(merged.splitlines().count(rule)==1 for rule in rules)

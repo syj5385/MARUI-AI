@@ -61,7 +61,7 @@ def phase(turn):
     if "plan" in guides and text.startswith(guides["plan"]):
         text = (
             "Gateway execution protocol for THIS turn. Handle one general request directly. "
-            "For compound requests or service dispatch read guide plan first for the current "
+            "For compound requests read guide plan first for the current "
             "JSON execution_plan schema and destinations. No premature execution or invented routing. "
             "Respect opt-outs, user preferences and required approvals. Current turn: "
             + turn["turn_id"] + " " + text[len(guides["plan"]):])

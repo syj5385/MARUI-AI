@@ -6,7 +6,7 @@ from . import temporary_secrets as temporary, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid
 
-REVIEW_GUIDE = ("In live general and managed service requests the host pauses on 계정 재승인 (비밀값 재승인) "
+REVIEW_GUIDE = ("In live general chat requests the host pauses on 계정 재승인 (비밀값 재승인) "
                 "for eligible changed permanent links. 재승인하고 계속 resumes the SAME call. "
                 "Explain the target, permissions and effect first. 기술 정보 expands version, field mappings or "
                 "execution details in the host card. Expanding it never grants permission. "
@@ -59,7 +59,7 @@ async def available(db,owner,sid):
     channel="general"
     cfg=await tool_policy.general_settings(db,owner)
     vault.require(tool_policy.mode(cfg,"gateway."+NAME,channel)!="disabled","tool_not_allowed")
-    data=await vault.catalog(db,owner,secure=True,chat_only=True)
+    data=await vault.catalog(db,owner,secure=True)
     disabled={r["name"] for r in await db.all(
         "SELECT name FROM session_tool_settings WHERE session_id=? AND mode='disabled'",(sid,))}
     data["tools"]=[t for t in data["tools"] if

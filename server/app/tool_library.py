@@ -8,8 +8,6 @@ import time
 from . import mobile_contract, notification_tool, calendar_contract, schedule_contract, secure_actions, key_runner, markdown_edit, task_progress
 from .backend import TERMINAL_SPEC
 from .general_memory_tools import GENERAL_MEMORY_TOOLS
-from .managed_services import normalize_mcp_bindings
-from .service_tools import BANK_SKILL_ID, script_tools, selected_service_skills
 from .skill_runtime import TERMINAL_SKILL_ID, default_skills, tool_spec, script_tools as validate_scripts
 from .sheets_mcp_client import SheetsMcpError
 from .store import encoded
@@ -89,15 +87,11 @@ async def source(db, owner):
         WHERE c.owner_id=? AND c.enabled=1""", (owner,))
     if key is None:
         return None
-    services = await db.all("""SELECT m.registration_id,m.service_id,m.enabled,m.ubuntu_runner,
-        m.mcp_connection_ref,p.display_name,p.skill_ids,p.mcp_bindings,p.revision
-        FROM managed_services m LEFT JOIN managed_service_profiles p USING(registration_id)
-        WHERE m.owner_id=? ORDER BY m.registration_id""", (owner,))
-    return key, services
+    return key, []
 
 
 def build(owner, snapshot, skills):
-    key, services = snapshot
+    key, _ = snapshot
     issues, by_skill, items = [], {}, []
     expected_specs = {}
     for spec in NATIVE:
@@ -130,46 +124,8 @@ def build(owner, snapshot, skills):
             items.extend(entries)
         except (SheetsMcpError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             issues.append({"code": "invalid_manifest", "skill_id": sid})
-    connections = []
-    for svc in services:
-        rid = svc["registration_id"]
-        try:
-            ids = json.loads(svc["skill_ids"] or "[]")
-            if not isinstance(ids, list) or not all(isinstance(k, str) for k in ids):
-                raise ValueError
-            selected = selected_service_skills(key["skills"], svc)
-            linked = {sk["id"] for sk in selected}
-            for sid in ids:
-                if sid not in linked:
-                    issues.append({"code": "missing_skill", "service": rid, "skill_id": sid})
-            # Compare names and the actual definitions, including positional and reserved aliases.
-            legacy = script_tools(selected)
-            projected = {}
-            for pos, sid in enumerate(ids, 1):
-                for tool in by_skill.get(sid, []):
-                    name = tool["name"]
-                    reserved = sid in (BANK_SKILL_ID, TERMINAL_SKILL_ID) and tool["operations"]
-                    alias = name if reserved else f"skill_{pos}_{name[:52]}"
-                    projected[alias] = tool
-            expected = {alias: tool_spec(alias, *expected_specs[t["id"]]) for alias, t in projected.items()}
-            actual = {alias: item.spec for alias, item in legacy.items()}
-            if expected.keys() != actual.keys():
-                issues.append({"code": "alias_mismatch", "service": rid})
-            elif actual != expected:
-                issues.append({"code": "definition_mismatch", "service": rid})
-            bindings = normalize_mcp_bindings(svc["mcp_bindings"], svc["mcp_connection_ref"])
-            connections.append({"registration_id": rid, "name": svc["display_name"] or svc["service_id"],
-                                "mcp_count": len(bindings), "enabled": bool(svc["enabled"])})
-            for alias, tool in projected.items():
-                tool["bindings"].append({"registration_id": rid, "alias": alias,
-                                         "name": svc["display_name"] or svc["service_id"],
-                                         "matched": actual.get(alias) == expected[alias],
-                                         "enabled": bool(svc["enabled"]),
-                                         "runner_configured": bool(key["runner_enabled"] and svc["ubuntu_runner"])})
-        except (SheetsMcpError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
-            issues.append({"code": "invalid_connection", "service": rid})
     return {"mode": "comparison", "default_skills": key["skills"] is None,
-            "revision": key["revision"] or 0, "skill_count": len(skills), "services": connections,
+            "revision": key["revision"] or 0, "skill_count": len(skills),
             "issues": issues, "tools": items}
 
 
@@ -179,7 +135,7 @@ class CatalogChanged(Exception):
 
 def source_hash(snapshot):
     defaults=default_skills() if snapshot[0]["skills"] is None else None
-    return fingerprint([4,snapshot,defaults,NATIVE])
+    return fingerprint([5,snapshot,defaults,NATIVE])
 
 
 async def inventory(db, owner):

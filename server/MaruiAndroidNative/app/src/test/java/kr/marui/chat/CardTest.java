@@ -66,24 +66,6 @@ public class CardTest {
     }
 
     @Test
-    public void restoreIsReadOnlyEvenAfterLostReceipt() throws Exception {
-        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
-            MainActivity a = controller.get();
-            Ledger api = new Ledger();
-            a.api = api;
-            Expense card = new Expense(a, "/demo");
-            card.restore();
-            ConversationTest.await(() -> find(card.page.footer, "확인하고 저장") != null);
-            assertTrue(api.changes.isEmpty());
-            find(card.page.footer, "확인하고 저장").performClick();
-            ConversationTest.await(() -> find(card.page.footer, "상태 다시 확인") != null);
-            find(card.page.footer, "상태 다시 확인").performClick();
-            ConversationTest.await(() -> find(card.page.footer, "새로고침") != null);
-            assertEquals(Collections.singletonList("/demo/expense/confirm"), api.changes);
-        }
-    }
-
-    @Test
     public void attachmentsAndAuthBoundaries() throws Exception {
         Gateway g = new Gateway();
         for (String url :

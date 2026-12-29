@@ -20,10 +20,6 @@ def require(condition, code="tool_not_allowed"):
         raise SheetsMcpError(code)
 
 
-async def shared(db,owner,sid):
-    return bool(await db.one("""SELECT 1 FROM managed_services m JOIN managed_service_profiles p
-        USING(registration_id),json_each(p.skill_ids) x WHERE owner_id=? AND x.value=?""",(owner,sid)))
-
 
 def scripts(owner,skill):
     return {s.tool_id:s for s in tool_history.scripts(owner,[skill])}
@@ -128,11 +124,10 @@ async def read(flow,args):
                 if query.strip().casefold() not in " ".join([skill["name"],description,*names]).casefold():
                     continue
                 origin = "tool" if local else await skill_history.origin(flow.db,flow.owner,sid)
-                service=await shared(flow.db,flow.owner,sid)
                 disabled=await disabled_entries(flow.db,flow.owner,flow.turn["session_id"],cfg,ch,skill,local)
                 result.append(dict(skill_id=sid,name=skill["name"],description=description,version=fingerprint(skill),
                     origin=origin,scope="session" if local else "library",approval=await needs_approval(flow,sid,origin),
-                    service_linked=service,editable=not service,tools=names,disabled_tools=disabled))
+                    editable=True,tools=names,disabled_tools=disabled))
                 continue
             if sid!=args.get("skill_id"):
                 continue
@@ -238,7 +233,6 @@ async def guard(flow,edit):
     else:
         latest=await skill_history.latest(db,owner,edit.sid)
         require((latest and latest["revision"])==edit.revision,"tool_binding_changed")
-    require(not await shared(db,owner,edit.sid),"skill_service_linked")
     old,new=scripts(owner,current),scripts(owner,edit.after)
     for tid in old.keys()|new.keys():
         require(tool_policy.rule(cfg,tid)==tool_policy.rule(edit.config,tid),"tool_binding_changed")
@@ -459,7 +453,6 @@ async def commit(flow,edit):
         vault=False
         if edit.local:
             revision=await session_skills.save(db,owner,flow.turn["session_id"],edit.channel,edit.after,reason,edit.before)
-            await db.run("DELETE FROM service_response_cache WHERE owner_id=?",(owner,))
         else:
             saved=await db.save_managed_skills(owner,catalog,updated,reason)
             revision=saved["revision"]

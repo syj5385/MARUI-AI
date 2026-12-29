@@ -12,7 +12,6 @@ from app.sheets_mcp_client import SheetsMcpError
 from test_gateway import KEY, OTHER, server, session
 
 def test_tool_and_sdk_guidance_follows_exposure():
-    from app import development
 
     reminder = dev.guidance([dev.SPEC])
     assert dev.SDK_BOUNDARY in reminder
@@ -24,11 +23,9 @@ def test_tool_and_sdk_guidance_follows_exposure():
         assert "gateway.network" in text and "secret_fields" in text
         assert "linked_channels" in text and "general chat" in text.lower() and "both chats" not in text.lower()
         assert "Missing device APIs require" not in text
-    assert "Keep device and service actions in tools" in development.AGENT
     from app.tool_library import COMMON_SPECS
     for spec in [*COMMON_SPECS, dev.SPEC]:
         assert "JSON.parse(raw)" in spec["description"]
-    assert "request_validation" in development.AGENT
     assert "JSON.parse(raw)" in dev.guidance(COMMON_SPECS)
     assert "JSON.parse(raw)" not in dev.guidance([])
 
@@ -115,7 +112,7 @@ async def context(server,channel):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_develop_is_scoped_and_verified(server,monkeypatch,channel):
     flow=await context(server,channel)
     db=flow.db
@@ -212,7 +209,7 @@ async def test_user_edit_repair_notifies_without_approval(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_same_turn_run(server,monkeypatch,channel):
     flow=await context(server,channel)
     rt=flow.db.tool_runtime
@@ -236,36 +233,6 @@ async def test_same_turn_run(server,monkeypatch,channel):
     assert await flow.handle(run)=={"sum":4}
     assert not (await flow.call(run|{"version":"stale"}))[0]
     assert len(calls)==1
-
-
-@pytest.mark.asyncio
-async def test_inference_is_single_use_and_isolated(server,monkeypatch):
-    from app.skill_bridge import SkillBridge
-    flow=await context(server,"service")
-    service=flow.gateway
-    turn=flow.turn
-    bridge=SkillBridge(flow.db,service.memory,{},service.session_lock,"first","rid",turn,None,None)
-    bridge.gateway=service
-    service.cancel_signals["turn_demo"]=flow.signal
-    async with flow.db.tx():
-        await flow.db.run("""UPDATE managed_service_profiles SET skill_ids='["demo"]' WHERE registration_id='rid'""")
-    calls=[]
-    async def approve(*args,**kwargs):
-        return True
-    async def infer(gateway,request,text,*,instructions):
-        calls.append(text)
-        return "yes"
-    monkeypatch.setattr(service.approvals,"request",approve)
-    monkeypatch.setattr(dev.auxiliary,"auxiliary",infer)
-    op=bridge.bind("demo",["gateway.ai.infer"])
-    try:
-        assert await op("gateway.ai.infer",{"text":"demo"})=={"text":"yes"}
-        with pytest.raises(SheetsMcpError):
-            await op("gateway.ai.infer",{"text":"again"})
-        assert calls==["demo"]
-        assert (await flow.db.one("SELECT calls FROM tool_counts WHERE tool_id='gateway.ai.infer'"))["calls"]==1
-    finally:
-        service.cancel_signals.pop("turn_demo",None)
 
 
 @pytest.mark.asyncio
@@ -298,7 +265,7 @@ async def test_session_scope_and_public_approval(server,monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel,scope",[("general","turn"),("general","session"),("service","library")])
+@pytest.mark.parametrize("channel,scope",[("general","turn"),("general","session")])
 async def test_temporary_sdk_preflight_is_offline_and_never_bound(server,monkeypatch,channel,scope):
     from test_vault import candidate
     flow=await context(server,channel)
@@ -384,39 +351,6 @@ async def test_preflight_keeps_operation_restrictions(server):
 
 
 @pytest.mark.asyncio
-async def test_service_developer_requires_mocks_approval_and_binding(server,monkeypatch):
-    flow=await context(server,"service")
-    calls=[]
-    allow=False
-    async def question(*args,**kwargs):
-        calls.append("approval")
-        return allow
-    async def verify(runtime,owner,script):
-        assert script.entry["mocks"]=={"context":{"sum":4}}
-        calls.append("mock")
-    async def workflow(self,files,arguments,operations):
-        assert self.stamp and operations==["context"] and arguments["entry"]=="add_two"
-        calls.append("live")
-        return {"sum":4}
-    from types import SimpleNamespace
-    flow.bridge=SimpleNamespace(bind=lambda skill,ops:ops)
-    monkeypatch.setattr(flow.gateway.approvals,"request",question)
-    monkeypatch.setattr(tool_testing,"verify",verify)
-    monkeypatch.setattr(dev.key_runner.SkillRunner,"workflow",workflow)
-    args=ARGS|{"operations":["context"],"source":"def run(job,operation): return operation('context')"}
-    await flow.handle({"action":"search"})
-    assert not (await flow.call(args))[0]
-    args["mocks"]={"context":{"sum":4}}
-    assert not (await flow.call(args))[0]
-    assert calls==["approval"]
-    allow=True
-    item=await flow.handle(args)
-    assert calls==["approval","approval","mock"]
-    result=await flow.handle({"action":"run","arguments":{"n":2},"tool_id":item["tool_id"],"version":item["version"]})
-    assert result=={"sum":4} and calls[-1]=="live"
-
-
-@pytest.mark.asyncio
 async def test_initial_validation_lease_across_runtimes(server,monkeypatch):
     from types import SimpleNamespace
     db=server.gateway.db
@@ -483,7 +417,7 @@ async def test_shared_library_migration_discovery_and_manual_unlink(server,monke
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "service"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_reference_validation_before_diagnostic_or_management(server, channel):
     flow = await context(server, channel)
     for action in ("diagnose", "diagnosis", "history", "usage", "archive", "configure", "export", "repair", "run", "restore"):

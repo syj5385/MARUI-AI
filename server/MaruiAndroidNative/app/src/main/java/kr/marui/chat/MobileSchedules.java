@@ -190,8 +190,7 @@ final class MobileSchedules {
             boolean found=false;
             for(JSONObject row:rows(overview,"sessions")) {
                 String status=str(row,"status");
-                if (!("active".equals(status) || "idle".equals(status)) || row.optBoolean("detached")
-                        || !row.isNull("service_id") || !row.isNull("service_connection_id")) continue;
+                if (!("active".equals(status) || "idle".equals(status)) || row.optBoolean("detached")) continue;
                 String sid=session(row);
                 found=true;
                 p.row(title(row),()->p.load(()->a.api.get(Gateway.A+"/tools/"+sid),tools->{

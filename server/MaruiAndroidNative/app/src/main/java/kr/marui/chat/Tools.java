@@ -381,7 +381,7 @@ final class Tools {
             tabs.add("사용 설정");
         if ("script".equals(str(tool, "kind"))
                 && tool.optBoolean("general_allowed")
-                && !c.isService()
+
                 && !c.sid().isEmpty()) tabs.add("실행");
         if ("script".equals(str(tool, "kind"))) tabs.add("버전 관리");
         p.tabs(
@@ -478,7 +478,7 @@ final class Tools {
                     }
                     if ("script".equals(str(tool, "kind"))
                             && tool.optBoolean("general_allowed")
-                            && !c.isService()
+
                             && !c.sid().isEmpty()) {
                         p.heading("현재 대화에서 실행");
                         EditText arguments = p.input("입력값 (JSON)", "{}", 32000);

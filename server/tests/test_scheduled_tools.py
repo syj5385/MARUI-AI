@@ -275,32 +275,6 @@ async def test_verified_upgrade_keeps_existing_schedule_pinned(server,monkeypatc
     assert not second["upgraded"] and second["version"]==first["version"]!=script.version
 
 
-@pytest.mark.parametrize("revoke",[True,False])
-async def test_managed_tool_delivery_requires_original_access(server,monkeypatch,revoke):
-    path,unrelated,spec=await prepare(server,monkeypatch,approval="fixed")
-    db=server.gateway.db
-    sid=path.split("/")[-1]
-    async with db.tx():
-        item=tool_history.target("first",await skill_files.load(db,"first"),spec["tool"]["tool_id"])
-        await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,model,session_id,
-                ubuntu_runner,created_at,updated_at) VALUES('rid','first','notes','test',?,1,0,0)""",(sid,))
-        await db.run("INSERT INTO managed_service_profiles(registration_id,skill_ids) VALUES('rid',?)",
-                     (json.dumps([item.skill["id"]]),))
-        await db.run("UPDATE sessions SET managed_service_id='rid' WHERE session_id=?",(sid,))
-    row=await due(server,await create(server,path,spec))
-    assert row["state"]=="queued" and row["channel"]=="service:rid"
-    if not revoke:
-        done=await finish(server,row)
-        assert done["delivery"]=="sent" and done["target"]!=unrelated
-        assert not await db.one("SELECT * FROM turns WHERE session_id=?",(sid,))
-        return
-    async with db.tx():
-        await db.run("UPDATE managed_service_profiles SET skill_ids='[]' WHERE registration_id='rid'")
-    done=await finish(server,row)
-    assert done["delivery"]=="failed" and not await db.one("SELECT * FROM turns")
-    assert (await server.post(BASE+"/occurrences/"+row["id"]+"/deliver?target="+unrelated,headers=KEY)).status_code==409
-
-
 async def test_unknown_outcome_no_replay_and_prune(server,monkeypatch):
     path,unrelated,spec=await prepare(server,monkeypatch,approval="fixed",delivery="failure")
     db=server.gateway.db

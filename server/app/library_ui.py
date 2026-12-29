@@ -22,7 +22,6 @@ async def decorate(db, owner, report):
     current = await skill_files.load(db, owner)
     scripts = {s.tool_id:s for s in tool_history.scripts(owner, current["skills"])}
     policy = await tool_policy.settings(db, owner)
-    report["service_enabled"] = policy["service_enabled"]
     for t in report["tools"]:
         tid = t["id"]
         t["referenced"] = tid in refs
@@ -44,25 +43,16 @@ async def session_rows(db, owner, sid=None):
         return
     config = await tool_policy.settings(db, owner)
     rows = await db.all("""
-        SELECT t.*,s.name title,s.backend,s.managed_service_id rid,
-               m.service_id,p.display_name,p.skill_ids,p.revision profile_revision
+        SELECT t.*,s.name title,s.backend
         FROM session_sources t JOIN sessions s USING(session_id)
-        LEFT JOIN managed_services m ON m.registration_id=s.managed_service_id AND m.owner_id=s.owner_id
-            AND m.session_id=s.session_id AND m.enabled AND m.ubuntu_runner
-        LEFT JOIN managed_service_profiles p ON p.registration_id=m.registration_id
         WHERE s.owner_id=? AND s.status IN ('active','idle') AND NOT s.ephemeral
-            AND s.service_connection_id IS NULL AND (? IS NULL OR s.session_id=?)
+            AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND (? IS NULL OR s.session_id=?)
         ORDER BY s.last_used_at DESC,t.name""", (owner, sid, sid))
     for row in rows:
-        rid = row["rid"]
-        channel = "service:"+rid if rid else "general"
+        channel = "general"
         if channel != row["channel"] or not client[row["backend"]+"_access"]:
             continue
-        if rid:
-            if not (row["skill_ids"] and config["service_enabled"] and client["runner_enabled"]
-                    and (client["role"] == "operator" or client["service_development_access"])):
-                continue
-        elif not keys.can_approve_general_tools(client):
+        if not keys.can_approve_general_tools(client):
             continue
         if tool_policy.mode(config, "gateway.tool_develop", channel) == "disabled":
             continue
@@ -85,7 +75,7 @@ async def list_sessions(db, owner):
     async for row, item, state, _ in session_rows(db, owner):
         last = counts.get(item.tool_id)
         result.append(dict(session_id=row["session_id"], channel=row["channel"],
-                           skill_id=item.skill["id"],skill_name=item.skill["name"],title=row["display_name"] or row["service_id"] or row["title"] or row["session_id"],
+                           skill_id=item.skill["id"],skill_name=item.skill["name"],title=row["title"] or row["session_id"],
                            tool_id=item.tool_id, version=item.version, name=item.name, mode=state["mode"],
                            description=item.entry.get("description",""), last=utc(last) if last else None,
                            duplicates=sorted({s.skill["name"] for s in saved if s.version == item.version})))
@@ -96,7 +86,7 @@ async def list_sessions(db, owner):
             FROM session_documents d JOIN sessions s USING(session_id)
             JOIN session_skill_versions v USING(session_id,skill_id,revision)
             WHERE s.owner_id=? AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.managed_service_id IS NULL
-            AND s.service_connection_id IS NULL AND d.channel='general'""",(owner,)):
+            AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND d.channel='general'""",(owner,)):
             if not client[row["backend"]+"_access"] or tool_policy.mode(cfg,"gateway.tool_develop",row["channel"])=="disabled":
                 continue
             skill=json.loads(row["body"])
@@ -172,10 +162,9 @@ async def promote(gateway, owner, body):
                for s in catalog["skills"]):
             raise SheetsMcpError("duplicate_skill_tool")
         operations = item.entry.get("operations", [])
-        service = bool(row["rid"])
-        if not set(operations) <= (caps.SERVICE if service else caps.GENERAL) or caps.missing(operations):
+        if not set(operations) <= caps.GENERAL or caps.missing(operations):
             raise SheetsMcpError("skill_operation_denied")
-        caps.network_mode(operations, service=service)
+        caps.network_mode(operations)
         await session_tools.check_idle(db, owner, item.tool_id)
         return item, row, config, catalog
 
@@ -194,7 +183,7 @@ async def promote(gateway, owner, body):
             saved, row, config, catalog = await read()
             if saved.skill != item.skill:
                 raise SheetsMcpError("tool_binding_changed")
-            linked = json.loads(row["skill_ids"]) if row["rid"] else None
+            linked = None
             review = await dev.move_session(db, owner, sid, channel, item, body.name)
             await tool_history.record(db, owner, catalog["revision"], catalog["skills"], "baseline")
             await dev.link_install(db, owner, catalog, config, channel, linked, item)
@@ -207,5 +196,5 @@ async def promote(gateway, owner, body):
                 await dev.receipt(db, turn, channel, rid, item.name, error=exc.code)
         raise
     return dict(status="installed", proposal_id=rid, tool_id=item.tool_id, version=item.version,
-                linked_channels=[channel] if row["rid"] else list(tool_policy.CHAT_CHANNELS),
+                linked_channels=list(tool_policy.CHAT_CHANNELS),
                 vault_review_required=review, executed=False)

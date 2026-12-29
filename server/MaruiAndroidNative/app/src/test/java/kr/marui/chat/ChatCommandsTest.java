@@ -148,14 +148,12 @@ public class ChatCommandsTest {
 
     @Test
     public void statusPreservesAttachmentsAndDoesNotRunRemote() throws Exception {
-        chat.current = obj("session_id", first, "marui_execution", true);
-        chat.remote.setChecked(true);
+        chat.current = obj("session_id", first);
         chat.draft.files.add(obj("name", "draft.txt"));
         chat.prompt.setText("/st");
         assertEquals(1, items.getChildCount());
         assertEquals(View.GONE, chat.view.findViewById(R.id.guide).getVisibility());
         assertEquals(View.GONE, chat.view.findViewById(R.id.keys).getVisibility());
-        assertEquals(View.GONE, chat.view.findViewById(R.id.editService).getVisibility());
         items.getChildAt(0).performClick();
         assertEquals("세션 정보", title());
         assertEquals("", chat.draft.text);
@@ -166,15 +164,7 @@ public class ChatCommandsTest {
     @Test
     public void restrictedConversationsAndPermissions() throws Exception {
         a.usageAllowed = false;
-        chat.current = obj("channel_type", "managed_service", "session_id", first);
-        chat.prompt.setText("/");
-        assertEquals(1, items.getChildCount());
-        assertEquals(View.VISIBLE, chat.view.findViewById(R.id.editService).getVisibility());
-        chat.prompt.setText("/usage");
-        chat.send.performClick();
-        assertTrue(a.dialogs.isEmpty());
-        chat.prompt.setText("전송 금지");
-        assertFalse(chat.send.isEnabled());
+        chat.current = obj("session_id", first);
         chat.prompt.setText("/status");
         chat.send.performClick();
         assertEquals("세션 정보", title());

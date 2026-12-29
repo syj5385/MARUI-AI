@@ -193,7 +193,7 @@ class Runtime:
                         prior["approval"]!=authorization(prior,arguments)):
                     raise SheetsMcpError("job_conflict")
                 return receipt(prior)
-            row = await db.one("SELECT managed_service_id FROM sessions WHERE session_id=? AND owner_id=? AND service_connection_id IS NULL",
+            row = await db.one("SELECT managed_service_id FROM sessions WHERE session_id=? AND owner_id=? AND managed_service_id IS NULL AND service_connection_id IS NULL",
                                (session,owner))
             if not row:
                 raise SheetsMcpError("tool_not_allowed")
@@ -203,7 +203,7 @@ class Runtime:
                 raise SheetsMcpError("tool_sdk_repair_ready")
             rid = row["managed_service_id"]
             channel = tool_policy.execution_channel(row)
-            binding = await tool_policy.service_stamp(db,owner,rid) if rid else None
+            binding = None
             if expected and expected != binding:
                 raise SheetsMcpError("tool_binding_changed")
             cfg = await tool_policy.execution_settings(db,owner,rid)
@@ -279,7 +279,7 @@ class Runtime:
             s.context_start,s.managed_service_id,s.service_connection_id,s.backend
             FROM clients c JOIN sessions s USING(owner_id) WHERE c.enabled=1
             AND s.session_id=? AND c.owner_id=? AND s.status IN ('active','idle')""", (j["session_id"],owner))
-        if (not row or row["service_connection_id"] or row["backend"]!=j["backend"]
+        if (not row or row["managed_service_id"] or row["service_connection_id"] or row["backend"]!=j["backend"]
                 or not (row[j["backend"]+"_access"] or
                         (j["backend"]=="antigravity" and os.getenv("ANTIGRAVITY_OWNER_ID")==owner))):
             raise SheetsMcpError("tool_not_allowed")
@@ -313,13 +313,7 @@ class Runtime:
             item,temporary=await skill_versions.bound(db,owner,j["session_id"],tid,j["version"],channel,
                 library_only=j["request_id"].startswith("scheduled:"))
         elif not item:
-            if channel.startswith("service:"):
-                # Older service tools were stored only in session_tools, without a temporary copy.
-                rows=await db.all("SELECT skill FROM session_tools WHERE session_id=? AND channel=?",
-                                  (j["session_id"],channel))
-                item=tool_history.target(owner,{"skills":[json.loads(r["skill"]) for r in rows]},tid)
-            else:
-                item=await temporary_target(db,owner,j["session_id"],tid,j["version"])
+            item=await temporary_target(db,owner,j["session_id"],tid,j["version"])
             temporary=bool(item)
             if item:
                 local=await db.one("""SELECT t.channel,s.mode FROM session_sources t
@@ -329,16 +323,6 @@ class Runtime:
                 if local and (local["channel"]!=channel or local["mode"]=="disabled"
                               or tool_policy.mode(config,"gateway.tool_develop",channel)=="disabled"):
                     raise SheetsMcpError("tool_not_allowed")
-                if channel.startswith("service:") and (not local or not j["turn_id"] or
-                        not (row["role"]=="operator" or row["service_development_access"]) or
-                        not set(item.entry.get("operations",[]))<=tool_capabilities.SERVICE):
-                    raise SheetsMcpError("tool_not_allowed")
-        if channel.startswith("service:") and j["request_id"].startswith("scheduled:"):
-            from .scheduled_tools import pinned
-            try:
-                item=await pinned(db,owner,item,j["version"])
-            except ValueError as exc:
-                raise SheetsMcpError("tool_version_changed") from exc
         if not item or (item.version!=j["version"] and not (for_result and j["error"] in
                 {"tool_repair_ready","tool_rollback_ready","tool_sdk_repair_ready"} and not j["result"])):
             raise SheetsMcpError("tool_version_changed")
@@ -349,26 +333,12 @@ class Runtime:
             allowance=1500 if channel in tool_policy.CHAT_CHANNELS and "gateway.ai.infer" in ops else 0
             if tool_policy.rule(config,tid)["timeout"]+allowance<j["timeout"]:
                 raise SheetsMcpError("tool_not_allowed")
-            tool_capabilities.network_mode(ops, service=channel.startswith("service:"))
+            tool_capabilities.network_mode(ops)
             if tool_capabilities.missing(ops):
                 raise SheetsMcpError("gateway_capability_pending")
         if bool(ops)!=bool(j["bridge"]):
             raise SheetsMcpError("skill_operation_denied")
-        if channel.startswith("service:"):
-            rid=channel[8:]
-            svc = await db.one("""SELECT m.service_id,p.skill_ids FROM managed_services m
-                JOIN managed_service_profiles p USING(registration_id)
-                WHERE owner_id=? AND m.registration_id=? AND session_id=? AND m.enabled AND m.ubuntu_runner""",
-                (owner,rid,j["session_id"]))
-            if (not row["runner_enabled"] or not svc or rid!=row["managed_service_id"] or (not temporary and item.skill["id"] not in json.loads(svc["skill_ids"]))
-                    or not j["binding"] or j["binding"]!=await tool_policy.service_stamp(db,owner,rid)):
-                raise SheetsMcpError("tool_binding_changed")
-            if set(ops).intersection(set(tool_capabilities.FILES)|set(tool_capabilities.SQLITE)):
-                raise SheetsMcpError("skill_operation_denied")
-            if "terminal.run" in ops and (item.skill["id"]!="terminal" or svc["service_id"]!="terminal"
-                                         or not (row["role"]=="operator" or row["shell_access"])):
-                raise SheetsMcpError("skill_operation_denied")
-        elif (not set(ops)<=tool_capabilities.GENERAL or row["managed_service_id"] or (not temporary and channel not in tool_policy.rule(config,tid)["links"])
+        if (not set(ops)<=tool_capabilities.GENERAL or row["managed_service_id"] or (not temporary and channel not in tool_policy.rule(config,tid)["links"])
               ):
             raise SheetsMcpError("tool_not_allowed")
         return item

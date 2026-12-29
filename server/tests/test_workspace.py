@@ -11,7 +11,7 @@ from app import auxiliary as helpers
 from app.general_context import KNOWLEDGE_DOCUMENTS, KEY_DEFAULTS, GeneralContextStore, journal_name
 from app.general_context import page
 from app.keys import rotate
-from app.service_memory import MemoryError
+from app.memory_core import MemoryError
 from test_gateway import KEY, OTHER, server
 
 
@@ -179,17 +179,3 @@ async def test_oversized_required_document_kept_and_private_turns_excluded(serve
     result = await server.post("/v1/sessions/"+sid+"/chat",headers=headers,json={"message":"안녕"})
     assert result.status_code == 422 and "workspace_instructions_too_large" in result.text
     assert len(ctx.instructions(owner)) == 65000
-
-
-@pytest.mark.asyncio
-async def test_service_catalog_is_not_a_service_execution(server):
-    owner, headers = await issue(server)
-    result = await server.post("/v1/managed-services", headers=headers, json={
-        "service_id":"notes", "display_name":"정리", "model":"test"})
-    assert result.status_code == 201
-    sid = (await server.post("/v1/sessions", headers=headers, json={"model":"test"})).json()["session_id"]
-    response = await server.post("/v1/sessions/"+sid+"/chat", headers=headers,json={"message":"첫 설정은 건너뛰자"})
-    assert response.json()["message"]["content"] == "설정을 건너뛰었어요."
-    db = server.gateway.db
-    assert (await db.one("SELECT state FROM workspace_setup WHERE owner_id=?", (owner,)))["state"]=="done"
-    assert not await db.one("SELECT 1 FROM service_tasks WHERE owner_id=?", (owner,))

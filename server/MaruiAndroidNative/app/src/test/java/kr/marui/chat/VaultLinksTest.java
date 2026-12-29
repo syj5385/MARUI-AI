@@ -73,13 +73,13 @@ public class VaultLinksTest {
                         """
 {"revision":"snapshot","tools":[{"id":"files","name":"정산 파일 열기","version":"version012345",
 "target":"file_id","fields":[{"id":"pin","label":"암호","kind":"password","purpose":"문서 잠금 해제"}],
-"scopes":[{"id":"chat","name":"일반"},{"id":"service:one","name":"정산 서비스"}]}],
+"scopes":[{"id":"chat","name":"일반"}]}],
 "items":[{"id":"main","label":"가계부","fields":[{"id":"pin","kind":"password","label":"문서 암호"}]},
 {"id":"alt","label":"업무용","fields":[{"id":"pass","kind":"password","label":"업무용 암호"}]},
 {"id":"invalid","label":"기타","fields":[{"id":"id","kind":"username","label":"아이디"}]}],
 "links":[
 {"tool_id":"files","scope":"chat","target":"가계부.xlsx","item":"main","mode":"conditional","review":false,"revision":"r1","conditions":{"field":"action","equals":"read","channel":"general"}},
-{"tool_id":"files","scope":"service:one","target":"정산.pdf","item":"alt","mode":"auto","review":true,"revision":"r2","mapping":{"pin":"pass"}},
+{"tool_id":"files","scope":"chat","target":"정산.pdf","item":"alt","mode":"auto","review":true,"revision":"r2","mapping":{"pin":"pass"}},
 {"tool_id":"files","scope":"chat","target":"영수증.pdf","item":"main","mode":"ask","review":false,"revision":"r3"},
 {"tool_id":"files","scope":"chat","target":"경비.xlsx","item":"main","mode":"auto","review":false,"revision":"r4"},
 {"tool_id":"old","scope":"chat","target":"이전 문서","item":"main","mode":"ask","review":true,"revision":"r5"}],
@@ -336,12 +336,12 @@ public class VaultLinksTest {
     public void reapproveWithStoredMapping() throws Exception {
         edit(1);
         assertEquals("업무용 암호 · pass", select("암호 (pin)에 사용할 필드").getSelectedItem());
-        assertEquals("정산 서비스", select("사용 범위").getSelectedItem());
+        assertEquals("일반", select("사용 범위").getSelectedItem());
         find(top(), "저장 및 재승인").performClick();
         JSONObject payload = saved("bind");
         assertEquals("r2", str(payload, "edit_link"));
         assertEquals("pass", str(child(payload, "mapping"), "pin"));
-        assertEquals("service:one", str(payload, "scope"));
+        assertEquals("chat", str(payload, "scope"));
         assertEquals("version012345", str(payload, "version"));
         assertTrue(payload.optBoolean("confirm"));
         assertFalse(payload.has("values"));
@@ -381,12 +381,11 @@ public class VaultLinksTest {
     @Test
     public void moveDoesNotCarryOldSchedule() throws Exception {
         edit(0);
-        select("사용 범위").setSelection(1);
         field("대상 ID · file_id").setText("새 문서.pdf");
         assertTrue(text(top()).contains("기존 예약 보류 · 저녁 결산"));
         find(top(), "변경 저장").performClick();
         JSONObject payload = saved("bind");
-        assertEquals("service:one", str(payload, "scope"));
+        assertEquals("chat", str(payload, "scope"));
         assertEquals("새 문서.pdf", str(payload, "target"));
         assertEquals("r1", str(payload, "edit_link"));
         assertEquals(0, arr(payload, "schedules").length());

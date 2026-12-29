@@ -462,13 +462,13 @@ final class Automation {
                         hint(p, "새 예약은 기본으로 AI 직접 알림을 한 번 보냅니다. 받지 않기를 선택해도 예약 실행 내역에 결과가 남습니다.");
                     }
                     String[] kind = {str(item, "kind", calendarAt==null?"message":"tool")};
-                    List<String> types = Arrays.asList("message", "ai", "service", "tool");
+                    List<String> types = Arrays.asList("message", "ai", "tool");
                     Dropdown typePicker=p.select(
                             "실행 유형",
-                            Arrays.asList("단순 메시지", "AI 작업", "서비스 실행", "도구 직접 실행"),
+                            Arrays.asList("단순 메시지", "AI 작업", "도구 직접 실행"),
                             types.indexOf(kind[0]),
                             i -> kind[0] = types.get(i));
-                    String[] model = {str(item, "model")}, service = {str(item, "service_id")};
+                    String[] model = {str(item, "model")};
                     List<String> models = new ArrayList<>();
                     models.add("세션 기본 모델");
                     for (JSONObject m : a.models)
@@ -478,18 +478,6 @@ final class Automation {
                             models,
                             models.indexOf(model[0]),
                             i -> model[0] = i == 0 ? "" : models.get(i));
-                    List<String> services = new ArrayList<>(), serviceIds = new ArrayList<>();
-                    for (JSONObject s : rows(all, "services")) {
-                        services.add(str(s, "display_name"));
-                        serviceIds.add(str(s, "service_id"));
-                    }
-                    if (!serviceIds.isEmpty() && service[0].isEmpty())
-                        service[0] = serviceIds.get(0);
-                    p.select(
-                            "실행할 서비스",
-                            services,
-                            serviceIds.indexOf(service[0]),
-                            i -> service[0] = serviceIds.get(i));
                     String[] content = {str(item, "content")};
                     TextView preview = p.text(Markdown.display(content[0]));
                     p.row(
@@ -617,8 +605,6 @@ final class Automation {
                                     if (supportsAlerts && alert[0] != 0) spec.put("notify", alert[0] == 1);
                                     if (kind[0].equals("ai") && !model[0].isEmpty())
                                         spec.put("model", model[0]);
-                                    if (kind[0].equals("service"))
-                                        spec.put("service_id", service[0]);
                                     if (kind[0].equals("tool")) {
                                         if (tool[0] == null || !toolSid[0].equals(target[0])) {
                                             a.notice("도구를 선택하세요.");

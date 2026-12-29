@@ -27,7 +27,7 @@ class FactEvidence(BaseModel):
 
 FACT_LOOKUP="general_fact_lookup"
 GENERAL_MEMORY_TOOLS=[tool_spec(FACT_LOOKUP,
-    "Read eligible source fields from connected services. Use result_id and eligible fields as observation "
+    "Read eligible fields from explicitly authorized sources. Use result_id and eligible fields as observation "
     "in markdown_document. General uploads accept any extension and count within the shared per-message budget (1-500 MiB). List all sizes. For content up to 50 MiB (opaque files: UTF-8 only) use service=gateway, connector=attachments. "
     "Before requesting re-upload, use tool=list or search, arguments={query?:filename substring, "
     "role?:user|assistant,offset?} for this chat's uploads and outputs, including pending exports. "

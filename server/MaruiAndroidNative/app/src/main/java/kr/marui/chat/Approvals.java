@@ -86,7 +86,6 @@ final class Approvals {
             String channel =
                     switch (str(rule, "channel")) {
                         case "general" -> "일반 대화";
-                        case "service" -> "서비스";
                         case "schedule" -> "예약";
                         default -> "모든 채널";
                     };
@@ -243,13 +242,6 @@ final class Approvals {
         List<JSONObject> result = new ArrayList<>();
         if (arr(turn, "approvals").length() > 0) result.add(turn);
         if (turn.has("plan")) result.addAll(rows(child(turn, "plan"), "approvals"));
-        for (String key : new String[] {"service_forward", "marui_forward", "service_batch"}) {
-            JSONObject service = turn.optJSONObject(key);
-            if (service == null) continue;
-            if (arr(service, "approvals").length() > 0) result.add(service);
-            for (JSONObject part : rows(service, "parts"))
-                if (arr(part, "approvals").length() > 0) result.add(part);
-        }
         return result;
     }
 
@@ -261,10 +253,7 @@ final class Approvals {
     }
 
     static int count(JSONObject turn) {
-        if (!turn.has("plan")
-                && !turn.has("service_forward")
-                && !turn.has("marui_forward")
-                && !turn.has("service_batch")) {
+        if (!turn.has("plan")) {
             JSONArray direct = turn.optJSONArray("approvals");
             return direct == null ? 0 : direct.length();
         }
@@ -331,11 +320,6 @@ final class Approvals {
         } else if (!vault && !temp && data.optJSONObject("execution") == null) {
             raw = describeRequest(body, data);
             hint = "요청 후 5분 안에 결정해 주세요.";
-            if (serviceApproval(data))
-                hint +=
-                        "\n‘이 서비스에서 자동 승인’을 누르면 이번 작업을 실행하고 이후 "
-                                + str(child(data, "runner_service"), "name", "이 서비스")
-                                + "의 러너 파일 수정과 셸 실행을 모두 자동 승인합니다.";
             if (!state.done) requestActions(path, data, body, actions, state);
         } else {
             if (vault) {
@@ -441,9 +425,6 @@ final class Approvals {
         return raw;
     }
 
-    private boolean serviceApproval(JSONObject data) {
-        return data.has("runner_service") && "service_terminal".equals(str(data, "scope"));
-    }
 
     private void requestActions(
             String path, JSONObject data, LinearLayout body, LinearLayout actions, State s) {
@@ -519,8 +500,6 @@ final class Approvals {
             action(actions, "이번 요청에서 같은 조회 계속 허용", s, () -> send.accept("read_turn"));
         if (!data.optBoolean("single_use") && !str(data, "scope").matches("general|general_other"))
             action(actions, "이번 요청에서 계속 허용", s, () -> send.accept("allow_turn"));
-        if (serviceApproval(data))
-            action(actions, "이 서비스에서 자동 승인", s, () -> send.accept("allow_service"));
         action(
                 actions,
                 data.has("packages")

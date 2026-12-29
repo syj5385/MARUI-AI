@@ -650,11 +650,11 @@ async def test_document_rules_sent_once_per_model_thread(server, monkeypatch, ki
 
 async def test_auxiliary_preference_isolated_and_rechecked(server, monkeypatch):
     path = "/v1/settings/general"
-    body = dict(service_cache_enabled=True, auxiliary_backend="codex", auxiliary_model="test",
+    body = dict(auxiliary_backend="codex", auxiliary_model="test",
                 auxiliary_reasoning_effort="low")
     assert (await server.put(path, headers=KEY, json={**body, "auxiliary_reasoning_effort":"high"})).status_code == 422
     assert (await server.put(path, headers=KEY, json=body)).status_code == 200
-    legacy = await server.put(path, headers=KEY, json={"service_cache_enabled":False})
+    legacy = await server.put(path, headers=KEY, json={})
     assert legacy.json()["auxiliary_reasoning_effort"] == "low"
     assert (await server.get(path, headers=OTHER)).json()["auxiliary_model"] is None
     main = dict(owner_id="first", backend="claude", model="opus", reasoning_effort="high")
@@ -677,7 +677,7 @@ async def test_auxiliary_preference_isolated_and_rechecked(server, monkeypatch):
     assert await helpers.auxiliary(gateway, main, "summary") == "ok"
     assert client.prompt.call_args.kwargs["effort"] == "medium"
     assert client.prompt.call_args.kwargs["model"] == "sonnet"
-    assert (await server.put(path, headers=KEY, json=dict(service_cache_enabled=True, auxiliary_model=None))).status_code == 200
+    assert (await server.put(path, headers=KEY, json=dict(auxiliary_model=None))).status_code == 200
     await helpers.auxiliary(gateway, main, "summary")
     assert client.prompt.call_args.kwargs["model"] == "opus"
 
@@ -692,7 +692,7 @@ async def test_codex_chat_classifies_with_selected_claude_model(server):
     claude = AsyncMock()
     claude.prompt.return_value = {"text": '{"action":"none","topics":[],"cache_ids":[]}'}
     gateway.backends.register("claude", "default", claude)
-    settings = dict(service_cache_enabled=True, auxiliary_backend="claude", auxiliary_model="opus",
+    settings = dict(auxiliary_backend="claude", auxiliary_model="opus",
                     auxiliary_reasoning_effort="max")
     saved = await server.put("/v1/settings/general", headers=auth, json=settings)
     assert saved.is_success, saved.text
@@ -717,7 +717,7 @@ async def test_auxiliary_antigravity_configuration(server, monkeypatch):
         await update({"sessionUpdate":"agent_message_chunk", "content":{"text":"summary"}})
         return "end_turn"
     monkeypatch.setattr(ag, "prompt", reply)
-    body = dict(service_cache_enabled=True, auxiliary_backend="antigravity", auxiliary_model="demo",
+    body = dict(auxiliary_backend="antigravity", auxiliary_model="demo",
                 auxiliary_reasoning_effort="high")
     saved = await server.put("/v1/settings/general", headers=KEY, json=body)
     assert saved.is_success, saved.text

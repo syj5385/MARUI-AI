@@ -138,8 +138,7 @@ final class Sessions {
                     c.open("");
                 });
         List<JSONObject> fixed = new ArrayList<>(),
-                normal = new ArrayList<>(),
-                services = new ArrayList<>();
+                normal = new ArrayList<>();
         boolean activeShared = c.current.has("shared") && !c.current.isNull("shared");
         String activeId = !c.sid().isEmpty() && !activeShared ? c.sid() : "";
         JSONObject activeEntry = null;
@@ -149,13 +148,12 @@ final class Sessions {
                 activeEntry = s;
                 continue;
             }
-            (service(s) ? services : s.isNull("pinned_at") ? normal : fixed).add(s);
+            (s.isNull("pinned_at") ? normal : fixed).add(s);
         }
         if (!activeId.isEmpty() && activeEntry == null) activeEntry = c.current;
         fixed.sort((x, y) -> str(y, "pinned_at").compareTo(str(x, "pinned_at")));
         if (activeEntry != null) {
-            if (service(activeEntry)) services.add(0, activeEntry);
-            else if (!activeEntry.isNull("pinned_at")) fixed.add(0, activeEntry);
+            if (!activeEntry.isNull("pinned_at")) fixed.add(0, activeEntry);
             else normal.add(0, activeEntry);
         }
         if (!fixed.isEmpty()) {
@@ -196,7 +194,6 @@ final class Sessions {
         if (normal.isEmpty()) p.text("저장된 대화가 없습니다.").setTextColor(a.theme.textMuted);
         normal.forEach(this::item);
         if (a.nextOffset >= 0) p.row("더 보기", () -> a.loadSessions(a.nextOffset));
-        folder("", "서비스 세션", services, a.theme.text);
     }
 
     View friendItem(JSONObject f) {
@@ -385,7 +382,7 @@ final class Sessions {
         String id = session(s);
         boolean active = !id.isEmpty() && id.equals(c.sid());
         TextView name = row.findViewById(R.id.sessionTitle);
-        if (!service(s)) name.setSingleLine(true);
+        name.setSingleLine(true);
         name.setText(title(s));
         if (active) {
             row.setBackground(a.theme.accentLeftCard(a.theme.primarySoft, a.theme.primary, 12));
@@ -415,8 +412,7 @@ final class Sessions {
                 });
         boolean split = a.secondary == null && a.wide() && !id.equals(c.sid());
         View more = row.findViewById(R.id.more);
-        if (service(s) && !split) more.setVisibility(View.GONE);
-        else {
+        {
             more.setContentDescription(title(s) + " 더보기");
             more.setOnClickListener(anchor -> showActions(anchor, s, split));
         }
@@ -450,7 +446,7 @@ final class Sessions {
                         p.close();
                         a.split(id);
                     });
-        if (!service(s)) {
+        {
             boolean pinned = !s.isNull("pinned_at");
             icon(
                     bar,
@@ -673,7 +669,7 @@ final class Sessions {
         JSONObject s = c.current;
         String url = c.path();
         if (!c.sid().isEmpty()) info.row("이 세션의 예약", () -> new Automation(c).list(session(s)));
-        info.row("채널 종류", c.isService() ? "서비스 채널" : "일반 대화", null);
+        info.row("채널 종류", "일반 대화", null);
         info.row(
                 "상태",
                 switch (str(s, "status")) {
@@ -694,7 +690,7 @@ final class Sessions {
             if (t.optJSONObject("usage") != null) usage = child(t, "usage");
         info.heading("사용량");
         info.text(usageText(usage));
-        if (!c.sid().isEmpty() && !c.isService()) {
+        if (!c.sid().isEmpty()) {
             info.action("이름 변경", () -> rename(s));
             info.action(
                             "대화 분기",

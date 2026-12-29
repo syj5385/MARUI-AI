@@ -99,10 +99,6 @@ async def test_aliases_and_private_material(server):
     async with db.tx():
         blank=dict(id="blank",name="B",content="hello",files=[])
         await skill_files.save(db,"first",3,[sample(), blank])
-        await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,model,created_at,updated_at)
-                     VALUES ('r','first','sample','test',0,0)""")
-        await db.run("""INSERT INTO managed_service_profiles(registration_id,skill_ids,mcp_bindings)
-                     VALUES ('r','["echo","blank"]','[{"id":"example","connection_ref":"private-ref"}]')""")
     async def check():
         res=await server.get("/v1/tool-library",headers=KEY)
         assert res.status_code==200 and res.headers["cache-control"]=="no-store"
@@ -110,14 +106,10 @@ async def test_aliases_and_private_material(server):
             assert private not in res.text
         return res.json()
     a=scripts(await check())[0]
-    assert a["bindings"][0]["alias"]=="skill_1_echo"
     async with db.tx():
-        await db.run("""UPDATE managed_service_profiles SET skill_ids='["blank","echo"]' WHERE registration_id='r'""")
+        await skill_files.save(db,"first",4,[blank,sample()])
     b=scripts(await check())[0]
-    assert b["bindings"][0]["alias"]=="skill_2_echo" and a["id"]==b["id"]
-    async with db.tx():
-        await db.run("""UPDATE managed_service_profiles SET skill_ids='["gone","echo"]' WHERE registration_id='r'""")
-    assert "missing_skill" in {i["code"] for i in (await check())["issues"]}
+    assert a["id"] == b["id"]
     assert a["id"] not in (await server.get("/v1/tool-library",headers=OTHER)).text
     assert (await server.get("/v1/tool-library")).status_code==401
 
@@ -187,7 +179,7 @@ async def test_malformed_manifest_isolated_and_settings_cascade(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "service:demo"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_json_reference_loss_rejected_before_invocation(server, channel):
     from app import tool_policy
     db = server.gateway.db
@@ -267,7 +259,7 @@ async def test_execution_search_budgets_and_live_access(server, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "service:demo"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_search_rank_reuse_and_multi_query(server, channel):
     from app import tool_policy
     import asyncio

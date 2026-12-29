@@ -93,14 +93,8 @@ async def test_block_shared_files_and_permission_changes(server, options, reason
 async def test_connection_changes_and_corrupted_source_fail_closed(server):
     two, _, body = await setup(server)
     db = server.gateway.db
-    async with db.tx():
-        await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,model,created_at,updated_at)
-                        VALUES('test','first','service','fake',0,0)""")
-        await db.run("INSERT INTO managed_service_profiles(registration_id,skill_ids) VALUES('test',?)",
-                     (json.dumps([two["id"]]),))
-    assert (await server.post(RESTORE, json=body, headers=KEY)).status_code == 409
     state = await history(server, body["tool_id"])
-    assert state["services"] == ["service"]
+    assert "services" not in state
     async with db.tx():
         await db.run("UPDATE tool_source_files SET content='bad' WHERE content='value = 1'")
     result = await server.post(RESTORE, json=body | {"state": state["state"]}, headers=KEY)

@@ -7,7 +7,7 @@ from pathlib import Path
 from .store import digest, encoded
 from .memory_core import _safe_segment
 from .skill_runtime import default_skills
-from .service_tools import BANK_SKILL_ID, bank_skill
+from .legacy_skills import BANK_SKILL_ID, bank_skill
 
 
 def child(root, name):
@@ -88,7 +88,6 @@ async def save(db, owner, revision, skills, *, notify=True, reason="edit", origi
         await track_removals(db,owner,before["skills"],skills)
         await skill_history.record(db,owner,revision,skills,reason,origins)
         await catalog_changed(db,owner,before["skills"],skills)
-        await db.run("DELETE FROM service_response_cache WHERE owner_id=?", (owner,))
         await db.run("DELETE FROM tool_library_index WHERE owner_id=?", (owner,))
     await db.run("""INSERT INTO skill_catalogs(owner_id,revision,skills) VALUES(?,?,?)
         ON CONFLICT(owner_id) DO UPDATE SET skills=excluded.skills, revision=excluded.revision,

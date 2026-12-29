@@ -5,7 +5,7 @@ import json
 import logging
 import time
 
-from . import auxiliary, plan_review, scheduled_tools as direct, service_workspace
+from . import auxiliary, plan_review, scheduled_tools as direct
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded
 
@@ -92,9 +92,6 @@ async def review_session(db,row):
 
 
 async def preferences(db,session):
-    if session["managed_service_id"]:
-        return {"channel":"service","documents":await service_workspace.runtime(
-            db,session["owner_id"],session["managed_service_id"]),"session_instructions":session["instructions"]}
     return plan_review.guidance(db,session)
 
 

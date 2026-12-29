@@ -383,22 +383,16 @@ public class LiveProgressTest {
                         obj("context_used_tokens", 4000, "context_window_tokens", 100000));
         assertEquals("", WorkProgress.summary(shortContextOnly));
 
-        JSONObject forwarded =
+        JSONObject completed =
                 obj(
                         "status",
                         "completed",
                         "created_at",
                         start.toString(),
-                        "service_forward",
-                        obj(
-                                "status",
-                                "completed",
-                                "display_name",
-                                "터미널",
                                 "completed_at",
                                 start.plusSeconds(15).toString(),
                                 "token_totals",
-                                obj("input_tokens", 12000, "output_tokens", 900)));
-        assertEquals("✓ 터미널 · 완료 (15초) [↓ 900 / ↑ 전체 12,000 / C 미집계]", WorkProgress.summary(forwarded));
+                                obj("input_tokens", 12000, "output_tokens", 900));
+        assertEquals("✓ 작업 · 완료 (15초) [↓ 900 / ↑ 전체 12,000 / C 미집계]", WorkProgress.summary(completed));
     }
 }

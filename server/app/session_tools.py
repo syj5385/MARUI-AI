@@ -42,37 +42,6 @@ async def previous(db, owner, sid, item, version):
     return old
 
 
-async def replace(flow, item, args, config, channel, revision, *, completed_job=None):
-    """Compare again after approvals and tests. Change both lookup and execution in one transaction."""
-    db, sid = flow.db, flow.turn["session_id"]
-    saved = await flow.session_target(args, config, channel)
-    if (not saved or saved.tool_id != item.tool_id or saved.name != item.name or
-            (await settings(db,sid,item.name))["revision"] != revision):
-        raise SheetsMcpError("tool_binding_changed")
-    # General use the package editor even for a single entry.
-    if not channel.startswith("service:"):
-        raise SheetsMcpError("tool_session_mismatch")
-    if completed_job is None:
-        await check_idle(db, flow.owner, item.tool_id)
-    elif await db.one("""SELECT 1 FROM tool_jobs WHERE owner_id=? AND tool_id=? AND finished IS NULL
-            AND job_id<>?""",(flow.owner,item.tool_id,completed_job)):
-        raise SheetsMcpError("tool_in_use")
-    if saved.version != item.version:
-        if not await db.one("SELECT 1 FROM session_tool_history WHERE session_id=? AND name=?", (sid,item.name)):
-            await record(db,sid,saved,"baseline")
-        await record(db,sid,item,args["action"])
-        await db.run("UPDATE session_tools SET skill=? WHERE session_id=? AND channel=? AND name=?",
-                     (encoded(item.skill),sid,channel,item.name))
-        await db.run("""INSERT INTO session_tool_settings(session_id,name,revision) VALUES(?,?,1)
-            ON CONFLICT(session_id,name) DO UPDATE SET revision=revision+1,diagnosis=NULL""",(sid,item.name))
-        await db.run("DELETE FROM temporary_scripts WHERE session_id=? AND tool_id=?", (sid,item.tool_id))
-        await db.run("INSERT INTO temporary_scripts VALUES(?,?,?,?)",(sid,item.tool_id,item.version,encoded(item.skill)))
-        await db.run("UPDATE vault_links SET stamp='' WHERE owner_id=? AND tool_id=?", (flow.owner,item.tool_id))
-        await db.run("DELETE FROM service_response_cache WHERE owner_id=?", (flow.owner,))
-    return bool(await db.one("SELECT 1 FROM vault_links WHERE owner_id=? AND tool_id=?",
-                             (flow.owner,item.tool_id)))
-
-
 async def manage(flow, args):
     from .tool_development import access
     from . import skill_outcomes

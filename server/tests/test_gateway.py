@@ -91,62 +91,6 @@ async def wait_status(client, path, status):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("entry", ["chat", "form", "offline", "disabled", "edit_routine", "history", "delete_time", "multiple"])
-async def test_legacy_app_schedule_transport_without_prompting(server, monkeypatch, entry):
-    from app import schedules
-    db = server.gateway.db
-    device = KEY | {"X-Service-Token": "ab" * 32}
-    receiver = (await server.post("/v1/service-connections/marui/start", headers=device, json={"model":"test"})).json()
-    connection = "/v1/service-connections/" + receiver["connection_id"]
-    await server.post(connection + "/claim", headers=device)
-    path = await session(server, model="test")
-    text = "내일 밤 11시에 거실 조명 꺼줘" if entry == "form" else "2분뒤에 아일랜드 조명 켜줘"
-    text = {
-        "edit_routine": "기상 루틴에서 주말 실행만 꺼줘",
-        "history": "어제 취침 루틴 실행 결과 알려줘",
-        "delete_time": "기상 루틴에서 토요일 오전 9시만 삭제해 줘",
-        "multiple": "매일 오전 8시 거실 조명 켜고 환기 켜줘",
-    }.get(entry, text)
-    if entry == "offline":
-        async with db.tx():
-            await db.run("UPDATE sessions SET marui_seen_at=0 WHERE session_id=?", (receiver["session_id"],))
-
-    async def classify(service, turn, prompt, *, instructions):
-        assert json.loads(prompt)["request"] == text
-        # The transport can still accept an older decision, but new prompts must not suggest it.
-        assert "marui_schedule" not in instructions and "Marui Home" not in instructions
-        assert "prepare_tools" in instructions
-        return '{"action":"marui_schedule"}'
-
-    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
-    # Older clients and the command form use the original full contract.
-    monkeypatch.setattr(schedules, "lean_chat", lambda session: False)
-    if entry == "form":
-        response = await server.post(path+"/schedules/command", headers=KEY, json={"text":text})
-    else:
-        response = await server.post(path+"/chat", headers=KEY, json={"message":text,"plan_mode":False,
-            "marui_auto_route":entry != "disabled"})
-    assert response.status_code == 200, response.text
-    async with db.lock:
-        assert not await db.one("SELECT 1 FROM schedules")
-        assert not await db.one("SELECT 1 FROM automation_cards")
-    claim = (await server.post(connection+"/claim", headers=device)).json()["request"]
-    if entry in ("offline", "disabled"):
-        assert claim is None
-        assert "못했습니다" in response.json()["message"]["content"]
-        return
-    assert claim["message"] == text
-    assert (await server.post(connection+"/claim", headers=device)).json()["request"] is None
-    reply = "마루이 앱에 등록했습니다."
-    result = await server.post(connection+"/requests/"+claim["request_id"]+"/result",headers=device,
-        json={"claim_id":claim["claim_id"],"ok":True,"reply":reply})
-    assert result.status_code == 200
-    turn = (await server.get(path+"/turns/"+response.json()["turn_id"], headers=KEY)).json()
-    assert turn["message"]["content"] == reply
-    assert turn["marui_forward"]["status"] == "completed"
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("kind,text", [("message","2분 뒤 아일랜드 조명 끄라고 알려줘"), ("ai","30분 뒤 보고서 작성해 줘")])
 async def test_other_schedules_remain_local(server, monkeypatch, kind, text):
     from app import schedules
@@ -156,71 +100,6 @@ async def test_other_schedules_remain_local(server, monkeypatch, kind, text):
     response = await server.post(path+"/chat", headers=KEY, json={"message":text,"plan_mode":False})
     assert response.json()["schedule"]["kind"] == kind
     assert not response.json().get("marui_forward")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["ok", "failed", "timeout", "offline"])
-async def test_scheduled_connected_service(server, monkeypatch, outcome):
-    from app import schedules
-    db = server.gateway.db
-    device = KEY | {"X-Service-Token": "ab" * 32}
-    receiver = (await server.post("/v1/service-connections/marui/start", headers=device, json={"model":"test"})).json()
-    connection = "/v1/service-connections/" + receiver["connection_id"]
-    await server.post(connection + "/claim", headers=device)
-    path = await session(server, model="test")
-    sid = path.split("/")[-1]
-    overview = "/v1/sessions/automation/overview"
-    assert (await server.get(overview, headers=KEY)).json()["services"][0]["service_id"] == "marui"
-    assert not (await server.get(overview, headers=OTHER)).json()["services"]
-
-    schedule_model(monkeypatch, dict(action="create",specs=[dict(notify=True,kind="service",title="조명 상태 확인",
-        service_id="marui",content="아일랜드 조명 상태 확인해줘",delay_seconds=1800)]))
-    response = await server.post(path+"/chat", headers=KEY, json={"message":"30분뒤에 아일랜드 조명 상태 확인해줘","plan_mode":False})
-    assert response.json()["schedule"]["service_id"]=="marui",response.text
-    assert (await server.post(connection+"/claim", headers=device)).json()["request"] is None
-    async with db.tx():
-        row = await db.one("SELECT * FROM schedules WHERE session_id=?", (sid,))
-        assert 1780 < row["next_run_at"] - time.time() <= 1801
-        await db.run("UPDATE sessions SET status='expired' WHERE session_id=?", (sid,))
-        if outcome == "offline":
-            await db.run("UPDATE sessions SET marui_seen_at=0 WHERE session_id=?", (receiver["session_id"],))
-        await db.run("UPDATE schedules SET next_run_at=?", (time.time()-1,))
-    await schedules.tick(server.gateway)
-    if outcome == "offline":
-        async with asyncio.timeout(5):
-            while True:
-                await schedules.tick(server.gateway)
-                async with db.lock:
-                    if await db.one("SELECT 1 FROM schedules WHERE attempts=1 AND retry_at IS NOT NULL"):
-                        assert not await db.one("SELECT 1 FROM marui_requests")
-                        break
-                await asyncio.sleep(.05)
-        await server.post(connection+"/claim", headers=device)
-        async with db.tx():
-            await db.run("UPDATE schedules SET retry_at=?", (time.time()-1,))
-        await schedules.tick(server.gateway)
-    async with asyncio.timeout(5):
-        while not (claim := (await server.post(connection+"/claim", headers=device)).json()["request"]):
-            await asyncio.sleep(.05)
-    assert claim["message"] == "아일랜드 조명 상태 확인해줘"
-    await schedules.tick(server.gateway)
-    async with db.tx():
-        assert not await db.one("SELECT 1 FROM automation_messages WHERE ready IS NOT NULL")
-        if outcome == "timeout":
-            await db.run("UPDATE marui_requests SET claimed_at=0")
-    ok = outcome in ("ok", "offline")
-    if outcome != "timeout":
-        result = await server.post(connection+"/requests/"+claim["request_id"]+"/result",headers=device,
-            json={"claim_id":claim["claim_id"],"ok":ok,"reply":"전등 꺼짐" if ok else "기기 오류"})
-        assert result.status_code == 200
-    await schedules.tick(server.gateway)
-    async with db.lock:
-        run = await db.one("SELECT * FROM automation_runs WHERE session_id=? ORDER BY id DESC", (sid,))
-        assert run["status"] == ("completed" if ok else "failed")
-        assert ("전등 꺼짐" if ok else "기기 상태" if outcome == "timeout" else "기기 오류") in run["detail"]
-        assert not await db.one("SELECT 1 FROM schedules WHERE retry_at IS NOT NULL")
-        assert (await db.one("SELECT count(*) AS n FROM marui_requests"))["n"] == 1
-        assert (await db.one("SELECT status FROM marui_requests"))["status"] == run["status"]
 
 
 @pytest.mark.asyncio
@@ -419,19 +298,6 @@ async def test_model_can_remember_a_preference_without_an_explicit_request(serve
             assert "notices" not in result
         assert "적절할 때" not in (await server.get("/v1/settings", headers=KEY)).json()["default_instructions"]
         assert (await server.get(memories_path, headers=KEY)).json()["topics"] == []
-    await put_settings(server,KEY,{"default_instructions": "보고서 요청은 notes로 전달해."})
-    managed = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id": "notes", "display_name": "보고서", "model": "test",
-    })
-    assert managed.status_code == 201
-    routed = (await server.post(chat, headers=KEY, json={
-        "message": "test-service:notes:보고서는 월요일에 작성해.",
-    })).json()
-    assert routed["service_forward"]["service_id"] == "notes"
-    assert routed["notices"] == ["general_instruction_remembered"]
-    assert (await server.get(memories_path, headers=KEY)).json()["topics"] == [
-        {"name": "MEMORY.md", "entries": ["보고서는 월요일에 작성합니다."]},
-    ]
     assert (await server.get("/v1/settings", headers=OTHER)).json()["default_instructions"] is None
     assert (await server.get(memories_path, headers=OTHER)).json()["topics"] == []
 
@@ -473,7 +339,7 @@ async def test_new_general_chat_can_read_saved_memory_on_request(server):
 @pytest.mark.asyncio
 async def test_general_memory_reference_is_owner_scoped(server):
     from app.general_context import journal_name
-    from app.service_memory import MemoryError
+    from app.memory_core import MemoryError
     store = server.gateway.db.general_context
     name = journal_name()
     store.remember("second", name, "다른 키의 정보")
@@ -488,7 +354,7 @@ async def test_general_memory_reference_is_owner_scoped(server):
 
 @pytest.mark.asyncio
 async def test_general_memory_can_store_only_allowed_current_lookup_fields(server):
-    from app.service_tools import Connector
+    from app.connectors import Connector
 
     class DeviceConnector:
         read_only = True
@@ -510,16 +376,10 @@ async def test_general_memory_can_store_only_allowed_current_lookup_fields(serve
     gateway.connectors["home-mcp"] = Connector(connector, frozenset({"list_devices"}), {
         "list_devices": ["devices.*.name", "devices.*.room"],
     })
-    created = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id": "smart-home", "display_name": "스마트홈", "model": "test",
-    })
-    assert created.status_code == 201, created.text
-    async with db.tx():
-        await db.run("""
-            UPDATE managed_service_profiles SET mcp_bindings=? WHERE registration_id IN (
-                SELECT registration_id FROM managed_services WHERE owner_id=? AND service_id=?
-            )
-        """, (json.dumps([{"id": "home-mcp", "connection_ref": "home-ref"}]), "first", "smart-home"))
+    async def reference(store, owner, source, connector):
+        if (owner, source, connector) == ("first","smart-home","home-mcp"):
+            return "home-ref"
+    gateway.fact_reference = reference
     path = await session(server)
 
     async def ask(message):
@@ -557,71 +417,6 @@ async def test_general_memory_can_store_only_allowed_current_lookup_fields(serve
     }]
     assert db.general_context.instructions("first") == instructions
     assert (await ask("다른 턴의 조회 결과를 써줘."))[0] ["error"] == "general_fact_evidence_unverified"
-
-
-@pytest.mark.asyncio
-async def test_remember_verified_web_passage(server, monkeypatch):
-    from app import web_research
-
-    url = "https://example.org/official-contact"
-
-    async def download(target):
-        if target.host == "www.bing.com":
-            return str(target), "application/rss+xml", (
-                "<rss><channel><item><link>https://example.org/contact</link></item></channel></rss>"
-            )
-        return url, "text/html", "<title>시험 기관</title><p>시험 기관 주소는 서울시 중구입니다.</p>"
-
-    from app.service_tools import skill_package
-    from app.builtin_skills.web_search.scripts.public_web import run
-
-    async def workflow(_, files, job, operations):
-        return await run(job, lambda action, **kwargs: operations(action, kwargs))
-
-    monkeypatch.setattr("app.key_runner.SkillRunner.workflow", workflow)
-    async with server.gateway.db.tx():
-        await server.gateway.db.run("UPDATE clients SET runner_enabled=1 WHERE owner_id='first'")
-    monkeypatch.setattr(web_research, "download", download)
-    skill = skill_package(None, "web-search", Path(web_research.__file__).parent / "builtin_skills/web_search")
-    saved = await server.put("/v1/skills", headers=KEY, json={"revision": 0, "skills": [skill]})
-    assert saved.status_code == 200, saved.text
-    managed = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id": "web-search", "model": "test", "display_name": "웹 서치", "ubuntu_runner": True,
-        "skill_ids": [saved.json()["skills"][0]["id"]]})
-    assert managed.status_code == 201, managed.text
-    await put_settings(server,KEY,{"default_instructions": "인터넷 검색은 web-search에 위임한다."})
-    path = await session(server)
-    db = server.gateway.db
-
-    async def ask(message):
-        response = await server.post(path + "/chat", headers=KEY, json={"message": message})
-        assert response.status_code == 200, response.text
-        turn = response.json()
-        if message.startswith("시험 기관"):
-            async with asyncio.timeout(8):
-                assert "plan" in turn, turn
-                while turn["plan"]["phase"] != "done":
-                    await asyncio.sleep(.05)
-                    turn = (await server.get(path + "/turns/" + turn["turn_id"], headers=KEY)).json()
-            assert turn["plan"]["deliveries"][0]["service_id"] == "web-search"
-        return json.loads(turn["message"]["content"])
-
-    assert (await ask("시험 기관의 공식 주소를 검색해줘."))["error"] in ("storage_declined","general_fact_evidence_unverified")
-    assert (await ask("시험 기관의 공식 주소를 검색하되 기억하지 마."))["error"] in ("storage_declined","general_fact_evidence_unverified")
-    assert (await ask("시험 기관의 공식 주소를 검색해서 기억해줘. 불일치"))["error"] == "general_fact_evidence_unverified"
-    assert db.general_context.read_topics("first") == []
-    assert (await ask("시험 기관의 공식 주소를 검색해서 기억해줘."))["status"] == "updated"
-    source = await db.one("SELECT retrieved_at FROM web_sources WHERE url=? ORDER BY retrieved_at DESC LIMIT 1", (url,))
-    note = db.general_context.read_topics("first")[0]["entries"][0]
-    assert "시험 기관 주소는 서울시 중구입니다." in note and url in note and source["retrieved_at"][:10] in note
-    assert db.general_context.read_topics("second") == []
-    assert (await ask("다른 턴의 조회 결과를 기억해줘."))["error"] == "general_fact_evidence_unverified"
-    async with db.tx():
-        await db.run("UPDATE managed_service_profiles SET skill_ids='[]' WHERE registration_id=?",
-                     (managed.json()["registration_id"],))
-    response = await server.post(path + "/chat", headers=KEY, json={"message": "일반 질문"})
-    record = await db.one("SELECT service_route_config FROM turns WHERE turn_id=?", (response.json()["turn_id"],))
-    assert "web-search" not in (record["service_route_config"] or "")
 
 
 @pytest.mark.asyncio
@@ -664,7 +459,7 @@ async def test_legacy_general_context_is_preserved_and_never_loaded(tmp_path):
 
 def test_model_cannot_change_document_permissions_or_store_secrets(tmp_path):
     from app.general_context import GeneralContextStore
-    from app.service_memory import MemoryError
+    from app.memory_core import MemoryError
 
     store = GeneralContextStore(tmp_path)
     for block in ("marui-approval", "marui-memory"):
@@ -823,7 +618,7 @@ async def test_tts_upstream_failures(server, monkeypatch, failure, status, code)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("delegated", [False, True])
+@pytest.mark.parametrize("delegated", [False])
 async def test_existing_chat_runner_switch_keeps_history(server, monkeypatch, delegated):
     db = server.gateway.db
     owner_id, headers = ("second", OTHER) if delegated else ("first", KEY)
@@ -1011,124 +806,10 @@ async def test_chat_skill_files_preserve_owner_identity_and_require_admin(server
     ]
     assert json.loads(response.json()["message"]["content"]) == expected
 
-    # Managed service with multiple skills and per-MCP connection_ref binding
-    managed = await server.post("/v1/managed-services", headers=OTHER, json={
-        "service_id": "notes", "display_name": "보고서 서비스", "model": "test",
-        "skill_ids": [skill_id, second_skill_id],
-        "mcp_bindings": [{"id": "google-sheets", "connection_ref": "mcpconn_notes_1"}],
-    })
-    assert managed.status_code == 201, managed.text
-    managed_body = managed.json()
-    assert managed_body["skill_ids"] == [skill_id, second_skill_id]
-    assert managed_body["mcp_bindings"] == [{"id": "google-sheets", "connection_ref": "mcpconn_notes_1"}]
-    assert managed_body["mcp_connection_ref"] == "mcpconn_notes_1"
-    assert managed_body["ready"] is True
-
-    settings = await put_settings(server,OTHER,{"default_instructions": "보고서 요청을 notes로 전달한다."})
-    assert settings.status_code == 200, settings.text
-    forwarded = await server.post(path + "/chat", headers=OTHER, json={"message": "test-service:notes:check-key-skills"})
-    task_id = forwarded.json()["service_forward"]["task_id"]
-    async with asyncio.timeout(5):
-        while True:
-            result = (await server.get("/v1/services/tasks/" + task_id, headers=OTHER)).json()
-            if result["status"] not in {"queued", "running"}:
-                break
-            await asyncio.sleep(.05)
-    assert result["status"] == "completed", result
-    assert json.loads(result["reply"]) == [
-        expected[0] | {"skill_id": skill_id, "paths": ["SKILL.md", *(f["path"] for f in files)]},
-        expected[1] | {"skill_id": second_skill_id, "paths": ["SKILL.md"]},
-    ]
-
-    # Session-scoped lifecycle & memory APIs from chat UI
-    svc_sid = managed_body["session_id"]
-    paused = await server.post(f"/v1/sessions/{svc_sid}/service-pause", headers=OTHER)
-    assert paused.status_code == 200 and paused.json()["enabled"] is False
-    resumed = await server.post(f"/v1/sessions/{svc_sid}/service-resume", headers=OTHER)
-    assert resumed.status_code == 200 and resumed.json()["enabled"] is True
-    file="/service-workspace/documents/MEMORY.md"
-    original=(await server.get(f"/v1/sessions/{svc_sid}"+file,headers=OTHER)).json()
-    saved=await server.put(f"/v1/sessions/{svc_sid}"+file,headers=OTHER,json={"expected_revision":original["revision"],"content":"- 요약 우선"})
-    assert saved.is_success
-    restarted = await server.post(f"/v1/sessions/{svc_sid}/service-restart", headers=OTHER)
-    assert restarted.status_code == 200 and restarted.json()["session_id"] != svc_sid
-    new_svc_sid = restarted.json()["session_id"]
-    assert (await server.get(f"/v1/sessions/{new_svc_sid}"+file, headers=OTHER)).json()["content"]=="- 요약 우선"
-    assert (await server.delete(f"/v1/sessions/{new_svc_sid}/service", headers=OTHER)).status_code == 200
-    assert (await server.get("/v1/managed-services", headers=OTHER)).json()["data"] == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("service_id,allowed,connected", [
-    ("notes", True, True), ("notes", True, False), ("notes", False, True),
-    ("terminal", True, True), ("terminal", True, False), ("terminal", False, True),
-])
-async def test_service_runner_access_and_output(server, monkeypatch, service_id, allowed, connected):
-    db = server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE clients SET runner_enabled=? WHERE owner_id='first'", (int(allowed),))
-    calls = []
-    async def execute(db, owner, channel, args, signal):
-        calls.append((owner, channel))
-        script = args["script"]
-        stdout = (base64.b64encode(b"print(6 * 7)\n").decode() if "os.fdopen" in script else "Linux\n42\n") if service_id == "notes" else (
-            "SGVsbG8gV29ybGQK" if "base64 -w0" in script else "Hello World\n")
-        if "picture.jpg" in script:
-            stdout = base64.b64encode(b"\xff\xd8\xff\xd9").decode()
-        return {"stdout":stdout, "stderr":"", "exit_code":0}
-    async def workflow(_, files, job, operations):
-        try:
-            return await operations("terminal.run", job["arguments"])
-        finally:
-            await operations.close()
-    monkeypatch.setattr("app.key_runner.execute",execute)
-    monkeypatch.setattr("app.key_runner.SkillRunner.workflow", workflow)
-    source = await session(server)
-    response = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id":service_id,"display_name":service_id,"model":"test","ubuntu_runner":connected,
-        "runner_shell_mode":"auto", "runner_file_mode":"auto",
-        "skill_ids":["terminal"] if service_id == "terminal" else []})
-    assert response.status_code == 201, response.text
-    sid = response.json()["session_id"]
-    await put_settings(server,KEY,{"default_instructions":f"테스트 요청을 {service_id}로 전달한다."})
-    message = "test-service:" + service_id + (":bash" if service_id == "notes" else ":hello")
-    sent = await server.post(source+"/chat", headers=KEY,json={"message":message})
-    path = "/v1/services/tasks/" + sent.json()["service_forward"]["task_id"]
-    assert (await server.get(path, headers=OTHER)).status_code == 404
-    async with asyncio.timeout(10):
-        while True:
-            task = (await server.get(path, headers=KEY)).json()
-            assert not task.get("approvals")
-            if task["status"] not in ("running","queued"):
-                break
-            await asyncio.sleep(.05)
-    assert task["status"] == "completed", task
-    if not (allowed and connected):
-        assert not calls
-    elif service_id == "notes":
-        assert calls == [("first","service:"+sid)] * 3
-        artifact, picture = task["attachments"]
-        assert picture["name"] == "picture.jpg" and picture["preview"] == "image"
-        inline = await server.get(picture["url"]+"?preview=true", headers=KEY)
-        assert inline.status_code == 200 and inline.headers["content-type"] == "image/jpeg"
-        assert (await server.get(picture["url"]+"?preview=true", headers=OTHER)).status_code == 404
-        assert artifact["name"] == "calc.py"
-        assert (await server.get(artifact["url"],headers=KEY)).content == b"print(6 * 7)\n"
-        assert (await server.get(artifact["url"],headers=OTHER)).status_code == 404
-        assert json.loads(task["reply"])["attached_files"] == ["calc.py", "picture.jpg"]
-        assert json.loads(task["reply"])["stdout"] == "Linux\n42\n"
-    else:
-        assert calls == [("first","service:"+sid)] * 2
-        assert json.loads(task["reply"])["run"]["exit_code"] == 0
-        artifact, = task["attachments"]
-        assert artifact["url"].startswith(source+"/turns/")
-        assert (await server.get(artifact["url"],headers=KEY)).content == b"Hello World\n"
-        assert (await server.get(artifact["url"],headers=OTHER)).status_code == 404
-
 
 @pytest.mark.asyncio
 async def test_gateway_starts_without_private_skills(tmp_path, monkeypatch):
-    from app import service_tools, skill_files
+    from app import legacy_skills as service_tools, skill_files
     monkeypatch.setattr(service_tools, "BANK_DIRECTORY", tmp_path / "missing")
     monkeypatch.delenv("LEGACY_LEDGER_OWNER_ID", raising=False)
     db = Store(tmp_path / "new")
@@ -1150,56 +831,9 @@ def sample_skill():
 
 
 @pytest.mark.asyncio
-async def test_service_skill_edits_are_scoped_to_the_current_key(server):
-    from app.service_tools import selected_service_skills
-
-    route = "/v1/skills"
-    origin = {"Origin": "https://test", "X-Chat-Client": "web"}
-    from app import skill_files
-    from app.service_tools import terminal_skill
-    db = server.gateway.db
-    async with db.tx():
-        await skill_files.save(db, "second", 1, [sample_skill(), terminal_skill()])
-    state = (await server.get(route, headers=OTHER)).json()
-    bank, terminal = state["skills"]
-    assert terminal["id"] == "terminal" and "terminal_run_code" in terminal["content"]
-    assert {file["path"] for file in terminal["files"]} == {"scripts/run_code.py"} and terminal["tools"]
-    assert bank["id"] == "skill_" + "a" * 32
-    assert bank["name"] == "Sample"
-    assert {"scripts.json", "scripts/sample.py"} <= {item["path"] for item in bank["files"]}
-    body = {"revision": state["revision"], "skills": [
-        bank | {"content": "변경된 업무 지침"}, terminal | {"name": "코드 실행", "content": "변경된 실행 지침"},
-    ]}
-    assert (await server.put(route, json=body)).status_code == 401
-    editor = OTHER
-    bad_files = [{"path": "scripts.json", "content": "!"}]
-    assert (await server.put(route, headers=editor, json=body | {
-        "skills": [bank | {"files": bad_files}],
-    })).json()["error"]["code"] == "invalid_service_skill_files"
-    body["skills"][0]["files"] = [
-        item if item["path"] != "scripts/sample.py" else item | {"content": "def run(arguments):\n    return {'updated': True}\n"}
-        for item in bank["files"]
-    ]
-    saved = await server.put(route, headers=editor, json=body)
-    assert saved.status_code == 200, saved.text
-    from app.skill_format import normalize
-    body["skills"]=[normalize(s) for s in body["skills"]]
-    assert saved.json()["skills"] == body["skills"]
-    assert (await server.get(route, headers=KEY)).json()["skills"] == [terminal]
-    catalog = (await server.get("/v1/managed-services", headers=OTHER)).json()
-    assert catalog["skills"] == [{"id": bank["id"], "name": bank["name"]}, {"id": "terminal", "name": "코드 실행"}]
-    assert catalog["mcp_bindings"] == [{"id": "google-sheets", "name": "google-sheets"}]
-    assert selected_service_skills(None, {"skill_ids": json.dumps([bank["id"]])}) == []
-    assert selected_service_skills(json.dumps(saved.json()["skills"]), {
-        "skill_ids": '["terminal"]',
-    }) == body["skills"][1:]
-    assert (await server.put(route, headers=editor, json=body)).status_code == 409
-
-
-@pytest.mark.asyncio
 async def test_portable_skill_migration_preserves_files_and_owner(tmp_path, monkeypatch):
     from app import skill_files
-    from app.service_tools import BANK_SKILL_ID
+    from app.legacy_skills import BANK_SKILL_ID
     from app.store import LEGACY_SKILLS_SCHEMA
     db = Store(tmp_path)
     await db.open()
@@ -1317,7 +951,7 @@ async def test_key_console_management_and_scopes(server):
     assert (await server.get("/conversions/cat-touch-icon.png")).status_code == 200
     assert 'id="delete-dialog"' in chat_page.text and 'aria-label="응답 중지"' in chat_page.text
     assert 'id="drawer-backdrop"' in chat_page.text
-    groups = ("pinned-sessions-group", "tag-sessions-group", "sessions-title", "more-sessions", "service-sessions-group")
+    groups = ("pinned-sessions-group", "tag-sessions-group", "sessions-title", "more-sessions")
     positions = [chat_page.text.index(f' id="{group}"') for group in groups]
     assert positions == sorted(positions)
     assert (await server.get("/conversions/app.js")).status_code == 200
@@ -1642,594 +1276,6 @@ async def test_live_backend_disabled_by_default(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_marui_external_execution_uses_key_permission_and_claims_once(server):
-    issued = await server.post("/v1/admin/keys", headers=KEY, json={
-        "purpose": "마루이 테스트", "access": "codex", "marui_execution": True,
-    })
-    assert issued.status_code == 201
-    key = issued.json()
-    assert key["marui_execution"] is True
-    device = {"Authorization": f"Bearer {key['token']}"}
-    session_response = await server.post("/v1/sessions", headers=device, json={"name": "marui-assistant"})
-    assert session_response.status_code == 201
-    sid = session_response.json()["session_id"]
-    path = "/v1/sessions/" + sid
-    relay = path + "/marui"
-    request = {"request_id": "64aec980-6808-4638-ad52-808a161c1eab", "message": "거실 조명 상태 알려줘"}
-    assert (await server.post(relay + "/claim", headers=OTHER)).status_code == 404
-    assert (await server.get("/v1/sessions?marui_only=true", headers=device)).json()["data"] == []
-    assert (await server.post(relay + "/requests", headers=device, json=request)).json()["error"]["code"] == "marui_app_offline"
-    assert (await server.post(relay + "/claim", headers=device)).json() == {"request": None}
-    paired = (await server.get(path, headers=device)).json()
-    assert paired["marui_execution"] is True and paired["marui_online"] is True
-    choices = (await server.get("/v1/sessions?marui_only=true", headers=device)).json()["data"]
-    assert [(session["session_id"], session["marui_online"]) for session in choices] == [(sid, True)]
-    assert (await server.get("/v1/sessions?marui_only=true", headers=OTHER)).json()["data"] == []
-
-    browser_origin = {"Origin": "https://test", "X-Chat-Client": "web"}
-    signed_in = await server.post("/v1/browser/login", headers={**browser_origin, **device})
-    assert signed_in.status_code == 200
-    browser = {**browser_origin, "Cookie": f"{CHAT_COOKIE}={signed_in.cookies[CHAT_COOKIE]}"}
-    assert (await server.post(relay + "/claim", headers=browser)).status_code == 403
-    enqueued = await server.post(relay + "/requests", headers=browser, json=request)
-    assert enqueued.status_code == 202
-    assert enqueued.json()["status"] == "queued"
-    assert enqueued.json()["created_at"] and enqueued.json()["completed_at"] is None
-    assert (await server.post(relay + "/requests", headers=browser, json=request)).json() == enqueued.json()
-
-    claims = await asyncio.gather(*(server.post(relay + "/claim", headers=device) for _ in range(2)))
-    claimed, = [response.json()["request"] for response in claims if response.json()["request"]]
-    assert claimed["message"] == request["message"]
-    status_path = relay + "/requests/" + request["request_id"]
-    assert (await server.get(status_path, headers=OTHER)).status_code == 404
-    assert (await server.get(status_path, headers=browser)).json()["status"] == "running"
-    assert (await server.post(path + "/chat", headers=browser, json={"message": "별도 대화"})).status_code == 409
-
-    completed = await server.post(path + "/chat", headers={**device, "X-Marui-Claim": claimed["claim_id"]},
-                                  json={"message": "앱 전용 도구 지침과 내부 메시지"})
-    assert completed.status_code == 200
-    waited = await server.post(path + "/chat", headers={**device, "X-Marui-Claim": claimed["claim_id"]},
-                               json={"message":"sleep-display"})
-    assert waited.status_code == 200 and "sleep-display" in waited.json()["message"]["content"]
-    endpoint = status_path + "/result"
-    result = {"claim_id": claimed["claim_id"], "ok": True, "reply": "거실 조명 상태를 확인했어요."}
-    assert (await server.post(endpoint, headers=browser, json=result)).status_code == 403
-    assert (await server.post(endpoint, headers=device, json=result)).status_code == 200
-    assert (await server.post(endpoint, headers=device, json={**result, "reply": "중복 보고"})).status_code == 200
-    finished = (await server.get(status_path, headers=browser)).json()
-    assert finished["reply"] == result["reply"]
-    assert finished["completed_at"] >= finished["created_at"]
-    history = (await server.get(path + "/history", headers=browser)).json()["data"]
-    assert len(history) == 1
-    assert history[0]["input"]["content"] == request["message"]
-    assert history[0]["message"]["content"] == result["reply"]
-    assert history[0]["created_at"] == finished["created_at"]
-    assert history[0]["completed_at"] == finished["completed_at"]
-
-    management_path = "/v1/admin/keys/" + key["owner_id"]
-    pending = request | {"request_id": "82d5d352-a943-4c60-813b-e6a6744b050d"}
-    assert (await server.post(relay + "/requests", headers=browser, json=pending)).status_code == 202
-    assert (await server.patch(management_path, headers=KEY, json={
-        "purpose": key["purpose"], "access": "codex", "marui_execution": False,
-    })).json()["marui_execution"] is False
-    assert (await server.get("/v1/capabilities", headers=device)).json()["features"]["marui_execution"] is False
-    assert (await server.post(relay + "/claim", headers=device)).status_code == 403
-    assert (await server.post(relay + "/requests", headers=browser, json=request)).status_code == 403
-
-    assert (await server.patch(management_path, headers=KEY, json={
-        "purpose": key["purpose"], "access": "codex", "marui_execution": True,
-    })).json()["marui_execution"] is True
-    cancelled = await server.get(relay + "/requests/" + pending["request_id"], headers=device)
-    assert cancelled.json()["status"] == "failed"
-    assert (await server.post(relay + "/claim", headers=device)).json() == {"request": None}
-
-@pytest.mark.asyncio
-async def test_marui_auto_routes_only_once_to_an_active_online_session(server):
-    key = (await server.post("/v1/admin/keys", headers=KEY, json={
-        "purpose": "자동 전달 테스트", "access": "codex",
-    })).json()
-    headers = {"Authorization": f"Bearer {key['token']}"}
-    assert (await server.get("/v1/capabilities", headers=headers)).json()["features"]["marui_execution"] is False
-    assert (await server.patch(f"/v1/admin/keys/{key['owner_id']}", headers=KEY, json={
-        "purpose": key["purpose"], "access": "codex", "marui_execution": True,
-    })).status_code == 200
-    assert (await server.get("/v1/capabilities", headers=headers)).json()["features"]["marui_execution"] is True
-
-    async def make_chat(name, auth=headers):
-        created = await server.post("/v1/sessions", headers=auth, json={"name": name})
-        assert created.status_code == 201
-        return "/v1/sessions/" + created.json()["session_id"]
-
-    source = await make_chat("웹 대화")
-    skip = await server.post("/v1/settings/first-setup", headers=headers, json={"later": True})
-    assert skip.json()["reply"] == "다음에 필요할 때 언제든 말씀해주세요"
-    active = await make_chat("활성 단말")
-    secondary = await make_chat("두 번째 단말")
-    closed = await make_chat("닫힌 단말")
-    offline = await make_chat("접속 종료 단말")
-    foreign = await make_chat("다른 키의 단말", OTHER)
-    idle = await make_chat("최근에 사용한 유휴 단말")
-    now = time.time()
-    db = server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE clients SET marui_execution=1 WHERE owner_id='second'")
-        for path, status, seen in ((active, "active", 5), (secondary, "active", 10), (idle, "idle", 0),
-                                   (closed, "closed", 0), (offline, "active", 40), (foreign, "active", 0)):
-            await db.run("UPDATE sessions SET status=?, marui_seen_at=? WHERE session_id=?",
-                         (status, now - seen, path.rsplit("/", 1)[1]))
-
-    origin = {"Origin": "https://test", "X-Chat-Client": "web"}
-    login = await server.post("/v1/browser/login", headers={**origin, **headers})
-    browser = {**origin, "Cookie": f"{CHAT_COOKIE}={login.cookies[CHAT_COOKIE]}"}
-    normal = await server.post(source + "/chat", headers=browser, json={"message": "기기 제어가 가능해?"})
-    assert normal.status_code == 200 and "marui_forward" not in normal.json()
-    direct = await server.post(source + "/chat", headers=headers, json={"message": "거실 조명 켜줘"})
-    assert direct.status_code == 200 and "marui_forward" not in direct.json()
-
-    plain = await server.post(source + "/chat", headers=browser, json={"message": "거실 조명 켜줘"})
-    assert plain.status_code == 200 and "marui_forward" not in plain.json()
-    request = {"message": "마루이 서비스에 전달해 줘. 연결 확인"}
-    request_headers = {**browser, "Idempotency-Key": "marui-forwarded"}
-    response = await server.post(source + "/chat", headers=request_headers, json=request)
-    assert response.status_code == 200
-    turn = response.json()
-    relay = turn["marui_forward"]
-    assert relay["session_id"] == active.rsplit("/", 1)[1]
-    assert relay["status"] == "queued"
-    assert (await server.post(source + "/chat", headers=request_headers, json=request)).json()["marui_forward"] == relay
-    for other in (secondary, closed, offline):
-        assert (await server.post(other + "/marui/claim", headers=headers)).json()["request"] is None
-    claimed = (await server.post(active + "/marui/claim", headers=headers)).json()["request"]
-    assert claimed["message"] == request["message"]
-    assert claimed["request_id"] == relay["request_id"]
-    assert (await server.post(active + "/marui/claim", headers=headers)).json()["request"] is None
-    done = {"claim_id": claimed["claim_id"], "ok": True, "reply": "조명 요청 처리 완료"}
-    assert (await server.post(active + "/marui/requests/" + relay["request_id"] + "/result",
-                              headers=headers, json=done)).status_code == 200
-    origin_turn = source + "/turns/" + turn["turn_id"]
-    stored = (await server.get(origin_turn, headers=browser)).json()
-    assert stored["message"]["content"] == done["reply"]
-    assert stored["marui_forward"]["status"] == "completed"
-    assert stored["marui_forward"]["completed_at"] >= stored["created_at"]
-    history = (await server.get(source + "/history", headers=browser)).json()["data"]
-    assert history[-1]["message"]["content"] == done["reply"]
-    assert history[-1]["marui_forward"]["completed_at"] == stored["marui_forward"]["completed_at"]
-    stream = (await server.get(origin_turn + "/events", headers=browser)).text
-    assert '"marui_route"' not in stream and '"marui_forward"' in stream
-
-    # Select the next receiver automatically, then fail cleanly if its state changes before pickup.
-    async with db.tx():
-        await db.run("UPDATE sessions SET status='closed' WHERE session_id=?", (relay["session_id"],))
-        await db.run("UPDATE sessions SET marui_seen_at=? WHERE session_id IN (?,?)",
-                     (now - 60, closed.rsplit("/", 1)[1], offline.rsplit("/", 1)[1]))
-    second = await server.post(source + "/chat", headers=headers, json={**request, "marui_auto_route": True})
-    assert second.status_code == 200
-    turn = second.json()
-    assert turn["marui_forward"]["session_id"] == secondary.rsplit("/", 1)[1]
-    async with db.tx():
-        await db.run("UPDATE sessions SET status='expired' WHERE session_id=?",
-                     (turn["marui_forward"]["session_id"],))
-    assert (await server.post(secondary + "/marui/claim", headers=headers)).json()["request"] is None
-    expired = (await server.get(source + "/turns/" + turn["turn_id"], headers=headers)).json()
-    assert expired["marui_forward"]["status"] == "failed"
-
-    async with db.tx():
-        await db.run("UPDATE sessions SET status='active' WHERE session_id=?", (turn["marui_forward"]["session_id"],))
-    third = await server.post(source + "/chat", headers=headers, json={**request, "marui_auto_route": True})
-    assert third.json()["marui_forward"]["session_id"] == secondary.rsplit("/", 1)[1]
-    late = (await server.post(secondary + "/marui/claim", headers=headers)).json()["request"]
-    async with db.tx():
-        await db.run("UPDATE sessions SET status='closed' WHERE session_id=?", (secondary.rsplit("/", 1)[1],))
-    guarded = await server.post(secondary + "/chat", headers={**headers, "X-Marui-Claim": late["claim_id"]},
-                                json={"message": "This would start the delegated turn."})
-    assert guarded.status_code == 409 and guarded.json()["error"]["code"] == "marui_target_inactive"
-
-    async with db.tx():
-        await db.run("UPDATE sessions SET marui_seen_at=? WHERE session_id=?", (now - 60, idle.rsplit("/", 1)[1]))
-    unavailable = await server.post(source + "/chat", headers=headers, json={**request, "marui_auto_route": True})
-    assert unavailable.status_code == 200
-    assert "marui_forward" not in unavailable.json()
-    assert "활성 상태인 마루이 대화가 없습니다" in unavailable.json()["message"]["content"]
-
-
-@pytest.mark.asyncio
-async def test_managed_service_reuses_memory_until_it_changes_and_reloads_updated_instructions(server):
-    managed = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id": "household-ledger", "model": "test", "instructions": "업무 지침 1",
-        "skill_ids": [], "mcp_connection_ref": "mcpconn_cache_test",
-    })
-    assert managed.status_code == 201, managed.text
-    service_path = "/v1/sessions/" + managed.json()["session_id"]
-    memory_path=service_path+"/service-workspace/documents/MEMORY.md"
-    assert (await put_settings(server,KEY,{
-        "default_instructions": "가계부 조회는 household-ledger로 전달한다.",
-    })).status_code == 200
-    source = await session(server, model="test")
-
-    async def request():
-        sent = await server.post(source + "/chat", headers=KEY, json={
-            "message": "test-service:household-ledger:check-managed-memory",
-        })
-        assert sent.status_code == 200, sent.text
-        task = "/v1/services/tasks/" + sent.json()["service_forward"]["task_id"]
-        reply = await wait_status(server, task, "completed")
-        return json.loads(reply["reply"])
-
-    rev=(await server.get(memory_path,headers=KEY)).json()["revision"]
-    assert (await server.put(memory_path, headers=KEY, json={"content": "첫 기억","expected_revision":rev})).is_success
-    first = await request()
-    assert first["instructions"] == "업무 지침 1"
-    assert "MEMORY.md" in first["memory"]["files"] and "MEMORY.md" not in first["memory"]["documents"]
-    assert "BOOTSTRAP.md" in first["memory"]["documents"]
-    second = await request()
-    assert "BOOTSTRAP.md" not in second["memory"]["documents"]
-    assert await request() == second
-    rev=(await server.get(memory_path,headers=KEY)).json()["revision"]
-    assert (await server.put(memory_path, headers=KEY, json={"content":"새 기억","expected_revision":rev})).is_success
-    assert (await server.get(memory_path, headers=KEY)).json()["content"]=="새 기억"
-    assert "새 기억" not in str(await request())
-    assert (await server.patch(service_path + "/service-settings", headers=KEY, json={
-        "instructions": "업무 지침 2",
-    })).status_code == 200
-    restarted_context = await request()
-    assert restarted_context["instructions"] == restarted_context["memory"]["documents"]["AGENTS.md"] == "업무 지침 2"
-    assert restarted_context["injections"] == 1
-    assert "BOOTSTRAP.md" not in restarted_context["memory"]["documents"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("online", "actions"), [(True, False), (False, False), (True, True)])
-async def test_mixed_general_turn_aggregates_independent_services(server, online, actions):
-    app = OTHER | {"X-Service-Token": "bd" * 32}
-    managed = await server.post("/v1/managed-services", headers=OTHER, json={
-        "service_id": "household-ledger", "model": "test",
-        "skill_ids": [], "mcp_connection_ref": "mcpconn_batch_test",
-    })
-    assert managed.status_code == 201, managed.text
-    assert managed.json()["ready"]
-    settings = await put_settings(server,OTHER,{
-        "default_instructions": "가계부 요청은 household-ledger로 보낸다.",
-    })
-    assert settings.status_code == 200, settings.text
-    receiver = await server.post("/v1/service-connections/marui/start", headers=app, json={"model": "test"})
-    assert receiver.status_code == 200, receiver.text
-    connection = "/v1/service-connections/" + receiver.json()["connection_id"]
-    if online:
-        assert (await server.post(connection + "/claim", headers=app)).json()["request"] is None
-    normal = await server.post("/v1/sessions", headers=OTHER, json={"model": "test"})
-    source = "/v1/sessions/" + normal.json()["session_id"]
-    message = "복합 조회: HEPA가 뭔지 설명해줘. 지난달 식비 알려줘. 마루이 서비스에 전달해 줘. 공기청정기 상태 알려줘."
-    general_reply = "HEPA는 고효율 미립자 필터입니다."
-    ledger_reply = "응답 지난달 식비 알려줘"
-    ledger_status = "completed"
-    marui_request = "공기청정기 상태 알려줘"
-    marui_reply = "공기청정기 2대 모두 꺼짐"
-    if actions:
-        message = "내일 수원 날씨를 한번 알아보고, 가계부에 태블릿, 가방, 가방 고리는 테스트 항목이라 지우고, 마루이 서비스에 전달해 줘. 침실 전등을 꺼줘"
-        general_reply = "수원 날씨 테스트 응답"
-        ledger_reply = "테스트용 가계부 항목 3건을 확인했습니다. 삭제할까요?"
-        ledger_status = "awaiting_confirmation"
-        marui_request = "침실 전등을 꺼줘"
-        marui_reply = "침실 전등을 껐습니다."
-    headers = OTHER | {"Idempotency-Key": "mixed-request"}
-    sent = await server.post(source + "/chat", headers=headers, json={"message": message})
-    assert sent.status_code == 200, sent.text
-    turn = sent.json()
-    path = source + "/turns/" + turn["turn_id"]
-    assert [part["service_id"] for part in turn["service_batch"]["parts"]] == ["household-ledger", "marui"]
-    ledger_task = turn["service_batch"]["parts"][0]["task_id"]
-    assert general_reply in turn["message"]["content"]
-    assert (await server.get(path, headers=KEY)).status_code == 404
-    assert (await server.post(source + "/chat", headers=headers, json={"message": message})).json()["turn_id"] == turn["turn_id"]
-
-    async with asyncio.timeout(5):
-        while True:
-            partial = (await server.get(path, headers=OTHER)).json()
-            if partial["service_batch"]["parts"][0]["status"] == ledger_status:
-                break
-            await asyncio.sleep(.05)
-    assert ledger_reply in partial["message"]["content"]
-    ledger = (await server.get("/v1/services/tasks/" + ledger_task, headers=OTHER)).json()
-    assert ledger["reply"] == ledger_reply
-    assert ledger["awaiting_confirmation"] == actions
-    if online:
-        assert partial["service_batch"]["status"] == "running"
-        claim = (await server.post(connection + "/claim", headers=app)).json()["request"]
-        assert claim["message"] == marui_request
-        result = await server.post(connection + "/requests/" + claim["request_id"] + "/result", headers=app, json={
-            "claim_id": claim["claim_id"], "ok": True, "reply": marui_reply,
-        })
-        assert result.status_code == 200, result.text
-        assert (await server.post(connection + "/claim", headers=app)).json()["request"] is None
-    final = (await server.get(path, headers=OTHER)).json()
-    assert final["service_batch"]["status"] == "completed"
-    assert final["service_batch"]["parts"][1]["status"] == ("completed" if online else "failed")
-    assert general_reply in final["message"]["content"]
-    assert ledger_reply in final["message"]["content"]
-    assert (marui_reply if online else "### 마루이 서비스 · 실패") in final["message"]["content"]
-    history = (await server.get(source + "/history", headers=OTHER)).json()["data"]
-    assert len(history) == 1 and history[0]["input"]["content"] == message
-    assert history[0]["message"] == final["message"]
-    assert len((await server.get(source + "/turns", headers=OTHER)).json()["data"]) == 1
-    assert '"service_batch"' not in (await server.get(path + "/events", headers=OTHER)).text
-
-    if not actions:
-        rejected = await server.post(source + "/chat", headers=OTHER, json={"message": "잘못된 " + message})
-        assert "service_batch" not in rejected.json()
-        assert "서비스별 요청을 구분하지 못했습니다" in rejected.json()["message"]["content"]
-    async with server.gateway.db.lock:
-        assert (await server.gateway.db.one("SELECT COUNT(*) AS count FROM service_tasks"))["count"] == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("with_instructions", [True, False])
-async def test_general_settings_route_to_registered_device_without_routing_skill(server, with_instructions):
-    key = (await server.post("/v1/admin/keys", headers=KEY, json={"purpose": "일반 세션 라우팅", "access": "codex"})).json()
-    owner = {"Authorization": "Bearer " + key["token"]}
-    device = owner | {"X-Service-Token": "bc" * 32}
-    if with_instructions:
-        assert (await put_settings(server,owner,{
-            "default_instructions": "test-smart-home 요청은 smart-home에 전달한다."
-        })).status_code == 200
-    receiver = await server.post("/v1/service-connections/smart-home/start", headers=device, json={"model": "test"})
-    assert receiver.status_code == 200, receiver.text
-    receiver = receiver.json()
-    assert (await server.post(f"/v1/service-connections/{receiver['connection_id']}/claim", headers=device)).status_code == 200
-    sender = (await server.post("/v1/sessions", headers=owner, json={"model": "test"})).json()["session_id"]
-    skip = await server.post("/v1/settings/first-setup", headers=owner, json={"later": True})
-    assert skip.json()["reply"] == "다음에 필요할 때 언제든 말씀해주세요"
-    reply = await server.post(f"/v1/sessions/{sender}/chat", headers=owner, json={"message": "test-smart-home"})
-    assert reply.status_code == 200, reply.text
-    turn = reply.json()
-    forward = turn["marui_forward"]
-    assert forward["session_id"] == receiver["session_id"]
-    source = f"/v1/sessions/{sender}/turns/{turn['turn_id']}"
-    legacy_result = f"/v1/sessions/{receiver['session_id']}/marui/requests/{forward['request_id']}"
-    denied = await server.get(legacy_result, headers=owner)
-    assert denied.status_code == 403
-    assert denied.json()["error"]["code"] == "marui_execution_disabled"
-    assert (await server.get(source, headers=owner)).json()["marui_forward"]["status"] == "queued"
-
-    connection = f"/v1/service-connections/{receiver['connection_id']}"
-    claimed = (await server.post(connection + "/claim", headers=device)).json()["request"]
-    assert claimed["message"] == "test-smart-home"
-    assert claimed["request_id"] == forward["request_id"]
-    assert (await server.get(source, headers=owner)).json()["marui_forward"]["status"] == "running"
-    reported = await server.post(connection + f"/requests/{claimed['request_id']}/result", headers=device, json={
-        "claim_id": claimed["claim_id"], "ok": True, "reply": "공기청정기 2대 모두 꺼짐",
-    })
-    assert reported.status_code == 200, reported.text
-    finished = (await server.get(source, headers=owner)).json()
-    assert finished["marui_forward"]["status"] == "completed"
-    assert finished["marui_forward"]["completed_at"]
-    assert finished["message"]["content"] == "공기청정기 2대 모두 꺼짐"
-
-
-@pytest.mark.asyncio
-async def test_service_channel_lifecycle_is_independent_of_conversation(server, monkeypatch):
-    async def accept_test_model(requested, effort=None):
-        assert requested in {"chat-model", "service-model", "next-chat", "next-service"}
-        return requested
-
-    monkeypatch.setattr(server.gateway.codex, "model", accept_test_model)
-    key = (await server.post("/v1/admin/keys", headers=KEY, json={
-        "purpose": "분리된 서비스 채널", "access": "codex", "marui_execution": True,
-        "default_instructions": "일반 대화 전용 지침입니다.",
-    })).json()
-    owner = {"Authorization": "Bearer " + key["token"]}
-    app = owner | {"X-Service-Token": "ab" * 32}
-    start = "/v1/service-connections/marui/start"
-    model = {"model": "service-model"}
-    assert (await server.post(start, headers=owner, json=model)).status_code == 403
-    service = await server.post(start, headers=app, json=model)
-    assert service.status_code == 200, service.text
-    initial = service.json()
-    assert initial["channel_type"] == "service_channel"
-    assert initial["model"] == "service-model"
-    assert (await server.post(start, headers=app, json=model)).json() == initial
-
-    normal = await server.post("/v1/sessions", headers=owner, json={"model": "chat-model"})
-    assert normal.status_code == 201
-    conversation = normal.json()
-    assert conversation["channel_type"] == "conversation"
-    source = "/v1/sessions/" + conversation["session_id"]
-    receiver = "/v1/sessions/" + initial["session_id"]
-    connection = "/v1/service-connections/" + initial["connection_id"]
-    assert (await server.post(receiver + "/chat", headers=owner, json={"message": "직접 전송"})).status_code == 403
-    assert (await server.patch(receiver, headers=owner, json={"pinned": True})).status_code == 403
-    assert (await server.post(receiver + "/marui/claim", headers=app)).status_code == 403
-    assert (await server.post(connection + "/claim", headers=owner)).status_code == 403
-    assert (await server.post(connection + "/claim", headers=app)).json()["request"] is None
-    skip = await server.post("/v1/settings/first-setup", headers=owner, json={"later": True})
-    assert skip.json()["reply"] == "다음에 필요할 때 언제든 말씀해주세요"
-    general = await server.post(source + "/chat", headers=owner, json={"message": "check-key-instructions"})
-    from app.context_guides import split
-    core, detail = split(seed_custom_instructions("일반 대화 전용 지침입니다."))
-    assert detail and general.json()["message"]["content"] == core
-
-    dispatch = await server.post(source + "/chat", headers=owner, json={
-        "message": "마루이 서비스에 전달해 줘. 연결 확인", "marui_auto_route": True,
-    })
-    assert dispatch.status_code == 200, dispatch.text
-    delivery = dispatch.json()["marui_forward"]
-    assert delivery["session_id"] == initial["session_id"]
-    settings = {"model": "next-service", "restart_session_id": initial["session_id"]}
-    assert (await server.post(start, headers=app, json=settings)).status_code == 409
-
-    claim = (await server.post(connection + "/claim", headers=app)).json()["request"]
-    assert claim["request_id"] == delivery["request_id"]
-    claim_header = {"X-Marui-Claim": claim["claim_id"]}
-    assert (await server.post(receiver + "/chat", headers=owner | claim_header, json={"message": "직접 전송"})).status_code == 403
-    executed = await server.post(receiver + "/chat", headers=app | claim_header, json={"message": "check-key-instructions"})
-    assert executed.status_code == 200, executed.text
-    assert executed.json()["message"]["content"] == "NO_INSTRUCTIONS"
-
-    work = "스마트홈 조회 결과는 방별로 정리한다."
-    memory = "거실 공기청정기는 거실 큐브라고 부른다."
-    config_path = receiver + "/service-settings"
-    memory_path=receiver+"/service-workspace/documents/MEMORY.md"
-    denied = await server.patch(config_path, headers=owner, json={"model": "next-service"})
-    assert denied.status_code == 403
-    assert denied.json()["error"]["code"] == "connected_service_settings_read_only"
-    saved = await server.patch(config_path, headers=owner, json={"instructions": work, "expected_revision": 0})
-    assert saved.status_code == 200, saved.text
-    assert saved.json()["model"] == "service-model"
-    assert saved.json()["revision"] == 1
-    assert (await server.patch(config_path, headers=owner, json={"instructions": None, "expected_revision": 0})).status_code == 409
-    assert (await server.get(memory_path, headers=KEY)).status_code == 404
-    rev=(await server.get(memory_path,headers=owner)).json()["revision"]
-    assert (await server.put(memory_path, headers=owner, json={"content":memory,"expected_revision":rev})).is_success
-    check = {"message": "check-connected-service-settings"}
-    applied = await server.post(receiver + "/chat", headers=app | claim_header, json=check)
-    assert applied.status_code == 200, applied.text
-    documents = json.loads(applied.json()["message"]["content"])["documents"]
-    assert documents["AGENTS.md"]==work and "MEMORY.md" not in documents
-    assert (await server.patch(config_path, headers=owner, json={"instructions": None, "expected_revision": 1})).status_code == 200
-    cleared = await server.post(receiver + "/chat", headers=app | claim_header, json=check)
-    documents = json.loads(cleared.json()["message"]["content"])["documents"]
-    assert work not in documents["AGENTS.md"] and "memory/smart-MEMORY.md" not in documents
-    assert (await server.patch(config_path, headers=owner, json={"instructions": work, "expected_revision": 2})).status_code == 200
-    assert (await server.get(source + "/service-memory", headers=owner)).status_code == 404
-    reported = await server.post(connection + "/requests/" + claim["request_id"] + "/result", headers=app, json={
-        "claim_id": claim["claim_id"], "ok": True, "reply": "기기 상태 확인 완료",
-    })
-    assert reported.status_code == 200
-    history = (await server.get(source + "/history", headers=owner)).json()["data"]
-    assert history[-1]["message"]["content"] == "기기 상태 확인 완료"
-
-    restarted = await server.post(start, headers=app, json=settings)
-    assert restarted.status_code == 200, restarted.text
-    replacement = restarted.json()
-    assert replacement["connection_id"] == initial["connection_id"]
-    assert replacement["session_id"] != initial["session_id"]
-    assert replacement["model"] == "next-service"
-    assert (await server.post(start, headers=app, json=settings)).json() == replacement
-    catalog = (await server.get("/v1/managed-services", headers=owner)).json()
-    assert catalog["data"] == []
-    assert [(entry["service_id"], entry["session_id"], entry["model"])
-            for entry in catalog["connected_services"]] == [("marui", replacement["session_id"], "next-service")]
-    assert catalog["connected_services"][0]["instructions"] == work
-    replacement_path = "/v1/sessions/" + replacement["session_id"]
-    assert (await server.get(replacement_path+"/service-workspace/documents/MEMORY.md",headers=owner)).json()["content"]==memory
-    assert (await server.get(memory_path, headers=owner)).status_code == 409
-    assert (await server.get("/v1/managed-services", headers=KEY)).json()["connected_services"] == []
-    visible = (await server.get("/v1/sessions", headers=owner)).json()["data"]
-    assert {row["session_id"] for row in visible} == {conversation["session_id"], replacement["session_id"]}
-    assert (await server.get(source, headers=owner)).json()["model"] == "chat-model"
-
-    headers = owner | {"Idempotency-Key": "restart-normal"}
-    restart = await server.post(source + "/restart", headers=headers, json={"model": "next-chat"})
-    assert restart.status_code == 200, restart.text
-    assert restart.json()["model"] == "next-chat"
-    assert (await server.get(source, headers=owner)).status_code == 404
-    assert (await server.post(source + "/restart", headers=headers, json={"model": "next-chat"})).json() == restart.json()
-    assert (await server.post(connection + "/claim", headers=app)).json()["session_id"] == replacement["session_id"]
-
-    second_app = owner | {"X-Service-Token": "cd" * 32}
-    second_service = await server.post("/v1/service-connections/service1/start", headers=second_app, json=model)
-    assert second_service.status_code == 200, second_service.text
-    target = second_service.json()
-    second_connection = "/v1/service-connections/" + target["connection_id"]
-    assert (await server.post(second_connection + "/claim", headers=second_app)).status_code == 200
-    assert (await put_settings(server,owner,{
-        "default_instructions": "test-service1 요청은 service1으로 전달한다.",
-    })).status_code == 200
-    routed = await server.post("/v1/sessions/" + restart.json()["session_id"] + "/chat", headers=owner, json={
-        "message": "test-service1",
-    })
-    assert routed.json()["marui_forward"]["session_id"] == target["session_id"]
-    assert routed.json()["marui_forward"]["service_id"] == "service1"
-
-
-@pytest.mark.asyncio
-async def test_marui_execution_permission_creates_no_routing_skill(server):
-    result = await server.post("/v1/admin/keys", headers=KEY, json={
-        "purpose": "기기 전달 권한", "access": "codex", "marui_execution": True})
-    assert result.status_code == 201
-    owner = {"Authorization": "Bearer " + result.json()["token"]}
-    skills = (await server.get("/v1/skills", headers=owner)).json()["skills"]
-    assert [item["id"] for item in skills] == ["terminal"]
-    assert not await server.gateway.db.one("SELECT name FROM sqlite_master WHERE name='marui_routing_skills'")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("initial_status", "outcome"), [
-    ("idle", "resumed"), ("expired", "resumed"), ("expired", "backend_failure"), ("expired", "disconnected"),
-])
-async def test_marui_resumes_most_recently_used_online_session(server, monkeypatch, initial_status, outcome):
-    key = (await server.post("/v1/admin/keys", headers=KEY, json={
-        "purpose": "자동 재개 테스트", "access": "codex", "marui_execution": True,
-    })).json()
-    auth = {"Authorization": "Bearer " + key["token"]}
-    paths = {}
-    for name in ("source", "recently_used", "recent_heartbeat", "closed", "offline"):
-        created = await server.post("/v1/sessions", headers=auth, json={"name": name})
-        assert created.status_code == 201
-        paths[name] = "/v1/sessions/" + created.json()["session_id"]
-    skip = await server.post("/v1/settings/first-setup", headers=auth, json={"later": True})
-    assert skip.json()["reply"] == "다음에 필요할 때 언제든 말씀해주세요"
-    recent = paths["recently_used"]
-    assert (await server.post(recent + "/chat", headers=auth, json={"message": "대화 기록 만들기"})).status_code == 200
-
-    now = time.time()
-    gateway = server.gateway
-    db = gateway.db
-    recent_id = recent.rsplit("/", 1)[1]
-    async with db.tx():
-        saved = await db.one("SELECT codex_thread_id FROM sessions WHERE session_id=?", (recent_id,))
-        for name, status, used, seen in (
-            ("recently_used", initial_status, 180, 10), ("recent_heartbeat", "idle", 240, 0),
-            ("closed", "closed", 10, 0), ("offline", "idle", 5, 60),
-        ):
-            await db.run("UPDATE sessions SET status=?, last_used_at=?, marui_seen_at=? WHERE session_id=?",
-                         (status, now - used, now - seen, paths[name].rsplit("/", 1)[1]))
-
-    thread_id = saved["codex_thread_id"]
-    assert thread_id
-    await gateway.codex.unload(thread_id)
-    resumes = []
-    original_thread = gateway.codex.thread
-
-    async def resume_thread(*args, **kwargs):
-        if kwargs.get("old"):
-            resumes.append(kwargs["old"])
-            if outcome == "backend_failure":
-                raise BackendError("backend_rejected", 502)
-            if outcome == "disconnected":
-                async with db.tx():
-                    await db.run("UPDATE sessions SET marui_seen_at=? WHERE session_id=?",
-                                 (now - 60, recent_id))
-        return await original_thread(*args, **kwargs)
-
-    monkeypatch.setattr(gateway.codex, "thread", resume_thread)
-    headers = {**auth, "Idempotency-Key": "resume-receiver-once"}
-    request = {"message": "마루이 서비스에 전달해 줘. 연결 확인", "marui_auto_route": True}
-    result = await server.post(paths["source"] + "/chat", headers=headers, json=request)
-    assert result.status_code == 200
-    assert resumes == [thread_id]
-    chosen = (await server.get(recent, headers=auth)).json()
-    if outcome == "resumed":
-        relay = result.json()["marui_forward"]
-        assert relay["session_id"] == chosen["session_id"]
-        assert chosen["status"] == "active"
-        retry = await server.post(paths["source"] + "/chat", headers=headers, json=request)
-        assert retry.json()["marui_forward"] == relay
-        assert len(resumes) == 1
-        claim = (await server.post(recent + "/marui/claim", headers=auth)).json()["request"]
-        assert claim["request_id"] == relay["request_id"]
-        assert claim["message"] == request["message"]
-        assert (await server.post(recent + "/marui/claim", headers=auth)).json()["request"] is None
-    else:
-        assert "marui_forward" not in result.json()
-        assert chosen["status"] == initial_status
-        assert chosen["marui_active_request"] is None
-    for name, status in (("recent_heartbeat", "idle"), ("offline", "idle"), ("closed", "closed")):
-        candidate = (await server.get(paths[name], headers=auth)).json()
-        assert candidate["status"] == status
-        assert candidate["marui_active_request"] is None
-
-
-@pytest.mark.asyncio
 async def test_key_revocation_erases_owned_gateway_records_only(server):
     keys = "/v1/admin/keys"
     created = (await server.post(keys, headers=KEY, json={"purpose": "purge test", "access": "codex"})).json()
@@ -2356,68 +1402,6 @@ async def test_general_execution_plan(server, approve_first):
 
 
 @pytest.mark.asyncio
-async def test_progress_message_before_automatic_ledger_dispatch(server):
-    managed = await server.post("/v1/managed-services", headers=OTHER, json={
-        "service_id": "household-ledger", "model": "test", "skill_ids": [], "mcp_connection_ref": "mcpconn_plan_test"})
-    assert managed.status_code == 201
-    assert not server.gateway.db.general_context.instructions("second")
-    session = await server.post("/v1/sessions", headers=OTHER, json={"model": "test"})
-    path = "/v1/sessions/" + session.json()["session_id"]
-    response = await server.post(path + "/chat", headers=OTHER, json={"message": "우리집 통장 계좌들 알아?", "plan_mode": False})
-    url = path + "/turns/" + response.json()["turn_id"]
-    assert "plan" in response.json(), response.text
-    async with asyncio.timeout(8):
-        while (turn := (await server.get(url, headers=OTHER)).json())["plan"]["phase"] != "done":
-            await asyncio.sleep(.05)
-    delivery, = turn["plan"]["deliveries"]
-    assert (delivery["service_id"], delivery["status"]) == ("household-ledger", "completed")
-    assert turn["message"]["content"] == "등록 계좌 조회가 완료되었습니다."
-    cached = await server.gateway.db.one("SELECT ttl_tier FROM service_response_cache WHERE owner_id='second'")
-    assert cached and cached["ttl_tier"] == "short"
-    events = await server.get(url + "/events", headers=OTHER)
-    assert "execution_plan" not in events.text
-
-
-@pytest.mark.asyncio
-async def test_execution_plan_dispatch_and_synthesis(server):
-    device = OTHER | {"X-Service-Token": "de" * 32}
-    managed = await server.post("/v1/managed-services", headers=OTHER, json={
-        "service_id": "household-ledger", "model": "test", "skill_ids": [], "mcp_connection_ref": "mcpconn_plan_test"})
-    assert managed.status_code == 201
-    await put_settings(server,OTHER,{"default_instructions":"전등은 marui, 생활비는 household-ledger"})
-    receiver = await server.post("/v1/service-connections/marui/start", headers=device, json={"model":"test"})
-    connection = "/v1/service-connections/" + receiver.json()["connection_id"]
-    await server.post(connection + "/claim",headers=device)
-    sender = await server.post("/v1/sessions",headers=OTHER,json={"model":"test"})
-    path = "/v1/sessions/" + sender.json()["session_id"]
-    response = await server.post(path+"/chat",headers=OTHER,json={"message":"전등 점검, 생활비 조회, 인사","plan_mode":True})
-    turn = response.json()
-    url = path+"/turns/"+turn["turn_id"]
-    assert turn["plan"]["phase"] == "approval"
-    assert "**작업 계획**" in turn["message"]["content"]
-    assert "{{step:" not in turn["message"]["content"]
-    assert "거실 전등의 현재 상태를 확인합니다." in turn["message"]["content"]
-    assert "거실 전등 상태를 조회해 주세요." not in turn["message"]["content"]
-    assert (await server.post(connection+"/claim",headers=device)).json()["request"] is None
-    await server.post(url+"/plan",headers=OTHER,json={"action":"approve","revision":1})
-    async with asyncio.timeout(6):
-        while not (claim := (await server.post(connection+"/claim",headers=device)).json()["request"]):
-            await asyncio.sleep(.05)
-        assert claim["message"] == "거실 전등 상태를 조회해 주세요."
-        await server.post(connection+"/requests/"+claim["request_id"]+"/result",headers=device,
-                          json={"claim_id":claim["claim_id"],"ok":True,"reply":"전등 꺼짐"})
-        while (turn := (await server.get(url,headers=OTHER)).json())["plan"]["phase"] != "done":
-            await asyncio.sleep(.05)
-    assert turn["message"]["content"] == "전등과 생활비를 확인했습니다."
-    deliveries = turn["plan"]["deliveries"]
-    assert {d["service_id"] for d in deliveries} == {"marui", "household-ledger"}
-    assert next(d for d in deliveries if d["service_id"] == "marui")["request"] == claim["message"]
-    assert all(d["status"] == "completed" for d in deliveries)
-    history = (await server.get(path + "/history", headers=OTHER)).json()
-    assert next(t for t in history["data"] if t["turn_id"] == turn["turn_id"])["plan"]["deliveries"] == deliveries
-
-
-@pytest.mark.asyncio
 async def test_model_splits_plan_before_approval(server):
     path = await session(server)
     response = await server.post(path + "/chat", headers=KEY, json={
@@ -2429,8 +1413,6 @@ async def test_model_splits_plan_before_approval(server):
     async with server.gateway.db.lock:
         assert not await server.gateway.db.one(
             "SELECT 1 FROM turn_parts WHERE batch_turn_id=?", (turn["turn_id"],))
-
-
 
 
 @pytest.mark.asyncio
@@ -2615,13 +1597,6 @@ async def test_schedule_model_receives_scoped_markdown_and_recent_context(server
     assert (await server.post(other_chat+"/schedules/command", headers=KEY, json={"text":"한 시간 전에 알려줘"})).is_success
     assert [record["user"] for record in captured[-1]["history"]] == ["테스트"]
     assert captured[-1]["documents"]["SOUL.md"] == "일관된 말투"
-    managed = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id":"household-ledger", "model":"test", "instructions":"업무 지침",
-        "skill_ids":[], "mcp_connection_ref":"mcpconn_cache_test"})
-    url = "/v1/sessions/" + managed.json()["session_id"] + "/schedules/command"
-    assert (await server.post(url, headers=KEY, json={"text":"진료 알림"})).is_success
-    assert captured[-1]["service_channel"]
-    assert not {"documents", "history", "memory"}.intersection(captured[-1])
 
 
 @pytest.mark.asyncio
@@ -2712,44 +1687,14 @@ async def test_relative_greeting_delivered_once(server, monkeypatch):
     assert [t["message"]["content"] for t in history] == ["안녕"]
 
 
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("late", [False, True])
-async def test_managed_message_inbox_card(server, late):
-    from app import schedules
-    managed = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id":"household-ledger","model":"test","instructions":"업무 지침",
-        "skill_ids":[], "mcp_connection_ref":"mcpconn_cache_test"})
-    source = managed.json()["session_id"]
-    path = "/v1/sessions/" + source
-    target = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
-    key = (await server.post(path+"/schedules", headers=KEY, json={
-        "title":"테스트","content":"테스트","at":"2099-01-01T08:00"})).json()["schedule_id"]
-    db = server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE schedules SET next_run_at=? WHERE schedule_id=?",(time.time()-(4000 if late else 1),key))
-    for _ in range(3):
-        await schedules.tick(server.gateway)
-    assert not (await server.get(path+"/history",headers=KEY)).json()["data"]
-    msg, = await inbox_details(server)
-    assert msg["schedule_result"] == {"source_session_id":source}
-    assert msg["message"]["content"] == ("테스트 · 복구 허용 시간이 지나 실행하지 않았습니다." if late else "테스트")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["ai","service"])
-async def test_schedule_ai_and_service(server,kind):
+@pytest.mark.parametrize("kind", ["ai"])
+async def test_schedule_ai(server,kind):
     from app import schedules
     path = await session(server, model="test", instructions="예약한 대화의 개별 지침")
-    if kind == "service":
-        managed = await server.post("/v1/managed-services", headers=KEY, json={
-            "service_id":"household-ledger","model":"test","instructions":"업무 지침",
-            "skill_ids":[], "mcp_connection_ref":"mcpconn_cache_test"})
-        assert managed.is_success
     url = path+"/schedules"
     created = await server.post(url, headers=KEY, json={"title":"test","at":"2099-01-01T09:00",
-        "kind":kind,"service_id":"household-ledger","content":"test-service:household-ledger:check-managed-memory" if kind=="service" else "check-schedule-body"})
+        "kind":kind,"content":"check-schedule-body"})
     assert created.is_success
     run = await server.post(url+"/"+created.json()["schedule_id"]+"/run",headers=KEY)
     assert run.is_success,run.text
@@ -2791,14 +1736,10 @@ async def test_schedule_ai_and_service(server,kind):
     inbox = (await server.get(schedules.BASE+"/messages?sid="+sid,headers=KEY)).json()
     assert inbox["inbox_unread"]==1 and not inbox["data"] and not inbox["unread"]
     assert not (await server.get(schedules.BASE+"/messages?sid="+path.split("/")[-1],headers=KEY)).json()["data"]
-    if kind=="service":
-        assert "업무 지침" in history[0]["message"]["content"]
-    else:
-        assert history[0]["message"]["content"] == "응답 확인한 결과"
+    assert history[0]["message"]["content"] == "응답 확인한 결과"
     assert (await server.delete(target,headers=KEY)).is_success
     await schedules.tick(server.gateway)
     assert len(await inbox_details(server)) == 1
-
 
 
 @pytest.mark.asyncio
@@ -3009,26 +1950,20 @@ async def test_document_catalog_does_not_load_unselected_files(server):
 
 
 @pytest.mark.asyncio
-async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
+async def test_model_selects_topic_by_meaning(server, monkeypatch):
     from app import schedules
-    from app.service_cache import record_service_cache
     db = server.gateway.db
     db.general_context.remember("first", "MEMORY", "튤립에는 일주일에 두 번 물을 준다.", ["화초"])
     db.general_context.remember("second", "MEMORY", "다른 소유자 정보")
     path = await session(server)
-    assert (await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id":"notes", "display_name":"메모", "model":"test"})).status_code == 201
-    async with db.tx():
-        item = await record_service_cache(db, "first", service_id="notes", display_name="메모",
-                                          source_type="managed", query="예식장 위치", reply="서울 강남구")
     async def classify(service, turn, text, **kwargs):
         data = json.loads(text)
         assert [t["file"] for t in data["topic_catalog"]] == ["MEMORY.md"]
         assert "preview" not in data["topic_catalog"][0]
         if data["request"] == "봄 식물 돌봄":
             return '{"action":"none","topics":["../private.md","MEMORY.md"]}'
-        assert data["cache"][0]["cache_id"] == item["cache_id"] and "reply" not in data["cache"][0]
-        return json.dumps({"action":"none","cache_ids":["bogus",item["cache_id"]]})
+        assert "cache" not in data
+        return json.dumps({"action":"none"})
     monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
     async def ask(message):
         response = await server.post(path + "/chat", headers=KEY, json={"message":message})
@@ -3036,8 +1971,6 @@ async def test_model_selects_topic_and_cache_by_meaning(server, monkeypatch):
     hints = (await ask("봄 식물 돌봄"))["lookup"]
     assert hints["paths"] == ["MEMORY.md"]
     assert "튤립" not in str(hints) and "다른 소유자" not in str(hints)
-    cache = await ask("test-cache-payload")
-    assert [c["reply"] for c in cache] == ["서울 강남구"]
 
 
 @pytest.mark.asyncio
@@ -3083,10 +2016,8 @@ async def test_smart_home_saved_id_search_without_headings(server, monkeypatch, 
     assert (device_id in match["excerpt"]) != needs_body
 
 
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("delegated", [False, True])
+@pytest.mark.parametrize("delegated", [False])
 async def test_work_reports_are_scoped_and_replace_the_previous_snapshot(server, delegated):
     path = await session(server, model="test")
     other = await session(server, model="test")
@@ -3144,38 +2075,6 @@ def test_report_validation():
 
 
 @pytest.mark.asyncio
-async def test_web_search_key_editor(server, monkeypatch, tmp_path):
-    from app import web_research
-    from app.service_tools import skill_package
-
-    key = tmp_path / "brave-key.log"
-    monkeypatch.setattr(web_research, "BRAVE_KEY", key)
-    monkeypatch.setenv("BRAVE_KEY_OWNER_ID", "first")
-    skill = skill_package(None, "web-search", Path(web_research.__file__).parent / "builtin_skills/web_search")
-    route = "/v1/skills"
-    saved = (await server.put(route, headers=KEY, json={"revision": 0, "skills": [skill]})).json()
-    sid = saved["skills"][0]["id"]
-    edit = {"skill_id": sid, "value": "mock-test-secret"}
-    assert (await server.put(route + "/brave-key", headers=KEY, json=edit)).status_code == 403
-    response = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id": "web-search", "model": "test", "display_name": "웹 서치", "skill_ids": [sid]})
-    assert response.status_code == 201
-    assert (await server.get(route, headers=KEY)).json()["brave_key"] == {"skill_id": sid, "configured": False}
-    assert (await server.put(route + "/brave-key", headers=OTHER, json=edit)).status_code == 403
-    assert (await server.put(route + "/brave-key", headers=KEY, json=edit | {"value": "a b"})).status_code == 422
-    result = await server.put(route + "/brave-key", headers=KEY, json=edit)
-    assert result.json() == {"configured": True}
-    assert key.read_text().strip() == edit["value"]
-    view = await server.get(route, headers=KEY)
-    assert edit["value"] not in view.text and view.json()["brave_key"]["configured"]
-    assert "brave_key" not in (await server.get(route, headers=OTHER)).json()
-    skill["files"].append({"path": "keys/brave-key.log", "content": edit["value"]})
-    assert (await server.put(route, headers=KEY, json={"revision": 1, "skills": [skill]})).status_code == 422
-    assert (await server.put(route + "/brave-key", headers=KEY, json=edit | {"value": None})).json() == {"configured": False}
-    assert key.read_text() == ""
-
-
-@pytest.mark.asyncio
 async def test_skill_import_preview_install_and_key_isolation(server):
     import io
     import zipfile
@@ -3212,93 +2111,6 @@ async def test_skill_import_preview_install_and_key_isolation(server):
     assert saved.status_code == 200 and saved.json()["skills"][-1]["name"] == "요약"
     assert not await db.one("SELECT 1 FROM managed_service_profiles")
     assert len((await load(db,"first"))["skills"]) == 1
-
-
-@pytest.mark.asyncio
-async def test_service_document_routing_and_next_service_context(server):
-    path = await session(server)
-    new = await server.post("/v1/managed-services", headers=KEY, json={
-        "service_id":"notes", "display_name":"정산", "instructions":"금액을 확인합니다.", "model":"test"})
-    assert new.status_code == 201, new.text
-    entry = new.json()
-    service = "/v1/sessions/" + entry["session_id"]
-
-    async def say(text):
-        response = await server.post(path + "/chat", headers=KEY, json={"message":text})
-        assert response.status_code == 200, response.text
-        return response.json()
-
-    fact = "정산 수수료는 500원이에요."
-    rule = "정산 전에 미분류 항목을 확인해."
-    assert json.loads((await say(fact))["message"]["content"])["status"]=="updated"
-    assert json.loads((await say(rule))["message"]["content"])["status"]=="updated"
-    assert "storage_declined" in (await say(fact+" 저장하지 마."))["message"]["content"]
-    flags = await server.patch(service + "/service-settings", headers=KEY, json={"chat_instructions":True})
-    assert flags.status_code==422
-    row = await server.gateway.db.one("SELECT instructions FROM managed_services WHERE registration_id=?", (entry["registration_id"],))
-    assert row["instructions"] == "금액을 확인합니다.\n- " + rule
-    assert not await server.gateway.db.one("SELECT 1 FROM service_tasks")
-    assert fact not in (server.gateway.db.general_context.instructions("first") or "")
-    forwarded = await say("test-service:notes:check-managed-memory")
-    for _ in range(100):
-        answer = (await server.get(path+"/turns/"+forwarded["turn_id"],headers=KEY)).json()
-        if answer.get("service_forward",{}).get("status") == "completed":
-            break
-        await asyncio.sleep(.03)
-    snapshot = json.loads(answer["message"]["content"])
-    assert "MEMORY.md" in snapshot["memory"]["files"] and rule in snapshot["instructions"]
-    assert fact in (await server.get(service+"/service-workspace/documents/MEMORY.md",headers=KEY)).json()["content"]
-
-
-@pytest.mark.asyncio
-async def test_service_topic_creation_and_legacy_filename(tmp_path):
-    from app.service_memory import ServiceMemoryStore
-    memory = ServiceMemoryStore(tmp_path)
-    scope = tmp_path / "service_memory" / "owner" / "service"
-    scope.mkdir(parents=True)
-    (scope / "response_style.md").write_text("# 기존 답변 스타일\n")
-    for name in ("RESPONSE_STYLE.md", "MONTHLY_REPORT.md", "monthly_report.md"):
-        await memory.upsert_entry("owner", "service", topic=name, key="형식", value="표")
-    files = (await memory.list_files("owner", "service"))["files"]
-    assert {f["topic"] for f in files} == {"response_style.md", "MONTHLY_REPORT.md"}
-    assert "기존 답변 스타일" in (await memory.read_topic("owner","service","RESPONSE_STYLE"))["content"]
-    assert not (await memory.list_files("owner", "other"))["files"]
-
-
-@pytest.mark.asyncio
-async def test_connected_documents_from_general_and_other_chat(server):
-    connected = await server.post("/v1/service-connections/marui/start",
-                                  headers=KEY | {"X-Service-Token": "ab" * 32}, json={})
-    assert connected.is_success, connected.text
-    entry = connected.json()
-    receiver = "/v1/sessions/" + entry["session_id"]
-    general = await session(server)
-    sid = (await server.post("/v1/sessions",json={},headers=KEY)).json()["session_id"]
-    other_chat = "/v1/sessions/" + sid
-    fact, rule = "거실 공기질은 거실 큐브로 측정해.", "거실 조회 전에 센서를 확인해."
-
-    async def say(path, text):
-        response = await server.post(path + "/chat", headers=KEY, json={"message": text})
-        assert response.is_success, response.text
-        return response.json()["message"]["content"]
-
-    assert "updated" in await say(other_chat,fact)
-    assert "updated" in await say(general,rule)
-    for name,value in [("AGENTS.md",rule),("MEMORY.md",fact)]:
-        url=receiver+"/service-workspace/documents/"+name
-        assert value in (await server.get(url,headers=KEY)).json()["content"]
-        assert (await server.get(url,headers=OTHER)).status_code==404
-
-
-
-def test_runner_conditional_policy():
-    from app.approvals import runner_decision
-    row = {"runner_file_mode": "conditional", "runner_shell_mode": "conditional",
-           "instructions": '```marui-approval\nallow execute "pwd"\ndeny edit\n```'}
-    assert runner_decision(row, {"language":"bash", "source":"pwd"}) == "allow"
-    assert runner_decision(row, {"language":"bash", "source":"pwd > a"}) == "deny"
-    assert runner_decision(row, {"language":"python", "source":"print(1)"}) == "deny"
-    assert runner_decision(row, {"language":"bash", "source":"ls"}) == "ask"
 
 
 @pytest.mark.asyncio
@@ -3517,120 +2329,10 @@ def test_runner_can_repair_invalid_preview_under_original_filename():
 
 
 @pytest.mark.asyncio
-async def test_card_state_and_expense_workflow(server, monkeypatch):
-    from ledger_runner import ledger_controller
-    ledger_controller(monkeypatch)
-    # This fixture starts before the test, so start and close the test transport here.
-    runtime=server.gateway.db.tool_runtime
-    await runtime.start()
-    import shlex
-    from uuid import uuid4
-    from app import key_runner, skill_files, interactive_view
-    from app.service_tools import BANK_DIRECTORY, bank_skill, Connector
-
-    assert not interactive_view.parse(b'{"template":"shared_expense","html":"x"}')
-    assert not interactive_view.parse(b'{"inline":true,"html":"x"}')
-    path = await session(server)
-    db = server.gateway.db
-    async with db.tx():
-        await db.run("UPDATE clients SET runner_enabled=1 WHERE owner_id='first'")
-        await db.run("INSERT OR REPLACE INTO runner_channels VALUES ('first','general',1)")
-        if (BANK_DIRECTORY / "SKILL.md").is_file():
-            await skill_files.save(db, "first", 1, [bank_skill()])
-    if (BANK_DIRECTORY / "SKILL.md").is_file():
-        response = await server.post("/v1/managed-services", headers=KEY, json={
-            "service_id":"household-ledger","model":"test","ubuntu_runner":True,
-            "skill_ids":["google-sheet-bank-account"],"mcp_connection_ref":"mcpconn_card_test"})
-        assert response.status_code == 201, response.text
-    reply = await server.post(path+"/chat",headers=KEY,json={"message":"test-interactive-runner"})
-    url = reply.json()["message"]["attachments"][0]["url"]
-    turn = reply.json()["turn_id"]
-    async def worker(owner, remote, stderr):
-        assert owner == "first"
-        command = shlex.split(remote.split(" && exec ", 1)[1])
-        return await asyncio.create_subprocess_exec(*command[4:], stdin=asyncio.subprocess.PIPE,
-                                                    stdout=asyncio.subprocess.PIPE, stderr=stderr)
-    monkeypatch.setattr(key_runner, "ssh_process", worker)
-    async with db.tx():
-        await db.run("UPDATE reply_artifacts SET data=CAST(json_set(data,'$.inline',json('true')) AS BLOB) WHERE turn_id=?", (turn,))
-    frame = await server.get(url+"?preview=true", headers={**KEY,"sec-fetch-dest":"iframe"})
-    assert "window.marui" in frame.text
-    payload = {"revision":0,"state":{"count":42}}
-    assert (await server.put(url+"/state",headers=OTHER,json=payload)).status_code == 404
-    assert (await server.put(url+"/state",headers=KEY,json=payload)).status_code == 200
-    assert (await server.put(url+"/state",headers=KEY,json=payload)).status_code == 409
-    assert (await server.get(url+"/state",headers=KEY)).json()["state"] == payload["state"]
-    arg = {"inputs":{"n":"41"},"request_id":str(uuid4())}
-    for _ in range(2):
-        assert (await server.post(url+"/actions/count",headers=KEY,json=arg)).json() == {"value":42}
-    async with db.tx():
-        await db.run("DELETE FROM card_state WHERE turn_id=?", (turn,))
-        await db.run("UPDATE reply_artifacts SET data=? WHERE turn_id=?", (b'{"template":"shared_expense"}',turn))
-    assert (await server.put(url+"/state",headers=KEY,json=payload)).status_code == 422
-    history = await server.get(path+"/history",headers=KEY)
-    assert history.json()["data"][-1]["message"]["attachments"][0]["template"] == "shared_expense"
-    if not (BANK_DIRECTORY / "SKILL.md").is_file():
-        denied = await server.post(url+"/expense/refresh", headers=KEY,
-                                   json={"inputs":{"date":"2026-12-15"}, "request_id":str(uuid4())})
-        assert denied.status_code == 409
-        return
-    writes = []
-    class Sheets:
-        async def call_tool(self,owner,ref,tool,args):
-            assert owner=="first" and ref=="mcpconn_card_test"
-            if tool=="sheets_list_spreadsheets":
-                return {"spreadsheet_ids":["testdoc","otherdoc"]}
-            if tool=="sheets_batch_update":
-                writes.append(args["updates"][0]["values"][0])
-                return {}
-            assert tool=="sheets_read_range"
-            if args["spreadsheet_id"] == "otherdoc":
-                return {"values":[]}
-            rows = [[] for _ in range(24)]
-            rows[1] = [""]*8+["2026-11-21 ~ 2026-12-20"]
-            rows[23] = [""]*4+["결제수단","정산상태"]
-            return {"values":{"A1:M144":rows+writes,"A3:K6":[["=SUM(D25:D124)"]],
-                              "A25:G25":writes,"A2:I124":rows[1:]+writes}[args["range"].split("!")[1]]}
-    server.gateway.connectors["google-sheets"] = Connector(Sheets(),frozenset({
-        "sheets_read_range","sheets_list_spreadsheets","sheets_batch_update"}))
-    async def send(op,inputs,request_id=None,headers=KEY,status=200):
-        r = await server.post(url+"/expense/"+op,headers=headers,json={"inputs":inputs,"request_id":request_id or str(uuid4())})
-        assert r.status_code==status, r.text
-        return r.json()
-    # A terminal service step can contribute only the trusted template to an expired
-    # general conversation, even when the service did not register a preview.
-    async with db.tx():
-        await db.run("DELETE FROM reply_views WHERE turn_id=?", (turn,))
-        await db.run("UPDATE sessions SET status='expired' WHERE session_id=?", (path.split("/")[-1],))
-    history = await server.get(path+"/history",headers=KEY)
-    assert history.json()["data"][-1]["message"]["attachments"][0]["template"] == "shared_expense"
-    day = {"date":"2026-12-15"}
-    await send("refresh",day,headers=OTHER,status=404)
-    refreshed = await send("refresh",day)
-    assert refreshed["summary"]["total"] == 0
-    assert "생활비통장" in refreshed["payment_methods"]
-    data = dict(day,item="테스트",amount="4100",category="공동 식비",spreadsheet="testdoc")
-    result = await send("prepare",data)
-    draft = result["draft"]
-    assert not writes
-    await send("confirm",{"draft_id":"wrong","version":"1"},status=409)
-    request = str(uuid4())
-    confirm = {"draft_id":draft["draft_id"],"version":"1"}
-    for _ in range(2):
-        assert (await send("confirm",confirm,request))["receipt"]["range"]=="12월!A25:G25"
-    assert len(writes)==1
-    assert (await send("refresh",day))["summary"]["total"] == 4100
-    assert (await server.get(url+"/state",headers=KEY)).json()["state"]["receipt"]["entry"]["amount"]==4100
-    async with db.tx():
-        await db.run("UPDATE managed_services SET enabled=0 WHERE owner_id='first'")
-    await send("prepare",data,status=409)
-
-
-@pytest.mark.asyncio
 async def test_v46_skill_catalog_upgrade_is_atomic_and_owner_scoped(tmp_path, monkeypatch):
     import sqlite3
     from app import skill_files
-    from app.service_tools import BANK_SKILL_ID
+    from app.legacy_skills import BANK_SKILL_ID
     db = Store(tmp_path)
     await db.open()
     original = sample_skill() | {"id": BANK_SKILL_ID, "content": "# private\r\n"}
@@ -3872,10 +2574,8 @@ async def test_key_seed_rollback_and_existing_scope_protection(server, monkeypat
 def test_app_delegation_removed_from_defaults_and_runtime(tmp_path):
     from app import chat_plan, schedules, schedule_contract
     from app.general_context import GeneralContextStore
-    from app.routing_skill import INSTALL_POLICY
-    from app.service import SERVICE_EXECUTION_CONTEXT
     current, = [line for line in SHARED_RULES if "사용자가 미래 작업을 맡기면" in line]
-    prior = current.replace("일반 대화에서", "일반·Instant에서").replace("연결 도구나 Gateway", "마루이 앱 예약은 모든 동작·시각을 한 요청으로 전달하고 앱에서 필요한 루틴과 시각을 모두 등록·확인한다. 연결 도구나 Gateway")
+    prior = current.replace("알림·AI·도구", "알림·AI·서비스·도구").replace("일반 대화에서", "일반·Instant에서").replace("연결 도구나 Gateway", "마루이 앱 예약은 모든 동작·시각을 한 요청으로 전달하고 앱에서 필요한 루틴과 시각을 모두 등록·확인한다. 연결 도구나 Gateway")
     context = GeneralContextStore(tmp_path)
     prefix = "개인 문구\n\n" + SHARED_HEADING + "\n\n"
     for original in (prior, current):
@@ -3883,8 +2583,8 @@ def test_app_delegation_removed_from_defaults_and_runtime(tmp_path):
         for _ in range(2):
             context.add_instruction_rules("owner", [current])
             assert context.instructions("owner") == prefix + current
-    prompts = [schedules.INSTRUCTIONS, SERVICE_EXECUTION_CONTEXT, str(schedule_contract.SPEC),
-               str(INSTALL_POLICY.intents), *SHARED_RULES]
+    prompts = [schedules.INSTRUCTIONS, str(schedule_contract.SPEC),
+               *SHARED_RULES]
     for plan in (True, False):
         prompts.append(chat_plan.guidance({"turn_id": "demo", "plan_mode": plan}))
     for hint in ("마루이 앱 예약", "집 안 기기", "marui/relay", "Marui Home", "marui_schedule",

@@ -44,7 +44,7 @@ async def setup(server,monkeypatch,channel="general",scope="session"):
     return runtime,job,values,current
 
 
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 @pytest.mark.parametrize("scope",["session","library"])
 async def test_offline_only(server,monkeypatch,channel,scope):
     runtime,j,values,current=await setup(server,monkeypatch,channel,scope)

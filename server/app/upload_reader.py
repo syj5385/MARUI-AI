@@ -257,12 +257,7 @@ def document_lines(ext, raw):
                 raise ValueError
 
 
-def inspect(raw, kind, ext, preview=False, offset=0, member=None, query=None, service=False):
-    # A fresh reader subprocess handles exactly one request.
-    global ENTRY_LIMIT, UNPACKED_LIMIT
-    if service:
-        from app.chat_uploads import SERVICE_ARCHIVE
-        ENTRY_LIMIT, UNPACKED_LIMIT = SERVICE_ARCHIVE
+def inspect(raw, kind, ext, preview=False, offset=0, member=None, query=None):
     if kind == "archive":
         return archive_page(ext, raw, preview, offset, member, query)
     if member is not None:

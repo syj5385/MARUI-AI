@@ -100,7 +100,6 @@ final class ScheduleCards {
 
         String kind = switch (str(item, "kind")) {
             case "ai" -> "AI 작업";
-            case "service" -> "서비스 실행";
             case "tool" -> "도구 직접 실행";
             default -> "단순 메시지";
         };

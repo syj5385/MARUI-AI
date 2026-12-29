@@ -18,7 +18,7 @@ final class MobileChat {
             a.notice("공유 대화에서는 스마트폰 알림과 문자 기록을 조회하거나 삭제할 수 없어요.");
             return false;
         }
-        if (sid.isEmpty() || chat.isService()) {
+        if (sid.isEmpty()) {
             a.notice("일반 대화에서 스마트폰 기록을 요청하세요.");
             return false;
         }

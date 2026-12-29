@@ -29,33 +29,6 @@ async def test_legacy_general_web_access_is_closed():
         assert not ok and "web_search_service_required" in result
 
 
-@pytest.mark.asyncio
-async def test_research_continues_past_eight_calls_per_tool(monkeypatch):
-    from app.skill_bridge import SkillBridge
-    from app.sheets_mcp_client import SheetsMcpError
-
-    db = SimpleNamespace(lock=asyncio.Lock(), tx=asyncio.Lock,
-                         one=AsyncMock(return_value={"skill_ids": '["test"]'}), run=AsyncMock())
-    bridge = SkillBridge(db, None, {}, {}, "owner", "reg", {"turn_id": "turn"},
-                         {"source_session_id": "session", "source_turn_id": "part"}, None)
-    ops = bridge.bind("test", [web_research.SEARCH, web_research.OPEN])
-
-    async def sample(url):
-        if url.host == "www.bing.com":
-            return str(url), "application/rss+xml", "<rss><channel/></rss>"
-        return str(url), "text/html", "<title>Review</title><p>Sample review</p>"
-
-    monkeypatch.setattr(web_research, "download", sample)
-    for i in range(10):
-        await ops(web_research.SEARCH, {"query": f"review {i}"})
-        await ops(web_research.OPEN, {"url": f"https://example.org/{i}"})
-    assert db.run.await_count == 10
-    assert db.run.await_args.args[1][0] == "part"
-    db.one.return_value = {"skill_ids": "[]"}
-    with pytest.raises(SheetsMcpError):
-        await ops(web_research.SEARCH, {"query": "test"})
-
-
 @pytest.mark.parametrize("url", ["http://example.org", "https://localhost", "https://user:pass@example.org",
                                   "https://example.org:9000/doc", "https://127.0.0.1/"])
 def test_public_document_urls(url):
@@ -120,11 +93,3 @@ async def test_brave_timeout_and_validation(monkeypatch, tmp_path):
             await web_research.search({"query": "test", **invalid})
     brave.assert_not_called()
     assert (await web_research.search({"query": "test"}))["provider"] == "Bing RSS"
-
-
-def test_provider_footer():
-    from app.chat_plan import with_search_providers
-    rows = [{"web_providers": '{"Brave API":1}'}, {"web_providers": '{"Bing RSS":1}'}]
-    assert with_search_providers("답변", rows).endswith("검색 경로 · Brave API, Bing RSS")
-    assert with_search_providers("답변", []) == "답변"
-    assert with_search_providers('{"ok":1}', rows) == '{"ok":1}'

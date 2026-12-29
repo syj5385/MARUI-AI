@@ -25,7 +25,7 @@ final class RunWatcher {
     final Runnable checkFrame = this::checkFrame;
 
     void lookForVideo() {
-        if (!live() || !a.foreground || !path.matches(Gateway.TURN) || chat.isService()) return;
+        if (!live() || !a.foreground || !path.matches(Gateway.TURN)) return;
         checkUntil = android.os.SystemClock.elapsedRealtime() + 4500;
         checkFrame();
     }
@@ -72,9 +72,6 @@ final class RunWatcher {
 
     static boolean pending(JSONObject t) {
         return running(t)
-                || running(child(t, "service_forward"))
-                || running(child(t, "marui_forward"))
-                || running(child(t, "service_batch"))
                 || str(child(t, "plan"), "phase")
                         .matches("planning|approval|executing|summarizing");
     }
@@ -392,8 +389,7 @@ final class RunWatcher {
                         return;
                     }
                     if (!running(result)
-                            && !"approval".equals(str(child(result, "plan"), "phase"))
-                            && !running(child(result, "marui_forward"))) followReports();
+                            && !"approval".equals(str(child(result, "plan"), "phase"))) followReports();
                     if (!streamOpen
                             && running(result)
                             && eventsAvailable
@@ -409,30 +405,9 @@ final class RunWatcher {
 
     private JSONObject snapshot() throws Exception {
         JSONObject result = api.get(path);
-        // Service approvals carry an internal turn ID and belong to the service task.
-        JSONObject single = child(result, "service_forward");
-        if (running(single)) serviceApprovals(single, result);
-        for (JSONObject part : rows(child(result, "service_batch"), "parts"))
-            if (running(part)) serviceApprovals(part, result);
         return result;
     }
 
-    private void serviceApprovals(JSONObject item, JSONObject result) {
-        String task = str(item, "task_id");
-        if (!task.matches("[a-zA-Z0-9_-]+")) return;
-        try {
-            JSONObject data = api.get("/v1/services/tasks/" + task);
-            if (data.has("expired_vault_reviews")) {
-                JSONArray cards = arr(result, "expired_vault_reviews");
-                for (JSONObject card : rows(data, "expired_vault_reviews")) cards.put(card);
-                result.put("expired_vault_reviews", cards);
-            }
-            if (data.has("approval_turn")) item.put("approval_turn", data.get("approval_turn"));
-            if (data.has("approvals")) item.put("approvals", data.get("approvals"));
-        } catch (Exception ignored) {
-            /* A later read can recover the task. */
-        }
-    }
 
     private void later(int ms) {
         a.ui.removeCallbacks(refresh);

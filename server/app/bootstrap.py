@@ -92,10 +92,6 @@ def accepted(decision, message, docs):
 
 
 async def handle(service, turn):
-    from .schedules import APP_ROUTE
-    # A list of available services accompanies ordinary human conversations, too.
-    if turn.get("plan_mode") is None and turn.get("service_route_config") == APP_ROUTE:
-        return False
     if any(turn.get(key) for key in ("automation_kind", "plan_target", "repair_reason", "plan_mode",
                                      "original_plan_input", "plan_revision_note")):
         return False

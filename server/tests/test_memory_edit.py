@@ -211,7 +211,7 @@ async def test_shared_memory_sections_create_read_edit_and_conflict(server):
     revision = result["revision"]
     args = dict(section_id=2, expected_revision=revision)
     assert tool_schema.matches(base | dict(action="read_section", **args), schema)
-    assert (await call("read_section", path, **args, scope="service"))["error"] == "document_scope_conflict"
+    assert (await call("read_section", path, **args, scope="service"))["error"] == "invalid_document_request"
     assert (await call("update", path, expected_revision=revision, previous="20입니다.", content="40입니다."))["error"] == "read_target_before_edit"
     selected = await call("read_section", path, **args)
     assert selected["content"] == contents[headings[1]["start"]:headings[1]["end"]]

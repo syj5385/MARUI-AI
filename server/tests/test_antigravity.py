@@ -33,8 +33,7 @@ def test_conditional_approval_requires_an_explicit_matching_rule():
     command_policy = '```marui-approval\nallow execute "pwd"\n```'
     command = {"kind": "execute", "rawInput": {"command": "pwd"}}
     assert instruction_decision(command_policy, command) == "ask"
-    assert instruction_decision(command_policy, command, service=True) == "allow"
-    assert instruction_decision(command_policy, command | {"rawInput": {"command": "pwd; echo extra"}}, service=True) == "ask"
+    assert instruction_decision(command_policy, command | {"rawInput": {"command": "pwd; echo extra"}}) == "ask"
 
 
 def test_product_guide_grant_only_applies_to_the_curated_file():

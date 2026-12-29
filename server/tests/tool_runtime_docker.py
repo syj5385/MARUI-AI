@@ -10,7 +10,7 @@ from pathlib import Path
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from app import tool_runtime, tool_history, skill_files, tool_policy, key_runner, service_tools
+from app import tool_runtime, tool_history, skill_files, tool_policy, key_runner
 from app.runner_controller import Controller, command, IMAGE
 from app.store import Store, digest
 from app.tool_controller import Pool, canonical, checksum, FINISHED, limits
@@ -209,85 +209,7 @@ async def environment(root):
             assert not pool.db.execute("select * from environments").fetchall()
 
 
-class Bridge:
-    def __init__(self):
-        self.closed = self.used = False
-    def bind(self, skill_id, operations):
-        assert skill_id == "demo" and operations == ["state.get"]
-        return self
-    async def __call__(self, operation, args):
-        assert operation=="state.get" and args=={"key":"hello"} and not self.used
-        self.used = True
-        return {"answer": 123}
-    async def close(self):
-        self.closed=True
-
-async def service(root):
-    ctl=Controller(root,"test"+uuid.uuid4().hex[:8])
-    ctl.allowed={digest("demo")}
-    pool=Pool(ctl,command,IMAGE)
-    app=web.Application()
-    pool.register(app)
-    name=pool.prefix+"1"
-    orphan=uuid.uuid4().hex
-    pool.db.execute("INSERT INTO jobs VALUES(?,?,?,'running',NULL,0)",(orphan,"test",digest("demo")))
-    await command("docker","create",*limits(name,ctl.namespace),"--user","65534:65534","--entrypoint","/usr/bin/python3",IMAGE,"-IB","-c","pass")
-    assert name in await pool.containers()
-    server=web.AppRunner(app)
-    await server.setup()
-    assert not await pool.containers()
-    assert pool.db.execute("SELECT status FROM jobs WHERE id=?",(orphan,)).fetchone()[0]=="interrupted"
-    print("controller restart: removed stale container and marked interrupted")
-    path=str(root/"ctl")
-    await web.UnixSite(server,path).start()
-    db=Store(root/"db")
-    await db.open()
-    rt=db.tool_runtime=tool_runtime.Runtime(db,path)
-    await rt.start()
-    try:
-        code="""import os, socket
-def run(data, operation):
- assert not os.path.exists('/workspace/projects')
- assert not os.path.exists('/run/key-runner/control.sock')
- assert not os.path.exists('/var/run/docker.sock')
- assert not os.path.exists('/app/app')
- assert os.getuid()==65534
- import errno
- with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-  try:
-   sock.connect(("192.0.2.1",9))  # route lookup only, no packet is sent
-  except OSError as e:
-   assert e.errno in (errno.ENETUNREACH,errno.EHOSTUNREACH,errno.EPERM)
-  else:
-   raise AssertionError("unexpected route")
- return {'value':operation('state.get',key='hello')['answer'] + data['arguments']['n']}
-"""
-        skill={"id":"demo","name":"Demo","content":"test","files":[
-            {"path":"scripts.json","content":json.dumps({"demo":{"path":"scripts/t.py","operations":["state.get"],"input_schema":{"type":"object"}}})},
-            {"path":"scripts/t.py","content":code}]}
-        async with db.tx():
-            await db.run("PRAGMA defer_foreign_keys=ON")
-            await db.run("INSERT INTO clients(owner_id,token_hash,role,created_at,runner_enabled) VALUES('demo',?,'operator',0,1)",(digest("local"),))
-            await db.run("INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds,managed_service_id) VALUES('sid','demo','test','active',1,1,1,3600,'rid')")
-            await db.run("INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at,ubuntu_runner) VALUES('rid','demo','test','sid','test',0,0,1)")
-            await db.run("INSERT INTO managed_service_profiles(registration_id,skill_ids) VALUES('rid',?)",(json.dumps(['demo']),))
-            await skill_files.save(db,'demo',1,[skill])
-            stamp=await tool_policy.service_stamp(db,'demo','rid')
-        bridge=Bridge()
-        runner=key_runner.SkillRunner(db,"demo","service:sid",asyncio.Event(),stamp=stamp)
-        registered=service_tools.script_tools([skill],bridge,runner)
-        async with asyncio.timeout(25):
-            result=await registered["skill_1_demo"].handler({"n":3})
-        assert result=={"value":126} and bridge.closed and bridge.used
-        assert not await pool.containers()
-        print("managed service script: stamped binding, SDK roundtrip, no network, no credentials/workspace, cleanup passed")
-    finally:
-        await rt.close()
-        await server.cleanup()
-        await db.close()
-
-
 if __name__ == "__main__":
-    for scenario in (controller, gateway, environment, service):
+    for scenario in (controller, gateway, environment):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             asyncio.run(scenario(Path(directory)))

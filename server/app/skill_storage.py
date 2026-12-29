@@ -122,4 +122,3 @@ async def migrate(db):
             await db.run("UPDATE session_skill_versions SET body=? WHERE rowid=?",
                          (await pack(db,None,json.loads(row["body"]),session=row["session_id"]),row["rowid"]))
     await db.run("DELETE FROM tool_library_index")
-    await db.run("DELETE FROM service_response_cache")

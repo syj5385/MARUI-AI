@@ -15,7 +15,7 @@ def test_approval_limits_and_current_thread_instructions():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "service"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_dialog_wait_excluded_from_running_turn(server, channel):
     flow = await context(server, channel)
     prompts = flow.gateway.approvals
@@ -31,17 +31,17 @@ async def test_dialog_wait_excluded_from_running_turn(server, channel):
         card = await wait_card(flow)
         second = asyncio.create_task(request())
         await asyncio.sleep(.28)
-        assert prompts.service_deadline(tid, 0) == float("inf")
+        assert prompts.budgets[tid].deadline is None
         assert (await decide(server, flow, card, "allow")).is_success
         assert await first
-        assert prompts.service_deadline(tid, 0) == float("inf")
+        assert prompts.budgets[tid].deadline is None
         other = await wait_card(flow)
         assert other["id"] != card["id"]
         assert (await decide(server, flow, other, "deny")).is_success
         assert not await second
         assert turn["repair_deadline"] - before >= .25
         assert 0 < turn["repair_deadline"] - asyncio.get_running_loop().time() <= .22
-        assert prompts.service_deadline(tid, 0) == turn["repair_deadline"] + 15
+        assert prompts.budgets[tid].deadline == turn["repair_deadline"]
     assert not prompts.budgets and not prompts.pending
 
 

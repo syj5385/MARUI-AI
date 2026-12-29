@@ -55,10 +55,8 @@ async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,sect
         fail()
     validate_document("MEMORY.md",reason)
     if row:
-        from .service_workspace import workspace
-        root = workspace(db, owner, row)
-    else:
-        root = db.general_context.scope(owner)
+        fail("document_scope_conflict")
+    root = db.general_context.scope(owner)
     scope=row["registration_id"] if row else "shared"
     old,new={},{}
     modern = not row and db.general_context.uses_knowledge(owner)
@@ -164,22 +162,16 @@ async def apply(db,owner,row,changes,actor,reason,*,allowed=None,reads=None,sect
             if topics:
                 unchanged = {k for k in topics if old[k] and new[k] and meta.description(old[k]) == meta.description(new[k])}
                 topic_search.invalidate(root, topics, unchanged)
-        if row:
-            from .service_documents import after_write
-            await after_write(db, owner, row, old, changed, reason)
     return {"status":"updated" if changed else "unchanged","files":[
         {"path":k,"revision":md.revision(v),"status":"unchanged" if k not in changed else
          "deleted" if v is None else "created" if old[k] is None else "updated"} for k,v in new.items()]}
 
 
 async def settings_save(db,owner,row,name,body):
-    if not row:
-        db.general_context.ensure_documents(owner)
     if row:
-        from .service_workspace import workspace
-        root = workspace(db, owner, row)
-    else:
-        root = db.general_context.scope(owner)
+        fail("document_scope_conflict")
+    db.general_context.ensure_documents(owner)
+    root = db.general_context.scope(owner)
     before=md.read(root,name)
     if before is None:
         raise MemoryError("document_not_found",status=404)
@@ -192,8 +184,7 @@ async def settings_save(db,owner,row,name,body):
                                       content=text)],"settings","설정에서 직접 편집")
     # Body-only edits can inherit the previous YAML. Return the committed content and revision.
     text=md.read(root,name)
-    return dict(name=name,content=text,revision=md.revision(text),changed=result["status"]=="updated",
-                **({"service_revision":row["revision"]} if row else {}))
+    return dict(name=name,content=text,revision=md.revision(text),changed=result["status"]=="updated")
 
 
 async def source_turn(db,turn):
@@ -337,7 +328,7 @@ async def run(service,turn,signal,args):
         fail()
     op,scope=args.get("action"),args.get("scope")
     schema = PERSONAL_SCHEMA if op in SECTION_ACTIONS else SPEC["inputSchema"]
-    if scope not in ("shared","service") or op not in schema["properties"]["action"]["enum"] or set(args)-set(schema["properties"]):
+    if scope != "shared" or op not in schema["properties"]["action"]["enum"] or set(args)-set(schema["properties"]):
         fail()
     sid=args.get("service_id")
     actor=turn.get("managed_service_id") or turn.get("service_connection_id")
@@ -361,9 +352,6 @@ async def run(service,turn,signal,args):
             if scope != "shared" or sid is not None or actor or scheduled or general_session_message(turn) is None:
                 fail("document_scope_conflict")
             return section_document(db.general_context.scope(owner), turn, args, offset)
-        if actor:
-            from .service_documents import check_actor
-            await check_actor(db, owner, actor, sid, src, turn)
         allowed=None
         if op == "guide":
             if actor:
@@ -375,17 +363,13 @@ async def run(service,turn,signal,args):
             return result
         if op == "read_many" and scope != "shared":
             fail("document_scope_conflict")
-        if scope == "shared" and op != "delegate" and not actor:
+        if scope == "shared" and not actor:
             if sid is not None:
                 fail()
             row = None
             root = db.general_context.scope(owner)
         else:
-            from .service_documents import resolve_workspace
-            resolved = await resolve_workspace(db, owner, scope, sid, actor, root_id, scheduled, args)
-            if op == "delegate":
-                return resolved
-            row, root, allowed = resolved
+            fail("document_scope_conflict")
         scope_id=row["registration_id"] if row else "shared"
         name=args.get("path")
         reads=turn.setdefault("document_reads",{})
@@ -508,7 +492,7 @@ async def run(service,turn,signal,args):
                            section_reads=section_reads,scheduled=bool(scheduled))
         if signal.is_set():
             fail("cancelled")
-        result.update(scope=scope,service_id=sid)
+        result.update(scope=scope)
         await db.run("INSERT INTO markdown_receipts VALUES(?,?,?,?)",(root_id,scope_id,signature,encoded(result)))
         for f in result["files"]:
             event={"deleted":"settings.memory_deleted","unchanged":"settings.memory_unchanged"}.get(f["status"],"settings.memory_updated")
@@ -520,9 +504,6 @@ async def run(service,turn,signal,args):
                     await db.notice(turn,"general_profile_updated")
                 elif f["status"]!="deleted":
                     await db.notice(turn,"general_instruction_remembered")
-            if row:
-                receipt=f"{row['name']} · {f['path']} · {f['status']} · 리비전 {(f['revision'] or '삭제')[:12]}"
-                await db.event(turn,"service_document.result",receipt=receipt)
         return result
 
 

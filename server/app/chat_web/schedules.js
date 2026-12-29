@@ -25,12 +25,12 @@
   const clock = new Intl.DateTimeFormat("ko-KR", {dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Seoul"});
   const local = date => new Date(+new Date(date) + 32400000).toISOString().slice(0,16);
   const labels = {tool:"도구 직접 실행",waiting:"실행 준비",approved:"승인 완료",ready:"실행 대기",queued:"대기열 등록",
-    checking:"파일 확인 중",expired:"만료",rejected:"거절",message:"단순 메시지",ai:"AI 작업",service:"서비스 실행",
+    checking:"파일 확인 중",expired:"만료",rejected:"거절",message:"단순 메시지",ai:"AI 작업",
     completed:"완료",failed:"실패",retry:"재시도 예정",skipped:"건너뜀",unknown:"결과 미확인",
     cancelled:"취소",timed_out:"시간 초과",awaiting_confirmation:"추가 정보 필요"};
   let tab = "list", data, editing, filter = "", sequence = 0, category = "all", stateFilter = "";
   const path = sid => sessionPath(sid) + "/schedules";
-  const name = s => s.name || s.service_id || s.session_id.slice(-10);
+  const name = s => s.name || s.session_id.slice(-10);
   const sessionName = sid => name(data.sessions.find(s => s.session_id === sid) || {session_id:sid});
   const explain = e => e.detail && /[가-힣]/.test(e.detail) ? e.detail : "처리하지 못했습니다. 시간과 설정을 확인해 주세요.";
   function button(label, handler) {
@@ -317,7 +317,7 @@
     el("direct-args").textContent=pretty(args);
     el("direct-path").textContent=file ? file.path+" → "+file.field+" ("+file.encoding+")" : "";
     el("direct-edit").disabled=!tool;
-    el("direct-file").hidden=!tool || tool.channel.startsWith("service:");
+    el("direct-file").hidden=!tool;
     el("direct-clear").hidden=!file;
     const review=fields.review.checked && fields.kind.value==="tool";
     el("direct-clock").hidden=!fields.clock.checked;
@@ -325,7 +325,7 @@
     el("direct-plain").hidden=review;
     fields.max_steps.disabled=!review;
     fields.max_steps.required=review;
-    fields.allow_search.parentElement.hidden=!!tool?.channel.startsWith("service:") || !Number(fields.max_steps.value);
+    fields.allow_search.parentElement.hidden=!Number(fields.max_steps.value);
     el("direct-updates").hidden=!file;
     el("review-tools").hidden=!Number(fields.max_steps.value);
   }
@@ -339,7 +339,7 @@
     fields.clock.checked=!!saved?.clock;
     fields.review.checked=!!saved?.review;
     fields.max_steps.value=saved?.review?.max_steps ?? 2;
-    fields.allow_search.checked=!!saved?.review?.allow_search && !s.service_id;
+    fields.allow_search.checked=!!saved?.review?.allow_search;
     goal=saved?.review?.goal || "";
     steps=[...(saved?.review?.steps || [])];
     renderSteps();
@@ -412,12 +412,7 @@
 
   function refreshFields() {
     const s = data.sessions.find(x=>x.session_id===fields.session_id.value);
-    const managed = !!(s?.service_id || s?.service_connection_id);
-    fields.kind.querySelector('[value="ai"]').disabled = managed;
-    if (managed && fields.kind.value==="ai") fields.kind.value="message";
     fields.model.parentElement.hidden = fields.kind.value!=="ai" || !["codex","claude"].includes(s?.backend);
-    fields.kind.querySelector('[value="tool"]').disabled=!!s?.service_connection_id;
-    if(s?.service_connection_id && fields.kind.value==="tool") fields.kind.value="message";
     const direct=fields.kind.value==="tool";
     el("direct-fields").hidden=!direct;
     const interval=fields.repeat.value==="interval";
@@ -427,11 +422,6 @@
     fields.content.closest("section").hidden=direct;
     if(direct && s && toolSession!==s.session_id) void loadTools(s);
     showTool();
-    const service = fields.kind.value==="service";
-    fields.service_id.parentElement.hidden = !service;
-    fields.service_id.required = service;
-    for (const op of fields.service_id.options) op.disabled = !!s?.service_id && op.value !== s.service_id;
-    if (s?.service_id) fields.service_id.value = s.service_id;
     for (const select of form.querySelectorAll("select")) dropdowns.get(select)?.();
     const once = fields.repeat.value==="once";
     el("schedule-days").hidden = fields.repeat.value!=="custom";
@@ -454,15 +444,14 @@
     fields.session_id.replaceChildren(...data.sessions.filter(s=>s.status!=="closed").map(s=>new Option(name(s),s.session_id)));
     fields.session_id.disabled = !!item || el("details").open;
     if (item || sid) fields.session_id.value = item?.session_id || sid;
-    if (calendarAt && !data.sessions.some(x=>x.session_id===fields.session_id.value && !x.service_connection_id)) {
-      fields.session_id.value=data.sessions.find(x=>x.status!=="closed"&&!x.service_connection_id)?.session_id||"";
+    if (calendarAt && !data.sessions.some(x=>x.session_id===fields.session_id.value)) {
+      fields.session_id.value=data.sessions.find(x=>x.status!=="closed")?.session_id||"";
       if (!fields.session_id.value) throw new Error("도구 예약을 지원하는 대화가 없습니다.");
     }
     const s = data.sessions.find(x=>x.session_id===fields.session_id.value);
     fields.model.replaceChildren(new Option("세션 기본 모델",""), ...models.filter(m=>m.backend===s?.backend).map(m=>new Option(m.id,m.id)));
     fields.model.value = item?.model || "";
-    fields.service_id.replaceChildren(...data.services.map(s=>new Option(s.display_name || s.service_id,s.service_id)));
-    for (const k of ["title","content","kind","service_id","repeat"]) if (item?.[k]) fields[k].value = item[k];
+    for (const k of ["title","content","kind","repeat"]) if (item?.[k]) fields[k].value = item[k];
     if(item?.tool) fields.content.value="";
     if(calendarAt) fields.kind.value="tool";
     fields.at.value = calendarAt || local(item?.at || Date.now()+3600000);
@@ -509,7 +498,6 @@
       spec.notify = fields.notify.value === "yes";
     for (const k of ["title","content","kind","repeat","at"]) spec[k] = fields[k].value;
     if (!fields.model.parentElement.hidden && fields.model.value) spec.model=fields.model.value;
-    if (spec.kind==="service") spec.service_id=fields.service_id.value;
     if (spec.kind==="tool") {
       const fail=text=>{el("schedule-editor-error").textContent=text;};
       if(!tool || toolSession!==sid) return fail("실행할 도구를 선택하세요.");
@@ -520,7 +508,7 @@
       if(fields.review.checked) {
         if(!goal) {el("review-edit").focus();return fail("검토 목표와 실행 조건을 작성하세요.");}
         const count=Number(fields.max_steps.value);
-        spec.tool.review={goal,max_steps:count,allow_search:count>0 && !tool.channel.startsWith("service:") && fields.allow_search.checked,
+        spec.tool.review={goal,max_steps:count,allow_search:count>0 && fields.allow_search.checked,
                           steps:count>0 ? steps : []};
         const delay=editing?.tool?.review?.follow_after_seconds;
         if (delay && count===1 && steps.length===1 &&

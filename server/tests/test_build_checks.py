@@ -133,7 +133,7 @@ async def test_correct_definition_and_recheck_failure(server,monkeypatch):
     assert detail["development"]["changes"]==["secret_fields[0].label"]
 
 
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_auto_normalize_definition(server,monkeypatch,channel):
     flow=await context(server,channel)
     monkeypatch.setattr(tool_testing,"isolated",offline)

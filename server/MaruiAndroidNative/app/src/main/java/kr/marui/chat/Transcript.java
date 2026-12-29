@@ -551,7 +551,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         String copy = finalText(t);
         JSONObject q = m.optJSONObject("clarification");
         boolean asking = q != null && !tid.isEmpty() && pos == lastConversationIndex()
-                && state.equals("completed") && !c.isService();
+                && state.equals("completed");
         LinearLayout host = root.findViewById(R.id.clarification);
         host.setVisibility(asking ? View.VISIBLE : View.GONE);
         if (asking) {
@@ -572,7 +572,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             detail.setOnClickListener(v->new ResultCenter(c).detail(tid,device::refresh));
         }
         if (a.account!=null && a.account.getBoolean("mobile:"+tid,false)
-                && !c.isService() && c.current.isNull("shared")) {
+                && c.current.isNull("shared")) {
             TextView records=label(extra,"이 기기에서 기록 보기");
             records.setTextColor(theme.approvalAction);
             records.setOnClickListener(v->new MobileChat(c).openRecords(tid));
@@ -589,12 +589,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                 }
                 job(extra, job);
             }
-        for (String key : new String[] {"service_forward", "marui_forward", "service_batch"}) {
-            JSONObject f = child(t, key);
-            if (f.length() == 0) continue;
-            label(extra, str(f, "service_id", "실행") + " · " + str(f, "status"));
-            if (!str(f, "reply").isEmpty()) label(extra, str(f, "reply"));
-        }
         JSONObject plan = child(t, "plan");
         if (plan.length() > 0) plan(extra, t, plan);
 
@@ -625,14 +619,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         List<JSONObject> files = rows(m, "attachments");
         for (JSONObject f : rows(m, "images")) a.media.thumbnail(media, f);
-        boolean expense = false;
         for (JSONObject f : files) {
-            if ("shared_expense".equals(str(f, "template"))) {
-                if (!expense)
-                    c.button(extra, "공동생활비", () -> new Expense(a, str(f, "url")).restore());
-                expense = true;
-                continue;
-            }
             String type = str(f, "preview");
             if (type.equals("image")) a.media.thumbnail(media, f);
             previews.mount(media, f);
@@ -671,7 +658,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     }
 
     private boolean timeline(JSONObject t) {
-        return IntentTimeline.active(a.theme) && !c.isService() && c.current.isNull("shared")
+        return IntentTimeline.active(a.theme) && c.current.isNull("shared")
                 && !str(t, "turn_id").isEmpty() && !str(child(t, "input"), "content").isEmpty()
                 && !t.has("external_request_id") && !t.optBoolean("human_only")
                 && str(t, "status").matches("queued|running|completed|failed|cancelled|timed_out|unknown");
@@ -803,7 +790,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             info.setText(caption);
             info.setTextSize(a.theme.cardFont * .9f);
             Button button = row.findViewById(R.id.cancelJob);
-            if (IntentTimeline.active(a.theme) && !c.isService() && c.current.isNull("shared")) {
+            if (IntentTimeline.active(a.theme) && c.current.isNull("shared")) {
                 row.setMinimumHeight(a.theme.dp(28));
                 info.setPadding(0,0,0,0);
                 button.setMinHeight(a.theme.dp(28));

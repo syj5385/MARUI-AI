@@ -96,10 +96,8 @@ async function api(path, method = "GET", data) {
       error.message = "다른 곳에서 스킬을 수정했습니다. 변경 내용을 복사해 두고 스킬 관리를 다시 여세요.";
     }
     if (details.error?.code === "key_copy_unavailable") error.message = "키를 복사할 수 없습니다.";
-    if (details.error?.code === "service_already_registered") error.message = "이 키에 이미 같은 서비스가 등록되어 있습니다.";
     if (details.error?.code === "claude_access_required") error.message = "선택한 서비스에 Claude Code 권한이 필요합니다.";
     if (details.error?.code === "codex_access_required") error.message = "선택한 서비스에 Codex 권한이 필요합니다.";
-    if (details.error?.code === "service_channel_busy") error.message = "진행 중인 서비스 작업이 끝난 뒤 다시 시도하세요.";
     if (details.error?.code === "memory_version_conflict") error.message = "장기기억이 다른 곳에서 변경됐습니다. 다시 불러오세요.";
     error.status = response.status;
     throw error;
@@ -270,8 +268,6 @@ function showEdit(key) {
   el("edit-runner-enabled").checked = key.runner_enabled;
   el("edit-file-access").checked = key.runner_file_access;
   el("edit-file-access").disabled = key.role === "operator";
-  el("edit-shell-access").checked = key.shell_access;
-  el("edit-shell-access").disabled = key.role === "operator";
   edit.elements.runner_ram_gib.value = String(key.runner_ram_gib);
   el("edit-runner-disk").value = key.runner_disk_gib;
   el("edit-tool-root").checked = key.tool_runner_root;
@@ -358,7 +354,6 @@ issue.addEventListener("submit", (event) => {
       access,
       runner_enabled: el("issue-runner-enabled").checked,
       runner_file_access: el("issue-file-access").checked,
-      shell_access: el("issue-shell-access").checked,
       runner_ram_gib: Number(issue.elements.runner_ram_gib.value),
       runner_disk_gib: el("issue-runner-disk").valueAsNumber,
       tool_runner_root: el("issue-tool-root").checked,
@@ -390,7 +385,6 @@ edit.addEventListener("submit", (event) => {
       default_instructions: await prepareInstructions(el("edit-default-instructions").value, editingKey.instruction_revision),
       runner_enabled: el("edit-runner-enabled").checked,
       runner_file_access: el("edit-file-access").checked,
-      shell_access: el("edit-shell-access").checked,
       runner_ram_gib: Number(edit.elements.runner_ram_gib.value),
       runner_disk_gib: el("edit-runner-disk").valueAsNumber,
       tool_runner_root: el("edit-tool-root").checked,
