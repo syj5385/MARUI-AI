@@ -833,7 +833,7 @@ def sample_skill():
 @pytest.mark.asyncio
 async def test_portable_skill_migration_preserves_files_and_owner(tmp_path, monkeypatch):
     from app import skill_files
-    from app.legacy_skills import BANK_SKILL_ID
+    from app.legacy_skills import BANK_SKILL_ID, snapshot_root
     from app.migrate_legacy import LEGACY_SKILLS_SCHEMA
     db = Store(tmp_path)
     from legacy_db import open_v57
@@ -861,7 +861,7 @@ async def test_portable_skill_migration_preserves_files_and_owner(tmp_path, monk
             assert second["skills"][0]["files"] == custom["files"]
             row = await db.one("SELECT skills FROM skill_catalogs WHERE owner_id='first'")
             assert json.loads(row["skills"])[0] == bank
-            assert not skill_files.snapshot_root(db, "first").exists()
+            assert not snapshot_root(db, "first").exists()
             assert not await db.one("SELECT name FROM sqlite_master WHERE name='client_skills'")
         finally:
             await db.close()
@@ -2331,7 +2331,7 @@ def test_runner_can_repair_invalid_preview_under_original_filename():
 async def test_v46_skill_catalog_upgrade_is_atomic_and_owner_scoped(tmp_path, monkeypatch):
     import sqlite3
     from app import skill_files
-    from app.legacy_skills import BANK_SKILL_ID
+    from app.legacy_skills import BANK_SKILL_ID, snapshot_root
     db = Store(tmp_path)
     from legacy_db import open_v57
     await open_v57(db)
@@ -2339,7 +2339,7 @@ async def test_v46_skill_catalog_upgrade_is_atomic_and_owner_scoped(tmp_path, mo
     profile = tmp_path / "profiles.json"
     profile.write_text(json.dumps({digest("first"): {"payment_methods": ["A"]}}))
     monkeypatch.setenv("LEGACY_LEDGER_PROFILES_FILE", str(profile))
-    folder = skill_files.snapshot_root(db, "first") / "packages-test"
+    folder = snapshot_root(db, "first") / "packages-test"
     package = folder / original["id"]
     (package / "scripts").mkdir(parents=True)
     (folder / "catalog.json").write_text(json.dumps([{
@@ -2368,7 +2368,7 @@ async def test_v46_skill_catalog_upgrade_is_atomic_and_owner_scoped(tmp_path, mo
         from app.skill_format import normalize
         normalize(original)
         assert await skill_files.load(db, "first") == {"revision": 27, "skills": [original]}
-        assert await skill_files.ledger_profile(db, "first") == {"payment_methods": ["A"]}
+        assert await skill_files.settings(db, "first", BANK_SKILL_ID) == {"payment_methods": ["A"]}
         profile.unlink()
         async with db.tx():
             await skill_files.save(db, "first", 28, [original])
@@ -2380,11 +2380,11 @@ async def test_v46_skill_catalog_upgrade_is_atomic_and_owner_scoped(tmp_path, mo
     try:
         assert await skill_files.load(db, "first") == {"revision": 28, "skills": [original]}
         assert await skill_files.load(db, "second") == {"revision": 1, "skills": []}
-        assert await skill_files.ledger_profile(db, "first") == {"payment_methods": ["A"]}
-        assert await skill_files.ledger_profile(db, "second") == {}
+        assert await skill_files.settings(db, "first", BANK_SKILL_ID) == {"payment_methods": ["A"]}
+        assert await skill_files.settings(db, "second", BANK_SKILL_ID) == {}
         async with db.tx():
             await skill_files.save(db, "first", 29, [])
-            assert await skill_files.ledger_profile(db, "first") == {}
+            assert await skill_files.settings(db, "first", BANK_SKILL_ID) == {}
             await db.run("DELETE FROM clients WHERE owner_id='first'")
         assert await skill_files.stored_json(db, "first") is None
         assert await skill_files.stored_json(db, "second") == "[]"

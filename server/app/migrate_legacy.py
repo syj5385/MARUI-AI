@@ -792,7 +792,7 @@ async def upgrade(db, version):
     await db._schema_script(script)
     if version < 47:
         # Earlier migrations also use load/save, so convert the catalog first.
-        from .skill_files import migrate_snapshots
+        from .legacy_skills import migrate_snapshots
         await migrate_snapshots(db)
     if version < 2:
         await db.db.execute("ALTER TABLE clients ADD COLUMN purpose TEXT")
@@ -970,7 +970,7 @@ async def upgrade(db, version):
             await db.db.execute("ALTER TABLE turns ADD COLUMN backend_message TEXT")
         await db.db.execute("PRAGMA user_version=36")
     if version < 37:
-        from .skill_files import migrate
+        from .legacy_skills import migrate
         await migrate(db)
         await db.run("DROP TABLE marui_routing_skills")
         await db.run("PRAGMA user_version=37")

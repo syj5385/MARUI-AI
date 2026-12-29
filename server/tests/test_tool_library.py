@@ -38,7 +38,7 @@ async def test_catalog_preserves_defaults_empty_profile_and_key_isolation(tmp_pa
             await skill_files.save(db,"empty",1,[])
             for key in ("a","b"):
                 await skill_files.save(db,key,7,[sample()])
-            await db.run("UPDATE skill_catalogs SET ledger_profile='{}' WHERE owner_id='a'")
+            await db.run("INSERT INTO skill_settings VALUES('a','echo','{}')")
         before = await db.all("SELECT * FROM skill_catalogs ORDER BY owner_id")
         await lib.index_existing(db)
         await lib.index_existing(db)
@@ -48,6 +48,9 @@ async def test_catalog_preserves_defaults_empty_profile_and_key_isolation(tmp_pa
         a,b = [scripts(await lib.inventory(db,k))[0] for k in ("a","b")]
         assert a["id"] != b["id"]
         assert before == await db.all("SELECT * FROM skill_catalogs ORDER BY owner_id")
+        assert await db.all("SELECT * FROM skill_settings") == [
+            {"owner_id":"a", "skill_id":"echo", "settings":"{}"}
+        ]
         assert await db.one("SELECT COUNT(*) n FROM tool_library_versions WHERE owner_id='a' AND tool_id=?",
                             (a["id"],)) == {"n":1}
         async with db.tx():
@@ -87,7 +90,7 @@ async def test_catalog_changes_and_stale_snapshot(tmp_path, monkeypatch):
             await skill_files.save(db,"a",3,[sample()])
         result=await lib.inventory(db,"a")
         assert result["revision"]==4 and not scripts(result)
-        assert (await db.one("PRAGMA user_version"))["user_version"]==58
+        assert (await db.one("PRAGMA user_version"))["user_version"]==59
         assert not await db.all("PRAGMA foreign_key_check")
     finally:
         await db.close()

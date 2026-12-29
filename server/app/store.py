@@ -17,7 +17,7 @@ from .general_context import AGENTS, GeneralContextStore, SHARED_REVISIONS, merg
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 TERMINAL = {"completed", "failed", "cancelled", "timed_out", "unknown"}
-SCHEMA_VERSION = 58
+SCHEMA_VERSION = 59
 
 
 def uid(prefix):
@@ -66,13 +66,17 @@ class Store:
                 await recover(self)
             if not version and not await self.one("SELECT 1 FROM sqlite_master WHERE type='table'"):
                 await self._initialize()
-            elif version < 58:
+            else:
                 if version < 57:
                     from .migrate_legacy import upgrade
                     await upgrade(self, version)
-                from .migrate_v58 import migrate
-                await migrate(self)
-                await self.run("PRAGMA user_version=58")
+                if version < 58:
+                    from .migrate_v58 import migrate
+                    await migrate(self)
+                if version < 59:
+                    from .migrate_v59 import migrate
+                    await migrate(self)
+                    await self.run("PRAGMA user_version=59")
             if not any(c["name"] == "runner_file_access" for c in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN runner_file_access INTEGER NOT NULL DEFAULT 0")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
@@ -91,8 +95,9 @@ class Store:
         (self.path / "gateway.sqlite3").chmod(0o600)
 
     async def _initialize(self):
-        await self._schema_script(Path(__file__).with_name("schema_v58.sql").read_text())
-        await self.run("PRAGMA user_version=58")
+        await self._schema_script(Path(__file__).with_name("schema_v59.sql").read_text())
+        await self._schema_script(Path(__file__).with_name("skill_settings.sql").read_text())
+        await self.run("PRAGMA user_version=59")
 
     async def _schema_script(self, script):
         import sqlite3

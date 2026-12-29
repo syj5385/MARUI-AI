@@ -82,6 +82,8 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
             # Install custom script skill + tool library rules + auto-load + execution preference + tool state record
             src_script = dev.make(src_owner, _candidate_script())
             await skill_files.save(db, src_owner, 1, [src_script.skill], notify=True, reason="ai_build")
+            await db.run("INSERT INTO skill_settings VALUES(?,?,?)",
+                         (src_owner,src_script.skill["id"],encoded({"options":["one"]})))
             await tool_history.record(db, src_owner, 1, [src_script.skill], "ai_build")
             await db.run(
                 "INSERT INTO tool_rules(owner_id, revision, rules) VALUES (?, 1, ?)",
@@ -149,6 +151,8 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
         assert models == dict(owner_id=dst_owner, default_backend="codex", default_model="gpt-5.4",
                               default_reasoning_effort="high", auxiliary_backend="codex",
                               auxiliary_model="helper", auxiliary_reasoning_effort="low")
+
+        assert await skill_files.settings(db,dst_owner,src_script.skill["id"]) == {"options":["one"]}
 
         # 4. Verify all memory docs copied AND fresh initial BOOTSTRAP.md installed for General chat first_setup
         assert db.general_context.markdown(dst_owner, "knowledge/home.md") == "# 집 정보\n- 거실 조명 연동\n"

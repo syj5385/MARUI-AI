@@ -182,15 +182,16 @@ async def clone_key(
         catalog = await skill_files.load(db, src_owner)
         src_skills = catalog["skills"]
         cat_row = await db.one(
-            "SELECT skills, revision, ledger_profile FROM skill_catalogs WHERE owner_id=?",
+            "SELECT skills, revision FROM skill_catalogs WHERE owner_id=?",
             (src_owner,),
         )
         if cat_row:
             await db.run(
-                "INSERT INTO skill_catalogs(owner_id, skills, revision, ledger_profile) VALUES (?, ?, ?, ?)",
-                (dst_owner, cat_row["skills"], cat_row["revision"], cat_row["ledger_profile"]),
+                "INSERT INTO skill_catalogs(owner_id, skills, revision) VALUES (?, ?, ?)",
+                (dst_owner, cat_row["skills"], cat_row["revision"]),
             )
         for table, cols in (
+            ("skill_settings", ("skill_id", "settings")),
             ("skill_blobs", ("sha", "content")),
             ("skill_versions", ("skill_id", "revision", "origin", "stamp", "body", "changed", "reason")),
             ("client_skills", ("skills", "revision")),

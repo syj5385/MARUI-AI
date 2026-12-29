@@ -31,7 +31,7 @@ CREATE INDEX IF NOT EXISTS check_diagnostic_age ON tool_check_diagnostics(create
 
 
 def initial(sid):
-    return "builtin" if sid in ("terminal", "google-sheet-bank-account") else "unknown"
+    return "builtin" if sid == "terminal" else "unknown"
 
 
 async def migrate(db):

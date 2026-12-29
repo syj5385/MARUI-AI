@@ -326,7 +326,7 @@ class SkillFile(Strict):
 
 class KeySkill(Strict):
     tools: dict[str,dict] | None = None
-    id: Annotated[str, StringConstraints(pattern=r"^(?:skill_[0-9a-f]{32}|google-sheet-bank-account|terminal)$")] | None = None
+    id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]+$")] | None = None
     files: Annotated[list[SkillFile], Field()] | None = None
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     content: Annotated[str, StringConstraints(min_length=1, max_length=12000)]

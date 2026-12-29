@@ -1,4 +1,4 @@
--- Baseline for new databases. Upgrades use the same version in migrate_v58.py.
+-- Baseline for new databases. Upgrades use the same version in migrate_v59.py.
 CREATE TABLE auxiliary_cleanup (sid TEXT PRIMARY KEY, created REAL NOT NULL);
 CREATE TABLE clients (
     owner_id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
@@ -8,9 +8,7 @@ CREATE TABLE clients (
 CREATE TABLE skill_catalogs (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
     skills TEXT NOT NULL CHECK(json_valid(skills) AND json_type(skills)='array'),
-    revision INTEGER NOT NULL,
-    ledger_profile TEXT CHECK(ledger_profile IS NULL OR json_valid(ledger_profile))
-);
+    revision INTEGER NOT NULL);
 CREATE TABLE workspace_permissions (
     owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
     rules TEXT NOT NULL DEFAULT ''
