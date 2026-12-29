@@ -65,10 +65,9 @@ async def projects(db,owner):
     async with db.lock:
         return {p["project"]:p for p in await db.all("""
             SELECT c.project,c.title,COUNT(DISTINCT p.session_id) AS links,
-                   MAX(CASE WHEN t.status IN ('running','queued') THEN 1 ELSE 0 END) AS busy
+                   MAX(EXISTS(SELECT 1 FROM turns t WHERE t.session_id=p.session_id AND t.status IN ('queued','running'))) AS busy
             FROM terminal_project_catalog c LEFT JOIN terminal_projects p ON p.project=c.project AND
                 p.session_id IN (SELECT session_id FROM sessions WHERE owner_id=c.owner_id)
-            LEFT JOIN service_tasks t ON t.source_session_id=p.session_id AND t.owner_id=c.owner_id AND t.service_id='terminal'
             WHERE c.owner_id=? GROUP BY c.project""",(owner,))}
 
 
@@ -127,7 +126,7 @@ async def action(db,owner,channel,args):
         async with db.lock:
             if not await db.one("""SELECT 1 FROM sessions s JOIN clients c USING(owner_id)
                 WHERE owner_id=? AND session_id=? AND s.status IN ('active','idle') AND c.enabled
-                AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND
+                AND s.archived=0 AND
                 (s.backend='claude' AND c.claude_access OR s.backend='codex' AND c.codex_access OR s.backend='antigravity' AND c.antigravity_access)""",
                 (owner,args["session"])):
                 raise SheetsMcpError("runner_attachment_denied")

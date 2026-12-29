@@ -153,8 +153,7 @@ async def main(channel, cases):
                 await trial(client, owner, channel, case)
                 if case == "correct":
                     await trial(client, owner, 'general', "recall")
-        for table in ("managed_services", "service_connections", "schedules"):
-            assert not await db.one(f"SELECT 1 FROM {table} LIMIT 1")
+        assert not await db.one("SELECT 1 FROM schedules LIMIT 1")
     finally:
         server.should_exit = True
         await task

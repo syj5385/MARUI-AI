@@ -104,7 +104,7 @@ async def auth_state(owner):
 
 
 def identity(req):
-    if (req.get("kind") not in ("general", "service")
+    if (req.get("kind") != "general"
             or any(not isinstance(req.get(k), str) or not req[k] or len(req[k]) > 256
                    for k in ("owner", "session"))
             or not isinstance(req.get("instructions"), str)

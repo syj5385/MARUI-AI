@@ -29,10 +29,9 @@ async def snapshot(db, owner, body, error):
     async with db.lock:
         if await db.one("""SELECT 1 FROM turns t JOIN sessions s USING(session_id)
             WHERE s.owner_id=? AND t.status IN ('running','queued')
-            UNION ALL SELECT 1 FROM service_tasks WHERE owner_id=? AND status IN ('running','queued')
             UNION ALL SELECT 1 FROM tool_jobs WHERE owner_id=? AND finished IS NULL
             UNION ALL SELECT 1 FROM unfinished_tool_runs u JOIN scheduled_tool_runs r USING(id) JOIN sessions s USING(session_id)
-                WHERE s.owner_id=? LIMIT 1""",(owner,)*4):
+                WHERE s.owner_id=? LIMIT 1""",(owner,)*3):
             raise error("runner_file_busy",409)
         client = await db.one("SELECT runner_disk_gib,runner_restart_generation FROM clients WHERE owner_id=?",(owner,))
         schedules = await db.all("""SELECT q.schedule_id,q.spec FROM schedules q JOIN sessions s USING(session_id)
@@ -91,9 +90,8 @@ def routes(app, service, dependency, error, base):
                     if await db.one("""SELECT 1 FROM turns t JOIN sessions s USING(session_id)
                             WHERE s.owner_id=? AND t.status IN ('running','queued')
                             UNION ALL SELECT 1 FROM tool_jobs WHERE owner_id=? AND finished IS NULL
-                            UNION ALL SELECT 1 FROM service_tasks WHERE owner_id=? AND status IN ('running','queued')
                             UNION ALL SELECT 1 FROM scheduled_tool_runs JOIN unfinished_tool_runs USING(id)
-                                JOIN sessions USING(session_id) WHERE owner_id=? LIMIT 1""",(owner,)*4):
+                                JOIN sessions USING(session_id) WHERE owner_id=? LIMIT 1""",(owner,)*3):
                         raise error("runner_file_busy",409)
                     db.resetting.add(owner)
                 try:

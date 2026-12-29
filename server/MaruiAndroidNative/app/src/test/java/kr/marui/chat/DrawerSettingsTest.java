@@ -40,13 +40,7 @@ public class DrawerSettingsTest {
                         "default_model",
                         "demo",
                         "default_reasoning_effort",
-                        "medium",
-                        "service_cache_enabled",
-                        true,
-                        "service_session_cache_enabled",
-                        true,
-                        "disabled_service_ids",
-                        new JSONArray().put("keep"));
+                        "medium");
         volatile boolean loggedOut;
 
         @Override
@@ -405,13 +399,11 @@ public class DrawerSettingsTest {
         assertNull(drawer.actions);
         assertEquals("", c.sid());
         assertSame(drawer, a.drawer.menu);
-        View service = drawer.item(obj("session_id", "service", "channel_type", "managed_service"));
-        assertEquals(View.GONE, service.findViewById(R.id.more).getVisibility());
     }
 
     @Test
     @Config(qualifiers = "ko-rKR-w840dp-h600dp-land-mdpi")
-    public void wideMenuLimitsServiceToSplitAndClosesWithDrawer() throws Exception {
+    public void wideMenuClosesWithDrawer() throws Exception {
         Sessions drawer = new Sessions(c);
         drawer.show();
         await(() -> !a.sessions.isEmpty());
@@ -420,8 +412,6 @@ public class DrawerSettingsTest {
         actions(drawer, more, "화면 분할", "상단에 고정", "태그", "이름 변경", "삭제");
         drawer.draw();
         assertNull(drawer.actions);
-        View service = drawer.item(obj("session_id", "service", "channel_type", "managed_service"));
-        actions(drawer, service.findViewById(R.id.more), "화면 분할");
         drawer.p.close();
         assertNull(drawer.actions);
     }
@@ -456,7 +446,7 @@ public class DrawerSettingsTest {
         }
         assertEquals(6, headings);
         assertEquals(6, cards);
-        assertEquals(19, rows);
+        assertEquals(18, rows);
         assertNotNull(firstRow);
         firstRow.performClick();
         assertEquals("일반 설정", a.dialogs.get(1).<TextView>findViewById(R.id.pageTitle).getText());
@@ -480,8 +470,6 @@ public class DrawerSettingsTest {
         assertTrue(name.getLayout().getEllipsisCount(0) > 0);
         assertEquals(title, name.getText().toString());
         assertEquals(title, str(session, "name"));
-        View service = drawer.item(obj("channel_type", "managed_service", "name", title));
-        assertEquals(2, service.<TextView>findViewById(R.id.sessionTitle).getMaxLines());
     }
 
     @Test
@@ -669,7 +657,7 @@ public class DrawerSettingsTest {
     }
 
     @Test
-    public void modelAndCachePreferences() throws Exception {
+    public void primaryAndAuxiliaryModelPreferences() throws Exception {
         Page p = new Page(a, "일반 설정");
         new Settings(c).common(p);
         await(() -> p.body.findViewById(R.id.modelDropdown) != null);
@@ -696,7 +684,6 @@ public class DrawerSettingsTest {
         RenderTest.capture(p.page, "model-change");
         await(() -> "claude".equals(str(api.general, "default_backend")) && !p.saving);
         assertTrue(api.general.isNull("default_reasoning_effort"));
-        assertEquals("keep", arr(api.general, "disabled_service_ids").getString(0));
         View auxiliary = modelCard.getChildAt(1);
         Dropdown picker = auxiliary.findViewById(R.id.modelDropdown);
         assertEquals(0, picker.getSelectedItemPosition());
@@ -712,16 +699,7 @@ public class DrawerSettingsTest {
         RenderTest.capture(p.page, "auto-model");
         await(() -> api.general.isNull("default_backend") && !p.saving);
         assertFalse(normal.findViewById(R.id.reasoning).isEnabled());
-        LinearLayout cacheCard = (LinearLayout) p.body.getChildAt(3);
-        Switch master = cacheCard.getChildAt(0).findViewById(R.id.choice);
-        master.performClick();
-        await(
-                () ->
-                        !api.general.optBoolean("service_cache_enabled")
-                                && p.body.getChildCount() > 3
-                                && !p.saving);
-        LinearLayout updatedCacheCard = (LinearLayout) p.body.getChildAt(3);
-        assertFalse(updatedCacheCard.getChildAt(2).findViewById(R.id.choice).isEnabled());
+        assertEquals(3, p.body.getChildCount());
     }
 
     @Test
@@ -847,7 +825,7 @@ public class DrawerSettingsTest {
         ViewGroup firstRow = (ViewGroup) suggestions.getChildAt(0);
         assertEquals(1, firstRow.getChildCount());
         Button firstChip = firstRow.findViewById(R.id.suggestion1);
-        assertTrue(firstChip.getText().toString().contains("가계부"));
+        assertEquals("📝 이번 주 할 일 정리", firstChip.getText().toString());
         assertTrue(firstChip.performLongClick());
         idle();
         assertNotNull(c.suggestionActions);

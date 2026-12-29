@@ -4,7 +4,7 @@ import time
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .general_instructions import general_session_message
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 from .store import encoded
 
 NAME = "send_notification"
@@ -61,13 +61,12 @@ async def send(service, turn, signal, arguments):
             LEFT JOIN schedule_alerts p ON p.turn_id=t.turn_id
             WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=? AND c.enabled
             AND t.status='running' AND NOT t.cancel_requested AND NOT s.ephemeral
-            AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
-            AND s.status NOT IN ('closed','unavailable') AND s.managed_service_id IS NULL
-            AND s.service_connection_id IS NULL
+            AND t.archived=0
+            AND s.status NOT IN ('closed','unavailable') AND s.archived=0
             """, (tid,sid,owner))
         if not row or row["kind"] != turn.get("automation_kind") or (row["kind"] and not row["requested"]):
             return tool_policy.denied()
-        policy = await tool_policy.settings(db, owner)
+        policy = await tool_policy.general_settings(db, owner)
         if tool_policy.mode(policy, "gateway."+NAME, "general") == "disabled":
             return tool_policy.denied("tool_disabled")
         if await db.one("""SELECT 1 FROM android_chat_alerts WHERE turn_id=?

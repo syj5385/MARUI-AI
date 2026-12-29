@@ -6,7 +6,7 @@ import secrets
 import time
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
-from . import result_inbox, tool_files, key_runner, service_cache
+from . import result_inbox, tool_files, key_runner
 from .sheets_mcp_client import SheetsMcpError
 from .store import encoded
 
@@ -24,7 +24,7 @@ def amount(expr):
 
 
 async def overview(db,owner):
-    rows=await db.all("""SELECT s.session_id,s.name,s.last_used_at,s.managed_service_id,s.service_connection_id,
+    rows=await db.all("""SELECT s.session_id,s.name,s.last_used_at,
         z.purpose, count(t.turn_id) turns,
         COALESCE(SUM(COALESCE(length(cast(t.input AS blob)),0)+COALESCE(length(cast(t.output AS blob)),0)),0) text_bytes,
         COALESCE(SUM(COALESCE((SELECT sum(length(data)) FROM chat_uploads u WHERE u.turn_id=t.turn_id),0)+
@@ -33,7 +33,7 @@ async def overview(db,owner):
         COALESCE(MAX(t.status IN ('running','queued')),0) busy
         FROM sessions s LEFT JOIN automation_spaces z USING(session_id) LEFT JOIN turns t ON t.session_id=s.session_id
         AND NOT EXISTS (SELECT 1 FROM schedule_outbox o WHERE o.turn_id=t.turn_id)
-        WHERE s.owner_id=? AND NOT s.ephemeral AND COALESCE(z.purpose,'')!='execution'
+        WHERE s.owner_id=? AND s.archived=0 AND NOT s.ephemeral AND COALESCE(z.purpose,'')!='execution'
         GROUP BY s.session_id ORDER BY text_bytes+file_bytes DESC""",(owner,))
     sessions=[]
     results=0
@@ -44,16 +44,13 @@ async def overview(db,owner):
             continue
         sid=row["session_id"]
         row["name"]=row["name"] or "제목 없는 대화"
-        row["protected"]=bool(row.pop("managed_service_id") or row.get("service_connection_id"))
-        row.pop("service_connection_id")
+        row["protected"]=False
         row["busy"]=bool(row["busy"] or await result_inbox.has_pending(db,sid))
         row["reservations"]=(await db.one("SELECT count(*) n FROM schedules WHERE session_id=? AND status IN ('active','paused')",(sid,)))["n"]
         sessions.append(row)
-    cache=await db.one("""SELECT COALESCE(sum(length(cast(query AS blob))+length(cast(reply AS blob))),0) bytes
-        FROM service_response_cache WHERE owner_id=?""",(owner,))
     index=await db.one("SELECT length(cast(report AS blob)) bytes FROM tool_library_index WHERE owner_id=?",(owner,))
     return dict(sessions=sessions,chat=sum(s["bytes"] for s in sessions),results=results,
-                cache=cache["bytes"]+(index["bytes"] if index else 0))
+                cache=(index["bytes"] if index else 0))
 
 
 class Clean(BaseModel):
@@ -161,12 +158,12 @@ def routes(app,service,owner_dep,admin_dep,error):
             raise error("confirmation_required",422)
         async with db.tx():
             if body.action=="cache":
-                count=await service_cache.invalidate_service_cache(db,owner)
+                count=0
                 count+=await db.run("DELETE FROM tool_library_index WHERE owner_id=?",(owner,))
                 return {"removed":count}
             sid=body.session_id
             if not await db.one("""SELECT 1 FROM sessions WHERE session_id=? AND owner_id=? AND NOT ephemeral
-                    AND managed_service_id IS NULL AND service_connection_id IS NULL
+                    AND archived=0
                     AND session_id NOT IN (SELECT session_id FROM automation_spaces)""",(sid,owner)):
                 raise error("session_not_found",404)
             if await result_inbox.has_pending(db,sid) or await db.one("""SELECT 1 FROM turns

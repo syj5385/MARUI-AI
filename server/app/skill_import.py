@@ -209,7 +209,7 @@ def export(owner, skill, tid=None, *, backup=False):
 
 
 def inbox(db, owner):
-    from .service_memory import _safe_segment
+    from .memory_core import _safe_segment
     root = (db.path / "general_context" / _safe_segment(owner, "owner")) / "imports"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     return root

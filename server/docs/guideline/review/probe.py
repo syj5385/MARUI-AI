@@ -14,7 +14,7 @@ from app.keys import issue, rotate
 from app.service import Gateway, general_base_messages
 from app.general_context import SHARED_RULES, document_fits
 from app.general_memory_tools import read_general_memory, MemoryWrite
-from app.service_memory import MAX_TOPICS, MemoryError
+from app.memory_core import MemoryError
 from app.general_instructions import MEMORY_DISABLED, QUOTED_TEXT
 from pydantic import ValidationError
 
@@ -77,7 +77,7 @@ async def exercise(root):
         try:
             read_general_memory(ctx,owner,dict(topic="memory/2026-12-16.md"))
         except MemoryError as e:
-            print("Daily path:",e.code,"legacy topic count limit:",MAX_TOPICS)
+            print("Daily path:",e.code)
         else:
             raise AssertionError("Unexpected daily read")
         try:

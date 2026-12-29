@@ -391,7 +391,7 @@ def test_third_feedback_batch_in_web_ui():
     # Web drawer parity with Android app drawer
     assert 'class="drawer-new-chat-icon"' in html
     assert 'id="session-list" class="drawer-session-list"' in html
-    assert 'id="service-session-count" class="tag-folder-count"' in html
+    assert 'id="service-session-count"' not in html
     assert 'id="show-chat-settings" class="plain-button drawer-settings-btn"' in html
     assert 'class="plain-icon drawer-footer-icon"' in html
     assert 'drawer-footer-list' not in html
@@ -405,8 +405,3 @@ def test_third_feedback_batch_in_web_ui():
     assert "santa-cats" not in html and "santa-cats" not in manifest and "santa-cats" not in sw
     assert (CHAT_WEB / "icon-192.png").is_file() and (CHAT_WEB / "icon-512.png").is_file()
     assert (CHAT_WEB / "cat-touch-icon.png").is_file() and (CHAT_WEB / "cat-icon.svg").is_file()
-
-
-
-
-

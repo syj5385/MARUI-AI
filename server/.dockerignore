@@ -42,8 +42,6 @@ app/builtin_skills/google_sheet_bank_account/
 !docs/guideline/workspace/instructions/skill-management.md
 !docs/guideline/workspace/instructions/visualization.md
 app/general_defaults/
-!docs/guideline/service/
-!docs/guideline/service/*.md
 **/google-services.json
 **/*firebase-adminsdk*.json
 **/fcm-service-account.json

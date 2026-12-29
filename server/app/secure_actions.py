@@ -1,12 +1,12 @@
 """Host-only credential enrollment. A conversation cannot overwrite vault entries."""
 import json
 import time
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 from . import temporary_secrets as temporary, tool_schema
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded, uid
 
-REVIEW_GUIDE = ("In live general and managed service requests the host pauses on 계정 재승인 (비밀값 재승인) "
+REVIEW_GUIDE = ("In live general chat requests the host pauses on 계정 재승인 (비밀값 재승인) "
                 "for eligible changed permanent links. 재승인하고 계속 resumes the SAME call. "
                 "Explain the target, permissions and effect first. 기술 정보 expands version, field mappings or "
                 "execution details in the host card. Expanding it never grants permission. "
@@ -53,11 +53,10 @@ Report registration, authentication and task outcome separately. Do not repeat c
 async def available(db,owner,sid):
     from . import tool_policy, vault
     row=await db.one("""SELECT 1 FROM sessions WHERE owner_id=? AND session_id=?
-        AND NOT ephemeral AND status IN ('idle','active') AND managed_service_id IS NULL
-        AND service_connection_id IS NULL""",(owner,sid))
+        AND NOT ephemeral AND status IN ('idle','active') AND archived=0""",(owner,sid))
     vault.require(row,"secure_input_unavailable")
     channel="general"
-    cfg=await tool_policy.settings(db,owner)
+    cfg=await tool_policy.general_settings(db,owner)
     vault.require(tool_policy.mode(cfg,"gateway."+NAME,channel)!="disabled","tool_not_allowed")
     data=await vault.catalog(db,owner,secure=True)
     disabled={r["name"] for r in await db.all(
@@ -100,7 +99,7 @@ async def prepare(db,turn,args):
     from . import vault
     out=turn.get("artifact_output")
     if out is None or not isinstance(args,dict) or any(turn.get(k) for k in
-            ("read_only_plan","automation_kind","ephemeral","marui_request_id")):
+            ("read_only_plan","automation_kind","ephemeral","archived")):
         return False,encoded({"error":"secure_input_unavailable"})
     owner,sid=turn["owner_id"],turn["session_id"]
     try:
@@ -147,8 +146,8 @@ async def active(db,owner,sid,turn,action):
     from . import vault
     # A general step can publish its card on the original plan's final answer.
     card=await db.one("""SELECT c.* FROM vault_cards c
-        LEFT JOIN service_batch_parts p ON p.part_turn_id=c.turn_id AND p.service_id='general'
-        WHERE c.id=? AND c.owner_id=? AND c.sid=? AND COALESCE(p.batch_turn_id,c.turn_id)=?
+        LEFT JOIN plan_steps p ON p.turn_id=c.turn_id AND p.target='general'
+        WHERE c.id=? AND c.owner_id=? AND c.sid=? AND COALESCE(p.plan_id,c.turn_id)=?
         AND c.revision=?""",(action.connection,owner,sid,turn,action.revision))
     vault.require(card,"secure_target_unavailable")
     data=await available(db,owner,sid)
@@ -205,15 +204,15 @@ async def source_step(db, card):
         SELECT t.input,t.output,t.ordinal,t.session_id,s.context_start,
                root.turn_id AS root_id,root.ordinal AS root_ordinal, root.input AS root_input
         FROM turns t JOIN sessions s USING(session_id)
-        LEFT JOIN service_batch_parts p ON p.part_turn_id=t.turn_id
-        JOIN turns root ON root.turn_id=COALESCE(p.batch_turn_id,t.turn_id) AND root.session_id=t.session_id
+        LEFT JOIN plan_steps p ON p.turn_id=t.turn_id
+        JOIN turns root ON root.turn_id=COALESCE(p.plan_id,t.turn_id) AND root.session_id=t.session_id
         WHERE t.turn_id=? AND t.session_id=? AND s.owner_id=?
         AND t.status='completed' AND root.status='completed'
         AND t.superseded_by_turn_id IS NULL AND root.superseded_by_turn_id IS NULL
         AND NOT t.cancel_requested AND NOT root.cancel_requested
-        AND t.marui_request_id IS NULL AND t.service_task_id IS NULL
-        AND root.marui_request_id IS NULL AND root.service_task_id IS NULL
-        AND (p.service_id IS NULL OR p.service_id='general')
+        AND t.archived=0
+        AND root.archived=0
+        AND (p.target IS NULL OR p.target='general')
         AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=root.turn_id)
     """, (card["turn_id"],card["sid"],card["owner_id"]))
     if not row or row["root_ordinal"] < await document_context.boundary(db,row):
@@ -267,7 +266,7 @@ async def resume_card(db, turn, resume_id):
         JOIN clients key ON key.owner_id=s.owner_id
         WHERE r.turn_id=? AND current.turn_id=? AND c.sid=? AND c.owner_id=? AND c.used=1
         AND s.owner_id=c.owner_id AND key.enabled AND child.session_id=c.sid
-        AND NOT s.ephemeral AND s.service_connection_id IS NULL AND s.managed_service_id IS NULL
+        AND NOT s.ephemeral AND s.archived=0
         AND current.status='running' AND NOT current.cancel_requested AND current.superseded_by_turn_id IS NULL
         AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=current.turn_id)
         AND NOT child.cancel_requested AND child.superseded_by_turn_id IS NULL
@@ -315,8 +314,8 @@ async def select_attachment(db, turn, data, ref):
     if selected:
         return selected
     rows = await db.all("""SELECT r.turn_id FROM vault_resumes r JOIN vault_cards c ON c.id=r.card_id
-        LEFT JOIN service_batch_parts p ON p.part_turn_id=c.turn_id AND p.service_id='general'
-        WHERE c.sid=? AND c.owner_id=? AND COALESCE(p.batch_turn_id,c.turn_id)=? AND c.used=1
+        LEFT JOIN plan_steps p ON p.turn_id=c.turn_id AND p.target='general'
+        WHERE c.sid=? AND c.owner_id=? AND COALESCE(p.plan_id,c.turn_id)=? AND c.used=1
         AND NOT EXISTS(SELECT 1 FROM temporary_secrets WHERE card_id=c.id)""",
         (turn["session_id"],turn["owner_id"],root))
     vault.require(upload["protected"],"attachment_unavailable")

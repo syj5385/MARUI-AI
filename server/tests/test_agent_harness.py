@@ -8,7 +8,7 @@ import pytest
 
 from app.general_context import GeneralContextStore
 from app.service import Gateway
-from app.service_memory import MemoryError
+from app.memory_core import MemoryError
 from app.store import Store
 
 OLD = "침실 조명 이름은 별빛등이다."
@@ -93,21 +93,20 @@ def test_selected_memory_prompt_uses_search_hints_and_invalidates_stale_text():
 
     result = {"paths": ["MEMORY.md"], "invalidated": ["knowledge/home.md"]}
     guidance, rendered = selected_memory_context(result).split("\n", 1)
-    from app import markdown_edit, service_documents
+    from app import markdown_edit, document_ops
     assert "Discard previous outlines" in guidance
     assert markdown_edit.MEMORY_LOOKUP not in guidance
     prompt = markdown_edit.PERSONAL_SPEC["description"]
     assert "read_section directly without a preliminary search" in prompt
     assert "independent sections in parallel" in prompt
     assert "action=search" in prompt and "query first" not in prompt
-    assert markdown_edit.MEMORY_LOOKUP not in service_documents.OWN_GUIDANCE
     assert json.loads(rendered) == result
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("exposure", ["direct", "partial", "missing"])
 async def test_shared_document_rules_reach_model_once(exposure):
-    from app import markdown_edit as md, service_documents
+    from app import markdown_edit as md, document_ops
     from app.service import general_base_messages, selected_memory_context
 
     specs = {"direct": [md.PERSONAL_SPEC], "partial": [dict(md.PERSONAL_SPEC, description=md.SECTION_GUIDANCE)],
@@ -115,7 +114,7 @@ async def test_shared_document_rules_reach_model_once(exposure):
     help_text = md.document_help(specs)
     base = general_base_messages(None, "", documents={}, catalog=[], document_help=help_text)
     db = SimpleNamespace(lock=asyncio.Lock(), all=AsyncMock(return_value=[]))
-    operations = await service_documents.guidance(db, {"owner_id":"test", "input":'"test"'}, document_help=help_text)
+    operations = await document_ops.guidance(db, {"owner_id":"test", "input":'"test"'}, document_help=help_text)
     selected = selected_memory_context({"paths":["knowledge/example.md"]})
     combined = "\n".join([help_text, *base.values(), operations, selected])
     for rule in (md.MEMORY_LOOKUP, md.SECTION_GUIDANCE, md.SECTION_WRITING):
@@ -150,7 +149,7 @@ def test_memory_requirement_is_boolean_and_only_for_general_tasks():
     from app import chat_plan
 
     turn = {"turn_id": "plan", "input": json.dumps("책상은 두 개야. 기억해 줘.")}
-    task = {"service_id": "general", "intent": "answer", "source": "책상은 두 개야.",
+    task = {"source": "책상은 두 개야.",
             "request": "책상 수량 저장", "after": [], "approach": "수량을 확인하고 저장합니다."}
     plan = {"execution_plan": "plan", "deliverables": ["기억"], "preview": "{{step:1}}"}
     for extra in ({}, {"requires_memory_write": True}, {"requires_memory_write": False}):
@@ -158,5 +157,5 @@ def test_memory_requirement_is_boolean_and_only_for_general_tasks():
         assert parsed[0].get("requires_memory_write") is extra.get("requires_memory_write")
     for extra in ({"requires_memory_write": 1}, {"requires_memory_write": "true"},
                   {"service_id": "unrelated", "intent": "dispatch", "requires_memory_write": True}):
-        with pytest.raises(ValueError, match="requires_memory_write"):
+        with pytest.raises(ValueError, match="task fields" if "service_id" in extra else "requires_memory_write"):
             chat_plan.parse(turn, json.dumps(dict(plan, tasks=[task | extra])))

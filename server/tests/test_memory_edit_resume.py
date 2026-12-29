@@ -16,13 +16,13 @@ async def test_existing_thread_refreshes_memory_tools_once(server):
         return json.loads(reply.json()["message"]["content"])
 
     async def current():
-        return await db.one("SELECT codex_thread_id,service_tool_signature FROM sessions WHERE session_id=?",(sid,))
+        return await db.one("SELECT codex_thread_id,tool_signature FROM sessions WHERE session_id=?",(sid,))
 
     await probe("before-memory-upgrade")
     old = await current()
-    assert ":memory-" in old["service_tool_signature"]
+    assert ":memory-" in old["tool_signature"]
     async with db.tx():
-        await db.run("UPDATE sessions SET service_tool_signature=? WHERE session_id=?",
+        await db.run("UPDATE sessions SET tool_signature=? WHERE session_id=?",
                      ("previous-memory-tool-list",sid))
     after = await probe("after-memory-upgrade")
     assert "markdown_document" in after["names"]

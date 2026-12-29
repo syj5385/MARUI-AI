@@ -53,9 +53,7 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
                 codex=True,
                 antigravity=True,
                 claude=True,
-                shell=True,
-                general_tools=True,
-                marui_execution=True,
+
             )
             await db.run(
                 """UPDATE clients SET runner_enabled=1, runner_disk_gib=16, runner_external_network=1,
@@ -65,12 +63,9 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
             await db.run("INSERT OR REPLACE INTO workspace_permissions(owner_id, rules) VALUES (?, ?)", (src_owner, "allow:all"))
             await db.run("INSERT OR REPLACE INTO memory_language_settings(owner_id, language) VALUES (?, ?)", (src_owner, "conversation"))
             await db.run("INSERT OR REPLACE INTO chat_attachment_settings(owner_id, limit_mib) VALUES (?, ?)", (src_owner, 80))
-            await db.run(
-                """INSERT OR REPLACE INTO general_cache_settings(owner_id, enabled, service_session_cache_enabled,
-                   disabled_service_ids, default_backend, default_model, default_reasoning_effort, updated_at)
-                   VALUES (?, 1, 1, '[]', 'codex', 'gpt-5.4', 'high', ?)""",
-                (src_owner, time.time()),
-            )
+            await db.run("""INSERT INTO general_model_settings(owner_id, default_backend, default_model,
+                default_reasoning_effort, auxiliary_backend, auxiliary_model, auxiliary_reasoning_effort)
+                VALUES (?, 'codex', 'gpt-5.4', 'high', 'codex', 'helper', 'low')""", (src_owner,))
 
             # Complete bootstrap on source (deletes BOOTSTRAP.md and marks card_saved)
             await first_setup.save(
@@ -87,10 +82,12 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
             # Install custom script skill + tool library rules + auto-load + execution preference + tool state record
             src_script = dev.make(src_owner, _candidate_script())
             await skill_files.save(db, src_owner, 1, [src_script.skill], notify=True, reason="ai_build")
+            await db.run("INSERT INTO skill_settings VALUES(?,?,?)",
+                         (src_owner,src_script.skill["id"],encoded({"options":["one"]})))
             await tool_history.record(db, src_owner, 1, [src_script.skill], "ai_build")
             await db.run(
                 "INSERT INTO tool_rules(owner_id, revision, rules) VALUES (?, 1, ?)",
-                (src_owner, encoded({src_script.tool_id: {"key": "on_demand", "general": "always", "links": ["general"], "services": {}, "protected": False, "timeout": 120}})),
+                (src_owner, encoded({src_script.tool_id: {"key": "on_demand", "general": "always", "links": ["general"], "protected": False, "timeout": 120}})),
             )
             await db.run("INSERT INTO tool_auto_load(owner_id, tool_id, channel) VALUES (?, ?, 'general')", (src_owner, src_script.tool_id))
             src_spec = execution_approval.descriptor(
@@ -143,9 +140,6 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
         assert dst_client["purpose"] == "은주"
         assert dst_client["antigravity_access"] == 1
         assert dst_client["claude_access"] == 1
-        assert dst_client["shell_access"] == 1
-        assert dst_client["service_development_access"] == 1
-        assert dst_client["marui_execution"] == 1
         assert dst_client["runner_enabled"] == 1
         assert dst_client["runner_disk_gib"] == 16
         assert dst_client["general_tool_approval_mode"] == "auto"
@@ -153,9 +147,12 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
         assert (await db.one("SELECT rules FROM workspace_permissions WHERE owner_id=?", (dst_owner,)))["rules"] == "allow:all"
         assert (await db.one("SELECT language FROM memory_language_settings WHERE owner_id=?", (dst_owner,)))["language"] == "conversation"
         assert (await db.one("SELECT limit_mib FROM chat_attachment_settings WHERE owner_id=?", (dst_owner,)))["limit_mib"] == 80
-        cache_row = await db.one("SELECT * FROM general_cache_settings WHERE owner_id=?", (dst_owner,))
-        assert cache_row["default_backend"] == "codex"
-        assert cache_row["default_model"] == "gpt-5.4"
+        models = await db.one("SELECT * FROM general_model_settings WHERE owner_id=?", (dst_owner,))
+        assert models == dict(owner_id=dst_owner, default_backend="codex", default_model="gpt-5.4",
+                              default_reasoning_effort="high", auxiliary_backend="codex",
+                              auxiliary_model="helper", auxiliary_reasoning_effort="low")
+
+        assert await skill_files.settings(db,dst_owner,src_script.skill["id"]) == {"options":["one"]}
 
         # 4. Verify all memory docs copied AND fresh initial BOOTSTRAP.md installed for General chat first_setup
         assert db.general_context.markdown(dst_owner, "knowledge/home.md") == "# 집 정보\n- 거실 조명 연동\n"
@@ -208,7 +205,7 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
         assert link["target"] == "livingroom-hub"
         assert link["mode"] == "auto"
         assert link["review"] is False
-        resolved = await vault.resolve(db, dst_owner, dst_scripts[0], {"device": "livingroom-hub"}, "general")
+        resolved = await vault.resolve(db, dst_owner, dst_scripts[0], {dst_scripts[0].entry["target_field"]: "livingroom-hub"}, "general")
         assert resolved["ask"] is False
         assert resolved["item"] == dst_vault_row["id"]
     finally:

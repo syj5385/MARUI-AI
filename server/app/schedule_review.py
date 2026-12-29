@@ -5,7 +5,7 @@ import json
 import logging
 import time
 
-from . import auxiliary, plan_review, scheduled_tools as direct, service_workspace
+from . import auxiliary, plan_review, scheduled_tools as direct
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded
 
@@ -13,7 +13,7 @@ log=logging.getLogger(__name__)
 
 RESULT_STYLE = """Lead with the most useful verified outcome in the user's language and preferred tone.
 Explain what the readings or changes mean in everyday terms. Preserve numbers, units, times and uncertainty.
-Do not infer units, causes, safety, or actual device state from a successful command alone.
+Do not infer units, causes, safety, or the resulting state from a successful command alone.
 For problems give the known reason and one practical next step. Never invent evidence.
 Omit raw JSON, internal IDs, logs, credentials, and the card heading and navigation.
 """
@@ -70,8 +70,6 @@ async def validate_steps(db,session,tool):
         item=direct.Direct(**step.model_dump(),delivery=tool.delivery,recipient=tool.recipient)
         script,channel,auth=await direct.resolve(db,session["owner_id"],session["session_id"],item,register=True)
         grants.append(digest(encoded([step.model_dump(),auth and auth["proof"]])))
-    if session.get("managed_service_id") and tool.review.allow_search:
-        raise ValueError("서비스 예약에는 일반 대화의 검색 도구를 연결할 수 없습니다.")
     return grants
 
 
@@ -92,9 +90,6 @@ async def review_session(db,row):
 
 
 async def preferences(db,session):
-    if session["managed_service_id"]:
-        return {"channel":"service","documents":await service_workspace.runtime(
-            db,session["owner_id"],session["managed_service_id"]),"session_instructions":session["instructions"]}
     return plan_review.guidance(db,session)
 
 
@@ -199,7 +194,7 @@ async def decide(service,row):
             binding={"instructions":digest(encoded(prefs)),"schedule":digest(schedule["spec"])}
             return {"action":"next","step":1}, "작업을 마치고 결과 확인을 기다리고 있습니다.", binding,steps,[]
         options=await direct.agent_choices(db,row["owner_id"],row["session_id"])
-        routes=await plan_review.search_routes(db,session) if review.allow_search and not session["managed_service_id"] else ({},{})
+        routes=await plan_review.search_routes(db,session) if review.allow_search else ({},{})
         # Only the bound chat-tool transport runs in the scheduled queue.
         routes=tuple({k:v for k,v in items.items() if k!="web-search"} for items in routes)
     from .schedules import KST

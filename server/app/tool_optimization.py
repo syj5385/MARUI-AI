@@ -95,7 +95,7 @@ async def track_removals(db,owner,before,after):
     config=await tool_policy.settings(db,owner)
     for tid in old.keys()-current:
         sid=old[tid]
-        if (await skill_history.origin(db,owner,sid)!="tool" or await skill_edits.shared(db,owner,sid)
+        if (await skill_history.origin(db,owner,sid)!="tool"
                 or tool_policy.rule(config,tid)["protected"]):
             continue
         remaining=next((s for s in after if s["id"]==sid),None)
@@ -232,7 +232,6 @@ async def ai_entries(db,owner,catalog):
 
 async def plan(db,owner,catalog,policy,now):
     config=await tool_policy.settings(db,owner)
-    await tool_policy.include_remote(db,owner,catalog)
     eligible=await ai_entries(db,owner,catalog)
     tools={t["id"]:t for t in catalog["tools"]}
     refs=await references(db,owner)
@@ -250,24 +249,17 @@ async def plan(db,owner,catalog,policy,now):
         WHERE owner_id=? AND turns.status IN ('running','queued') LIMIT 1""",(owner,))
     if policy.load and not busy and not catalog["issues"]:
         for tid,ch in sorted(set(usage)|previous):
-            if not ch.startswith("service:") and tid not in eligible:
+            if ch != "general" or tid not in eligible:
                 continue
             tool=tools.get(tid)
             rule=tool_policy.rule(config,tid)
             if (not tool or rule["protected"] or tid in refs or rule["key"]!="on_demand"
                     or (tid,tool["version"]) in broken):
                 continue
-            if ch.startswith("service:"):
-                rid=ch[8:]
-                if rule["services"].get(rid,"inherit")!="inherit" or not any(
-                        b["registration_id"]==rid and b["matched"] and b["enabled"] for b in tool["bindings"]):
-                    continue
-            elif (ch != "general" or rule[ch]!="inherit" or
+            if (rule[ch]!="inherit" or
                     tool["kind"]=="script" and (ch not in rule["links"]
                     or not set(tool["operations"])<=tool_capabilities.GENERAL
                     or tool_capabilities.missing(tool["operations"]))):
-                continue
-            if ch.startswith("service:") and not config.get("service_enabled",True):
                 continue
             data=usage.get((tid,ch),{})
             if (tid,ch) in previous:
@@ -510,8 +502,7 @@ async def removable_versions(db,owner,catalog,now):
         tid,sid=row["tool_id"],row["skill_id"]
         if (tid in active or (tid,None) in pins
                 or tool_policy.rule(config,tid)["protected"]
-                or await skill_history.origin(db,owner,sid)!="tool"
-                or await skill_edits.shared(db,owner,sid)):
+                or await skill_history.origin(db,owner,sid)!="tool"):
             continue
         versions=await db.all("SELECT version FROM tool_snapshots WHERE owner_id=? AND tool_id=?",(owner,tid))
         candidates.update((tid,v["version"]) for v in versions if (tid,v["version"]) not in pins)

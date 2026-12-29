@@ -28,10 +28,11 @@ def with_backend(server, tmp_path):
                 assert "USER.md" in instruction and "registered_previews" in instruction
                 assert document_snapshots[thread]["USER.md"] == "개인 선호 확인"
             elif instruction.startswith(("Execute this approved"''')
-    target = '            elif text == "test-approved-plan":'
+    target = "            # Plan fixture extension point"
+    assert src.count(target) == 1
     fake.write_text(src.replace(target, r'''            elif text.startswith("plan-card-"):
                 answer = json.dumps({"execution_plan":plan_turns.pop(thread),"deliverables":["자료"],
-                    "preview":"{{step:1}}","tasks":[{"service_id":"general","intent":"answer","source":text,
+                    "preview":"{{step:1}}","tasks":[{"source":text,
                     "approach":"자료 확인","request":"test-card-order-first" if text.endswith("step") else "write a short greeting","after":[]}]})
             elif text.startswith('{"original"') and 'plan-card-' in text:
                 kind = json.loads(text)["original"].removeprefix("plan-card-")
@@ -162,9 +163,9 @@ async def test_step_card_reuses_exact_file(server):
     async with db.tx():
         for tid in ("batch", "part", "summary"):
             await db.run("INSERT INTO turns(turn_id,session_id,status,request_id,created_at) VALUES(?,?,'completed',?,1)",(tid,sid,tid))
-        await db.run("INSERT INTO service_batches VALUES('batch','')")
-        await db.run("INSERT INTO service_batch_parts VALUES('batch','part',0,'ledger','ledger')")
-        await db.run("INSERT INTO service_batch_parts VALUES('batch','summary',1,'summary','summary')")
+        await db.run("INSERT INTO chat_plans(turn_id,phase) VALUES('batch','done')")
+        await db.run("INSERT INTO plan_steps VALUES('batch','part',0,'general','일반')")
+        await db.run("INSERT INTO plan_steps VALUES('batch','summary',1,'summary','summary')")
         await db.run("INSERT INTO reply_artifacts VALUES('part',0,'info.html',?)",(b"<p>data</p>",))
         turn = dict(turn_id="summary",session_id=sid)
         assert not await prefs.step_pages(db,dict(turn,session_id="elsewhere"))

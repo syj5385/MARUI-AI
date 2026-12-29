@@ -188,7 +188,7 @@ async def test_session_restart_and_binding_boundaries(tmp_path,monkeypatch):
     marker=uuid.uuid4().hex
     try:
         async with db.tx():
-            owner,_=await keys.issue(db,"temporary",general_tools=True,default_instructions="개인 지침")
+            owner,_=await keys.issue(db,"temporary",default_instructions="개인 지침")
             script=make("session")
             script=next(tool_history.scripts(owner,[script.skill]))
             await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds,instructions)

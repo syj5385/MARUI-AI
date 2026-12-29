@@ -181,11 +181,4 @@ async def test_chip_edit_excludes_shared_and_service_sessions(server):
         result = await server.put(f"/v1/sessions/{shared}/turns/test/intent-chip", headers=headers, json=change)
         assert result.status_code == 403
 
-    created = await server.post("/v1/admin/keys", headers=KEY,
-                                json={"purpose":"서비스", "access":"codex", "marui_execution":True})
-    owner = {"Authorization":"Bearer "+created.json()["token"]}
-    service = await server.post("/v1/service-connections/marui/start",
-                                headers=owner | {"X-Service-Token":"ab"*32}, json={"model":"test"})
-    sid = service.json()["session_id"]
-    denied = await server.put(f"/v1/sessions/{sid}/turns/test/intent-chip", headers=owner, json=change)
-    assert denied.status_code == 403
+    assert (await server.post("/v1/service-connections/marui/start",headers=KEY,json={})).status_code==404

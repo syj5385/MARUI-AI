@@ -10,20 +10,20 @@ General only: binding=attachment for a single upload (declare gateway.file.input
 for a named non-file target in this session. One temporary binding kind per tool, optionally mixed with
 tool fields configured separately in settings. Temporary fields require interactive consent every run.
 Use a nonsecret alias as target_field (required string property in input_schema for the stable
-device/account alias). Never put credentials in arguments, source, tests or mocks. For local attachment passwords use only gateway.file.input
+target/account alias). Never put credentials in arguments, source, tests or mocks. For local attachment passwords use only gateway.file.input
 (with a synthetic file mock), optional gateway.runtime, gateway.progress or gateway.attachment.
 All fields must be password with binding=attachment. No sockets, gateway.network or live switch.
 For network work declare gateway.network and its offline mock {"live":false}. Use operation("gateway.secret", field="password")["value"]
 only inside run(job, operation). It is local, never declare it in operations. Test offline with live=false.
 Each tests[i] must have input and expected objects matching input_schema and output_schema; no wrappers.
 Never print credentials or return them in results or attachments. No login probe on save."""
-CONTRACT = {"kinds": KINDS, "target_field": "device", "secret_fields": [
-    {"id":"username","kind":"username","label":"사용자 이름","purpose":"기기 로그인"},
-    {"id":"password","kind":"password","label":"비밀번호","purpose":"기기 로그인"}],
+CONTRACT = {"kinds": KINDS, "target_field": "target", "secret_fields": [
+    {"id":"username","kind":"username","label":"사용자 이름","purpose":"계정 인증"},
+    {"id":"password","kind":"password","label":"비밀번호","purpose":"계정 인증"}],
     "operations":["gateway.network"],"mocks":{"gateway.network":{"live":False}},
-    "input_schema":{"type":"object","required":["device"],"properties":{"device":{"type":"string"}},"additionalProperties":False},
+    "input_schema":{"type":"object","required":["target"],"properties":{"target":{"type":"string"}},"additionalProperties":False},
     "output_schema":{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}},
-    "tests":[{"input":{"device":"fixture"},"expected":{"ok":True}}]}
+    "tests":[{"input":{"target":"fixture"},"expected":{"ok":True}}]}
 
 
 def binding(entry):

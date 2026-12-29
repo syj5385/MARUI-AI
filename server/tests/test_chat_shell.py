@@ -62,7 +62,8 @@ async def test_chat_shell_without_approval(server, monkeypatch, channel):
 @pytest.mark.parametrize("column", ["general_shell_approval_mode", "codex_tool_approval_mode"])
 async def test_remove_chat_shell_settings(tmp_path, column):
     db = Store(tmp_path / "db")
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     try:
         async with db.tx():
             await db.run(f"ALTER TABLE clients ADD COLUMN {column} TEXT")
@@ -76,6 +77,6 @@ async def test_remove_chat_shell_settings(tmp_path, column):
         try:
             row = await db.one("SELECT * FROM clients WHERE owner_id='a'")
             assert "general_shell_approval_mode" not in row and "codex_tool_approval_mode" not in row
-            assert row["general_tool_approval_mode"] == "conditional" and row["shell_access"] == 1
+            assert row["general_tool_approval_mode"] == "conditional" and "shell_access" not in row
         finally:
             await db.close()

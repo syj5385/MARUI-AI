@@ -573,27 +573,7 @@ public class ServerUpdateTest {
         assertTrue(a.dialogs.isEmpty());
         await(() -> writes.size() == 1);
         assertEquals("tool_auto", str(writes.get(0), "decision"));
-        host.removeAllViews();
-        JSONObject runner =
-                obj(
-                        "id",
-                        "runner",
-                        "scope",
-                        "service_terminal",
-                        "single_use",
-                        true,
-                        "runner_service",
-                        obj("name", "문서 작업"));
-        chat.transcript.reviews.mount(host, "/runner", runner, false);
-        String scope = host.<TextView>findViewById(R.id.approvalEffect).getText().toString();
-        assertTrue(scope.contains("문서 작업") && scope.contains("파일 수정과 셸 실행"));
-        Button service = find(host, "이 서비스에서 자동 승인");
-        service.performClick();
-        service.performClick();
-        assertTrue(a.dialogs.isEmpty());
-        await(() -> writes.size() == 2);
-        assertEquals("allow_service", str(writes.get(1), "decision"));
-        assertEquals(Arrays.asList("/tool", "/runner"), endpoints);
+        assertEquals(Arrays.asList("/tool"), endpoints);
     }
 
     @Test

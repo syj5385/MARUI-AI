@@ -5,7 +5,7 @@ import uuid
 import pytest
 from app import interactive_view, secure_actions, tool_capabilities, tool_policy, tool_testing
 from app.artifacts import ArtifactOutput
-from app.service_tools import tool_spec
+from app.skill_runtime import tool_spec
 from app.store import encoded
 from test_gateway import KEY, OTHER, server
 from test_tool_development import ARGS, context
@@ -53,8 +53,8 @@ async def test_host_only_secret_delivery(server,mode):
     out=flow.turn["artifact_output"]=ArtifactOutput()
     ok,result=await secure_actions.prepare(flow.db,flow.turn,args)
     assert ok,result
-    from app.marui import RouteStream
-    await server.gateway.emit_generated_delta(flow.turn, RouteStream(flow.turn), "보안 입력")
+    from app.response_stream import ResponseStream
+    await server.gateway.emit_generated_delta(flow.turn, ResponseStream(flow.turn), "보안 입력")
     event = await flow.db.one(
         "SELECT payload FROM events WHERE turn_id=? AND event_type='turn.progress'",
         (flow.turn["turn_id"],))
@@ -94,7 +94,7 @@ async def test_host_only_secret_delivery(server,mode):
 
 
 async def test_review_is_not_runtime_authority(server):
-    flow=await context(server,"service")
+    flow=await context(server,"general")
     args=dict(action="request_capability",capability="gateway.demo",name="demo",reason="Read a bounded mock")
     assert not (await flow.call(args|{"reason":"token=sample"}))[0]
     assert not (await flow.call(args))[0]
@@ -211,7 +211,7 @@ async def test_management_tools_visible_and_fixed(server):
     assert reply.status_code==422
 
 
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_install_proposals(server,monkeypatch,channel):
     flow=await context(server,channel)
     decision=False
@@ -332,8 +332,8 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
         async with db.tx():
             await db.run("""INSERT INTO turns(turn_id,session_id,status,created_at,request_id,input)
                 VALUES('part',?,'completed',0,'step',?)""",(sid,encoded("pending")))
-            await db.run("INSERT INTO service_batches VALUES(?, '')",(root,))
-            await db.run("INSERT INTO service_batch_parts VALUES(?,'part',0,'general','test')",(root,))
+            await db.run("INSERT INTO chat_plans(turn_id,phase) VALUES(?, 'done')",(root,))
+            await db.run("INSERT INTO plan_steps VALUES(?,'part',0,'general','test')",(root,))
             await db.run("UPDATE vault_cards SET turn_id='part' WHERE turn_id=?",(root,))
     headers={"Origin":"https://test","X-Chat-Client":"web","X-Forwarded-Proto":"https"}
     login=await server.post("/v1/browser/login",headers=headers|KEY)
@@ -428,7 +428,7 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
         assert marker not in str(await db.all("SELECT * FROM "+table))
 
 
-@pytest.mark.parametrize("channel", ["general", "service"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_session_dispatch_next_turn(server, monkeypatch, channel):
     from app import tool_development as dev
     flow = await context(server, channel)
@@ -448,7 +448,7 @@ async def test_session_dispatch_next_turn(server, monkeypatch, channel):
     cfg = await tool_policy.settings(db, "first")
     ch = "service:rid" if channel == "service" else channel
     stamp = await tool_policy.service_stamp(db,"first","rid") if channel == "service" else None
-    dispatch = tool_policy.Dispatch(db,"first",ch,cfg,[dev.SPEC],authoring=fresh,service_stamp=stamp)
+    dispatch = tool_policy.Dispatch(db,"first",ch,cfg,[dev.SPEC],authoring=fresh)
     async def call(name, args, success=True):
         ok, raw = await dispatch.call(name, args, None)
         assert ok == success, raw

@@ -15,11 +15,9 @@ ACTIONS = ("source", "history", "usage", "configure", "archive", "restore", "imp
 async def snapshot(flow, args):
     from .tool_development import access
     db, owner = flow.db, flow.owner
-    config, channel, linked = await access(db, flow.turn)
+    config, channel = await access(db, flow.turn)
     if flow.signal.is_set():
         raise SheetsMcpError("cancelled")
-    if linked is not None:
-        raise SheetsMcpError("tool_action_unsupported")
     catalog = await skill_files.load(db, owner)
     item = None
     action = args["action"]
@@ -157,8 +155,6 @@ async def skill_notice(flow, name, action):
     """One durable, plain chat line before a change. Never include inputs or source."""
     from .tool_development import access
     db,turn=flow.db,flow.turn
-    if turn.get("managed_service_id"):
-        return
     label=" ".join(str(name).split())[:80]
     message=f"‘{label}’ 스킬을 {action}합니다."
     if action=="등록":

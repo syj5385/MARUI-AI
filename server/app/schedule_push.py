@@ -74,10 +74,10 @@ async def native_notifications(db, owner, after):
 async def send_pending(db):
     now = time.time()
     async with db.tx():
-        messages = await db.all("""SELECT a.*,t.output,t.status,s.owner_id,t.session_id,j.status AS service_status
+        messages = await db.all("""SELECT a.*,t.output,t.status,s.owner_id,t.session_id
             FROM automation_messages a JOIN turns t USING(turn_id) JOIN sessions s USING(session_id)
-            JOIN clients c USING(owner_id) LEFT JOIN service_tasks j ON j.source_turn_id=t.turn_id
-            WHERE a.pushed=0 AND a.ready<=? AND c.enabled=1 LIMIT 50""", (now - 6,))
+            JOIN clients c USING(owner_id)
+            WHERE NOT t.archived AND NOT s.archived AND a.pushed=0 AND a.ready<=? AND c.enabled=1 LIMIT 50""", (now - 6,))
     for msg in messages:
         owner = msg["owner_id"]
         async with db.tx():
@@ -89,7 +89,7 @@ async def send_pending(db):
             if msg["kind"] in ("tool_result","tool_approval","tool_failure","tool_pause") and not await can_notify(
                     db,owner,msg["turn_id"],msg["session_id"]):
                 continue
-            failed = msg["kind"] in ("tool_failure","tool_pause","schedule_failure") or (msg["service_status"] or msg["status"]) in ("failed", "timed_out", "unknown", "cancelled")
+            failed = msg["kind"] in ("tool_failure","tool_pause","schedule_failure") or msg["status"] in ("failed", "timed_out", "unknown", "cancelled")
             if ((failed and not cfg.failure) or (cfg.skip_open and msg["seen"])
                     or (quiet(cfg, now) and not cfg.exception)):
                 continue
@@ -154,4 +154,3 @@ async def send_shared_web_push(db, recipient_owner_id: str, session_id: str, sen
                     await db.run("DELETE FROM push_devices WHERE owner_id=? AND endpoint=?", (recipient_owner_id, device["endpoint"]))
         except Exception:
             continue
-

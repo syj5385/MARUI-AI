@@ -37,7 +37,8 @@ async def publish(runtime,j,callback,args):
     async with db.lock:
         from .tool_runtime import temporary_target
         catalog=await skill_files.load(db,j["owner_id"])
-        config=await tool_policy.settings(db,j["owner_id"])
+        loader = tool_policy.general_settings if j["channel"] in tool_policy.CHAT_CHANNELS else tool_policy.settings
+        config = await loader(db, j["owner_id"])
         for a in [*view.actions,view.stream]:
             if not getattr(a,"tool_id",None):
                 continue

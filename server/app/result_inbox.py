@@ -37,9 +37,8 @@ async def has_pending(db,sid):
         UNION ALL SELECT 1 FROM automation_messages a JOIN turns t USING(turn_id) LEFT JOIN schedule_outbox o USING(turn_id)
             WHERE t.session_id=? AND (a.ready IS NULL OR o.delivered=0)
         UNION ALL SELECT 1 FROM tool_jobs WHERE session_id=? AND finished IS NULL
-        UNION ALL SELECT 1 FROM service_tasks WHERE source_session_id=? AND status IN ('queued','running')
         UNION ALL SELECT 1 FROM chat_plans p JOIN turns t USING(turn_id) WHERE t.session_id=? AND p.phase NOT IN ('done','cancelled','summary_failed')
-        LIMIT 1""",(sid,)*5)
+        LIMIT 1""",(sid,)*4)
 
 
 async def detach(db,session):
@@ -80,7 +79,7 @@ async def migrate(db):
         await db.run("UPDATE android_events SET session_id=? WHERE turn_id=? AND notice IS NOT NULL",(sid,tid))
     for s in await db.all("""SELECT DISTINCT s.* FROM sessions s JOIN schedules q USING(session_id)
         WHERE s.status IN ('closed','expired','unavailable') AND s.ephemeral=0
-        AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL AND q.status IN ('active','paused')"""):
+        AND s.archived=0 AND q.status IN ('active','paused')"""):
         if not await has_pending(db,s["session_id"]):
             await detach(db,s)
 

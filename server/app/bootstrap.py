@@ -9,7 +9,7 @@ from . import auxiliary, preflight
 from .backend import BackendError
 from .general_context import AGENTS, BOOTSTRAP, IDENTITY, SOUL, PROFILE, PERSONA, KST, insert_entry
 from .general_instructions import general_session_message, memory_veto, visible_request, QUOTED_TEXT
-from .service_memory import MemoryError
+from .memory_core import MemoryError
 from .store import encoded
 
 FIELDS = {
@@ -92,10 +92,6 @@ def accepted(decision, message, docs):
 
 
 async def handle(service, turn):
-    from .schedules import APP_ROUTE
-    # A list of available services accompanies ordinary human conversations, too.
-    if turn.get("plan_mode") is None and turn.get("service_route_config") == APP_ROUTE:
-        return False
     if any(turn.get(key) for key in ("automation_kind", "plan_target", "repair_reason", "plan_mode",
                                      "original_plan_input", "plan_revision_note")):
         return False

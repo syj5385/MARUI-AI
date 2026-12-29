@@ -8,7 +8,7 @@ PATH = "/v1/tool-library"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "service"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_review_session_registration(server, monkeypatch, channel):
     flow = await context(server, channel)
     fail = False
@@ -55,9 +55,9 @@ async def test_review_session_registration(server, monkeypatch, channel):
 
 
 @pytest.mark.asyncio
-async def test_conflict_and_service_access_revocation(server,monkeypatch):
+async def test_conflict_and_session_access_revocation(server,monkeypatch):
     from app import tool_development as dev, skill_files
-    flow = await context(server, "service")
+    flow = await context(server, "general")
     async def verify(*args):
         pass
     monkeypatch.setattr(tool_testing, "verify", verify)
@@ -76,13 +76,13 @@ async def test_conflict_and_service_access_revocation(server,monkeypatch):
     body["name"]="another_tool"
     async def revoke(*args):
         async with flow.db.tx():
-            await flow.db.run("UPDATE managed_services SET enabled=0 WHERE registration_id='rid'")
+            await flow.db.run("UPDATE sessions SET status='closed' WHERE session_id=?",(flow.turn['session_id'],))
     monkeypatch.setattr(tool_testing,"verify",revoke)
     assert (await register()).status_code==409
     assert not (await server.get(PATH+"/sessions",headers=KEY)).json()["items"]
-    assert await flow.db.one("SELECT 1 FROM session_tools")
+    assert await flow.db.one("SELECT 1 FROM session_sources")
     async with flow.db.tx():
-        await flow.db.run("UPDATE managed_services SET enabled=1 WHERE registration_id='rid'")
+        await flow.db.run("UPDATE sessions SET status='active' WHERE session_id=?",(flow.turn['session_id'],))
     monkeypatch.setattr(tool_testing,"verify",verify)
     assert (await register()).is_success
     skills=(await skill_files.load(flow.db,"first"))["skills"]
@@ -91,6 +91,6 @@ async def test_conflict_and_service_access_revocation(server,monkeypatch):
 
 def test_settings_guidance_for_existing_sessions():
     from app import tool_development as dev
-    for spec in [dev.SPEC, dev.SERVICE_SPEC]:
+    for spec in [dev.SPEC]:
         for text in [spec["description"],dev.guidance([spec])]:
             assert "설정 → Tool 및 Secret → 스킬 라이브러리 → 세션 스킬" in text and "proposals and search" in text

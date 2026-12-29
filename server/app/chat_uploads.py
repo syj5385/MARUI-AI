@@ -16,8 +16,6 @@ from uuid import uuid4
 # Preview and legacy JSON data have their own memory budget.
 FILE_LIMIT = 50 * 1024**2
 TOTAL_LIMIT = 500 * 1024**2
-SERVICE_FILE_LIMIT = 10 * 1024**2
-SERVICE_ARCHIVE = (1024,64 * 1024**2)
 ENCODED_LIMIT = 4 * ((FILE_LIMIT + 2) // 3)
 UNPACKED_LIMIT = 256 * 1024**2
 ENTRY_LIMIT = 4096
@@ -121,13 +119,9 @@ def stored_bytes(item):
                len((item.get("text") or "").encode()) or frame_bytes(item.get("frames", [])))
 
 
-def prepare(items, binary=None, service=False, total_limit=TOTAL_LIMIT, keep_original=False):
-    file_limit = SERVICE_FILE_LIMIT if service else FILE_LIMIT
-    limits = SERVICE_ARCHIVE if service else (ENTRY_LIMIT, UNPACKED_LIMIT)
-    if service and (len(items) > 4 or any(item.kind == "file" for item in items)):
-        raise UploadError("chat_attachment_count")
-    if service and sum(len(item.frames) for item in items) > 4:
-        raise UploadError("chat_attachment_count")
+def prepare(items, binary=None, total_limit=TOTAL_LIMIT, keep_original=False):
+    file_limit = FILE_LIMIT
+    limits = (ENTRY_LIMIT, UNPACKED_LIMIT)
     if binary:
         binary.seek(0)
     total = 0
@@ -137,7 +131,7 @@ def prepare(items, binary=None, service=False, total_limit=TOTAL_LIMIT, keep_ori
         descriptors.append(meta)
         if item.kind in ("image", "video"):
             if item.frame_sizes:
-                if binary is None or service:
+                if binary is None:
                     raise UploadError("chat_file_invalid")
                 for size in item.frame_sizes:
                     frame = binary.read(size)
@@ -150,7 +144,7 @@ def prepare(items, binary=None, service=False, total_limit=TOTAL_LIMIT, keep_ori
             continue
         try:
             if item.binary_size is not None:
-                if binary is None or service:
+                if binary is None:
                     raise UploadError("chat_file_invalid")
                 position = binary.tell()
                 # Never materialise a large or opaque stream just to store it.
@@ -184,7 +178,7 @@ def prepare(items, binary=None, service=False, total_limit=TOTAL_LIMIT, keep_ori
                     raise UploadError("chat_text_invalid") from exc
                 if not text.strip() or "\x00" in text:
                     raise UploadError("chat_text_invalid")
-                if len(text) <= 32000 and (service or not raw.startswith(b"\xef\xbb\xbf")):
+                if len(text) <= 32000 and (not raw.startswith(b"\xef\xbb\xbf")):
                     meta["text"] = text
                     continue
                 meta.update(characters=len(text), start=text[:2048], end=text[-1024:])
@@ -192,11 +186,11 @@ def prepare(items, binary=None, service=False, total_limit=TOTAL_LIMIT, keep_ori
             elif item.kind == "zip":
                 meta.update(zip_summary(raw, limits))
             elif item.kind != "file":
-                meta.update(inspect_file(item.kind, item.name, raw, preview=True, service=service))
+                meta.update(inspect_file(item.kind, item.name, raw, preview=True))
         except UploadError as error:
             # With original-file uploads, failed inspection does not grant permission
             # to extract, preview, or execute the file. Keep only the opaque bytes.
-            if service or not keep_original:
+            if not keep_original:
                 raise
             meta.update(kind="file", preview_error=str(error))
         meta.pop("text", None)
@@ -308,9 +302,9 @@ _VISIBLE = """
     WHERE s.session_id=? AND c.owner_id=? AND c.enabled=1
       AND t.ordinal BETWEEN ? AND ? AND (t.status='completed' OR t.turn_id=?)
       AND t.superseded_by_turn_id IS NULL AND t.cancel_requested=0
-      AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
+      AND t.archived=0
       AND NOT EXISTS (SELECT 1 FROM automation_messages m WHERE m.turn_id=t.turn_id)
-      AND NOT EXISTS (SELECT 1 FROM service_batch_parts p WHERE p.part_turn_id=t.turn_id)
+      AND NOT EXISTS (SELECT 1 FROM plan_steps p WHERE p.turn_id=t.turn_id)
 """
 _LIST = """
     SELECT t.ordinal,t.created_at,t.turn_id||'/'||a.position AS ref,
@@ -421,8 +415,7 @@ async def read(db, turn, args, operation="read"):
                 or "query" in args and (not isinstance(args["query"],str) or not 1<=len(args["query"])<=256)):
             return invalid
     unavailable = {"error":"attachment_unavailable"}
-    if any(turn.get(k) for k in ("automation_kind","ephemeral","managed_service_id","service_task_id",
-                                "service_connection_id","marui_request_id")):
+    if any(turn.get(k) for k in ("automation_kind","ephemeral","archived")):
         return unavailable
     async with db.lock:
         src = await document_context.origin(db,turn)

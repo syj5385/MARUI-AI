@@ -17,7 +17,6 @@ final class Settings {
     final MainActivity a;
     final Gateway api;
     final Appearance t;
-    final String managed = "/v1/managed-services";
 
     Settings(Chat chat) {
         c = chat;
@@ -38,7 +37,6 @@ final class Settings {
         p.cardRow(sessionCard, "예약 및 자동 메시지", () -> new Automation(c).menu());
         p.cardRow(sessionCard, "알림 설정", () -> new Automation(c).notifications());
         p.cardRow(sessionCard, "스마트폰 데이터", () -> new MobileSettings(c).show());
-        p.cardRow(sessionCard, "서비스 세션", this::services);
 
         p.sectionLabel("화면 및 테마");
         LinearLayout displayCard = p.cardList();
@@ -140,7 +138,7 @@ final class Settings {
 
         TextView preview = new TextView(a);
         preview.setTag("subtle");
-        preview.setText("미리보기: 집사야, 오늘 일정과 가계부 내역을 깔끔하게 정리해 뒀어요!");
+        preview.setText("미리보기: 집사야, 오늘 일정과 할 일을 깔끔하게 정리해 뒀어요!");
         preview.setPadding(t.dp(12), t.dp(12), t.dp(12), t.dp(12));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
         plp.topMargin = t.dp(8);
@@ -418,64 +416,10 @@ final class Settings {
                             }
                         });
 
-        p.sectionLabel("대화 지식 임시 캐시");
-        LinearLayout cacheCard = p.cardList();
-        boolean master = g.optBoolean("service_cache_enabled", true),
-                svc = g.optBoolean("service_session_cache_enabled", true);
-        p.cardSwitch(
-                cacheCard,
-                "일반 세션 내 임시 캐시",
-                master,
-                v -> saveGeneral(p, obj("service_cache_enabled", v), () -> renderCommon(p)));
-        p.cardSwitch(
-                        cacheCard,
-                        "서비스 세션 내 임시 캐시",
-                        svc,
-                        v ->
-                                saveGeneral(
-                                        p,
-                                        obj("service_session_cache_enabled", v),
-                                        () -> renderCommon(p)))
-                .setEnabled(master);
-        for (JSONObject s : rows(g, "services")) {
-            String id = str(s, "service_id");
-            p.cardSwitch(
-                            cacheCard,
-                            str(s, "display_name", id) + " · " + s.optInt("cached_count") + "건",
-                            s.optBoolean("cache_enabled", true),
-                            on -> {
-                                JSONArray ids = arr(g, "disabled_service_ids");
-                                Set<String> set = new HashSet<>();
-                                for (int i = 0; i < ids.length(); i++) set.add(ids.optString(i));
-                                if (on) set.remove(id);
-                                else set.add(id);
-                                saveGeneral(
-                                        p,
-                                        obj("disabled_service_ids", new JSONArray(set)),
-                                        () -> renderCommon(p));
-                            })
-                    .setEnabled(master && svc);
-        }
 
         LinearLayout storageCard = p.cardList();
         p.cardRow(storageCard, "저장공간 관리", () -> new ResultCenter(c).storage());
 
-        int n = g.optInt("total_cached_count");
-        Button clearBtn =
-                p.action(
-                        p.body,
-                        "캐시 비우기 · " + n + "건",
-                        () ->
-                                p.save(
-                                        () -> api.delete(G + "/cache"),
-                                        r -> {
-                                            a.general = r;
-                                            renderCommon(p);
-                                        }));
-        clearBtn.setTag("btn-outline");
-        clearBtn.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        t.paint(clearBtn);
-        clearBtn.setEnabled(n > 0);
     }
 
     void saveGeneral(Page p, JSONObject changes, Runnable next) {
@@ -485,8 +429,7 @@ final class Settings {
     void savePreferences(
             Page p, JSONObject changes, Runnable next, Runnable restore) {
         if (p.saving) return;
-        JSONObject body = pick(a.general,
-                "service_cache_enabled service_session_cache_enabled disabled_service_ids");
+        JSONObject body = new JSONObject();
         p.lock(true);
         a.run(
                 () -> api.put(G, merge(body, changes)),
@@ -775,277 +718,4 @@ final class Settings {
                 });
     }
 
-    void editCurrentService() {
-        String id = c.sid();
-        a.run(
-                () -> api.get(managed),
-                catalog -> {
-                    for (String key : new String[] {"data", "connected_services"})
-                        for (JSONObject row : rows(catalog, key))
-                            if (id.equals(session(row))) {
-                                serviceEdit(catalog, row);
-                                return;
-                            }
-                    a.notice("편집할 수 있는 서비스가 없습니다.");
-                });
-    }
-
-    void services() {
-        Page p = new Page(a, "서비스 세션");
-        p.load(
-                () -> api.get(managed),
-                catalog -> {
-                    p.row("＋ 서비스 세션 만들기", () -> serviceEdit(catalog, null));
-                    for (String type : new String[] {"data", "connected_services"})
-                        for (JSONObject item : rows(catalog, type)) {
-                            p.row(
-                                    str(item, "display_name"),
-                                    type.equals("connected_services")
-                                            ? item.optBoolean("service_online")
-                                                    ? "앱 연결 · 온라인"
-                                                    : "앱 연결 · 오프라인"
-                                            : !item.optBoolean("enabled")
-                                                    ? "일시중지"
-                                                    : item.optBoolean("ready") ? "준비 완료" : "준비 필요",
-                                    () -> serviceEdit(catalog, item));
-                        }
-                });
-    }
-
-    void serviceEdit(JSONObject catalog, JSONObject existing) {
-        boolean fresh = existing == null;
-        JSONObject item = fresh ? obj() : existing;
-        String path = S + "/" + session(item);
-        Page p = new Page(a, fresh ? "서비스 세션 만들기" : str(item, "display_name"));
-        if (!fresh) {
-            p.row(
-                    "실행 기록",
-                    () -> {
-                        a.closePages();
-                        c.open(session(item));
-                    });
-            p.row("기억문서", () -> documents(path + "/service-workspace"));
-            if (str(item, "channel_type").equals("service_channel")) {
-                p.text("모델과 연결 설정은 연결한 앱에서 관리합니다.");
-                return;
-            }
-        }
-        EditText name = fresh ? p.input("서비스 이름", "", 120) : null,
-                id = fresh ? p.input("서비스 ID", "", 48) : null;
-        List<String> models = new ArrayList<>();
-        models.add("codex");
-        for (JSONObject m : a.models)
-            if (str(m, "backend").equals("codex")) models.add(str(m, "id"));
-        String[] model = {str(item, "model", "codex")};
-        if (!models.contains(model[0])) models.add(model[0]);
-        p.select(
-                "모델 (Codex)",
-                models,
-                models.indexOf(model[0]),
-                index -> model[0] = models.get(index));
-        Switch runner = p.toggle("ubuntu-runner 연결", item.optBoolean("ubuntu_runner"), null);
-        p.heading("사용 스킬");
-        Map<String, Switch> skills = new LinkedHashMap<>();
-        JSONArray prev = arr(item, "skill_ids");
-        for (JSONObject skill : rows(catalog, "skills")) {
-            String k = str(skill, "id");
-            boolean enabled = false;
-            for (int i = 0; i < prev.length(); i++) if (k.equals(prev.optString(i))) enabled = true;
-            skills.put(k, p.check(str(skill, "name"), enabled, null));
-        }
-        if (fresh)
-            p.row(
-                    "개발 에이전트 기본값 사용",
-                    () -> {
-                        name.setText("개발 에이전트");
-                        id.setText("terminal");
-                        runner.setChecked(true);
-                        if (skills.containsKey("terminal")) skills.get("terminal").setChecked(true);
-                    });
-        p.heading("사용 MCP");
-        Map<String, JSONObject> bindings = new LinkedHashMap<>();
-        JSONArray original = arr(item, "mcp_bindings");
-        for (int i = 0; i < original.length(); i++) {
-            JSONObject m = original.optJSONObject(i);
-            if (m == null)
-                m =
-                        obj(
-                                "id",
-                                original.optString(i),
-                                "connection_ref",
-                                item.opt("mcp_connection_ref"));
-            bindings.put(str(m, "id"), pick(m, "id connection_ref"));
-        }
-        for (JSONObject m : rows(catalog, "mcp_bindings")) {
-            String k = str(m, "id");
-            p.check(
-                    str(m, "name", k),
-                    bindings.containsKey(k),
-                    on -> {
-                        if (on) bindings.put(k, pick(m, "id connection_ref"));
-                        else bindings.remove(k);
-                    });
-        }
-        List<EditText[]> docs = new ArrayList<>();
-        JSONObject ledger = child(item, "ledger_ref");
-        List<JSONObject> sheets = rows(ledger, "spreadsheets");
-        if (sheets.isEmpty() && ledger.has("spreadsheet_id")) sheets.add(ledger);
-        LinearLayout sheetBox = p.add(R.layout.view_choices);
-        Runnable visible =
-                () ->
-                        sheetBox.setVisibility(
-                                bindings.containsKey("google-sheets") || !sheets.isEmpty()
-                                        ? View.VISIBLE
-                                        : View.GONE);
-        Consumer<JSONObject> addSheet =
-                doc -> {
-                    EditText docId =
-                            (EditText)
-                                    a.getLayoutInflater()
-                                            .inflate(R.layout.item_input, sheetBox, false);
-                    EditText docName =
-                            (EditText)
-                                    a.getLayoutInflater()
-                                            .inflate(R.layout.item_input, sheetBox, false);
-                    t.paint(docId);
-                    t.paint(docName);
-                    docId.setHint("문서 ID");
-                    docId.setText(str(doc, "spreadsheet_id"));
-                    docName.setHint("문서 제목 (선택)");
-                    docName.setText(str(doc, "title"));
-                    sheetBox.addView(docId);
-                    sheetBox.addView(docName);
-                    docs.add(new EditText[] {docId, docName});
-                };
-        for (JSONObject sheet : sheets) addSheet.accept(sheet);
-        visible.run();
-        p.row(
-                "＋ 대상 Google Sheets 문서 추가",
-                "비워 두면 MCP가 허용한 모든 문서에 접근합니다. ID를 지우면 목록에서 제외됩니다.",
-                () -> {
-                    if (!bindings.containsKey("google-sheets")) {
-                        a.notice("먼저 Google Sheets MCP를 선택하세요.");
-                        return;
-                    }
-                    sheetBox.setVisibility(View.VISIBLE);
-                    addSheet.accept(obj());
-                });
-        if (!fresh) {
-            p.row(
-                    "세션 재시작",
-                    () ->
-                            Page.confirm(
-                                    a,
-                                    "이 서비스 세션을 재시작할까요?",
-                                    "재시작",
-                                    () ->
-                                            p.save(
-                                                    () ->
-                                                            api.post(
-                                                                    path + "/service-restart",
-                                                                    obj(
-                                                                            "ubuntu_runner",
-                                                                            item.optBoolean(
-                                                                                    "ubuntu_runner"),
-                                                                            "expected_revision",
-                                                                            item.opt("revision"))),
-                                                    x -> {
-                                                        a.closePages();
-                                                        c.open(session(x));
-                                                    })));
-            boolean enabled = item.optBoolean("enabled");
-            p.row(
-                    enabled ? "일시중지" : "다시 활성화",
-                    () ->
-                            p.save(
-                                    () ->
-                                            api.post(
-                                                    path
-                                                            + (enabled
-                                                                    ? "/service-pause"
-                                                                    : "/service-resume"),
-                                                    enabled
-                                                            ? null
-                                                            : obj(
-                                                                    "ubuntu_runner",
-                                                                    item.optBoolean(
-                                                                            "ubuntu_runner"),
-                                                                    "expected_revision",
-                                                                    item.opt("revision"))),
-                                    r -> {
-                                        a.closePages();
-                                        services();
-                                    }));
-            p.action(
-                            "서비스 삭제",
-                            () ->
-                                    Page.confirm(
-                                            a,
-                                            "연결된 장기기억과 세션 예약도 함께 삭제됩니다.",
-                                            "삭제",
-                                            () ->
-                                                    p.save(
-                                                            () -> api.delete(path + "/service"),
-                                                            r -> {
-                                                                a.closePages();
-                                                                a.refresh();
-                                                                if (c.sid().equals(session(item)))
-                                                                    c.open("");
-                                                            })))
-                    .setTextColor(t.red);
-        }
-        p.action(
-                fresh ? "생성" : "저장",
-                () -> {
-                    JSONArray ids = new JSONArray();
-                    skills.forEach(
-                            (k, b) -> {
-                                if (b.isChecked()) ids.put(k);
-                            });
-                    JSONArray refs = new JSONArray();
-                    for (EditText[] doc : docs) {
-                        String docId = doc[0].getText().toString().trim(),
-                                docTitle = doc[1].getText().toString().trim();
-                        if (!docId.isEmpty())
-                            refs.put(
-                                    obj(
-                                            "spreadsheet_id",
-                                            docId,
-                                            "title",
-                                            docTitle.isEmpty() ? null : docTitle));
-                    }
-                    JSONObject fields =
-                            obj(
-                                    "model",
-                                    model[0],
-                                    "ubuntu_runner",
-                                    runner.isChecked(),
-                                    "skill_ids",
-                                    ids,
-                                    "mcp_bindings",
-                                    new JSONArray(bindings.values()),
-                                    "ledger_ref",
-                                    refs.length() == 0 ? null : obj("spreadsheets", refs));
-                    JSONObject identity =
-                            fresh
-                                    ? obj(
-                                            "display_name",
-                                            name.getText().toString().trim(),
-                                            "service_id",
-                                            id.getText().toString().trim())
-                                    : obj("expected_revision", item.opt("revision"));
-                    p.save(
-                            () ->
-                                    fresh
-                                            ? api.post(managed, merge(fields, identity))
-                                            : api.patch(
-                                                    path + "/service-settings",
-                                                    merge(fields, identity)),
-                            r -> {
-                                a.closePages();
-                                a.refresh();
-                                c.open(session(r));
-                            });
-                });
-    }
 }

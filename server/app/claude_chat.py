@@ -55,9 +55,9 @@ async def prior_messages(service, turn):
         rows = await db.all("""
             SELECT ordinal,input,output FROM turns WHERE session_id=? AND ordinal<? AND ordinal>=?
               AND status='completed' AND superseded_by_turn_id IS NULL
-              AND service_task_id IS NULL AND marui_request_id IS NULL AND input IS NOT NULL
+              AND archived=0 AND input IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM automation_messages a WHERE a.turn_id=turns.turn_id)
-              AND NOT EXISTS (SELECT 1 FROM service_batch_parts p WHERE p.part_turn_id=turns.turn_id)
+              AND NOT EXISTS (SELECT 1 FROM plan_steps p WHERE p.turn_id=turns.turn_id)
             ORDER BY ordinal
         """, (sid, turn["ordinal"], start))
     history = [(r["ordinal"], encoded({"user": general_session_message(r), "assistant": r["output"]}))
@@ -130,7 +130,7 @@ async def generate(service, turn, inputs, instructions, tools, handler, signal, 
     effort = turn["reasoning_effort"] if turn["reasoning_effort"] in EFFORTS.get(selected, ()) else None
     result = await cancellable(client.prompt(
         owner=turn["owner_id"], session=turn["session_id"],
-        kind="general" if personal or turn["ephemeral"] else "service",
+        kind="general",
         instructions="\n\n".join(instructions), text="\n\n".join(texts), transient=True,
         model=selected, effort=effort,
         on_delta=emit, images=images, tools=list(specs.values()), on_tool=tool), signal)

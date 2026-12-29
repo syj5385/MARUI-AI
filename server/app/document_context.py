@@ -1,4 +1,4 @@
-"""Original user and delegated references, scoped to the current conversation."""
+"""Original user and Plan references, scoped to the current conversation."""
 
 import json
 
@@ -7,31 +7,25 @@ from .store import encoded
 
 
 async def origin(db, turn):
-    """Resolve a service/plan step to its actual human request. Caller holds DB lock."""
+    """Resolve a plan step to its actual human request. Caller holds DB lock."""
+    if turn.get("archived"):
+        raise ValueError("invalid_document_origin")
     return await db.one(
         """
         SELECT src.turn_id,src.ordinal,src.session_id,COALESCE(prior.input,src.input) AS input,s.context_start,
-               COALESCE(task.message,relay.message) AS handoff,
-               CASE WHEN relay.request_id IS NOT NULL THEN COALESCE(json_extract(t.input,'$.message'),
-                    json_extract(t.input,'$')) END AS receiver_message,
-               src.cancel_requested,step.turn_id AS step_id,p.position AS step_position,p.batch_turn_id
+               NULL AS handoff,NULL AS receiver_message,
+               src.cancel_requested,step.turn_id AS step_id,p.position AS step_position,p.plan_id
         FROM turns t JOIN sessions actor ON actor.session_id=t.session_id
-        LEFT JOIN service_tasks task ON task.task_id=t.service_task_id
-            AND task.registration_id=actor.managed_service_id AND task.owner_id=actor.owner_id
-            AND task.service_session_id=t.session_id AND task.status='running'
-        LEFT JOIN marui_requests relay ON relay.request_id=t.marui_request_id
-            AND relay.session_id=t.session_id AND relay.status='running'
-        JOIN turns step ON step.turn_id=CASE WHEN actor.managed_service_id IS NOT NULL THEN task.source_turn_id
-            WHEN actor.service_connection_id IS NOT NULL THEN relay.source_turn_id ELSE t.turn_id END
-        LEFT JOIN service_batch_parts p ON p.part_turn_id=step.turn_id
-        JOIN turns src ON src.turn_id=COALESCE(p.batch_turn_id,step.turn_id) AND src.session_id=step.session_id
-        LEFT JOIN document_continuations continued ON continued.turn_id=p.batch_turn_id
+        JOIN turns step ON step.turn_id=t.turn_id
+        LEFT JOIN plan_steps p ON p.turn_id=step.turn_id
+        JOIN turns src ON src.turn_id=COALESCE(p.plan_id,step.turn_id) AND src.session_id=step.session_id
+        LEFT JOIN document_continuations continued ON continued.turn_id=p.plan_id
         LEFT JOIN turns prior ON prior.turn_id=continued.original_id AND prior.session_id=src.session_id
         JOIN sessions s ON s.session_id=src.session_id AND s.owner_id=actor.owner_id
         WHERE t.turn_id=? AND actor.owner_id=? AND t.session_id=? AND t.cancel_requested=0
-          AND (task.task_id IS NULL OR task.source_session_id=step.session_id)
-          AND s.ephemeral=0 AND s.service_connection_id IS NULL AND s.managed_service_id IS NULL
-          AND src.marui_request_id IS NULL AND src.service_task_id IS NULL AND src.superseded_by_turn_id IS NULL
+          AND t.archived=0
+          AND s.ephemeral=0 AND s.archived=0
+          AND src.archived=0 AND src.superseded_by_turn_id IS NULL
           AND src.cancel_requested=0
         """,
         (turn["turn_id"], turn["owner_id"], turn["session_id"]),
@@ -60,9 +54,9 @@ async def references(db, src):
         substr(COALESCE(json_extract(t.input,'$.message'),json_extract(t.input,'$')),1,72) AS preview
         FROM turns t WHERE t.session_id=? AND t.ordinal BETWEEN ? AND ?
         AND (t.status='completed' OR t.turn_id=?) AND t.superseded_by_turn_id IS NULL
-        AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
+        AND t.archived=0
         AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=t.turn_id)
-        AND NOT EXISTS(SELECT 1 FROM service_batch_parts WHERE part_turn_id=t.turn_id)
+        AND NOT EXISTS(SELECT 1 FROM plan_steps WHERE turn_id=t.turn_id)
         ORDER BY t.ordinal DESC""",
         (*params, src["turn_id"]),
     )
@@ -76,11 +70,11 @@ async def references(db, src):
                 catalog[f"{ref}/upload/{i}"] = {"kind": "upload", "name": file["name"]}
     outputs = await db.all(
         """SELECT t.ordinal,a.position,a.name FROM reply_artifacts a
-        JOIN turns t USING(turn_id) LEFT JOIN service_batch_parts p ON p.part_turn_id=t.turn_id
-        WHERE t.session_id=? AND t.ordinal>=? AND (t.ordinal<? AND p.part_turn_id IS NULL OR
-          p.batch_turn_id=? AND p.service_id='general' AND t.ordinal<?)
+        JOIN turns t USING(turn_id) LEFT JOIN plan_steps p ON p.turn_id=t.turn_id
+        WHERE t.session_id=? AND t.ordinal>=? AND (t.ordinal<? AND p.turn_id IS NULL OR
+          p.plan_id=? AND p.target='general' AND t.ordinal<?)
         AND t.status='completed' AND t.superseded_by_turn_id IS NULL
-        AND t.service_task_id IS NULL AND t.marui_request_id IS NULL
+        AND t.archived=0
         AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=t.turn_id)
         AND length(a.data)<=160000 AND (lower(a.name) LIKE '%.md' OR lower(a.name) LIKE '%.txt')
         ORDER BY t.ordinal DESC""",
@@ -112,7 +106,7 @@ async def source(db, src, ref, catalog):
 
 
 async def selected(db, turn, task):
-    from .development import sensitive
+    from .memory_core import sensitive
 
     src = await origin(db, turn)
     if not src:

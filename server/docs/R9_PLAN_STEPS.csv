@@ -1,0 +1,10 @@
+﻿id,arm,final_elapsed_s,step_end_s,model,calls,inputs,cached,outputs,tokens,business_sequence
+Q42,baseline,47.819,28.092,main,2,66218,63681,286,66504,household_sheets
+Q42,baseline,47.819,32.495,aux,1,15542,3584,9,15551,
+Q42,baseline,47.819,40.219,main,2,69742,67986,290,70032,household_draft
+Q42,baseline,47.819,44.01,aux,1,15641,3584,9,15650,
+Q42,baseline,47.819,47.809,main,1,19219,0,85,19304,
+Q45,candidate,39.471,25.665,main,2,68502,66026,185,68687,smartthings_home
+Q45,candidate,39.471,31.72,main,2,71514,70046,184,71698,tapo_c211
+Q45,candidate,39.471,36.331,aux,1,15456,3584,54,15510,
+Q45,candidate,39.471,39.461,main,1,19031,0,57,19088,

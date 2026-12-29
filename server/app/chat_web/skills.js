@@ -64,7 +64,7 @@
     listEl.replaceChildren();
     data.skills.forEach((entry, position) => {
       const item = document.createElement("li");
-      const button = node("button", "button quiet service-list-button skill-list-button");
+      const button = node("button", "button quiet skill-row-button skill-list-button");
       button.type = "button";
       const fileCount = 1 + (entry.files?.length || 0) + Number(ownsKey(entry));
       const info=data.skill_info?.[entry.id];
@@ -111,11 +111,10 @@
     panel.open=false;
     panel.replaceChildren();
     if(!info) return;
-    const channels=info.channels.map(c=>c==="general"?"일반 대화":"서비스");
-    if(info.service_linked) channels.push("서비스");
+    const channels=info.channels.filter(c=>c==="general").map(()=>"일반 대화");
     const scope=[...new Set(channels)].join(" · ")||"연결 없음";
     panel.append(node("summary","",originLabel(info.origin)+" · "+scope+" · 변경 이력"),
-      node("p","muted",info.service_linked?"서비스와 공유하는 원본입니다. 대화에서는 변경하지 않습니다.":
+      node("p","muted",
        ["import","builtin"].includes(info.origin)?"에이전트가 처음 수정할 때 세션마다 스킬 전체에 한 번 확인합니다.":
        "에이전트가 대화에서 변경을 알린 뒤 별도 승인 없이 수정합니다."));
     const labels={baseline:"최초 확인",edit:"직접 저장",reinstall:"재설치",ai_build:"도구 등록",restore:"복원",repair:"수정",rollback:"자동 복구"};
@@ -340,7 +339,7 @@
       validation_error: "스킬 이름과 파일 경로, 본문 길이를 확인하세요.",
       conflicting_skill_paths: "파일 경로가 중복되었거나 같은 위치에 폴더가 있습니다.",
       skill_files_limit: "이 키의 하위 파일은 최대 102개, 본문 합계 122,000자까지 저장할 수 있습니다.",
-      invalid_service_skill_files: "실행 도구 설정, 스크립트 경로와 Python 문법을 확인하세요.",
+      invalid_skill_files: "실행 도구 설정, 스크립트 경로와 Python 문법을 확인하세요.",
       web_password_incorrect: "관리 비밀번호를 확인하세요.",
       web_password_not_configured: "키 관리용 비밀번호를 먼저 설정하세요.",
       web_login_required: "관리 인증이 만료됐습니다. 다시 인증한 뒤 저장하세요.",
@@ -494,7 +493,7 @@
         !declared.some(d=>d.path===f.path || d.includes?.includes(f.path)));
       const notices = [tools.length ? "설치 후 최초 실행 검증 · "+tools.join(", ") : "지침 전용"];
       if (other.length) notices.push("실행 연결 없음 · "+other.map(f=>f.path).join(", "));
-      if (declared.some(d=>d.operations?.length)) notices.push("서비스 연결과 별도 권한이 필요합니다.");
+      if (declared.some(d=>d.operations?.length)) notices.push("도구 연결과 실행 권한을 확인하세요.");
       if (declared.some(d=>d.wheels?.length)) notices.push("관리자 승인 Python 패키지가 필요합니다.");
       importMessage.textContent=notices.join(" / ");
       el("skill-import-update").checked = false;

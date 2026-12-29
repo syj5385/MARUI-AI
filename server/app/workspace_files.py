@@ -5,7 +5,7 @@ import re
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
-from .service_tools import tool_spec
+from .skill_runtime import tool_spec
 
 READ = "workspace_read_file"
 PATCH = "workspace_apply_patch"

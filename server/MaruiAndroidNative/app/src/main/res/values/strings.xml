@@ -11,8 +11,6 @@
     <string name="copy_answer_contentdescription">답변 복사</string>
     <string name="more_contentdescription">대화 메뉴</string>
     <string name="subtitle_text">궁금한 점이나 정리할 일을 편하게 물어보세요.</string>
-    <string name="service_notice_text">서비스 채널의 실행 기록입니다. 요청은 일반 대화에서 보내세요.</string>
-    <string name="remote_text">마루이에서 실행</string>
     <string name="prompt_hint">지금 막 떠오른 아이디어, 까먹기 전에 적어볼까요?</string>
     <string name="attach_contentdescription">첨부 추가</string>
     <string name="attach_media">사진·동영상</string>
@@ -40,7 +38,6 @@
     <string name="technical">기술 정보</string>
     <string name="retry_login">다시 연결</string>
     <string name="live_preview">실시간 영상</string>
-    <string name="edit_service">서비스 세션 편집</string>
     <string name="command_hint">명령어 입력 (/)</string>
     <string name="command_status">세션 정보</string>
     <string name="model_usage">모델 사용량</string>

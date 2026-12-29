@@ -38,7 +38,7 @@ async def test_catalog_preserves_defaults_empty_profile_and_key_isolation(tmp_pa
             await skill_files.save(db,"empty",1,[])
             for key in ("a","b"):
                 await skill_files.save(db,key,7,[sample()])
-            await db.run("UPDATE skill_catalogs SET ledger_profile='{}' WHERE owner_id='a'")
+            await db.run("INSERT INTO skill_settings VALUES('a','echo','{}')")
         before = await db.all("SELECT * FROM skill_catalogs ORDER BY owner_id")
         await lib.index_existing(db)
         await lib.index_existing(db)
@@ -48,6 +48,9 @@ async def test_catalog_preserves_defaults_empty_profile_and_key_isolation(tmp_pa
         a,b = [scripts(await lib.inventory(db,k))[0] for k in ("a","b")]
         assert a["id"] != b["id"]
         assert before == await db.all("SELECT * FROM skill_catalogs ORDER BY owner_id")
+        assert await db.all("SELECT * FROM skill_settings") == [
+            {"owner_id":"a", "skill_id":"echo", "settings":"{}"}
+        ]
         assert await db.one("SELECT COUNT(*) n FROM tool_library_versions WHERE owner_id='a' AND tool_id=?",
                             (a["id"],)) == {"n":1}
         async with db.tx():
@@ -87,7 +90,7 @@ async def test_catalog_changes_and_stale_snapshot(tmp_path, monkeypatch):
             await skill_files.save(db,"a",3,[sample()])
         result=await lib.inventory(db,"a")
         assert result["revision"]==4 and not scripts(result)
-        assert (await db.one("PRAGMA user_version"))["user_version"]==56
+        assert (await db.one("PRAGMA user_version"))["user_version"]==59
         assert not await db.all("PRAGMA foreign_key_check")
     finally:
         await db.close()
@@ -99,10 +102,6 @@ async def test_aliases_and_private_material(server):
     async with db.tx():
         blank=dict(id="blank",name="B",content="hello",files=[])
         await skill_files.save(db,"first",3,[sample(), blank])
-        await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,model,created_at,updated_at)
-                     VALUES ('r','first','sample','test',0,0)""")
-        await db.run("""INSERT INTO managed_service_profiles(registration_id,skill_ids,mcp_bindings)
-                     VALUES ('r','["echo","blank"]','[{"id":"example","connection_ref":"private-ref"}]')""")
     async def check():
         res=await server.get("/v1/tool-library",headers=KEY)
         assert res.status_code==200 and res.headers["cache-control"]=="no-store"
@@ -110,14 +109,10 @@ async def test_aliases_and_private_material(server):
             assert private not in res.text
         return res.json()
     a=scripts(await check())[0]
-    assert a["bindings"][0]["alias"]=="skill_1_echo"
     async with db.tx():
-        await db.run("""UPDATE managed_service_profiles SET skill_ids='["blank","echo"]' WHERE registration_id='r'""")
+        await skill_files.save(db,"first",4,[blank,sample()])
     b=scripts(await check())[0]
-    assert b["bindings"][0]["alias"]=="skill_2_echo" and a["id"]==b["id"]
-    async with db.tx():
-        await db.run("""UPDATE managed_service_profiles SET skill_ids='["gone","echo"]' WHERE registration_id='r'""")
-    assert "missing_skill" in {i["code"] for i in (await check())["issues"]}
+    assert a["id"] == b["id"]
     assert a["id"] not in (await server.get("/v1/tool-library",headers=OTHER)).text
     assert (await server.get("/v1/tool-library")).status_code==401
 
@@ -139,7 +134,8 @@ async def test_unified_document_tool_is_always_available(server):
 async def test_old_v48_backup_restore_and_reindex(tmp_path):
     """Existing schema without the three additive tables, then backup and reopen."""
     db = Store(tmp_path)
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     async with db.tx():
         await add_owner(db, "original")
         await skill_files.save(db, "original", 4, [sample()])
@@ -187,7 +183,7 @@ async def test_malformed_manifest_isolated_and_settings_cascade(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "service:demo"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_json_reference_loss_rejected_before_invocation(server, channel):
     from app import tool_policy
     db = server.gateway.db
@@ -267,7 +263,7 @@ async def test_execution_search_budgets_and_live_access(server, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("channel", ["general", "service:demo"])
+@pytest.mark.parametrize("channel", ["general"])
 async def test_search_rank_reuse_and_multi_query(server, channel):
     from app import tool_policy
     import asyncio

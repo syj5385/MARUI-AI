@@ -135,16 +135,14 @@ def reference(session_id, turn_id, row):
                 result["tool_stream"] = True
             if spec.get("stream") and spec.get("inline"):
                 result["has_stream"] = True
-            if spec.get("template"):
-                result["template"] = spec["template"]
+            if spec.get("template") or any(action.get("service_id") for action in spec.get("actions", [])):
+                result.pop("preview", None)
+                result["preview_unavailable"] = True
+                return result
             if spec.get("inline"):
                 result["inline"] = True
     elif row["name"].endswith(".marui.json"):
-        from .interactive_view import expense_template, legacy_expense
-        if expense_template(row["name"], row["view_data"]):
-            result.update(preview="interactive", template="shared_expense", legacy_card=legacy_expense(row["view_data"]))
-        else:
-            result["preview_unavailable"] = True
+        result["preview_unavailable"] = True
     return result
 
 
@@ -342,7 +340,7 @@ class ArtifactOutput:
             self.preview_errors.pop(name, None)
             self.display.setdefault(name, "medium")
         else:
-            self.preview_errors[name] = ("Invalid card. Use {\"template\":\"shared_expense\"} alone for shared expenses, or html, inline, actions and stream. "
+            self.preview_errors[name] = ("Invalid card. Use html, inline, actions and stream. "
                                          "Provide at least one valid action or stream. Correct and reattach this file.")
         return True
 

@@ -96,13 +96,14 @@ public class ScheduleCardsTest {
             MainActivity a = controller.get();
             setup(a);
             Server server = (Server)a.api;
-            server.item.put("repeat","daily").put("repeat_label","매일");
+            server.item.put("repeat","daily").put("repeat_label","매일").put("tool_name","smartthings_home");
             new Automation(a.primary).list("");
             View body = a.dialogs.get(0).findViewById(R.id.body);
             await(() -> named(body,"일시정지") != null);
             View alert = named(body,"실행 결과 알림");
             LinearLayout card = (LinearLayout)alert.getParent().getParent();
             assertTrue(((TextView)card.getChildAt(1)).getText().toString().contains("매일 반복"));
+            assertTrue(((TextView)card.getChildAt(1)).getText().toString().contains("smartthings_home"));
             card.getChildAt(1).performClick();
             alert.performClick();
             await(() -> !server.item.optBoolean("notify"));

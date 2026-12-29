@@ -65,7 +65,7 @@ print(json.dumps({'result':prompt+' '+sys.stdin.read()}))
         program.chmod(0o700)
         monkeypatch.setenv("PATH", str(tmp_path)+":/usr/bin:/bin")
         assert await client.prompt(**req) == {"text": "alpha hello"}
-        req.update(kind="service", instructions="beta")
+        req.update(instructions="beta")
         assert await client.prompt(**req) == {"text": "beta hello"}
 
 
@@ -73,7 +73,8 @@ def test_claude_session_scope():
     req = dict(owner="one", session="same", kind="general", instructions="", text="x", resume=False)
     sid = claude_worker.identity(req)
     assert sid != claude_worker.identity(dict(req, owner="two"))
-    assert sid != claude_worker.identity(dict(req, kind="service"))
+    with pytest.raises(ValueError):
+        claude_worker.identity(dict(req, kind="service"))
     assert "--resume" in claude_worker.arguments(dict(req, resume=True), sid, "path")
     assert "--no-session-persistence" in claude_worker.arguments(dict(req, kind="general", transient=True), sid, "path")
 

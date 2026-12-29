@@ -39,12 +39,12 @@ async def status(db, owner):
 async def inspect_tool(db, owner, tool, reports=None):
     tid, name = tool["id"], tool["name"]
     async with db.lock:
-        c = await db.one("""SELECT runner_enabled,role,service_development_access,shell_access FROM clients
+        c = await db.one("""SELECT runner_enabled,role FROM clients
             WHERE owner_id=? AND enabled""", (owner,))
         if not c:
             return "disabled","key_disabled"
         config = await tool_policy.settings(db,owner)
-        channels = ["general"]+["service:"+b["registration_id"] for b in tool["bindings"]]
+        channels = ["general"]
         if all(tool_policy.mode(config,tid,ch)=="disabled" for ch in channels):
             return "disabled","tool_disabled"
         if tool["kind"]=="mcp":
@@ -71,10 +71,7 @@ async def inspect_tool(db, owner, tool, reports=None):
         links = set(tool_policy.rule(config,tid)["links"])
         general = (set(ops) <= tool_capabilities.GENERAL and "general" in links
                    and tool_policy.mode(config, tid, "general") != "disabled")
-        service = any(b["enabled"] and b["runner_configured"] and b["matched"] and
-                      tool_policy.mode(config,tid,"service:"+b["registration_id"])!="disabled"
-                      for b in tool["bindings"])
-        if not general and not service:
+        if not general:
             return "blocked","tool_not_linked"
     # Legacy code without a trustworthy test fixture is never exercised against a live account.
     if not item.entry.get("tests") or not set(ops)<=set(item.entry.get("mocks",{})):
@@ -161,4 +158,3 @@ async def start(db,owner,body,*,maintenance=False,turn=None):
         # One gateway worker. Reserve this key before yielding the transaction.
         db.diagnostic_tasks[owner]=asyncio.create_task(run(db,owner,rid,tools,turn))
     return {"run_id":rid,"total":len(tools)}
-

@@ -37,7 +37,6 @@ final class Chat {
     final ThreadComposer topics;
     final Transcript transcript;
     final ImageButton send;
-    final Switch remote;
     JSONObject current = obj();
     Draft draft = new Draft();
     private final Map<String, RunWatcher> watchers = new HashMap<>();
@@ -56,7 +55,6 @@ final class Chat {
         list = view.findViewById(R.id.history);
         send = view.findViewById(R.id.send);
         prompt = view.findViewById(R.id.prompt);
-        remote = view.findViewById(R.id.remote);
         commands = new ChatCommands(this);
         history = new HistoryLayout(a);
         list.setLayoutManager(history);
@@ -119,13 +117,6 @@ final class Chat {
         click(view, R.id.closePane, () -> a.closePane(this));
         click(
                 view,
-                R.id.editService,
-                () -> {
-                    if (a.drawer != null) a.drawer.close(true);
-                    new Settings(this).editCurrentService();
-                });
-        click(
-                view,
                 R.id.homeMascot,
                 () -> a.notice("골골골... 🐾 오늘도 같이 정리해 볼까요?"));
         renderSuggestions();
@@ -158,7 +149,7 @@ final class Chat {
         send.setOnClickListener(
                 v -> {
                     JSONObject active = active();
-                    if (!isService() && stopMode(active)) command(active, "cancel");
+                    if (stopMode(active)) command(active, "cancel");
                     else if (collapsed) expand();
                     else submit(false, null, null);
                 });
@@ -194,16 +185,12 @@ final class Chat {
                     }
                     return false;
                 });
-        remote.setOnCheckedChangeListener((v, on) -> controls());
     }
 
     String sid() {
         return session(current);
     }
 
-    boolean isService() {
-        return service(current);
-    }
 
     String path() {
         return S + "/" + sid();
@@ -383,8 +370,6 @@ final class Chat {
 
     void controls() {
         topics.sync();
-        boolean service = isService(),
-                external = current.optBoolean("marui_execution") && remote.isChecked();
         JSONObject active = active();
         boolean busy = active != null || sending || loading;
         Button jump = view.findViewById(R.id.approvalJump);
@@ -396,15 +381,11 @@ final class Chat {
             String text = extend ? "시간 연장 · 카드 보기" : "승인 대기 " + count + "건 · 카드 보기";
             if (!text.contentEquals(jump.getText())) jump.setText(text);
         }
-        view.findViewById(R.id.editService)
-                .setVisibility(service && !closed() ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.brand).setContentDescription(a.getString(R.string.app_name));
         TextView headerBadge = view.findViewById(R.id.headerBadge);
         if (headerBadge != null) {
             String badgeText =
-                    service
-                            ? "서비스"
-                                    : !str(current, "backend").isEmpty()
+                                    !str(current, "backend").isEmpty()
                                             ? backend(str(current, "backend"))
                                             : "온라인";
             headerBadge.setText(badgeText);
@@ -413,10 +394,8 @@ final class Chat {
         view.findViewById(R.id.closePane)
                 .setVisibility(a.secondary == null ? View.GONE : View.VISIBLE);
         boolean command = commands.matches();
-        view.findViewById(R.id.serviceNotice)
-                .setVisibility(service && !command ? View.VISIBLE : View.GONE);
-        boolean commandsOnly = service;
-        boolean showSilent = current.has("shared") && !current.isNull("shared") && !service;
+        boolean commandsOnly = false;
+        boolean showSilent = current.has("shared") && !current.isNull("shared");
         boolean silentOn = showSilent && draft.silent;
         int actions = commandsOnly ? View.GONE : View.VISIBLE;
         view.findViewById(R.id.attach).setVisibility(actions);
@@ -435,9 +414,6 @@ final class Chat {
                     commandsOnly
                             ? a.getString(R.string.command_hint)
                             : sample("promptPlaceholders"));
-        remote.setVisibility(
-                !service && current.optBoolean("marui_execution") ? View.VISIBLE : View.GONE);
-        remote.setEnabled(!busy);
         Button silentBtn = view.findViewById(R.id.silent);
         if (silentBtn != null) {
             silentBtn.setVisibility(showSilent ? View.VISIBLE : View.GONE);
@@ -450,7 +426,7 @@ final class Chat {
                             ? a.theme.pill(a.theme.secondarySoft, a.theme.secondary)
                             : a.theme.pill(a.theme.bgSubtle, a.theme.border));
             silentBtn.setSelected(silentOn);
-            silentBtn.setEnabled(!external && !sending);
+            silentBtn.setEnabled(!sending);
         }
         Button plan = view.findViewById(R.id.plan);
         plan.setText("✦ Plan");
@@ -458,11 +434,11 @@ final class Chat {
         plan.setTextColor(draft.plan ? a.theme.secondarySoftReadable : a.theme.textMuted);
         plan.setTypeface(a.theme.face, draft.plan ? Typeface.BOLD : Typeface.NORMAL);
         plan.setSelected(draft.plan);
-        plan.setEnabled(!external && !sending);
+        plan.setEnabled(!sending);
         TextView model = view.findViewById(R.id.model);
         boolean sharedEditable = child(current, "shared").optBoolean("can_change_model");
         boolean locked = (str(current, "backend").matches("codex|claude")) && !sharedEditable;
-        model.setEnabled(!locked && !busy && !closed() && !external);
+        model.setEnabled(!locked && !busy && !closed());
         String level =
                 draft.reason.isEmpty()
                         ? "기본값"
@@ -496,10 +472,10 @@ final class Chat {
                         : "");
         note.setVisibility(
                 !topics.enabled() && !commandsOnly && lines > 1 && note.length() > 0 ? View.VISIBLE : View.GONE);
-        view.findViewById(R.id.attach).setEnabled(!external && !sending);
+        view.findViewById(R.id.attach).setEnabled(!sending);
         attachments.update();
-        prompt.setEnabled(!sending && !loading && (!external || !busy));
-        boolean stop = !service && stopMode(active);
+        prompt.setEnabled(!sending && !loading);
+        boolean stop = stopMode(active);
         send.setImageResource(stop ? R.drawable.ic_stop : R.drawable.ic_send);
         send.setContentDescription(
                 stop
@@ -515,7 +491,7 @@ final class Chat {
         transcript.updateClarification();
         view.findViewById(R.id.empty)
                 .setVisibility(
-                        !loading && !service && transcript.items.isEmpty()
+                        !loading && transcript.items.isEmpty()
                                 ? View.VISIBLE
                                 : View.GONE);
         updateHomeSuggestionsVisibility();
@@ -670,7 +646,7 @@ final class Chat {
         }
         transcript.clear();
         JSONObject setup = child(s, "first_setup");
-        if (!id.isEmpty() && !isService() && !setup.has("defaults")) a.general.remove("first_setup");
+        if (!id.isEmpty() && !setup.has("defaults")) a.general.remove("first_setup");
         if (setup.has("reply")) FirstSetup.show(this, setup);
         cursor = System.currentTimeMillis() / 1000.0;
         for (JSONObject item : rows(data, "data"))
@@ -680,14 +656,6 @@ final class Chat {
         prompt.setText(draft.text);
         prompt.setHint(sample("promptPlaceholders"));
         ((TextView) view.findViewById(R.id.greeting)).setText(sample("welcomeHeadings"));
-        remote.setChecked(s.optBoolean("marui_execution"));
-        if (!s.isNull("marui_active_request")) {
-            String request = str(child(s, "marui_active_request"), "request_id");
-            if (!request.isEmpty()) {
-                sending = true;
-                pollRemote(request, generation);
-            }
-        }
         if (!topics.enabled()) collapse(false);
         else if (id.isEmpty()) topics.open(false);
         else topics.close(false);
@@ -698,7 +666,7 @@ final class Chat {
     }
 
     boolean canClarify() {
-        return !sending && !loading && send.isEnabled() && !isService()
+        return !sending && !loading && send.isEnabled()
                 && active() == null && !str(current, "status").equals("unavailable");
     }
 
@@ -711,29 +679,24 @@ final class Chat {
         if (follow && (!topics.enabled() || transcript.find(intentParent)<0)) return;
         if (sending || loading || !send.isEnabled()) return;
         if (reply == null && commands.execute()) return;
-        if (isService() || str(current, "status").equals("unavailable")) return;
+        if (str(current, "status").equals("unavailable")) return;
         Draft d = draft;
-        boolean external = remote.isChecked() && reply == null;
         String message = reply == null ? prompt.getText().toString().trim() : reply;
         JSONArray files = reply == null ? new JSONArray(d.files) : new JSONArray();
         if (message.isEmpty() && files.length() == 0) return;
-        if (d.model == null && !external) {
+        if (d.model == null) {
             a.notice("사용 가능한 모델을 확인하세요.");
-            return;
-        }
-        if (external && files.length() > 0) {
-            a.notice("마루이에서 실행하려면 첨부를 지워 주세요.");
             return;
         }
         if (files.length() > 0 && !a.media.fits(Media.bytes(d.files))) return;
         for (JSONObject f : rows(files))
-            if (f.has("frames") && !external && !d.model.optBoolean("image_input")) {
+            if (f.has("frames") && !d.model.optBoolean("image_input")) {
                 a.notice("이미지 입력을 지원하는 모델을 선택하세요.");
                 return;
             }
         String sent = message.isEmpty() ? "첨부한 내용을 설명해 주세요." : message;
         boolean fresh = sid().isEmpty();
-        boolean showIntent = IntentTimeline.active(a.theme) && current.isNull("shared") && !external;
+        boolean showIntent = IntentTimeline.active(a.theme) && current.isNull("shared");
         boolean plan = !follow && d.plan;
         String signature =
                 showIntent + "|" + intentParent + "|" + sent
@@ -746,9 +709,7 @@ final class Chat {
                         + "|"
                         + (follow ? 0 : d.files.hashCode())
                         + "|"
-                        + previous
-                        + "|"
-                        + external;
+                        + previous;
         if (!signature.equals(d.signature)) {
             d.signature = signature;
             d.idempotency = uid();
@@ -791,7 +752,7 @@ final class Chat {
                                 });
                     }
                     String p = S + "/" + session(target);
-                    if (!fresh && !external && str(target, "status").matches("expired|closed")) {
+                    if (!fresh && str(target, "status").matches("expired|closed")) {
                         target = api.post(p + "/resume", null);
                         JSONObject resumed = target;
                         a.onUi(
@@ -799,13 +760,6 @@ final class Chat {
                                 () -> {
                                     if (alive(stamp)) current = resumed;
                                 });
-                    }
-                    if (external) {
-                        JSONObject receipt =
-                                api.post(
-                                        p + "/marui/requests",
-                                        obj("request_id", request, "message", sent));
-                        return obj("remote", receipt, "session", target);
                     }
                     if (!fresh && "antigravity".equals(str(source, "backend"))) {
                         JSONObject patch = obj();
@@ -857,10 +811,7 @@ final class Chat {
                         d.files.clear();
                         files();
                     }
-                    if (r.has("remote")) {
-                        sending = true;
-                        pollRemote(request, stamp);
-                    } else {
+                    {
                         JSONObject turn = child(r, "turn");
                         if(d.widgetId>0 && fresh) {
                             widgetTurn=str(turn,"turn_id");
@@ -883,30 +834,6 @@ final class Chat {
                         sending = false;
                         String failure = e instanceof Failure f && f.status<500 ? "전송 실패" : "전송 결과 확인 필요";
                         status((topics.enabled() ? failure+" · 초안 유지 · " : "") + a.error(e));
-                        controls();
-                    }
-                });
-    }
-
-    void pollRemote(String request, int stamp) {
-        if (!alive(stamp)) return;
-        status("마루이에서 실행 중…");
-        String p = path() + "/marui/requests/" + request;
-        a.run(
-                () -> a.api.get(p),
-                data -> {
-                    if (!alive(stamp)) return;
-                    if (running(data)) a.ui.postDelayed(() -> pollRemote(request, stamp), 3000);
-                    else {
-                        sending = false;
-                        a.notice(str(data, "reply", "마루이 실행 상태를 확인하세요."));
-                        open(sid());
-                    }
-                },
-                e -> {
-                    if (alive(stamp)) {
-                        sending = false;
-                        status("실행 결과 미확인 · " + a.error(e));
                         controls();
                     }
                 });
@@ -1098,7 +1025,7 @@ final class Chat {
 
     private static final String SUGGESTIONS_KEY = "home_suggestions_v1";
     private static final String[][] DEFAULT_SUGGESTIONS = {
-        {"📊 이번 달 가계부 요약", "이번 달 가계부 내역을 요약해 줘."},
+        {"📝 이번 주 할 일 정리", "이번 주 할 일을 우선순위별로 정리해 줘."},
         {"📅 오늘 일정 · 예약 확인", "오늘 예정된 일정과 예약 내역을 알려줘."},
         {"🖥️ Ubuntu Runner 상태", "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘."}
     };
@@ -1247,7 +1174,7 @@ final class Chat {
                 chip.setOnClickListener(
                         v -> {
                             dismissSuggestionActions();
-                            if (sending || isService()) return;
+                            if (sending) return;
                             prompt.setText(entry[1]);
                             submit(false, null, null);
                         });
@@ -1320,7 +1247,7 @@ final class Chat {
     private void widgetResult(JSONObject turn) {
         if(replyWidget==0 || widgetTurn.isEmpty() || !widgetTurn.equals(str(turn,"turn_id"))
                 || !"completed".equals(str(turn,"status")))return;
-        if(!isService() && current.isNull("shared") && !a.account.getBoolean("mobile:"+widgetTurn,false))
+        if(current.isNull("shared") && !a.account.getBoolean("mobile:"+widgetTurn,false))
             RequestWidget.reply(a,replyWidget,str(child(turn,"message"),"content"));
         replyWidget=0;
     }
@@ -1391,7 +1318,7 @@ final class Chat {
     private int jobsVersion;
 
     void refreshJobs() {
-        if (isService() || sid().isEmpty() || !a.foreground) return;
+        if (sid().isEmpty() || !a.foreground) return;
         int stamp = generation, version = ++jobsVersion;
         String url = path() + "/tool-jobs";
         Gateway client = a.api;

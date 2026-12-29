@@ -76,7 +76,7 @@ public final class WorkProgress extends LinearLayout {
             fallback =
                     running(t)
                             ? "서버에서 요청을 준비하는 중…"
-                            : !plan.has("phase") ? "서비스 응답 대기 중…" : "계획 실행 중…";
+                            : !plan.has("phase") ? "응답 대기 중…" : "계획 실행 중…";
         if (phase.matches("preview|attachment|retry|error")) return fallback;
         List<JSONObject> active = new ArrayList<>();
         for (JSONObject r : rows(t, "reports"))
@@ -99,7 +99,7 @@ public final class WorkProgress extends LinearLayout {
     }
 
     static JSONObject breakdown(JSONObject t) {
-        for (JSONObject source : new JSONObject[] {t, child(t,"service_forward"), child(t,"marui_forward")})
+        for (JSONObject source : new JSONObject[] {t})
             if (source.has("token_details")) return child(source,"token_details");
         return obj();
     }
@@ -146,8 +146,6 @@ public final class WorkProgress extends LinearLayout {
         for (JSONObject totals :
                 new JSONObject[] {
                     child(t, "token_totals"),
-                    child(child(t, "service_forward"), "token_totals"),
-                    child(child(t, "marui_forward"), "token_totals")
                 }) {
             long inp = tokenValue(totals, "input_tokens");
             long out = tokenValue(totals, "output_tokens");
@@ -184,13 +182,11 @@ public final class WorkProgress extends LinearLayout {
     }
 
     static String summary(JSONObject t) {
-        JSONObject service = child(t, "service_forward");
-        if (service.length() == 0) service = child(t, "marui_forward");
         JSONObject plan = child(t, "plan");
         long from = timestamp(str(t, "created_at"));
-        long end = timestamp(str(service, "completed_at", str(t, "completed_at")));
+        long end = timestamp(str(t, "completed_at"));
         long seconds = from > 0 && end >= from ? Math.round((end - from) / 1000.0) : 0;
-        String status = str(service, "status", str(t, "status"));
+        String status = str(t, "status");
         String phase = str(plan, "phase");
         if (phase.equals("summary_failed") || phase.equals("cancelled")) status = phase;
         JSONArray steps = arr(plan, "step_statuses");
@@ -201,8 +197,6 @@ public final class WorkProgress extends LinearLayout {
         String tokens = tokenSummary(t);
         if (seconds < 10
                 && arr(t, "reports").length() == 0
-                && service.length() == 0
-                && !t.has("service_batch")
                 && plan.length() == 0
                 && tokens.isEmpty()
                 && status.equals("completed")
@@ -210,18 +204,13 @@ public final class WorkProgress extends LinearLayout {
         String subject =
                 plan.length() > 0
                         ? "계획"
-                        : str(service, "display_name", t.has("service_batch") ? "서비스" : "작업");
+                        : "작업";
         for (JSONObject r : rows(t, "reports"))
-            if (!str(r, "title").isEmpty() && str(r, "task_id").equals(str(service, "task_id"))) {
+            if (!str(r, "title").isEmpty()) {
                 subject = str(r, "title");
                 break;
             }
         boolean waiting = child(t, "message").has("clarification");
-        for (JSONObject entry : rows(child(t, "service_batch"), "parts")) {
-            String part = str(entry, "status");
-            if (part.matches("failed|cancelled|timed_out|unknown")) status = part;
-            if (part.equals("awaiting_confirmation")) waiting = true;
-        }
         if (waiting) status = "awaiting_confirmation";
         String result =
                 switch (status) {

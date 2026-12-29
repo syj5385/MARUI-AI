@@ -84,9 +84,6 @@ final class Json {
         };
     }
 
-    static boolean service(JSONObject j) {
-        return str(j, "channel_type").matches("managed_service|service_channel");
-    }
 
     static boolean running(JSONObject t) {
         return str(t, "status").matches("queued|running");

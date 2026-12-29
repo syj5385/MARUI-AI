@@ -14,7 +14,7 @@ const intentTimeline = (() => {
   let mode = "original";
   const roots = new Map();
   try { if (localStorage.getItem(preference) === "intent") mode = "intent"; } catch {}
-  const enabled = session => mode === "intent" && !isServiceChannel(session) && !session?.shared;
+  const enabled = session => mode === "intent" && !session?.shared;
   function button(css, label, fn) {
     const b = node("button", css, label);
     b.type = "button";
@@ -545,7 +545,7 @@ const intentTimeline = (() => {
   }
   function bind(user, assistant, turn, input) {
     if (!user || !assistant || !turn.turn_id || !user.classList.contains("user") ||
-        selected?.shared || isServiceChannel() || turn.external_request_id) return;
+        selected?.shared) return;
     let e = user._intent;
     if (!e) {
       e = user._intent = {id:turn.turn_id, sid:selected?.session_id, user,assistant,

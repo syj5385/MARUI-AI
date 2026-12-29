@@ -2,9 +2,9 @@ import asyncio
 import json
 
 import pytest
-from app import keys, markdown_edit, service_documents
+from app import keys, markdown_edit, document_ops
 from app.store import Store, digest
-from app.service_memory import MemoryError
+from app.memory_core import MemoryError
 from app.general_context import MEMORY, MEMORY_GUIDE, KEY_DEFAULTS, journal_name
 from test_gateway import KEY, server
 
@@ -84,7 +84,7 @@ async def test_restart_preserves_old_key_and_blocks_restore(tmp_path):
             v=await db.one("SELECT id FROM markdown_versions WHERE owner_id=?",(owner,))
         with pytest.raises(MemoryError,match="knowledge"):
             async with db.tx():
-                await service_documents.apply(db,owner,None,[dict(action="restore",path=MEMORY,version=v['id'],expected_revision="missing")],"settings","fixture")
+                await document_ops.apply(db,owner,[dict(action="restore",path=MEMORY,version=v['id'],expected_revision="missing")],"settings","fixture")
         await db.close()
         db=Store(tmp_path)
         await db.open()

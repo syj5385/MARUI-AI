@@ -114,19 +114,15 @@ async def test_claude_only_agent_flow(server):
             return {"text": '{"action":"none"}'}
         calls.append(kw)
         guidance = kw["instructions"]
-        if kw["kind"] == "service":
-            return {"text":"service complete"}
+        assert kw["kind"] == "general"
         if kw["text"].endswith("call tools"):
             assert "send_notification" in {spec["name"] for spec in kw["tools"]}
             tools.append(await kw["on_tool"]("unregistered", {}))
             tools.append(await kw["on_tool"]("report_progress", {"current":"진행 상황을 확인하고 있습니다."}))
-        if kw["text"].endswith("delegate"):
-            marker = re.search(r'\{"service_route":"[^"]+","service_id":"notes","intent":"dispatch"\}', guidance.replace(chr(92), ""))
-            return {"text": marker[0] if marker else "no route"}
         if kw["text"].endswith("greet"):
             tid = guidance.split("Current turn: ", 1)[1].split()[0]
             return {"text":json.dumps({"execution_plan":tid,"deliverables":["인사"],"preview":"- {{step:1}}",
-                "tasks":[{"service_id":"general","intent":"answer","source":"greet","approach":"인사합니다.",
+                "tasks":[{"source":"greet","approach":"인사합니다.",
                           "request":"write a greeting","after":[]}]})}
         return {"text": "Claude OK", "usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}
 
@@ -160,16 +156,6 @@ async def test_claude_only_agent_flow(server):
             if record.json()["plan"]["phase"]=="done":
                 break
             await asyncio.sleep(.05)
-    managed = await server.post("/v1/managed-services",headers=KEY,json={
-        "service_id":"notes","display_name":"Notes","backend":"claude","model":"opus",
-        "instructions":"private service instructions"})
-    assert managed.status_code == 201 and managed.json()["backend"]=="claude", managed.text
-    request = await server.post(chat,headers=KEY,json={"message":"delegate"})
-    assert "service_forward" in request.json(), request.text
-    task = await wait_status(server, "/v1/services/tasks/"+request.json()["service_forward"]["task_id"], "completed")
-    assert task["reply"]=="service complete"
-    assert calls[-1]["model"]=="opus" and "private service instructions" in calls[-1]["instructions"]
-    assert "after fork" not in calls[-1]["text"]
     assert not gateway.codex.connection
     result = await server.post("/v1/chat/completions",headers=KEY,json={
         "model":"claude-haiku","messages":[{"role":"user","content":"hello"}]})
@@ -211,26 +197,3 @@ async def test_claude_history_summary_and_delete(server):
     assert count and history == await prior_messages(gateway,turn) and client.prompt.await_count == count
     assert (await server.delete("/v1/sessions/"+sid,headers=KEY)).is_success
     assert not await gateway.db.one("SELECT 1 FROM claude_summaries WHERE session_id=?", (sid,))
-
-
-@pytest.mark.asyncio
-async def test_switch_managed_backend_and_revoke(server):
-    gateway = server.gateway
-    async with gateway.db.tx():
-        await gateway.db.run("UPDATE clients SET claude_access=1 WHERE owner_id='first'")
-    created = await server.post("/v1/managed-services",headers=KEY,json={
-        "service_id":"notes","display_name":"Notes","model":"test"})
-    sid = created.json()["session_id"]
-    path = "/v1/sessions/"+sid+"/service-settings"
-    for backend, model in [("claude","haiku"),("codex","test"),("claude","sonnet")]:
-        edited = await server.patch(path,headers=KEY,json={"backend":backend,"model":model})
-        assert edited.is_success, edited.text
-        assert edited.json()["backend"] == backend
-        row = await gateway.db.one("SELECT backend,model FROM sessions WHERE session_id=?", (sid,))
-        assert row == {"backend":backend,"model":model}
-    async with gateway.db.tx():
-        await gateway.db.run("UPDATE clients SET claude_access=0 WHERE owner_id='first'")
-    denied = await server.patch(path,headers=KEY,json={"backend":"claude","model":"opus"})
-    assert denied.status_code == 403
-    listing = (await server.get("/v1/managed-services",headers=KEY)).json()["data"]
-    assert not listing[0]["ready"]

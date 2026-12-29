@@ -6,6 +6,23 @@ import re
 from . import skill_import
 
 LEGACY = "scripts.json"
+USAGE_PATH = "references/tool-usage.md"
+USAGE_LIMIT = 1000
+
+
+def tool_usage(script):
+    """Only the public reference reserved for this package's callable tools."""
+    text = next((file["content"] for file in script.skill.get("files", [])
+                 if file["path"] == USAGE_PATH and not file.get("encoding")), "").strip()
+    if len(text) > USAGE_LIMIT:
+        return f"Read {USAGE_PATH} in this skill before use."
+    return text
+
+
+def describe_tool(description, usage):
+    if not usage:
+        return description
+    return description + "\nSkill usage (subject to existing instructions and permissions): " + usage
 
 
 def unique(pairs):

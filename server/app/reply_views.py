@@ -25,10 +25,7 @@ document flow; avoid nested scroll panels, viewport-relative heights, fixed-heig
 For long collections prefer pagination or a show-more control. External assets, native actions, forms submissions and network calls are unavailable.
 In chat, these previews are called 시각화 카드. Keep one task in ONE card. Update its content in place
 for progress, errors, retries, results and repeat input. Never attach a duplicate companion HTML or simulate success.
-For a shared household expense input/upload card use ONLY a preview:true expense.marui.json containing exactly
-{"template":"shared_expense"}. The host handles the connected service, review, confirmation, readback and refresh.
-Do not claim a sheet write until verified. Never invent window.ledgerRunner or attach a separate Python bridge.
-For other custom action forms set "inline":true alongside html and actions. In a button click handler call
+For custom action forms set "inline":true alongside html and actions. In a button click handler call
 await window.marui.invoke("calculate",{value:String(value)}) to receive the result after host approval.
 Use await marui.loadState() and await marui.saveState(object) for small nonsecret JSON state (16 KiB).
 Restore on DOMContentLoaded, catch errors, disable pending submits, never auto-run actions on load.
@@ -38,7 +35,7 @@ Chat supplies a theme-colored outline, rounded corners and padding. Keep the car
 Do not generate credential fields. Use tool_secure_input separately. The host resumes the pending request in that card on save. Do not add another submit action. No secrets in state or arguments.
 For general live video prefer a linked Tool Runner player. Search and describe the actual tool.
 For a player declaring gateway.preview, return ONE preview:true NAME.marui.json:
-{"stream":{"label":"Live view","tool_id":"<exact tool_id>","version":"<exact version>","arguments":{"device":"<private IPv4>","stream":"stream1"}}}.
+{"stream":{"label":"Live view","tool_id":"<exact tool_id>","version":"<exact version>","arguments":{"<input field>":"<confirmed value>"}}}.
 Use the actual tool schema and confirmed target, never secrets, usernames or URLs. HTML and other actions may share the same card.
 Do not tool_call a card-only player. Users start playback. Respect tool and credential consent. Do not claim
 playback before a frame arrives. Distinguish connection, credential, approval and decoder failures. No auto-retry.

@@ -622,7 +622,7 @@ window.runnerFiles=(()=>{
       if (!page.next_offset || page.next_offset<=next) break;
       next=page.next_offset;
     }
-    const targets=all.filter(s=>!isServiceChannel(s) && !s.service_id && ["active","idle"].includes(s.status));
+    const targets=all.filter(s=>["active","idle"].includes(s.status));
     if (!targets.length) throw Error("먼저 일반 대화를 열어 주세요.");
     let sid;
     for (const s of targets) {
@@ -639,7 +639,7 @@ window.runnerFiles=(()=>{
     check(sid===selected?.session_id?attachments:sessionDrafts.get(sid)?.files||[]);
     if (currentSettingsPanel==="skill" && !window.chatSkillsPanel.canLeave()) return;
     if (sid!==selected?.session_id) await openSession(sid);
-    if (sid!==selected?.session_id || !active() || isServiceChannel()) return;
+    if (sid!==selected?.session_id || !active()) return;
     attachments=check(attachments);
     setPromptCollapsed(false);drawAttachments();updateControls();
     if (manager.open) manager.close();

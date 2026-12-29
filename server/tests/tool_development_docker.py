@@ -35,7 +35,7 @@ async def scenario(root):
             await db.run("INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds) VALUES('sid','test','test','active',1,1,1,3600)")
             await db.run("INSERT INTO runner_channels VALUES('test','general',1)")
             await db.run("INSERT INTO turns(turn_id,session_id,status,request_id,created_at) VALUES('t','sid','running','r',0)")
-            await db.run("INSERT INTO tool_development_settings VALUES('test',1,1)")
+            await db.run("INSERT INTO tool_development_settings VALUES('test',1)")
         async def approved(*args,**kwargs):
             return True
         gateway=SimpleNamespace(db=db,approvals=SimpleNamespace(request=approved))
@@ -93,26 +93,21 @@ async def scenario(root):
         await asyncio.gather(*(tool_testing.first_use(rt,scope,item) for _ in range(6)))
         assert pool.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]==start+1
         print("isolated build, verified update, exception reproduction, compatible rollback, single-flight validation passed")
-        for channel in ("general","service"):
-            async with db.tx():
-                await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds)
-                    VALUES(?,'test','test','active',1,1,1,3600)""",(channel,))
-                await db.run("INSERT INTO turns(turn_id,session_id,status,request_id,created_at) VALUES(?,?,'running',?,0)",
-                             (channel,channel,channel))
-                await db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,session_id,model,created_at,updated_at,ubuntu_runner)
-                    VALUES('rid','test','demo','service','test',0,0,1)""")
-                await db.run("INSERT INTO managed_service_profiles(registration_id) VALUES('rid')")
-                await db.run("UPDATE sessions SET managed_service_id='rid' WHERE session_id='service'")
-            turn=dict(owner_id=scope,session_id=channel,turn_id=channel,backend="codex",
-                      managed_service_id="rid" if channel=="service" else None)
-            other=Development(gateway,turn,asyncio.Event())
-            discovery=await other.handle({"action":"search"})
-            assert all(t["tool_id"]!=general_sdk["tool_id"] for t in discovery["tools"])
-            handle=await other.handle(args|{"name":"calculate_"+channel})
-            response=await other.handle(dict(action="run",tool_id=handle["tool_id"],version=handle["version"],arguments={"n":9}))
-            assert response=={"n":9},response
+        channel = "general"
+        async with db.tx():
+            await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,updated_at,last_used_at,ttl_seconds)
+                VALUES(?,'test','test','active',1,1,1,3600)""",(channel,))
+            await db.run("INSERT INTO turns(turn_id,session_id,status,request_id,created_at) VALUES(?,?,'running',?,0)",
+                         (channel,channel,channel))
+        turn=dict(owner_id=scope,session_id=channel,turn_id=channel,backend="codex")
+        other=Development(gateway,turn,asyncio.Event())
+        discovery=await other.handle({"action":"search"})
+        assert all(t["tool_id"]!=general_sdk["tool_id"] for t in discovery["tools"])
+        handle=await other.handle(args|{"name":"calculate_"+channel})
+        response=await other.handle(dict(action="run",tool_id=handle["tool_id"],version=handle["version"],arguments={"n":9}))
+        assert response=={"n":9},response
         assert not await pool.containers()
-        print("same-turn development -> invocation passed for General and managed service")
+        print("same-turn development -> invocation passed for General")
     finally:
         await rt.close()
         await controller.cleanup()

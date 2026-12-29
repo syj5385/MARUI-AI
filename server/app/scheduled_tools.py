@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from cryptography.fernet import InvalidToken
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import skill_versions, vault, tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
+from . import skill_format, skill_versions, vault, tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
 from .sheets_mcp_client import SheetsMcpError
 from .recurrence import Recurrence
 from .store import digest, encoded, uid, utc
@@ -22,13 +22,8 @@ Credentials = re.compile(r"(?i)(?:bearer\s+\S+|(?:sk-|ghp_|AKIA)[a-zA-Z0-9_-]{16
 READ_STATE = frozenset({"gateway.state.get","gateway.state.list","gateway.state.search","gateway.state.history"})
 SCHEDULED = READ_STATE | {"gateway.runtime","gateway.attachment","gateway.network"}
 
-def permitted(operations, *, service=False):
-    if service:
-        try:
-            tool_capabilities.network_mode(operations,service=True)
-        except SheetsMcpError:
-            return False
-    return set(operations) <= (SCHEDULED if service else tool_capabilities.GENERAL)
+def permitted(operations):
+    return set(operations) <= tool_capabilities.GENERAL
 
 
 async def credential(db,owner,script,tool,channel):
@@ -36,8 +31,8 @@ async def credential(db,owner,script,tool,channel):
         return None
     if vault.secret_contract.binding(script.entry):
         raise ValueError("대화 임시 비밀값을 사용하는 도구는 예약할 수 없습니다.")
-    if channel.startswith("service:"):
-        raise ValueError("서비스 전용 계정은 예약에 상속되지 않습니다. 일반 대화에서 연결하세요.")
+    if channel != "general":
+        raise ValueError("예약에는 일반 대화에서 연결한 계정만 사용할 수 있습니다.")
     if tool.clock and "{{" in str(tool.arguments.get(script.entry["target_field"],"")):
         raise ValueError("계정과 대상은 고정해야 합니다.")
     if tool.file and tool.file.field==script.entry["target_field"]:
@@ -149,34 +144,25 @@ from . import result_inbox
 
 
 async def active_session(db,owner,sid):
-    return await db.one("""SELECT s.*,c.role,c.service_development_access,c.runner_file_access,c.runner_enabled
+    return await db.one("""SELECT s.*,c.role,c.runner_file_access,c.runner_enabled
         FROM sessions s JOIN clients c USING(owner_id) WHERE owner_id=? AND s.session_id=? AND c.enabled
-        AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.service_connection_id IS NULL
+        AND s.status IN ('active','idle') AND NOT s.ephemeral AND s.archived=0
         AND ((s.backend='claude' AND c.claude_access OR s.backend='codex' AND c.codex_access) OR (s.backend='antigravity' AND c.antigravity_access))""",(owner,sid))
 
 
 async def allowed(db,owner,sid):
     s=await active_session(db,owner,sid)
-    if not s or s["managed_service_id"] and not s["runner_enabled"]:
+    if not s or s["archived"]:
         return []
-    cfg=await tool_policy.settings(db,owner)
-    if s["managed_service_id"] and not cfg["service_enabled"]:
-        return []
-    rid=s["managed_service_id"]
-    channel="service:"+rid if rid else "general"
-    if rid:
-        svc=await db.one("""SELECT p.skill_ids FROM managed_services m JOIN managed_service_profiles p USING(registration_id)
-            WHERE m.owner_id=? AND m.registration_id=? AND m.session_id=? AND m.enabled AND m.ubuntu_runner""",(owner,rid,sid))
-        if not svc:
-            return []
-        linked=json.loads(svc["skill_ids"])
+    cfg=await tool_policy.general_settings(db,owner)
+    channel="general"
     catalog=await skill_files.load(db,owner)
     checks={(r["tool_id"],r["version"]):r["status"] for r in await db.all(
         "SELECT tool_id,version,status FROM tool_checks WHERE owner_id=?",(owner,))}
     result=[]
     for script in tool_history.scripts(owner,catalog["skills"]):
-        if (vault.secret_contract.binding(script.entry) or (rid and vault.fields(script)) or not permitted(script.entry.get("operations",[]),service=bool(rid)) or tool_policy.mode(cfg,script.tool_id,channel)=="disabled"
-                or (script.skill["id"] not in linked if rid else channel not in tool_policy.rule(cfg,script.tool_id)["links"])):
+        if (vault.secret_contract.binding(script.entry) or not permitted(script.entry.get("operations",[])) or tool_policy.mode(cfg,script.tool_id,channel)=="disabled"
+                or (channel not in tool_policy.rule(cfg,script.tool_id)["links"])):
             continue
         result.append((script,checks.get((script.tool_id,script.version),"legacy"),channel))
     return result
@@ -196,6 +182,7 @@ async def agent_choices(db,owner,sid):
         if not secret(link["target"]):
             links.setdefault(link["tool_id"],[]).append(link["target"])
     items=[]
+    described=set()
     for script,state,channel in await allowed(db,owner,sid):
         if state=="failed":
             continue
@@ -205,6 +192,10 @@ async def agent_choices(db,owner,sid):
                           description=entry.get("description","")[:700],schema=entry["input_schema"],
                           operations=entry.get("operations",[]),target_field=target,
                           targets=links.get(script.tool_id,[]) if target and channel == "general" else []))
+        # A schedule list may contain many operations from one package.
+        if script.skill["id"] not in described and (usage := skill_format.tool_usage(script)):
+            items[-1]["skill_usage"] = usage
+            described.add(script.skill["id"])
     return items
 
 
@@ -227,7 +218,7 @@ async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
     session=await active_session(db,owner,sid)
     if not session:
         raise ValueError("예약 세션을 사용할 수 없습니다.")
-    if not register and not session["managed_service_id"]:
+    if not register:
         channel="general"
         try:
             script,_=await skill_versions.bound(db,owner,sid,tool.tool_id,tool.version,channel,library_only=True)
@@ -246,17 +237,10 @@ async def resolve(db,owner,sid,tool,*,register=False,upgrade=False):
         script=await pinned(db,owner,current,tool.version)
     args=dict(tool.arguments)
     if tool.file:
-        if channel.startswith("service:") or not await db.one(
+        if channel != "general" or not await db.one(
                 "SELECT 1 FROM clients WHERE owner_id=? AND (runner_file_access OR role='operator')",(owner,)):
             raise ValueError("Runner 파일 관리 권한이 필요합니다.")
         args[tool.file.field]="file"
-    if session["managed_service_id"] and upgrade and state=="verified" and script.version!=current.version:
-        # Exact non-input contract and package match. Input changes must still accept the approved data.
-        def contract(s):
-            return {k:v for k,v in s.entry.items() if k not in {"description","tests","input_schema","mocks"}}
-        if (contract(current)==contract(script) and tool_schema.matches(args,current.entry["input_schema"])
-                and (not tool.file or current.entry["input_schema"]==script.entry["input_schema"])):
-            script=current
     if not tool_schema.matches(args,script.entry["input_schema"]):
         raise ValueError("도구 입력 규격을 확인하세요.")
     if channel == "general":
@@ -603,10 +587,8 @@ async def deliver(db,row,now,target=None,*,explanation=None):
     sid = await result_inbox.space(db,owner)
     if target is not None and target!=sid:
         raise ValueError("예약 실행 내역으로만 전달할 수 있습니다.")
-    if row["channel"].startswith("service:") and not await db.one(
-            """SELECT 1 FROM managed_services WHERE owner_id=? AND session_id=?
-               AND registration_id=? AND enabled""", (owner, row["session_id"], row["channel"][8:])):
-        raise ValueError("원래 서비스의 연결과 권한을 확인하세요.")
+    if row["channel"] != "general":
+        raise ValueError("지원하지 않는 예약 대상입니다.")
     files=[]
     evaluated=await db.one("SELECT summary FROM schedule_reviews WHERE id=?",(row["id"],))
     reviewed=evaluated and evaluated["summary"]

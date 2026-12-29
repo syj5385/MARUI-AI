@@ -70,7 +70,7 @@ async def test_agent_and_alert(server):
     await schedules.tick(server.gateway)
     rows = await db.all("SELECT * FROM turns WHERE output LIKE '%일정 알림%'")
     assert len(rows)==1
-    assert not (await cal.agent_tool(server.gateway,{**turn,"managed_service_id":"other"},"calendar_list",{}))[0]
+    assert not (await cal.agent_tool(server.gateway,{**turn,"archived":1},"calendar_list",{}))[0]
 
 
 async def test_calendar_chat_dispatch(server,monkeypatch):

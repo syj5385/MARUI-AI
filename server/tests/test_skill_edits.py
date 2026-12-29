@@ -81,7 +81,7 @@ async def test_batch_partial_approval(server):
     assert [s["content"].split("---\n")[-1] for s in (await skill_files.load(flow.db,"first"))["skills"]]==["original","updated"]
 
 
-@pytest.mark.parametrize("mode",["same","different","cancel","service"])
+@pytest.mark.parametrize("mode",["same","different","cancel"])
 async def test_conflict_while_waiting(server,mode):
     flow=await context(server,"general")
     a,b=await packages(server,flow,2)
@@ -90,15 +90,9 @@ async def test_conflict_while_waiting(server,mode):
     if mode=="cancel":
         flow.signal.set()
     else:
-        if mode=="service":
-            async with flow.db.tx():
-                await flow.db.run("""INSERT INTO managed_services(registration_id,owner_id,service_id,model,created_at,updated_at)
-                    VALUES('rid','first','demo','test',0,0)""")
-                await flow.db.run("INSERT INTO managed_service_profiles(registration_id,skill_ids) VALUES('rid',?)",(json.dumps([a["skill_id"]]),))
-        else:
-            catalog=await skill_files.load(flow.db,"first")
-            catalog["skills"][int(mode=="different")]["content"]="external"
-            assert (await server.put("/v1/skills",headers=KEY,json=catalog)).is_success
+        catalog=await skill_files.load(flow.db,"first")
+        catalog["skills"][int(mode=="different")]["content"]="external"
+        assert (await server.put("/v1/skills",headers=KEY,json=catalog)).is_success
         assert (await decide(server,flow,card,"allow")).is_success
     ok,raw=await task
     assert ok==(mode=="different"),raw
@@ -147,7 +141,8 @@ async def test_script_approval_repair_and_shared_rollback(server,monkeypatch):
 
 async def test_default_personal_empty_and_restart(tmp_path):
     db=Store(tmp_path/"db")
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     owners=[]
     try:
         async with db.tx():
@@ -192,8 +187,8 @@ async def test_scope_and_service_visibility(server,monkeypatch):
         flow.turn[tag]=True
         assert not (await flow.call(dict(action="skill_list")))[0]
         del flow.turn[tag]
-    assert "skill_apply" not in dev.SERVICE_SPEC["inputSchema"]["properties"]["action"]["enum"]
-    assert "skill_apply" in dev.guidance([dev.SPEC]) and "skill_apply" not in dev.guidance([dev.SERVICE_SPEC])
+    assert "skill_apply" not in dev.TURN_SPEC["inputSchema"]["properties"]["action"]["enum"]
+    assert "skill_apply" in dev.guidance([dev.SPEC]) and "skill_apply" not in dev.guidance([dev.TURN_SPEC])
 
 
 async def test_card_reference_and_independent_optimization(server,monkeypatch):

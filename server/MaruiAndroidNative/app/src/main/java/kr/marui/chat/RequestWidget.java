@@ -14,7 +14,7 @@ import org.json.*;
 public final class RequestWidget extends AppWidgetProvider {
     static final String NEXT="kr.marui.chat.widget.NEXT", OPEN="kr.marui.chat.widget.OPEN";
     static final String[] LAYOUTS={"비대칭 벤토","스마트 덱","필 플로우","퀵 도크"};
-    static final String[] DECKS={"집 제어","일정","생활"};
+    static final String[] DECKS={"바로가기","일정","생활"};
     static int slots(int layout) {return layout==1?9:layout==2?5:3;}
 
     static SharedPreferences prefs(Context c) {

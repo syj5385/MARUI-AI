@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import PurePosixPath
 
-from .keys import can_approve_general_tools, can_approve_service_terminal
+from .keys import can_approve_general_tools
 from .store import uid
 
 POLICY_BLOCK = re.compile(r"^```marui-approval[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.MULTILINE | re.DOTALL)
@@ -19,23 +19,22 @@ GENERAL_SCOPES = {"general", "general_other"}
 
 
 async def scheduled_turn(db,owner,tid):
-    """Only the server's occurrence or its bound service task can be unattended."""
+    """Only the server's occurrence or its bound turn can be unattended."""
     if not tid:
         return False
-    return bool(await db.one("""SELECT 1 FROM turns t JOIN sessions s USING(session_id)
-        LEFT JOIN service_tasks j ON j.task_id=t.service_task_id AND j.owner_id=s.owner_id
-            AND j.service_session_id=t.session_id
-        JOIN automation_messages a ON a.turn_id=COALESCE(j.source_turn_id,t.turn_id)
-        JOIN schedules q ON q.schedule_id=a.schedule_id
-            AND q.session_id=COALESCE(j.source_session_id,t.session_id)
-        WHERE t.turn_id=? AND s.owner_id=? AND a.kind IN ('ai','service')""",(tid,owner)))
+    row = await db.one("""SELECT t.archived, EXISTS(
+            SELECT 1 FROM automation_messages a JOIN schedules q USING(schedule_id)
+            WHERE a.turn_id=t.turn_id AND q.session_id=t.session_id AND a.kind='ai'
+        ) AS direct FROM turns t JOIN sessions s USING(session_id)
+        WHERE t.turn_id=? AND s.owner_id=?""", (tid, owner))
+    return bool(row and not row["archived"] and row["direct"])
 
 
 def approval_policy_blocks(instructions):
     return tuple(POLICY_BLOCK.findall(instructions or ""))
 
 
-def instruction_decision(instructions, tool, *, service=False):
+def instruction_decision(instructions, tool):
     blocks = approval_policy_blocks(instructions)
     if len(blocks) != 1:
         return "ask"
@@ -48,29 +47,20 @@ def instruction_decision(instructions, tool, *, service=False):
         if rule is None:
             return "ask"
         decision, kind, target = rule.groups()
-        # Shell rules apply only to managed service profiles.
-        if kind == "execute" and not service:
+        # General shell policy is independent of document tool rules.
+        if kind == "execute":
             continue
-        path = command = None
+        path = None
         if target is not None:
             if target.startswith("/"):
                 path = target
                 if ".." in PurePosixPath(path).parts or str(PurePosixPath(path)) != path:
-                    return "ask"
-            elif kind == "execute" and target.startswith('"'):
-                try:
-                    command = json.loads(target)
-                except ValueError:
-                    return "ask"
-                if not isinstance(command, str) or not command.strip():
                     return "ask"
             else:
                 return "ask"
         if tool.get("kind") != kind:
             continue
         arguments = tool.get("rawInput")
-        if command is not None and (not isinstance(arguments, dict) or arguments.get("command") != command):
-            continue
         if path is not None:
             paths = [value for key, value in arguments.items() if key.replace("_", "").lower() in PATH_KEYS] if isinstance(arguments, dict) else []
             if paths != [path]:
@@ -86,23 +76,6 @@ def proposal(title, details):
     if len(title) > 200 or len(display) > 12_000:
         return None
     return {"title": title, "details": display}
-
-
-def runner_decision(row, job):
-    # Code and arbitrary Bash can alter multiple files, regardless of the declared outputs.
-    # These exact runner commands inspect state without writing user files.
-    source = job["source"]
-    bash = job["language"] == "bash"
-    checks = [(row["runner_shell_mode"], {"kind": "execute", "rawInput": {"command": source} if bash else {}})]
-    installing = job.get("pip_install") is not None
-    if installing:
-        command = "pip_install " + json.dumps(job["pip_install"], ensure_ascii=False)
-        checks.append((row["runner_shell_mode"], {"kind": "execute", "rawInput": {"command": command}}))
-    if installing or not (bash and source.strip() in {"pwd", "pwd -P", "pwd -L", "ls", "ls -l", "ls -la", "date", "whoami", "uname", "uname -a", "true", "false", ":"}):
-        checks.append((row["runner_file_mode"], {"kind": "edit", "rawInput": {}}))
-    outcomes = [instruction_decision(row["instructions"], tool, service=True) if mode == "conditional"
-                else "allow" if mode == "auto" else "ask" for mode, tool in checks]
-    return next((action for action in ("deny", "ask") if action in outcomes), "allow")
 
 
 EXTENSION_SECONDS = 600
@@ -178,7 +151,7 @@ class Approvals:
         async with asyncio.timeout(None) as timer:
             review = None
             if (signal is not None and not turn.get("automation_kind")
-                    and (not turn.get("ephemeral") or turn.get("service_task_id"))):
+                    and (not turn.get("ephemeral") )):
                 review = lambda budget: self._review_time(budget, signal)
             budget = self.budgets[tid] = TurnBudget(turn, timer, seconds, review)
             try:
@@ -256,19 +229,12 @@ class Approvals:
         item[0].set_result(decision)
         return True
 
-    def service_deadline(self, tid, fallback):
-        budget = self.budgets.get(tid)
-        if budget is None:
-            return fallback
-        when = budget.deadline
-        return float("inf") if when is None else max(fallback, when + 15)
-
-    def decide(self, turn_id, approval_id, decision, *, operator, general_tools=False, service_terminal=False):
+    def decide(self, turn_id, approval_id, decision, *, operator, general_tools=False):
         pending = self.pending.get((turn_id, approval_id))
         if pending is None:
             return False
         future, scope, approval = pending
-        permitted = {"service_terminal": service_terminal, "general": general_tools, "general_other": general_tools, "operator": operator}
+        permitted = {"general": general_tools, "general_other": general_tools, "operator": operator}
         if future.done() or not permitted.get(scope) or ((scope in GENERAL_SCOPES or approval.get("single_use")) and decision == "allow_turn"):
             return False
         if decision in {"extend_time", "vault_renew"} or ((approval.get("collision") or approval.get("skill_choices") or approval.get("vault_review")) and decision!="deny"):
@@ -354,16 +320,7 @@ class Approvals:
         review = pending[2].get("vault_review")
         return (pending[0],review) if review else None
 
-    def runner_settings_request(self, turn_id, approval_id):
-        item = self.pending.get((turn_id, approval_id))
-        if item is None:
-            return None
-        future, scope, approval = item
-        if future.done() or scope != "service_terminal" or "runner_service" not in approval:
-            return None
-        return future, approval["runner_service"]
-
-    def pending_for(self, turn_id, *, scopes=("service_terminal",)):
+    def pending_for(self, turn_id, *, scopes=()):
         # Service handoffs forward credential decisions to the parent chat without
         # exposing unrelated general_other management prompts.
         return [approval for (other_turn, _), (future, scope, approval) in self.pending.items()
@@ -403,7 +360,7 @@ class Approvals:
         decision = "deny"
         async with self.db.tx():
             client = await self.db.one("""
-                SELECT role, shell_access, service_development_access, general_tool_approval_mode
+                SELECT role, general_tool_approval_mode
                 FROM clients WHERE owner_id=? AND enabled=1
             """, (turn["owner_id"],))
             if signal.is_set() or client is None:
@@ -447,28 +404,6 @@ class Approvals:
                     if policy == "deny":
                         await self.db.notice(turn, "approval_policy_denied")
                     return policy == "allow" and not signal.is_set()
-            elif scope == "service_terminal":
-                if not can_approve_service_terminal(client):
-                    return False
-                if tool is not None:
-                    row = await self.db.one("""SELECT m.ubuntu_runner, m.runner_shell_mode, m.runner_file_mode,
-                            m.instructions, m.registration_id, COALESCE(p.display_name,m.service_id) AS name,
-                            COALESCE(p.revision,0) AS revision FROM managed_services m
-                            LEFT JOIN managed_service_profiles p USING(registration_id)
-                            WHERE m.registration_id=? AND m.owner_id=? AND m.enabled=1""",
-                        (turn.get("managed_service_id"), turn["owner_id"]))
-                    if not row:
-                        return False
-                    if row["ubuntu_runner"]:
-                        policy = runner_decision(row, tool)
-                        if policy != "ask":
-                            await self.db.event(turn, "approval.resolved", approval_id=approval_id, decision=policy,
-                                                reason="runner_policy", scope=scope)
-                            if policy == "deny":
-                                await self.db.notice(turn, "approval_policy_denied")
-                            return policy == "allow"
-                        requested = {**requested, "single_use": True, "runner_service": {
-                            "registration_id": row["registration_id"], "name": row["name"], "revision": row["revision"]}}
             elif scope != "operator" or client["role"] != "operator":
                 return False
             # Only execution prompts are covered. Do not grant administrative changes
@@ -476,7 +411,7 @@ class Approvals:
             if await scheduled_turn(self.db,turn["owner_id"],turn_id):
                 if requested.get("temporary_secret") or requested.get("vault_review") or requested.get("requires_presence"):
                     return False
-                allowed = bool(execution or read_scope or scope in ("general","service_terminal")
+                allowed = bool(execution or read_scope or scope=="general"
                                or requested.get("vault_confirmation") or requested.get("scheduled_operation")
                                or (scope=="general_other" and tool is not None))
                 await self.db.event(turn,"approval.resolved",approval_id=approval_id,

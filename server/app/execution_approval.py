@@ -55,7 +55,7 @@ async def remember(db,owner,spec,state,mode="auto"):
 
 
 async def decorate(db,owner,report):
-    client=await db.one("SELECT role,service_development_access,general_tool_approval_mode FROM clients WHERE owner_id=?", (owner,))
+    client=await db.one("SELECT role,general_tool_approval_mode FROM clients WHERE owner_id=?", (owner,))
     if not client or not can_approve_general_tools(client):
         return
     default=report["execution_default"]=client["general_tool_approval_mode"]
@@ -72,7 +72,7 @@ async def decorate(db,owner,report):
 async def save(db, owner, tid, expected, mode):
     """Called only inside a write transaction. Resolve identity from the owner's live catalog."""
     from . import skill_files
-    client = await db.one("""SELECT role,service_development_access,general_tool_approval_mode
+    client = await db.one("""SELECT role,general_tool_approval_mode
         FROM clients WHERE owner_id=? AND enabled""",(owner,))
     if not client or not can_approve_general_tools(client):
         return None

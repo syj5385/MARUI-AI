@@ -31,7 +31,7 @@ async def auxiliary(service, turn, text, *, instructions=SUMMARIZE):
         prefs = await service.db.one("""
             SELECT c.codex_access, c.claude_access, c.antigravity_access,
                    g.auxiliary_backend, g.auxiliary_model, g.auxiliary_reasoning_effort
-            FROM clients c LEFT JOIN general_cache_settings g USING(owner_id)
+            FROM clients c LEFT JOIN general_model_settings g USING(owner_id)
             WHERE c.owner_id=? AND c.enabled=1
         """, (turn["owner_id"],))
     if not prefs:

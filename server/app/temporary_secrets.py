@@ -61,9 +61,8 @@ async def upload(db, turn, ref=None):
                "use_current_attachments")
     row=await db.one("""SELECT input FROM turns WHERE session_id=? AND turn_id=?
         AND ordinal BETWEEN ? AND ? AND (status='completed' OR (status='running' AND turn_id=?))
-        AND NOT cancel_requested AND superseded_by_turn_id IS NULL AND marui_request_id IS NULL
-        AND service_task_id IS NULL AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=?)
-        AND NOT EXISTS(SELECT 1 FROM service_batch_parts WHERE part_turn_id=?)""",
+        AND NOT cancel_requested AND superseded_by_turn_id IS NULL AND archived=0 AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=?)
+        AND NOT EXISTS(SELECT 1 FROM plan_steps WHERE turn_id=?)""",
         (turn["session_id"],root,await document_context.boundary(db,src),src["ordinal"],src["turn_id"],root,root))
     ensure(row,"attachment_unavailable")
     data=json.loads(row["input"] or "null")
@@ -205,9 +204,9 @@ async def resolve(db,owner,script,args,channel,session,turn_id,cid):
         JOIN turns t ON t.session_id=s.session_id JOIN turns original ON original.turn_id=c.turn_id
         WHERE c.id=? AND c.owner_id=? AND c.tool_id=? AND c.target=? AND c.used=1 AND s.session_id=?
         AND s.owner_id=c.owner_id AND s.status IN ('active','idle') AND NOT s.ephemeral
-        AND s.managed_service_id IS NULL AND s.service_connection_id IS NULL
+        AND s.archived=0
         AND t.turn_id=? AND t.status='running' AND t.ordinal>original.ordinal AND NOT t.cancel_requested
-        AND t.superseded_by_turn_id IS NULL AND t.marui_request_id IS NULL AND t.service_task_id IS NULL
+        AND t.superseded_by_turn_id IS NULL AND t.archived=0
         AND NOT EXISTS(SELECT 1 FROM automation_messages WHERE turn_id=t.turn_id)""",
         (cid,owner,script.tool_id,vault.device(script,args),session,turn_id))
     meta=await metadata(db,cid)
@@ -217,7 +216,7 @@ async def resolve(db,owner,script,args,channel,session,turn_id,cid):
     # require the currently active version, even if an earlier job had been approved.
     from . import skill_files, tool_policy
     from .tool_runtime import temporary_target
-    cfg=await tool_policy.settings(db,owner)
+    cfg=await tool_policy.general_settings(db,owner)
     ensure(tool_policy.mode(cfg,"gateway.tool_secure_input",channel)!="disabled"
            and tool_policy.mode(cfg,script.tool_id,channel)!="disabled","tool_not_allowed")
     current=tool_history.target(owner,await skill_files.load(db,owner),script.tool_id)

@@ -143,7 +143,6 @@ public class ImprovementsTest {
                 assertEquals(first, a.primary.sid());
                 assertEquals(second, a.secondary.sid());
             }
-            set(a.secondary.current, "channel_type", "managed_service");
             a.theme.font = 22;
             a.theme.paint(a.panes);
             a.secondary.controls();

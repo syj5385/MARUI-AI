@@ -14,7 +14,8 @@ pytestmark = pytest.mark.asyncio
 
 async def test_v55_in_place_upgrade(tmp_path):
     db = Store(tmp_path)
-    await db.open()
+    from legacy_db import open_v57
+    await open_v57(db)
     try:
         async with db.tx():
             await db.run("INSERT INTO clients(owner_id,token_hash,role,created_at) VALUES('one','hash','user',1)")
@@ -61,7 +62,7 @@ async def test_v55_in_place_upgrade(tmp_path):
             assert await db.all("SELECT * FROM runner_channels") == [dict(owner_id="one",channel="general",connected=0)]
             rules = json.loads((await db.one("SELECT rules FROM tool_rules"))["rules"])
             assert rules["only"] == {"links":[], "general":"disabled"}
-            assert rules["both"] == {"links":["general"],"services":{"custom":"always"}}
+            assert rules["both"] == {"links":["general"]}
             cfg = await schedules.config(db,"one")
             assert not cfg.quiet and not cfg.notify_requested
             assert (await db.one("SELECT calls FROM tool_daily WHERE channel='general'"))["calls"] == 3

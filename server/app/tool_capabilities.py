@@ -42,12 +42,11 @@ FILES = {
     "gateway.file.move":"path, token, target -> move without overwriting",
     "gateway.file.delete":"path, token -> move to trash only",
     "gateway.file.attach":"path, token -> stage regular workspace file (printable basename up to 180 characters, no leading dot or .marui.json). Check returned file for numbered duplicates.",
-    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python, tool_id+version, or service_id+message. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and fits a single data-marui-content visual block. Keep all controls in a separate sibling data-marui-controls block at normal size. Each expandable preview has its own full screen and back controls. The Markdown answer stays inline. Use natural height without internal scrolling. Chat draws the outer frame. Never imitate the credential card or collect passwords.",
+    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python or tool_id+version. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and fits a single data-marui-content visual block. Keep all controls in a separate sibling data-marui-controls block at normal size. Each expandable preview has its own full screen and back controls. The Markdown answer stays inline. Use natural height without internal scrolling. Chat draws the outer frame. Never imitate the credential card or collect passwords.",
 }
 SDK.update(FILES)
 SDK.update(SQLITE)
 GENERAL=GENERAL.union(STATE,FILES,SQLITE,{"gateway.ai.infer"})
-SERVICE=GENERAL.difference(FILES,SQLITE)
 
 
 
@@ -104,21 +103,17 @@ class GeneralOperations:
         self.call_id=uid("aux")
 
     async def inference_scope(self):
-        from .tool_development import access
+        from .chat_access import access
         async with self.db.lock:
-            _, channel, linked = await access(self.db,self.turn)
-            if linked is not None:
-                raise SheetsMcpError("skill_operation_denied")
+            _, channel = await access(self.db,self.turn)
             return self.turn["owner_id"],channel
 
     async def __call__(self,name,args):
         if not isinstance(name,str) or name not in self.permissions or name not in GENERAL or not isinstance(args,dict):
             raise SheetsMcpError("skill_operation_denied")
         async with self.db.lock:
-            from .tool_development import access
-            _,_,linked=await access(self.db,self.turn)
-            if linked is not None:
-                raise SheetsMcpError("skill_operation_denied")
+            from .chat_access import access
+            await access(self.db,self.turn)
         if name=="gateway.ai.infer":
             return await infer(self,args)
         return await operation(self,name,args)
@@ -128,26 +123,10 @@ PRIVATE = re.compile(r"(?i)://|(?:password|token|key|secret|비밀번호|암호)
 def direct(operations):
     return "gateway.network" in operations
 
-def network_mode(operations, *, service=False):
+def network_mode(operations):
     if {"gateway.http","gateway.media"}.intersection(operations):
         raise SheetsMcpError("retired_transport")
-    if not service:
-        return "direct" if direct(operations) else False
-    if direct(operations):
-        # The same process has sockets. Never mix in privileged bridges or replayable relays.
-        local = {"gateway.network", "gateway.runtime", "gateway.progress", "gateway.attachment", "gateway.preview"}
-        if any(op not in local for op in operations):
-            exc=SheetsMcpError("skill_operation_denied")
-            exc.detail={"reason":"incompatible_direct_operations",
-                        "hint":"Keep privileged operations separate from direct networking.",
-                        "allowed_builtins":sorted(local)}
-            raise exc
-        return "direct"
-    if "gateway.preview" in operations:
-        exc=SheetsMcpError("skill_operation_denied")
-        exc.detail={"reason":"preview_requires_direct","hint":"Declare gateway.network with an offline mock for direct preview."}
-        raise exc
-    return False
+    return "direct" if direct(operations) else False
 
 
 def missing(operations):
@@ -171,13 +150,4 @@ async def operation(bound,name,args):
         return {"published":ok}
     if name=="gateway.confirm" and isinstance(bound,GeneralOperations):
         raise SheetsMcpError("tool_job_required")
-    if name=="gateway.confirm" and set(args)=={"question"}:
-        text=args["question"]
-        if isinstance(text,str) and text.isprintable() and 1<=len(text)<=180 and not PRIVATE.search(text):
-            accepted=await gateway.approvals.request(b.turn,signal,
-                {"title":"도구 확인 요청","scheduled_operation":True,"single_use":True,"details":text},scope="general_other")
-            service=await bound.active_service()
-            if not service or signal.is_set():
-                raise SheetsMcpError("operation_interrupted")
-            return {"approved":bool(accepted and bound.scope[2] in json.loads(service["skill_ids"]))}
     raise SheetsMcpError("invalid_skill_arguments")

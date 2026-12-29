@@ -467,9 +467,7 @@ final class HtmlPreview extends Previews.Card {
         Page p = confirm = new Page(a, "시각화 카드 실행 확인", Page.Size.COMPACT);
         p.heading(str(action, "label"));
         p.text(
-                action.has("service_id")
-                        ? "서비스 요청"
-                        : action.has("tool_id") ? "도구 실행" : "Runner에서 Python 실행");
+                        action.has("tool_id") ? "도구 실행" : "Runner에서 Python 실행");
         JSONArray values = new JSONArray();
         for (JSONObject f : rows(action, "inputs")) {
             String v = str(inputs, str(f, "id"));

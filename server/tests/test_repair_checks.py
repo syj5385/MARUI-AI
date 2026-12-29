@@ -6,7 +6,6 @@ import pytest
 from app import tool_development as dev, tool_testing as testing, tool_assertions, skill_files
 from app.sheets_mcp_client import SheetsMcpError
 from test_gateway import server
-from test_service_library import shared_flow, CODE
 from test_session_edit import checked
 from test_tool_development import ARGS
 
@@ -24,7 +23,7 @@ def test_diagnostics():
     assert not diff(checks,{"entry":{"tab":"ledger","more":True},"ids":["abc"]})
     assert [d["issue"] for d in diff(checks,{"entry":{},"ids":["x"]})]==["missing","constraint"]
     assert len(diff({"expected":{}},{str(i):i for i in range(40)}))==8
-    for spec in [dev.SPEC,dev.SERVICE_SPEC]:
+    for spec in [dev.SPEC,dev.TURN_SPEC]:
         assert dev.TEST_GUIDANCE in spec["description"] and dev.TEST_GUIDANCE in dev.guidance([spec])
 
 
@@ -67,34 +66,3 @@ async def test_steps_and_assertions(monkeypatch):
     script.entry["path"]="scripts/x.js"
     with pytest.raises(SheetsMcpError):
         testing.cases(script.entry)
-
-
-@pytest.mark.asyncio
-async def test_fixture_updates_rollback_and_save(server,monkeypatch):
-    flow,first,second=await shared_flow(server,monkeypatch)
-    before=await skill_files.load(flow.db,flow.owner)
-    async def offline(rt,owner,payload,wheels):
-        assert not payload["bridge"]
-        data=payload["input"]
-        assert data["mocks"]["context"]==({"documents":["demo"]} if data["name"]=="first" else {})
-        return {"values":[{"sum":4}]}
-    monkeypatch.setattr(testing,"isolated",offline)
-    opts={"regressions":{"first":{"tests":[dict(TEST,assertions={"sum":{"const":3}})]}},
-          "fixture_updates":{"first":{"context":{"documents":["demo"]}}}}
-    change={"source":CODE+"\n# changed","arguments":opts,"tests":[dict(TEST,assertions={"sum":{"const":8}})]}
-    error=await checked(flow,"repair",second,"tool_test_failed",**change)
-    d=error["detail"]
-    assert d["suite"]=="regression" and d["tool"]=="first" and d["differences"]==[{"field":"$.sum","issue":"value"}]
-    assert d["other_failures"][0]["tool"]=="second" and not d["executed"]
-    assert before==await skill_files.load(flow.db,flow.owner)
-    for invalid in ({"third":{"context":{}}},{"first":{"unknown":{}}},{"first":{"gateway.secret":{}}}):
-        await checked(flow,"repair",second,"invalid_tool_tests",**dict(change,arguments=dict(opts,fixture_updates=invalid)))
-    opts["regressions"]["first"]["tests"]=[TEST]
-    change["tests"]=[TEST]
-    saved=await checked(flow,"repair",second,**change)
-    assert saved["updated_fixtures"]==["first"] and not saved["executed"]
-    latest=await skill_files.load(flow.db,flow.owner)
-    manifest=latest["skills"][0]["tools"]
-    old=before["skills"][0]["tools"]
-    old["first"]["mocks"]["context"]={"documents":["demo"]}
-    assert manifest==old

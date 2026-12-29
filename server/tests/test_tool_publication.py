@@ -6,7 +6,6 @@ from app import task_progress, tool_development as dev, tool_policy as policy, t
 from app.general_context import SHARED_RULES
 from test_gateway import server
 from test_tool_development import context, ARGS
-from test_service_library import shared_flow, CODE
 from test_session_edit import checked, ref
 
 pytestmark=pytest.mark.asyncio
@@ -16,8 +15,8 @@ async def dispatch(flow,channel):
     db=flow.db
     stamp=await policy.service_stamp(db,flow.owner,"rid") if channel=="service:rid" else None
     cfg=await policy.settings(db,flow.owner)
-    return policy.Dispatch(db,flow.owner,channel,cfg,[dev.SERVICE_SPEC if stamp else dev.SPEC,
-        task_progress.SPEC,{"name":"old_alias","description":"unrelated"}],authoring=flow,service_stamp=stamp)
+    return policy.Dispatch(db,flow.owner,channel,cfg,[dev.TURN_SPEC if stamp else dev.SPEC,
+        task_progress.SPEC,{"name":"old_alias","description":"unrelated"}],authoring=flow)
 
 
 async def publish(server,monkeypatch,channel):
@@ -38,7 +37,7 @@ async def publish(server,monkeypatch,channel):
     return flow,d,item
 
 
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_publish_and_run(server,monkeypatch,channel):
     flow,d,item=await publish(server,monkeypatch,channel)
     tid=item["tool_id"]
@@ -99,40 +98,9 @@ async def test_live_guards(server,monkeypatch,case,code,caplog):
     assert not await db.one("SELECT 1 FROM tool_jobs")
 
 
-async def test_service_history_and_progress(server,monkeypatch):
-    flow,first,second=await shared_flow(server,monkeypatch)
-    db=flow.db
-    d=await dispatch(flow,"service:rid")
-    async def invoke(name,args):
-        if name==task_progress.NAME:
-            return await task_progress.publish(db,flow.turn,flow.signal,args)
-        assert name=="tool_develop"
-        return await flow.call(args)
-    async def verify(*args): pass
-    monkeypatch.setattr(tool_testing,"verify",verify)
-    result=await checked(flow,"repair",second,source=CODE+"\n# updated",tests=ARGS["tests"],
-                       arguments={"regressions":{"first":{"tests":ARGS["tests"]}}})
-    ok,out=await d.call("tool_develop",dict(ref(result),action="history"),invoke)
-    data=json.loads(out)
-    assert ok and data["current"]==result["version"] and len(data["items"])==2
-    assert all(set(i)=={"version","reason","changed_at"} for i in data["items"])
-    await checked(flow,"history",second,"tool_version_changed")
-    await checked(flow,"usage",result,"tool_action_unsupported")
-    assert (await d.call(task_progress.NAME,{"current":"저장 확인"},invoke))[0]
-    assert not (await d.call("old_alias",{},invoke))[0]
-    ok,out=await d.call("tool_describe",dict(tool_id=result["tool_id"]),invoke)
-    assert ok and json.loads(out)["version"]==result["version"],out
-    await db.run("UPDATE managed_service_profiles SET skill_ids='[]',revision=revision+1")
-    await checked(flow,"history",result,"tool_not_allowed")
-    for name,args in [(task_progress.NAME,{"current":"수정"}),("tool_call",dict(ref(result),arguments={"n":1}))]:
-        ok,out=await d.call(name,args,invoke)
-        assert not ok and json.loads(out)["error"]=="tool_binding_changed"
-    assert not await db.one("SELECT 1 FROM tool_jobs")
-
-
 async def test_shared_publication_reminder():
     assert len([r for r in SHARED_RULES if "next=run" in r])==1
-    for spec in (dev.SPEC,dev.SERVICE_SPEC):
+    for spec in (dev.SPEC,):
         for text in (spec["description"],dev.guidance([spec])):
             assert "next=run" in text and "management_actions" in text
 
@@ -149,7 +117,7 @@ async def test_stale_dispatch_cannot_borrow_a_publication(server,monkeypatch):
     assert not await flow.db.one("SELECT 1 FROM tool_jobs")
 
 
-@pytest.mark.parametrize("channel",["general","service"])
+@pytest.mark.parametrize("channel",["general"])
 async def test_promotion_same_turn(server,monkeypatch,channel):
     flow=await context(server,channel)
     d=await dispatch(flow,"service:rid" if channel=="service" else channel)

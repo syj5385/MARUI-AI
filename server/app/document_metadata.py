@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from .service_memory import MemoryError, validate_memory_content
+from .memory_core import MemoryError, validate_memory_content
 from .skill_import import FrontMatter
 
 FOLDERS = ("instructions/", "preferences/", "knowledge/")

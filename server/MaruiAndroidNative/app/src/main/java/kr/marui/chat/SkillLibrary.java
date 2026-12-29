@@ -170,10 +170,6 @@ final class SkillLibrary {
                     channelNames.clear();
                     channels.addAll(Arrays.asList("", "general"));
                     channelNames.addAll(Arrays.asList("전체 채널", "일반 대화"));
-                    for (JSONObject s : rows(data, "services")) {
-                        channels.add("service:" + str(s, "registration_id"));
-                        channelNames.add(str(s, "name"));
-                    }
                     if (scope >= channels.size()) scope = 0;
                     readDiagnostics(child(data, "diagnostics"));
                     if (tab == 1) list();
@@ -211,25 +207,14 @@ final class SkillLibrary {
                 for (int i = 0; i < links.length(); i++) scopes.add(links.optString(i));
             }
             boolean issue = false;
-            for (JSONObject binding : rows(tool, "bindings")) {
-                scopes.add("service:" + str(binding, "registration_id"));
-                for (String flag : new String[] {"matched", "enabled", "runner_configured"})
-                    if (!binding.optBoolean(flag, true)) issue = true;
-            }
             if (kind.equals("native") && name.matches("ubuntu_runner_shell|report_progress"))
                 for (int i = 3; i < channels.size(); i++) scopes.add(channels.get(i));
             boolean disabled = scopes.isEmpty() ? str(rule, "key").equals("disabled") : true;
             for (String scope : scopes) {
                 int index = channels.indexOf(scope);
-                labels.add(index < 0 ? "서비스" : channelNames.get(index));
-                String mode =
-                        scope.startsWith("service:")
-                                ? str(child(rule, "services"), scope.substring(8), "inherit")
-                                : str(rule, scope, "inherit");
+                labels.add(index < 0 ? "일반 대화" : channelNames.get(index));
+                String mode = str(rule, scope, "inherit");
                 if (mode.equals("inherit")) mode = str(rule, "key", "always");
-                if (scope.startsWith("service:")
-                        && kind.equals("script")
-                        && !report.optBoolean("service_enabled", true)) mode = "disabled";
                 if (!mode.equals("disabled")) disabled = false;
             }
             JSONObject d = diagnostics.get(id);
@@ -318,7 +303,7 @@ final class SkillLibrary {
         p.action(buttons, "전체 검증", () -> verify(obj()));
         EditText input = p.input("", search, 120);
         input.setSingleLine();
-        input.setHint("도구, 기능, 스킬, 서비스 검색");
+        input.setHint("도구, 기능, 스킬 검색");
         input.setContentDescription(input.getHint());
         View toggle = p.row("필터 및 정렬", () -> {});
         int first = p.body.getChildCount();
@@ -524,10 +509,6 @@ final class SkillLibrary {
                                                 new JSONObject(e.rule.toString()).put("key", mode);
                                         if (disable) {
                                             rule.put("general", "disabled");
-                                            JSONObject services = child(rule, "services");
-                                            for (Iterator<String> keys = services.keys();
-                                                    keys.hasNext(); )
-                                                services.put(keys.next(), "disabled");
                                         }
                                         edits.put(e.id, rule);
                                     }

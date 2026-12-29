@@ -25,11 +25,6 @@ CHAT = (
     "any changed declarations. Check reference paths and re-read the saved skill. "
     "Use repair alone only for a code fix that preserves documented behavior."
 )
-SERVICE = (
-    "In a managed service, inspect linked source, @tool and the supplied skill instructions. "
-    "Keep repairs within the documented contract. If SKILL.md needs changes, report the required edit "
-    "to the owner. Service repair cannot edit package instructions."
-)
 FIELD = (
     "Full SKILL.md for a new skill. Include purpose and usage conditions, prerequisites, procedure, "
     "safe examples, observable success and failure handling. See requests.skill_template."
@@ -85,7 +80,7 @@ def executable(name, entry):
         if local_file(entry):
             lines.append("로컬 첨부 전용으로 외부·LAN 통신이 차단된다. 암호나 원본을 결과로 반환하지 않는다.")
         if scope:=binding(entry):
-            lines.append(f"일반 대화에서 tool_secure_input의 binding={scope} 보안 입력을 사용한다. 첨부는 정확한 사용자 파일 ref를 확인하고 실행마다 승인을 받는다. 예약과 서비스에서는 실행하지 않는다.")
+            lines.append(f"일반 대화에서 tool_secure_input의 binding={scope} 보안 입력을 사용한다. 첨부는 정확한 사용자 파일 ref를 확인하고 실행마다 승인을 받는다. 예약에서는 실행하지 않는다.")
         if any(f.get("binding","tool")=="tool" for f in entry["secret_fields"]):
             lines.append("대상에 연결된 계정을 확인하고 인증 정보는 Gateway의 계정 연결로만 전달한다. 비밀값 재승인 후에는 승인된 남은 작업만 이어간다. vault_review_required가 남으면 중단한다. 만료 시 답변 아래 새 재승인 카드는 연결만 갱신하며 실행에는 별도 요청이 필요하다. 재승인 카드의 기술 정보에서 도구 버전과 필드 연결을 확인할 수 있다.")
     if entry.get("operations"):
