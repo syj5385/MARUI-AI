@@ -346,6 +346,9 @@ async def run(service,turn,signal,args):
             result = read(turn, args)
             if "error" in result:
                 fail(result["error"])
+            if args.get("paths") == ["plan"] and turn.get("plan_mode") == 0:
+                from . import work_history
+                work_history.mark_plan_guide(turn)
             return result
         root = db.general_context.scope(owner)
         scope_id = "shared"

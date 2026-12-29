@@ -129,6 +129,12 @@ async def track(db, turn, description, call):
                             WHERE id=? AND job_id IS NULL""", (state, key))
 
 
+def mark_plan_guide(turn):
+    """Only the successful built-in guide handler can attest to this history entry."""
+    if (key := _current.get()) is not None:
+        turn["_plan_guide_entry"] = key
+
+
 async def bind_job(db, job):
     # Use the name verified at submission even for a newly created or session-only script.
     key = _current.get()

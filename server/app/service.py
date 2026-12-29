@@ -416,6 +416,9 @@ class Gateway:
                     (turn["turn_id"],phase,encoded(tasks),preview))
                 await self.db.run("INSERT OR REPLACE INTO plan_recovery(turn_id,provider) VALUES(?,'null')",
                                   (turn["turn_id"],))
+                if entry := turn.get("_plan_guide_entry"):
+                    await self.db.run("INSERT OR REPLACE INTO plan_read_proofs(turn_id,proof) VALUES(?,?)",
+                                      (turn["turn_id"], "plan-guide:" + str(entry)))
                 await self.finish(turn, "completed", output="계획 완료 · 승인 대기" if turn["plan_mode"] else "계획완료\n실행중…")
             self.wake.set()
             return

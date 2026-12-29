@@ -74,7 +74,8 @@ async def test_review_deferred_only_for_plain_analysis(server,monkeypatch,blocke
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["clean","stale","notice","profile","forged","wrong","long","job","source","approval"])
+@pytest.mark.parametrize("case", ["clean","stale","notice","profile","forged","wrong","long","job","source","approval",
+                                  "guide", "unproven", "extra"])
 async def test_review_reuse_only_original_text(server,monkeypatch,case):
     text_task(monkeypatch)
     gw = server.gateway
@@ -85,6 +86,19 @@ async def test_review_reuse_only_original_text(server,monkeypatch,case):
             kwargs["output"] = "x"*3501 if case=="long" else "plain result"
         await finish(turn,*args,**kwargs)
     monkeypatch.setattr(gw, "finish", record)
+    generate = gw.finish_generated
+    async def with_guide(turn, *args, **kwargs):
+        if case in {"guide","unproven","extra"} and turn.get("plan_mode")==0:
+            from app import work_history
+            async def read():
+                if case != "unproven":
+                    work_history.mark_plan_guide(turn)
+                return True, "guide"
+            await work_history.track(gw.db,turn,("document","markdown_document"),read)
+            if case=="extra":
+                await work_history.track(gw.db,turn,("another","markdown_document"),read)
+        return await generate(turn,*args,**kwargs)
+    monkeypatch.setattr(gw, "finish_generated", with_guide)
     seen=[]
     async def model(service,turn,text,**kw):
         if kw.get("instructions")!=plan_review.REVIEW:
@@ -114,11 +128,11 @@ async def test_review_reuse_only_original_text(server,monkeypatch,case):
     monkeypatch.setattr(plan_review.auxiliary,"auxiliary",model)
     url = await start(server,await session(server))
     result = await wait_plan(server,url,"done")
-    assert ("direct_result" in seen[0]) == (case!="long")
+    assert ("direct_result" in seen[0]) == (case not in {"long","unproven","extra"})
     async with gw.db.lock:
         direct = await gw.db.one("SELECT 1 FROM plan_direct_answers WHERE turn_id=?",(result["turn_id"],))
         summary = await gw.db.one("SELECT 1 FROM plan_steps WHERE plan_id=? AND target='summary'",(result["turn_id"],))
-    assert bool(direct) == (case=="clean")
-    assert bool(summary) == (case!="clean")
+    assert bool(direct) == (case in {"clean","guide"})
+    assert bool(summary) == (case not in {"clean","guide"})
     if direct:
         assert result["message"]["content"]=="plain result"

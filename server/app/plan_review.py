@@ -370,7 +370,13 @@ async def plain_result(db, parent, task, row):
         return False
     tid = row["part_turn_id"]
     blocked = await db.one("""
-        SELECT 1 WHERE EXISTS (SELECT 1 FROM work_history WHERE turn_id IN (?1,?2))
+        SELECT 1 WHERE EXISTS (
+            SELECT 1 FROM work_history w WHERE w.turn_id IN (?1,?2)
+            AND NOT EXISTS (
+                SELECT 1 FROM plan_read_proofs g
+                WHERE g.turn_id=?2 AND w.turn_id=g.turn_id AND g.proof='plan-guide:' || w.id
+                    AND w.tool='markdown_document' AND w.status='returned' AND w.job_id IS NULL
+            ))
             OR EXISTS (SELECT 1 FROM tool_jobs WHERE turn_id IN (?1,?2))
             OR EXISTS (SELECT 1 FROM turn_notices WHERE turn_id IN (?1,?2))
             OR EXISTS (SELECT 1 FROM reply_boundaries WHERE turn_id=?1)
