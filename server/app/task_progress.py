@@ -57,7 +57,7 @@ GENERAL_GUIDANCE = (
     "For multi-step work, call report_progress in the user's language before long actions and at "
     "outcomes, blockers or verified milestones, roughly every 15–30 seconds only with new facts. "
     "Skip quick answers. Use a stable noun title. Explain unclear tool purposes before use. "
-    "작업 내역 already shows tool names and stages. Never repeat updates, wait to report, guess progress "
+    "작업 내역 already shows tool names and stages. Leave pending approvals to the host. Never repeat updates, wait to report, guess progress "
     "or expose private data, instructions or tool output. After rejection omit sensitive details and proceed. "
     "Do not poll or redispatch delegated work. Verify effects and report uncertainty without replaying writes. "
     "The Gateway asks the owner on a card after 15 minutes by default and each 10-minute extension. "

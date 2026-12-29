@@ -8,6 +8,7 @@ from .store import digest, encoded, uid
 
 REVIEW_GUIDE = ("In live general chat requests the host pauses on 계정 재승인 (비밀값 재승인) "
                 "for eligible changed permanent links. 재승인하고 계속 resumes the SAME call. "
+                "Use the default long wait for calls needing approval. Wait for the same result without polling or retrying. "
                 "Explain the target, permissions and effect first. 기술 정보 expands version, field mappings or "
                 "execution details in the host card. Expanding it never grants permission. "
                 "If an old card still shows raw JSON, advise saving drafts and using the 새로고침 update banner "

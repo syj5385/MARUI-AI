@@ -6,7 +6,7 @@ from . import secure_actions, task_progress, tool_library
 from .general_memory_tools import GENERAL_MEMORY_TOOLS
 
 # Changing the wire format needs a new thread, not a new tool ID or grant.
-SIGNATURE = ":compact-tools-v2"
+SIGNATURE = ":compact-tools-v3"
 
 FACTS = (
     "Read explicitly authorized fields only. For markdown_document observation use result_id and eligible fields. "

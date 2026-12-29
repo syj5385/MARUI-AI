@@ -15,6 +15,7 @@ import aiohttp
 from . import work_history, document_files, intent_chips
 from . import tool_presentation, mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, auxiliary, chat_plan, plan_review, markdown_edit, workspace_files
 from .antigravity import PRODUCT_GUIDE
+from .approval_slots import ApprovalSlots
 from .approvals import Approvals, proposal
 from . import key_runner, reply_views, interactive_view, reply_preferences, memory_language
 from .artifacts import valid_name, ArtifactOutput, copy_artifacts, reference as artifact_reference
@@ -197,6 +198,7 @@ class Gateway:
         self.active_terminals = {}
         self.active_memory_tools = {}
         self.wake = asyncio.Event()
+        self.approvals.slots = ApprovalSlots(self.wake)
         self.running = {}
         self.title_tasks = {}
         self.title_slots = asyncio.Semaphore(2)
@@ -549,6 +551,9 @@ class Gateway:
                         state, error, http_status = "failed", "preview_generation_failed", 422
         usage = usage_meter.attach(turn, usage)
         timings = timings or {}
+        for field in ("approval_wait_ms", "approval_resume_ms"):
+            if field in turn:
+                timings[field] = round(turn[field], 3)
         if turn.get("_preflight"):
             timings.update(turn["_preflight"])
         detail = turn.get("backend_message") if state in {"failed", "timed_out", "unknown"} else None
@@ -864,13 +869,14 @@ class Gateway:
                             AND origin.archived=0
                             AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=origin.turn_id)
                         WHERE t.status='queued' AND s.archived=0 AND t.archived=0 ORDER BY t.urgent DESC, t.ordinal""")
-                    active = {t["session_id"] for t in await self.db.all(
-                        "SELECT session_id FROM turns WHERE status='running'"
-                    )}
+                    running = await self.db.all("SELECT session_id,turn_id FROM turns WHERE status='running'")
+                    active = {t["session_id"] for t in running}
+                    free = self.approvals.slots.available({t["turn_id"] for t in running}, MAX_TURNS)
                     now = time.time()
                     to_start = []
                     for turn in queued:
-                        if len(active) < MAX_TURNS and turn["session_id"] not in active:
+                        if free > 0 and turn["session_id"] not in active:
+                            free -= 1
                             await self.db.run(
                                 "UPDATE turns SET status='running', started_at=? WHERE turn_id=?",
                                 (now, turn["turn_id"]),
@@ -1334,7 +1340,10 @@ class Gateway:
                         await self.approvals.checkpoint(turn)
                         if signal.is_set():
                             return tool_policy.denied()
-                        return await invoke_tool(request)
+                        async with self.approvals.slots.handler(turn_id):
+                            if signal.is_set() or turn_id not in self.running:
+                                return tool_policy.denied()
+                            return await invoke_tool(request)
                 if handler and conn:
                     conn.tool_handlers[thread_id] = handler
                 blocks = prompt_blocks(json.loads(turn["input"]))
@@ -1553,7 +1562,10 @@ class Gateway:
                             result_state = result.get("status")
                             if result_state == "failed" and (detail := backend_message(result.get("error"))):
                                 turn["backend_message"] = detail
-                            if result_state == "completed":
+                            # A late tool reply can race the provider's interrupt acknowledgement.
+                            if signal.is_set() and turn.get("approval_wait_ms") is not None:
+                                state, error, status = "cancelled", "cancelled", 409
+                            elif result_state == "completed":
                                 for item in result.get("items") or ():
                                     if item.get("type") == "agentMessage" and item.get("phase"):
                                         phases[item["id"]] = item["phase"]

@@ -1,5 +1,6 @@
 """Bind tool approvals to one authenticated conversation turn."""
 import asyncio
+from time import monotonic
 import logging
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from weakref import WeakValueDictionary
@@ -144,6 +145,7 @@ class Approvals:
         self.modes = {}
         self.locks = WeakValueDictionary()
         self.budgets = {}
+        self.slots = None
 
     @asynccontextmanager
     async def execution_time(self, turn, seconds, signal=None):
@@ -329,6 +331,8 @@ class Approvals:
                                      and (approval.get("vault_review") or approval.get("vault_confirmation"))))]
 
     def clear(self, turn_id):
+        if self.slots:
+            self.slots.clear(turn_id)
         self.allowed_turns.pop(turn_id, None)
         for binding in list(self.modes):
             if binding[0] == turn_id:
@@ -338,17 +342,38 @@ class Approvals:
                 future.set_result("deny")
 
     async def request(self, turn, signal, requested, *, scope="operator", tool=None, execution=None, read_scope=None):
-        if execution is None and read_scope is None:
-            return await self._request(turn,signal,requested,scope,tool,None,None)
-        if scope != "general_other":
-            return False
-        # Parallel cases of the same test wait for the first decision before prompting.
-        stamp = execution_policy.signature(execution) if execution else read_scope
-        lock = self.locks.setdefault((turn["owner_id"],execution_policy.approval_id(execution)) if execution else (turn["turn_id"],stamp), asyncio.Lock())
+        lock = nullcontext()
+        if execution is not None or read_scope is not None:
+            if scope != "general_other":
+                return False
+            key = ((turn["owner_id"], execution_policy.approval_id(execution)) if execution
+                   else (turn["turn_id"], read_scope))
+            lock = self.locks.setdefault(key, asyncio.Lock())
+        # Release the per-tool lock before queuing for capacity: the current
+        # slot holder may need the same lock to prompt for a decision.
+        parked = []
         async with lock:
-            return await self._request(turn,signal,requested,scope,tool,execution,read_scope)
+            decision = await self._request(turn, signal, requested, scope, tool, execution, read_scope, parked)
+        if parked:
+            budget = self.budgets.get(turn["turn_id"])
+            with budget.pause() if budget and budget.gate.is_set() and not budget.timer.expired() else nullcontext():
+                if not await self.slots.resume(turn, parked[0], signal):
+                    return False
+            async with self.db.lock:
+                current = await self.db.one("""SELECT c.role FROM turns t JOIN sessions s USING(session_id)
+                    JOIN clients c ON c.owner_id=s.owner_id WHERE t.turn_id=? AND t.session_id=?
+                    AND s.owner_id=? AND c.enabled AND t.status='running' AND NOT t.cancel_requested
+                    AND NOT t.archived AND NOT s.archived AND t.superseded_by_turn_id IS NULL
+                    AND t.ordinal>=s.context_start""", (turn["turn_id"], turn["session_id"], turn["owner_id"]))
+            if not current or signal.is_set():
+                return False
+            if scope == "operator" and current["role"] != "operator":
+                return False
+            if scope in GENERAL_SCOPES and not can_approve_general_tools(current):
+                return False
+        return decision
 
-    async def _request(self, turn, signal, requested, scope, tool, execution, read_scope):
+    async def _request(self, turn, signal, requested, scope, tool, execution, read_scope, parked):
         binding = state = None
         await self.checkpoint(turn)
         if requested is None or signal.is_set():
@@ -429,6 +454,10 @@ class Approvals:
                 self.specific[key] = (execution,state,binding)
         stopped = asyncio.create_task(signal.wait())
         reason = "approval_cancelled"
+        started = monotonic()
+        if self.slots and not future.done() and not signal.is_set():
+            if gate := self.slots.park(turn_id):
+                parked.append(gate)
         try:
             budget = self.budgets.get(turn_id)
             with budget.pause() if budget and budget.gate.is_set() and not budget.timer.expired() else nullcontext():
@@ -436,6 +465,7 @@ class Approvals:
                                    return_when=asyncio.FIRST_COMPLETED)
         finally:
             stopped.cancel()
+            turn["approval_wait_ms"] = turn.get("approval_wait_ms", 0) + (monotonic() - started) * 1000
             async with self.db.tx():
                 self.pending.pop(key, None)
                 self.specific.pop(key, None)

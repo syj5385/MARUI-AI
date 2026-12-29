@@ -18,6 +18,10 @@ apps = false
 plugins = false
 skill_mcp_dependency_install = false
 
+# Keep the original call pending through a five-minute approval and normal tool startup.
+[features.code_mode]
+default_exec_yield_time_ms = 330000
+
 [permissions.gateway.filesystem]
 ":minimal" = "read"
 "/usr/local" = "read"
