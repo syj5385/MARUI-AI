@@ -138,7 +138,7 @@ final class Settings {
 
         TextView preview = new TextView(a);
         preview.setTag("subtle");
-        preview.setText("미리보기: 집사야, 오늘 일정과 가계부 내역을 깔끔하게 정리해 뒀어요!");
+        preview.setText("미리보기: 집사야, 오늘 일정과 할 일을 깔끔하게 정리해 뒀어요!");
         preview.setPadding(t.dp(12), t.dp(12), t.dp(12), t.dp(12));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
         plp.topMargin = t.dp(8);

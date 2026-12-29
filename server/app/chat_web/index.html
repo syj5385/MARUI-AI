@@ -182,7 +182,7 @@
           <h2>집사야, 턱 밑 한 번만 긁어주면 안 돼?</h2>
           <p class="muted">모델과 추론 수준을 고른 뒤 질문을 보내세요.</p>
           <div id="welcome-suggestions" class="welcome-suggestions" aria-label="추천 질문">
-            <button type="button" class="pill-btn suggestion-chip" data-prompt="이번 달 가계부 내역을 요약해 줘.">📊 이번 달 가계부 요약</button>
+            <button type="button" class="pill-btn suggestion-chip" data-prompt="이번 주 할 일을 우선순위별로 정리해 줘.">📝 이번 주 할 일 정리</button>
             <button type="button" class="pill-btn suggestion-chip" data-prompt="오늘 예정된 일정과 예약 내역을 알려줘.">📅 오늘 일정 · 예약 확인</button>
             <button type="button" class="pill-btn suggestion-chip" data-prompt="현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘.">🖥️ Ubuntu Runner 상태</button>
           </div>
@@ -710,7 +710,7 @@
             <input id="font-size" class="reasoning-slider range-input" type="range" min="14" max="22" step="1" value="16" aria-describedby="font-size-help">
             <div class="reasoning-slider-ticks muted" aria-hidden="true"><span>14 px</span><span>22 px</span></div>
           </div>
-          <div id="font-size-preview" class="font-size-preview" aria-live="polite">미리보기: 집사야, 오늘 일정과 가계부 내역을 깔끔하게 정리해 뒀어요!</div>
+          <div id="font-size-preview" class="font-size-preview" aria-live="polite">미리보기: 집사야, 오늘 일정과 할 일을 깔끔하게 정리해 뒀어요!</div>
           <p class="muted" id="font-size-help">슬라이더를 움직이면 미리보기와 숫자가 바로 바뀝니다. 손을 떼면 전체 화면에 적용되고 저장됩니다.</p>
           <p class="muted" id="font-size-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
         </div>
@@ -1166,7 +1166,7 @@
     <form id="suggestion-form">
       <div class="decision-body">
         <label for="suggestion-label-input">버튼 제목</label>
-        <input id="suggestion-label-input" type="text" maxlength="60" placeholder="예: 📊 이번 달 가계부 요약" required>
+        <input id="suggestion-label-input" type="text" maxlength="60" placeholder="예: 📝 이번 주 할 일 정리" required>
         <label for="suggestion-prompt-input">실행할 요청</label>
         <textarea id="suggestion-prompt-input" rows="3" maxlength="500" placeholder="버튼을 누르면 바로 전송할 요청 문구"></textarea>
       </div>

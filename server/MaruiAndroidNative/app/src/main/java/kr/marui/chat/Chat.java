@@ -1025,7 +1025,7 @@ final class Chat {
 
     private static final String SUGGESTIONS_KEY = "home_suggestions_v1";
     private static final String[][] DEFAULT_SUGGESTIONS = {
-        {"📊 이번 달 가계부 요약", "이번 달 가계부 내역을 요약해 줘."},
+        {"📝 이번 주 할 일 정리", "이번 주 할 일을 우선순위별로 정리해 줘."},
         {"📅 오늘 일정 · 예약 확인", "오늘 예정된 일정과 예약 내역을 알려줘."},
         {"🖥️ Ubuntu Runner 상태", "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘."}
     };

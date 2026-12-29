@@ -20,7 +20,7 @@ import java.util.*;
  */
 final class Approvals {
     static final long WAIT_MS = 5 * 60 * 1000L;
-    static final String LINK_ONLY = "계정 연결만 갱신했습니다. 이전 작업은 실행하지 않았습니다. 기기 제어 등은 별도로 요청하세요.";
+    static final String LINK_ONLY = "계정 연결만 갱신했습니다. 이전 작업은 실행하지 않았습니다. 실행하려면 다시 요청하세요.";
     final Chat chat;
     final MainActivity a;
     final Map<String, State> states = new HashMap<>();

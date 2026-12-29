@@ -104,7 +104,7 @@ final class ScheduleCards {
             default -> "단순 메시지";
         };
         String tool = str(item, "tool_name", str(child(item,"tool"), "tool_id"));
-        String source = tool.equals("smartthings_home") ? "스마트싱스" : tool.isEmpty() ? kind : tool;
+        String source = tool.isEmpty() ? kind : tool;
         String meta = " · " + source + " · " + (repeat ? str(item, "repeat_label") + " 반복" : "1회 실행");
         TextView summary = line(card, t, "", 0);
         summary.setTextSize(t.cardFont * .83f);

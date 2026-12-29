@@ -125,7 +125,7 @@ def key_skill_context(skills, *, include_scripted=False):
     markdown = []
     for skill in json.loads(skills):
         files = skill.get("files") or []
-        if not include_scripted and skill.get("tools"):
+        if not include_scripted and (skill.get("tools") or any(f["path"] == "scripts.json" for f in files)):
             continue
         entry = {"name": skill["name"], "content": skill["content"]}
         references = [
@@ -1166,6 +1166,10 @@ class Gateway:
                     overrides = tool_policy.exposure(policy, runner_channel)
                     if links:
                         overrides["links"] = [(k,v["version"],tool_policy.mode(policy,v["id"],runner_channel)) for k,v in links.items()]
+                        guides = {k:digest(links[k]["usage"]) for k, _, setting in overrides["links"]
+                                  if setting == "always" and links[k].get("usage")}
+                        if guides:
+                            overrides["usage"] = guides
                     if overrides:
                         runner_signature += ":" + tool_library.fingerprint([overrides, tool_library.COMMON_SIGNATURE])
                 if general_session_message(turn) is not None:

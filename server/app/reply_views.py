@@ -35,7 +35,7 @@ Chat supplies a theme-colored outline, rounded corners and padding. Keep the car
 Do not generate credential fields. Use tool_secure_input separately. The host resumes the pending request in that card on save. Do not add another submit action. No secrets in state or arguments.
 For general live video prefer a linked Tool Runner player. Search and describe the actual tool.
 For a player declaring gateway.preview, return ONE preview:true NAME.marui.json:
-{"stream":{"label":"Live view","tool_id":"<exact tool_id>","version":"<exact version>","arguments":{"device":"<private IPv4>","stream":"stream1"}}}.
+{"stream":{"label":"Live view","tool_id":"<exact tool_id>","version":"<exact version>","arguments":{"<input field>":"<confirmed value>"}}}.
 Use the actual tool schema and confirmed target, never secrets, usernames or URLs. HTML and other actions may share the same card.
 Do not tool_call a card-only player. Users start playback. Respect tool and credential consent. Do not claim
 playback before a frame arrives. Distinguish connection, credential, approval and decoder failures. No auto-retry.

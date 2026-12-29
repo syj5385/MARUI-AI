@@ -18,7 +18,7 @@ class Request(BaseModel):
     specs: list[dict] = Field(default_factory=list,max_length=24)
 
 SPEC = tool_spec(NAME,
-    DEVICE_LIMIT + "General only. list returns current KST time, schedulable tools with schemas, target_field and public target aliases, and schedules. "
+    DEVICE_LIMIT + "General only. list returns current KST time, schedulable tools with schemas, target_field, public target aliases, optional skill_usage for the same category, and schedules. "
     "Saved tool schedules appear in the calendar automatically. Personal events use calendar_create with optional reminder. For user-requested future work, resolve IDs via allowed read calls first. Never run a future command now. "
     "New schedules default to notify=true. Never ask for an alert choice, even if older instructions say to ask. "
     "Use notify=false only when the user explicitly declines alerts for that schedule in the current request. "
@@ -34,8 +34,8 @@ SPEC = tool_spec(NAME,
     "Save and execute scheduled actions automatically without prompting for approval. Completed results use the source model "
     "for plain-language explanation even without review. Explanation cannot invoke tools or retry. "
     "Optional review evaluates results and chooses next steps "
-    "within scope, including new inputs and safe read retries. Respect account bindings, denials and opt-outs. No credentials or files. For timed actions "
-    "use separate ON and OFF specs with absolute offsets. Never duplicate schedules. Verify saved "
+    "within scope, including new inputs and safe read retries. Respect account bindings, denials and opt-outs. No credentials or files. For separate actions "
+    "use one spec per action with delays relative to now. Never duplicate schedules. Verify saved "
     "IDs and times. Check scheduled results in the alarm-clock inbox (예약 실행 내역). Chat deletion does not cancel reservations. Missing files or permissions require user attention. Never retry an uncertain action. "
     "Do not add a title or navigation to review goals. Report missing permissions or inputs without retrying uncertain actions. "
     "Android alerts depend on settings. Never replay for missing push. Registration is not execution. Check existing schedules if uncertain.",Request.model_json_schema())

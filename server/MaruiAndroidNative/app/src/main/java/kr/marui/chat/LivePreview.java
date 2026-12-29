@@ -207,7 +207,7 @@ final class LivePreview extends Previews.Card {
                                         status(
                                                 state.equals("queued")
                                                         ? "도구 실행 대기 중…"
-                                                        : "카메라 연결 중…");
+                                                        : "영상 연결 중…");
                                 });
                 } else {
                     if (state.matches("completed|failed|cancelled|timed_out")) job.set(null);
@@ -259,8 +259,8 @@ final class LivePreview extends Previews.Card {
                     e instanceof Gateway.Failure f
                             ? switch (f.code) {
                                 case "credential_required", "credential_unavailable" ->
-                                        "도구 연결 관리에서 카메라 계정을 연결하세요.";
-                                case "authentication_failed" -> "카메라 인증을 확인하세요.";
+                                        "도구 연결 관리에서 영상 소스 계정을 연결하세요.";
+                                case "authentication_failed" -> "영상 소스 인증을 확인하세요.";
                                 case "vault_review_required", "approval_changed" ->
                                         "권한이나 계정 연결을 다시 확인하세요.";
                                 case "tool_version_changed", "player_context_expired" ->
@@ -269,7 +269,7 @@ final class LivePreview extends Previews.Card {
                                                 "stream_unavailable",
                                                 "media_unavailable",
                                                 "decode_failed" ->
-                                        "카메라에서 영상을 받지 못했습니다. 연결과 스트림을 확인하세요.";
+                                        "영상 데이터를 받지 못했습니다. 연결과 스트림을 확인하세요.";
                                 default -> a.error(e);
                             }
                             : a.error(e);

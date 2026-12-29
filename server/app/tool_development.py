@@ -24,8 +24,8 @@ SDK_BOUNDARY = (
     "tool_call when deferred. Do not reinstall for the other chat. Respect disabled links, "
     "runner access and execution approvals. Temporary and session scopes stay local. "
     "For scope=session, linked_channels=[] is normal. Reuse across turns via execution search and tool_call in the same session. "
-    "For timed on/off requests use one supported device-side action. A model sleep cannot guarantee cleanup. "
-    "Keep device and service actions (e.g. camera status, movement, snapshot and live view) in tools. "
+    "Keep domain actions and workflows in skills. Put short shared instructions for a skill's tools in references/tool-usage.md "
+    "(up to 1000 characters, no secrets). Keep detailed exceptions in separate references. "
     "In general chats choose Python or Node.js JavaScript yourself from requirements, dependencies and runtime. "
     "Set language=python or javascript. JS: export async function run(args) or run(job,operation); await operation(name,args). "
     "General chats need no Ubuntu connection for development. For missing dependencies collect packages={pip:[],npm:[],apt:[]} with pinned versions where possible. "
@@ -35,17 +35,14 @@ SDK_BOUNDARY = (
     "For package_environment_missing, report the missing environment and use the normal approval flow on a fresh interactive request. Never silently retry a job. "
     "On package_install_declined stop. Do not infer a user refusal from a missing grant or retry automatically. "
     "Only use synthetic examples. After build use verify_live with the returned tool_id, version and test_index (0-based) "
-    "for safe public read-only tests or temporary SDK data. Never probe personal information, accounts, device commands or external writes. "
+    "for safe public read-only tests or temporary SDK data. Never probe personal information, accounts, live actions or external writes. "
     "For effects perform the requested real action once via run. Report synthetic, partial and actual results separately. "
     "Explain unresolved errors and remedies in chat, ask only for missing user decisions. "
     "Check search and requests for SDK contracts and connections. Prefer supported "
     "Python packages already allowed in this runtime. Pass only approved package digests from requests.packages in wheels for build. Never fetch packages in a job. Judge reuse by purpose and inputs/outputs, not names. "
     "The read-only 설정 → Tool 및 Secret → Gateway SDK shows SDK details and policies. Use requests for the current channel. SDKs ship with Gateway. Report missing capabilities; do not request development in chat. "
-    "Check requests.tool_modules for built-in tool imports (no wheel). If av and PIL are listed, use them "
-    "in the Python tool for RTSP decoding and JPEG encoding. With gateway.network live=true, use target_field and read declared secret_fields via "
-    "gateway.secret fields locally, percent-encode credentials in memory only, suppress library logs and never "
-    "return URLs or raw exceptions. Use av.open with TCP, bounded open/read timeouts, one decoder thread, "
-    "frame.to_image() and a bounded JPEG attachment or general gateway.preview. Mock live=false. "
+    "Check requests.tool_modules for built-in imports. For gateway.network use approved targets and declared secret_fields. "
+    "Never log credentials or return sensitive URLs or raw exceptions. Bound connection and read timeouts. Mock live=false. "
     "Publish JPEG frames up to 60fps with gateway.preview, never return frames to the model. "
     "Use stream {label,tool_id,version,arguments} in .marui.json cards. "
     "Never include top-level error in expected results. Keep negative cases using ok=false and a safe reason "
@@ -121,7 +118,7 @@ SKILL_GUIDE = skill_authoring.CHAT + " " + (
 def guidance(specs, *, registered=False):
     names={s["name"] for s in specs or ()}
     rules=["Use a suitable visible tool directly. Never infer a missing capability from shell contents. "
-           "Prefer a supported local timer for timed operations. Verify final state and report unconfirmed effects. "
+           "Verify required stop conditions before starting. Verify final state and report unconfirmed effects. "
            "Separate missing permissions, disconnected channels, unsupported operations and pending approval. "
            "General chats ask once per tool declaring configured SDKs (default: file or network). Approval follows the key across chats. Vault consent remains separate. Batch synthetic cases. Do not retry denied or expired approvals. "
            "For queued work use the existing job/card. Never replay uncertain effects. On tool_sdk_repair_ready report the offline fix, stop and check outcomes before any new user-requested execution."]
@@ -138,7 +135,7 @@ def guidance(specs, *, registered=False):
         rules.append(tool_library.EXECUTION_SEARCH + " For on_demand use tool_call with top-level tool_id, "
                      "version and nested arguments. Refresh stale versions once. Correct the listed request fields "
                      "when detail.stage=request_validation and detail.executed=false. Check missing and invalid "
-                     "fields before blaming the device or credentials. Preserve all approvals.")
+                     "fields before diagnosing a target or credential failure. Preserve all approvals.")
     if "tool_develop" in names:
         rules.extend((SDK_BOUNDARY, SOURCE_GUIDANCE, secret_contract.GUIDE, skill_authoring.GUIDE))
         if any(SKILL_GUIDE in s.get("description","") for s in specs):

@@ -36,7 +36,7 @@ Do not retry quota exhaustion, authorization failures or ambiguous results. The 
 the bound account. Form a standalone public question, at most 400 chars.
 Never transmit private context, identifiers, credentials, raw errors, other service results or attachments.
 {"action":"retry","reason":"...","step":1} retries one failed step exactly. Only for transient failures
-of safe reads. Never retry approval denials, limits, writes, device commands, ambiguous execution or
+of safe reads. Never retry approval denials, limits, writes, external actions, ambiguous execution or
 already successful operations. Non-research execution changes require renewed user approval.
 {"action":"revise","reason":"...","step":0,"request":"...","after":[1],"mode":"analysis"}
 adds a tool-free reasoning step (0), substitutes a failed step or changes a pending step (its number).

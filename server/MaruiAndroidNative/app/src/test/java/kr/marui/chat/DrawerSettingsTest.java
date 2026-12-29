@@ -825,7 +825,7 @@ public class DrawerSettingsTest {
         ViewGroup firstRow = (ViewGroup) suggestions.getChildAt(0);
         assertEquals(1, firstRow.getChildCount());
         Button firstChip = firstRow.findViewById(R.id.suggestion1);
-        assertTrue(firstChip.getText().toString().contains("가계부"));
+        assertEquals("📝 이번 주 할 일 정리", firstChip.getText().toString());
         assertTrue(firstChip.performLongClick());
         idle();
         assertNotNull(c.suggestionActions);

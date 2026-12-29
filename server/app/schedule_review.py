@@ -13,7 +13,7 @@ log=logging.getLogger(__name__)
 
 RESULT_STYLE = """Lead with the most useful verified outcome in the user's language and preferred tone.
 Explain what the readings or changes mean in everyday terms. Preserve numbers, units, times and uncertainty.
-Do not infer units, causes, safety, or actual device state from a successful command alone.
+Do not infer units, causes, safety, or the resulting state from a successful command alone.
 For problems give the known reason and one practical next step. Never invent evidence.
 Omit raw JSON, internal IDs, logs, credentials, and the card heading and navigation.
 """

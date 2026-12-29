@@ -2575,7 +2575,7 @@ def test_app_delegation_removed_from_defaults_and_runtime(tmp_path):
     from app import chat_plan, schedules, schedule_contract
     from app.general_context import GeneralContextStore
     current, = [line for line in SHARED_RULES if "사용자가 미래 작업을 맡기면" in line]
-    prior = current.replace("알림·AI·도구", "알림·AI·서비스·도구").replace("일반 대화에서", "일반·Instant에서").replace("연결 도구나 Gateway", "마루이 앱 예약은 모든 동작·시각을 한 요청으로 전달하고 앱에서 필요한 루틴과 시각을 모두 등록·확인한다. 연결 도구나 Gateway")
+    prior = current.replace("사용자가 지정한 실행 경로를 우선한다.", "스마트홈은 사용자가 지정한 경로를 우선한다.").replace("알림·AI·도구", "알림·AI·서비스·도구").replace("일반 대화에서", "일반·Instant에서").replace("연결 도구나 Gateway", "마루이 앱 예약은 모든 동작·시각을 한 요청으로 전달하고 앱에서 필요한 루틴과 시각을 모두 등록·확인한다. 연결 도구나 Gateway")
     context = GeneralContextStore(tmp_path)
     prefix = "개인 문구\n\n" + SHARED_HEADING + "\n\n"
     for original in (prior, current):

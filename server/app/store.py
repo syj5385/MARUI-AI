@@ -179,7 +179,7 @@ class Store:
                     document_files.publish(self, context.scope(owner_id), {name: raw}, {name: updated})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
                            (owner_id, revision))
-        if "general-only-guidance-v1" not in revisions:
+        if "skill-scoped-guidance-v1" not in revisions:
             context = self.general_context
             for name in (gc.AGENTS, *gc.INSTRUCTION_DOCUMENTS):
                 raw = context.markdown(owner_id, name)
@@ -195,7 +195,7 @@ class Store:
                 if content != raw:
                     document_files.publish(self, context.scope(owner_id), {name: raw}, {name: content})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
-                           (owner_id, "general-only-guidance-v1"))
+                           (owner_id, "skill-scoped-guidance-v1"))
         pending = dict(SHARED_REVISIONS)
         for item in applied:
             pending.pop(item["revision"], None)

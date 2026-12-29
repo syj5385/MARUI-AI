@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from cryptography.fernet import InvalidToken
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import skill_versions, vault, tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
+from . import skill_format, skill_versions, vault, tool_capabilities, skill_files, tool_history, tool_policy, tool_schema, tool_files, tool_runtime
 from .sheets_mcp_client import SheetsMcpError
 from .recurrence import Recurrence
 from .store import digest, encoded, uid, utc
@@ -182,6 +182,7 @@ async def agent_choices(db,owner,sid):
         if not secret(link["target"]):
             links.setdefault(link["tool_id"],[]).append(link["target"])
     items=[]
+    described=set()
     for script,state,channel in await allowed(db,owner,sid):
         if state=="failed":
             continue
@@ -191,6 +192,10 @@ async def agent_choices(db,owner,sid):
                           description=entry.get("description","")[:700],schema=entry["input_schema"],
                           operations=entry.get("operations",[]),target_field=target,
                           targets=links.get(script.tool_id,[]) if target and channel == "general" else []))
+        # A schedule list may contain many operations from one package.
+        if script.skill["id"] not in described and (usage := skill_format.tool_usage(script)):
+            items[-1]["skill_usage"] = usage
+            described.add(script.skill["id"])
     return items
 
 

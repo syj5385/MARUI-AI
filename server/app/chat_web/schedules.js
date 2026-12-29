@@ -163,7 +163,7 @@
     const paused = item.status === "paused";
     const repeat = item.repeat && item.repeat !== "once";
     const toolName = item.tool_name || item.tool?.tool_id;
-    const source = toolName === "smartthings_home" ? "스마트싱스" : toolName || labels[item.kind] || "예약";
+    const source = toolName || labels[item.kind] || "예약";
     const due = Date.parse(item.next_run_at || item.at) || 0;
     Object.assign(box.dataset,{schedule:item.schedule_id, sid:item.session_id, full, due,
       status:item.status, summary:source+" · "+(repeat ? item.repeat_label+" 반복" : "1회 실행")});

@@ -5,6 +5,14 @@ from app.sheets_mcp_client import SheetsMcpError
 def candidate():
     raw=copy.deepcopy(spec.CONTRACT)
     raw.pop('kinds')
+    # Existing user tools retain their declared field even if the SDK example changes.
+    field = raw["target_field"]
+    raw["target_field"] = "device"
+    schema = raw["input_schema"]
+    schema["properties"]["device"] = schema["properties"].pop(field)
+    schema["required"] = ["device"]
+    for test in raw["tests"]:
+        test["input"]["device"] = test["input"].pop(field)
     return dict(raw, name="device_check",description="Check device",source="""def run(job,operation):
     if not operation('gateway.network')['live']:
         return {'ok':operation('gateway.secret',field='password')['value']=='synthetic-fixture'}

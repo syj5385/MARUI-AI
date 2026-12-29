@@ -2056,19 +2056,7 @@ const interactiveErrors = {
   invalid_secure_input:"입력 형식을 확인한 뒤 보안 입력을 다시 열어 주세요.",
   secure_transport_required:"HTTPS 연결이 필요합니다.",
   skill_operation_denied: "키 권한과 대화에 연결된 스킬을 확인하세요.",
-  sheet_capacity_unknown: "거래원장의 전체 행 수를 확인하지 못해 저장을 중단했습니다.",
-  sheet_expansion_permission_denied: "행을 추가할 권한이 없습니다. Sheets 연결과 문서 편집 권한을 확인하세요.",
-  sheet_expansion_failed: "거래원장에 빈 행을 확보하지 못했습니다. 시트 크기와 마지막 행을 확인하세요.",
-  sheet_expansion_api_error: "Sheets 응답 오류로 행 추가 여부를 확인할 수 없습니다. 거래는 쓰지 않았습니다.",
-  sheet_expansion_unavailable: "현재 Sheets 연결에서 행 추가를 사용할 수 없습니다. 연결과 지원 기능을 확인하세요.",
-  sheet_write_permission_denied: "시트 쓰기 권한을 확인하세요. 같은 초안의 저장 상태를 먼저 확인하세요.",
-  sheet_write_api_error: "Sheets 응답 오류로 저장 여부가 불확실합니다. 같은 초안에서 먼저 확인하세요.",
-  sheet_period_mismatch: "거래일과 장부의 회계 기간이 다릅니다. 날짜와 문서를 확인하세요.",
-  invalid_amount: "금액을 1원부터 10억원 사이의 정수로 입력하세요.",
   card_state_conflict: "다른 화면에서 변경했습니다. 새로고침 후 확인하세요.",
-  draft_expired: "초안이 만료됐습니다. 수정 후 다시 확인하세요.",
-  write_needs_verification: "저장 여부 확인이 필요합니다. 같은 초안에서 다시 확인하세요.",
-  draft_needs_verification: "시트에서 거래를 찾지 못했습니다. 중복 방지를 위해 다시 쓰지 않았습니다.",
   runner_disconnected: "이 대화의 Ubuntu runner 연결을 확인하세요.",
   preview_stream_unavailable: "영상 소스, runner의 외부 네트워크 설정 및 FFmpeg 설치를 확인하세요.",
   preview_busy: "현재 실행 중인 작업이나 영상이 있습니다.",
@@ -2217,16 +2205,16 @@ function appendInteractiveControls(entry, file, frame) {
     const turnPath = file.url.split("/artifacts/")[0];
     const jobsPath = turnPath.split("/turns/")[0] + "/tool-jobs/";
     const messages = {
-      credential_required:"이 도구에 연결한 카메라 계정이 없습니다. 설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리에서 도구와 대상 IP를 연결하세요.",
+      credential_required:"이 도구에 연결한 영상 소스 계정이 없습니다. 설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리에서 도구와 대상을 연결하세요.",
       vault_review_required:"도구나 계정이 변경됐습니다. 설정 → Tool 및 Secret → Secret 및 Key → 도구 연결 관리에서 연결을 확인하세요.",
-      authentication_failed:"카메라가 인증을 거절했습니다. 카메라 전용 계정을 확인하세요.",
+      authentication_failed:"인증에 실패했습니다. 연결된 계정을 확인하세요.",
       approval_policy_denied:"실행 승인 규칙에서 이 도구를 차단했습니다.",
       tool_version_changed:"도구 버전이 변경됐습니다. 최신 도구로 새 카드를 요청하세요.",
-      invalid_target:"카메라의 사설 IPv4 주소를 확인하세요.",
+      invalid_target:"영상 소스 주소를 확인하세요.",
       player_context_expired:"이전 대화 맥락의 카드입니다. 현재 대화에서 새 영상 카드를 요청하세요.",
-      no_frame:"카메라에서 영상이 도착하지 않았습니다.",
+      no_frame:"영상 데이터가 도착하지 않았습니다.",
       decode_failed:"영상 신호를 해독하지 못했습니다. 스트림을 확인하세요.",
-      stream_unavailable:"카메라에 연결하지 못했습니다. 주소, 스트림과 RTSP 설정을 확인하세요.",
+      stream_unavailable:"영상 소스에 연결하지 못했습니다. 주소와 스트림 설정을 확인하세요.",
       timeout:"영상 연결 시간이 지났습니다.",
       media_unavailable:"영상 전송이 중단됐습니다.",
       approval_expired:"재생 확인 시간이 지났습니다. 다시 시도하세요.",
@@ -2267,7 +2255,7 @@ function appendInteractiveControls(entry, file, frame) {
         if(ok==="expired") throw {code:"approval_expired"};
         if(!ok || controller.signal.aborted) {status.textContent="재생을 취소했습니다.";return;}
         close.hidden = false;
-        status.textContent = "카메라 연결 중…";
+        status.textContent = "영상 연결 중…";
         const receipt=await api(file.url+"/player/start","POST",{nonce:info.nonce,approve:true,remember:ok==="auto"});
         job=receipt.job_id;
         let previous, last=Date.now();
@@ -2288,7 +2276,7 @@ function appendInteractiveControls(entry, file, frame) {
             last=Date.now();
             status.textContent="실시간 재생 중 · 무음";
           } else if(data.status==="queued") status.textContent="도구 실행 대기 중…";
-          else if(["running","preparing","ready"].includes(data.status)) status.textContent="카메라 연결 중…";
+          else if(["running","preparing","ready"].includes(data.status)) status.textContent="영상 연결 중…";
           else {
             finished=true;
             if(data.error && data.status!=="cancelled") throw {code:data.error};
@@ -3213,7 +3201,7 @@ function showExpiredReviews(article, turn) {
       actions.replaceChildren();
       if (!done) button("새 재승인 카드 열기", "open");
     }
-    const success = "계정 연결만 갱신했습니다. 이전 작업은 실행하지 않았습니다. 기기 제어 등은 별도로 요청하세요.";
+    const success = "계정 연결만 갱신했습니다. 이전 작업은 실행하지 않았습니다. 실행하려면 다시 요청하세요.";
     async function decide(action) {
       for (const control of actions.children) control.disabled = true;
       try {
@@ -3499,7 +3487,7 @@ function clearTranscript() {
 {
   const HOME_SUGGESTIONS_KEY = "marui-home-suggestions-v1";
   const DEFAULT_HOME_SUGGESTIONS = [
-    { label: "📊 이번 달 가계부 요약", prompt: "이번 달 가계부 내역을 요약해 줘." },
+    { label: "📝 이번 주 할 일 정리", prompt: "이번 주 할 일을 우선순위별로 정리해 줘." },
     { label: "📅 오늘 일정 · 예약 확인", prompt: "오늘 예정된 일정과 예약 내역을 알려줘." },
     { label: "🖥️ Ubuntu Runner 상태", prompt: "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘." },
   ];
@@ -4226,7 +4214,7 @@ function approvalPermissions(operations) {
 }
 const approvalFields = new Map(Object.entries({
   action:"작업",operation:"동작",account:"입력 계정",device:"기기",device_id:"기기 ID",target:"대상",name:"이름",
-  path:"경로",file:"파일",filename:"파일명",mode:"모드",temperature:"온도",power:"전원",
+  path:"경로",file:"파일",filename:"파일명",mode:"모드",
   document:"문서",value:"값",channel:"채널",method:"요청 방식"
 }));
 function approvalField(key) {

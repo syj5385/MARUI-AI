@@ -205,7 +205,7 @@ async def test_clone_key_copies_all_state_reencrypts_vault_and_seeds_bootstrap(t
         assert link["target"] == "livingroom-hub"
         assert link["mode"] == "auto"
         assert link["review"] is False
-        resolved = await vault.resolve(db, dst_owner, dst_scripts[0], {"device": "livingroom-hub"}, "general")
+        resolved = await vault.resolve(db, dst_owner, dst_scripts[0], {dst_scripts[0].entry["target_field"]: "livingroom-hub"}, "general")
         assert resolved["ask"] is False
         assert resolved["item"] == dst_vault_row["id"]
     finally:
