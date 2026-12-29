@@ -37,6 +37,7 @@ no_interrupt_event = set()
 approval_turns = {}
 tool_threads = set()
 dynamic_tool_names = {}
+search_descriptions = {}
 memory_section_guidance = set()
 
 
@@ -271,6 +272,7 @@ for line in sys.stdin:
     elif method in {"thread/start", "thread/fork", "thread/resume"}:
         if method != "thread/resume":
             inherited_tools = dynamic_tool_names.get(thread)
+            inherited_search = search_descriptions.get(thread, "")
             new = uuid.uuid4().hex
             threads[new] = list(threads.get(thread, ()))
             thread = new
@@ -278,6 +280,8 @@ for line in sys.stdin:
                 assert params["dynamicTools"][0]["type"] == "function"
                 tool_threads.add(thread)
                 for spec in params["dynamicTools"]:
+                    if spec["name"] == "tool_search":
+                        search_descriptions[thread] = spec["description"]
                     if (spec["name"] == "markdown_document" and
                             "read_section(path, section_id, expected_revision)" in spec["description"]):
                         memory_section_guidance.add(thread)
@@ -287,6 +291,7 @@ for line in sys.stdin:
             elif inherited_tools:
                 tool_threads.add(thread)
                 dynamic_tool_names[thread] = inherited_tools
+                search_descriptions[thread] = inherited_search
         else:
             threads.setdefault(thread, [])
         thread_instructions[thread] = params.get("developerInstructions") or ""
@@ -315,7 +320,9 @@ for line in sys.stdin:
                 key_skills[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Use a suitable visible tool directly."):
                 if "tool_search" in dynamic_tool_names.get(thread, ()):
-                    assert "JSON.parse(raw)" in instruction and "detail.executed=false" in instruction
+                    search_help = search_descriptions.get(thread, "") + "\n" + instruction
+                    assert search_help.count("JSON.parse(raw)") == 1
+                    assert "detail.executed=false" in instruction
                 if "tool_develop" in dynamic_tool_names.get(thread, ()):
                     assert "search before build" in instruction
             elif instruction.startswith("Gateway general session instructions editor"):

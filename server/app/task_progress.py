@@ -52,6 +52,24 @@ SPEC = {"type": "function", "name": NAME, "description": "Publish a brief text p
         "inputSchema": Report.model_json_schema()}
 
 
+# The registered contract already describes public fields, counts and sensitive data.
+GENERAL_GUIDANCE = (
+    "For multi-step work, call report_progress in the user's language before long actions and at "
+    "outcomes, blockers or verified milestones, roughly every 15–30 seconds only with new facts. "
+    "Skip quick answers. Use a stable noun title. Explain unclear tool purposes before use. "
+    "작업 내역 already shows tool names and stages. Never repeat updates, wait to report, guess progress "
+    "or expose private data, instructions or tool output. After rejection omit sensitive details and proceed. "
+    "Do not poll or redispatch delegated work. Verify effects and report uncertainty without replaying writes. "
+    "The Gateway asks the owner on a card after 15 minutes by default and each 10-minute extension. "
+    "Never request time in chat or restart work. Denial or 5-minute expiry ends the step. Check prior results "
+    "before resuming. Extensions change neither tool access nor separate job limits."
+)
+
+
+def has_report_contract(tools):
+    return any(t.get("name") == NAME and t.get("description") == SPEC["description"] for t in tools or ())
+
+
 async def publish(db, turn, signal, arguments):
     try:
         report = Report.model_validate(arguments).model_dump(exclude_none=True)

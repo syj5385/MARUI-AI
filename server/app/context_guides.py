@@ -8,7 +8,20 @@ TOPICS = json.loads(Path(__file__).with_name("guide_topics.json").read_text(enco
 BY_LINE = {fingerprint: name for name, lines in TOPICS.items() for fingerprint in lines}
 
 
-def split(raw, *, keep=()):
+# Only complete reviewed default lines covered elsewhere in this general turn.
+# A locally edited line, even with the same beginning, must survive.
+RUNTIME_RULES = {
+    "71537eb8ad62080ff691f42f33626cf634f05a5a244f3289f79c4262965e2dba": "progress",
+    "99918254a949297c3b88903aae58b7e1ff4f4d6d742ef6d06de2a46622d81ca6": "reply",
+    "b709febccafb9c0ca86b5f00b828796cc205b9d855527d4742c11b5df3a037db": "reply",
+    "f534193c067e8dd0e944b9fa1bca96804df643ce7f3514df06b7b248cc02fcb7": "language",
+    "964c9f922f8ad5a7ba42ea50ea78a5f68e4e5066ff2f6f512d3f49bba4ab95f3": "lookup",
+    "e1f0255f2ed09652ec500cad912578b78d90c0604cdd9811b940b868136000a8": "sections",
+    "ddd9b19e5c1f92c2c9a5899e69d85f41a80e63503c5f884fa2bf317915e6f385": "order",
+}
+
+
+def split(raw, *, keep=(), covered=()):
     parts = {}
     core = []
     fenced = None
@@ -18,7 +31,10 @@ def split(raw, *, keep=()):
             marker = text.lstrip()[:3]
             if not fenced or marker == fenced:
                 fenced = None if fenced else marker
-        name = None if fenced else BY_LINE.get(digest(text))
+        fingerprint = None if fenced else digest(text)
+        if RUNTIME_RULES.get(fingerprint) in covered:
+            continue
+        name = BY_LINE.get(fingerprint)
         if name and name not in keep:
             parts.setdefault(name, []).append(line)
         else:
@@ -30,7 +46,22 @@ def prepare(turn, raw, tools):
     if not any(s["name"] == "markdown_document" and
                "guide" in s["inputSchema"]["properties"]["action"]["enum"] for s in tools or ()):
         return raw
-    core, parts = split(raw, keep=("schedule", "notifications") if turn.get("automation_kind") else ())
+    covered = set()
+    if turn.get("_lean"):
+        from . import markdown_edit, reply_preferences, task_progress
+        help_text = markdown_edit.document_help(tools)
+        # general_base_messages supplies the discovery order and the lookup fallback.
+        covered.update(("order", "lookup"))
+        if all(rule in help_text for rule in (markdown_edit.SECTION_GUIDANCE, markdown_edit.SECTION_WRITING)):
+            covered.add("sections")
+        if turn.get("memory_write_guidance"):
+            covered.add("language")
+        if reply_preferences.PREFERENCE.format(channel="general chat") in turn.get("phase_guidance", ""):
+            covered.add("reply")
+        if task_progress.has_report_contract(tools):
+            covered.add("progress")
+    core, parts = split(raw, covered=covered,
+                        keep=("schedule", "notifications") if turn.get("automation_kind") else ())
     if turn.get("_card_protocol"):
         parts["cards"] = parts.get("cards", "") + "\n" + turn["_card_protocol"]
     if turn.get("_plan_protocol") and not turn.get("plan_mode") and not turn.get("repair_reason"):

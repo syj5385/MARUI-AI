@@ -128,11 +128,15 @@ def guidance(specs, *, registered=False):
     if "tool_secure_input" in names:
         rules.append("Use tool_secure_input with exact tool_id, version and stable target. Default tool fields persist without probing. In General request temporary file passwords with binding=attachment and the exact attachment_ref plus tool_id, version, target. This also works for existing password-only file input tools. Never silently reuse a permanent password on a new upload. For non-file temporary fields declared binding=session use that binding and public target. Only one temporary scope per tool. Configure any permanent fields of a mixed tool in settings. Require fresh approval every use, no schedules and no transfer to forks. Temporary secrets expire with the file or chat history. For temporary_secret_required request secure input, never a vault link. For temporary_secret_expired check source availability and do not auto-retry. Stop at the card. On save, Gateway resumes the original pending request once, subject to existing approvals. The linked tool can use gateway.file.input on the original attachments. For a later user-requested retry of unfinished protected Excel work with no new upload, check outcomes and list user attachments. Pass only attachment_ref to tool_secure_input. For awaiting_user stop at the new card, even for earlier uploads. For attachment_binding_required confirm a candidate and retry with tool_id, version, target, binding=attachment and the same ref. On attachment_tool_required find a compatible tool. Never ask for re-upload merely for missing credentials. Only for selected describe and invoke the returned tool with its exact target and file, subject to fresh approval. Do not reinstall or repeat completed effects. For permanent account changes, direct the user to 설정 → Tool 및 Secret → Secret 및 Key → 비밀값 목록. Saving there alone never links or authenticates. Use 도구 연결 관리 for new links or edits. An expired tool cannot be reapproved. Use 사용 현황 for last use and schedules. No secret in forms, shell, model inputs, files or logs. Never claim the user authenticated merely because a card exists.")
     if "tool_search" in names:
-        rules.append(tool_library.JSON_RESULTS)
+        search_help = next(s.get("description") or "" for s in specs if s["name"] == "tool_search") if registered else ""
+        if tool_library.JSON_RESULTS not in search_help:
+            rules.append(tool_library.JSON_RESULTS)
         rules.append("When offered, scope=session tools default to on_demand in this conversation, including after secure input. "
                      "Do not reinstall. tool_not_found: refresh search once. tool_session_mismatch: use the original chat. "
                      "tool_not_allowed: stop and explain the access restriction. Confirm success from the actual result.")
-        rules.append(tool_library.EXECUTION_SEARCH + " For on_demand use tool_call with top-level tool_id, "
+        if tool_library.EXECUTION_SEARCH not in search_help:
+            rules.append(tool_library.EXECUTION_SEARCH)
+        rules.append("For on_demand use tool_call with top-level tool_id, "
                      "version and nested arguments. Refresh stale versions once. Correct the listed request fields "
                      "when detail.stage=request_validation and detail.executed=false. Check missing and invalid "
                      "fields before diagnosing a target or credential failure. Preserve all approvals.")

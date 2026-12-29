@@ -25,12 +25,10 @@ MEMORY_LOOKUP = (
     "or body. A failed or incomplete search does not establish absence. " + SEARCH_QUERY_GUIDANCE
 )
 TOOL_DISCOVERY_ORDER = (
-    "When a request needs shared memory and tool discovery, use tool_search with the exact tool name "
-    "alongside independent memory reads or searches when the name is already known. "
-    "Submit both in one parallel batch when supported. "
-    "When the tool name is unknown and memory might identify it, consult memory first, then search "
-    "for the exact tool name in the section or excerpt or use its shortest distinctive service name. "
-    "Use the normal tool discovery flow if memory does not identify the tool."
+    "For needed tools, reuse suitable visible tools or this turn's complete matches without searching. "
+    "For a matching ID missing its schema use tool_describe. Only search for unresolved needs. "
+    "If memory may identify an unknown tool, consult memory first. Otherwise batch needed tool_search "
+    "alongside independent memory reads or searches when supported."
 )
 SECTION_ACTIONS = ("outline", "read_section")
 SECTION_GUIDANCE = (
