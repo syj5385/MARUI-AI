@@ -256,6 +256,12 @@ public class WindowsViewTests
             folder.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Flush();
             Assert.Equal(2, Find<TextBlock>(drawer).Count(t => t.Text == "고정 대화"));
+            Snapshot(drawer, "drawer-expanded");
+            var picked = "";
+            drawer.SessionSelected += id => picked = id;
+            Find<Button>(drawer).Last(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="고정 대화")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("demo",picked);
             chat.ConfigureEnvironment(new(), new(), false,
                 Obj("defaults", Obj("name", "마루이", "address", "사용자", "personality", "친절하게")));
             Flush();
@@ -646,6 +652,65 @@ public class WindowsViewTests
             Snapshot(surface, "thread-900");
             Assert.Same(question, Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘."));
             surface.Children.Clear();
+            surface.Width = 390;
+            surface.Height = 844;
+            var composer = new ChatPaneControl(app);
+            surface.Children.Add(composer);
+            Flush();
+            var draftField = (TextBox)composer.FindName("PromptBox");
+            draftField.Text = "첨부 확인";
+            for (int i=1;i<=3;i++)composer.AddPreparedAttachment(new LocalAttachment { Name=$"자료{i}.txt", Kind="file", SizeBytes=1, Bytes=new byte[]{65} });
+            Flush();
+            var pending = (WrapPanel)composer.FindName("AttachmentsHost");
+            Assert.Equal(3, pending.Children.Count);
+            composer.AddPreparedAttachment(new LocalAttachment { Name="자료4.txt", Kind="file", SizeBytes=1, Bytes=new byte[]{66} });
+            Flush();
+            Assert.Equal(2,pending.Children.Count);
+            Assert.Contains(Find<TextBlock>(pending), b=>b.Text=="자료1.txt");
+            Snapshot(surface,"draft-files");
+            ClickChip(Find<Button>(pending).Single(b=>Equals(b.Content,"+3")));
+            Assert.Equal(5,pending.Children.Count);
+            ClickChip(Find<Button>(pending).First(b=>Equals(b.ToolTip,"첨부 해제")));
+            Assert.Equal(3,pending.Children.Count);
+            Assert.Equal("첨부 확인",draftField.Text);
+            surface.Children.Clear();
+            var sampleFiles=new[]{Obj("name","결과.pdf","url","/first"),Obj("name","결과.pdf","url","/second")};
+            var chosenDownload="";
+            var list=new DownloadList((name,url)=>{chosenDownload=url;return Task.CompletedTask;});
+            list.Update(sampleFiles);
+            surface.Children.Add(list);
+            Flush();
+            var disclosure=Find<Button>(list).Single(b=>Equals(b.Content,"첨부 파일"));
+            Assert.Single(Find<Button>(list),b=>b.IsVisible);
+            ClickChip(disclosure);
+            ClickChip(Find<Button>(list).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="결과.pdf (2번째 파일) 다운로드"));
+            Assert.Equal("/second",chosenDownload);
+            surface.Children.Clear();
+            using(var card = new HtmlCardControl(gateway,theme,Obj("name","확인용"),sampleFiles))
+            {
+                surface.Children.Add(card);
+                Flush();
+                var button=Find<Button>(card).Single(b=>Equals(b.Content,"첨부 파일"));
+                ClickChip(button);
+                card.UpdateFiles(sampleFiles.Append(Obj("name","추가.txt","url","/third")));
+                Flush();
+                Assert.Same(button,Find<Button>(card).Single(b=>Equals(b.Content,"첨부 파일")));
+                Assert.True(Find<Button>(card).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="추가.txt 다운로드").IsVisible);
+                ClickChip(button);
+                Assert.DoesNotContain(Find<Button>(card),b=>b.IsVisible&&System.Windows.Automation.AutomationProperties.GetName(b).EndsWith("다운로드"));
+                surface.Children.Clear();
+            }
+            using (var broken = new HtmlCardControl(gateway, theme, Obj("name","잘못된 경로","url","/invalid")))
+            {
+                surface.Children.Add(broken);
+                Flush();
+                var retry = Find<Button>(broken).Single(b=>Equals(b.Content,"다시 시도"));
+                Assert.True(retry.IsVisible);
+                ClickChip(retry);
+                Assert.True(retry.IsVisible);
+                Assert.Single(Find<Button>(broken), b=>Equals(b.Content,"다시 시도"));
+                surface.Children.Clear();
+            }
             CheckTrayNotifications(app, theme, Flush);
         }
         finally

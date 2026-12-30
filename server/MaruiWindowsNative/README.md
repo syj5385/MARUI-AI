@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- Up to three draft files stay visible. For larger drafts use the +N button to see the rest. A single 첨부 파일 button expands downloads below each visualization. Duplicate names show their order. Chip editing and chat renaming use themed dialogs.
+
 - Settings keep edited notification values available for retry. Saving merges edited fields into the latest settings. Vault search shows compact rows with account-specific edit and delete actions.
 
 - General settings show the reasoning levels offered by each model. Storage separates conversation deletion and attachment cleanup. Open feedback to browse older reports and write a public suggestion inside the app.

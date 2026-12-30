@@ -117,11 +117,8 @@ internal sealed class ArtifactActions : StackPanel
         var tool = Child(challenge, "tool");
         var temporary = challenge["temporary"] is JsonObject;
         var accounts = Rows(challenge, "items");
-        var form = new StackPanel { Margin = new Thickness(18) };
-        var dialog = new Window { Title = "보안 입력", Width = 420, MaxHeight = SystemParameters.WorkArea.Height * .85,
-            SizeToContent = SizeToContent.Height, Owner = Window.GetWindow(this), WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = ThemeManager.ToBrush(_theme.Current.BgBase),
-            Content = new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+        var form = new StackPanel();
+        var dialog = MaruiDialog.Create(Window.GetWindow(this),"보안 입력",form,out var buttons,420);
         dialog.SourceInitialized += (_, _) => CaptureGuard.Protect(dialog);
         dialog.Closing += (_, e) => e.Cancel = !form.IsEnabled;
         var entry = new StackPanel();
@@ -159,7 +156,8 @@ internal sealed class ArtifactActions : StackPanel
         form.Children.Add(status);
         var confirm = new Button { Content = temporary ? "임시 연결하고 계속" : "저장하고 이어서 진행",
             Style = (Style)FindResource("PlainTextButtonStyle") };
-        form.Children.Add(confirm);
+        buttons.Children.Add(MaruiDialog.Button("취소",dialog.Close));
+        buttons.Children.Add(confirm);
         bool sent = false;
         confirm.Click += async (_, _) =>
         {
@@ -191,7 +189,7 @@ internal sealed class ArtifactActions : StackPanel
                 }
                 body["values"] = values;
             }
-            form.IsEnabled = false;
+            buttons.IsEnabled = form.IsEnabled = false;
             foreach (var box in secrets.Values) box.Clear();
             sent = true;
             try { await _gateway.PostAsync(_path + "/secure/deliver", body); }

@@ -9,19 +9,18 @@ namespace MaruiWindowsNative.App.Controls;
 
 public partial class ChatPaneControl
 {
-    private void AddDownloads(Panel host, List<JsonObject> files)
+    private readonly HashSet<(string Session, string Source)> _expandedDownloads = new();
+
+    private void AddDownloads(Panel host, List<JsonObject> files, string source)
     {
-        var list = new StackPanel { Visibility = Visibility.Collapsed };
-        host.Children.Add(MaruiDialog.Button("첨부 파일", () =>
-            list.Visibility = list.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible));
-        foreach (var file in files)
+        var key = (CurrentSessionId, source);
+        var downloads = new DownloadList(SaveAttachmentAsync, _expandedDownloads.Contains(key), open =>
         {
-            var name = Str(file, "name", "첨부");
-            var button = MaruiDialog.Button(name, async () => await SaveAttachmentAsync(name, Str(file, "url")));
-            button.ToolTip = Str(file, "purpose", name);
-            list.Children.Add(button);
-        }
-        host.Children.Add(list);
+            if (open) _expandedDownloads.Add(key);
+            else _expandedDownloads.Remove(key);
+        });
+        downloads.Update(files);
+        host.Children.Add(downloads);
     }
 
     private async Task SaveAttachmentAsync(string name, string url)
@@ -116,7 +115,7 @@ public partial class ChatPaneControl
                 row.Children.Add(MaruiDialog.Button("실행 취소", () => _ = Send(row, path + "/cancel", null)));
             host.Children.Add(row);
             var files = Rows(job, "files");
-            if (files.Count > 0) AddDownloads(host, files);
+            if (files.Count > 0) AddDownloads(host, files, "job:" + Str(job, "job_id"));
         }
     }
 

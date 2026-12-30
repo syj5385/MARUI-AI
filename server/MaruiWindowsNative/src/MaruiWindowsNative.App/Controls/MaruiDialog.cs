@@ -79,6 +79,9 @@ internal static class MaruiDialog
             AllowsTransparency = true, Background = Brushes.Transparent, SizeToContent = SizeToContent.Height,
             Width = Math.Min(width, work.Width - 24), MaxHeight = work.Height - 28
         };
+        dialog.Resources.MergedDictionaries.Add(new ResourceDictionary {
+            Source = new Uri("pack://application:,,,/MaruiWindowsNative;component/Views/SettingsResources.xaml")
+        });
         dialog.SetResourceReference(Control.FontFamilyProperty, "AppFontFamily");
         dialog.SetResourceReference(Control.FontSizeProperty, "AppFontSize");
         dialog.SetResourceReference(Control.ForegroundProperty, "TextMainBrush");

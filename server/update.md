@@ -9,6 +9,11 @@
 - Settings keep edited notification values available for retry. Saving merges edited fields into the latest settings. Vault search shows compact rows with account-specific edit and delete actions.
 - Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
 
+### Windows phase 8 · Align chat attachments and preserve preview state
+
+- Up to three draft files stay visible. For larger drafts use the +N button to see the rest. A single 첨부 파일 button expands downloads below each visualization. Duplicate names show their order. Chip editing and chat renaming use themed dialogs.
+- Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
+
 ### Windows settings detail pages
 
 - The skill library now has a single tab strip, file previews, review pages and SDK search. Schedule forms use a fixed save footer. Shared alert settings save together, while PC reception stays local. Calendar, inbox, feedback and most settings confirmations stay in the app.
