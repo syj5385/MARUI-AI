@@ -38,7 +38,7 @@ async def test_only_available_packages_expose_guides(server):
     response = await server.put("/v1/skills", headers=KEY, json={"revision":0, "skills":payload})
     assert response.is_success, response.text
     raw = await skill_files.stored_json(db, "first")
-    assert not any(text in service.key_skill_context(raw) for text in ("가계부","스마트홈","RTSP"))
+    assert not any(text in service.key_skill_context(raw) for text in ("# Ledger","# Home devices","RTSP"))
     scripts = list(tool_history.scripts("first", json.loads(raw)))
     assert len(scripts) == 3
     ids = [script.tool_id for script in scripts]
@@ -50,12 +50,12 @@ async def test_only_available_packages_expose_guides(server):
     links = tool_policy.linked_scripts("first",raw,cfg,"general")
     assert not tool_policy.linked_scripts("second",raw,cfg,"general")
     catalog, refs = tool_policy.candidate_catalog(links,cfg)
-    assert "가계부" not in json.dumps(catalog, ensure_ascii=False)
+    assert "# Ledger" not in json.dumps(catalog, ensure_ascii=False)
     dispatch = tool_policy.Dispatch(db,"first","general",cfg,[e["spec"] for e in links.values()],links)
     direct = json.dumps(dispatch.direct,ensure_ascii=False)
-    assert "스마트홈" in direct and "가계부" not in direct and "RTSP" not in direct
+    assert "# Home devices" in direct and "# Ledger" not in direct and "RTSP" not in direct
     ok, summary = await dispatch.call("tool_search",{"query":"Example0"},None)
-    assert ok and ids[0] in summary and "가계부" not in summary
+    assert ok and ids[0] in summary and "# Ledger" not in summary
     ok, detail = await dispatch.call("tool_search",{"query":"Example0","detail":"execution"},None)
     assert ok and json.loads(detail)["tools"][0]["skill_usage"] == guides[0]
     assert "UNRELATED_REFERENCE" not in direct + detail
@@ -70,7 +70,7 @@ async def test_only_available_packages_expose_guides(server):
     async with db.tx():
         await db.run("UPDATE tool_rules SET rules='{}' WHERE owner_id='first'")
     ok, denied = await dispatch.call("tool_describe",{"tool_id":ids[0]},None)
-    assert not ok and "가계부" not in denied
+    assert not ok and "# Ledger" not in denied
 
 
 def test_guide_limits_and_general_instructions():
@@ -85,7 +85,7 @@ def test_guide_limits_and_general_instructions():
                     chat_plan.guidance({"turn_id":"t","plan_mode":True}),
                     tool_development.SPEC["description"], tool_development.guidance([tool_development.SPEC])]
     assert not any(word in text for text in instructions for word in
-                   ("스마트홈","가계부","장부","SmartThings","camera status","device-side","RTSP"))
+                   ("스마트홈","가계부","# Home devices","# Ledger","장부","SmartThings","camera status","device-side","RTSP"))
 
 
 @pytest.mark.asyncio

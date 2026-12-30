@@ -79,3 +79,22 @@ async def test_rule_migrates_once_and_key_setting_survives_rotation_and_restart(
                 await keys.rotate(store, "old")
         finally:
             await store.close()
+
+
+def test_default_markdown_headings_and_user_values(tmp_path):
+    from app.general_context import GeneralContextStore, journal_name
+
+    ctx = GeneralContextStore(tmp_path)
+    ctx.ensure_documents("example")
+    ctx.write_markdown("example", "USER.md", "# User\n\n## User information to retain\n")
+    ctx.remember_document("example", "USER.md", "Use the exact label `책상`.", None)
+    profile = ctx.markdown("example", "USER.md")
+    assert profile.count("## User information to retain") == 1
+    assert "Use the exact label `책상`." in profile
+    ctx.write_markdown("example", "MEMORY.md", "# Memory\n\n## Existing heading\n- Preserve this.\n")
+    ctx.remember("example", "MEMORY", "Use metric units.")
+    memory = ctx.markdown("example", "MEMORY.md")
+    assert "## Existing heading\n- Preserve this." in memory
+    assert "## Facts useful across conversations" in memory
+    ctx.remember("example", journal_name(), "Checked the reports.")
+    assert "## Today's progress" in ctx.markdown("example", journal_name())

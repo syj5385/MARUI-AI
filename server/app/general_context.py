@@ -35,10 +35,17 @@ KNOWLEDGE_DOCUMENTS = tuple(n for n in DEFAULT_DOCUMENTS if n != MEMORY) + INSTR
 KNOWLEDGE_LAYOUT = "2"
 PERSONA = (IDENTITY, SOUL, PROFILE)
 DOCUMENT_TOPICS = dict.fromkeys(("document-user", "preference", "general-preference", "schedule-preference"), PROFILE)
-SECTIONS = {"document-user": "앞으로도 참고할 사용자 정보", "general-preference": "일반 대화에만 적용할 선호",
-            "schedule-preference": "예약 관련 선호",
-            "preference": "공통 선호", "MEMORY": "여러 대화에서 다시 쓸 사실", "decision": "계속 유효한 결정",
-            "progress": "오늘 있었던 일", "decided": "결정한 일", "next": "다음에 이어갈 일"}
+SECTIONS = {
+    "document-user": "User information to retain",
+    "general-preference": "General chat preferences",
+    "schedule-preference": "Scheduling preferences",
+    "preference": "Shared preferences",
+    "MEMORY": "Facts useful across conversations",
+    "decision": "Decisions still in effect",
+    "progress": "Today's progress",
+    "decided": "Decisions",
+    "next": "Next steps",
+}
 KEY_DEFAULTS = Path(__file__).resolve().parents[1] / "docs" / "guideline" / "workspace"
 SHARED_HEADING = "## 필요한 도구가 없을 때"
 # Keep historical revision IDs independent of changes to the new-key template.
@@ -621,7 +628,7 @@ class GeneralContextStore:
             raise MemoryError("protected_document_policy", "Edit permissions in Settings", 403)
         validate_memory_content(updated, source="model", limit=len(updated))
 
-    def remember_document(self, owner_id, name, rule, replaces, *, section="앞으로도 참고할 사용자 정보", check_only=False):
+    def remember_document(self, owner_id, name, rule, replaces, *, section=SECTIONS["document-user"], check_only=False):
         validate_memory_content(rule, source="model")
         current = self.markdown(owner_id, name) or ""
         lines = current.splitlines()
@@ -688,9 +695,7 @@ class GeneralContextStore:
                for value, _ in _entries(line)):
             return _duplicate(replaces)
         if position is None:
-            default_section = ("Facts useful across conversations" if topic == MEMORY
-                               and "## Facts useful across conversations" in lines
-                               else SECTIONS["MEMORY" if topic == MEMORY else "progress"])
+            default_section = SECTIONS["MEMORY" if topic == MEMORY else "progress"]
             insert_entry(lines, section or default_section,
                          _replace_line("- ", "", note, keywords))
         else:

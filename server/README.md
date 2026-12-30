@@ -459,6 +459,8 @@ build·submit의 자동 수정은 제출별로 정의·시험 예시·소스가 
 
 ### 스킬 작성 지침과 기본 템플릿
 
+Write new skill instructions and references in concise English. Keep literal identifiers, quoted values and source labels intact. Replies follow the user's language. The memory language setting still controls new memory text. Default headings for new profile entries, facts and journal progress are in English.
+
 - 도구 개발이 허용된 일반 대화에서는 tool_develop의 action=requests 응답에 skill_template이 제공됩니다. 모델은 이를 참고해 업무에 맞는 문서를 작성합니다. 신규 build·submit의 instructions에는 SKILL.md 전체를 넣습니다. YAML name은 소문자·숫자·하이픈으로 적고 description은 기능과 사용 시점을 설명합니다.
 - 경계값이나 예외에 따라 결정을 내리는 새 실행형 스킬에는 결과 상태 `status`(문자열), 값의 확정 여부 `confirmed`(불리언), 판단 근거 `reason`(문자열)을 출력 규격의 필수 항목으로 선언하도록 안내합니다. 보류·거절·입력 오류에는 확정값을 생략하고 필요하면 `next_action`(문자열)으로 다음 조치를 알려줍니다. 단순 조회와 지침형 스킬에는 이 형식을 강제하지 않습니다.
 - 일반 대화에서 세 필드의 타입과 필수 선언이 모두 맞는 도구는 사용 안내에 결과 전달 방법이 추가됩니다. 확정값은 0도 그대로 전달하며 미확정이면 대안 수량을 추정하지 않습니다. 이 표시로 외부 실행이 승인되거나 실제 저장이 보장되지는 않습니다. 기존 스킬의 코드와 규격은 자동 변경되지 않습니다.
