@@ -486,7 +486,7 @@ public sealed class SettingsWindow : Window
 
         var winToggle = new CheckBox
         {
-            Content = "이 PC에서 Windows 토스트 알림 받기",
+            Content = "이 PC에서 마루이 알림 받기",
             IsChecked = _app.Prefs.NotificationsEnabled,
             Style = (Style)Application.Current.FindResource("ToggleSwitchStyle"),
             Margin = new Thickness(0, 4, 0, 8)
@@ -509,10 +509,13 @@ public sealed class SettingsWindow : Window
             Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        testBtn.Click += (_, _) => _app.Toast.ShowTestToast();
+        testBtn.Click += (_, _) => _app.TrayNotifications.ShowTest();
 
-        sp.Children.Add(MakeCard(t, "Windows 알림 수신 (시스템 트레이)",
-            winToggle, statusText, testBtn));
+        sp.Children.Add(MakeCard(t, "마루이 트레이 알림",
+            winToggle, statusText,
+            new TextBlock { Text = "현재 테마로 화면 오른쪽 아래에 표시됩니다. Windows 알림 센터에는 남지 않습니다.",
+                TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted),
+                Margin = new Thickness(0, 0, 0, 6) }, testBtn));
 
         var serverBox = new StackPanel();
         sp.Children.Add(MakeCard(t, "서버 알림 종류 · 소리 · 방해 금지", serverBox));

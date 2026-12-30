@@ -4,6 +4,13 @@
 
 ## 2026-12-30 (KST)
 
+### Windows tray notification cards
+
+- Replaced Windows toast delivery with rounded WPF cards that follow the active theme and open without taking focus. Click to open the target conversation or result. Dismissal, timeout and logout do not navigate.
+- The same presenter handles test notifications. It queues overflow, ignores duplicate IDs while pending and clears the queue when notifications stop. Cards are not recorded in Windows Notification Center.
+- Kept the Gateway feed, sound flag and account-specific cursor. No changes to agent guidance, tools, Android or server notification policy.
+- Checked 64 local tests and the win-x64 build. Added Windows UI coverage for theme updates, stacking, dismissal, cleanup and click targets. Physical multi-monitor and live notification delivery checks remain outstanding.
+
 ### Windows replies, session list and selection menus
 
 - Read saved answers from message.content, consume message.delta events, and retrieve the final turn after streaming. History loads all pages and merges pending turns by ID. Network recovery reads status without replaying user messages.

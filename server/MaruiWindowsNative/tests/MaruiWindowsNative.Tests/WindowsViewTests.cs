@@ -150,6 +150,7 @@ public class WindowsViewTests
             Flush();
             Assert.Contains(Find<Border>(menu), b => b.CornerRadius.TopLeft == 14);
             menu.IsOpen = false;
+            CheckTrayNotifications(app, theme, Flush);
         }
         finally
         {
@@ -157,6 +158,55 @@ public class WindowsViewTests
             app.Shutdown();
             root.Delete(true);
         }
+    }
+
+    private static void CheckTrayNotifications(TestApp app, ThemeManager theme, Action flush)
+    {
+        using var presenter = new TrayNotificationPresenter();
+        var opened = new List<(string Kind, string Target)>();
+        presenter.NotificationActivated += (kind, target) => opened.Add((kind, target));
+        TrayNotificationWindow[] Cards() => app.Windows.OfType<TrayNotificationWindow>().ToArray();
+        void Click(TrayNotificationWindow window, string name)
+        {
+            Assert.IsType<Button>(window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            flush();
+        }
+
+        var chat = new NotificationItem("1", "sess_chat", null, "대화 알림", false);
+        presenter.Show(chat);
+        presenter.Show(chat);
+        flush();
+        var card = Assert.Single(Cards());
+        Assert.False(card.ShowActivated);
+        Assert.False(card.ShowInTaskbar);
+        Assert.True(card.Topmost);
+        Assert.True(card.Top + card.Height <= SystemParameters.WorkArea.Bottom + 1);
+        Assert.True(Assert.IsType<Border>(card.FindName("Card")).CornerRadius.TopLeft > 0);
+        Assert.Contains(Find<TextBlock>(card), b => b.Text == "대화 알림");
+        var tile = Assert.IsType<Border>(card.FindName("IconTile"));
+        var initial = ((SolidColorBrush)tile.Background).Color;
+        theme.SetTheme("white-cobalt-pure");
+        flush();
+        Assert.NotEqual(initial, ((SolidColorBrush)tile.Background).Color);
+        Assert.Equal(((SolidColorBrush)app.Resources["PrimaryBrush"]).Color, ((SolidColorBrush)tile.Background).Color);
+        Click(card, "DismissButton");
+        Assert.Empty(opened);
+        Assert.Empty(Cards());
+
+        presenter.Show(chat);
+        presenter.Show(new NotificationItem("2", "sess_other", "turn_result", "실행 결과", false));
+        presenter.Show(chat with { Id = "3" });
+        presenter.Show(chat with { Id = "4" });
+        flush();
+        Assert.InRange(Cards().Length, 1, 3);
+        var visible = Cards().OrderBy(c => c.Top).ToArray();
+        for (int i = 1; i < visible.Length; ++i)
+            Assert.True(visible[i - 1].Top + visible[i - 1].Height <= visible[i].Top + 1);
+        Click(Cards().Single(c => c.Item.Id == "1"), "OpenButton");
+        Click(Cards().Single(c => c.Item.Id == "2"), "OpenButton");
+        Assert.Equal(new[] { ("session", "sess_chat"), ("result", "turn_result") }, opened);
+        presenter.ClearAll();
+        Assert.Empty(Cards());
     }
 }
 #endif

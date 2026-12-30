@@ -476,6 +476,7 @@ public partial class MainWindow : Window
     public void OpenSessionFromNotification(string sessionId)
     {
         if (!IsConnected) return;
+        CloseOverlay();
         _ = _primaryChat.OpenSessionAsync(sessionId);
     }
 
@@ -507,7 +508,6 @@ public partial class MainWindow : Window
         await _app.Gateway.LogoutAsync();
         _app.KeyStore.Clear();
         _app.Prefs.ClearAccountBinding();
-        _app.Toast.ClearAll();
         OnlineBadge.Text = "오프라인";
         GatewayKeyBox.Clear();
         ChatShell.Visibility = Visibility.Collapsed;
@@ -574,7 +574,7 @@ public partial class MainWindow : Window
 
     private void CloseBtn_Click(object sender, RoutedEventArgs e)
     {
-        // Close minimizes to system tray to keep Windows Toast notifications active
+        // Close minimizes to system tray to keep Marui tray notifications active
         SaveWindowBounds();
         Hide();
     }

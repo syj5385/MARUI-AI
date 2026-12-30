@@ -52,7 +52,9 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
   - 닫기(`✕`)를 누르면 앱을 종료하지 않고 시스템 트레이로 최소화해 알림 수신을 유지합니다.
   - 트레이 아이콘을 우클릭하면 현재 테마가 반영된 **둥근 모서리 사각형 메뉴**가 **최하단이 트레이 아이콘 바로 위**에 맞닿도록 열립니다.
   - 트레이 메뉴에서 **마루이 열기 · 화면 고정 · 알림 수신 · Windows 시작 시 자동 실행 · 완전 종료**를 바로 제어합니다.
-- **Windows Toast 알림**: Google FCM 대신 기존 서버 알림 피드(`/v1/sessions/automation/android/notifications`)를 백그라운드 폴링해 Windows 기본 토스트 알림을 표시하며, 알림 클릭 시 해당 대화나 예약 결과를 바로 엽니다.
+- **마루이 트레이 알림** uses the current app theme and the existing Gateway feed. Choose 설정 → 알림 설정 → 테스트 알림 보내기 to preview a card. The tray switch controls incoming notifications.
+  - Up to three cards appear near the lower-right corner of the primary work area. Each closes after seven seconds. Hover to pause the timer. Click the body to open the conversation or execution result, or use the close icon to dismiss it.
+  - The app must be running. These cards do not appear in Windows Notification Center. Turning off notifications, logging out or exiting clears visible and queued cards. The Gateway sound flag controls the notification sound.
 - **보안 저장 & 캡처 차단**:
   - Gateway 키는 Windows **DPAPI**(`CurrentUser`)로 암호화 보관하고, 기본적으로 Windows 신뢰 저장소를 사용합니다. 별도 CA는 로그인한 서버에만 적용합니다.
   - 보안 입력(Vault) 편집 및 Secret 설정 화면에서는 Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`로 화면 캡처를 자동 차단합니다.
@@ -65,7 +67,7 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
 | 경로 | 역할 |
 | --- | --- |
 | `src/MaruiWindowsNative.Core/` | 플랫폼 독립 코어 (`GatewayClient`, `EventStreamParser`, `AttachmentPacker`, `ThemeCatalog`, `IntentTimelineGrouper`, `MarkdownDocumentParser`, `NotificationPoller`, `ImageDiskCache`, `LocalPreferences`, `TrayAnchorCalculator`) |
-| `src/MaruiWindowsNative.App/` | WPF 네이티브 UI, WebView2 격리 시각화 카드, DPAPI/CaptureGuard/StartupRegistry/SingleInstance/Tray/Toast 플랫폼 계층 |
+| `src/MaruiWindowsNative.App/` | WPF 네이티브 UI, WebView2 격리 시각화 카드, DPAPI/CaptureGuard/StartupRegistry/SingleInstance/Tray/Notification 플랫폼 계층 |
 | `tests/MaruiWindowsNative.Tests/` | xUnit 단위 테스트 (테마 11종, Gateway/SSE/알림 폴링/첨부 프레이밍, 의도 칩/Markdown, 트레이 좌표 계산, 이미지 캐시) |
 | `installer/MaruiWindowsNative.iss` | Inno Setup 설치형 `.exe` 스크립트 (`MaruiWindowsNative-Setup-X.Y.Z.exe`) |
 
