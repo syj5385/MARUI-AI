@@ -4,10 +4,17 @@ x-log: &log
   options:
     max-size: "10m"
     max-file: "3"
+x-registry-args: &registry-args
+  IMAGE_PREFIX: ${IMAGE_PREFIX:-}
+  NPM_REGISTRY_URL: ${NPM_REGISTRY_URL:-}
+  PYPI_INDEX_URL: ${PYPI_INDEX_URL:-}
+  DEBIAN_MIRROR_URL: ${DEBIAN_MIRROR_URL:-}
+  TOPIC_MODEL_BASE_URL: ${TOPIC_MODEL_BASE_URL:-}
 services:
   codex:
     build:
       context: .
+      args: *registry-args
       target: codex-worker
     init: true
     restart: unless-stopped
@@ -34,6 +41,7 @@ services:
   claude:
     build:
       context: .
+      args: *registry-args
       target: claude-worker
     init: true
     restart: unless-stopped
@@ -57,7 +65,10 @@ services:
       timeout: 5s
     logging: *log
   gateway:
-    build: .
+    build:
+      context: .
+      target: gateway
+      args: *registry-args
     init: true
     restart: unless-stopped
     read_only: true
@@ -109,7 +120,11 @@ services:
       retries: 3
     logging: *log
   runner-image:
-    build: ./runtime/key-runner
+    build:
+      context: ./runtime/key-runner
+      args:
+        IMAGE_PREFIX: ${IMAGE_PREFIX:-}
+        UBUNTU_MIRROR_URL: ${UBUNTU_MIRROR_URL:-}
     image: llm-gateway-key-runner:bounded
     entrypoint: ["/bin/true"]
     network_mode: none
@@ -120,6 +135,7 @@ services:
       additional_contexts:
         runnerbase: service:runner-image
       args:
+        IMAGE_PREFIX: ${IMAGE_PREFIX:-}
         RUNNER_BASE: runnerbase
     image: llm-gateway-tool-runtime:dev51
     entrypoint: ["/bin/true"]
@@ -127,6 +143,7 @@ services:
   runner-controller:
     build:
       context: .
+      args: *registry-args
       target: runner-controller
     depends_on:
       tool-image:
@@ -138,6 +155,9 @@ services:
     read_only: true
     network_mode: none
     environment:
+      KEY_RUNNER_NO_PROXY: ${KEY_RUNNER_NO_PROXY:-}
+      KEY_RUNNER_PYPI: ${PYPI_INDEX_URL:-}
+      KEY_RUNNER_NPM: ${NPM_REGISTRY_URL:-}
       RUNNER_APPARMOR: ${RUNNER_APPARMOR:-0}
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
     cap_drop: [ALL]
@@ -149,7 +169,7 @@ services:
       - key-runner-control:/run/key-runner
     logging: *log
   caddy:
-    image: caddy:2-alpine
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
     restart: unless-stopped
     depends_on:
       gateway:

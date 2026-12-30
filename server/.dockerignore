@@ -45,3 +45,14 @@ app/general_defaults/
 **/google-services.json
 **/*firebase-adminsdk*.json
 **/fcm-service-account.json
+
+!antigravity/
+antigravity/**
+!antigravity/relay.py
+!antigravity/terminal.py
+!antigravity/settings.json
+!antigravity/docs/
+antigravity/docs/**
+!antigravity/docs/antigravity/
+antigravity/docs/antigravity/**
+!antigravity/docs/antigravity/SKILL.md

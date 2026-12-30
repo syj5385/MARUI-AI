@@ -40,6 +40,14 @@ PROBE = ("import asyncio,sys; from app.backend import Codex; "
          "sys.exit(0 if asyncio.run(Codex().verify_isolation()) else 'isolation_policy_unavailable')")
 
 
+def probe_service(config):
+    # A one-off Codex container mounts the same configuration and exits after the
+    # probe. Do not enable a backend or change any key just to inspect isolation.
+    if "codex" in config["services"] and not output("docker", "compose", "ps", "-q", "codex"):
+        return "codex"
+    return "gateway"
+
+
 def configure(apply):
     env = Path(".env")
     if not env.is_file() or env.is_symlink() or not Path("compose.yaml").is_file():
@@ -70,7 +78,7 @@ def configure(apply):
             # Exercise the existing image and mounted config with the proposed
             # policy before touching .env or replacing the live container.
             run("docker", "compose", "--env-file", str(path), "run", "--rm", "--no-deps",
-                "-T", "--pull", "never", "gateway", "python", "-c", PROBE)
+                "-T", "--pull", "never", probe_service(config), "python", "-c", PROBE)
         if updated != old:
             if env.read_text() != old:
                 raise SystemExit(".env changed during setup. Retry.")
@@ -95,7 +103,12 @@ def main():
         cid = output("docker", "compose", "ps", "-q", "gateway")
         if output("docker", "inspect", "--format", "{{.AppArmorProfile}}", cid) != PROFILE:
             raise SystemExit("Gateway did not load marui-gateway. Check Compose file selection.")
-        run("docker", "compose", "exec", "-T", "gateway", "python", "-c", PROBE)
+        config = json.loads(output("docker", "compose", "config", "--format", "json"))
+        if probe_service(config) == "codex":
+            run("docker", "compose", "run", "--rm", "--no-deps", "-T", "--pull", "never",
+                "codex", "python", "-c", PROBE)
+        else:
+            run("docker", "compose", "exec", "-T", "gateway", "python", "-c", PROBE)
         print("marui-gateway: gateway-sandbox-ok")
 
 

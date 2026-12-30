@@ -33,6 +33,7 @@ public class SettingsParityTest {
     static class Server extends Fake {
         List<JSONObject> saved = new CopyOnWriteArrayList<>();
         String memoryLanguage = "english";
+        boolean manageNetwork;
         boolean failMemoryLanguage;
         JSONObject vault =
                 obj(
@@ -116,7 +117,9 @@ public class SettingsParityTest {
                 memoryLanguage = ((JSONObject) payload).getString("memory_write_language");
                 return obj("memory_write_language", memoryLanguage);
             }
-            if (url.equals(Gateway.G)) return obj(Media.LIMIT, 200, "memory_write_language", memoryLanguage);
+            if (url.equals(Gateway.G + "/network"))
+                return method.equals("GET") ? obj("proxy", "http://example:3128") : obj("runner_synced", true);
+            if (url.equals(Gateway.G)) return obj(Media.LIMIT, 200, "manage_network", manageNetwork, "memory_write_language", memoryLanguage);
             if (url.equals(VaultSettings.PATH))
                 return method.equals("GET") ? vault : obj("ok", true);
             if (url.equals(Tools.RPATH + "execution"))
@@ -206,6 +209,30 @@ public class SettingsParityTest {
         if (v instanceof ViewGroup g)
             for (int i = 0; i < g.getChildCount(); i++) result.append(text(g.getChildAt(i)));
         return result.toString();
+    }
+
+    @Test
+    public void operatorNetworkSettings() throws Exception {
+        Page p = new Page(a, "일반 설정");
+        settings.common(p);
+        await(() -> text(p.body).contains("저장공간 관리"));
+        String title = "프록시 및 패키지 저장소";
+        assertFalse(text(p.body).contains(title));
+        server.manageNetwork = true;
+        settings.common(p);
+        await(() -> text(p.body).contains(title));
+        View row = views(p.body, R.id.label).stream().filter(v -> title.equals(text(v))).findFirst().get();
+        while (!row.isClickable()) row = (View) row.getParent();
+        row.performClick();
+        Dialog dialog = top();
+        ViewGroup root = dialog.findViewById(R.id.page);
+        await(() -> views(root, R.id.field).size() == 4);
+        List<View> fields = views(root, R.id.field);
+        assertEquals("http://example:3128", text(fields.get(0)));
+        ((EditText) fields.get(2)).setText("mirror.example/library/");
+        find(root, "저장").performClick();
+        await(() -> !dialog.isShowing());
+        assertEquals("mirror.example/library/", server.saved.get(0).getString("docker"));
     }
 
     @Test

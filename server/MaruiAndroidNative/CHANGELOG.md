@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-30 (KST)
 
+- Added operator-only server proxy and package registry settings under General Settings.
+
 - 로그인할 때 Gateway 주소를 직접 입력할 수 있습니다. 주소와 키를 함께 저장하고 대화와 알림, 기기 예약에 같은 서버를 사용합니다.
 
 - 의도칩 둘레에 얇은 검은 테두리를 추가하고 주제 연결선과 후속 질문의 세로선을 검은색으로 고정했습니다. 선택한 배경색은 유지됩니다.

@@ -10,6 +10,8 @@ import re
 import shlex
 import time
 from aiohttp import web, ClientError
+
+from . import runner_network
 from .sheets_mcp_client import SheetsMcpError
 
 LOG = logging.getLogger(__name__)
@@ -47,7 +49,8 @@ def recipe(base,plan):
               "pip":"/opt/packages/bin/python -m pip install --no-cache-dir",
               "npm":"npm install --prefix /opt/modules --no-audit --no-fund"}
     plan=normalize(plan)
-    return "FROM "+base+"\nUSER root\n"+"".join(
+    args = "".join(f"ARG {key}\n" for key in runner_network.environment() if not key.lower().endswith("proxy"))
+    return "FROM "+base+"\nUSER root\n"+args+"".join(
         "RUN "+cmd+" "+shlex.join(plan[k])+"\n" for k,cmd in commands.items() if k in plan)
 
 async def install(flow,item):
@@ -163,7 +166,7 @@ def register(pool,app):
                     async with asyncio.timeout(600):
                         # Refresh the image creation time even when all package layers are cached.
                         source = recipe(pool.image,plan) + f'LABEL local.marui.deps-built="{time.time_ns()}"\n'
-                        await pool.cmd("docker","build","--force-rm","-t",name,"-",stdin=source.encode())
+                        await pool.cmd("docker","build","--force-rm",*runner_network.arguments("--build-arg"),"-t",name,"-",stdin=source.encode())
                     ready=True
                 except (TimeoutError,RuntimeError):
                     ready=False

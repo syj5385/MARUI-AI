@@ -533,6 +533,10 @@ Tool Runner는 도구 작업마다 일회성 컨테이너를 생성합니다. CP
 
 ## macOS와 Ubuntu에서 시작하기
 
+[Ubuntu, proxies and backend containers](docs/ubuntu-proxy.md) covers corporate CA trust, mirrors, first installation and upgrades. Operator keys can save public server-wide addresses in **설정 → 일반 설정 → 프록시 및 패키지 저장소**. Apply image and service changes with `python3 -m scripts.network_compose -- up -d --build --wait` while Gateway is running.
+
+With Runner Controller installed, saving **키 관리 → 모델 접근** starts the installed workers needed by any active key. Removing the last grant stops that worker. Login and permission are separate. The Antigravity overlay now selects the shared Dockerfile's `antigravity-worker` target.
+
 웹 안내의 [Ubuntu 서버 설치](https://localhost:5447/guides#install)에서 접속 방식과 러너 사용 여부에 맞는 명령을 복사할 수 있습니다. 원격 서버에서는 해당 서버 주소의 `/guides#install`을 여세요.
 
 Mac은 Docker Desktop, Ubuntu는 Docker Engine과 Compose v2 이상을 사용합니다. 실행 계정에서 `docker info`가 성공해야 합니다. 기본 구성은 로컬 Docker 엔진을 사용합니다. 개인 스킬과 기존 서버의 인증서는 필요하지 않습니다.
@@ -1002,9 +1006,9 @@ Claude Code는 [Claude Code 로그인](#claude-code-로그인) 절차를 따릅�
 **Codex**는 기기 코드 인증을 허용한 계정으로 로그인합니다. 인증 정보는 `codex-data` 볼륨에 저장됩니다.
 
 ```sh
-docker compose exec codex codex logout
-docker compose exec codex codex login --device-auth
-docker compose exec codex codex login status
+docker compose run --rm --no-deps codex codex logout
+docker compose run --rm --no-deps codex codex login --device-auth
+docker compose run --rm --no-deps codex codex login status
 docker compose restart gateway
 ```
 

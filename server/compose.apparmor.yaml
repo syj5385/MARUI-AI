@@ -6,7 +6,7 @@ services:
   gateway:
     security_opt:
       - apparmor=marui-gateway
-    # Also works on existing v48 images. /tmp is a per-container tmpfs.
+    # An intentionally stopped worker cannot answer the socket probe.
     # This marker avoids spawning a sandbox every 15s. Codex.get still
     # independently enforces the policy on every backend connection.
     healthcheck:
@@ -20,6 +20,11 @@ services:
           from pathlib import Path
           urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()
           checked = Path('/tmp/.gateway-sandbox-verified')
+          from importlib.util import find_spec
+          if not checked.exists() and find_spec('app.backend_lifecycle'):
+              from app.backend_lifecycle import idle
+              if idle('codex'):
+                  raise SystemExit(0)
           if not checked.exists():
               from app.backend import Codex
               if not asyncio.run(Codex().verify_isolation()):

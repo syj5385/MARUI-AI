@@ -152,6 +152,7 @@ cd MARUI-AI/server</code></pre>
         <p>Docker에서 AppArmor를 사용하면 Gateway 전용 프로필을 설치합니다. 관리자 암호를 요청할 수 있으며 첫 상태 검사에서 격리 환경을 확인합니다.</p>
         <p id="install-runner-note">러너는 loop 장치와 ext4를 사용합니다. 키 발급 후 키 관리에서 러너 사용을 허용하세요.</p>
       </div>
+      <p>사내망에서 처음 설치할 때는 빌드 전에 <code>.env</code>의 미러 주소와 필요한 프록시 오버레이를 설정하세요. 설치 후 운영자 키로 설정 → 일반 설정 → 프록시 및 패키지 저장소에서 서버 공통 주소를 저장할 수 있습니다. 새 러너 작업에 전달되며, 서비스와 이미지에는 호스트에서 <code>python3 -m scripts.network_compose -- up -d --build --wait</code>로 재배포하면 반영됩니다.</p>
       <h3>4. 서버 시작과 상태 확인</h3>
       <div class="snippet">
           <div class="snippet-head"><span>실제 모델 사용 활성화 및 빌드</span><button type="button" class="button quiet copy" data-copy="install-start" hidden>복사</button></div>
@@ -168,12 +169,12 @@ curl -fsS --cacert ./gateway-local-ca.crt https://localhost:5447/health</code></
       <h3>5. Codex 로그인과 관리자 설정</h3>
       <div class="snippet">
           <div class="snippet-head"><span>기기 코드 받기</span><button type="button" class="button quiet copy" data-copy="install-login" hidden>복사</button></div>
-          <pre><code id="install-login">docker compose exec codex codex login --device-auth</code></pre>
+          <pre><code id="install-login">docker compose run --rm --no-deps codex codex login --device-auth</code></pre>
         </div>
       <p>터미널에 표시된 주소를 브라우저에서 열고 기기 코드를 입력하세요. 로그인이 끝나면 아래 명령을 실행하고 키 관리용 비밀번호를 두 번 입력하세요.</p>
       <div class="snippet">
           <div class="snippet-head"><span>로그인 확인 및 웹 관리 비밀번호 설정</span><button type="button" class="button quiet copy" data-copy="install-password" hidden>복사</button></div>
-          <pre><code id="install-password">docker compose exec codex codex login status
+          <pre><code id="install-password">docker compose run --rm --no-deps codex codex login status
 docker compose restart gateway
 docker compose up -d --wait gateway
 ./keygen.sh web-password</code></pre>
@@ -196,6 +197,7 @@ docker compose up -d --wait gateway
 
     <section id="keys-guide" class="doc-section" aria-labelledby="keys-guide-title">
       <h2 id="keys-guide-title">Gateway 키 발급</h2>
+      <p>Runner Controller가 있는 기본 설치에서는 모델 접근을 저장할 때 모든 활성 키의 권한을 합산합니다. 마지막 권한을 해제하면 컨테이너가 중지되므로 진행 중인 대화를 먼저 마치세요. Antigravity는 선택 설치가 필요하며 컨테이너 시작 후 별도로 로그인합니다.</p>
       <div class="card key-guide">
         <ol>
           <li><strong>키 관리 페이지에서 로그인</strong><span>서버 운영자가 설정한 웹 관리 비밀번호를 입력합니다.</span></li>
@@ -548,8 +550,8 @@ curl -sS --cacert "$GATEWAY_CA" \
       <div class="snippet">
         <div class="snippet-head"><span>Codex 다시 로그인 · codex 컨테이너</span><button type="button" class="button quiet copy" data-copy="codex-login-code" hidden>복사</button></div>
         <pre><code id="codex-login-code">docker compose exec codex codex logout
-docker compose exec codex codex login --device-auth
-docker compose exec codex codex login status
+docker compose run --rm --no-deps codex codex login --device-auth
+docker compose run --rm --no-deps codex codex login status
 docker compose restart gateway</code></pre>
       </div>
       <p class="section-note">기기 코드 인증이 허용된 계정으로 로그인합니다. 인증 정보는 <code>codex-data</code> 볼륨에 저장되며 호스트 로그인과는 분리됩니다.</p>

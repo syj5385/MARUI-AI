@@ -13,7 +13,13 @@ services:
           nocopy: true
       - antigravity-terminal:/run/marui-tools
   antigravity:
-    build: ./antigravity
+    build:
+      context: .
+      target: antigravity-worker
+      args:
+        IMAGE_PREFIX: ${IMAGE_PREFIX:-}
+        DEBIAN_MIRROR_URL: ${DEBIAN_MIRROR_URL:-}
+        ANTIGRAVITY_CLI_BASE_URL: ${ANTIGRAVITY_CLI_BASE_URL:-}
     init: true
     restart: unless-stopped
     read_only: true

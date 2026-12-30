@@ -115,7 +115,8 @@ class Sender:
             if package:
                 message["android"]["restricted_package_name"] = package
             url = f"https://fcm.googleapis.com/v1/projects/{actual}/messages:send"
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as client:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
+                                             trust_env=bool(os.getenv("MARUI_OUTBOUND_PROXY"))) as client:
                 async with client.post(url, headers={"Authorization": "Bearer " + access},
                         json={"message": message, "validate_only": kind == "validate"},
                         allow_redirects=False) as response:

@@ -4,6 +4,12 @@
 
 ## 2026-12-30 (KST)
 
+### Ubuntu deployment, shared workers and operator network settings
+
+- Added optional CA and registry settings for builds, workers and runner jobs. The standalone Antigravity service now builds from the main Dockerfile.
+- Key changes start or stop installed workers according to the combined grants of all active keys. Authentication volumes remain intact.
+- Web and Android native operators can save a shared proxy and Python, Docker and npm endpoints. See [deployment instructions](docs/ubuntu-proxy.md) for timing and host requirements.
+
 ### 신규 키 첫 설정 카드 너비
 
 - 웹에서 첫 설정 카드가 지나치게 좁아지던 문제를 수정했습니다. HTML 카드 너비 설정과 관계없이 대화창의 사용 가능한 너비를 최대 42rem까지 사용합니다.

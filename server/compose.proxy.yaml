@@ -1,0 +1,58 @@
+# Opt in only on hosts with a complete, public PEM trust bundle.
+secrets:
+  host_ca:
+    file: ${HOST_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+
+x-build: &proxy-build
+  secrets: [host_ca]
+  args: &proxy-env
+    HTTP_PROXY: ${GATEWAY_HTTP_PROXY:-}
+    HTTPS_PROXY: ${GATEWAY_HTTPS_PROXY:-}
+    NO_PROXY: ${GATEWAY_NO_PROXY:-localhost,127.0.0.1,::1,gateway,sheets-mcp}
+    http_proxy: ${GATEWAY_HTTP_PROXY:-}
+    https_proxy: ${GATEWAY_HTTPS_PROXY:-}
+    no_proxy: ${GATEWAY_NO_PROXY:-localhost,127.0.0.1,::1,gateway,sheets-mcp}
+
+x-client: &client
+  build: *proxy-build
+  volumes:
+    - type: bind
+      source: ${HOST_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+      target: /etc/ssl/certs/ca-certificates.crt
+      read_only: true
+      bind:
+        create_host_path: false
+  environment: &client-env
+    SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+    REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+    NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+    <<: *proxy-env
+
+services:
+  codex: *client
+  claude: *client
+  gateway:
+    <<: *client
+    environment:
+      <<: *client-env
+      MARUI_OUTBOUND_PROXY: ${GATEWAY_HTTPS_PROXY:-}
+  runner-image:
+    build:
+      <<: *proxy-build
+      args:
+        <<: *proxy-env
+        RUNNER_CA_REVISION: ${RUNNER_CA_REVISION:-1}
+  runner-controller:
+    build: *proxy-build
+    environment:
+      KEY_RUNNER_CA: "1"
+      KEY_RUNNER_HTTP_PROXY: ${KEY_RUNNER_HTTP_PROXY:-}
+      KEY_RUNNER_HTTPS_PROXY: ${KEY_RUNNER_HTTPS_PROXY:-}
+  caddy:
+    environment:
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      ALL_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      all_proxy: ""

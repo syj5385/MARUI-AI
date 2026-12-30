@@ -21,7 +21,7 @@
   <script defer src="/keys/actions.js?v=1"></script>
   <script defer src="/conversions/pwa.js?v=pwa-v1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
-  <script defer src="/keys/app.js?v=log-storage-1"></script>
+  <script defer src="/keys/app.js?v=workers-1"></script>
 </head>
 <body>
   <header class="topbar key-topbar">
@@ -138,6 +138,7 @@
         <input id="purpose" name="purpose" type="text" maxlength="120" placeholder="예: Android 테스트 앱" required>
         <fieldset>
           <legend>모델 접근</legend>
+          <p class="option-help">같은 백엔드를 선택한 키는 컨테이너를 공유합니다. 마지막 키의 접근 권한을 해제하면 컨테이너가 중지됩니다.</p>
           <div class="model-chips">
             <label class="model-chip"><input name="access_backend" type="checkbox" value="codex" checked> Codex</label>
             <label class="model-chip"><input name="access_backend" type="checkbox" value="antigravity"> Antigravity</label>
@@ -207,6 +208,7 @@
           <input id="edit-purpose" type="text" maxlength="120" required>
           <fieldset>
             <legend>모델 접근</legend>
+            <p class="option-help">같은 백엔드를 선택한 키는 컨테이너를 공유합니다. 마지막 키의 접근 권한을 해제하면 컨테이너가 중지됩니다.</p>
             <div class="model-chips">
               <label class="model-chip"><input id="edit-access-codex" name="edit_access_backend" type="checkbox" value="codex"> Codex</label>
               <label class="model-chip"><input id="edit-access-antigravity" name="edit_access_backend" type="checkbox" value="antigravity"> Antigravity</label>

@@ -63,7 +63,7 @@ prompt = Path(sys.argv[sys.argv.index('--append-system-prompt-file')+1]).read_te
 print(json.dumps({'result':prompt+' '+sys.stdin.read()}))
 """)
         program.chmod(0o700)
-        monkeypatch.setenv("PATH", str(tmp_path)+":/usr/bin:/bin")
+        monkeypatch.setenv("PATH", f"{tmp_path}:{Path(sys.executable).parent}:/usr/bin:/bin")
         assert await client.prompt(**req) == {"text": "alpha hello"}
         req.update(instructions="beta")
         assert await client.prompt(**req) == {"text": "beta hello"}
@@ -83,7 +83,7 @@ def test_claude_session_scope():
 async def test_scoped_claude_login(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(claude_worker, "ACCOUNTS", tmp_path / "accounts")
-    monkeypatch.setenv("PATH", str(tmp_path)+":/usr/bin:/bin")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{Path(sys.executable).parent}:/usr/bin:/bin")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "must-not-leak")
     program = tmp_path / "claude"
     program.write_text("""#!/usr/bin/env python3

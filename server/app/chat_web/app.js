@@ -7202,13 +7202,54 @@ function renderCommonSettings(data) {
   modelPreferences.forEach(control => control.render(commonSettingsState));
 }
 
+const networkFields = ["proxy", "pypi", "docker", "npm"];
+let networkGeneration = 0;
+function closeNetworkEditor() {
+  networkGeneration++;
+  el("network-cancel").disabled = el("network-open").disabled = false;
+  el("network-editor").hidden = true;
+  el("network-open").setAttribute("aria-expanded", "false");
+  for (const name of networkFields) el("network-" + name).value = "";
+}
+el("network-cancel").onclick = closeNetworkEditor;
+el("network-open").onclick = () => {
+  if (!el("network-editor").hidden) return closeNetworkEditor();
+  el("network-editor").hidden = false;
+  el("network-open").setAttribute("aria-expanded", "true");
+  void networkRequest(false);
+};
+el("network-save").onclick = () => void networkRequest(true);
+async function networkRequest(save) {
+  const id = ++networkGeneration;
+  const inputs = networkFields.map(name => el("network-" + name));
+  const payload = Object.fromEntries(networkFields.map((name, i) => [name, inputs[i].value.trim()]));
+  const busy = [...inputs, el("network-save")];
+  if (save) busy.push(el("network-cancel"), el("network-open"));
+  busy.forEach(node => node.disabled = true);
+  notice("network-feedback", save ? "저장 중…" : "불러오는 중…");
+  try {
+    const data = await api("/v1/settings/general/network", save ? "PUT" : "GET", save ? payload : undefined);
+    if (networkGeneration !== id) return;
+    networkFields.forEach((name, i) => inputs[i].value = data[name]);
+    busy.forEach(node => node.disabled = false);
+    notice("network-feedback", save ? (data.runner_synced ? "저장했습니다. 러너 설정을 전달했습니다." : "저장했습니다. 러너 연결을 확인하세요.") : "");
+  } catch (error) {
+    if (networkGeneration !== id) return;
+    if (save) busy.forEach(node => node.disabled = false);
+    notice("network-feedback", error.status === 422 ? "주소 형식을 확인하세요. 계정, 비밀번호, 쿼리는 입력할 수 없습니다." : describe(error), true);
+  }
+}
+
 async function loadCommonSettings() {
+  closeNetworkEditor();
+  el("network-open").hidden = true;
   renderPwaInstallSection();
   modelPreferences.forEach(control => control.disable());
   notice("common-settings-status", "설정을 불러오는 중…");
   try {
     const data = await api("/v1/settings/general");
     notice("common-settings-status");
+    el("network-open").hidden = !data.manage_network;
     renderCommonSettings(data);
   } catch (error) {
     notice("common-settings-status", describe(error), true);

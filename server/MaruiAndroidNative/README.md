@@ -6,6 +6,10 @@
 
 기존 고정 대화는 일반 대화 목록의 **이전 대화**에서 열 수 있습니다. 알림이나 대화 링크로 들어오면 그 항목을 열고, 직접 실행하면 마지막으로 사용한 일반 대화 또는 새 대화 화면을 엽니다. 캘린더 사전 알림은 자명종의 **예약 실행 내역**에서 확인하세요.
 
+## Server network settings
+
+Operator keys can open **설정 → 일반 설정 → 프록시 및 패키지 저장소**. The four public addresses apply across all keys. Clear fields to restore deployment defaults. See [server deployment](../docs/ubuntu-proxy.md) for the required host rebuild.
+
 ## 보조 모델 선택
 
 설정 → 일반 설정 → 기본 모델에서 **보조 모델**과 추론 강도를 선택하면 같은 키의 모든 대화에 다음 보조 호출부터 적용됩니다. **주 모델 따르기**는 각 대화의 모델과 추론 강도를 그대로 사용합니다. 별도 모델을 선택한 뒤 **자동**을 고르면 그 모델의 기본 강도를 사용합니다. 다른 공급자를 선택하면 의도·기억 선택, 제목 생성, 요약, 예약·계획 검토, 도구 보정과 별도 추론에 필요한 내용이 그 공급자에게 전달됩니다.

@@ -18,6 +18,8 @@ from pathlib import Path
 from contextlib import suppress
 from aiohttp import web
 
+from . import runner_network
+
 LABEL = "local.marui.key-runner"
 IMAGE = "llm-gateway-key-runner:bounded"
 log = logging.getLogger(__name__)
@@ -66,7 +68,7 @@ def prepare_identity(root, scope):
 async def tunnel(name, reader, writer):
     proc = None
     try:
-        proc = await asyncio.create_subprocess_exec("docker", "exec", "-i", name, "/usr/sbin/sshd", "-i",
+        proc = await asyncio.create_subprocess_exec("docker", "exec", "-i", name, "/usr/sbin/sshd", "-i", *runner_network.ssh_options(),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         async def feed():
             try:
@@ -424,6 +426,8 @@ def main():
     app = web.Application(client_max_size=0)
     ctl.pool = Pool(ctl, command, "llm-gateway-tool-runtime:dev51")
     ctl.pool.register(app)
+    from .backend_lifecycle import WorkerController
+    app.router.add_put("/workers", WorkerController(command).sync)
     app.router.add_put("/desired", ctl.sync)
     app.router.add_post("/reset/{scope}", ctl.reset)
     web.run_app(app, path=str(socket), access_log=None)
