@@ -107,7 +107,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             items.set(index, item);
             if (notify) notifyItemChanged(index);
         }
-        if (notify && IntentTimeline.active(a.theme) && item.has("intent_parent")) {
+        if (notify && c.topics.enabled() && item.has("intent_parent")) {
             int parent = find(str(item, "intent_parent"));
             if (parent >= 0 && timeline(items.get(parent))) {
                 a.account.edit().remove("intent:"+str(item,"intent_parent")+":fold").apply();
@@ -635,7 +635,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     }
 
     private boolean timeline(JSONObject t) {
-        return IntentTimeline.active(a.theme) && c.current.isNull("shared")
+        return c.topics.enabled()
                 && !str(t, "turn_id").isEmpty() && !str(child(t, "input"), "content").isEmpty()
                 && !t.has("external_request_id") && !t.optBoolean("human_only")
                 && str(t, "status").matches("queued|running|completed|failed|cancelled|timed_out|unknown");
@@ -767,7 +767,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             info.setText(caption);
             info.setTextSize(a.theme.cardFont * .9f);
             Button button = row.findViewById(R.id.cancelJob);
-            if (IntentTimeline.active(a.theme) && c.current.isNull("shared")) {
+            if (c.topics.enabled()) {
                 row.setMinimumHeight(a.theme.dp(28));
                 info.setPadding(0,0,0,0);
                 button.setMinHeight(a.theme.dp(28));

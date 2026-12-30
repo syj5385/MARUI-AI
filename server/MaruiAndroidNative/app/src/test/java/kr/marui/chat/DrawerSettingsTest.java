@@ -173,8 +173,8 @@ public class DrawerSettingsTest {
     }
 
     @Test
-    public void drawerCoversTopicComposerAndStylePickerIsCompact() {
-        a.theme.prefs.edit().putString(IntentTimeline.KEY, "intent").apply();
+    public void drawerCoversTopicComposerAndSettingsKeepOnlyCardControls() {
+        c.startNewChat("intent");
         c.topics.open(true);
         c.prompt.setText("작성 중인 질문");
         c.view.findViewById(R.id.menu).performClick();
@@ -187,14 +187,8 @@ public class DrawerSettingsTest {
 
         Page p = new Page(a, "채팅창");
         new DisplaySettings(a).cards(p);
-        View row = p.body.getChildAt(0);
-        row.measure(View.MeasureSpec.makeMeasureSpec(350, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        row.layout(0, 0, 350, row.getMeasuredHeight());
-        Dropdown style = row.findViewById(R.id.dropdown);
-        assertEquals("채팅창 스타일", style.getContentDescription());
-        assertEquals(1, style.getSelectedItemPosition());
-        assertTrue(style.getTop() - row.findViewById(R.id.label).getBottom() <= a.theme.dp(12));
+        assertNull(p.body.findViewById(R.id.dropdown));
+        assertTrue(SettingsParityTest.text(p.body).contains("대화창 카드 가로 최대 크기 비율"));
         p.close();
     }
 

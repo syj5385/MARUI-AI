@@ -22,7 +22,7 @@ final class Page {
     final View page;
     final Appearance t;
     boolean saving;
-    enum Size { NORMAL, COMPACT, EXPANDED, SHEET, PREVIEW }
+    enum Size { NORMAL, CHAT_STYLE, COMPACT, EXPANDED, SHEET, PREVIEW }
     private final Size size;
     private int loadVersion;
 
@@ -100,7 +100,7 @@ final class Page {
             root.addView(handle, 0, hlp);
             body.setPadding(t.dp(18), t.dp(6), t.dp(18), t.dp(12));
             footer.setPadding(t.dp(18), t.dp(4), t.dp(18), t.dp(16));
-        } else if (size == Size.COMPACT) {
+        } else if (size == Size.COMPACT || size == Size.CHAT_STYLE) {
             page.findViewById(R.id.pageHeader).getLayoutParams().height = t.dp(52);
             body.setPadding(t.dp(16), t.dp(12), t.dp(16), t.dp(12));
             footer.setPadding(t.dp(16), t.dp(8), t.dp(16), t.dp(16));
@@ -126,6 +126,10 @@ final class Page {
         DialogPanel panel = d.findViewById(R.id.page);
         if (panel == null) return;
         Page owner = (Page) panel.getTag(R.id.page);
+        if (owner.size == Size.CHAT_STYLE) {
+            View hint = owner.body.findViewById(R.id.paragraph);
+            if (hint != null) hint.setVisibility(height <= 430 ? View.GONE : View.VISIBLE);
+        }
         if (owner.size == Size.SHEET) {
             w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             int side = width > 560 ? a.theme.dp(480) : WindowManager.LayoutParams.MATCH_PARENT;
@@ -189,6 +193,7 @@ final class Page {
 
     private int widthDp(int screenWidth) {
         int limit = switch (size) {
+            case CHAT_STYLE -> Math.min(408, a.getResources().getConfiguration().screenHeightDp);
             case COMPACT -> 400;
             case SHEET -> 480;
             case NORMAL -> 600;

@@ -3676,3 +3676,42 @@ dialog.preview-viewer.html-preview:not(.is-full) > .preview-body { overflow:visi
 #network-editor label { display: grid; min-width: 0; gap: 6px; }
 #network-editor input { width: 100%; min-width: 0; box-sizing: border-box; }
 #network-open[aria-expanded="true"] .row-chevron { transform: rotate(90deg); }
+
+#new-chat-style {
+  box-sizing:border-box; width:min(408px,calc(100vw - 32px)); max-width:none;
+  border:0; border-radius:24px; padding:28px 26px 12px; text-align:center;
+  background:var(--bg-surface); color:var(--text-main);
+}
+#new-chat-style::backdrop { background:rgb(19 28 43 / 34%); backdrop-filter:blur(3px); }
+#new-chat-heading { margin:0; font-size:1.3125rem; line-height:1.4; outline:none; }
+#new-chat-hint { margin:7px 0 0; color:var(--muted); font-size:.875rem; }
+#new-chat-style .decision-body {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; padding:6px; margin:17px -6px 8px;
+}
+#new-chat-style [data-style] {
+  width:100%; aspect-ratio:1; min-width:0; padding:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:10px; box-shadow:none;
+  border:1.5px solid var(--border); border-radius:18px; color:inherit; background:var(--bg-surface);
+  font:inherit; font-weight:650; line-height:1.35;
+}
+#new-chat-style [data-style] svg { width:66%; max-width:110px; height:auto; }
+#new-chat-style [data-style]:is(:hover,:focus-visible) {
+  background:color-mix(in srgb,var(--tag-bg-1) 30%,var(--bg-surface)); border-color:var(--tag-fg-1);
+}
+#new-chat-style [data-style=intent]:is(:hover,:focus-visible) {
+  background:color-mix(in srgb,var(--tag-bg-2) 30%,var(--bg-surface)); border-color:var(--tag-fg-2);
+}
+#new-chat-style .decision-actions { justify-content:center; padding-top:2px; }
+#cancel-new-chat { padding-inline:25px; }
+#cancel-new-chat:hover { text-decoration:underline; }
+@media(max-width:420px) {
+  #new-chat-style { padding:24px 20px 10px; border-radius:21px; }
+  #new-chat-style .decision-body { gap:12px; margin-top:14px; }
+  #new-chat-style [data-style] { border-radius:15px; font-size:.94rem; gap:8px; }
+}
+@media(max-height:430px) {
+  #new-chat-style { padding:14px 22px 5px; width:min(360px,calc(100vw - 24px)); }
+  #new-chat-hint { display:none; }
+  #new-chat-style .decision-body { margin:4px -6px 0; }
+  #new-chat-style [data-style] { max-width:max(106px,calc(100dvh - 136px)); justify-self:center; gap:5px; font-size:.875rem; }
+}

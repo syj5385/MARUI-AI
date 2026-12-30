@@ -30,9 +30,31 @@ public class WindowsViewTests
     {
         public TaskCompletionSource<HttpResponseMessage> Final { get; } = new();
 
+        public string? CreatedStyle { get; private set; }
+        public bool? RequestedIntent { get; private set; }
+
+        private async Task<HttpResponseMessage> NewChat(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = ParseObject(await request.Content!.ReadAsStringAsync(ct));
+            JsonObject result;
+            if (request.RequestUri!.AbsolutePath == "/v1/sessions")
+            {
+                CreatedStyle = Str(body, "chat_style");
+                result = Obj("session_id", "created", "chat_style", CreatedStyle);
+            }
+            else
+            {
+                RequestedIntent = Bool(body, "show_intent");
+                result = Obj("turn_id", "fresh", "status", "completed", "message", Obj("content", "답변"));
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(result.ToJsonString()) };
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/turns/live") return Final.Task;
+            if (request.RequestUri!.AbsolutePath is "/v1/sessions" or "/v1/sessions/created/chat")
+                return NewChat(request, ct);
+            if (request.RequestUri.AbsolutePath == "/v1/sessions/demo/turns/live") return Final.Task;
             if (request.RequestUri.AbsolutePath == "/v1/sessions/demo/chat")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
                     { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
@@ -43,7 +65,7 @@ public class WindowsViewTests
                 "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
                 "/v1/settings/general/runner/storage" => """{"channels":{"general":true},"enabled":true,"manage":true,"capacity":{"total":2048,"used":1024,"free":1024}}""",
                 "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
-                "/v1/sessions/thread" => """{"session_id":"thread"}""",
+                "/v1/sessions/thread" => """{"session_id":"thread","chat_style":"intent"}""",
                 "/v1/sessions/thread/tool-jobs" => """{"jobs":[]}""",
                 "/v1/sessions/thread/history" => """
                     {"data":[
@@ -153,6 +175,34 @@ public class WindowsViewTests
                 app.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                 window.UpdateLayout();
             }
+            foreach (string? choice in new string?[] { null, "original", "intent" })
+            {
+                var picker = new NewChatDialog { Owner = window };
+                var choices = new List<Button>();
+                picker.ContentRendered += (_, _) =>
+                {
+                    choices.AddRange(Find<Button>(picker).Where(b => b.Tag is "intent" or "original"));
+                    var button = Find<Button>(picker).FirstOrDefault(b =>
+                        choice == null ? b.IsCancel : Equals(b.Tag, choice));
+                    if (button == null || button.IsCancel) picker.Close();
+                    else button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                };
+                picker.ShowDialog();
+                Assert.Equal(2, choices.Count);
+                Assert.Equal(choice, picker.SelectedStyle);
+                if (choice is null) Assert.Null(handler.CreatedStyle);
+                else
+                {
+                    var draft = new ChatPaneControl(app);
+                    _ = draft.OpenSessionAsync("", choice);
+                    var send = draft.SendMessageAsync("질문", null);
+                    Flush();
+                    Assert.True(send.IsCompletedSuccessfully);
+                    Assert.Equal(choice, handler.CreatedStyle);
+                    Assert.Equal(choice == "intent", handler.RequestedIntent);
+                }
+                Assert.All(choices, b => Assert.True(b.ActualWidth > 0 && Math.Abs(b.ActualWidth-b.ActualHeight) <= 1));
+            }
             var active = Obj("session_id", "demo", "name", "고정 대화", "pinned_at", "2026-01-01T00:00:00Z");
             drawer.UpdateData(new() { active }, new() { Obj("shared_session_id", "shared", "friend_name", "친구") },
                 1, true, new(), active, false);
@@ -195,7 +245,7 @@ public class WindowsViewTests
             Flush();
             foreach (string mode in new[] { "original", "intent" })
             {
-                prefs.ChatStyle = mode;
+                prefs.SetGlobal("marui-chat-style", mode);
                 chat.RefreshView();
                 Flush();
                 var answers = Find<RichTextBox>(chat).Where(r => r.IsVisible && r.ActualHeight > 0)
@@ -308,6 +358,7 @@ public class WindowsViewTests
             var thread = new ChatPaneControl(app);
             surface.Children.Add(thread);
             Flush();
+            prefs.SetGlobal("marui-chat-style", "original");
             var loading = thread.OpenSessionAsync("thread");
             Flush();
             Assert.True(loading.IsCompletedSuccessfully);

@@ -182,3 +182,60 @@ async def test_chip_edit_excludes_shared_and_service_sessions(server):
         assert result.status_code == 403
 
     assert (await server.post("/v1/service-connections/marui/start",headers=KEY,json={})).status_code==404
+
+
+@pytest.mark.asyncio
+async def test_session_chat_style_is_scoped_and_survives_replacement(server):
+    from test_gateway import OTHER
+    path = "/v1/sessions"
+    legacy = await server.post(path, headers=KEY, json={})
+    assert "chat_style" not in legacy.json()
+    invalid = await server.post(path, headers=KEY, json={"chat_style": "unknown"})
+    assert invalid.status_code == 422
+    styles = {}
+    for style in ("intent", "original"):
+        headers = KEY | {"Idempotency-Key": "choose-" + style}
+        body = {"chat_style": style}
+        result = await server.post(path, headers=headers, json=body)
+        assert result.status_code == 201, result.text
+        sid = result.json()["session_id"]
+        styles[sid] = style
+        assert result.json()["chat_style"] == style
+        assert (await server.post(path, headers=headers, json=body)).json()["session_id"] == sid
+        assert (await server.post(path, headers=headers, json={})).status_code == 409
+        url = f"{path}/{sid}"
+        assert (await server.get(url, headers=KEY)).json()["chat_style"] == style
+        assert (await server.get(url, headers=OTHER)).status_code == 404
+        fork = await server.post(url+"/fork", headers=KEY, json={})
+        assert fork.json()["chat_style"] == style
+    listed = (await server.get(path, headers=KEY)).json()["data"]
+    assert {s["session_id"]: s["chat_style"] for s in listed if s["session_id"] in styles} == styles
+    for sid, style in styles.items():
+        restarted = await server.post(f"{path}/{sid}/restart",
+            headers=KEY | {"Idempotency-Key": "restart-" + style}, json={})
+        assert restarted.json()["chat_style"] == style
+
+
+@pytest.mark.asyncio
+async def test_legacy_chat_style_upgrade_and_reopen(tmp_path):
+    from app.store import Store
+    db = Store(tmp_path)
+    await db.open()
+    try:
+        async with db.tx():
+            await db.run("ALTER TABLE sessions DROP COLUMN chat_style")
+            await db.run("INSERT INTO clients(owner_id,token_hash,role,created_at) VALUES('legacy','old','user',1)")
+            await db.run("""INSERT INTO sessions(session_id,owner_id,model,status,created_at,
+                         updated_at,last_used_at,ttl_seconds) VALUES('prior','legacy','demo','active',1,1,1,60)""")
+    finally:
+        await db.close()
+    for expected in (None, "intent"):
+        db = Store(tmp_path)
+        await db.open()
+        try:
+            row = await db.one("SELECT owner_id, chat_style FROM sessions WHERE session_id='prior'")
+            assert row == {"owner_id": "legacy", "chat_style": expected}
+            if expected is None:
+                await db.run("UPDATE sessions SET chat_style='intent' WHERE session_id='prior'")
+        finally:
+            await db.close()

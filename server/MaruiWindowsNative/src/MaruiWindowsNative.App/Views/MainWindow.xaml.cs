@@ -79,7 +79,7 @@ public partial class MainWindow : Window
         };
 
         _drawer.SessionSelected += sid => { CloseOverlay(); _ = _primaryChat.OpenSessionAsync(sid); };
-        _drawer.NewChatRequested += () => { CloseOverlay(); _ = _primaryChat.OpenSessionAsync(""); };
+        _drawer.NewChatRequested += () => ChooseNewChat(_primaryChat);
         _drawer.SplitSessionRequested += sid => OpenSplitSession(sid);
         _drawer.SettingsRequested += OpenSettings;
         _calendar.ScheduleRequested += date => ShowPanel(p => p.ScheduleEditor(null, date));
@@ -110,7 +110,7 @@ public partial class MainWindow : Window
                 var pane = _secondaryChat is { IsKeyboardFocusWithin: true } ? _secondaryChat : _primaryChat;
                 switch (e.Key)
                 {
-                    case Key.N: CloseOverlay(); _ = pane.OpenSessionAsync(""); pane.FocusComposer(); break;
+                    case Key.N: ChooseNewChat(pane); break;
                     case Key.L: CloseOverlay(); pane.FocusComposer(); break;
                     case Key.B: MenuBtn_Click(this, e); break;
                     case Key.OemComma: CloseOverlay(); OpenSettings(); break;
@@ -410,6 +410,15 @@ public partial class MainWindow : Window
     private bool _drawerPinned = true, _drawerOverlay, _calendarOpen, _splitRequested;
 
     private void DismissOverlay(object sender, MouseButtonEventArgs e) => CloseOverlay();
+
+    private void ChooseNewChat(ChatPaneControl pane)
+    {
+        var dialog = new NewChatDialog { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedStyle is not string style) return;
+        CloseOverlay();
+        _ = pane.OpenSessionAsync("", style);
+        pane.FocusComposer();
+    }
 
     private void CloseOverlay()
     {

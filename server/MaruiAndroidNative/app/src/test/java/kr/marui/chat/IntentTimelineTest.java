@@ -460,7 +460,7 @@ public class IntentTimelineTest {
             a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
             a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
             Chat c=a.primary;
-            c.open("");
+            c.startNewChat("intent");
             assertTrue(c.collapsed && c.topics.showing);
             c.open(ConversationTest.second);
             ConversationTest.await(()->ConversationTest.second.equals(c.sid()) && c.send.isEnabled());

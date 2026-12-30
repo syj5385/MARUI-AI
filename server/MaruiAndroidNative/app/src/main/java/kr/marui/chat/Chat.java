@@ -562,18 +562,23 @@ final class Chat {
         return a.models.isEmpty() ? null : a.models.get(0);
     }
 
+    void startNewChat(String style) {
+        if (sending || loading) return;
+        show(obj("chat_style", style), obj());
+        showSetupIfNeeded();
+    }
+
     void backToNewChat() {
         // Invalidate the previous pane's callbacks without cancelling the Gateway turn.
         prompt.clearFocus();
-        show(obj(), obj());
+        show(obj("chat_style", "original"), obj());
         showSetupIfNeeded();
     }
 
     void open(String id) {
         if (sending || loading) return;
         if (id.isEmpty()) {
-            show(obj(), obj());
-            showSetupIfNeeded();
+            startNewChat("original");
             return;
         }
         if (!id.matches("sess_[0-9a-f]{32}")) return;
@@ -604,7 +609,7 @@ final class Chat {
                     status("");
                     a.notice(a.error(e));
                     if (this == a.secondary && sid().isEmpty()) a.closePane(this);
-                    else if (sid().isEmpty()) show(obj(), obj());
+                    else if (sid().isEmpty()) show(obj("chat_style", "original"), obj());
                     else controls();
                 });
     }
@@ -626,6 +631,7 @@ final class Chat {
     private void show(JSONObject s, JSONObject data) {
         detach();
         current = s;
+        topics.sync();
         startSharedSync();
         loading = false;
         sending = false;
@@ -696,7 +702,7 @@ final class Chat {
             }
         String sent = message.isEmpty() ? "첨부한 내용을 설명해 주세요." : message;
         boolean fresh = sid().isEmpty();
-        boolean showIntent = IntentTimeline.active(a.theme) && current.isNull("shared");
+        boolean showIntent = topics.enabled();
         boolean plan = !follow && d.plan;
         String signature =
                 showIntent + "|" + intentParent + "|" + sent
@@ -733,6 +739,7 @@ final class Chat {
                                         str(d.model, "id"),
                                         "backend",
                                         str(d.model, "backend"));
+                        create.put("chat_style", showIntent ? "intent" : "original");
                         if (!d.reason.isEmpty()) create.put("reasoning_effort", d.reason);
                         target = api.request(S, "POST", create, d.createKey);
                         d.firstRequest = true;

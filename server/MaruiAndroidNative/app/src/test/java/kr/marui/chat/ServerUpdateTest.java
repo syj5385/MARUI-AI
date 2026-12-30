@@ -396,6 +396,32 @@ public class ServerUpdateTest {
         for (String call : api.calls) assertTrue(call.startsWith("GET "));
     }
 
+    @Test public void selectedStyleIsCreatedOnFirstSendAndRestored() throws Exception {
+        var api = new Fake() {
+            volatile String saved;
+            @Override JSONObject request(String url, String method, Object payload, String key) throws Exception {
+                JSONObject result = super.request(url, method, payload, key);
+                if (url.equals(S) && "POST".equals(method)) saved = ((JSONObject)payload).getString("chat_style");
+                if (url.equals(S) || url.equals(S+"/"+second)) result.put("chat_style", saved);
+                return result;
+            }
+        };
+        a.api = api;
+        a.models.add(api.model);
+        chat.startNewChat("intent");
+        assertNull(api.saved);
+        chat.prompt.setText("질문");
+        chat.submit(false, null, null);
+        await(() -> api.clarificationReply != null && chat.send.isEnabled() && chat.active() == null);
+        assertEquals("intent",api.saved);
+        assertTrue(api.clarificationReply.optBoolean("show_intent"));
+        chat.startNewChat("original");
+        assertFalse(chat.topics.enabled());
+        chat.open(second);
+        await(() -> second.equals(chat.sid()));
+        assertTrue(chat.topics.enabled());
+    }
+
     @Test
     public void slowStartupDoesNotReplaceDraft() throws Exception {
         CountDownLatch gate = new CountDownLatch(1);
@@ -433,8 +459,31 @@ public class ServerUpdateTest {
         drawer.show();
         assertNotNull(drawer.p.body.findViewById(R.id.openGeneral));
         assertNull(find(drawer.p.body, "⚡ Instant"));
-        drawer.p.body.findViewById(R.id.openGeneral).performClick();
+        View start = drawer.p.body.findViewById(R.id.openGeneral);
+        start.performClick();
+        var picker = a.dialogs.get(a.dialogs.size()-1);
+        find(picker.findViewById(R.id.decisions), "취소").performClick();
+        assertTrue(drawer.p.open());
         assertEquals("작성 중", chat.prompt.getText().toString());
+        start.performClick();
+        picker = a.dialogs.get(a.dialogs.size()-1);
+        ViewGroup body = picker.findViewById(R.id.body);
+        body.measure(View.MeasureSpec.makeMeasureSpec(a.theme.dp(340), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        body.layout(0,0,body.getMeasuredWidth(),body.getMeasuredHeight());
+        Button messenger = find(body, "메신저형"), timeline = find(body, "타임라인형");
+        assertTrue(messenger.getWidth() > 0 && messenger.getRight() < timeline.getLeft());
+        assertEquals(messenger.getWidth(),messenger.getHeight());
+        assertEquals(timeline.getWidth(),timeline.getHeight());
+        timeline.performClick();
+        assertTrue(chat.topics.enabled());
+        assertEquals("작성 중", chat.prompt.getText().toString());
+        assertTrue(chat.sid().isEmpty());
+        chat.current = obj("session_id", second, "chat_style", "original");
+        a.theme.prefs.edit().putString(IntentTimeline.KEY, "intent").apply();
+        assertFalse(chat.topics.enabled());
+        chat.current = obj("session_id", first, "chat_style", "intent", "shared", obj());
+        assertFalse(chat.topics.enabled());
     }
 
     @Test

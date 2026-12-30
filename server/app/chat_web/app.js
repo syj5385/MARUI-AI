@@ -314,6 +314,7 @@ let models = [];
 let sessions = [];
 let nextOffset = null;
 let selected = null;
+let draftChatStyle = "original";
 const jobLabels = {queued:"대기 중",preparing:"환경 준비 중",ready:"실행 준비 완료",running:"실행 중",
   completed:"완료",cancelled:"취소됨",failed:"실패",interrupted:"중단됨",timeout:"시간 초과"};
 let jobEpoch = 0;
@@ -3992,13 +3993,14 @@ async function openSession(id) {
   }
 }
 
-function newSession({ keepSidebar = false } = {}) {
+function newSession({ keepSidebar = false, style = "original" } = {}) {
   const token = ++viewToken;
   void api(firstSetupPath).then(setup => {
     if (token === viewToken && !selected && setup.defaults) renderFirstSetup(setup, null);
   }).catch(error => { if (token === viewToken) showFeedback(describe(error), true); });
   detachActiveView();
   switchPromptDraft("");
+  draftChatStyle = style;
   selected = null;
   changeJobSession(null);
   syncSessionHistory();
@@ -5130,7 +5132,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     let targetSession = selected;
     if (!targetSession) {
       if (!model) throw new Error("사용 가능한 모델을 선택하세요.");
-      const spec = { model: model.id, backend: model.backend };
+      const spec = { model: model.id, backend: model.backend, chat_style: draftChatStyle };
       if (reasoning) spec.reasoning_effort = reasoning;
       targetSession = await api(sessionsAPI, "POST", spec, { "Idempotency-Key": newRequestId() });
       localStorage.setItem("plan-mode:" + targetSession.session_id, planMode ? "1" : "0");
@@ -6662,6 +6664,7 @@ function handleChatBack(state) {
     return;
   }
   releaseModalOwner();
+  if (modal === "new-chat-style") { el(modal).close(); return; }
   if (modal === "intent-editor") {
     if (el("intent-edit-save").disabled) pushModalHistory(modal);
     else el(modal).close();
@@ -7021,10 +7024,33 @@ function contextMarker(article, text) {
   else article.before(node("div", "context-marker", text));
 }
 
-el("open-general").onclick = () => {
-  window.friendsUI?.leaveSharedView();
-  newSession();
-};
+{
+  const dialog = el("new-chat-style");
+  el("open-general").onclick = () => {
+    dialog.showModal();
+    pushModalHistory(dialog.id);
+  };
+  function dismiss() {
+    dialog.close();
+    popModalHistoryFor([dialog.id]);
+  }
+  el("cancel-new-chat").onclick = dismiss;
+  dialog.oncancel = event => { event.preventDefault(); dismiss(); };
+  dialog.onclick = event => {
+    const choice = event.target.closest("button[data-style]");
+    if (choice) {
+      dialog.close();
+      setSidebar(false, true);
+      popModalHistoryFor([dialog.id, "sidebar"]);
+      window.friendsUI?.leaveSharedView();
+      newSession({style: choice.dataset.style});
+    } else if (event.target === dialog) {
+      const r = dialog.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right ||
+          event.clientY < r.top || event.clientY > r.bottom) dismiss();
+    }
+  };
+}
 
 // Display preferences belong to this browser/WebView, independent of the active session.
 {

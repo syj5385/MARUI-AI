@@ -76,6 +76,9 @@ class Store:
                     from .migrate_v59 import migrate
                     await migrate(self)
                     await self.run("PRAGMA user_version=59")
+            # NULL preserves the device preference for conversations created before the picker.
+            if not any(c["name"] == "chat_style" for c in await self.all("PRAGMA table_info(sessions)")):
+                await self.run("ALTER TABLE sessions ADD COLUMN chat_style TEXT CHECK(chat_style IN ('original','intent'))")
             if not any(c["name"] == "runner_file_access" for c in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN runner_file_access INTEGER NOT NULL DEFAULT 0")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")

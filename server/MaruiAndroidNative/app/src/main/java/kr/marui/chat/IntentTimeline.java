@@ -33,8 +33,12 @@ final class IntentTimeline {
     static final int AXIS_DP = 17;
     static final String KEY = "marui-chat-style";
 
-    static boolean active(Appearance t) {
-        return "intent".equals(t.prefs.getString(KEY, "original"));
+    static boolean active(Chat c) {
+        if (!c.current.isNull("shared")) return false;
+        // Existing sessions have no saved style. Never write the old device preference.
+        String style = str(c.current, "chat_style");
+        if (style.isEmpty()) style = c.a.theme.prefs.getString(KEY, "original");
+        return "intent".equals(style);
     }
 
     static void reset(MessageLayout row) {

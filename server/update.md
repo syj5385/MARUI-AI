@@ -2,12 +2,20 @@
 
 변경한 내용을 작업일 기준 한국 시각(KST)으로 기록합니다. 가장 최근 날짜를 위에 두고, 같은 날짜의 변경은 해당 날짜 아래에 추가합니다.
 
-## 2026-12-30 (KST)
+## 2026-12-31 (KST)
 
 ### Sent files in the conversation
 
 - Web, Android and Windows show sent files in upload order as underlined names below the original request. Expanding the request reveals the names at twice its text size. Folding the answer is independent.
 - Composer previews, assistant downloads, Gateway APIs and model instructions are unchanged.
+
+## 2026-12-30 (KST)
+
+### Choose a format for each new conversation
+
+- Web, native Android and Windows open a two-tile picker from ＋ 새 대화 시작. Windows Ctrl+N uses the same picker. Cancel keeps the drawer and draft. Settings retain card sizing controls.
+- The Gateway validates optional `chat_style` on session creation. The first send stores the choice. Reopening, forking and restarting retain it. Older rows remain nullable so their previous device preference still works. Shared conversations stay in messenger view. The existing timeline request flags, permission checks, model instructions and tools are unchanged.
+- Tested migration, reopening, isolation and replay. Checked the web dialog on five viewport sizes with a simulated Gateway. All Android unit tests, lint and debug build passed. Verified the rendered picker, cancellation, first send and restoration. Windows app and WPF tests for both tiles and first send compiled on macOS. Physical device checks remain outstanding. No live user messages or production deployments were used.
 
 ### Embedded Windows settings and conversation details
 

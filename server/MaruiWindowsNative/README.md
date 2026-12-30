@@ -6,7 +6,7 @@
 
 ## Window and chat controls
 
-- Ctrl+N opens a new conversation in the focused pane. Ctrl+L focuses its editor. Ctrl+B toggles the conversation list. Ctrl+, opens settings. Esc returns one settings level.
+- Ctrl+N opens the conversation format picker in the focused pane. Ctrl+L focuses its editor. Ctrl+B toggles the conversation list. Ctrl+, opens settings. Esc returns one settings level.
 - The app restores the saved window on a connected display and moves an unreachable title bar back to the primary work area after a monitor is disconnected.
 
 - Right-click a home shortcut to change its optional label and request. Up to three shortcuts are stored for each account.
@@ -18,20 +18,21 @@
 - A rejected message returns to its editor. If a newer draft occupies the editor, clear it before selecting 초안 복원 in the same conversation. Verify uncertain delivery in the conversation before manually retrying. Drafts are held in memory and cleared on logout.
 - Open 대화 세션 to see pinned chats, tags, friend chats and general chats. Use 더 보기 to load more sessions. Open a row’s ⋯ menu to pin, tag, rename or split a chat. Deleting a private chat or resetting a shared chat requires confirmation.
 - Choose 태그 → 새 태그 만들기, enter a name, choose a color, then select 저장 and 적용. Tag creation, edits and deletion take effect immediately. Select the new tag and press 적용 to add the current chat. 취소 discards pending membership changes. Use 친구 관리 to review 받은 요청 or cancel 보낸 요청. Tags remain local to this PC, Gateway address and key. Pins come from the server.
-- Dropdowns use the current theme. Live answers and saved history are displayed in Original and intent chip mode. If a stream is interrupted, the app checks the turn status without resending the request.
+- Dropdowns use the current theme. Live answers and saved history use the format saved with each conversation. If a stream is interrupted, the app checks the turn status without resending the request.
 
 - Tab navigation shows a focus outline on icon and text buttons. Mouse clicks show brief press feedback. Intent chips and answers have equal side margins, and the card width setting applies to cards within the answer column.
 
 - Restored windows have an 18 DIP corner radius. Maximizing uses square corners. The title bar keeps the Windows pin, minimize, restore and close actions.
 - The chat list docks from 900 DIPs when there is space. On smaller windows, open it with the menu button and dismiss it by clicking outside or pressing Esc. The calendar also overlays the chat when space is limited. Split view needs 800 DIPs of content width. Shrinking below that hides the second chat until the window widens.
 - Scroll up to read earlier messages during generation. Return to the bottom to follow the answer again. Scroll indicators fade after movement and widen under the pointer.
-- Choose 설정 → 화면 및 테마 → 채팅창 → 의도 칩. Use the pencil for a new topic and Esc to fold the editor without clearing its draft. Use 설정 → 화면 및 테마 → 테마 → 의도칩 배경색 to save a six-digit HEX color or restore the default. Existing font preferences are preserved.
+- Choose **대화 목록 → ＋ 새 대화 시작**. **메신저형** shows messages in time order. **타임라인형** groups replies and follow-ups under request chips. Select a tile to start, or choose **취소** to keep the current conversation and draft. The first send saves the format with the session so it follows you across updated clients. Older conversations without a saved format use the previous preference on each device. Friend chats stay in messenger view.
+- In 타임라인형, use the pencil for a new topic and Esc to fold the editor without clearing its draft. Use 설정 → 화면 및 테마 → 테마 → 의도칩 배경색 to save a six-digit HEX color or restore the default. Existing font preferences are preserved.
 - HTML previews use the same WebView when expanded and restored. Changing themes keeps the live HTML form. This does not save a draft to the server.
 
 ## Settings and files
 
 - Settings opens inside the chat window. Narrow layouts use the entire content area. Larger layouts show a centered card. Esc returns one level and the close icon dismisses settings.
-- Expand the original request with the right arrow to see sent files, including photos. Each underlined filename appears on its own line at twice the request text size. Select a name to save the available file. Original mode shows the list below the message.
+- Expand the original request with the right arrow to see sent files, including photos. Each underlined filename appears on its own line at twice the request text size. Select a name to save the available file. Messenger mode shows the list below the message.
 - Select a completed answer’s token summary to expand input, cache, output and reasoning counts in place. Cached input and reasoning output are included in their respective totals. Follow-up questions show the author, time and copy action above the bold request.
 
 - In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
