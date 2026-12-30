@@ -170,8 +170,7 @@ dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: 
 .chip-background-sample b, #intent-preview b, .intent-title b { color:black; background:var(--chip-title-bg); border-radius:.35rem; }
 #intent-preview { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.3rem .55rem; padding:.4rem .72rem; background:var(--chip-bg); border:1px solid black; border-radius:12px; }
 #intent-preview b {min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-#intent-preview .intent-words {grid-column:1/-1;}
-#intent-preview time {color:var(--chip-detail); font-size:.78rem;}
+#intent-preview time {align-self:start; line-height:2rem; color:var(--chip-detail); font-size:.78rem;}
 #intent-editor label { display:flex; align-items:baseline; gap:.35rem; font-weight:650; margin-top:.48rem; }
 #intent-title-count { margin-left:auto; }
 .intent-edit-field { display:flex; align-items:center; background:var(--bg-subtle); border:1px solid var(--border); padding:0 .5rem; border-radius:12px; }
@@ -3494,6 +3493,12 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   --approval-action:var(--chip-action);
 }
 .intent-line { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:.3rem; }
+/* Flex wraps the whole tag group before the summary can shrink to accommodate it. */
+.intent-summary-tags { display:flex; flex-wrap:wrap; align-items:center; min-width:0; column-gap:.5rem; }
+.intent-summary-tags > :first-child { flex:1 1 auto; max-width:100%; min-height:2rem; }
+#intent-preview b { line-height:2rem; }
+.intent-summary-tags .intent-words { flex:0 0 max-content; }
+.intent-line > :is(.intent-time,.intent-chevron) { align-self:start; }
 .intent-group button:is(.intent-title,.intent-chevron) {
   display:flex; align-items:center; background:none; border:0; box-shadow:none;
   font:inherit; cursor:pointer; padding:0; min-height:2rem; color:var(--chip-detail);
@@ -3504,7 +3509,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 }
 .intent-title b { min-width:0; font-weight:700; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .intent-issue { flex:none; }
-.intent-time { margin-left:.2rem; font-size:.82rem; white-space:nowrap; color:var(--chip-detail); }
+.intent-time { line-height:2rem; margin-left:.2rem; font-size:.82rem; white-space:nowrap; color:var(--chip-detail); }
 .intent-group button.intent-chevron { justify-content:center; width:2rem; margin-right:-.48rem; }
 .intent-chevron svg { width:1.12rem; height:1.12rem; stroke:currentColor; stroke-width:2.4; fill:none; }
 .intent-group .intent-tools[hidden] { display:none; }

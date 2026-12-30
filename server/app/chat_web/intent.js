@@ -320,6 +320,11 @@ const intentTimeline = (() => {
     try { e.group.hidden = localStorage.getItem("marui-dismissed:"+e.id)==="1"; } catch {}
     updateIssues(e.parent);
   }
+  function summaryWithTags(summary, tags) {
+    const group = node("div","intent-summary-tags");
+    group.append(summary, tags);
+    return group;
+  }
   function renderTags(container, words) {
     container.replaceChildren(...words.slice(0,2).map(w => node("span","",w.startsWith("#") ? w : "#"+w)));
   }
@@ -373,7 +378,7 @@ const intentTimeline = (() => {
     const fields = [heading, first, second];
     const original = fields.map(field => field.value);
     const preview = el("intent-preview"), caption = node("b"), tags = node("div","intent-words");
-    preview.replaceChildren(caption, node("time","",e.time.textContent), tags);
+    preview.replaceChildren(summaryWithTags(caption, tags), node("time","",e.time.textContent));
     function refresh() {
       error.hidden = true;
       caption.textContent = heading.value.trim() || "제목";
@@ -486,9 +491,9 @@ const intentTimeline = (() => {
     actions.append(copy,resend,edit);
     const tools = e.tools = node("div","intent-tools");
     tools.append(actions);
-    line.append(e.toggle,e.time,e.chevron);
+    line.append(summaryWithTags(e.toggle,e.tags),e.time,e.chevron);
     e.original = node("div","intent-original");
-    card.append(line,e.tags,e.original,tools);
+    card.append(line,e.original,tools);
     pin.append(mark,card);
     e.answer = node("div","intent-answer");
     e.ask = replyField(e);

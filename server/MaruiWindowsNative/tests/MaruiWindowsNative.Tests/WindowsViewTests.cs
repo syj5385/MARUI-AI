@@ -160,7 +160,7 @@ public class WindowsViewTests
                 Assert.Contains("완료된 답변", answers);
             }
             var summary = Find<Button>(chat).Single(b => b.Content is TextBlock { Text: "저장된 요청" });
-            var heading = Assert.IsType<DockPanel>(summary.Parent);
+            var heading = Assert.IsAssignableFrom<Panel>(summary.Parent);
             var chip = Assert.IsType<StackPanel>(heading.Parent);
             var stamp = Assert.Single(heading.Children.OfType<TextBlock>());
             var arrow = heading.Children.OfType<Button>().Single(b => Equals(b.ToolTip, "원문 펼치기"));
@@ -170,9 +170,18 @@ public class WindowsViewTests
             var title = Assert.IsType<TextBlock>(summary.Content);
             Assert.Equal(TextTrimming.CharacterEllipsis, title.TextTrimming);
             var tag = Find<TextBlock>(chip).Single(t => t.Text == "#오늘");
-            Assert.True(tag.TranslatePoint(new Point(), chip).Y >= heading.ActualHeight);
+            Assert.True(tag.TranslatePoint(new Point(), chip).Y < summary.ActualHeight);
+            Assert.True(tag.TranslatePoint(new Point(), heading).X >= summary.ActualWidth);
+            double singleHeight = heading.ActualHeight;
+            heading.Width = 145;
+            Flush();
+            Assert.True(tag.TranslatePoint(new Point(), chip).Y >= summary.ActualHeight);
+            Assert.True(heading.ActualHeight > singleHeight);
+            heading.ClearValue(FrameworkElement.WidthProperty);
+            Flush();
+            Assert.Equal(singleHeight, heading.ActualHeight);
             var plain = Find<Button>(chat).Single(b => b != summary && Equals(b.ToolTip, "AI 답변 접기"));
-            var plainRow = Assert.IsType<DockPanel>(plain.Parent);
+            var plainRow = Assert.IsAssignableFrom<Panel>(plain.Parent);
             Assert.Equal(plainRow.ActualHeight, Assert.IsType<StackPanel>(plainRow.Parent).ActualHeight);
             var raw = Find<TextBlock>(chip).Single(t => t.Text == "질문");
             var saved = Find<RichTextBox>(chat).Single(r =>

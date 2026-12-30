@@ -210,16 +210,9 @@ final class IntentTimeline {
         space.setMargins(0, t.dp(8), 0, t.dp(14));
         page.body.addView(sample, space);
         sample.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout meta = new LinearLayout(c.a);
-        meta.setGravity(Gravity.CENTER_VERTICAL);
-        TextView tags = text(c, "", .82f, t.chipAction);
         TextView preview = summary(c);
-        preview.setPadding(0,0,t.dp(8),0);
-        meta.addView(preview,new LinearLayout.LayoutParams(0,-2,1));
-        String time = Transcript.time(str(turn,"created_at"));
-        meta.addView(text(c,time.substring(Math.max(0,time.length()-5)),.8f,chipInk(t)));
-        sample.addView(meta,-1,-2);
-        sample.addView(tags,-1,-2);
+        Tags tags = new Tags(c, new JSONArray());
+        sample.addView(new ChipHeading(c, turn, preview, null, tags),-1,-2);
 
         LinearLayout caption = new LinearLayout(c.a);
         page.body.addView(caption,-1,-2);
@@ -246,13 +239,12 @@ final class IntentTimeline {
         Runnable refresh = () -> {
             String name = title.getText().toString().trim();
             preview.setText(name.isEmpty() ? "제목" : name);
-            StringBuilder line = new StringBuilder();
+            JSONArray previewWords = new JSONArray();
             for (EditText field : new EditText[]{first,second}) {
                 String value = field.getText().toString().trim();
-                if (!value.isEmpty()) line.append(value.startsWith("#") ? value : "#"+value).append("  ");
+                if (!value.isEmpty()) previewWords.put(value);
             }
-            tags.setText(line.toString().trim());
-            tags.setVisibility(line.length()==0 ? View.GONE : View.VISIBLE);
+            tags.setWords(c, previewWords);
         };
         for (EditText field : new EditText[]{title,first,second}) VaultLinks.watch(field,refresh);
         refresh.run();
@@ -414,25 +406,12 @@ final class IntentTimeline {
         card.setBackground(t.strokeShape(t.chipBackground, 17, Color.BLACK));
         card.setPadding(t.dp(12),t.dp(4),t.dp(12),t.dp(4));
         pin.addView(card,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout line = new LinearLayout(c.a);
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(line,-1,-2);
         TextView title = summary(c);
-        line.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        String stamp = Transcript.time(str(turn,"created_at"));
-        TextView time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.8f,chipInk(t));
-        time.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        time.setMinHeight(t.dp(32));
-        time.setPadding(t.dp(8),0,0,0);
-        line.addView(time,-2,-2);
         ImageButton arrow = new ImageButton(c.a);
         arrow.setBackground(null);
         arrow.setPadding(0,0,0,0);
         arrow.setColorFilter(chipInk(t));
-        line.addView(arrow,t.dp(30),t.dp(32));
-        Tags tags = new Tags(c, arr(chip,"keywords"));
-        if (tags.getChildCount() == 0) tags.setVisibility(View.GONE);
-        card.addView(tags,-1,-2);
+        card.addView(new ChipHeading(c, turn, title, arrow, new Tags(c, arr(chip,"keywords"))),-1,-2);
         LinearLayout tools = new LinearLayout(c.a);
         tools.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         chipAction(c, tools, R.drawable.ic_copy, "원문 복사", () -> c.a.copy(input));
@@ -540,9 +519,81 @@ final class IntentTimeline {
         refresh.run();
     }
 
+    /** Keep the trailing controls fixed and wrap the tags as a single group. */
+    private static final class ChipHeading extends ViewGroup {
+        private final TextView title, time;
+        private final ImageButton arrow;
+        private final Tags tags;
+        private final int gap;
+        private int rowHeight;
+        private boolean inline;
+
+        ChipHeading(Chat c, JSONObject turn, TextView title, ImageButton arrow, Tags tags) {
+            super(c.a);
+            this.title = title;
+            this.arrow = arrow;
+            this.tags = tags;
+            Appearance t = c.a.theme;
+            gap = t.dp(8);
+            String stamp = Transcript.time(str(turn,"created_at"));
+            time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.8f,chipInk(t));
+            time.setPadding(gap,0,0,0);
+            addView(title,-2,-2);
+            addView(time,-2,-2);
+            if (arrow != null) addView(arrow,t.dp(30),t.dp(32));
+            addView(tags,-2,-2);
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            int width = MeasureSpec.getSize(w);
+            measureChild(time,w,h);
+            if (arrow != null) measureChild(arrow,w,h);
+            int available = Math.max(0, width - time.getMeasuredWidth()
+                    - (arrow == null ? 0 : arrow.getMeasuredWidth()));
+            boolean hasTags = tags.getVisibility() != GONE;
+            inline = false;
+            if (hasTags) {
+                measureChild(title,MeasureSpec.UNSPECIFIED,h);
+                measureChild(tags,MeasureSpec.UNSPECIFIED,h);
+                inline = title.getMeasuredWidth() + gap + tags.getMeasuredWidth() <= available;
+                if (inline) available -= gap + tags.getMeasuredWidth();
+                else measureChild(tags,w,h);
+            }
+            title.measure(MeasureSpec.makeMeasureSpec(available,MeasureSpec.EXACTLY),
+                    getChildMeasureSpec(h,0,LayoutParams.WRAP_CONTENT));
+            rowHeight = Math.max(title.getMeasuredHeight(),time.getMeasuredHeight());
+            if (arrow != null) rowHeight = Math.max(rowHeight,arrow.getMeasuredHeight());
+            if (inline) rowHeight = Math.max(rowHeight,tags.getMeasuredHeight());
+            setMeasuredDimension(width,rowHeight + (hasTags && !inline ? tags.getMeasuredHeight() : 0));
+        }
+
+        private void place(View child, int left) {
+            int top = (rowHeight-child.getMeasuredHeight())/2;
+            child.layout(left,top,left+child.getMeasuredWidth(),top+child.getMeasuredHeight());
+        }
+
+        @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
+            int end = r-l;
+            if (arrow != null) {
+                end -= arrow.getMeasuredWidth();
+                place(arrow,end);
+            }
+            place(time,end-time.getMeasuredWidth());
+            place(title,0);
+            if (inline) place(tags,title.getRight()+gap);
+            else if (tags.getVisibility() != GONE)
+                tags.layout(0,rowHeight,tags.getMeasuredWidth(),rowHeight+tags.getMeasuredHeight());
+        }
+    }
+
     private static class Tags extends ViewGroup {
         Tags(Chat c, JSONArray tags) {
             super(c.a);
+            setWords(c,tags);
+        }
+        void setWords(Chat c, JSONArray tags) {
+            removeAllViews();
+            setVisibility(tags.length() == 0 ? GONE : VISIBLE);
             Appearance t = c.a.theme;
             int[] colors = {t.primary,"pure-white".equals(t.themeId) ? t.primary : t.secondary};
             for(int i=0;i<Math.min(tags.length(),2);i++){

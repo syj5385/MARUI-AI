@@ -4,6 +4,7 @@ import static kr.marui.chat.Json.*;
 import static org.junit.Assert.*;
 
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.json.JSONArray;
@@ -17,8 +18,8 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "ko-rKR-w390dp-h820dp")
 public class IntentTimelineTest {
-    private static LinearLayout chipLine(LinearLayout header) {
-        return (LinearLayout)((LinearLayout)header.getChildAt(1)).getChildAt(0);
+    private static ViewGroup chipLine(LinearLayout header) {
+        return (ViewGroup)((LinearLayout)header.getChildAt(1)).getChildAt(0);
     }
 
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
@@ -52,7 +53,7 @@ public class IntentTimelineTest {
             row.layout(0,-100,390,row.getMeasuredHeight()-100);
             assertEquals(100f,header.getTranslationY(),.5f);
             LinearLayout card = (LinearLayout)header.getChildAt(1);
-            LinearLayout line = (LinearLayout)card.getChildAt(0);
+            ViewGroup line = chipLine(header);
             View title = line.getChildAt(0), raw = row.findViewById(R.id.user);
             assertEquals(android.graphics.Color.BLACK, ((android.widget.TextView)title).getCurrentTextColor());
             assertEquals(android.graphics.Color.parseColor("#234567"), ((android.graphics.drawable.GradientDrawable)
@@ -94,12 +95,24 @@ public class IntentTimelineTest {
             View mark = header.getChildAt(0), arrow = line.getChildAt(2);
             assertTrue(mark.getRight() < card.getLeft());
             assertEquals(1, ((TextView) title).getMaxLines());
-            android.view.ViewGroup tags = (android.view.ViewGroup)card.getChildAt(1);
+            ViewGroup tags = (ViewGroup)line.getChildAt(3);
             assertEquals("#오늘", ((TextView) tags.getChildAt(0)).getText().toString());
-            assertTrue(tags.getTop() >= line.getBottom());
+            for (int width : new int[]{900, 150, 900}) {
+                line.measure(View.MeasureSpec.makeMeasureSpec(a.theme.dp(width),View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+                line.layout(0,0,line.getMeasuredWidth(),line.getMeasuredHeight());
+                if (width == 150) {
+                    assertTrue(tags.getTop() >= title.getBottom());
+                } else {
+                    assertTrue(tags.getTop() < title.getBottom());
+                    assertTrue(title.getRight() < tags.getLeft());
+                    assertTrue(tags.getRight() <= line.getChildAt(1).getLeft());
+                    assertEquals(0, ((TextView)title).getLayout().getEllipsisCount(0));
+                }
+            }
             assertTrue(title.getRight() <= line.getChildAt(1).getLeft());
             assertEquals(android.text.TextUtils.TruncateAt.END, ((TextView)title).getEllipsize());
-            LinearLayout tools = (LinearLayout)card.getChildAt(3);
+            LinearLayout tools = (LinearLayout)card.getChildAt(2);
             assertEquals(View.GONE, tools.getVisibility());
             assertFalse(mark.performClick());
             assertFalse(card.performClick());
@@ -127,7 +140,7 @@ public class IntentTimelineTest {
             assertEquals("일정 알려줘",c.prompt.getText().toString());
             assertEquals(3,tr.items.size());
             assertTrue(card.findViewById(R.id.user)==raw);
-            assertTrue(card.getChildAt(2) instanceof android.widget.ScrollView);
+            assertTrue(card.getChildAt(1) instanceof android.widget.ScrollView);
             android.widget.TextView request = raw.findViewById(R.id.requestText);
             assertFalse(request.getTypeface().isBold());
             assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.94f*2/3, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
@@ -187,7 +200,7 @@ public class IntentTimelineTest {
             assertTrue(first.hiddenAnswer);
             LinearLayout header = first.findViewById(R.id.intentHeader);
             LinearLayout card = (LinearLayout)header.getChildAt(1);
-            assertEquals(View.GONE,card.getChildAt(1).getVisibility());
+            assertEquals(View.GONE,chipLine(header).getChildAt(3).getVisibility());
             assertEquals(card.getPaddingTop() + chipLine(header).getHeight() + card.getPaddingBottom(),
                     card.getHeight());
             assertEquals("수원 날씨", ((TextView)chipLine(header).getChildAt(0)).getText().toString());
@@ -295,7 +308,7 @@ public class IntentTimelineTest {
             draft.setText("후속 초안");
             LinearLayout header = cell.itemView.findViewById(R.id.intentHeader);
             chipLine(header).getChildAt(2).performClick();
-            LinearLayout tools = (LinearLayout)((LinearLayout)header.getChildAt(1)).getChildAt(3);
+            LinearLayout tools = (LinearLayout)((LinearLayout)header.getChildAt(1)).getChildAt(2);
             View edit = tools.getChildAt(2);
             assertEquals("편집",edit.getContentDescription());
             edit.performClick();
@@ -315,7 +328,8 @@ public class IntentTimelineTest {
             chipField(body,"제목").setText("난방 확인");
             chipField(body,"키워드 1").setText("거실");
             chipField(body,"키워드 2").setText("저녁");
-            assertNotNull(chipText(body,"#거실  #저녁"));
+            assertNotNull(chipText(body,"#거실"));
+            assertNotNull(chipText(body,"#저녁"));
             CardTest.find(dialog.findViewById(R.id.decisions),"저장").performClick();
             ConversationTest.await(()->child(turn,"intent_chip").optBoolean("edited"));
             assertEquals("난방 확인",str(api.edit,"title"));

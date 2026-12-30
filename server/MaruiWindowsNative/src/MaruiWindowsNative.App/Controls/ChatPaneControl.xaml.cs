@@ -531,24 +531,65 @@ public partial class ChatPaneControl : UserControl
         VerticalAlignment = VerticalAlignment.Center
     };
 
-    private DockPanel ChipHeading(IntentTopicGroup group, UIElement summary, Brush ink, Button? arrow = null)
+    private Panel ChipHeading(IntentTopicGroup group, UIElement summary, WrapPanel tags, Brush ink, Button? arrow = null)
     {
-        var row = new DockPanel { MinHeight = 32 };
-        if (arrow != null)
-        {
-            DockPanel.SetDock(arrow, Dock.Right);
-            row.Children.Add(arrow);
-        }
         var stamp = new TextBlock
         {
             Text = FormatShortTime(Str(group.RootTurn, "created_at")),
             Foreground = ink, VerticalAlignment = VerticalAlignment.Center,
             FontSize = _app.Prefs.FontSize * .82, Margin = new Thickness(8, 0, 0, 0)
         };
-        DockPanel.SetDock(stamp, Dock.Right);
-        row.Children.Add(stamp);
+        var row = new ChipHeaderPanel(summary, tags, stamp, arrow);
         row.Children.Add(summary);
+        row.Children.Add(tags);
+        row.Children.Add(stamp);
+        if (arrow != null) row.Children.Add(arrow);
         return row;
+    }
+
+    private sealed class ChipHeaderPanel(UIElement summary, WrapPanel tags, TextBlock stamp, Button? arrow) : Panel
+    {
+        private const double Gap = 8;
+        private bool _inline;
+        private double _rowHeight;
+
+        protected override Size MeasureOverride(Size available)
+        {
+            // Measure untrimmed content first, including every tag and its margins.
+            var natural = new Size(double.PositiveInfinity, double.PositiveInfinity);
+            foreach (UIElement child in Children) child.Measure(natural);
+            double controls = stamp.DesiredSize.Width + (arrow?.DesiredSize.Width ?? 0);
+            double needed = controls + summary.DesiredSize.Width;
+            bool hasTags = tags.Visibility == Visibility.Visible;
+            if (hasTags) needed += Gap + tags.DesiredSize.Width;
+            _inline = hasTags && needed <= available.Width;
+            if (!_inline)
+            {
+                summary.Measure(new Size(Math.Max(0, available.Width - controls), natural.Height));
+                tags.Measure(new Size(available.Width, natural.Height));
+            }
+            _rowHeight = Math.Max(32, Math.Max(summary.DesiredSize.Height, stamp.DesiredSize.Height));
+            if (_inline) _rowHeight = Math.Max(_rowHeight, tags.DesiredSize.Height);
+            return new Size(Math.Min(needed, available.Width), _rowHeight + (_inline ? 0 : tags.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            double right = size.Width - (arrow?.DesiredSize.Width ?? 0);
+            arrow?.Arrange(new Rect(right, 0, arrow.DesiredSize.Width, _rowHeight));
+            right -= stamp.DesiredSize.Width;
+            stamp.Arrange(new Rect(right, 0, stamp.DesiredSize.Width, _rowHeight));
+            if (_inline)
+            {
+                right -= tags.DesiredSize.Width;
+                tags.Arrange(new Rect(right, (_rowHeight - tags.DesiredSize.Height) / 2,
+                    tags.DesiredSize.Width, tags.DesiredSize.Height));
+                right -= Gap;
+            }
+            else tags.Arrange(new Rect(0, _rowHeight, size.Width, tags.DesiredSize.Height));
+            summary.Arrange(new Rect(0, 0, Math.Max(0, right), _rowHeight));
+            return size;
+        }
     }
 
     private void SetChipTags(WrapPanel panel, IEnumerable<string> keywords)
@@ -620,10 +661,9 @@ public partial class ChatPaneControl : UserControl
             var chipStyle = (Style)FindResource("ChipButton");
             var arrow = new Button { Style = chipStyle, Width = 30, Foreground = ink };
             var summary = new Button { Style = chipStyle, Content = ChipTitle(group.Title, ink) };
-            chipStack.Children.Add(ChipHeading(group, summary, ink, arrow));
             var words = new WrapPanel();
             SetChipTags(words, group.Keywords);
-            chipStack.Children.Add(words);
+            chipStack.Children.Add(ChipHeading(group, summary, words, ink, arrow));
             var rawPrompt = Str(Child(group.RootTurn, "input"), "content");
             var original = new Border
             {
@@ -919,7 +959,7 @@ public partial class ChatPaneControl : UserControl
             CornerRadius = new CornerRadius(12), Background = ThemeManager.ToBrush(color),
             Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 0, 12),
             BorderBrush = Brushes.Black, BorderThickness = new Thickness(1),
-            Child = new StackPanel { Children = { ChipHeading(group, previewText, ink), previewTags } }
+            Child = ChipHeading(group, previewText, previewTags, ink)
         };
         var titleBox = new TextBox { Text = group.Title, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
         var keywordBoxes = Enumerable.Range(0, 2).Select(i => new TextBox
