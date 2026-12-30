@@ -6,6 +6,14 @@ namespace MaruiWindowsNative.Tests;
 public class PaneLayoutTests
 {
     [Theory]
+    [InlineData(550, 800, 550)]
+    [InlineData(550, 450, 320)]
+    [InlineData(650, 960, 650)]
+    [InlineData(800, 900, 320)]
+    public void OverlayFollowsAndroidAspectRatio(int width, int height, int expected) =>
+        Assert.Equal(expected, PaneLayout.OverlayWidth(width, height));
+
+    [Theory]
     [InlineData(368, true, 100, 296)]
     [InlineData(368, true, 80, 236.8)]
     [InlineData(1200, true, 100, 704)]

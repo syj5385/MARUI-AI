@@ -403,7 +403,7 @@ public partial class MainWindow : Window
         bool left = _layout.DockDrawer && _drawerPinned;
         bool right = _layout.DockCalendar && _calendarOpen;
         _drawer.CanSplit = !_splitRequested && ChatShell.ActualWidth >= 2 * PaneLayout.MinPane;
-        _drawer.Width = !left && ChatShell.ActualWidth < 600 ? ChatShell.ActualWidth : PaneLayout.DrawerWidth(ChatShell.ActualWidth);
+        _drawer.Width = left ? PaneLayout.DrawerWidth(ChatShell.ActualWidth) : PaneLayout.OverlayWidth(ChatShell.ActualWidth, ChatShell.ActualHeight);
         LeftColumn.Width = new GridLength(left ? _drawer.Width : 0);
         RightColumn.Width = new GridLength(right ? PaneLayout.CalendarWidth : 0);
         Panel.SetZIndex(DrawerHost, left ? 1 : 3);

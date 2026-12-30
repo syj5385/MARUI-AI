@@ -4,6 +4,9 @@ public readonly record struct PaneLayout(bool Split, bool DockDrawer, bool DockC
 {
     public const double CalendarWidth = 340, MinPane = 400;
 
+    public static double OverlayWidth(double width, double height) =>
+        width > height || width >= 600 && 4 * width >= 3 * height ? DrawerWidth(width) : width;
+
     public static double DrawerWidth(double width) => Math.Min(width * .8, Math.Clamp(width * .35, 320, 384));
 
     public const double TopicInset = 36;

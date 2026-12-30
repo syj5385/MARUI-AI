@@ -28,10 +28,15 @@ public sealed class FriendsWindow : Window
         Background = ThemeManager.ToBrush(app.Theme.Current.BgBase);
 
         var root = new StackPanel { Margin = new Thickness(16) };
+        root.Children.Add(_profile);
+        root.Children.Add(new TextBlock { Text = "친구 검색 및 요청", FontWeight = FontWeights.Bold,
+            Foreground = ThemeManager.ToBrush(app.Theme.Current.TextMain), Margin = new Thickness(0, 12, 0, 8) });
         var searchRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var searchBtn = new Button { Content = "검색", Style = (Style)Application.Current.FindResource("PrimaryButtonStyle"), Margin = new Thickness(8, 0, 0, 0) };
         DockPanel.SetDock(searchBtn, Dock.Right);
         _searchBox = new TextBox { Padding = new Thickness(10, 7, 10, 7) };
+        _searchBox.ToolTip = "사용자 이름 검색";
+        _searchBox.KeyDown += async (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) await SearchAsync(); };
         searchBtn.Click += async (_, _) => await SearchAsync();
         searchRow.Children.Add(searchBtn);
         searchRow.Children.Add(_searchBox);
@@ -54,37 +59,54 @@ public sealed class FriendsWindow : Window
         {
             var data = await _app.Gateway.GetAsync("/v1/friends");
             var me = Child(data, "me");
-            _body.Children.Add(new TextBlock
-            {
-                Text = $"내 표시 이름: {Str(me, "display_name", "-")}",
-                FontWeight = FontWeights.Bold,
-                Foreground = ThemeManager.ToBrush(t.TextMain),
-                Margin = new Thickness(0, 0, 0, 10)
-            });
-
+            _profile.Children.Clear();
+            var change = MaruiDialog.Button("변경 ›", () => MarkdownView.OpenExternalUrl(_app.Gateway.KeysUrl));
+            DockPanel.SetDock(change, Dock.Right);
+            _profile.Children.Add(change);
+            _profile.Children.Add(new TextBlock { Text = $"내 표시 이름   {Str(me, "display_name", Str(me, "owner_id"))}\n관리자 키 페이지에서 변경 가능",
+                TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMain) });
             var incoming = Rows(data, "incoming");
-            if (incoming.Count > 0)
+            var outgoing = Rows(data, "outgoing");
+            _body.Children.Add(new TextBlock { Text = "친구 요청", FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMain) });
+            var tabs = new WrapPanel();
+            var list = new StackPanel();
+            _body.Children.Add(tabs);
+            _body.Children.Add(list);
+            void Draw(bool sent)
             {
-                _body.Children.Add(new TextBlock { Text = "받은 친구 요청", FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 6, 0, 6) });
-                foreach (var req in incoming)
+                _sent = sent;
+                list.Children.Clear();
+                foreach (Button tab in tabs.Children) tab.FontWeight = Equals(tab.Tag, sent) ? FontWeights.Bold : FontWeights.Normal;
+                var requests = sent ? outgoing : incoming;
+                if (requests.Count == 0) list.Children.Add(new TextBlock { Text = sent ? "보낸 친구 요청이 없습니다." : "받은 친구 요청이 없습니다.",
+                    Foreground = ThemeManager.ToBrush(t.TextMuted) });
+                foreach (var req in requests)
                 {
-                    var fid = Str(req, "friendship_id", Str(req, "id"));
-                    var name = Str(req, "requester_name", Str(req, "display_name", Str(req, "sender_name")));
-                    var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-                    var reject = new Button { Content = "거절", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger) };
-                    var accept = new Button { Content = "수락", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-                    reject.Click += async (_, _) => { await _app.Gateway.PostAsync($"/v1/friends/requests/{Uri.EscapeDataString(fid)}/reject", Obj()); await LoadAsync(); FriendsChanged?.Invoke(); };
-                    accept.Click += async (_, _) => { await _app.Gateway.PostAsync($"/v1/friends/requests/{Uri.EscapeDataString(fid)}/accept", Obj()); await LoadAsync(); FriendsChanged?.Invoke(); };
+                    var id = Str(req, "friendship_id");
+                    var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+                    var reject = MaruiDialog.Button(sent ? "취소" : "거절", () => _ = Respond(id, false));
                     DockPanel.SetDock(reject, Dock.Right);
-                    DockPanel.SetDock(accept, Dock.Right);
                     row.Children.Add(reject);
-                    row.Children.Add(accept);
-                    row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
-                    _body.Children.Add(row);
+                    if (!sent)
+                    {
+                        var accept = MaruiDialog.Button("수락", () => _ = Respond(id, true));
+                        DockPanel.SetDock(accept, Dock.Right);
+                        row.Children.Add(accept);
+                    }
+                    row.Children.Add(new TextBlock { Text = Str(req, sent ? "target_name" : "requester_name"),
+                        TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = ThemeManager.ToBrush(t.TextMain) });
+                    list.Children.Add(row);
                 }
             }
-
-            _body.Children.Add(new TextBlock { Text = "친구 목록", FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 10, 0, 6) });
+            foreach (var sent in new[] { false, true })
+            {
+                var tab = MaruiDialog.Button(sent ? $"보낸 요청 ({outgoing.Count})" : $"받은 요청 ({incoming.Count})", () => Draw(sent));
+                tab.Tag = sent;
+                tabs.Children.Add(tab);
+            }
+            Draw(_sent);
+            _body.Children.Add(new TextBlock { Text = "친구 공유 대화", FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 10, 0, 6) });
             var friends = Rows(data, "friends");
             if (friends.Count == 0)
             {
@@ -97,7 +119,7 @@ public sealed class FriendsWindow : Window
                     var fid = Str(f, "friendship_id", Str(f, "id"));
                     var name = Str(f, "friend_name", Str(f, "display_name"));
                     var sid = SessionId(ConversationData.SharedSession(f));
-                    var role = Str(f, "role") == "master" ? "마스터" : "게스트";
+                    var role = Bool(f, "is_master") ? "내 AI 세션 공유" : Str(f, "master_name") + "의 AI 세션";
 
                     var card = new Border
                     {
@@ -115,9 +137,7 @@ public sealed class FriendsWindow : Window
                     {
                         if (MaruiDialog.Show($"{name}님과의 친구 관계와 공유 대화를 삭제할까요?", "친구 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                         {
-                            await _app.Gateway.DeleteAsync($"/v1/friends/{Uri.EscapeDataString(fid)}");
-                            await LoadAsync();
-                            FriendsChanged?.Invoke();
+                            await ChangeAsync(() => _app.Gateway.DeleteAsync($"/v1/friends/{Uri.EscapeDataString(fid)}"));
                         }
                     };
                     open.Click += (_, _) => { if (!string.IsNullOrEmpty(sid)) { Close(); OpenSharedChatRequested?.Invoke(sid); } };
@@ -137,6 +157,29 @@ public sealed class FriendsWindow : Window
         }
     }
 
+    private readonly DockPanel _profile = new();
+    private bool _sent;
+
+    private async Task Respond(string id, bool accept)
+    {
+        await ChangeAsync(() => _app.Gateway.PostAsync($"/v1/friends/requests/{Uri.EscapeDataString(id)}/{(accept ? "accept" : "reject")}", Obj()));
+    }
+
+    private async Task ChangeAsync(Func<Task> change)
+    {
+        if (!IsEnabled) return;
+        IsEnabled = false;
+        try
+        {
+            await change();
+            FriendsChanged?.Invoke();
+            await LoadAsync();
+            await SearchAsync();
+        }
+        catch (Exception ex) { MaruiDialog.Show("친구 관리 실패: " + ex.Message); }
+        finally { IsEnabled = true; }
+    }
+
     private async Task SearchAsync()
     {
         var q = _searchBox.Text.Trim();
@@ -145,27 +188,34 @@ public sealed class FriendsWindow : Window
         try
         {
             var res = await _app.Gateway.GetAsync("/v1/friends/search?q=" + Uri.EscapeDataString(q));
+            if (q != _searchBox.Text.Trim()) return;
+            _searchResults.Children.Clear();
+            if (Rows(res, "items").Count == 0) _searchResults.Children.Add(new TextBlock { Text = "검색 결과가 없습니다." });
             foreach (var u in Rows(res, "items"))
             {
                 var oid = Str(u, "owner_id");
                 var name = Str(u, "display_name");
                 var rel = Str(u, "relation");
                 var dock = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-                if (rel == "none")
+                if (rel == "pending_received")
+                {
+                    var accept = MaruiDialog.Button("수락", () => _ = Respond(Str(u, "friendship_id"), true));
+                    DockPanel.SetDock(accept, Dock.Right);
+                    dock.Children.Add(accept);
+                }
+                else if (rel == "none")
                 {
                     var reqBtn = new Button { Content = "친구 요청", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
                     reqBtn.Click += async (_, _) =>
                     {
-                        await _app.Gateway.PostAsync("/v1/friends/requests", Obj("target_owner_id", oid));
-                        await SearchAsync();
-                        await LoadAsync();
+                        await ChangeAsync(() => _app.Gateway.PostAsync("/v1/friends/requests", Obj("target_owner_id", oid)));
                     };
                     DockPanel.SetDock(reqBtn, Dock.Right);
                     dock.Children.Add(reqBtn);
                 }
                 else
                 {
-                    var badge = new TextBlock { Text = rel, VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(_app.Theme.Current.TextMuted) };
+                    var badge = new TextBlock { Text = rel == "pending_sent" ? "요청됨" : "친구", VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(_app.Theme.Current.TextMuted) };
                     DockPanel.SetDock(badge, Dock.Right);
                     dock.Children.Add(badge);
                 }
@@ -173,7 +223,7 @@ public sealed class FriendsWindow : Window
                 _searchResults.Children.Add(dock);
             }
         }
-        catch { }
+        catch (Exception ex) { MaruiDialog.Show("검색 실패: " + ex.Message); }
     }
 }
 
@@ -287,7 +337,7 @@ public sealed class UpdatesWindow : Window
 {
     public UpdatesWindow(App app)
     {
-        Title = "서버 업데이트 내역";
+        Title = "업데이트 내역";
         Width = 680;
         Height = 620;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
