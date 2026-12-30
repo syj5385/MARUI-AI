@@ -6389,6 +6389,42 @@ function themeSwatch(themeId) {
   return swatch;
 }
 
+function bindChipBackground() {
+  const picker = el("chip-background-color");
+  const field = el("chip-background-hex");
+  const help = el("chip-background-help");
+  const hint = help.textContent;
+  function sync() {
+    const color = window.chatTheme.chipBackground();
+    picker.value = color;
+    field.value = color;
+    field.removeAttribute("aria-invalid");
+    help.textContent = hint;
+  }
+  function save(value) {
+    if (!window.chatTheme.setChipBackground(value)) {
+      sync();
+      help.textContent = "이 브라우저에 색상을 저장할 수 없습니다.";
+    }
+  }
+  picker.addEventListener("input", () => save(picker.value));
+  field.addEventListener("change", () => {
+    if (/^#?[0-9a-f]{6}$/i.test(field.value.trim())) save(field.value);
+    else {
+      field.setAttribute("aria-invalid", "true");
+      help.textContent = "6자리 HEX 코드를 입력하세요. 예: #F4F5F7";
+    }
+  });
+  field.addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); field.blur(); }
+    if (event.key === "Escape") { event.preventDefault(); sync(); }
+  });
+  el("chip-background-reset").addEventListener("click", () => save(null));
+  window.addEventListener("marui-chip-background-change", sync);
+  sync();
+}
+bindChipBackground();
+
 function renderThemeOptions() {
   const container = el("theme-options");
   if (!container) return;

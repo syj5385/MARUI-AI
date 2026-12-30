@@ -20,6 +20,19 @@ import java.util.*;
 
 final class Appearance {
     static final String DEFAULT_THEME = "pure-white";
+    static final String CHIP_BACKGROUND_KEY = "marui-intent-background";
+    static final String DEFAULT_CHIP_BACKGROUND = "#F4F5F7";
+    int chipBackground, chipForeground, chipAction;
+
+    String chipHex() {
+        return String.format(Locale.ROOT, "#%06X", chipBackground & 0xffffff);
+    }
+
+    static int contrastInk(int color) {
+        return androidx.core.graphics.ColorUtils.calculateLuminance(color) < .179
+                ? Color.WHITE : Color.BLACK;
+    }
+
     static final String PURE_WHITE_ACCENT_KEY = "marui-pure-white-accent";
     static final String PURE_WHITE_DEFAULT_ACCENT = "#1F2937";
     static final String[][] PURE_WHITE_ACCENTS = {
@@ -194,6 +207,11 @@ final class Appearance {
         approvalEmphasis = readable(primary, primarySoft, textMain);
         secondaryReadable = readable(secondary, bgSurface, textMain);
         secondarySoftReadable = readable(secondary, secondarySoft, textMain);
+
+        String chipHex = normalizeHex(prefs.getString(CHIP_BACKGROUND_KEY, ""));
+        chipBackground = Color.parseColor(chipHex.isEmpty() ? DEFAULT_CHIP_BACKGROUND : chipHex);
+        chipForeground = contrastInk(chipBackground);
+        chipAction = readable(primary, chipBackground, chipForeground);
 
         font = prefs.getInt("marui-font", 16);
         cardFont = prefs.getInt("marui-chat-card-font", font);
