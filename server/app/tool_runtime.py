@@ -104,6 +104,10 @@ async def temporary_target(db,owner,sid,tid,version):
     return tool_history.target(owner,{"skills":[json.loads(row["skill"])]},tid) if row else None
 
 
+CHAT_WAIT_SECONDS = 3.0
+CHAT_RESULT_BYTES = 16 * 1024
+
+
 class Runtime:
     def __init__(self, db, socket):
         self.db, self.socket = db, socket
@@ -648,8 +652,9 @@ class Runtime:
         if state["status"]!="missing":
             await self.api("POST",path+"/ack")
 
-    async def wait(self, jid, owner, signal, *, detach=False):
-        began=time.monotonic()
+    async def wait(self, jid, owner, signal, *, detach=False, brief=False):
+        # A timeout hands off the existing job. Cancelling wait() would cancel the job.
+        deadline=time.monotonic() + (CHAT_WAIT_SECONDS if brief else 12)
         detached=False
         try:
             while True:
@@ -657,23 +662,44 @@ class Runtime:
                     raise SheetsMcpError("cancelled")
                 async with self.db.lock:
                     j=await self.db.one("SELECT * FROM tool_jobs WHERE job_id=? AND owner_id=?",(jid,owner))
-                if not j:
+                if not j or (brief and (j["cancel"] or signal.is_set())):
                     raise SheetsMcpError("cancelled")
                 if j["finished"]:
                     if j["error"]:
                         raise SheetsMcpError(j["error"])
-                    result=json.loads(self.db.key_cipher.decrypt(j["result"]))
+                    raw=self.db.key_cipher.decrypt(j["result"])
+                    result=json.loads(raw)
                     if j["request_id"].startswith("card:"):
                         return result
                     async with self.db.tx():
+                        if brief:
+                            await self.check(j,for_result=True)
+                            if signal.is_set():
+                                raise SheetsMcpError("cancelled")
+                            if len(raw)>CHAT_RESULT_BYTES or result.get("_attachments"):
+                                # Keep the encrypted payload for downloads and large results.
+                                await self.db.run("UPDATE tool_jobs SET background=1 WHERE job_id=?",(jid,))
+                                return {"background":True,"job_id":jid,"status":"completed",
+                                        "message":"Result available on the job card. Do not resubmit."}
                         await self.db.run("UPDATE tool_jobs SET result=NULL WHERE job_id=?",(jid,))
                     return result
-                if detach and time.monotonic()-began>=12:
+                remaining=deadline-time.monotonic()
+                if (detach or brief) and remaining<=0:
                     async with self.db.tx():
-                        detached = bool(await self.db.run("UPDATE tool_jobs SET background=1 WHERE job_id=? AND finished IS NULL",(jid,)))
+                        if signal.is_set():
+                            raise SheetsMcpError("cancelled")
+                        detached = bool(await self.db.run("""UPDATE tool_jobs SET background=1
+                            WHERE job_id=? AND owner_id=? AND finished IS NULL AND cancel=0""",(jid,owner)))
                     if detached:
-                        return {"background":True,"job_id":jid,"status":j["status"]}
-                await asyncio.sleep(.1)
+                        receipt={"background":True,"job_id":jid,"status":j["status"]}
+                        if brief:
+                            receipt["message"]="Accepted, not yet completed. Check the job card. Do not resubmit."
+                        return receipt
+                    # Completion won the race. Read its final result on the next iteration.
+                    if j["cancel"]:
+                        raise SheetsMcpError("cancelled")
+                    continue
+                await asyncio.sleep(min(.1,remaining) if detach or brief else .1)
         finally:
             self.callbacks.pop(jid,None)
             if not detached:

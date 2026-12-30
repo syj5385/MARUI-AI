@@ -634,15 +634,15 @@ class Gateway:
             html_result = bool(script.get("html_result") and export and export.catalog is not None)
             job = await self.db.tool_runtime.enqueue(turn["owner_id"],turn["session_id"],script["id"],
                 script["version"],arguments,uid("tool"),backend=backend,turn=turn["turn_id"],
-                background=not (script.get("operations") or html_result or turn.get("requested_alert")),secret_proof=proof,
+                background=False,secret_proof=proof,
                 operations=operations)
             if script.get("operations") or html_result or turn.get("requested_alert"):
                 result = await self.db.tool_runtime.wait(job["job_id"],turn["owner_id"],signal)
                 if html_result:
                     result = reply_preferences.stage_html(turn, script["name"], result)
                 return True, encoded(result)
-            return True,encoded({"background":True,"job_id":job["job_id"],"status":job["status"],
-                "message":"Accepted, not yet completed. Check the job card for the final result. For a requested completion alert use send_notification with after_job_id if available. Do not resubmit."})
+            result = await self.db.tool_runtime.wait(job["job_id"],turn["owner_id"],signal,brief=True)
+            return True, encoded(result)
         except SheetsMcpError as exc:
             return tool_policy.denied(exc.code)
 
