@@ -146,13 +146,13 @@ public class WindowsViewTests
     }
 
     // Only render the synthetic fixture subtree, never the desktop or an account window.
-    private static void Snapshot(FrameworkElement fixture, string name)
+    private static void Snapshot(FrameworkElement fixture, string name, int dpi = 96)
     {
         var directory = Environment.GetEnvironmentVariable("MARUI_UI_SNAPSHOTS");
         if (string.IsNullOrWhiteSpace(directory)) return;
         Directory.CreateDirectory(directory);
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(fixture.ActualWidth), (int)Math.Ceiling(fixture.ActualHeight),
-            96, 96, PixelFormats.Pbgra32);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(fixture.ActualWidth*dpi/96), (int)Math.Ceiling(fixture.ActualHeight*dpi/96),
+            dpi, dpi, PixelFormats.Pbgra32);
         // The fixture is arranged at the origin inside a Viewbox, independent of the runner desktop.
         bitmap.Render(fixture);
         var encoder = new PngBitmapEncoder();
@@ -440,6 +440,7 @@ public class WindowsViewTests
             var line = Assert.IsType<TextBlock>(usage.Content);
             Assert.Equal("✓ 작업 · 완료 [↓ 55 / ↑ 100 / C 900]", line.Text);
             Snapshot(surface, "thread-390");
+            foreach (var dpi in new[]{120,144,192}) Snapshot(surface,$"thread-390-{dpi}dpi",dpi);
             ClickChip(usage);
             Assert.Contains("총 토큰 1,055", line.Text);
             Assert.Same(window, Window.GetWindow(line));
@@ -473,6 +474,7 @@ public class WindowsViewTests
             Assert.Contains(Find<ComboBox>(settings), c => c.IsVisible);
             Assert.Contains(Find<TextBlock>(settings), b => b.Text == "일반 설정" && b.IsVisible);
             Snapshot(surface, "settings-900");
+            foreach (var dpi in new[]{120,144,192}) Snapshot(surface,$"settings-900-{dpi}dpi",dpi);
             Assert.Equal(20d, settings.Surface.CornerRadius.TopLeft);
             surface.Width = 390;
             Flush();
@@ -501,6 +503,8 @@ public class WindowsViewTests
                 surface.Height = 844;
                 Flush();
                 Snapshot(surface, file + "-390");
+                if (menu is "알림 설정" or "스킬 라이브러리" or "실험실")
+                    foreach (var dpi in new[]{120,144,192}) Snapshot(surface,$"{file}-390-{dpi}dpi",dpi);
                 surface.Width = 900;
                 surface.Height = 600;
                 Flush();
@@ -711,6 +715,22 @@ public class WindowsViewTests
                 Assert.Single(Find<Button>(broken), b=>Equals(b.Content,"다시 시도"));
                 surface.Children.Clear();
             }
+            var oldFont = prefs.FontSize;
+            theme.SetFontSize(22);
+            Flush();
+            var large = new SettingsPanel(app,new());
+            surface.Children.Add(large);
+            Flush();
+            Snapshot(surface, "settings-text-22", 144);
+            var lab = Find<Button>(large).Single(b=> System.Windows.Automation.AutomationProperties.GetName(b)=="실험실");
+            ClickChip(lab);
+            var labText=Find<TextBlock>(large).Single(b=>b.Text.Contains("직전 사람 간 대화"));
+            Assert.True(labText.ActualHeight>22);
+            Assert.True(labText.TranslatePoint(new Point(labText.ActualWidth,0),large).X<=large.ActualWidth-42);
+            Snapshot(surface,"lab-text-22",144);
+            surface.Children.Clear();
+            theme.SetFontSize(oldFont);
+            Flush();
             CheckTrayNotifications(app, theme, Flush);
         }
         finally
@@ -719,6 +739,25 @@ public class WindowsViewTests
             app.Shutdown();
             root.Delete(true);
         }
+    }
+
+    [Fact]
+    public void ShortcutsIgnoreImeRepeatsAndOtherModifiers()
+    {
+        const System.Windows.Input.ModifierKeys ctrl = System.Windows.Input.ModifierKeys.Control;
+        foreach(var (key,action) in new[]{
+            (System.Windows.Input.Key.N,MainWindow.ShellAction.NewChat),
+            (System.Windows.Input.Key.L,MainWindow.ShellAction.Focus),
+            (System.Windows.Input.Key.B,MainWindow.ShellAction.Drawer),
+            (System.Windows.Input.Key.OemComma,MainWindow.ShellAction.Settings)})
+        {
+            Assert.Equal(action,MainWindow.Shortcut(key,ctrl,false,true));
+            Assert.Null(MainWindow.Shortcut(key,ctrl,true,true));
+            Assert.Null(MainWindow.Shortcut(key,ctrl,false,false));
+            Assert.Null(MainWindow.Shortcut(key,ctrl|System.Windows.Input.ModifierKeys.Alt,false,true));
+        }
+        Assert.Null(MainWindow.Shortcut(System.Windows.Input.Key.ImeProcessed,ctrl,false,true));
+        Assert.Null(MainWindow.Shortcut(System.Windows.Input.Key.DeadCharProcessed,ctrl,false,true));
     }
 
     private static void CheckTrayNotifications(TestApp app, ThemeManager theme, Action flush)

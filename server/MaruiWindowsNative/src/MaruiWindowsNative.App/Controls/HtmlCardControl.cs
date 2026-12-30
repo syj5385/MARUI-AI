@@ -316,11 +316,12 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     {
         if (_expanded is not null) { _expanded.Activate(); return; }
         if (_webView is not { CoreWebView2: { } core } view || _disposed) return;
+        var area = MonitorArea.ForOwner(Window.GetWindow(this));
         var win = new Window
         {
             Title = Str(_artifactFile, "name", "시각화 카드"),
-            Width = Math.Min(960, SystemParameters.WorkArea.Width),
-            Height = Math.Min(720, SystemParameters.WorkArea.Height),
+            Width = Math.Min(960, area.Width),
+            Height = Math.Min(720, area.Height),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = Window.GetWindow(this)
         };

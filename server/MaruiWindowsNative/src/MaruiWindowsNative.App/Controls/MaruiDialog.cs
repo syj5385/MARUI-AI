@@ -1,4 +1,5 @@
 using System.Windows;
+using MaruiWindowsNative.App.Platform;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -16,7 +17,7 @@ internal static class MaruiDialog
     {
         var body = new TextBox { Text = message, IsReadOnly = true, BorderThickness = new Thickness(0),
             TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent, IsReadOnlyCaretVisible = false,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height * .52 };
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = MonitorArea.ForOwner(owner).Height * .52 };
         body.SetResourceReference(Control.ForegroundProperty, "TextMainBrush");
         var dialog = Create(owner, caption, body, out var actions);
         bool choice = buttons == MessageBoxButton.YesNo;
@@ -70,7 +71,7 @@ internal static class MaruiDialog
 
     internal static Window Create(Window? owner, string title, FrameworkElement body, out WrapPanel actions, double width = 430)
     {
-        var work = SystemParameters.WorkArea;
+        var work = MonitorArea.ForOwner(owner);
         var dialog = new Window
         {
             Title = title, Owner = owner is { IsVisible: true } ? owner : null,

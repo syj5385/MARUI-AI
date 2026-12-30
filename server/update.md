@@ -14,6 +14,11 @@
 - Up to three draft files stay visible. For larger drafts use the +N button to see the rest. A single 첨부 파일 button expands downloads below each visualization. Duplicate names show their order. Chip editing and chat renaming use themed dialogs.
 - Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
 
+### Windows phase 9 · Improve monitor-aware tray placement and desktop navigation
+
+- Tray notifications follow the main window monitor. Use arrow keys and Home or End in the tray menu. Dialogs use the owner display for sizing.
+- Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
+
 ### Windows settings detail pages
 
 - The skill library now has a single tab strip, file previews, review pages and SDK search. Schedule forms use a fixed save footer. Shared alert settings save together, while PC reception stays local. Calendar, inbox, feedback and most settings confirmations stay in the app.
