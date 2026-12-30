@@ -355,102 +355,89 @@ public partial class ChatPaneControl : UserControl
             bool showOriginal = _expandedOriginals.Contains(tid);
 
             var topicGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-            topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
             topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            // Vertical topic rail
-            if (!collapsed)
+            var rail = new Border
             {
-                var rail = new Border
-                {
-                    Width = 1.5,
-                    Background = Brushes.Black,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(0, 26, 0, 4)
-                };
-                Grid.SetColumn(rail, 0);
-                topicGrid.Children.Add(rail);
-            }
-
-            // Expand/Collapse indicator (+ / -)
-            var toggleDot = new TextBlock
-            {
-                Text = collapsed ? "＋" : "－",
-                Foreground = ThemeManager.ToBrush(t.ChipInk),
-                FontWeight = FontWeights.Bold,
-                FontSize = 13,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 8, 0, 0),
-                Cursor = Cursors.Hand
+                Width = 1.5, Background = Brushes.Black,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(12, 40, 0, 4)
             };
-            toggleDot.MouseLeftButtonUp += (_, _) =>
+            topicGrid.Children.Add(rail);
+            var mark = new Button
             {
-                if (_collapsedTopics.Contains(tid)) _collapsedTopics.Remove(tid);
-                else _collapsedTopics.Add(tid);
-                RefreshView();
+                Style = (Style)FindResource("PlainIconButtonStyle"), Width = 26, Height = 26,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 11, 0, 0)
             };
-            Grid.SetColumn(toggleDot, 0);
-            topicGrid.Children.Add(toggleDot);
+            topicGrid.Children.Add(mark);
 
-            var bodyStack = new StackPanel { Orientation = Orientation.Vertical };
-
-            // Topic Chip Card
+            var bodyStack = new StackPanel();
+            var chipStack = new StackPanel();
             var chipCard = new Border
             {
                 CornerRadius = new CornerRadius(14),
                 Background = ThemeManager.ToBrush(t.PrimarySoft),
-                BorderBrush = Brushes.Black,
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(12, 8, 12, 8),
-                Margin = new Thickness(0, 0, 0, 6)
+                BorderBrush = Brushes.Black, BorderThickness = new Thickness(1),
+                Padding = new Thickness(14, 9, 14, 12), Margin = new Thickness(0, 0, 0, 6),
+                Cursor = Cursors.Hand, Child = chipStack
             };
-            var chipStack = new StackPanel();
-
-            var titleRow = new DockPanel { Cursor = Cursors.Hand };
-            var arrowText = new TextBlock
+            var meta = new DockPanel();
+            var arrow = new Button
             {
-                Text = showOriginal ? "▴" : "▾",
+                Style = (Style)FindResource("PlainIconButtonStyle"),
+                Width = 28, Height = 30, Foreground = ThemeManager.ToBrush(t.TextMuted)
+            };
+            DockPanel.SetDock(arrow, Dock.Right);
+            meta.Children.Add(arrow);
+            var stamp = new Button
+            {
+                Style = (Style)FindResource("PlainTextButtonStyle"),
+                Content = FormatShortTime(Str(group.RootTurn, "created_at")),
                 Foreground = ThemeManager.ToBrush(t.TextMuted),
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 0, 0)
+                FontSize = _app.Prefs.FontSize * .82, Padding = new Thickness(4, 0, 0, 0)
             };
-            DockPanel.SetDock(arrowText, Dock.Right);
-            titleRow.Children.Add(arrowText);
-            titleRow.Children.Add(new TextBlock
+            DockPanel.SetDock(stamp, Dock.Right);
+            meta.Children.Add(stamp);
+            var words = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            foreach (var kw in group.Keywords)
             {
-                Text = $"{group.IconSymbol}  {group.Title}",
-                FontWeight = FontWeights.SemiBold,
-                Foreground = ThemeManager.ToBrush(t.TextMain),
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = _app.Prefs.FontSize * 0.96
-            });
-            titleRow.MouseLeftButtonUp += (_, _) =>
-            {
-                if (_expandedOriginals.Contains(tid)) _expandedOriginals.Remove(tid);
-                else _expandedOriginals.Add(tid);
-                RefreshView();
-            };
-            chipStack.Children.Add(titleRow);
-
-            var rawPrompt = Str(Child(group.RootTurn, "input"), "content");
-            if (showOriginal && !string.IsNullOrEmpty(rawPrompt))
-            {
-                chipStack.Children.Add(new TextBlock
+                words.Children.Add(new Border
                 {
-                    Text = rawPrompt,
-                    TextWrapping = TextWrapping.Wrap,
-                    Foreground = ThemeManager.ToBrush(t.TextMain),
-                    FontSize = _app.Prefs.FontSize * 0.9,
-                    Margin = new Thickness(0, 6, 0, 4)
+                    CornerRadius = new CornerRadius(20), Background = ThemeManager.ToBrush(t.BgSurface),
+                    Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(0, 2, 5, 2),
+                    Child = new TextBlock
+                    {
+                        Text = "#" + kw.TrimStart('#'), TextWrapping = TextWrapping.Wrap,
+                        FontSize = _app.Prefs.FontSize * .82, Foreground = ThemeManager.ToBrush(t.ChipInk),
+                        FontWeight = FontWeights.SemiBold
+                    }
                 });
             }
-
-            // Bottom row: keywords on left, Copy / Resend / Edit on right
-            var metaRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-            var actionBtns = new StackPanel { Orientation = Orientation.Horizontal };
-            DockPanel.SetDock(actionBtns, Dock.Right);
-
+            meta.Children.Add(words);
+            chipStack.Children.Add(meta);
+            var title = new TextBlock
+            {
+                Text = group.Title.Replace('\n', ' ').Replace('\r', ' '),
+                FontWeight = FontWeights.Bold, Foreground = Brushes.Black,
+                FontSize = _app.Prefs.FontSize * 1.04, Margin = new Thickness(0, 5, 0, 0)
+            };
+            chipStack.Children.Add(title);
+            var rawPrompt = Str(Child(group.RootTurn, "input"), "content");
+            var original = new Border
+            {
+                BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = ThemeManager.ToBrush(t.Border),
+                Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(0, 10, 0, 0),
+                Cursor = Cursors.Arrow,
+                Child = new TextBlock
+                {
+                    Text = rawPrompt, TextWrapping = TextWrapping.Wrap,
+                    Foreground = ThemeManager.ToBrush(t.TextMuted), FontSize = _app.Prefs.FontSize * .94
+                }
+            };
+            original.MouseLeftButtonUp += (_, e) => e.Handled = true;
+            chipStack.Children.Add(original);
+            var actionBtns = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 9, 0, 0) };
             var copyBtn = MakeChipAction("복사", () =>
             {
                 try { Clipboard.SetText(rawPrompt); NoticeRequested?.Invoke("원문을 복사했습니다."); } catch { }
@@ -465,78 +452,108 @@ public partial class ChatPaneControl : UserControl
             actionBtns.Children.Add(copyBtn);
             actionBtns.Children.Add(resendBtn);
             actionBtns.Children.Add(editBtn);
-            metaRow.Children.Add(actionBtns);
-
-            var kwPanel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-            foreach (var kw in group.Keywords)
+            chipStack.Children.Add(actionBtns);
+            var expand = new Button
             {
-                kwPanel.Children.Add(new Border
+                Content = "답변 펼치기", HorizontalAlignment = HorizontalAlignment.Right,
+                Style = (Style)FindResource("PlainTextButtonStyle")
+            };
+            chipStack.Children.Add(expand);
+            bodyStack.Children.Add(chipCard);
+            var answer = new StackPanel();
+            bodyStack.Children.Add(answer);
+
+            void PaintChip()
+            {
+                mark.Content = new Border
                 {
-                    CornerRadius = new CornerRadius(999),
-                    Background = ThemeManager.ToBrush(t.BgSurface),
-                    Padding = new Thickness(7, 1, 7, 1),
-                    Margin = new Thickness(0, 0, 5, 0),
+                    CornerRadius = new CornerRadius(13), Width = 25, Height = 25,
+                    BorderThickness = new Thickness(1), BorderBrush = ThemeManager.ToBrush(t.Primary),
+                    Background = ThemeManager.ToBrush(showOriginal ? t.Primary : t.BgSurface),
                     Child = new TextBlock
                     {
-                        Text = "#" + kw,
-                        FontSize = 11,
-                        Foreground = ThemeManager.ToBrush(t.ChipInk),
-                        FontWeight = FontWeights.SemiBold
+                        Text = showOriginal ? "−" : "+", FontWeight = FontWeights.Bold, FontSize = 17,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = ThemeManager.ToBrush(showOriginal ? t.PrimaryContrast : t.ApprovalAction)
                     }
-                });
+                };
+                arrow.Content = new TextBlock { Text = showOriginal ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe MDL2 Assets") };
+                string disclosure = showOriginal ? "원문 접기" : "원문 펼치기";
+                mark.ToolTip = arrow.ToolTip = title.ToolTip = disclosure;
+                System.Windows.Automation.AutomationProperties.SetName(mark, disclosure);
+                System.Windows.Automation.AutomationProperties.SetName(arrow, disclosure);
+                title.TextWrapping = showOriginal ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                title.TextTrimming = showOriginal ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+                original.Visibility = showOriginal && rawPrompt.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                actionBtns.Visibility = showOriginal ? Visibility.Visible : Visibility.Collapsed;
+                answer.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+                expand.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
+                stamp.ToolTip = collapsed ? "답변 펼치기" : "답변 접기";
             }
-            metaRow.Children.Add(kwPanel);
-            chipStack.Children.Add(metaRow);
-            chipCard.Child = chipStack;
-            bodyStack.Children.Add(chipCard);
-
-            if (!collapsed)
+            void ToggleOriginal()
             {
-                // Root turn failure or answer
-                if (IntentTimelineGrouper.IsFailed(group.RootTurn))
-                    bodyStack.Children.Add(BuildFailureBar(group.RootTurn));
-                else
-                    bodyStack.Children.Add(BuildAssistantArea(group.RootTurn, maxW, isFollowUp: false));
-
-                // Follow-up turns under this topic
-                foreach (var fu in group.FollowUps)
-                {
-                    var fuText = Str(Child(fu, "input"), "content");
-                    var fuHeader = new DockPanel();
-                    fuHeader.Children.Add(new Border
-                    {
-                        CornerRadius = new CornerRadius(6),
-                        Background = ThemeManager.ToBrush(t.BgSubtle),
-                        VerticalAlignment = VerticalAlignment.Top,
-                        Padding = new Thickness(6, 1, 6, 1),
-                        Margin = new Thickness(0, 0, 6, 0),
-                        Child = new TextBlock { Text = "나", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted) }
-                    });
-                    fuHeader.Children.Add(new TextBlock
-                    {
-                        Text = fuText,
-                        TextWrapping = TextWrapping.Wrap,
-                        Foreground = ThemeManager.ToBrush(t.TextMain),
-                        FontSize = _app.Prefs.FontSize * 0.94
-                    });
-                    bodyStack.Children.Add(new Border
-                    {
-                        BorderBrush = Brushes.Black,
-                        BorderThickness = new Thickness(2, 0, 0, 0),
-                        Padding = new Thickness(8, 0, 0, 0),
-                        Margin = new Thickness(0, 6, 0, 2),
-                        Child = fuHeader
-                    });
-
-                    if (IntentTimelineGrouper.IsFailed(fu))
-                        bodyStack.Children.Add(BuildFailureBar(fu));
-                    else
-                        bodyStack.Children.Add(BuildAssistantArea(fu, maxW, isFollowUp: true));
-                }
-
-                // Thin 1-line follow-up composer that expands on focus
-                bodyStack.Children.Add(BuildFollowUpComposer(tid));
+                showOriginal = !showOriginal;
+                if (showOriginal) _expandedOriginals.Add(tid); else _expandedOriginals.Remove(tid);
+                PaintChip();
             }
+            void ToggleAnswer()
+            {
+                collapsed = !collapsed;
+                if (collapsed) _collapsedTopics.Add(tid); else _collapsedTopics.Remove(tid);
+                PaintChip();
+            }
+            title.MouseLeftButtonUp += (_, e) => { e.Handled = true; ToggleOriginal(); };
+            mark.Click += (_, _) => ToggleOriginal();
+            arrow.Click += (_, _) => ToggleOriginal();
+            stamp.Click += (_, _) => ToggleAnswer();
+            expand.Click += (_, _) => ToggleAnswer();
+            chipCard.MouseLeftButtonUp += (_, _) => ToggleAnswer();
+            PaintChip();
+
+            // Root turn failure or answer
+            if (IntentTimelineGrouper.IsFailed(group.RootTurn))
+                answer.Children.Add(BuildFailureBar(group.RootTurn));
+            else
+                answer.Children.Add(BuildAssistantArea(group.RootTurn, maxW, isFollowUp: false));
+
+            // Follow-up turns under this topic
+            foreach (var fu in group.FollowUps)
+            {
+                var fuText = Str(Child(fu, "input"), "content");
+                var fuHeader = new DockPanel();
+                fuHeader.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(6),
+                    Background = ThemeManager.ToBrush(t.BgSubtle),
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    Child = new TextBlock { Text = "나", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted) }
+                });
+                fuHeader.Children.Add(new TextBlock
+                {
+                    Text = fuText,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = ThemeManager.ToBrush(t.TextMain),
+                    FontSize = _app.Prefs.FontSize * 0.94
+                });
+                answer.Children.Add(new Border
+                {
+                    BorderBrush = Brushes.Black,
+                    BorderThickness = new Thickness(2, 0, 0, 0),
+                    Padding = new Thickness(8, 0, 0, 0),
+                    Margin = new Thickness(0, 6, 0, 2),
+                    Child = fuHeader
+                });
+
+                if (IntentTimelineGrouper.IsFailed(fu))
+                    answer.Children.Add(BuildFailureBar(fu));
+                else
+                    answer.Children.Add(BuildAssistantArea(fu, maxW, isFollowUp: true));
+            }
+
+            // Thin 1-line follow-up composer that expands on focus
+            answer.Children.Add(BuildFollowUpComposer(tid));
 
             Grid.SetColumn(bodyStack, 1);
             topicGrid.Children.Add(bodyStack);
@@ -703,7 +720,7 @@ public partial class ChatPaneControl : UserControl
             Background = ThemeManager.ToBrush(t.BgBase)
         };
         var root = new StackPanel { Margin = new Thickness(18) };
-        var previewText = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = ThemeManager.ToBrush(t.TextMain), TextWrapping = TextWrapping.Wrap };
+        var previewText = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = Brushes.Black, TextWrapping = TextWrapping.Wrap };
         var previewCard = new Border
         {
             CornerRadius = new CornerRadius(12),
@@ -721,7 +738,7 @@ public partial class ChatPaneControl : UserControl
         void UpdatePreview()
         {
             var kws = kwBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).Take(2).ToList();
-            previewText.Text = $"{group.IconSymbol}  {titleBox.Text.Trim()}  " + string.Join(" ", kws.Select(k => "#" + k));
+            previewText.Text = string.Join("  ", kws.Select(k => "#" + k.TrimStart('#'))) + (kws.Count > 0 ? "\n" : "") + titleBox.Text.Trim();
             countLabel.Text = $"제목 {titleBox.Text.Trim().Length}/60 · 키워드 {kws.Count}/2";
         }
         titleBox.TextChanged += (_, _) => UpdatePreview();
@@ -1535,13 +1552,25 @@ public partial class ChatPaneControl : UserControl
 
     private Button MakeChipAction(string text, Action onClick)
     {
+        var t = _app.Theme.Current;
         var btn = new Button
         {
-            Content = text,
-            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
-            FontSize = 11.5,
-            Padding = new Thickness(6, 2, 6, 2)
+            ToolTip = text, Style = (Style)FindResource("PlainIconButtonStyle"),
+            Margin = new Thickness(6, 0, 0, 0),
+            Content = new Border
+            {
+                Width = 36, Height = 36, CornerRadius = new CornerRadius(18),
+                Background = ThemeManager.ToBrush(text == "편집" ? t.BgSurface : t.BgSubtle),
+                Child = new TextBlock
+                {
+                    FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16,
+                    Text = text switch { "복사" => "\uE8C8", "다시 보내기" => "\uE72C", _ => "\uE70F" },
+                    Foreground = ThemeManager.ToBrush(text == "편집" ? t.ApprovalAction : t.TextMain),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                }
+            }
         };
+        System.Windows.Automation.AutomationProperties.SetName(btn, text);
         btn.Click += (_, _) => onClick();
         return btn;
     }

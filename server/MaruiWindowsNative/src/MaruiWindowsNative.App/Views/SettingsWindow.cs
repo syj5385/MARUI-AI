@@ -752,6 +752,11 @@ public sealed class SettingsWindow : Window
 
         sp.Children.Add(MakeCard(t, "채팅창 스타일 및 크기",
             new TextBlock { Text = "채팅창 스타일", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) }, styleCombo,
+            new TextBlock
+            {
+                Text = "의도 칩의 ＋·−, 제목, 화살표로 원문을 열고 닫습니다. 해시태그·시간·여백으로 답변을 따로 접거나 펼칩니다.",
+                Foreground = ThemeManager.ToBrush(t.TextMuted), TextWrapping = TextWrapping.Wrap
+            },
             widthLabel, widthSlider,
             cardFontLabel, cardFontSlider,
             applyBtn));

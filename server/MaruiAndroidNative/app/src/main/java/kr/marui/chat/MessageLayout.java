@@ -67,6 +67,12 @@ public final class MessageLayout extends LinearLayout {
     void pinHeader() {
         if (rail == null) return;
         View header = findViewById(R.id.intentHeader);
+        // A tall expanded question must scroll away so the answer remains reachable.
+        if (getParent() instanceof androidx.recyclerview.widget.RecyclerView host
+                && header.getHeight() > host.getHeight() * .7f) {
+            header.setTranslationY(0);
+            return;
+        }
         int start = getParent() instanceof androidx.recyclerview.widget.RecyclerView list
                 ? list.getPaddingTop() : 0;
         header.setTranslationY(Math.max(0, Math.min(start-getTop(), getHeight()-header.getHeight())));

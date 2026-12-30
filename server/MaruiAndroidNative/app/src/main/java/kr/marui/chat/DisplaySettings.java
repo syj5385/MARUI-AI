@@ -93,7 +93,7 @@ final class DisplaySettings {
                     t.prefs.edit().putString(IntentTimeline.KEY, i == 1 ? "intent" : "original").apply();
                     a.applyTheme();
                 });
-        p.text("일반 대화에서 제목은 원문을, 키워드·시간·여백은 답변을 열고 닫습니다.")
+        p.text("＋·−, 제목, 화살표로 원문을 열고 닫습니다. 해시태그·시간·여백으로 답변을 따로 접거나 펼칩니다.")
                 .setTextColor(t.textMuted);
         LinearLayout card = p.card();
         View preview = a.getLayoutInflater().inflate(R.layout.item_card_sample, card, false);
