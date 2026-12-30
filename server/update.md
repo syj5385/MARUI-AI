@@ -4,6 +4,11 @@
 
 ## 2026-12-30 (KST)
 
+### Windows first setup, intent chip editing and draft recovery
+
+- Matched the existing Gateway setup and intent chip contracts. Shared conversations hide personal setup. Chip editing checks title length and two separate keyword fields.
+- Added confirmation before overwriting a draft and recovery after failed sends. Check uncertain delivery before retrying. No Gateway, Android, agent instruction or tool changes.
+
 ### Windows tray notification cards
 
 - Replaced Windows toast delivery with rounded WPF cards that follow the active theme and open without taking focus. Click to open the target conversation or result. Dismissal, timeout and logout do not navigate.

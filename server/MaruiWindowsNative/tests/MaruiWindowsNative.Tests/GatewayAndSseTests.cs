@@ -17,6 +17,33 @@ public sealed class GatewayAndSseTests
             Task.FromResult(_handler(request));
     }
 
+    [Fact]
+    public async Task FirstSetupAndChipWritesUseGatewayContracts()
+    {
+        var requests = new List<(HttpMethod Method, string Path, JsonObject Body)>();
+        using var handler = new StubHandler(req =>
+        {
+            requests.Add((req.Method, req.RequestUri!.AbsolutePath,
+                JsonNode.Parse(req.Content!.ReadAsStringAsync().GetAwaiter().GetResult())!.AsObject()));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        });
+        using var gateway = new GatewayClient("https://gateway.test", handler);
+        await gateway.SubmitFirstSetupAsync("demo", false, " 마루이 ", "사용자", "");
+        await gateway.SubmitFirstSetupAsync("", true, "ignored", "ignored", "ignored");
+        await gateway.EditIntentChipAsync("demo", "turn1", "일정", new[] { "회의" });
+        Assert.Equal(3, requests.Count);
+        Assert.All(requests.Take(2), r =>
+        {
+            Assert.Equal(HttpMethod.Post, r.Method);
+            Assert.Equal("/v1/settings/first-setup", r.Path);
+        });
+        Assert.True(JsonNode.DeepEquals(Obj("session_id", "demo", "name", "마루이", "address", "사용자", "personality", ""), requests[0].Body));
+        Assert.True(JsonNode.DeepEquals(Obj("later", true), requests[1].Body));
+        Assert.Equal(HttpMethod.Put, requests[2].Method);
+        Assert.Equal("/v1/sessions/demo/turns/turn1/intent-chip", requests[2].Path);
+        Assert.True(JsonNode.DeepEquals(Obj("title", "일정", "keywords", new[] { "회의" }), requests[2].Body));
+    }
+
     [Theory]
     [InlineData(" Chat.Example.com/ ", "https://chat.example.com:5447")]
     [InlineData("https://chat.example.com:443/", "https://chat.example.com")]

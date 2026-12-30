@@ -43,7 +43,10 @@ public partial class ChatPaneControl : UserControl
     private bool _silentMode;
     private bool _sending;
     private bool _usageAllowed;
-    private bool _needsFirstSetup;
+    private JsonObject _homeSetup = new();
+    private bool _savingSetup;
+    private readonly Dictionary<string, (string Text, LocalAttachment[] Files)> _sessionDrafts = new();
+    private readonly List<(string Text, List<LocalAttachment> Files, string? Parent)> _failedDrafts = new();
     private int _attachmentLimitMib = 500;
     private string? _lastDismissedTurnId;
     private DispatcherTimer? _undoTimer;
@@ -54,6 +57,7 @@ public partial class ChatPaneControl : UserControl
     public bool HasPendingTurn => _turns.Any(IsRunning);
 
     public event Action<string>? NoticeRequested;
+    public event Action? FirstSetupCompleted;
     public event Action? SessionsListRefreshRequested;
     public event Action<string>? SessionChanged;
 
@@ -137,6 +141,7 @@ public partial class ChatPaneControl : UserControl
         StopAllStreams();
         DisposeCards();
         _queuedMessages.Clear();
+        _failedDrafts.Clear();
         _pendingFiles.Clear();
         _followUpDrafts.Clear();
         _expandedOriginals.Clear();
@@ -144,6 +149,10 @@ public partial class ChatPaneControl : UserControl
         _turns.Clear();
         _workHistoryByTurn.Clear();
         _currentSession = new JsonObject();
+        _sessionDrafts.Clear();
+        _homeSetup = new();
+        FirstSetupHost.Children.Clear();
+        _savingSetup = false;
         _selectedModel = null;
         _selectedReasoning = "";
         _undoTimer?.Stop();
@@ -154,21 +163,38 @@ public partial class ChatPaneControl : UserControl
         RenderQueue();
     }
 
-    public void ConfigureEnvironment(List<JsonObject> models, JsonObject generalSettings, bool usageAllowed, bool needsFirstSetup)
+    public void ConfigureEnvironment(List<JsonObject> models, JsonObject generalSettings, bool usageAllowed, JsonObject setup)
     {
         _availableModels = models;
         _usageAllowed = usageAllowed;
-        _needsFirstSetup = needsFirstSetup;
+        _homeSetup = setup;
         _attachmentLimitMib = Int(generalSettings, "attachment_limit_mib", 500);
 
         if (_selectedModel is null && models.Count > 0)
         {
             var defaultId = Str(generalSettings, "default_model", Str(generalSettings, "model"));
             _selectedModel = models.FirstOrDefault(m => Str(m, "id") == defaultId) ?? models[0];
-            _selectedReasoning = Str(generalSettings, "default_reasoning", Str(generalSettings, "reasoning_effort"));
+            _selectedReasoning = Str(generalSettings, "default_reasoning_effort", Str(generalSettings, "reasoning_effort"));
         }
         UpdateModelButtonLabel();
         RenderHomeOverlay();
+    }
+
+    private void SwitchDraft(string sessionId)
+    {
+        if (sessionId == CurrentSessionId) return;
+        if (PromptBox.Text.Length > 0 || _pendingFiles.Count > 0)
+            _sessionDrafts[CurrentSessionId] = (PromptBox.Text, _pendingFiles.ToArray());
+        _pendingFiles.Clear();
+        PromptBox.Clear();
+        if (_sessionDrafts.Remove(sessionId, out var draft))
+        {
+            PromptBox.Text = draft.Text;
+            PromptBox.CaretIndex = draft.Text.Length;
+            _pendingFiles.AddRange(draft.Files);
+            ShowComposer(true);
+        }
+        RenderPendingFiles();
     }
 
     public async Task OpenSessionAsync(string sessionId)
@@ -184,12 +210,14 @@ public partial class ChatPaneControl : UserControl
             TranscriptHost.Children.Clear();
             _workHistoryByTurn.Clear();
             _queuedMessages.Clear();
+            _failedDrafts.Clear();
             RenderQueue();
             ShowComposer(false);
         }
 
         if (string.IsNullOrWhiteSpace(sessionId))
         {
+            SwitchDraft("");
             _currentSession = new JsonObject();
             SilentBtn.Visibility = Visibility.Collapsed;
             _silentMode = false;
@@ -210,6 +238,7 @@ public partial class ChatPaneControl : UserControl
             var history = await ConversationData.HistoryAsync(gateway, sessionId, session);
             if (gen != _loadGeneration) return;
 
+            SwitchDraft(sessionId);
             _currentSession = session;
             bool isShared = session["shared"] is JsonObject;
             SilentBtn.Visibility = isShared ? Visibility.Visible : Visibility.Collapsed;
@@ -275,7 +304,9 @@ public partial class ChatPaneControl : UserControl
             return;
         }
         HomeOverlay.Visibility = Visibility.Collapsed;
+        FirstSetupHost.Children.Clear();
 
+        RenderSetup(TranscriptHost);
         if (intentMode)
             RenderIntentTimeline();
         else
@@ -335,11 +366,30 @@ public partial class ChatPaneControl : UserControl
             }
         }
 
-        if (_needsFirstSetup)
-            FirstSetupHost.Children.Add(BuildFirstSetupCard());
+        RenderSetup(FirstSetupHost);
     }
 
-    private UIElement BuildFirstSetupCard()
+    public void ClearPendingSetup()
+    {
+        _homeSetup = new();
+        if (_currentSession["first_setup"]?["defaults"] is JsonObject)
+            _currentSession.Remove("first_setup");
+        RefreshView();
+    }
+
+    private void RenderSetup(Panel host)
+    {
+        if (_currentSession["shared"] is JsonObject) return;
+        var setup = _currentSession["first_setup"] as JsonObject ?? _homeSetup;
+        if (setup["defaults"] is JsonObject defaults)
+            host.Children.Add(BuildFirstSetupCard(defaults));
+        else if (Str(setup, "reply") is { Length: > 0 } reply &&
+                 (CurrentSessionId.Length == 0 || _currentSession["first_setup"] is JsonObject))
+            host.Children.Add(new TextBlock { Text = reply, Foreground = ThemeManager.ToBrush(_app.Theme.Current.TextMain),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12) });
+    }
+
+    private UIElement BuildFirstSetupCard(JsonObject defaults)
     {
         var t = _app.Theme.Current;
         var card = new Border
@@ -351,42 +401,53 @@ public partial class ChatPaneControl : UserControl
             Padding = new Thickness(16)
         };
         var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Text = "처음 설정", FontWeight = FontWeights.Bold, FontSize = 15, Foreground = ThemeManager.ToBrush(t.TextMain), Margin = new Thickness(0, 0, 0, 6) });
-        stack.Children.Add(new TextBlock { Text = "AI 이름, 호칭, 말투를 정할 수 있습니다. 비워두면 기본값(마루이 · 사용자 · 친절하고 상냥하게)이 적용됩니다.", TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 0, 0, 10) });
+        stack.Children.Add(new TextBlock { Text = "안녕하세요, 아래 내용을 알려주세요.", FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMain) });
+        stack.Children.Add(new TextBlock { Text = "빈칸은 기본값으로 저장해요. 다음에 하기를 누르면 모두 기본값으로 시작해요.", TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 0, 0, 10) });
 
-        var aiBox = new TextBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8), Text = "마루이" };
-        var userBox = new TextBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8), Text = "사용자" };
-        var toneBox = new TextBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 10), Text = "친절하고 상냥하게" };
-
-        stack.Children.Add(new TextBlock { Text = "AI 이름", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
-        stack.Children.Add(aiBox);
-        stack.Children.Add(new TextBlock { Text = "사용자 호칭", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
-        stack.Children.Add(userBox);
-        stack.Children.Add(new TextBlock { Text = "말투", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
-        stack.Children.Add(toneBox);
+        TextBox Field(string label, string key)
+        {
+            stack.Children.Add(new TextBlock { Text = label, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+            var box = new TextBox { Text = Str(defaults, key), MaxLength = 300, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
+            box.TextChanged += (_, _) => defaults[key] = box.Text;
+            stack.Children.Add(box);
+            return box;
+        }
+        var aiBox = Field("저의 이름", "name");
+        var userBox = Field("사용자의 이름", "address");
+        var toneBox = Field("저의 말투 및 성격", "personality");
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var skipBtn = new Button { Content = "다음에 하기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-        var saveBtn = new Button { Content = "저장", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        var saveBtn = new Button { Content = "제출", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
 
         async Task SubmitSetup(bool skip)
         {
+            if (_savingSetup) return;
+            var gateway = _app.Gateway;
+            var sid = CurrentSessionId;
+            _savingSetup = true;
+            skipBtn.IsEnabled = saveBtn.IsEnabled = false;
             try
             {
-                var body = skip
-                    ? Obj("skip", true)
-                    : Obj(
-                        "assistant_name", string.IsNullOrWhiteSpace(aiBox.Text) ? "마루이" : aiBox.Text.Trim(),
-                        "user_name", string.IsNullOrWhiteSpace(userBox.Text) ? "사용자" : userBox.Text.Trim(),
-                        "tone", string.IsNullOrWhiteSpace(toneBox.Text) ? "친절하고 상냥하게" : toneBox.Text.Trim());
-                await _app.Gateway.PostAsync(GatewayClient.FirstSetupPath, body);
-                _needsFirstSetup = false;
-                NoticeRequested?.Invoke("초기 설정을 저장했습니다.");
-                RenderHomeOverlay();
+                var result = await gateway.SubmitFirstSetupAsync(sid, skip, aiBox.Text, userBox.Text, toneBox.Text);
+                if (gateway != _app.Gateway) return;
+                if (result.Count == 0) result = Obj("reply", "다른 대화에서 이미 설정을 마쳤어요.");
+                _homeSetup = sid.Length == 0 ? result : new JsonObject();
+                FirstSetupCompleted?.Invoke();
+                if (sid != CurrentSessionId && _currentSession["first_setup"]?["defaults"] is JsonObject)
+                    _currentSession.Remove("first_setup");
+                if (sid == CurrentSessionId && sid.Length > 0)
+                    _currentSession["first_setup"] = result.DeepClone();
+                RefreshView();
             }
             catch (Exception ex)
             {
-                NoticeRequested?.Invoke("저장 실패: " + ex.Message);
+                if (gateway == _app.Gateway) NoticeRequested?.Invoke("저장 실패: " + ex.Message);
+            }
+            finally
+            {
+                if (gateway == _app.Gateway) _savingSetup = false;
+                skipBtn.IsEnabled = saveBtn.IsEnabled = true;
             }
         }
 
@@ -535,6 +596,9 @@ public partial class ChatPaneControl : UserControl
             });
             var resendBtn = MakeChipAction("다시 보내기", () =>
             {
+                if (PromptBox.Text.Length > 0 && PromptBox.Text != rawPrompt &&
+                    MessageBox.Show("작성 중인 내용을 이 질문으로 바꿀까요?", "다시 보내기",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 ShowComposer(true);
                 PromptBox.Text = rawPrompt;
                 PromptBox.Focus();
@@ -817,18 +881,23 @@ public partial class ChatPaneControl : UserControl
             BorderThickness = new Thickness(1),
             Child = previewText
         };
-        var titleBox = new TextBox { Text = group.Title, MaxLength = 60, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
-        var kwBox = new TextBox { Text = string.Join(", ", group.Keywords), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
+        var titleBox = new TextBox { Text = group.Title, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
+        var keywordBoxes = Enumerable.Range(0, 2).Select(i => new TextBox
+        {
+            Text = group.Keywords.ElementAtOrDefault(i) ?? "",
+            Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8)
+        }).ToArray();
+        string[] Keywords() => keywordBoxes.Select(b => b.Text.Trim()).Where(k => k.Length > 0).ToArray();
         var countLabel = new TextBlock { FontSize = 11.5, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 0, 0, 12) };
 
         void UpdatePreview()
         {
-            var kws = kwBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).Take(2).ToList();
-            previewText.Text = string.Join("  ", kws.Select(k => "#" + k.TrimStart('#'))) + (kws.Count > 0 ? "\n" : "") + titleBox.Text.Trim();
-            countLabel.Text = $"제목 {titleBox.Text.Trim().Length}/60 · 키워드 {kws.Count}/2";
+            var kws = Keywords();
+            previewText.Text = string.Join("  ", kws.Select(k => "#" + k.TrimStart('#'))) + (kws.Length > 0 ? "\n" : "") + titleBox.Text.Trim();
+            countLabel.Text = $"제목 {titleBox.Text.Trim().EnumerateRunes().Count()}/40 · 키워드 {kws.Length}/2";
         }
         titleBox.TextChanged += (_, _) => UpdatePreview();
-        kwBox.TextChanged += (_, _) => UpdatePreview();
+        foreach (var box in keywordBoxes) box.TextChanged += (_, _) => UpdatePreview();
         UpdatePreview();
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -839,22 +908,24 @@ public partial class ChatPaneControl : UserControl
         restoreBtn.Click += (_, _) =>
         {
             titleBox.Text = group.Title;
-            kwBox.Text = string.Join(", ", group.Keywords);
+            for (int i = 0; i < keywordBoxes.Length; i++) keywordBoxes[i].Text = group.Keywords.ElementAtOrDefault(i) ?? "";
         };
         cancelBtn.Click += (_, _) => win.Close();
         saveBtn.Click += async (_, _) =>
         {
-            var kws = kwBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
-            var payload = IntentTimelineGrouper.BuildEditChipPayload(titleBox.Text, kws);
+            var kws = Keywords();
+            saveBtn.IsEnabled = false;
             try
             {
-                await _app.Gateway.PatchAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{group.TurnId}/intent-chip", payload);
+                await _app.Gateway.EditIntentChipAsync(CurrentSessionId, group.TurnId, titleBox.Text, kws);
                 win.Close();
                 await OpenSessionAsync(CurrentSessionId);
             }
             catch (Exception ex)
             {
-                NoticeRequested?.Invoke("칩 편집 저장 실패: " + ex.Message);
+                saveBtn.IsEnabled = true;
+                countLabel.Text = "칩 편집 저장 실패: " + ex.Message;
+                countLabel.TextWrapping = TextWrapping.Wrap;
             }
         };
 
@@ -865,8 +936,8 @@ public partial class ChatPaneControl : UserControl
         root.Children.Add(previewCard);
         root.Children.Add(new TextBlock { Text = "제목", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
         root.Children.Add(titleBox);
-        root.Children.Add(new TextBlock { Text = "키워드 (쉼표로 구분, 최대 2개)", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
-        root.Children.Add(kwBox);
+        root.Children.Add(new TextBlock { Text = "키워드 (선택 · 최대 2개, 각 16자)", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        foreach (var box in keywordBoxes) root.Children.Add(box);
         root.Children.Add(countLabel);
         root.Children.Add(actions);
         win.Content = root;
@@ -1283,6 +1354,7 @@ public partial class ChatPaneControl : UserControl
         var gateway = _app.Gateway;
         int generation = _loadGeneration;
         _sending = true;
+        bool accepted = false;
         SetComposerStatus("전송 중…");
 
         try
@@ -1323,6 +1395,7 @@ public partial class ChatPaneControl : UserControl
             if (!string.IsNullOrEmpty(replyToClarification)) payload["reply_to_clarification"] = replyToClarification;
 
             var turn = await gateway.PostChatAsync(sessionPath, payload, filesToSend, Uid());
+            accepted = true;
             if (turn["input"] is not JsonObject)
                 turn["input"] = Obj("content", text);
 
@@ -1341,8 +1414,19 @@ public partial class ChatPaneControl : UserControl
         catch (Exception ex)
         {
             if (gateway != _app.Gateway || generation != _loadGeneration) return;
-            SetComposerStatus("전송 실패: " + ex.Message);
-            NoticeRequested?.Invoke("전송 실패: " + ex.Message);
+            if (!accepted && replyToClarification is null)
+            {
+                if (!RestoreDraft(text, filesToSend, intentParent))
+                {
+                    _failedDrafts.Add((text, filesToSend, intentParent));
+                    RenderQueue();
+                }
+            }
+            string reason = accepted ? "전송 후 화면 갱신 실패: "
+                : ex is GatewayFailureException { StatusCode: >= 400 and < 500 and not 408 } ? "전송 실패: "
+                : "전송 결과를 확인하지 못했습니다. 다시 보내기 전에 대화를 확인하세요. ";
+            SetComposerStatus(reason + ex.Message);
+            NoticeRequested?.Invoke(reason + ex.Message);
         }
         finally
         {
@@ -1634,11 +1718,48 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
+    private bool RestoreDraft(string text, List<LocalAttachment> files, string? parent)
+    {
+        if (parent is not null)
+        {
+            if (!_followUpDrafts.TryAdd(parent, text)) return false;
+            RefreshView();
+            return true;
+        }
+        if (PromptBox.Text.Length != 0 || _pendingFiles.Count != 0) return false;
+        PromptBox.Text = text;
+        PromptBox.CaretIndex = text.Length;
+        _pendingFiles.AddRange(files);
+        RenderPendingFiles();
+        ShowComposer(true);
+        return true;
+    }
+
     private void RenderQueue()
     {
         QueueHost.Children.Clear();
         var t = _app.Theme.Current;
         int n = 1;
+        foreach (var draft in _failedDrafts)
+        {
+            var restore = new Button
+            {
+                Content = $"초안 복원 · {(draft.Text.Length > 0 ? draft.Text : "첨부 파일")}",
+                Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            restore.Click += (_, _) =>
+            {
+                if (!RestoreDraft(draft.Text, draft.Files, draft.Parent))
+                {
+                    NoticeRequested?.Invoke("작성 중인 내용을 비운 뒤 초안을 복원하세요.");
+                    return;
+                }
+                _failedDrafts.Remove(draft);
+                RenderQueue();
+            };
+            QueueHost.Children.Add(restore);
+        }
         foreach (var q in _queuedMessages)
         {
             QueueHost.Children.Add(new Border

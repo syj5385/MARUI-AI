@@ -32,8 +32,12 @@ public class WindowsViewTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/turns/live") return Final.Task;
+            if (request.RequestUri.AbsolutePath == "/v1/sessions/demo/chat")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
             string body = request.RequestUri.AbsolutePath switch
             {
+                "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
                 "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
@@ -116,6 +120,16 @@ public class WindowsViewTests
             folder.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Flush();
             Assert.Equal(2, Find<TextBlock>(drawer).Count(t => t.Text == "고정 대화"));
+            chat.ConfigureEnvironment(new(), new(), false,
+                Obj("defaults", Obj("name", "마루이", "address", "사용자", "personality", "친절하게")));
+            Flush();
+            _ = chat.OpenSessionAsync("");
+            Flush();
+            var setupHost = (StackPanel)chat.FindName("FirstSetupHost");
+            Assert.Contains(Find<TextBox>(setupHost), field => field.Text == "마루이");
+            Find<Button>(setupHost).Single(b => Equals(b.Content, "제출")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Flush();
+            Assert.Contains(Find<TextBlock>(setupHost), label => label.Text == "첫 설정을 저장했어요.");
             var load = chat.OpenSessionAsync("demo");
             Flush();
             Assert.True(load.IsCompletedSuccessfully);
@@ -136,6 +150,15 @@ public class WindowsViewTests
                 Assert.Contains("저장된 답변", answers);
                 Assert.Contains("완료된 답변", answers);
             }
+            var prompt = (TextBox)chat.FindName("PromptBox");
+            prompt.Text = "보존할 요청";
+            ((Button)chat.FindName("SendBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Flush();
+            Assert.Equal("보존할 요청", prompt.Text);
+            Assert.True(prompt.IsVisible);
+            _ = chat.OpenSessionAsync("");
+            Flush();
+            Assert.Empty(prompt.Text);
             combo.IsDropDownOpen = true;
             Flush();
             var popup = Assert.IsType<Popup>(combo.Template.FindName("PART_Popup", combo));

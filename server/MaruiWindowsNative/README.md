@@ -6,6 +6,9 @@
 
 ## Window and chat controls
 
+- If the first setup card appears, choose 제출 to save the three profile fields or 다음에 하기 to accept the defaults. Shared conversations hide the card.
+- In 의도 칩, choose 편집 to change the title (1–40 characters) and up to two distinct keywords (1–16 characters each). 다시 보내기 asks before replacing a different draft.
+- A rejected message returns to its editor. If a newer draft occupies the editor, clear it before selecting 초안 복원 in the same conversation. Verify uncertain delivery in the conversation before manually retrying. Drafts are held in memory and cleared on logout.
 - Open 대화 세션 to see pinned chats, tags, friend chats and general chats. Use 더 보기 to load more sessions. Open a row’s ⋯ menu to pin, tag, rename or split a chat. Deleting a private chat or resetting a shared chat requires confirmation.
 - Choose 태그 → 새 태그 만들기, enter a name, choose a color, then select 저장 and 적용. A new tag starts selected for the current chat. Use the switches to change membership or 편집 to rename, recolor or delete a tag. Cancel discards pending changes. Tags remain local to this PC, Gateway address and key. Pins come from the server.
 - Dropdowns use the current theme. Live answers and saved history are displayed in Original and intent chip mode. If a stream is interrupted, the app checks the turn status without resending the request.

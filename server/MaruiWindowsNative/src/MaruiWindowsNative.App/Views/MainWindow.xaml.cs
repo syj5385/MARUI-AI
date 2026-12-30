@@ -28,7 +28,6 @@ public partial class MainWindow : Window
     private int _listGeneration, _nextOffset = -1;
     private HashSet<string> _unread = new();
     private bool _usageAllowed;
-    private bool _needsFirstSetup;
     private bool _initialized;
     private DispatcherTimer? _noticeTimer;
 
@@ -62,6 +61,7 @@ public partial class MainWindow : Window
         CalendarHost.Content = _calendar;
         PrimaryPaneHost.Content = _primaryChat;
 
+        _primaryChat.FirstSetupCompleted += () => _secondaryChat?.ClearPendingSetup();
         _primaryChat.NoticeRequested += ShowNotice;
         _primaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
         _primaryChat.SessionChanged += _ => _drawer.SetActiveSession(_primaryChat.CurrentSession, _primaryChat.HasPendingTurn);
@@ -311,14 +311,11 @@ public partial class MainWindow : Window
             }
 
             try { _generalSettings = await _app.Gateway.GetAsync(GatewayClient.GeneralSettingsPath); } catch { }
-            try
-            {
-                var setup = await _app.Gateway.GetAsync(GatewayClient.FirstSetupPath);
-                _needsFirstSetup = Bool(setup, "required") || Bool(setup, "needs_setup");
-            }
-            catch { _needsFirstSetup = false; }
+            var setup = Child(_generalSettings, "first_setup");
+            try { setup = await _app.Gateway.GetAsync(GatewayClient.FirstSetupPath); }
+            catch (Exception ex) { ShowNotice("첫 설정 조회 실패: " + ex.Message); }
 
-            _primaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, _needsFirstSetup);
+            _primaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, setup);
             await RefreshSessionsAndFriendsAsync();
 
             // Open most recently active general conversation (matching 0.8.33 behavior)
@@ -442,9 +439,10 @@ public partial class MainWindow : Window
         if (_secondaryChat is null)
         {
             _secondaryChat = new ChatPaneControl(_app);
+            _secondaryChat.FirstSetupCompleted += _primaryChat.ClearPendingSetup;
             _secondaryChat.NoticeRequested += ShowNotice;
             _secondaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
-            _secondaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, false);
+            _secondaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, new JsonObject());
             SecondaryPaneHost.Content = _secondaryChat;
         }
         _splitRequested = true;
