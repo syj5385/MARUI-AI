@@ -264,9 +264,9 @@ public sealed class SettingsWindow : Window
                     modelCombo.Items.Add(id);
                     auxCombo.Items.Add(id);
                 }
-                modelCombo.SelectedItem = Str(cfg, "default_model", Str(cfg, "model"));
-                var auxModel = Str(cfg, "aux_model");
-                auxCombo.SelectedIndex = string.IsNullOrEmpty(auxModel) ? 0 : Math.Max(0, auxCombo.Items.IndexOf(auxModel));
+                modelCombo.SelectedIndex = _models.FindIndex(m => Str(m, "id") == Str(cfg, "default_model") && Str(m, "backend") == Str(cfg, "default_backend"));
+                var auxModel = Str(cfg, "auxiliary_model");
+                auxCombo.SelectedIndex = string.IsNullOrEmpty(auxModel) ? 0 : 1 + _models.FindIndex(m => Str(m, "id") == auxModel && Str(m, "backend") == Str(cfg, "auxiliary_backend"));
 
                 var effortCombo = new ComboBox { Margin = new Thickness(0, 4, 0, 10) };
                 var auxEffortCombo = new ComboBox { Margin = new Thickness(0, 4, 0, 12) };
@@ -275,19 +275,22 @@ public sealed class SettingsWindow : Window
                     effortCombo.Items.Add(e);
                     auxEffortCombo.Items.Add(e);
                 }
-                effortCombo.SelectedItem = Str(cfg, "default_reasoning", "medium");
-                auxEffortCombo.SelectedItem = Str(cfg, "aux_reasoning", "low");
+                effortCombo.SelectedItem = Str(cfg, "default_reasoning_effort", "medium");
+                auxEffortCombo.SelectedItem = Str(cfg, "auxiliary_reasoning_effort", "low");
 
                 var saveBtn = new Button { Content = "모델 설정 저장", Style = (Style)Application.Current.FindResource("PrimaryButtonStyle"), HorizontalAlignment = HorizontalAlignment.Right };
                 saveBtn.Click += async (_, _) =>
                 {
                     try
                     {
-                        var body = Obj(
-                            "default_model", modelCombo.SelectedItem?.ToString() ?? "",
-                            "default_reasoning", effortCombo.SelectedItem?.ToString() ?? "medium",
-                            "aux_model", auxCombo.SelectedIndex <= 0 ? "" : auxCombo.SelectedItem?.ToString() ?? "",
-                            "aux_reasoning", auxEffortCombo.SelectedItem?.ToString() ?? "low");
+                        if (modelCombo.SelectedIndex < 0) throw new InvalidOperationException("주 모델을 선택하세요.");
+                        var main = _models[modelCombo.SelectedIndex];
+                        var aux = auxCombo.SelectedIndex > 0 ? _models[auxCombo.SelectedIndex - 1] : null;
+                        var body = Obj("default_backend", Str(main, "backend"), "default_model", Str(main, "id"),
+                            "default_reasoning_effort", effortCombo.SelectedItem,
+                            "auxiliary_backend", aux is null ? null : Str(aux, "backend"),
+                            "auxiliary_model", aux is null ? null : Str(aux, "id"),
+                            "auxiliary_reasoning_effort", aux is null ? null : auxEffortCombo.SelectedItem);
                         await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath, body);
                         MessageBox.Show("일반 설정을 저장했습니다.", "저장 완료");
                     }
@@ -362,12 +365,23 @@ public sealed class SettingsWindow : Window
         langCombo.SelectedIndex = 0;
 
         var saveLang = new Button { Content = "저장", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), HorizontalAlignment = HorizontalAlignment.Right };
-        saveLang.Click += async (_, _) =>
+        saveLang.IsEnabled = false;
+        _ = Dispatcher.InvokeAsync(async () =>
         {
-            var lang = langCombo.SelectedIndex == 1 ? "conversation" : "en";
             try
             {
-                await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath, Obj("memory_language", lang));
+                var cfg = await _app.Gateway.GetAsync(GatewayClient.GeneralSettingsPath);
+                langCombo.SelectedIndex = Str(cfg, "memory_write_language") == "conversation" ? 1 : 0;
+                saveLang.IsEnabled = true;
+            }
+            catch (Exception ex) { MessageBox.Show("설정 조회 실패: " + ex.Message); }
+        });
+        saveLang.Click += async (_, _) =>
+        {
+            var lang = langCombo.SelectedIndex == 1 ? "conversation" : "english";
+            try
+            {
+                await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath + "/memory-language", Obj("memory_write_language", lang));
                 MessageBox.Show("새 기억 저장 언어를 저장했습니다.");
             }
             catch (Exception ex) { MessageBox.Show("저장 실패: " + ex.Message); }
@@ -390,9 +404,8 @@ public sealed class SettingsWindow : Window
         {
             try
             {
-                var mem = await _app.Gateway.GetAsync("/v1/settings/memory");
-                var docs = Rows(mem, "documents");
-                if (docs.Count == 0) docs = Rows(mem, "items");
+                var mem = await _app.Gateway.GetAsync("/v1/settings/memory/documents");
+                var docs = Strings(mem, "paths").Where(path => !path.EndsWith('/')).Select(path => Obj("path", path));
                 var byFolder = docs.GroupBy(d =>
                 {
                     var p = Str(d, "path", Str(d, "name"));
@@ -406,7 +419,7 @@ public sealed class SettingsWindow : Window
                     foreach (var doc in grp)
                     {
                         var docPath = Str(doc, "path", Str(doc, "name"));
-                        var docUrl = Str(doc, "url", "/v1/settings/memory/documents/" + Uri.EscapeDataString(docPath));
+                        var docUrl = Str(doc, "url", "/v1/settings/memory/documents/" + string.Join("/", docPath.Split('/').Select(Uri.EscapeDataString)));
                         var btn = new Button
                         {
                             Content = "📄 " + docPath,
@@ -461,7 +474,7 @@ public sealed class SettingsWindow : Window
             {
                 var ov = await _app.Gateway.GetAsync(GatewayClient.AutomationPath + "/overview");
                 sp.Children.Clear();
-                var schedules = Rows(ov, "schedules");
+                var schedules = Rows(ov, "data");
                 if (schedules.Count == 0)
                     sp.Children.Add(new TextBlock { Text = "등록된 예약이 없습니다.", Foreground = ThemeManager.ToBrush(t.TextMuted) });
                 else
@@ -469,7 +482,7 @@ public sealed class SettingsWindow : Window
                     foreach (var s in schedules)
                     {
                         sp.Children.Add(MakeCard(t, Str(s, "name", Str(s, "title", "예약")),
-                            new TextBlock { Text = Str(s, "summary", Str(s, "prompt")), TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMuted) }));
+                            new TextBlock { Text = Str(s, "repeat_label") + " · " + Str(s, "content"), TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMuted) }));
                     }
                 }
             }
@@ -537,9 +550,12 @@ public sealed class SettingsWindow : Window
                     };
                     cb.Click += async (_, _) =>
                     {
-                        cfg[key] = cb.IsChecked == true;
-                        try { await _app.Gateway.PutAsync(GatewayClient.AutomationPath + "/settings?keep_web_push=true", cfg); }
-                        catch { }
+                        serverBox.IsEnabled = false;
+                        var next = cfg.DeepClone().AsObject();
+                        next[key] = cb.IsChecked == true;
+                        try { cfg = await _app.Gateway.PutAsync(GatewayClient.AutomationPath + "/settings?keep_web_push=true", next); }
+                        catch (Exception ex) { cb.IsChecked = Bool(cfg, key, def); MessageBox.Show("저장 실패: " + ex.Message); }
+                        finally { serverBox.IsEnabled = true; }
                     };
                     serverBox.Children.Add(cb);
                 }
@@ -550,7 +566,7 @@ public sealed class SettingsWindow : Window
                 AddToggle("sound", "알림 소리", true);
                 AddToggle("preview", "알림 미리보기 표시", true);
                 AddToggle("failure", "실패 알림 받기", true);
-                AddToggle("dnd_enabled", "방해 금지 사용", false);
+                AddToggle("quiet", "방해 금지 사용", false);
             }
             catch (Exception ex)
             {
@@ -809,7 +825,25 @@ public sealed class SettingsWindow : Window
             try
             {
                 var files = MediaHelper.ReadSkillFolderFiles(folder);
-                await _app.Gateway.PostAsync(GatewayClient.SkillsPath, Obj("action", "import_folder", "files", files));
+                var gateway = _app.Gateway;
+                var catalog = await gateway.GetAsync(GatewayClient.SkillsPath);
+                var preview = await gateway.PostAsync(GatewayClient.SkillsPath,
+                    Obj("source", "folder", "name", Path.GetFileName(folder), "files", files));
+                var name = Str(preview, "name");
+                var skills = catalog["skills"]!.AsArray();
+                var existing = skills.FirstOrDefault(s => Str(s, "name") == name);
+                int index = existing is null ? skills.Count : skills.IndexOf(existing);
+                var warning = existing is null ? "설치할까요?" : "같은 이름의 스킬과 실행 설정을 교체하고 수정 승인을 초기화할까요?";
+                if (MessageBox.Show(this, name + "\n" + Str(preview, "content") + "\n" + warning,
+                    "스킬 검토", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (existing is null) skills.Add(preview);
+                else
+                {
+                    preview["id"] = existing["id"]?.DeepClone();
+                    skills[index] = preview;
+                }
+                await gateway.PutAsync(GatewayClient.SkillsPath, Obj("revision", catalog["revision"],
+                    "install_request", Guid.NewGuid().ToString("D"), "imported_index", index, "skills", skills));
                 MessageBox.Show("스킬을 가져왔습니다.");
                 PopPage();
                 ShowSkillLibrary();
@@ -865,14 +899,14 @@ public sealed class SettingsWindow : Window
                         var del = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger), HorizontalAlignment = HorizontalAlignment.Right };
                         del.Click += async (_, _) =>
                         {
-                            if (MessageBox.Show("이 비밀값을 삭제할까요?", "삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                            if (MessageBox.Show("삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다. 삭제할까요?", "삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                             {
-                                await _app.Gateway.DeleteAsync($"{GatewayClient.VaultPath}/{Uri.EscapeDataString(vid)}");
+                                await _app.Gateway.PostAsync(GatewayClient.VaultPath, Obj("action", "delete", "item", vid, "revision", data["revision"], "confirm", true));
                                 PopPage();
                                 ShowVaultSettings();
                             }
                         };
-                        host.Children.Add(MakeCard(t, $"{Str(v, "alias", "항목")} ({Str(v, "category", "-")})", del));
+                        host.Children.Add(MakeCard(t, $"{Str(v, "label", "항목")} ({Str(v, "category", "-")})", del));
                     }
                 }
             }
@@ -957,10 +991,10 @@ public sealed class SettingsWindow : Window
             try
             {
                 var ex = await _app.Gateway.GetAsync(GatewayClient.RunnerPath + "execution");
-                int used = Int(ex, "used_slots", Int(ex, "active"));
-                int total = Math.Max(1, Int(ex, "total_slots", Int(ex, "capacity", 1)));
+                int used = Int(ex, "occupied");
+                int total = Math.Max(1, Int(ex, "slots", 1));
                 ring.UpdateSlots(used, total);
-                desc.Text = $"사용 중 {used} / 전체 {total}";
+                desc.Text = $"사용 중 {used} / 전체 {total} · 대기 {Int(ex, "waiting")}건";
             }
             catch (Exception e) { desc.Text = "조회 실패: " + e.Message; }
         }

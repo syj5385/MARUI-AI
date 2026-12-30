@@ -186,7 +186,7 @@ public static class MediaHelper
     {
         var files = new JsonArray();
         long total = 0;
-        foreach (var filePath in Directory.EnumerateFiles(folderPath, "*", SearchOption.AllDirectories))
+        foreach (var filePath in Directory.EnumerateFiles(folderPath, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System }))
         {
             var rel = Path.GetRelativePath(folderPath, filePath).Replace('\\', '/');
             if (rel.StartsWith('.') || rel.Contains("/.")) continue;
@@ -194,7 +194,7 @@ public static class MediaHelper
             total += bytes.Length;
             if (total > 16 * 1024 * 1024)
                 throw new IOException("스킬 폴더 전체 크기가 16 MiB를 초과합니다.");
-            files.Add(Obj("path", rel, "content_base64", Convert.ToBase64String(bytes)));
+            files.Add(Obj("path", rel, "encoding", "base64", "content", Convert.ToBase64String(bytes)));
         }
         return files;
     }

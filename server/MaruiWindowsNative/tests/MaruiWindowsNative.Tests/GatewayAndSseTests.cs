@@ -9,6 +9,24 @@ namespace MaruiWindowsNative.Tests;
 
 public sealed class GatewayAndSseTests
 {
+    [Fact]
+    public async Task CalendarUsesMonthAndExactOccurrenceAndHandlesApplicationErrors()
+    {
+        var item = Obj("kind", "personal", "event_id", "evt", "revision", 3, "occurrence", "2026-12-30",
+            "start", "2026-12-30T17:00", "end", "2027-01-01T00:00");
+        Assert.True(CalendarRequests.OnDay(item, "2026-12-31"));
+        Assert.False(CalendarRequests.OnDay(item, "2027-01-01"));
+        Assert.Equal(3, Int(CalendarRequests.Change(item, "one"), "revision"));
+        Assert.Throws<ArgumentException>(() => CalendarRequests.Change(Obj("kind", "tool"), "all"));
+        var list = CalendarRequests.List(new DateTime(2026, 12, 30));
+        Assert.Equal("list", Str(list, "action"));
+        Assert.Equal("2026-12", Str(list, "month"));
+        using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("""{"error":"일정이 변경됐습니다."}""") });
+        using var gateway = new GatewayClient("https://gateway.test", handler);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CalendarRequests.SendAsync(gateway, list));
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;

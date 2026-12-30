@@ -261,12 +261,13 @@ public sealed class ImprovementsWindow : Window
         var submit = new Button { Content = "등록", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         var box = new TextBox { MaxLength = 1000, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(10), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         cancel.Click += (_, _) => win.Close();
+        var requestId = Guid.NewGuid().ToString("D");
         submit.Click += async (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(box.Text)) return;
             try
             {
-                await _app.Gateway.PostAsync(GatewayClient.ImprovementsPath, Obj("content", box.Text.Trim()));
+                await _app.Gateway.PostAsync(GatewayClient.ImprovementsPath, Obj("content", box.Text.Trim(), "request_id", requestId));
                 win.Close();
                 await LoadAsync();
             }

@@ -127,11 +127,13 @@ public sealed class CalendarPanelControl : Border
         _monthTitle.Text = $"{_currentMonth:yyyy년 M월}";
         try
         {
-            var start = _currentMonth.ToString("yyyy-MM-dd");
-            var end = _currentMonth.AddMonths(1).AddDays(-1).ToString("yyyy-MM-dd");
-            var res = await _app.Gateway.PostAsync(GatewayClient.CalendarPath, Obj("action", "month", "start", start, "end", end));
+            var month = _currentMonth;
+            var res = await CalendarRequests.SendAsync(_app.Gateway, CalendarRequests.List(month));
+            if (month != _currentMonth) return;
             _events = Rows(res, "items");
-            if (_events.Count == 0) _events = Rows(res, "events");
+            _personalFilter.IsChecked = Bool(res, "personal", true);
+            _toolsFilter.IsChecked = Bool(res, "tools", true);
+            if (_selectedDate.Month != month.Month || _selectedDate.Year != month.Year) _selectedDate = month;
             _statusText.Text = "";
             RenderCalendar();
         }
@@ -182,7 +184,7 @@ public sealed class CalendarPanelControl : Border
             string dateIso = date.ToString("yyyy-MM-dd");
             bool selected = date == _selectedDate;
             bool isToday = date == DateTime.Today;
-            bool hasEvent = filtered.Any(e => Str(e, "date", Str(e, "start_date")).StartsWith(dateIso, StringComparison.Ordinal));
+            bool hasEvent = filtered.Any(e => CalendarRequests.OnDay(e, dateIso));
 
             var cell = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             cell.Children.Add(new TextBlock
@@ -243,7 +245,7 @@ public sealed class CalendarPanelControl : Border
         _agendaDate.Text = _selectedDate.ToString("M월 d일 (ddd)");
         _agendaHost.Children.Clear();
 
-        var dayItems = filtered.Where(e => Str(e, "date", Str(e, "start_date")).StartsWith(iso, StringComparison.Ordinal)).ToList();
+        var dayItems = filtered.Where(e => CalendarRequests.OnDay(e, iso)).ToList();
         if (dayItems.Count == 0)
         {
             _agendaHost.Children.Add(new TextBlock
@@ -268,7 +270,7 @@ public sealed class CalendarPanelControl : Border
             };
             var sp = new StackPanel();
             sp.Children.Add(new TextBlock { Text = Str(item, "title", Str(item, "name", "일정")), FontWeight = FontWeights.SemiBold, Foreground = ThemeManager.ToBrush(t.TextMain), TextWrapping = TextWrapping.Wrap });
-            var timeStr = Str(item, "time", Str(item, "start_time"));
+            var timeStr = Bool(Child(item, "event"), "all_day") ? "하루 종일" : Str(item, "start").Replace("T", " ");
             if (!string.IsNullOrEmpty(timeStr))
                 sp.Children.Add(new TextBlock { Text = timeStr, FontSize = 11.5, Foreground = ThemeManager.ToBrush(t.TextMuted) });
 
@@ -286,14 +288,14 @@ public sealed class CalendarPanelControl : Border
                 var delBtn = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger), FontSize = 11.5 };
                 delBtn.Click += async (_, _) =>
                 {
-                    if (MessageBox.Show("이 일정을 삭제할까요?", "일정 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    if (MessageBox.Show("선택한 회차만 삭제할까요?", "일정 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                     {
                         try
                         {
-                            await _app.Gateway.PostAsync(GatewayClient.CalendarPath, Obj("action", "delete", "id", eventId));
+                            await CalendarRequests.SendAsync(_app.Gateway, Obj("action", "delete", "change", CalendarRequests.Change(item, "one")));
                             await LoadMonthAsync();
                         }
-                        catch { }
+                        catch (Exception ex) { _statusText.Text = ex.Message; }
                     }
                 };
                 actions.Children.Add(delBtn);
@@ -326,7 +328,7 @@ public sealed class CalendarPanelControl : Border
         sp.Children.Add(titleBox);
         sp.Children.Add(new TextBlock { Text = "날짜 (YYYY-MM-DD)", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
         sp.Children.Add(dateBox);
-        sp.Children.Add(new TextBlock { Text = "시각 (HH:mm)", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        sp.Children.Add(new TextBlock { Text = "시작 시각 (HH:mm) · 1시간", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
         sp.Children.Add(timeBox);
         sp.Children.Add(new TextBlock { Text = "메모", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
         sp.Children.Add(memoBox);
@@ -340,12 +342,10 @@ public sealed class CalendarPanelControl : Border
             if (string.IsNullOrWhiteSpace(titleBox.Text)) return;
             try
             {
-                await _app.Gateway.PostAsync(GatewayClient.CalendarPath, Obj(
-                    "action", "create",
-                    "title", titleBox.Text.Trim(),
-                    "date", dateBox.Text.Trim(),
-                    "start_time", timeBox.Text.Trim(),
-                    "memo", memoBox.Text.Trim()));
+                var start = DateTime.ParseExact(dateBox.Text.Trim() + "T" + timeBox.Text.Trim(), "yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                await CalendarRequests.SendAsync(_app.Gateway, Obj("action", "create", "event",
+                    Obj("title", titleBox.Text.Trim(), "start", start.ToString("yyyy-MM-ddTHH:mm"),
+                        "end", start.AddHours(1).ToString("yyyy-MM-ddTHH:mm"), "notes", memoBox.Text.Trim())));
                 win.Close();
                 await LoadMonthAsync();
             }

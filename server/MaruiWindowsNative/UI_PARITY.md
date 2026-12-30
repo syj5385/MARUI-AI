@@ -390,3 +390,7 @@ The 116 explicit `new Page(` sites below include repeated entry points and dynam
 | [Tools:968](../MaruiAndroidNative/app/src/main/java/kr/marui/chat/Tools.java#L968) | Tool Runner | — |
 | [Transcript:813](../MaruiAndroidNative/app/src/main/java/kr/marui/chat/Transcript.java#L813) | 실행 결과 | — |
 | [VaultSettings:44](../MaruiAndroidNative/app/src/main/java/kr/marui/chat/VaultSettings.java#L44) | Protected page | COMPACT |
+
+## Implementation log
+
+- Phase 1 · F02/F05/F10, G01/G06/G07, H01/H09, I02–I05/I08/I10, J02/J13, K03/K11. Updated request shapes and read-back. Calendar, feedback, language and vault server fixtures passed (21). WPF cross-build passed. Test live consent, stale revisions, failure recovery and protected entry on Windows. Existing agent tools and instructions remain unchanged.

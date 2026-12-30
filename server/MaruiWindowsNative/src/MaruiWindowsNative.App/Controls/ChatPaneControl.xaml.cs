@@ -1139,12 +1139,14 @@ public partial class ChatPaneControl : UserControl
 
         // Artifacts (HTML Visualization Cards, Videos, Audios, Images, Files)
         var artifacts = Rows(output, output["attachments"] is JsonArray ? "attachments" : "artifacts");
-        var downloadFiles = artifacts.Where(a => Str(a, "preview") is not ("html" or "ui")).ToList();
+        var downloadFiles = artifacts.Where(a => Str(a, "preview") is not ("html" or "ui" or "interactive")).ToList();
         int cardIndex = 0;
         foreach (var art in artifacts)
         {
             var previewKind = Str(art, "preview");
-            if (previewKind is "html" or "ui")
+            if (previewKind == "interactive")
+                cards.Children.Add(new ArtifactActions(_app.Gateway, _app.Theme, Str(art, "url")));
+            if (previewKind is "html" or "ui" || (previewKind == "interactive" && Bool(art, "preview_has_html")))
             {
                 var key = (tid, Str(art, "url"), cardIndex++);
                 if (!_htmlCards.TryGetValue(key, out var htmlCard))
@@ -1181,16 +1183,6 @@ public partial class ChatPaneControl : UserControl
         {
             cards.Children.Add(new ApprovalCardControl(
                 _app.Gateway, _app.Theme, CurrentSessionId, turn, appr,
-                msg => NoticeRequested?.Invoke(msg),
-                () => _ = OpenSessionAsync(CurrentSessionId)));
-        }
-
-        // Secure Input cards (with CaptureGuard!)
-        var sec = Child(turn, "secure_input");
-        if (sec.Count > 0 && Str(sec, "status", "pending") == "pending")
-        {
-            cards.Children.Add(new SecureInputControl(
-                _app.Gateway, _app.Theme, CurrentSessionId, tid, sec,
                 msg => NoticeRequested?.Invoke(msg),
                 () => _ = OpenSessionAsync(CurrentSessionId)));
         }

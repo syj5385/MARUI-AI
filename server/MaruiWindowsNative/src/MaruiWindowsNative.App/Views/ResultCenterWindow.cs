@@ -52,11 +52,13 @@ public sealed class ResultCenterWindow : Window
         };
         clearAll.Click += async (_, _) =>
         {
+            var through = _through;
+            if (through <= 0) return;
             if (MessageBox.Show("모든 예약 실행 내역과 결과 파일을 영구 삭제할까요?", "전체 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
             {
                 try
                 {
-                    await _app.Gateway.PostAsync(GatewayClient.InboxPath, Obj("action", "delete_all", "confirm", true));
+                    await _app.Gateway.PostAsync(GatewayClient.InboxPath, Obj("action", "delete", "through", through, "confirm", true));
                     await LoadListAsync();
                 }
                 catch (Exception ex) { _statusText.Text = "삭제 실패: " + ex.Message; }
@@ -83,13 +85,19 @@ public sealed class ResultCenterWindow : Window
         };
     }
 
+    private long _through;
+    private int _load;
     private async Task LoadListAsync()
     {
         _statusText.Text = "불러오는 중…";
+        int version = ++_load;
+        _through = 0;
         _listHost.Children.Clear();
         try
         {
-            var data = await _app.Gateway.GetAsync($"{GatewayClient.InboxPath}?filter={_filter}");
+            var data = await _app.Gateway.GetAsync($"{GatewayClient.InboxPath}?category={_filter}");
+            if (version != _load) return;
+            _through = Long(data, "through");
             int unread = Int(data, "unread");
             UnreadCountChanged?.Invoke(unread);
             var items = Rows(data, "items");
@@ -110,8 +118,8 @@ public sealed class ResultCenterWindow : Window
                 foreach (var item in items)
                 {
                     var id = Str(item, "id", Str(item, "turn_id"));
-                    var failed = Str(item, "status") is "failed" or "error";
-                    var isUnread = !Bool(item, "read", true);
+                    var failed = Bool(item, "failed");
+                    var isUnread = !Bool(item, "seen");
                     var card = new Border
                     {
                         CornerRadius = new CornerRadius(14),
@@ -141,12 +149,13 @@ public sealed class ResultCenterWindow : Window
                     var delBtn = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger) };
                     delBtn.Click += async (_, _) =>
                     {
+                        if (MessageBox.Show("이 실행 결과를 삭제할까요?", "삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                         try
                         {
-                            await _app.Gateway.PostAsync(GatewayClient.InboxPath, Obj("action", "delete", "ids", new[] { id }));
+                            await _app.Gateway.PostAsync(GatewayClient.InboxPath, Obj("action", "delete", "ids", new[] { id }, "confirm", true));
                             await LoadListAsync();
                         }
-                        catch { }
+                        catch (Exception ex) { _statusText.Text = "삭제 실패: " + ex.Message; }
                     };
                     row.Children.Add(openBtn);
                     row.Children.Add(delBtn);
@@ -168,7 +177,7 @@ public sealed class ResultCenterWindow : Window
         try
         {
             var detail = await _app.Gateway.GetAsync($"{GatewayClient.InboxPath}/{id}");
-            _ = _app.Gateway.PostAsync(GatewayClient.InboxPath, Obj("action", "read", "ids", new[] { id }));
+            await _app.Gateway.PostAsync(GatewayClient.InboxPath, Obj("action", "read", "ids", new[] { id }));
             var win = new Window
             {
                 Title = Str(detail, "title", "예약 실행 결과"),
@@ -179,14 +188,14 @@ public sealed class ResultCenterWindow : Window
                 Background = ThemeManager.ToBrush(_app.Theme.Current.BgBase)
             };
             var sp = new StackPanel { Margin = new Thickness(16) };
-            var content = Str(detail, "content", Str(Child(detail, "output"), "content"));
+            var content = Str(Child(detail, "message"), "content");
             var md = new MarkdownView(_app.Theme);
             md.Render(content);
             sp.Children.Add(md);
 
-            foreach (var art in Rows(detail, "artifacts"))
+            foreach (var art in Rows(Child(detail, "message"), "attachments"))
             {
-                if (Str(art, "preview") == "html")
+                if (Str(art, "preview") is "html" or "ui")
                     sp.Children.Add(new HtmlCardControl(_app.Gateway, _app.Theme, art));
             }
 
