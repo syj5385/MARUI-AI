@@ -396,3 +396,5 @@ The 116 explicit `new Page(` sites below include repeated entry points and dynam
 - Phase 1 · F02/F05/F10, G01/G06/G07, H01/H09, I02–I05/I08/I10, J02/J13, K03/K11. Updated request shapes and read-back. Calendar, feedback, language and vault server fixtures passed (21). WPF cross-build passed. Test live consent, stale revisions, failure recovery and protected entry on Windows. Existing agent tools and instructions remain unchanged.
 
 - Phase 2 · A01, B02/B05/B07. Replaced desktop message boxes with scrollable theme dialogs, aligned login labels, restored the missing error text and 14 icons. Cross-build passed. Check keyboard focus, high DPI and narrow windows on device.
+
+- Phase 3 · D01–D03/D06–D10/D14, E03/E05. Added three Android shortcuts, per-key labels, quota display, session fork, queue commands, attachment folding and follow-up editing. Previous favorite text remains readable. WPF cross-build passed. Verify live quotas, queued turns and IME input.

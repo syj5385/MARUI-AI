@@ -6,6 +6,10 @@
 
 ## Window and chat controls
 
+- Right-click a home shortcut to change its optional label and request. Up to three shortcuts are stored for each account.
+- Use /status for session information, rename and branching. Use /usage for remaining or used quota. Queued server turns offer 즉시 보내기 and 대기 취소.
+- The calendar, reservation inbox and notification preferences use the current Gateway contracts. Check a failed or uncertain action before repeating it.
+
 - If the first setup card appears, choose 제출 to save the three profile fields or 다음에 하기 to accept the defaults. Shared conversations hide the card.
 - In 의도 칩, choose 편집 to change the title (1–40 characters) and up to two distinct keywords (1–16 characters each). 다시 보내기 asks before replacing a different draft.
 - A rejected message returns to its editor. If a newer draft occupies the editor, clear it before selecting 초안 복원 in the same conversation. Verify uncertain delivery in the conversation before manually retrying. Drafts are held in memory and cleared on logout.

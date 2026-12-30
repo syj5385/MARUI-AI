@@ -66,8 +66,8 @@ public partial class ChatPaneControl : UserControl
         _app = app;
         InitializeComponent();
 
-        PhotoItem.Content = AppIcon.Label("photo", "사진·동영상 첨부");
-        FileItem.Content = AppIcon.Label("document", "파일 첨부");
+        PhotoItem.Content = AppIcon.Label("photo", "사진·동영상");
+        FileItem.Content = AppIcon.Label("document", "모든 파일");
         _app.Theme.ThemeChanged += () => Dispatcher.InvokeAsync(() =>
         {
             RenderPendingFiles();
@@ -286,6 +286,7 @@ public partial class ChatPaneControl : UserControl
         bool intentMode = TopicMode;
         ShowComposer(_topicOpen);
         RenderTimeline(intentMode);
+        RenderQueue();
         foreach (var key in _htmlCards.Where(kv => kv.Value.Parent is null).Select(kv => kv.Key).ToArray())
         {
             _htmlCards[key].Dispose();
@@ -319,7 +320,7 @@ public partial class ChatPaneControl : UserControl
         FirstSetupHost.Children.Clear();
 
         var t = _app.Theme.Current;
-        var favs = _app.Prefs.GetFavoritePrompts();
+        var favs = _app.Prefs.GetFavorites();
         if (favs.Count == 0)
         {
             var addBtn = new Button
@@ -339,21 +340,21 @@ public partial class ChatPaneControl : UserControl
                 var prompt = favs[i];
                 var btn = new Button
                 {
-                    Content = prompt,
+                    Content = prompt.Label, ToolTip = prompt.Prompt,
                     Style = (Style)Application.Current.FindResource("OutlineButtonStyle"),
                     Margin = new Thickness(0, 0, 0, 8),
                     HorizontalContentAlignment = HorizontalAlignment.Left
                 };
-                btn.Click += async (_, _) => await SendMessageAsync(prompt, null);
+                btn.Click += async (_, _) => await SendMessageAsync(prompt.Prompt, null);
                 var ctx = new ContextMenu();
                 var editItem = new MenuItem { Header = "수정" };
                 editItem.Click += (_, _) => EditFavoritePrompt(idx);
                 var delItem = new MenuItem { Header = "삭제" };
                 delItem.Click += (_, _) =>
                 {
-                    var list = _app.Prefs.GetFavoritePrompts();
+                    var list = _app.Prefs.GetFavorites();
                     if (idx < list.Count) list.RemoveAt(idx);
-                    _app.Prefs.SetFavoritePrompts(list);
+                    _app.Prefs.SetFavorites(list);
                     RenderHomeOverlay();
                 };
                 var addItem = new MenuItem { Header = "새 요청 추가" };
@@ -462,17 +463,29 @@ public partial class ChatPaneControl : UserControl
 
     private void EditFavoritePrompt(int index)
     {
-        var list = _app.Prefs.GetFavoritePrompts();
-        string initial = index >= 0 && index < list.Count ? list[index] : "";
-        var edited = PromptInputDialog("자주 쓰는 요청", "클릭 시 바로 전송할 문장을 입력하세요.", initial);
-        if (edited is null) return;
-        edited = edited.Trim();
-        if (string.IsNullOrEmpty(edited)) return;
-
-        if (index >= 0 && index < list.Count) list[index] = edited;
-        else if (list.Count < 3) list.Add(edited);
-        _app.Prefs.SetFavoritePrompts(list);
-        RenderHomeOverlay();
+        var list = _app.Prefs.GetFavorites();
+        var current = list.ElementAtOrDefault(index);
+        var panel = new StackPanel();
+        var dialog = MaruiDialog.Create(Window.GetWindow(this), current is null ? "자주 쓰는 요청 추가" : "자주 쓰는 요청 편집", panel, out var actions);
+        var label = new TextBox { Text = current?.Label ?? "", MaxLength = 60, Margin = new Thickness(0, 5, 0, 12) };
+        var request = new TextBox { Text = current?.Prompt ?? "", MaxLength = 1000, AcceptsReturn = true, MinLines = 2,
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 8) };
+        panel.Children.Add(new TextBlock { Text = "버튼 이름 (선택)" });
+        panel.Children.Add(label);
+        panel.Children.Add(new TextBlock { Text = "요청 내용" });
+        panel.Children.Add(request);
+        actions.Children.Add(MaruiDialog.Button("취소", dialog.Close));
+        actions.Children.Add(MaruiDialog.Button("저장", () =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Text)) { request.Focus(); return; }
+            var entry = new LocalPreferences.Favorite(label.Text.Trim(), request.Text.Trim());
+            if (current is null) list.Add(entry);
+            else list[index] = entry;
+            _app.Prefs.SetFavorites(list);
+            dialog.Close();
+            RenderHomeOverlay();
+        }));
+        dialog.ShowDialog();
     }
 
     private void RenderOriginalTimeline()
@@ -590,7 +603,7 @@ public partial class ChatPaneControl : UserControl
             original.MouseLeftButtonUp += (_, e) => e.Handled = true;
             chipStack.Children.Add(original);
             var actionBtns = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 9, 0, 0) };
-            var copyBtn = MakeChipAction("복사", () =>
+            var copyBtn = MakeChipAction("원문 복사", () =>
             {
                 try { Clipboard.SetText(rawPrompt); NoticeRequested?.Invoke("원문을 복사했습니다."); } catch { }
             });
@@ -801,7 +814,7 @@ public partial class ChatPaneControl : UserControl
             {
                 try
                 {
-                    await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{tid}/retry");
+                    await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{tid}/retry", null, TopicMode ? "retry-" + tid : Uid());
                     await OpenSessionAsync(CurrentSessionId);
                 }
                 catch (Exception ex) { NoticeRequested?.Invoke("재시도 실패: " + ex.Message); }
@@ -815,6 +828,15 @@ public partial class ChatPaneControl : UserControl
         };
         del.Click += (_, _) => DismissFailedTurn(tid);
         btns.Children.Add(retry);
+        var parent = Str(turn, "intent_parent");
+        if (TopicMode && parent.Length > 0)
+            btns.Children.Add(MaruiDialog.Button("수정", () =>
+            {
+                if (_followUpDrafts.ContainsKey(parent) && MaruiDialog.Show("작성 중인 초안을 바꿀까요?", "바꾸기", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                _followUpDrafts[parent] = Str(Child(turn, "input"), "content");
+                _collapsedTopics.Remove(parent);
+                RefreshView();
+            }));
         if (TopicMode) btns.Children.Add(del);
         dock.Children.Add(btns);
         dock.Children.Add(new TextBlock
@@ -1534,10 +1556,55 @@ public partial class ChatPaneControl : UserControl
         }
         try
         {
-            var s = await _app.Gateway.GetAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}");
-            var usage = Child(s, "usage");
-            var msg = $"세션 ID: {CurrentSessionId}\n상태: {Str(s, "status", "active")}\n모델: {Str(s, "model", "-")}\n추론 수준: {Str(s, "reasoning_effort", "-")}\n토큰: {FormatTokenSummary(usage)}";
-            MaruiDialog.Show(msg, "/status · 세션 정보", MessageBoxButton.OK, MessageBoxImage.Information);
+            var sid = CurrentSessionId;
+            var gateway = _app.Gateway;
+            var path = $"{GatewayClient.SessionsPath}/{sid}";
+            var s = await gateway.GetAsync(path);
+            if (sid != CurrentSessionId || gateway != _app.Gateway) return;
+            var panel = new StackPanel();
+            var dialog = MaruiDialog.Create(Window.GetWindow(this), "세션 정보", panel, out var actions);
+            void Row(string label, string value) => panel.Children.Add(new TextBlock
+            {
+                Text = label + "    " + value, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 6)
+            });
+            var name = Str(s, "name", "대화");
+            Row("대화", name);
+            Row("상태", Str(s, "status") switch { "active" => "사용 중", "idle" => "대기", "closed" => "닫힘", "expired" => "만료", _ => "사용 불가" });
+            Row("백엔드", Str(s, "backend"));
+            Row("모델", Str(s, "model"));
+            Row("추론 수준", Str(s, "reasoning_effort", "기본값"));
+            Row("세션 ID", sid);
+            Row("사용량", FormatTokenSummary(_turns.LastOrDefault(t => t["usage"] is JsonObject)?["usage"] as JsonObject ?? Child(s, "usage")));
+            actions.Children.Add(MaruiDialog.Button("이름 변경", async () =>
+            {
+                var next = PromptInputDialog("대화 이름 변경", "이름", name);
+                if (string.IsNullOrWhiteSpace(next)) return;
+                try
+                {
+                    await gateway.PatchAsync(path, Obj("name", next.Trim()));
+                    SessionsListRefreshRequested?.Invoke();
+                    dialog.Close();
+                }
+                catch (Exception ex) { MaruiDialog.Show(ex.Message); }
+            }));
+            var fork = MaruiDialog.Button("대화 분기", async () =>
+            {
+                actions.IsEnabled = false;
+                try
+                {
+                    var branch = await gateway.PostAsync(path + "/fork", Obj("name", string.Concat(name.EnumerateRunes().Take(109)) + " (분기)"));
+                    if (gateway != _app.Gateway) return;
+                    dialog.Close();
+                    SessionsListRefreshRequested?.Invoke();
+                    await OpenSessionAsync(SessionId(branch));
+                }
+                catch (Exception ex) { MaruiDialog.Show(ex.Message); }
+                finally { actions.IsEnabled = true; }
+            });
+            fork.IsEnabled = !HasPendingTurn && Str(s, "status") is "active" or "idle";
+            actions.Children.Add(fork);
+            actions.Children.Add(MaruiDialog.Button("닫기", dialog.Close));
+            dialog.ShowDialog();
         }
         catch (Exception ex) { NoticeRequested?.Invoke("상태 조회 실패: " + ex.Message); }
     }
@@ -1551,8 +1618,47 @@ public partial class ChatPaneControl : UserControl
         }
         try
         {
-            var data = await _app.Gateway.GetAsync("/v1/backend-usage");
-            MaruiDialog.Show(data.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), "/usage · 모델 한도", MessageBoxButton.OK, MessageBoxImage.Information);
+            var panel = new StackPanel();
+            var dialog = MaruiDialog.Create(Window.GetWindow(this), "모델 한도", panel, out var actions);
+            var mode = new CheckBox { Content = "잔여량", Style = (Style)FindResource("ToggleSwitchStyle") };
+            JsonObject data = new();
+            void Draw()
+            {
+                panel.Children.Clear();
+                mode.Content = mode.IsChecked == true ? "사용량" : "잔여량";
+                panel.Children.Add(mode);
+                void Line(string text) => panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 9, 0, 4) });
+                if (Rows(data, "data").Count == 0) Line("연결된 백엔드가 없습니다.");
+                foreach (var provider in Rows(data, "data"))
+                {
+                    Line(Str(provider, "provider"));
+                    if (Rows(provider, "rows").Count == 0) Line("현재 한도를 조회할 수 없습니다.");
+                    string group = "";
+                    foreach (var row in Rows(provider, "rows"))
+                    {
+                        if (group != Str(row, "group")) Line(group = Str(row, "group"));
+                        var remaining = Math.Clamp(Double(row, "remaining"), 0, 100);
+                        var value = mode.IsChecked == true ? 100 - remaining : remaining;
+                        var reset = Long(row, "reset");
+                        var when = reset > 0 ? $" · {DateTimeOffset.FromUnixTimeSeconds(reset).LocalDateTime:M/d HH:mm} 초기화" : "";
+                        Line($"{Str(row, "window")} · {value:F1}%{when}");
+                        panel.Children.Add(new ProgressBar { Value = value, Height = 6, Foreground = ThemeManager.ToBrush(_app.Theme.Current.Primary) });
+                    }
+                }
+            }
+            async Task Reload()
+            {
+                actions.IsEnabled = false;
+                try { data = await _app.Gateway.GetAsync("/v1/backend-usage"); Draw(); }
+                catch (Exception ex) { MaruiDialog.Show("한도 조회 실패: " + ex.Message); }
+                finally { actions.IsEnabled = true; }
+            }
+            mode.Click += (_, _) => Draw();
+            actions.Children.Add(MaruiDialog.Button("새로고침", async () => await Reload()));
+            actions.Children.Add(MaruiDialog.Button("닫기", dialog.Close));
+            await Reload();
+            dialog.ShowDialog();
         }
         catch (Exception ex) { NoticeRequested?.Invoke("한도 조회 실패: " + ex.Message); }
     }
@@ -1593,8 +1699,8 @@ public partial class ChatPaneControl : UserControl
         if (txt.StartsWith('/') && !txt.Contains(' '))
         {
             SlashCommandList.Children.Clear();
-            var cmds = new List<(string Cmd, string Desc)> { ("/status", "현재 세션 상태와 토큰 사용량 확인") };
-            if (_usageAllowed) cmds.Add(("/usage", "모델 사용량 및 한도 확인"));
+            var cmds = new List<(string Cmd, string Desc)> { ("/status", "세션 정보") };
+            if (_usageAllowed) cmds.Add(("/usage", "모델 사용량"));
             foreach (var c in cmds.Where(x => x.Cmd.StartsWith(txt, StringComparison.OrdinalIgnoreCase)))
             {
                 var btn = new Button
@@ -1672,9 +1778,19 @@ public partial class ChatPaneControl : UserControl
         RenderPendingFiles();
     }
 
+    private bool _showFiles;
     private void RenderPendingFiles()
     {
         AttachmentsHost.Children.Clear();
+        if (_pendingFiles.Count >= 3)
+        {
+            AttachmentsHost.Children.Add(MaruiDialog.Button($"첨부 파일 {_pendingFiles.Count}개 " + (_showFiles ? "접기" : "펼치기"), () =>
+            {
+                _showFiles = !_showFiles;
+                RenderPendingFiles();
+            }));
+            if (!_showFiles) return;
+        }
         var t = _app.Theme.Current;
         for (int i = 0; i < _pendingFiles.Count; i++)
         {
@@ -1751,6 +1867,34 @@ public partial class ChatPaneControl : UserControl
                 RenderQueue();
             };
             QueueHost.Children.Add(restore);
+        }
+        foreach (var turn in _turns.Where(IsRunning).Skip(1).Where(item => Str(item, "status") == "queued"))
+        {
+            var sid = CurrentSessionId;
+            var row = new DockPanel();
+            async Task Command(string verb)
+            {
+                if (!row.IsEnabled || sid != CurrentSessionId) return;
+                row.IsEnabled = false;
+                try
+                {
+                    await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{sid}/turns/{Str(turn, "turn_id")}/{verb}");
+                    if (sid == CurrentSessionId) await OpenSessionAsync(sid);
+                }
+                catch (Exception ex) { NoticeRequested?.Invoke("대기 요청 처리 실패: " + ex.Message); }
+                finally { row.IsEnabled = true; }
+            }
+            foreach (var (label, verb) in new[] { ("대기 취소", "cancel"), ("즉시 보내기", "send-now") })
+            {
+                var action = MaruiDialog.Button(label, () => _ = Command(verb));
+                DockPanel.SetDock(action, Dock.Right);
+                row.Children.Add(action);
+            }
+            var input = Str(Child(turn, "input"), "content");
+            row.Children.Add(new TextBlock { Text = $"대기 {n++} · {(input.Length > 0 ? input : "첨부 파일")}",
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = ThemeManager.ToBrush(t.TextMuted) });
+            QueueHost.Children.Add(row);
         }
         foreach (var q in _queuedMessages)
         {
@@ -1863,7 +2007,7 @@ public partial class ChatPaneControl : UserControl
             {
                 Width = 36, Height = 36, CornerRadius = new CornerRadius(18),
                 Background = ThemeManager.ToBrush(text == "편집" ? t.BgSurface : t.BgSubtle),
-                Child = AppIcon.Get(text switch { "복사" => "copy", "다시 보내기" => "reload", _ => "topic_edit" }, 17)
+                Child = AppIcon.Get(text switch { "원문 복사" => "copy", "다시 보내기" => "reload", _ => "topic_edit" }, 17)
             }
         };
         System.Windows.Automation.AutomationProperties.SetName(btn, text);
