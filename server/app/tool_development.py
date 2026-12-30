@@ -54,13 +54,14 @@ SDK_BOUNDARY = (
 
 
 TEST_GUIDANCE = (
+    tool_testing.TEST_LIMIT_GUIDE + " "
     "Before implementation read requests.test_contract for offline test and repair details. "
     "Use synthetic success and rejection cases. Each test needs input and exact expected or assertions. "
     "For secret_fields use exact expected without steps. Preserve baseline tests, permissions and credential scope. "
     "On tool_test_failed inspect detail and development changes. Separate the original failure from recovery. "
     "On repeated_candidate stop identical attempts. Never weaken tests or repeat live effects."
 )
-TEST_CONTRACT = skill_outcomes.GUIDE + "\n" + """For build/submit missing fields, schemas, package declaration shapes, SDK mocks and secret descriptors can be corrected before validation. Use the original package manager and pins. Never infer new SDKs or widen credentials. Inspect changes and verify the corrected version before use. For build/submit read development or detail.development. attempts includes definition, fixtures and source corrections for this submission only. Check changes and status; review means correct detail.path using detail.hint within existing permissions. Do not add network, change secret scope or resubmit unchanged input to bypass limits. Verified is offline only. For build, submit and repair, read the source and @tool settings of each existing affected tool. Each synthetic test needs input and either expected (exact JSON, including all fields, {} means empty only) or assertions for dynamic/partial results. Never use placeholders. For secret_fields require exact expected without steps.
+TEST_CONTRACT = tool_testing.TEST_LIMIT_GUIDE + "\n" + skill_outcomes.GUIDE + "\n" + """For build/submit missing fields, schemas, package declaration shapes, SDK mocks and secret descriptors can be corrected before validation. Use the original package manager and pins. Never infer new SDKs or widen credentials. Inspect changes and verify the corrected version before use. For build/submit read development or detail.development. attempts includes definition, fixtures and source corrections for this submission only. Check changes and status; review means correct detail.path using detail.hint within existing permissions. Do not add network, change secret scope or resubmit unchanged input to bypass limits. Verified is offline only. For build, submit and repair, read the source and @tool settings of each existing affected tool. Each synthetic test needs input and either expected (exact JSON, including all fields, {} means empty only) or assertions for dynamic/partial results. Never use placeholders. For secret_fields require exact expected without steps.
 Example: {"input":{},"assertions":{"status":{"const":"ready"},"items.0.id":{"type":"string","minLength":1}}}. Use 1-32 dot paths with required fields or zero-based indices and const or type with appropriate minLength/minItems/minimum etc. Assert business invariants as well as generated fields. Schema and top-level error checks always apply.
 For Python only, optional tests[i].steps=[{"operation":"state.get","arguments":{"key":"demo"},"result":null}] consumes listed operations in order, checking specified argument fields exactly. Include every call of each listed operation, including writes and readback. Unlisted operations use mocks. No gateway.network or gateway.secret steps.
 For repair, top-level mocks (up to 16 KiB per tool) override existing operations for extra tests only. Never mock gateway.secret or enable live networking.
@@ -194,7 +195,7 @@ source and a new regression test for code defects. SDK execution errors may trig
         "packages":{"type":"object","properties":{k:{"type":"array","items":{"type":"string"}} for k in ("pip","npm","apt")},"additionalProperties":False},
         "name":{"type":"string"},"description":{"type":"string"},"source":{"type":"string"},
         "input_schema":{"type":"object"},"output_schema":{"type":"object"},
-        "tests":{"type":"array","description":"Synthetic input with exact expected or field assertions. Python may add ordered steps.","items":{"type":"object"}},"reusable":{"type":"boolean"},
+        "tests":{"type":"array","description":tool_testing.TEST_LIMIT_GUIDE+" Synthetic input with exact expected or field assertions. Python may add ordered steps.","items":{"type":"object"}},"reusable":{"type":"boolean"},
         "wheels":{"type":"array","maxItems":12,"uniqueItems":True,"items":{"type":"string","pattern":"^[a-f0-9]{64}$"}},
         "secret_fields":{"type":"array","description":"Public descriptors only. In General use requests.attachment_contract for local passwords and omit gateway.network.","items":{"type":"object"}},"target_field":{"type":"string"},
         "operations":{"type":"array","items":{"type":"string"}},"mocks":{"type":"object",
@@ -1186,6 +1187,8 @@ async def fix_fixtures(flow,args,retries,check,*,allow_fixtures):
         try:
             contract=TURN_SPEC if not allow_fixtures or args.get("scope")=="turn" else SPEC
             schema=contract["inputSchema"]
+            # Before any definition or fixture repair. Recheck after each corrected draft.
+            tool_testing.check_test_limits(args.get("tests"))
             patch=draft_repair.next_patch(args)
             if patch:
                 path=patch[0]
@@ -1202,6 +1205,9 @@ async def fix_fixtures(flow,args,retries,check,*,allow_fixtures):
             return make(flow.owner,args)
         except SheetsMcpError as exc:
             detail=getattr(exc,"detail",None) or {}
+            if detail.get("stage")=="test_limits":
+                check["stop"]="review"
+                raise
             if detail.get("stage")=="definition":
                 if attempt>=retries:
                     check["stop"]="exhausted" if retries else "disabled"

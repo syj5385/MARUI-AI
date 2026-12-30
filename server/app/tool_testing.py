@@ -111,11 +111,40 @@ def sample(schema, depth=0):
     return "x"*min(128,max(1,schema.get("minLength",1)))
 
 
+MAX_TESTS = 10
+MAX_TEST_BYTES = 8192
+TEST_LIMIT_GUIDE = (
+    f"Use 1-{MAX_TESTS} tests per tool. The entire tests array must fit {MAX_TEST_BYTES} bytes "
+    "of compact JSON with non-ASCII escaped. Plan representative success, boundary and rejection "
+    "cases within both limits. Remove redundancy without weakening coverage."
+)
+
+
+def check_test_limits(tests):
+    """Reject oversized suites without sending their contents to a repair model."""
+    if not isinstance(tests, list):
+        return
+    count, size = len(tests), len(canonical(tests))
+    if count <= MAX_TESTS and size <= MAX_TEST_BYTES:
+        return
+    too_many = count > MAX_TESTS
+    exc = SheetsMcpError("invalid_tool_tests")
+    exc.detail = {
+        "stage": "test_limits", "path": "tests", "executed": False, "auto_repair": False,
+        "reason": "too_many_tests" if too_many else "tests_too_large",
+        "actual": count if too_many else size, "maximum": MAX_TESTS if too_many else MAX_TEST_BYTES,
+        "unit": "cases" if too_many else "bytes",
+        "count": count, "bytes": size, "max_count": MAX_TESTS, "max_bytes": MAX_TEST_BYTES,
+    }
+    raise exc
+
+
 def cases(entry):
     tests=entry.get("tests")
     if tests is None:
         tests=[{"input":sample(entry["input_schema"])}]
-    if not isinstance(tests,list) or not 1<=len(tests)<=10 or len(canonical(tests))>8192:
+    check_test_limits(tests)
+    if not isinstance(tests,list) or not tests:
         raise SheetsMcpError("invalid_tool_tests")
     from .secret_contract import mismatch
     for i,case in enumerate(tests):
