@@ -60,6 +60,12 @@ public sealed partial class SettingsWindow : Window
             Margin = new Thickness(0, 0, 6, 0)
         };
         _backBtn.Click += (_, _) => PopPage();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Escape || e.Handled) return;
+            if (_navStack.Count > 0) PopPage(); else Close();
+            e.Handled = true;
+        };
         _pageTitle = new TextBlock { Text = "설정", FontSize = 18, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
         var closeBtn = new Button { Content = AppIcon.Get("close"), ToolTip = "닫기", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle") };
         closeBtn.Click += (_, _) => Close();
@@ -1043,11 +1049,13 @@ public sealed partial class SettingsWindow : Window
                 cb.IsChecked = Bool(data, "shared_ai_include_context", true);
                 cb.Click += async (_, _) =>
                 {
+                    cb.IsEnabled = false;
                     try { await _app.Gateway.PutAsync("/v1/settings/lab", Obj("shared_ai_include_context", cb.IsChecked == true)); }
-                    catch { }
+                    catch (Exception ex) { cb.IsChecked = cb.IsChecked != true; MaruiDialog.Show("저장 실패: " + ex.Message); }
+                    finally { cb.IsEnabled = true; }
                 };
             }
-            catch { }
+            catch (Exception ex) { cb.IsEnabled = false; sp.Children.Add(Note("조회 실패: " + ex.Message)); }
         });
 
         PushPage("실험실", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });

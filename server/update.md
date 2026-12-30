@@ -4,6 +4,12 @@
 
 ## 2026-12-30 (KST)
 
+### Windows conversation, settings and scheduling updates
+
+- Aligned dialog styling, home shortcuts, friend requests, tag editing, font ranges, quota display and keyboard access with the Android workflow. The desktop app restores a reachable window position when a display is removed.
+- Added memory preview, storage management, skill and credential views, runner files, card controls, scheduling and calendar editing. These use existing Gateway APIs. Approval, server permissions and revision checks still apply.
+- See the Windows UI comparison for remaining device and integration checks. No changes to model instructions, tool definitions, Gateway execution or Android code.
+
 ### Windows first setup, intent chip editing and draft recovery
 
 - Matched the existing Gateway setup and intent chip contracts. Shared conversations hide personal setup. Chip editing checks title length and two separate keyword fields.

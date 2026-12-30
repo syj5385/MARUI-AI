@@ -6,6 +6,9 @@
 
 ## Window and chat controls
 
+- Ctrl+N opens a new conversation in the focused pane. Ctrl+L focuses its editor. Ctrl+B toggles the conversation list. Ctrl+, opens settings. Esc returns one settings level.
+- The app restores the saved window on a connected display and moves an unreachable title bar back to the primary work area after a monitor is disconnected.
+
 - Right-click a home shortcut to change its optional label and request. Up to three shortcuts are stored for each account.
 - Use /status for session information, rename and branching. Use /usage for remaining or used quota. Queued server turns offer 즉시 보내기 and 대기 취소.
 - The calendar, reservation inbox and notification preferences use the current Gateway contracts. Check a failed or uncertain action before repeating it.
@@ -30,6 +33,14 @@
 - In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
 - Open 대화 세션 → 기억문서, select a document and use 편집 to open its source. Saving uses the loaded revision. Reload after a conflict.
 - In 저장공간 관리, review session sizes before clearing attachments. The operator-only 프록시 및 패키지 저장소 page affects all keys. Enter addresses without credentials.
+
+## Skills, credentials and schedules
+
+- In 스킬 라이브러리, select a tab to find skills, tools, installation records and verification settings. Review a folder or ZIP before installation. Save file edits in the editor and then save the skill. Manual tool runs use the current private conversation. Review permissions before granting access.
+- In Secret 및 Key, use 비밀값 목록 for protected fields, 도구 연결 관리 for scope and account mapping, and 사용 현황 to inspect affected tools and schedules. Existing secret values stay hidden. Review schedule impact before changing a link.
+- In Task Runner, review workspace files and capacity. Workspace cleanup and reset require the exact confirmation phrase and a current server ticket.
+- In 예약 및 자동 메시지, choose 예약 관리, 실행 설정, 예약 실행 내역 or Gateway 실행 기록. Schedule times and quiet hours use Korean time. Calendar edits distinguish one occurrence, future occurrences and the whole series. Confirm overlaps before saving.
+- The [comparison checklist](UI_PARITY.md) records the original differences, implementation notes and remaining device checks.
 
 ## Gateway 연결
 

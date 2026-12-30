@@ -14,6 +14,21 @@ public readonly record struct PointD(double X, double Y);
 /// </summary>
 public static class TrayAnchorCalculator
 {
+    public static RectD RestoreWindow(RectD saved, IReadOnlyList<RectD> screens, RectD primary)
+    {
+        var area = screens.FirstOrDefault(screen =>
+            Math.Min(screen.Right, saved.Right) - Math.Max(screen.Left, saved.Left) >= 96 &&
+            saved.Top >= screen.Top && saved.Top + 36 <= screen.Bottom);
+        bool missing = area.Width <= 0 || area.Height <= 0;
+        if (missing) area = primary;
+        var width = Math.Min(saved.Width, area.Width);
+        var height = Math.Min(saved.Height, area.Height);
+        return new RectD(
+            missing ? area.Left + (area.Width - width) / 2 : Math.Clamp(saved.Left, area.Left, area.Right - width),
+            missing ? area.Top + (area.Height - height) / 2 : Math.Clamp(saved.Top, area.Top, area.Bottom - height),
+            width, height);
+    }
+
     public static PointD ComputePopupTopLeft(
         RectD trayIconRect,
         double popupWidth,
@@ -48,6 +63,6 @@ public static class TrayAnchorCalculator
             desiredTop = Math.Min(trayIconRect.Top - verticalGap - popupHeight, maxTop);
         }
 
-        return new PointD(Math.Round(left), Math.Round(desiredTop));
+        return new PointD(Math.Round(left), Math.Round(Math.Clamp(desiredTop, workArea.Top + edgeMargin, maxTop)));
     }
 }

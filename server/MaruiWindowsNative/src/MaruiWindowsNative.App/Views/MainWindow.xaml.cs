@@ -103,6 +103,20 @@ public partial class MainWindow : Window
         ChatShell.SizeChanged += (_, _) => ApplyLayout();
         PreviewKeyDown += (_, e) =>
         {
+            if (IsConnected && Keyboard.Modifiers == ModifierKeys.Control && !e.IsRepeat)
+            {
+                var pane = _secondaryChat is { IsKeyboardFocusWithin: true } ? _secondaryChat : _primaryChat;
+                switch (e.Key)
+                {
+                    case Key.N: CloseOverlay(); _ = pane.OpenSessionAsync(""); pane.FocusComposer(); break;
+                    case Key.L: CloseOverlay(); pane.FocusComposer(); break;
+                    case Key.B: MenuBtn_Click(this, e); break;
+                    case Key.OemComma: CloseOverlay(); OpenSettings(); break;
+                    default: return;
+                }
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape && Scrim.Visibility == Visibility.Visible)
             {
                 CloseOverlay();
@@ -136,17 +150,23 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             return;
         }
-        Left = bounds.Value.Left;
-        Top = bounds.Value.Top;
-        Width = Math.Max(MinWidth, bounds.Value.Width);
-        Height = Math.Max(MinHeight, bounds.Value.Height);
+        var saved = new RectD(bounds.Value.Left, bounds.Value.Top, Math.Max(MinWidth, bounds.Value.Width), Math.Max(MinHeight, bounds.Value.Height));
+        var primary = SystemParameters.WorkArea;
+        var rect = TrayAnchorCalculator.RestoreWindow(saved,
+            System.Windows.Forms.Screen.AllScreens.Select(MonitorArea.WorkArea).ToList(),
+            new RectD(primary.Left, primary.Top, primary.Width, primary.Height));
+        Left = rect.Left;
+        Top = rect.Top;
+        Width = rect.Width;
+        Height = rect.Height;
         if (bounds.Value.Maximized) WindowState = WindowState.Maximized;
         UpdateMaximizeVisual();
     }
 
     public void SaveWindowBounds()
     {
-        var rect = WindowState == WindowState.Maximized ? RestoreBounds : new Rect(Left, Top, Width, Height);
+        var rect = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        if (rect.IsEmpty || rect.Width < MinWidth || rect.Height < MinHeight) return;
         _app.Prefs.WindowBounds = (rect.Left, rect.Top, rect.Width, rect.Height, WindowState == WindowState.Maximized);
     }
 
@@ -452,7 +472,12 @@ public partial class MainWindow : Window
 
     private void OpenSettings()
     {
-        var win = new SettingsWindow(_app, _models) { Owner = this };
+        var win = new SettingsWindow(_app, _models) { Owner = this,
+            ToolSession = _primaryChat.CurrentSession["shared"] is null ? _primaryChat.CurrentSessionId : "" };
+        win.ToolStarted += sid =>
+        {
+            if (_primaryChat.CurrentSessionId == sid) _ = _primaryChat.OpenSessionAsync(sid);
+        };
         win.LogoutRequested += async () => await LogoutAsync();
         win.OpenSharedChatRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
         win.FriendsChanged += () => _ = RefreshSessionsAndFriendsAsync();
@@ -497,6 +522,8 @@ public partial class MainWindow : Window
         IsConnected = false;
         _app.Notifications.Stop();
         foreach (Window window in OwnedWindows.Cast<Window>().ToArray()) window.Close();
+        _noticeTimer?.Stop();
+        NoticeToast.Visibility = Visibility.Collapsed;
         _primaryChat.ResetLogin();
         _secondaryChat?.ResetLogin();
         _splitRequested = _calendarOpen = _drawerOverlay = false;
@@ -509,6 +536,8 @@ public partial class MainWindow : Window
         _sessions.Clear();
         _friendSessions.Clear();
         _generalSettings = new JsonObject();
+        _models.Clear();
+        _usageAllowed = false;
         _pendingFriendRequests = 0;
         await _app.Gateway.LogoutAsync();
         _app.KeyStore.Clear();

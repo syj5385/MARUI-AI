@@ -35,6 +35,31 @@ internal static class MaruiDialog
         return result;
     }
 
+    internal static async Task<System.Text.Json.Nodes.JsonObject> InvokeAsync(Window owner,
+        Core.Services.GatewayClient gateway, string path, System.Text.Json.Nodes.JsonObject body)
+    {
+        try { return await gateway.PostAsync(path, body); }
+        catch (Core.Services.GatewayFailureException error) when (error.ErrorCode == "tool_first_use")
+        {
+            var info = Core.Json.JsonHelpers.ParseObject(error.Detail);
+            var nonce = Core.Json.JsonHelpers.Str(info, "nonce");
+            if (nonce.Length == 0 || !owner.IsVisible) throw new InvalidOperationException("승인 정보를 확인할 수 없습니다.");
+            var label = Core.Json.JsonHelpers.Str(info, "name");
+            var account = Core.Json.JsonHelpers.Str(info, "account");
+            var permissions = string.Join(", ", Core.Json.JsonHelpers.Strings(info, "operations"));
+            var text = new TextBlock { Text = $"{label} · {account}\n사용 권한 · {permissions}\n외부·LAN 통신이 가능합니다. 자동 승인은 이후 실행에도 적용됩니다.",
+                TextWrapping = TextWrapping.Wrap };
+            var dialog = Create(owner, "도구 최초 실행 확인", text, out var actions);
+            string? mode = null;
+            actions.Children.Add(Button("거절", dialog.Close));
+            actions.Children.Add(Button("이번만 허용", () => { mode = "once"; dialog.Close(); }));
+            actions.Children.Add(Button("자동 승인", () => { mode = "auto"; dialog.Close(); }));
+            dialog.ShowDialog();
+            if (mode is null || !owner.IsVisible) throw new OperationCanceledException("실행을 취소했습니다.");
+            return await gateway.ConsentAsync(path, body, nonce, mode);
+        }
+    }
+
     internal static Button Button(string label, Action click)
     {
         var button = new Button { Content = label, Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),

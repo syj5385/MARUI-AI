@@ -19,6 +19,11 @@ internal sealed class ArtifactActions : StackPanel
         _gateway = gateway;
         _theme = theme;
         _path = path;
+        if (!GatewayClient.IsArtifactPath(path))
+        {
+            Label("잘못된 카드 주소입니다.");
+            return;
+        }
         Loaded += async (_, _) =>
         {
             if (_loaded) return;
@@ -96,7 +101,7 @@ internal sealed class ArtifactActions : StackPanel
             output.Text = "실행 중…";
             try
             {
-                var result = await _gateway.PostAsync(_path + "/actions/" + Uri.EscapeDataString(Str(action, "id")),
+                var result = await MaruiDialog.InvokeAsync(Window.GetWindow(this), _gateway, _path + "/actions/" + Uri.EscapeDataString(Str(action, "id")),
                     Obj("inputs", inputs, "request_id", requestId));
                 previous = "";
                 output.Text = Str(result, "result", result.ToString());
@@ -190,7 +195,10 @@ internal sealed class ArtifactActions : StackPanel
             foreach (var box in secrets.Values) box.Clear();
             sent = true;
             try { await _gateway.PostAsync(_path + "/secure/deliver", body); }
-            catch { Label("전달 결과를 다시 조회합니다."); }
+            catch (Exception)
+            {
+                // Only re-read state after ambiguous delivery. Never repeat a credential submission.
+            }
             finally { body.Clear(); form.IsEnabled = true; dialog.Close(); }
         };
         dialog.Closed += (_, _) =>
@@ -199,6 +207,11 @@ internal sealed class ArtifactActions : StackPanel
             CaptureGuard.Release(dialog);
         };
         dialog.ShowDialog();
-        if (sent) await LoadControls();
+        if (sent)
+        {
+            await LoadControls();
+            if (Children.OfType<Button>().Any(b => Equals(b.Content, "보안 입력 열기")))
+                Label("연결이 확인되지 않았습니다. 대상을 확인한 뒤 보안 입력을 다시 여세요.");
+        }
     }
 }

@@ -317,7 +317,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
                 {
                     var key = id + "\n" + inputs.ToJsonString();
                     if (!_attempts.TryGetValue(key, out var requestId)) _attempts[key] = requestId = Guid.NewGuid().ToString("D");
-                    var response = await _gateway.PostAsync(_artifactPath + "/actions/" + id, Obj("inputs", inputs, "request_id", requestId));
+                    var response = await MaruiDialog.InvokeAsync(Window.GetWindow(this), _gateway, _artifactPath + "/actions/" + id, Obj("inputs", inputs, "request_id", requestId));
                     _attempts.Remove(key);
                     result = Obj("value", response);
                 }

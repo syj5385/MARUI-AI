@@ -1,5 +1,24 @@
 # Android Native → Windows Native · UI/UX 전수 비교
 
+## Current implementation and verification
+
+The initial implementation covers phases 1–9. The historical checklist records the original findings. Its boxes remain open until paired runs confirm the complete experience. See the [implementation log](#implementation-log) for changes and the [open PR](https://github.com/syj5385/MARUI-AI/pull/76) for the latest Windows build.
+
+| Batch | Evidence | Scope still to verify |
+| --- | --- | --- |
+| 1–3 | [68 Windows tests and installer](https://github.com/syj5385/MARUI-AI/actions/runs/52755595740) | Editing, draft conflict, reconnect, live quota and approval responses |
+| 4–6 | [72 Windows tests and installer](https://github.com/syj5385/MARUI-AI/actions/runs/52756992999) | Two accounts, revision conflicts, external effects, scale and keyboard navigation |
+| 7–9 | 72 local .NET tests, Windows-targeted cross-build and expanded WPF fixtures | Physical multi-monitor setup, protected input, schedule execution, live runner and actual installation |
+
+### Remaining differences
+
+- The library catalog still exposes technical metadata. Some tool, share, diagnostics, optimization and SDK details need dedicated Android-style rows, sorting and richer status updates.
+- Secret entry uses masked fields. Test multiline credentials and review the settings and secure-card policy choices separately. The quick card defaults to per-use confirmation. Full batch linking and schedule reassignment need more work.
+- Direct tool schedules accept JSON. File-bound and advanced review settings, player/live media, background job updates and interrupted delivery require integration tests.
+- Paired screenshot comparisons, accessibility checks, mobile gestures mapped to desktop input, high DPI and Korean IME tests are pending. The client uses WPF-native text metrics and desktop window chrome.
+
+## Phase 0 baseline
+
 Phase 0 · 2026-12-30 · local `windows` at `3961338` · source review only
 
 Android Native defines the shared experience. This snapshot compares Java and Android resources with WPF and the Gateway in the same checkout. No paired device run, visual sign-off or deployed-server check has taken place in this audit.
@@ -405,6 +424,8 @@ The 116 explicit `new Page(` sites below include repeated entry points and dynam
 
 - Phase 6 · B06–B12, G02–G05/G08–G09. Added RGB editing, live card settings, attachment limits, operator network controls, storage cleanup and Markdown preview before editing. Added range and inheritance tests. Cross-build passed. Verify physical display scales and saves on a disposable account.
 
-- Phase 7 · J01–J16, K01–K03. Added skill catalog, imports, source edits, defaults, version restore, vault fields, links, usage and runner files. Added WPF navigation fixtures. Cross-build and 88 library, runner and schedule server tests passed. Batch policy edits, manual tool execution and full diagnostic workflows still need coverage.
+- Phase 7 · J01–J16, K01–K03. Added skill catalog, imports, source edits, defaults, version restore, vault fields, links, usage and runner files. Added WPF navigation fixtures. Cross-build and 88 library, runner and schedule server tests passed. Phase 9 adds batch defaults, verification and manual tool execution. Full diagnostic workflows still need coverage.
 
 - Phase 8 · H01–H09, I01–I10. Implemented schedule editing, manual commands, execution records, preferences, calendar scope and overlap confirmation, inbox paging and logout cleanup. Added a WPF overview fixture. Cross-build passed. Direct tool execution, redelivery and real notifications still require controlled testing.
+
+- Phase 9 · W01–W05, J04–J05. Added monitor-aware placement, keyboard access, first-use confirmation and batch tool actions. Local .NET tests passed (72), the Windows test project cross-built with the existing DPI warning, and the guide test passed. See PR checks for the final installer. No changes to agent instructions or tool definitions.

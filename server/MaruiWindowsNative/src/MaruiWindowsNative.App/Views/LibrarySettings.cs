@@ -10,6 +10,8 @@ namespace MaruiWindowsNative.App.Views;
 
 public sealed partial class SettingsWindow
 {
+    public string ToolSession { get; init; } = "";
+    public event Action<string>? ToolStarted;
     private const string Library = GatewayClient.ToolLibraryPath;
 
     private ComboBox Select(Panel host, string title, IEnumerable<string> labels, int index = 0)
@@ -113,6 +115,39 @@ public sealed partial class SettingsWindow
         }
         if (suffix == "/sdk") items = items.Where(i => Str(i, "kind") == "builtin").ToList();
         var filter = Select(panel, "", new[] { "전체" }.Concat(items.Select(Group).Distinct()));
+        var selected = new HashSet<string>();
+        if (suffix == "")
+        {
+            var batch = new Expander { Header = "선택한 도구" };
+            var config = new StackPanel();
+            batch.Content = config;
+            var mode = Select(config, "키 기본값", new[] { "항상 로드", "필요시 사용", "비활성화" });
+            config.Children.Add(SaveAction("선택 적용", async () =>
+            {
+                if (selected.Count == 0 || MaruiDialog.Show($"{selected.Count}개 도구의 키 기본값을 변경할까요?", "선택 적용", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                var cfg = Child(data, "configuration");
+                var edits = new JsonObject();
+                foreach (var id in selected)
+                {
+                    var rule = Child(Child(cfg, "rules"), id).DeepClone().AsObject();
+                    rule["key"] = new[] { "always", "on_demand", "disabled" }[mode.SelectedIndex];
+                    edits[id] = rule;
+                }
+                await _app.Gateway.PutAsync(Library + "/rules", Obj("revision", cfg["revision"], "edits", edits));
+                PopPage(); ShowLibraryTab(1);
+            }));
+            config.Children.Add(SaveAction("검증", async () =>
+            {
+                var targets = new JsonArray();
+                foreach (var item in items.Where(i => selected.Contains(Str(i, "id")) && Str(i, "kind") == "script"))
+                    targets.Add(Obj("tool_id", item["id"], "version", item["version"]));
+                if (targets.Count == 0) throw new ArgumentException("검증할 스크립트를 선택하세요.");
+                if (MaruiDialog.Show($"{targets.Count}개 도구를 검증할까요?", "검증", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                await _app.Gateway.PostAsync(Library + "/diagnostics", Obj("targets", targets));
+                PopPage(); ShowLibraryTab(5);
+            }));
+            panel.Children.Add(batch);
+        }
         var results = new StackPanel();
         panel.Children.Add(results);
         void Draw()
@@ -132,6 +167,36 @@ public sealed partial class SettingsWindow
                     var id = Str(row, "id", Str(row, "tool_id"));
                     if (suffix == "" && Str(row, "kind") == "script")
                         detail.Children.Add(MaruiDialog.Button("버전 관리", () => ToolHistory(id)));
+                    if (suffix == "" && row["execution"] is JsonObject execution)
+                    {
+                        string[] codes = { "inherit", "auto", "conditional", "ask" };
+                        var approval = Select(detail, "도구 실행 승인", new[] { "최초 확인 설정", "자동 승인", "조건부 승인", "수동 승인" },
+                            Array.IndexOf(codes, Str(execution, "selected")));
+                        detail.Children.Add(SaveAction("승인 방식 변경", async () =>
+                        {
+                            if (MaruiDialog.Show("일반 대화의 실행 승인을 변경할까요? 외부·LAN 통신이 가능합니다.", title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                            var request = Pick(execution, "stamp revision activation default");
+                            request["tool_id"] = id;
+                            request["mode"] = codes[approval.SelectedIndex];
+                            await _app.Gateway.PutAsync(Library + "/approval", request);
+                            PopPage(); ShowLibraryTab(1);
+                        }));
+                    }
+                    if (suffix == "" && ToolSession.Length > 0 && Str(row, "kind") == "script" && Bool(row, "general_allowed"))
+                    {
+                        var arguments = Field(detail, "입력값 (JSON)", "{}", 32000);
+                        var requestId = Uid();
+                        arguments.TextChanged += (_, _) => requestId = Uid();
+                        detail.Children.Add(SaveAction("현재 대화에서 실행", async () =>
+                        {
+                            var inputs = JsonNode.Parse(arguments.Text)?.AsObject() ?? throw new ArgumentException("JSON 객체를 입력하세요.");
+                            if (MaruiDialog.Show(title + "\n" + inputs + "\n현재 대화에서 이 도구를 실행할까요?", "실행", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                            await MaruiDialog.InvokeAsync(this, _app.Gateway, $"{GatewayClient.SessionsPath}/{ToolSession}/tool-jobs",
+                                Obj("tool_id", id, "version", row["version"], "arguments", inputs, "request_id", requestId));
+                            Close();
+                            ToolStarted?.Invoke(ToolSession);
+                        }));
+                    }
                     if (suffix == "" && Bool(row, "configurable"))
                     {
                         var cfg = Child(data, "configuration");
@@ -146,7 +211,16 @@ public sealed partial class SettingsWindow
                         }));
                     }
                 };
-                results.Children.Add(expander);
+                var line = new DockPanel();
+                if (suffix == "" && Bool(row, "configurable"))
+                {
+                    var id = Str(row, "id");
+                    var pick = new CheckBox { IsChecked = selected.Contains(id), ToolTip = title + " 선택", VerticalAlignment = VerticalAlignment.Center };
+                    pick.Click += (_, _) => { if (pick.IsChecked == true) selected.Add(id); else selected.Remove(id); };
+                    line.Children.Add(pick);
+                }
+                line.Children.Add(expander);
+                results.Children.Add(line);
             }
             if (results.Children.Count == 0) results.Children.Add(Note("일치하는 항목이 없습니다."));
         }
@@ -312,7 +386,7 @@ public sealed partial class SettingsWindow
             {
                 var dest = MediaHelper.PickSaveFile(Str(existing, "name") + ".zip");
                 if (!string.IsNullOrEmpty(dest)) await _app.Gateway.DownloadToFileAsync(
-                    $"/v1/skills/export?skill_id={Uri.EscapeDataString(Str(existing, "id"))}&revision={Long(catalog, "revision")}", dest);
+                    $"/v1/skills/export?skill_id={Uri.EscapeDataString(Str(existing, "id"))}&revision={Long(catalog, "revision")}&backup=false", dest);
             }));
             panel.Children.Add(SaveAction("삭제", () => Save(true)));
         }

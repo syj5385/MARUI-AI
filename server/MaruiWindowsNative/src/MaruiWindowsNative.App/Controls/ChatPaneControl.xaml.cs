@@ -136,6 +136,13 @@ public partial class ChatPaneControl : UserControl
         NewTopicFab.Visibility = fold ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    public void FocusComposer()
+    {
+        ShowComposer(true);
+        PromptBox.Focus();
+        PromptBox.CaretIndex = PromptBox.Text.Length;
+    }
+
     public void ResetLogin()
     {
         ++_loadGeneration;
@@ -151,6 +158,7 @@ public partial class ChatPaneControl : UserControl
         _workHistoryByTurn.Clear();
         _jobs.Clear();
         _currentSession = new JsonObject();
+        _sending = false;
         _sessionDrafts.Clear();
         _homeSetup = new();
         FirstSetupHost.Children.Clear();
@@ -227,6 +235,7 @@ public partial class ChatPaneControl : UserControl
             HomeOverlay.Visibility = Visibility.Visible;
             NewTopicFab.Visibility = Visibility.Collapsed;
             ComposerBorder.Visibility = Visibility.Visible;
+            ShowComposer(true);
             RenderHomeOverlay();
             SessionChanged?.Invoke("");
             return;
@@ -1457,8 +1466,8 @@ public partial class ChatPaneControl : UserControl
         }
         finally
         {
-            _sending = false;
-            if (_queuedMessages.Count > 0)
+            if (gateway == _app.Gateway) _sending = false;
+            if (gateway == _app.Gateway && _queuedMessages.Count > 0)
             {
                 var next = _queuedMessages.Dequeue();
                 RenderQueue();
