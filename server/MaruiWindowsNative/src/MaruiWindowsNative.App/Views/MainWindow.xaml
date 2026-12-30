@@ -13,7 +13,7 @@
         ResizeMode="CanResize"
         Background="{DynamicResource BgBaseBrush}"
         FontFamily="{DynamicResource AppFontFamily}"
-        Icon="pack://application:,,,/Assets/app.ico">
+        Icon="pack://application:,,,/MaruiWindowsNative;component/Assets/app.ico">
 
     <!-- A nonzero glass inset keeps WPF from installing a window region
          that would prevent DWM from drawing the system corners. -->
