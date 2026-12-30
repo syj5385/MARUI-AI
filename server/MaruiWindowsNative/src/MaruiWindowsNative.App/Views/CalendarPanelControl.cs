@@ -47,7 +47,7 @@ public sealed class CalendarPanelControl : Border
         addBtn.Click += (_, _) =>
         {
             var list = new StackPanel();
-            var close=Inline("추가",list,out var buttons);
+            var close = Inline("추가", list, out var buttons);
             list.Children.Add(MaruiDialog.Button("개인 일정 추가", () => { close(); EditEvent(null, "all"); }));
             list.Children.Add(MaruiDialog.Button("도구 실행 예약", () =>
             {
@@ -155,30 +155,30 @@ public sealed class CalendarPanelControl : Border
     private Action? _cancel;
     public bool DismissEditor()
     {
-        if(_cancel==null)return false;
+        if (_cancel == null) return false;
         _cancel();
         return true;
     }
 
-    private Action Inline(string title,UIElement body,out WrapPanel actions,Action? dismiss=null)
+    private Action Inline(string title, UIElement body, out WrapPanel actions, Action? dismiss = null)
     {
-        _calendar??=Child;
-        var page=new DockPanel { Margin=new Thickness(14),Focusable=true };
-        var label=new TextBlock {Text=title,FontSize=18,FontWeight=FontWeights.Bold,Margin=new Thickness(0,6,0,12)};
-        DockPanel.SetDock(label,Dock.Top);page.Children.Add(label);
-        actions=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};
-        DockPanel.SetDock(actions,Dock.Bottom);page.Children.Add(actions);
-        page.Children.Add(new ScrollViewer {Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        Child=page;
+        _calendar ??= Child;
+        var page = new DockPanel { Margin = new Thickness(14), Focusable = true };
+        var label = new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 6, 0, 12) };
+        DockPanel.SetDock(label, Dock.Top); page.Children.Add(label);
+        actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        DockPanel.SetDock(actions, Dock.Bottom); page.Children.Add(actions);
+        page.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Child = page;
         page.Focus();
         void Close()
         {
-            if(Child!=page)return;
-            Child=_calendar;
-            _cancel=null;
+            if (Child != page) return;
+            Child = _calendar;
+            _cancel = null;
             dismiss?.Invoke();
         }
-        _cancel=Close;
+        _cancel = Close;
         return Close;
     }
 
@@ -390,15 +390,15 @@ public sealed class CalendarPanelControl : Border
         }
     }
 
-    private Task<string?> PickScope(JsonObject item,string title)
+    private Task<string?> PickScope(JsonObject item, string title)
     {
-        if(Str(Child(item,"event"),"repeat")=="once")return Task.FromResult<string?>("all");
-        var choice=new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var panel=new StackPanel();
-        var close=Inline(title,panel,out var actions,()=>choice.TrySetResult(null));
-        foreach(var (label,value) in new[]{("이번 일정만","one"),("이번 일정과 이후","future"),("전체 일정","all")})
-            panel.Children.Add(MaruiDialog.Button(label,()=>{choice.TrySetResult(value);close();}));
-        actions.Children.Add(MaruiDialog.Button("취소",close));
+        if (Str(Child(item, "event"), "repeat") == "once") return Task.FromResult<string?>("all");
+        var choice = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var panel = new StackPanel();
+        var close = Inline(title, panel, out var actions, () => choice.TrySetResult(null));
+        foreach (var (label, value) in new[] { ("이번 일정만", "one"), ("이번 일정과 이후", "future"), ("전체 일정", "all") })
+            panel.Children.Add(MaruiDialog.Button(label, () => { choice.TrySetResult(value); close(); }));
+        actions.Children.Add(MaruiDialog.Button("취소", close));
         return choice.Task;
     }
 
@@ -406,7 +406,7 @@ public sealed class CalendarPanelControl : Border
     {
         var definition = Child(item, "event");
         var form = new StackPanel();
-        var close=Inline(item is null ? "개인 일정 추가" : "개인 일정 수정",form,out var actions);
+        var close = Inline(item is null ? "개인 일정 추가" : "개인 일정 수정", form, out var actions);
         TextBox Field(string label, string text, int max = 80)
         {
             form.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 4) });
@@ -431,8 +431,12 @@ public sealed class CalendarPanelControl : Border
             end.Text = date.Date.AddDays(1).ToString("yyyy-MM-ddTHH:mm");
         };
         var repeats = new[] { "once", "daily", "weekdays", "weekly", "monthly", "yearly" };
-        var repeat = new ComboBox { ItemsSource = new[] { "한 번", "매일", "평일", "매주", "매월", "매년" },
-            SelectedIndex = scope == "one" ? 0 : Array.IndexOf(repeats, Str(definition, "repeat", "once")), IsEnabled = scope != "one" };
+        var repeat = new ComboBox
+        {
+            ItemsSource = new[] { "한 번", "매일", "평일", "매주", "매월", "매년" },
+            SelectedIndex = scope == "one" ? 0 : Array.IndexOf(repeats, Str(definition, "repeat", "once")),
+            IsEnabled = scope != "one"
+        };
         form.Children.Add(new TextBlock { Text = "반복" });
         form.Children.Add(repeat);
         var until = Field("반복 종료일 (선택)", scope == "one" ? "" : Str(definition, "until"));

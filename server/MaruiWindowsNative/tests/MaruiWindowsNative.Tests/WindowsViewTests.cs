@@ -60,7 +60,7 @@ public class WindowsViewTests
                     { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
             string body = request.RequestUri.AbsolutePath switch
             {
-                "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","session_id":"demo","title":"아침 일정","status":"active","content":"알림"}],"settings":{"enabled":true}}""",
+                "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","session_id":"demo","title":"아침 일정","status":"active","next_run_at":"2030-01-01T00:00:00Z","repeat_label":"매일","content":"알림"}],"settings":{"enabled":true}}""",
                 "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"}]}""",
                 "/v1/tool-library" => """{"tools":[{"id":"example","name":"샘플 도구","kind":"script","configurable":true}],"configuration":{"rules":{}}}""",
                 "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
@@ -499,6 +499,12 @@ public class WindowsViewTests
                     ClickChip(Find<Button>(settings).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="마루이 트레이 알림"));
                     Assert.Contains(Find<Button>(settings),b=>Equals(b.Content,"테스트 알림 보내기"));
                     settings.Back(); Flush();
+                }
+                if (menu=="실험실")
+                {
+                    var switchLabel=Find<TextBlock>(settings).Single(t=>t.Text.Contains("직전 사람 간 대화"));
+                    Assert.Equal(TextWrapping.Wrap,switchLabel.TextWrapping);
+                    Assert.True(switchLabel.TranslatePoint(new Point(switchLabel.ActualWidth,0),settings).X<settings.ActualWidth-40);
                 }
                 if (menu=="개선 요구사항")
                 {

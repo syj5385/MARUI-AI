@@ -35,6 +35,10 @@ public sealed partial class SettingsPanel : UserControl
     {
         _app = app;
         _models = models;
+        Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/MaruiWindowsNative;component/Views/SettingsResources.xaml")
+        });
         Focusable = true;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
@@ -55,7 +59,8 @@ public sealed partial class SettingsPanel : UserControl
         var header = new DockPanel { Height = 52, Margin = new Thickness(16, 0, 6, 0) };
         _backBtn = new Button
         {
-            Content = AppIcon.Get("back"), ToolTip = "뒤로",
+            Content = AppIcon.Get("back"),
+            ToolTip = "뒤로",
             Style = (Style)Application.Current.FindResource("PlainIconButtonStyle"),
             Visibility = Visibility.Collapsed,
             Margin = new Thickness(0, 0, 6, 0)
@@ -118,10 +123,10 @@ public sealed partial class SettingsPanel : UserControl
         else Close();
     }
 
-    private readonly Border _rail = new() { BorderThickness = new Thickness(0,0,1,0), Visibility = Visibility.Collapsed };
+    private readonly Border _rail = new() { BorderThickness = new Thickness(0, 0, 1, 0), Visibility = Visibility.Collapsed };
     private sealed class MenuPage : ScrollViewer
     {
-        public MenuPage() => SetResourceReference(StyleProperty,typeof(ScrollViewer));
+        public MenuPage() => SetResourceReference(StyleProperty, typeof(ScrollViewer));
         public Action? First;
         public Button? Selected;
     }
@@ -145,10 +150,16 @@ public sealed partial class SettingsPanel : UserControl
 
     private Button IconAction(string icon, string label, Action action)
     {
-        var b = new Button { Style = (Style)FindResource("PlainIconButtonStyle"), Content = AppIcon.Get(icon),
-            Width = 44, Height = 44, ToolTip = label };
-        System.Windows.Automation.AutomationProperties.SetName(b,label);
-        b.Click += (_,_) => action();
+        var b = new Button
+        {
+            Style = (Style)FindResource("PlainIconButtonStyle"),
+            Content = AppIcon.Get(icon),
+            Width = 44,
+            Height = 44,
+            ToolTip = label
+        };
+        System.Windows.Automation.AutomationProperties.SetName(b, label);
+        b.Click += (_, _) => action();
         return b;
     }
 
@@ -159,9 +170,15 @@ public sealed partial class SettingsPanel : UserControl
         DockPanel.SetDock(arrow, Dock.Right);
         dock.Children.Add(arrow);
         dock.Children.Add(Note(title));
-        var button = new Button { Content = dock, Style = (Style)FindResource("TrayMenuItemStyle"),
-            Padding = new Thickness(14, 5, 14, 5), MinHeight = 50 };
+        var button = new Button
+        {
+            Content = dock,
+            Style = (Style)FindResource("TrayMenuItemStyle"),
+            Padding = new Thickness(14, 5, 14, 5),
+            MinHeight = 50
+        };
         System.Windows.Automation.AutomationProperties.SetName(button, title);
+        button.SetResourceReference(FontSizeProperty, "AppFontSize");
         button.Click += (_, _) => action();
         return button;
     }
@@ -169,9 +186,19 @@ public sealed partial class SettingsPanel : UserControl
     private void Section(string title, params (string Label, Action Open)[] options)
     {
         var list = new StackPanel();
-        var menu = new MenuPage { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new Border { Child = list, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), VerticalAlignment=VerticalAlignment.Top,
-                BorderBrush = ThemeManager.ToBrush(_app.Theme.Current.Border), Margin = new Thickness(16) } };
+        var menu = new MenuPage
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new Border
+            {
+                Child = list,
+                CornerRadius = new CornerRadius(16),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Top,
+                BorderBrush = ThemeManager.ToBrush(_app.Theme.Current.Border),
+                Margin = new Thickness(16)
+            }
+        };
         foreach (var (label, open) in options)
         {
             Button row = null!;
@@ -183,36 +210,42 @@ public sealed partial class SettingsPanel : UserControl
         PushPage(title, menu);
     }
 
-    private Task<MessageBoxResult> ConfirmAsync(string message,string title,MessageBoxButton buttons,
-        MessageBoxImage image=MessageBoxImage.None)
+    private Task<MessageBoxResult> ConfirmAsync(string message, string title, MessageBoxButton buttons,
+        MessageBoxImage image = MessageBoxImage.None)
     {
-        if(!IsLoaded || !Surface.IsEnabled || buttons!=MessageBoxButton.YesNo)return Task.FromResult(MessageBoxResult.No);
-        var layer=(Grid)Content;
-        var previous=System.Windows.Input.Keyboard.FocusedElement;
-        var result=new TaskCompletionSource<MessageBoxResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var overlay=new Grid {Background=new SolidColorBrush(Color.FromArgb(104,0,0,0)),Focusable=true};
-        var card=new Border { CornerRadius=new CornerRadius(18),Margin=new Thickness(16),
-            MaxWidth=480, VerticalAlignment=VerticalAlignment.Center,Padding=new Thickness(4) };
-        card.SetResourceReference(Border.BackgroundProperty,"BgSurfaceBrush");
-        var body=new StackPanel();
-        body.Children.Add(new TextBlock { Text=title,FontWeight=FontWeights.Bold,TextWrapping=TextWrapping.Wrap });
+        if (!IsLoaded || !Surface.IsEnabled || buttons != MessageBoxButton.YesNo) return Task.FromResult(MessageBoxResult.No);
+        var layer = (Grid)Content;
+        var previous = System.Windows.Input.Keyboard.FocusedElement;
+        var result = new TaskCompletionSource<MessageBoxResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var overlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(104, 0, 0, 0)), Focusable = true };
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(18),
+            Margin = new Thickness(16),
+            MaxWidth = 480,
+            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(4)
+        };
+        card.SetResourceReference(Border.BackgroundProperty, "BgSurfaceBrush");
+        var body = new StackPanel();
+        body.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap });
         body.Children.Add(Note(message));
-        card.Child=FormHost(body,out var actions);
+        card.Child = FormHost(body, out var actions);
         overlay.Children.Add(card);
         void Finish(MessageBoxResult answer)
         {
-            if(!result.TrySetResult(answer))return;
+            if (!result.TrySetResult(answer)) return;
             layer.Children.Remove(overlay);
-            Surface.IsEnabled=true;
-            if(IsLoaded && previous is UIElement { IsVisible:true } target)target.Focus();
+            Surface.IsEnabled = true;
+            if (IsLoaded && previous is UIElement { IsVisible: true } target) target.Focus();
         }
-        var cancel=MaruiDialog.Button("취소",()=>Finish(MessageBoxResult.No));
-        var ok=MaruiDialog.Button("확인",()=>Finish(MessageBoxResult.Yes));
-        if(image==MessageBoxImage.Warning)ok.SetResourceReference(ForegroundProperty,"DangerBrush");
-        actions.Children.Add(cancel);actions.Children.Add(ok);
-        overlay.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;Finish(MessageBoxResult.No);}};
-        overlay.Unloaded+=(_,_)=>Finish(MessageBoxResult.No);
-        Surface.IsEnabled=false;
+        var cancel = MaruiDialog.Button("취소", () => Finish(MessageBoxResult.No));
+        var ok = MaruiDialog.Button("확인", () => Finish(MessageBoxResult.Yes));
+        if (image == MessageBoxImage.Warning) ok.SetResourceReference(ForegroundProperty, "DangerBrush");
+        actions.Children.Add(cancel); actions.Children.Add(ok);
+        overlay.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Finish(MessageBoxResult.No); } };
+        overlay.Unloaded += (_, _) => Finish(MessageBoxResult.No);
+        Surface.IsEnabled = false;
         layer.Children.Add(overlay);
         cancel.Focus();
         return result.Task;
@@ -228,7 +261,7 @@ public sealed partial class SettingsPanel : UserControl
     private DockPanel FormHost(UIElement body, out WrapPanel actions)
     {
         var host = new DockPanel();
-        actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16,6,16,10) };
+        actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16, 6, 16, 10) };
         DockPanel.SetDock(actions, Dock.Bottom);
         host.Children.Add(actions);
         host.Children.Add(new ScrollViewer { Content = body, Padding = new Thickness(16), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
@@ -295,44 +328,45 @@ public sealed partial class SettingsPanel : UserControl
 
     public void ShowFeedback()
     {
-        var page=new ImprovementsPage(_app);
-        page.WriteRequested+=()=>
+        var page = new ImprovementsPage(_app);
+        page.WriteRequested += () =>
         {
-            var form=new StackPanel();
-            var editor=FormHost(form,out var actions);
+            var form = new StackPanel();
+            var editor = FormHost(form, out var actions);
             form.Children.Add(Note("모든 Gateway 키 사용자가 볼 수 있습니다. 개인정보나 키는 적지 마세요."));
-            var text=Field(form,"개선할 점","",1000);
-            text.AcceptsReturn=true; text.TextWrapping=TextWrapping.Wrap;text.MinLines=8;
-            var counter=Note("0 / 1,000");form.Children.Add(counter);
-            string id=Guid.NewGuid().ToString("D");
-            actions.Children.Add(MaruiDialog.Button("취소",PopPage));
-            var submit=SaveAction("등록",async ()=>
+            var text = Field(form, "개선할 점", "", 1000);
+            text.AcceptsReturn = true; text.TextWrapping = TextWrapping.Wrap; text.MinLines = 8;
+            var counter = Note("0 / 1,000"); form.Children.Add(counter);
+            string id = Guid.NewGuid().ToString("D");
+            actions.Children.Add(MaruiDialog.Button("취소", PopPage));
+            var submit = SaveAction("등록", async () =>
             {
-                if(string.IsNullOrWhiteSpace(text.Text))return;
-                text.IsEnabled=actions.IsEnabled=false;
+                if (string.IsNullOrWhiteSpace(text.Text)) return;
+                text.IsEnabled = actions.IsEnabled = false;
                 try
                 {
-                    await _app.Gateway.PostAsync(GatewayClient.ImprovementsPath,Obj("content",text.Text.Trim(),"request_id",id));
-                    if(editor.IsLoaded)PopPage();
+                    await _app.Gateway.PostAsync(GatewayClient.ImprovementsPath, Obj("content", text.Text.Trim(), "request_id", id));
+                    if (editor.IsLoaded) PopPage();
                 }
-                finally { text.IsEnabled=actions.IsEnabled=true; }
+                finally { text.IsEnabled = actions.IsEnabled = true; }
             });
-            submit.IsEnabled=false;
-            text.TextChanged+=(_,_)=>{
-                counter.Text=$"{text.Text.Length:N0} / 1,000";
-                submit.IsEnabled=!string.IsNullOrWhiteSpace(text.Text);
-                id=Guid.NewGuid().ToString("D");
+            submit.IsEnabled = false;
+            text.TextChanged += (_, _) =>
+            {
+                counter.Text = $"{text.Text.Length:N0} / 1,000";
+                submit.IsEnabled = !string.IsNullOrWhiteSpace(text.Text);
+                id = Guid.NewGuid().ToString("D");
             };
             actions.Children.Add(submit);
-            PushPage("개선 요구 작성",editor);
+            PushPage("개선 요구 작성", editor);
         };
-        PushPage("개선 요구사항",page);
+        PushPage("개선 요구사항", page);
     }
 
     public void ShowResults(string? id = null)
     {
         var results = new ResultsPage(_app, id);
-        results.DetailRequested += (title, view) => PushPage(title,view);
+        results.DetailRequested += (title, view) => PushPage(title, view);
         results.UnreadCountChanged += count => UnreadCountChanged?.Invoke(count);
         PushPage("예약 실행 내역", results);
     }
@@ -362,12 +396,13 @@ public sealed partial class SettingsPanel : UserControl
                 var chevron = new TextBlock { Text = "›", FontSize = 16, Foreground = ThemeManager.ToBrush(t.TextMuted), VerticalAlignment = VerticalAlignment.Center };
                 DockPanel.SetDock(chevron, Dock.Right);
                 dock.Children.Add(chevron);
-                dock.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, Margin=new Thickness(0,0,6,0), VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMain), FontSize = _app.Prefs.FontSize });
+                dock.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMain), FontSize = _app.Prefs.FontSize });
                 var btn = new Button
                 {
                     Content = dock,
                     Style = (Style)Application.Current.FindResource("TrayMenuItemStyle"),
-                    Padding = new Thickness(15, 8, 20, 8), MinHeight = 50
+                    Padding = new Thickness(15, 8, 20, 8),
+                    MinHeight = 50
                 };
                 menu.First ??= () => Choose(menu, btn, action);
                 System.Windows.Automation.AutomationProperties.SetName(btn, title);
@@ -382,7 +417,8 @@ public sealed partial class SettingsPanel : UserControl
                 Background = ThemeManager.ToBrush(t.BgSurface),
                 BorderBrush = ThemeManager.ToBrush(t.Border),
                 BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, 0, 16), Child = cardStack
+                Margin = new Thickness(0, 0, 0, 16),
+                Child = cardStack
             });
         }
 
@@ -462,78 +498,83 @@ public sealed partial class SettingsPanel : UserControl
     public event Action<JsonObject>? ModelsChanged;
     public event Action<string>? SessionDeleted;
 
-    private void ShowGeneralSettings() => Page("일반 설정",async panel =>
+    private void ShowGeneralSettings() => Page("일반 설정", async panel =>
     {
-        var cfg=await _app.Gateway.GetAsync(GatewayClient.GeneralSettingsPath);
-        panel.Children.Add(MenuRow("저장공간 관리",ShowStorageManagement));
-        if(Bool(cfg,"manage_network"))panel.Children.Add(MenuRow("프록시 및 패키지 저장소",ShowNetwork));
+        var cfg = await _app.Gateway.GetAsync(GatewayClient.GeneralSettingsPath);
+        panel.Children.Add(MenuRow("저장공간 관리", ShowStorageManagement));
+        if (Bool(cfg, "manage_network")) panel.Children.Add(MenuRow("프록시 및 패키지 저장소", ShowNetwork));
         panel.Children.Add(Note("기본 모델"));
-        void Model(string key,string label,string defaultName)
+        void Model(string key, string label, string defaultName)
         {
-            var body=new StackPanel();
-            int initial=_models.FindIndex(m=>Str(m,"backend")==Str(cfg,key+"_backend") && Str(m,"id")==Str(cfg,key+"_model"))+1;
-            var choice=Select(body,"",new[]{defaultName}.Concat(_models.Select(m=>Str(m,"backend")+" · "+Str(m,"id"))),initial);
-            var levels=new List<string>();
-            var slider=new Slider { Minimum=0,TickFrequency=1,IsSnapToTickEnabled=true,SmallChange=1,LargeChange=1 };
-            var caption=Note("");
-            var info=Note("");
-            body.Children.Add(caption);body.Children.Add(slider);body.Children.Add(info);
-            panel.Children.Add(MakeCard(_app.Theme.Current,label,body));
-            bool rebuilding=false;
-            JsonObject? Current()=>choice.SelectedIndex>0?_models[choice.SelectedIndex-1]:null;
-            void Caption()=>caption.Text="추론 강도 · "+(slider.Value==0?"자동":levels[(int)slider.Value-1]);
+            var body = new StackPanel();
+            int initial = _models.FindIndex(m => Str(m, "backend") == Str(cfg, key + "_backend") && Str(m, "id") == Str(cfg, key + "_model")) + 1;
+            var choice = Select(body, "", new[] { defaultName }.Concat(_models.Select(m => Str(m, "backend") + " · " + Str(m, "id"))), initial);
+            var levels = new List<string>();
+            var slider = new Slider { Minimum = 0, TickFrequency = 1, IsSnapToTickEnabled = true, SmallChange = 1, LargeChange = 1 };
+            var caption = Note("");
+            var info = Note("");
+            body.Children.Add(caption); body.Children.Add(slider); body.Children.Add(info);
+            panel.Children.Add(MakeCard(_app.Theme.Current, label, body));
+            bool rebuilding = false;
+            JsonObject? Current() => choice.SelectedIndex > 0 ? _models[choice.SelectedIndex - 1] : null;
+            void Caption() => caption.Text = "추론 강도 · " + (slider.Value == 0 ? "자동" : levels[(int)slider.Value - 1]);
             void Reset(string effort)
             {
-                rebuilding=true;
-                levels=Strings(Current(),"reasoning_efforts");
-                slider.Maximum=Math.Max(1,levels.Count);
-                slider.IsEnabled=levels.Count>0;
-                slider.Value=levels.IndexOf(effort)+1;
+                rebuilding = true;
+                levels = Strings(Current(), "reasoning_efforts");
+                slider.Maximum = Math.Max(1, levels.Count);
+                slider.IsEnabled = levels.Count > 0;
+                slider.Value = levels.IndexOf(effort) + 1;
                 Caption();
-                rebuilding=false;
+                rebuilding = false;
             }
-            Reset(Str(cfg,key+"_reasoning_effort"));
-            var pending=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(300)};
+            Reset(Str(cfg, key + "_reasoning_effort"));
+            var pending = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
             async Task Save()
             {
                 pending.Stop();
-                if(rebuilding || !body.IsLoaded)return;
-                body.IsEnabled=false;
-                info.Text="저장 중…";
-                var model=Current();
-                var change=Obj(key+"_backend",model?["backend"],key+"_model",model?["id"],
-                    key+"_reasoning_effort",slider.Value==0 ? null : levels[(int)slider.Value-1]);
+                if (rebuilding || !body.IsLoaded) return;
+                body.IsEnabled = false;
+                info.Text = "저장 중…";
+                var model = Current();
+                var change = Obj(key + "_backend", model?["backend"], key + "_model", model?["id"],
+                    key + "_reasoning_effort", slider.Value == 0 ? null : levels[(int)slider.Value - 1]);
                 try
                 {
-                    var saved=await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath,change);
-                    initial=choice.SelectedIndex;
-                    foreach(var pair in change)cfg[pair.Key]=pair.Value?.DeepClone();
+                    var saved = await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath, change);
+                    initial = choice.SelectedIndex;
+                    foreach (var pair in change) cfg[pair.Key] = pair.Value?.DeepClone();
                     ModelsChanged?.Invoke(saved);
-                    info.Text="저장했습니다.";
+                    info.Text = "저장했습니다.";
                 }
-                catch(Exception ex)
+                catch (Exception ex)
                 {
-                    rebuilding=true;choice.SelectedIndex=initial;Reset(Str(cfg,key+"_reasoning_effort"));
-                    info.Text="저장 실패 · "+ex.Message;
+                    rebuilding = true; choice.SelectedIndex = initial; Reset(Str(cfg, key + "_reasoning_effort"));
+                    info.Text = "저장 실패 · " + ex.Message;
                 }
-                finally { body.IsEnabled=true; }
+                finally { body.IsEnabled = true; }
             }
-            pending.Tick+=async (_,_)=>await Save();
-            choice.SelectionChanged+=async (_,_)=>{if(rebuilding)return;Reset("");await Save();};
-            slider.ValueChanged+=(_,_)=>{if(rebuilding)return;Caption();pending.Stop();pending.Start();};
-            body.Unloaded+=(_,_)=>pending.Stop();
+            pending.Tick += async (_, _) => await Save();
+            choice.SelectionChanged += async (_, _) => { if (rebuilding) return; Reset(""); await Save(); };
+            slider.ValueChanged += (_, _) => { if (rebuilding) return; Caption(); pending.Stop(); pending.Start(); };
+            body.Unloaded += (_, _) => pending.Stop();
         }
-        Model("default","일반 대화","자동 기본값");
-        Model("auxiliary","보조 모델","주 모델 따르기");
+        Model("default", "일반 대화", "자동 기본값");
+        Model("auxiliary", "보조 모델", "주 모델 따르기");
     });
 
-    private TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap,
-        Foreground = ThemeManager.ToBrush(_app.Theme.Current.TextMain), Margin = new Thickness(0, 5, 0, 5) };
+    private TextBlock Note(string text) => new()
+    {
+        Text = text,
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = ThemeManager.ToBrush(_app.Theme.Current.TextMain),
+        Margin = new Thickness(0, 5, 0, 5)
+    };
 
     private void Page(string title, Func<StackPanel, Task> draw)
     {
         var panel = new StackPanel();
-        var view = FormHost(panel,out var actions);
+        var view = FormHost(panel, out var actions);
         panel.Tag = actions;
         PushPage(title, view);
         async Task Load()
@@ -570,9 +611,15 @@ public sealed partial class SettingsPanel : UserControl
     private TextBox Field(Panel panel, string title, string initial, int max = 512)
     {
         panel.Children.Add(Note(title));
-        var field = new TextBox { Text = initial, MaxLength = max, Padding = new Thickness(10,8,10,8),
-            Margin=new Thickness(0,0,0,8),MinHeight=40 };
-        System.Windows.Automation.AutomationProperties.SetName(field,title);
+        var field = new TextBox
+        {
+            Text = initial,
+            MaxLength = max,
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 8),
+            MinHeight = 40
+        };
+        System.Windows.Automation.AutomationProperties.SetName(field, title);
         panel.Children.Add(field);
         return field;
     }
@@ -586,7 +633,7 @@ public sealed partial class SettingsPanel : UserControl
         foreach (var (key, label) in new[] { ("proxy", "프록시 주소"), ("pypi", "Python 패키지 저장소"), ("docker", "Docker 레지스트리 경로"), ("npm", "npm 레지스트리") })
             fields[key] = Field(panel, label, Str(cfg, key));
         panel.Children.Add(Note("새 러너 작업과 패키지 설치에 적용됩니다. 서비스 프록시와 이미지 변경은 다음 호스트 빌드·재배포 때 반영됩니다."));
-        Footer(panel).Children.Add(MaruiDialog.Button("취소",PopPage));
+        Footer(panel).Children.Add(MaruiDialog.Button("취소", PopPage));
         Footer(panel).Children.Add(SaveAction("저장", async () =>
         {
             var body = new JsonObject();
@@ -601,66 +648,66 @@ public sealed partial class SettingsPanel : UserControl
     {
         var data = await _app.Gateway.GetAsync(GatewayClient.StoragePath);
         var t = _app.Theme.Current;
-        long generated=Long(data,"results")+Long(data,"workspace");
-        long total=Long(data,"chat")+generated+Long(data,"cache")+Long(data,"trash");
-        panel.Children.Add(Note("확인된 데이터 "+FormatBytes(total)));
-        void Meter(string label,long size,Action open)
+        long generated = Long(data, "results") + Long(data, "workspace");
+        long total = Long(data, "chat") + generated + Long(data, "cache") + Long(data, "trash");
+        panel.Children.Add(Note("확인된 데이터 " + FormatBytes(total)));
+        void Meter(string label, long size, Action open)
         {
-            panel.Children.Add(MenuRow(label+" · "+FormatBytes(size),open));
-            panel.Children.Add(new ProgressBar {Height=5,Maximum=Math.Max(1,total),Value=size,Foreground=ThemeManager.ToBrush(t.Primary)});
+            panel.Children.Add(MenuRow(label + " · " + FormatBytes(size), open));
+            panel.Children.Add(new ProgressBar { Height = 5, Maximum = Math.Max(1, total), Value = size, Foreground = ThemeManager.ToBrush(t.Primary) });
         }
-        Meter("대화 및 첨부 파일",Long(data,"chat"),()=>Page("대화 및 첨부 파일",list=>
+        Meter("대화 및 첨부 파일", Long(data, "chat"), () => Page("대화 및 첨부 파일", list =>
         {
-            foreach(var session in Rows(data,"sessions"))
+            foreach (var session in Rows(data, "sessions"))
             {
-                var name=Str(session,"name","이름 없는 대화");
-                var id=Str(session,"session_id");
-                list.Children.Add(MenuRow(name+" · "+FormatBytes(Long(session,"bytes")),()=>Page(name,detail=>
+                var name = Str(session, "name", "이름 없는 대화");
+                var id = Str(session, "session_id");
+                list.Children.Add(MenuRow(name + " · " + FormatBytes(Long(session, "bytes")), () => Page(name, detail =>
                 {
-                    detail.Children.Add(Note($"대화 {Int(session,"turns")}건 · {FormatBytes(Long(session,"text_bytes"))}"));
-                    detail.Children.Add(Note("첨부 및 생성 파일 · "+FormatBytes(Long(session,"file_bytes"))));
-                    detail.Children.Add(Note($"유지되는 예약 {Int(session,"reservations")}개"));
-                    if(Bool(session,"protected") || Bool(session,"busy"))detail.Children.Add(Note("작업 중이거나 보호된 대화입니다."));
+                    detail.Children.Add(Note($"대화 {Int(session, "turns")}건 · {FormatBytes(Long(session, "text_bytes"))}"));
+                    detail.Children.Add(Note("첨부 및 생성 파일 · " + FormatBytes(Long(session, "file_bytes"))));
+                    detail.Children.Add(Note($"유지되는 예약 {Int(session, "reservations")}개"));
+                    if (Bool(session, "protected") || Bool(session, "busy")) detail.Children.Add(Note("작업 중이거나 보호된 대화입니다."));
                     else
                     {
                         async Task Clean(bool remove)
                         {
-                            string text=remove ? "대화 기록과 첨부 파일을 영구 삭제할까요? 예약과 실행 결과는 유지됩니다." : "보호된 입력과 시각화 카드를 제외한 첨부·생성 파일을 삭제할까요?";
-                            if(await ConfirmAsync(text,name,MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-                            if(remove)
+                            string text = remove ? "대화 기록과 첨부 파일을 영구 삭제할까요? 예약과 실행 결과는 유지됩니다." : "보호된 입력과 시각화 카드를 제외한 첨부·생성 파일을 삭제할까요?";
+                            if (await ConfirmAsync(text, name, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                            if (remove)
                             {
-                                await _app.Gateway.DeleteAsync(GatewayClient.SessionsPath+"/"+Uri.EscapeDataString(id));
+                                await _app.Gateway.DeleteAsync(GatewayClient.SessionsPath + "/" + Uri.EscapeDataString(id));
                                 SessionDeleted?.Invoke(id);
                             }
-                            else await _app.Gateway.PostAsync(GatewayClient.StoragePath,Obj("action","attachments","session_id",id,"confirm",true));
-                            if(detail.IsLoaded){PopPage();PopPage();RefreshPage(ShowStorageManagement);}
+                            else await _app.Gateway.PostAsync(GatewayClient.StoragePath, Obj("action", "attachments", "session_id", id, "confirm", true));
+                            if (detail.IsLoaded) { PopPage(); PopPage(); RefreshPage(ShowStorageManagement); }
                         }
-                        if(Long(session,"file_bytes")>0)Footer(detail).Children.Add(SaveAction("첨부 정리",()=>Clean(false)));
-                        Footer(detail).Children.Add(SaveAction("대화 삭제",()=>Clean(true)));
+                        if (Long(session, "file_bytes") > 0) Footer(detail).Children.Add(SaveAction("첨부 정리", () => Clean(false)));
+                        Footer(detail).Children.Add(SaveAction("대화 삭제", () => Clean(true)));
                     }
                     return Task.CompletedTask;
                 })));
             }
             return Task.CompletedTask;
         }));
-        Meter("생성 결과 및 작업공간",generated,()=>Page("생성 결과 및 작업공간",list=>
+        Meter("생성 결과 및 작업공간", generated, () => Page("생성 결과 및 작업공간", list =>
         {
-            list.Children.Add(MenuRow("예약 실행 결과 · "+FormatBytes(Long(data,"results")),()=>ShowResults()));
-            list.Children.Add(MenuRow("Task Runner · 워크스페이스 "+FormatBytes(Long(data,"workspace")),ShowTaskRunner));
+            list.Children.Add(MenuRow("예약 실행 결과 · " + FormatBytes(Long(data, "results")), () => ShowResults()));
+            list.Children.Add(MenuRow("Task Runner · 워크스페이스 " + FormatBytes(Long(data, "workspace")), ShowTaskRunner));
             return Task.CompletedTask;
         }));
-        Meter("캐시 및 임시 데이터",Long(data,"cache"),()=>Page("캐시 및 임시 데이터",list=>
+        Meter("캐시 및 임시 데이터", Long(data, "cache"), () => Page("캐시 및 임시 데이터", list =>
         {
-            list.Children.Add(SaveAction("캐시 비우기",async ()=>
+            list.Children.Add(SaveAction("캐시 비우기", async () =>
             {
-                if(await ConfirmAsync("서버 색인과 이 기기의 이미지 캐시를 비울까요?","캐시 비우기",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-                await _app.Gateway.PostAsync(GatewayClient.StoragePath,Obj("action","cache","confirm",true));
+                if (await ConfirmAsync("서버 색인과 이 기기의 이미지 캐시를 비울까요?", "캐시 비우기", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                await _app.Gateway.PostAsync(GatewayClient.StoragePath, Obj("action", "cache", "confirm", true));
                 _app.ImageCache.ClearAll();
-                if(list.IsLoaded){PopPage();RefreshPage(ShowStorageManagement);}
+                if (list.IsLoaded) { PopPage(); RefreshPage(ShowStorageManagement); }
             }));
             return Task.CompletedTask;
         }));
-        Meter("휴지통",Long(data,"trash"),()=>RunnerFiles("",true));
+        Meter("휴지통", Long(data, "trash"), () => RunnerFiles("", true));
     });
 
     private void ShowMemorySettings()
@@ -669,7 +716,7 @@ public sealed partial class SettingsPanel : UserControl
         var sp = new StackPanel { Margin = new Thickness(18) };
 
         // Memory language
-        var langCombo = new ComboBox { IsEnabled=false, Margin = new Thickness(0, 4, 0, 8) };
+        var langCombo = new ComboBox { IsEnabled = false, Margin = new Thickness(0, 4, 0, 8) };
         langCombo.Items.Add("영어 (기본값)");
         langCombo.Items.Add("대화 언어");
         langCombo.SelectedIndex = 0;
@@ -682,7 +729,7 @@ public sealed partial class SettingsPanel : UserControl
             {
                 var cfg = await _app.Gateway.GetAsync(GatewayClient.GeneralSettingsPath);
                 langCombo.SelectedIndex = Str(cfg, "memory_write_language") == "conversation" ? 1 : 0;
-                langCombo.IsEnabled=saveLang.IsEnabled = true;
+                langCombo.IsEnabled = saveLang.IsEnabled = true;
             }
             catch (Exception ex) { MaruiDialog.Show("설정 조회 실패: " + ex.Message); }
         });
@@ -698,7 +745,7 @@ public sealed partial class SettingsPanel : UserControl
         };
 
         sp.Children.Add(MakeCard(t, "새 기억 저장 언어",
-            new TextBlock { Text = "같은 Gateway 키의 웹·Android·Windows에 함께 적용됩니다.", TextWrapping=TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMuted), FontSize = 12 },
+            new TextBlock { Text = "같은 Gateway 키의 웹·Android·Windows에 함께 적용됩니다.", TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMuted), FontSize = 12 },
             langCombo, saveLang));
 
         var treeHost = new StackPanel();
@@ -802,7 +849,7 @@ public sealed partial class SettingsPanel : UserControl
         {
             Content = "이 PC에서 마루이 알림 받기",
             IsChecked = _app.Prefs.NotificationsEnabled,
-            Style = (Style)Application.Current.FindResource("ToggleSwitchStyle"),
+            Style = (Style)FindResource("SettingsSwitch"),
             Margin = new Thickness(0, 4, 0, 8)
         };
         var statusText = new TextBlock
@@ -825,89 +872,89 @@ public sealed partial class SettingsPanel : UserControl
         };
         testBtn.Click += (_, _) => _app.TrayNotifications.ShowTest();
 
-        var editor=FormHost(sp,out var actions);
-        sp.Margin=new Thickness(0);
+        var editor = FormHost(sp, out var actions);
+        sp.Margin = new Thickness(0);
         sp.Children.Add(Note("알림 수신"));
-        var devicePage=new StackPanel { Margin=new Thickness(16) };
-        devicePage.Children.Add(MakeCard(t,"이 PC",winToggle,statusText,
-            Note("현재 테마로 화면 오른쪽 아래에 표시됩니다. Windows 알림 센터에는 남지 않습니다."),testBtn));
-        var viewer=new ScrollViewer { Content=devicePage,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
-        sp.Children.Add(MenuRow("마루이 트레이 알림",()=>
+        var devicePage = new StackPanel { Margin = new Thickness(16) };
+        devicePage.Children.Add(MakeCard(t, "이 PC", winToggle, statusText,
+            Note("현재 테마로 화면 오른쪽 아래에 표시됩니다. Windows 알림 센터에는 남지 않습니다."), testBtn));
+        var viewer = new ScrollViewer { Content = devicePage, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        sp.Children.Add(MenuRow("마루이 트레이 알림", () =>
         {
-            PushPage("마루이 트레이 알림",viewer);
+            PushPage("마루이 트레이 알림", viewer);
         }));
-        PushPage("알림 설정",editor);
-        var feedback=Note("불러오는 중…");
+        PushPage("알림 설정", editor);
+        var feedback = Note("불러오는 중…");
         sp.Children.Add(feedback);
         async Task Load()
         {
             try
             {
-                var cfg=Child(await _app.Gateway.GetAsync(Automation+"/overview"),"settings");
+                var cfg = Child(await _app.Gateway.GetAsync(Automation + "/overview"), "settings");
                 sp.Children.Remove(feedback);
-                var values=new Dictionary<string,CheckBox>();
+                var values = new Dictionary<string, CheckBox>();
                 StackPanel Group(string title)
                 {
-                    var group=new StackPanel();
-                    sp.Children.Add(MakeCard(t,title,group));
+                    var group = new StackPanel();
+                    sp.Children.Add(MakeCard(t, title, group));
                     return group;
                 }
-                CheckBox Option(StackPanel target,string key,string label,bool fallback=true)
+                CheckBox Option(StackPanel target, string key, string label, bool fallback = true)
                 {
-                    var check=Toggle(target,label,Bool(cfg,key,fallback));
-                    check.Margin=new Thickness(0,7,0,7);
-                    values.Add(key,check);
+                    var check = Toggle(target, label, Bool(cfg, key, fallback));
+                    check.Margin = new Thickness(0, 7, 0, 7);
+                    values.Add(key, check);
                     return check;
                 }
-                var types=Group("알림 종류");
-                Option(types,"notify_requested","AI 직접 알림");
-                Option(types,"notify_shared","친구 공유 대화");
-                Option(types,"notify_schedule","일정 및 예약 메시지");
-                Option(types,"notify_tool","예약 도구 실행 결과");
-                Option(types,"notify_direct","즉시 실행 도구 결과",false);
-                Option(types,"notify_approval","승인 요청");
-                var display=Group("소리와 미리보기");
-                Option(display,"sound","알림 소리");
-                Option(display,"preview","내용 미리보기",false);
-                var condition=Group("알림 조건");
-                Option(condition,"failure","실패 알림 포함");
-                Option(condition,"skip_open","확인한 메시지 알림 생략");
-                var quiet=Group("방해 금지");
-                var enabled=Option(quiet,"quiet","방해 금지 사용");
-                var times=new StackPanel();
+                var types = Group("알림 종류");
+                Option(types, "notify_requested", "AI 직접 알림");
+                Option(types, "notify_shared", "친구 공유 대화");
+                Option(types, "notify_schedule", "일정 및 예약 메시지");
+                Option(types, "notify_tool", "예약 도구 실행 결과");
+                Option(types, "notify_direct", "즉시 실행 도구 결과", false);
+                Option(types, "notify_approval", "승인 요청");
+                var display = Group("소리와 미리보기");
+                Option(display, "sound", "알림 소리");
+                Option(display, "preview", "내용 미리보기", false);
+                var condition = Group("알림 조건");
+                Option(condition, "failure", "실패 알림 포함");
+                Option(condition, "skip_open", "확인한 메시지 알림 생략");
+                var quiet = Group("방해 금지");
+                var enabled = Option(quiet, "quiet", "방해 금지 사용");
+                var times = new StackPanel();
                 quiet.Children.Add(times);
-                var start=Field(times,"시작 시간 (한국 시간)",Str(cfg,"quiet_start","23:00"),5);
-                var end=Field(times,"종료 시간 (한국 시간)",Str(cfg,"quiet_end","07:00"),5);
-                Option(times,"exception","직접 예약한 작업과 알림 허용");
-                void TimeState()=>times.Visibility=enabled.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+                var start = Field(times, "시작 시간 (한국 시간)", Str(cfg, "quiet_start", "23:00"), 5);
+                var end = Field(times, "종료 시간 (한국 시간)", Str(cfg, "quiet_end", "07:00"), 5);
+                Option(times, "exception", "직접 예약한 작업과 알림 허용");
+                void TimeState() => times.Visibility = enabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
                 TimeState();
-                enabled.Click+=(_,_)=>TimeState();
-                feedback.Text="";
+                enabled.Click += (_, _) => TimeState();
+                feedback.Text = "";
                 actions.Children.Add(feedback);
-                var save=SaveAction("저장",async ()=>
+                var save = SaveAction("저장", async () =>
                 {
-                    if(enabled.IsChecked==true && new[]{start,end}.Any(f=>!TimeOnly.TryParseExact(f.Text,"HH:mm",out _)))
-                    { feedback.Text="시간을 HH:mm으로 입력하세요.";return; }
-                    sp.IsEnabled=false;
+                    if (enabled.IsChecked == true && new[] { start, end }.Any(f => !TimeOnly.TryParseExact(f.Text, "HH:mm", out _)))
+                    { feedback.Text = "시간을 HH:mm으로 입력하세요."; return; }
+                    sp.IsEnabled = false;
                     try
                     {
-                        var current=Child(await _app.Gateway.GetAsync(Automation+"/overview"),"settings");
-                        foreach(var pair in values)current[pair.Key]=pair.Value.IsChecked==true;
-                        if(enabled.IsChecked==true){current["quiet_start"]=start.Text;current["quiet_end"]=end.Text;}
-                        await _app.Gateway.PutAsync(Automation+"/settings?keep_web_push=true",current);
-                        feedback.Text="저장했습니다.";
+                        var current = Child(await _app.Gateway.GetAsync(Automation + "/overview"), "settings");
+                        foreach (var pair in values) current[pair.Key] = pair.Value.IsChecked == true;
+                        if (enabled.IsChecked == true) { current["quiet_start"] = start.Text; current["quiet_end"] = end.Text; }
+                        await _app.Gateway.PutAsync(Automation + "/settings?keep_web_push=true", current);
+                        feedback.Text = "저장했습니다.";
                     }
-                    catch(Exception ex){ feedback.Text="저장되지 않았습니다. 다시 시도하세요."; MaruiDialog.Show(ex.Message); }
-                    finally {sp.IsEnabled=true;}
+                    catch (Exception ex) { feedback.Text = "저장되지 않았습니다. 다시 시도하세요."; MaruiDialog.Show(ex.Message); }
+                    finally { sp.IsEnabled = true; }
                 });
                 actions.Children.Add(save);
-                foreach(var check in values.Values)check.Click+=(_,_)=>feedback.Text="저장 전";
-                start.TextChanged+=(_,_)=>feedback.Text="저장 전";
-                end.TextChanged+=(_,_)=>feedback.Text="저장 전";
+                foreach (var check in values.Values) check.Click += (_, _) => feedback.Text = "저장 전";
+                start.TextChanged += (_, _) => feedback.Text = "저장 전";
+                end.TextChanged += (_, _) => feedback.Text = "저장 전";
             }
-            catch(Exception ex){feedback.Text="알림 설정 조회 실패 · "+ex.Message;actions.Children.Add(MaruiDialog.Button("다시 시도",()=>RefreshPage(ShowNotificationSettings)));}
+            catch (Exception ex) { feedback.Text = "알림 설정 조회 실패 · " + ex.Message; actions.Children.Add(MaruiDialog.Button("다시 시도", () => RefreshPage(ShowNotificationSettings))); }
         }
-        _=Load();
+        _ = Load();
     }
 
     private void ShowDisplayOptions()
@@ -941,7 +988,7 @@ public sealed partial class SettingsPanel : UserControl
         limit.ValueChanged += (_, _) => badge.Text = $"{(int)limit.Value} MiB";
         var save = SaveAction("저장", async () =>
         {
-            limit.IsEnabled=false;
+            limit.IsEnabled = false;
             try
             {
                 int value = (int)limit.Value;
@@ -949,7 +996,7 @@ public sealed partial class SettingsPanel : UserControl
                 AttachmentLimitChanged?.Invoke(value);
                 badge.Text = $"{value} MiB · 저장했습니다.";
             }
-            finally { limit.IsEnabled=true; }
+            finally { limit.IsEnabled = true; }
         });
         limit.IsEnabled = save.IsEnabled = false;
         sp.Children.Add(MakeCard(t, "메시지당 첨부 총용량", badge, limit, save));
@@ -1015,7 +1062,7 @@ public sealed partial class SettingsPanel : UserControl
             if (!string.IsNullOrEmpty(lic))
             {
                 var licBtn = new Button { Content = $"{fontName} 라이선스 보기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, -4, 0, 8) };
-                licBtn.Click += (_, _) => Page($"{fontName} SIL OFL 라이선스",panel=>{panel.Children.Add(Note(lic));return Task.CompletedTask;});
+                licBtn.Click += (_, _) => Page($"{fontName} SIL OFL 라이선스", panel => { panel.Children.Add(Note(lic)); return Task.CompletedTask; });
                 sp.Children.Add(licBtn);
             }
         }
@@ -1115,9 +1162,16 @@ public sealed partial class SettingsPanel : UserControl
         sp.Children.Add(MakeCard(t, "퓨어 화이트 포인트 색", swatchWrap, hexRow));
 
         var chipHex = new TextBox { Text = _app.Prefs.ChipColor, Width = 108, MaxLength = 7, Padding = new Thickness(8, 5, 8, 5) };
-        var sample = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(10),
-            BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 8, 0),
-            Background = ThemeManager.ToBrush(RgbColor.Parse(_app.Prefs.ChipColor)) };
+        var sample = new Border
+        {
+            Width = 30,
+            Height = 30,
+            CornerRadius = new CornerRadius(10),
+            BorderBrush = Brushes.Black,
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 8, 0),
+            Background = ThemeManager.ToBrush(RgbColor.Parse(_app.Prefs.ChipColor))
+        };
         var chipRow = new WrapPanel();
         chipRow.Children.Add(sample);
         chipRow.Children.Add(chipHex);
@@ -1181,16 +1235,22 @@ public sealed partial class SettingsPanel : UserControl
         var t = _app.Theme.Current;
         var sp = new StackPanel { Margin = new Thickness(18) };
 
-        var widthLabel = new TextBlock { TextWrapping=TextWrapping.Wrap, Text = $"대화창 카드 가로 최대 크기 비율: {_app.Prefs.CardWidthPercent}%" };
+        var widthLabel = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"대화창 카드 가로 최대 크기 비율: {_app.Prefs.CardWidthPercent}%" };
         var widthSlider = new Slider { Minimum = 40, Maximum = 100, Value = _app.Prefs.CardWidthPercent, IsSnapToTickEnabled = true, TickFrequency = 5, Margin = new Thickness(0, 4, 0, 10) };
         widthSlider.ValueChanged += (_, _) => widthLabel.Text = $"대화창 카드 가로 최대 크기 비율: {(int)widthSlider.Value}%";
 
-        var cardFontLabel = new TextBlock { TextWrapping=TextWrapping.Wrap, Text = $"카드 글자 크기: {_app.Prefs.CardFontSize} px" };
+        var cardFontLabel = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"카드 글자 크기: {_app.Prefs.CardFontSize} px" };
         var cardFontSlider = new Slider { Minimum = 12, Maximum = 24, Value = _app.Prefs.CardFontSize, IsSnapToTickEnabled = true, TickFrequency = 1, Margin = new Thickness(0, 4, 0, 12) };
         cardFontSlider.ValueChanged += (_, _) => cardFontLabel.Text = $"카드 글자 크기: {(int)cardFontSlider.Value} px";
 
-        var sample = new TextBlock { Text = "미리보기 · 시각화 카드", TextWrapping = TextWrapping.Wrap,
-            Background = ThemeManager.ToBrush(t.BgSubtle), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Left };
+        var sample = new TextBlock
+        {
+            Text = "미리보기 · 시각화 카드",
+            TextWrapping = TextWrapping.Wrap,
+            Background = ThemeManager.ToBrush(t.BgSubtle),
+            Padding = new Thickness(12),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
         void Preview()
         {
             sample.Width = Math.Max(0, sp.ActualWidth - 48) * widthSlider.Value / 100;
@@ -1244,7 +1304,7 @@ public sealed partial class SettingsPanel : UserControl
                 if (!sp.IsLoaded) return;
                 ring.UpdateSlots(used, total);
                 var age = TimeSpan.FromSeconds(Math.Max(0, Long(ex, "oldest_seconds")));
-                desc.Text = $"사용 중 {used}개     빈 슬롯 {Math.Max(0,total-used)}개\n내 대기 작업 {Int(ex, "waiting")}건     최장 대기 {(int)age.TotalMinutes}분 {age.Seconds}초\n{DateTime.Now:T} 기준 · 10초마다 갱신";
+                desc.Text = $"사용 중 {used}개     빈 슬롯 {Math.Max(0, total - used)}개\n내 대기 작업 {Int(ex, "waiting")}건     최장 대기 {(int)age.TotalMinutes}분 {age.Seconds}초\n{DateTime.Now:T} 기준 · 10초마다 갱신";
             }
             catch (Exception e) { desc.Text = "조회 실패: " + e.Message; }
             finally { polling = false; }
@@ -1264,8 +1324,9 @@ public sealed partial class SettingsPanel : UserControl
         var sp = new StackPanel { Margin = new Thickness(18) };
         var cb = new CheckBox
         {
-            Content = Note("AI 응답 시 직전 사람 간 대화(Silent) 맥락 함께 전달"), IsEnabled=false,
-            Style = (Style)Application.Current.FindResource("ToggleSwitchStyle"),
+            Content = "AI 응답 시 직전 사람 간 대화(Silent) 맥락 함께 전달",
+            IsEnabled = false,
+            Style = (Style)FindResource("SettingsSwitch"),
             Margin = new Thickness(0, 4, 0, 8)
         };
         var desc = new TextBlock
@@ -1283,7 +1344,7 @@ public sealed partial class SettingsPanel : UserControl
             {
                 var data = await _app.Gateway.GetAsync("/v1/settings/lab");
                 cb.IsChecked = Bool(data, "shared_ai_include_context", true);
-                cb.IsEnabled=true;
+                cb.IsEnabled = true;
                 cb.Click += async (_, _) =>
                 {
                     cb.IsEnabled = false;
@@ -1303,7 +1364,8 @@ public sealed partial class SettingsPanel : UserControl
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock
         {
-            Text = title, TextWrapping=TextWrapping.Wrap,
+            Text = title,
+            TextWrapping = TextWrapping.Wrap,
             FontWeight = FontWeights.Bold,
             Foreground = ThemeManager.ToBrush(t.TextMain),
             Margin = new Thickness(0, 0, 0, 8)

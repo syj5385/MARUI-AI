@@ -94,6 +94,8 @@ Compare [schedules.js](../app/chat_web/schedules.js) and the result center with 
 
 Stages 1–3 were verified on [Windows](https://github.com/syj5385/MARUI-AI/actions/runs/52781976379) with 80 passing tests. The 900 DIP screenshot exposed a clipped 예약 및 자동 메시지 label. The next batch increases the rail width, wraps long labels and applies the app scrollbar to the custom menu class.
 
+The [second Windows run](https://github.com/syj5385/MARUI-AI/actions/runs/52784269730) passed 80 tests, startup, resize and installer checks. Screenshot review identified clipping on the lab switch at 390 DIPs. The follow-up moves setting switches to the right, wraps their labels and adds a bounds assertion.
+
 Stages 4–6 add the library, SDK, scheduling, result and settings flows. The Windows fixture visits each menu at 390 and 900 DIPs and checks the 640/641 boundary. Unchecked items above are acceptance targets, not a claim of physical-device verification. The Runner attachment destination is the active primary conversation. Native file selection, capture protection, privileged operations, live delivery and non-default display scaling need separate validation.
 
 ## Delivery

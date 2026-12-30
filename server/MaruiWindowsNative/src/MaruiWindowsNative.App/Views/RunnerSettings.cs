@@ -27,15 +27,15 @@ public sealed partial class SettingsPanel
             if (!usage) { RunnerFiles("", false); return; }
             Page("폴더별 용량", async p =>
             {
-                var data = await _app.Gateway.PostAsync(Runner + "files", Obj("action","usage","channel","general"));
-                var groups = Child(data,"groups");
-                foreach (var pair in groups.OrderByDescending(g => Long(groups,g.Key)))
+                var data = await _app.Gateway.PostAsync(Runner + "files", Obj("action", "usage", "channel", "general"));
+                var groups = Child(data, "groups");
+                foreach (var pair in groups.OrderByDescending(g => Long(groups, g.Key)))
                 {
                     var trash = pair.Key == ".marui-trash";
                     var title = trash ? "휴지통" : pair.Key == "projects" ? "프로젝트" : pair.Key;
-                    p.Children.Add(MenuRow(title + " · " + FormatBytes(Long(groups,pair.Key)), () => RunnerFiles(trash ? "" : pair.Key,trash)));
+                    p.Children.Add(MenuRow(title + " · " + FormatBytes(Long(groups, pair.Key)), () => RunnerFiles(trash ? "" : pair.Key, trash)));
                 }
-                p.Children.Add(MenuRow("최상위 파일 · " + FormatBytes(Long(data,"other")), () => RunnerFiles("",false)));
+                p.Children.Add(MenuRow("최상위 파일 · " + FormatBytes(Long(data, "other")), () => RunnerFiles("", false)));
             });
         }));
         return Task.CompletedTask;
@@ -44,40 +44,50 @@ public sealed partial class SettingsPanel
     private void RunnerStatus() => Page("상태 보기", async panel =>
     {
         var cfg = await _app.Gateway.GetAsync(Runner + "channels");
-        var connected = Bool(Child(cfg,"channels"),"general");
-        var toggle = new CheckBox { Style = (Style)FindResource("ToggleSwitchStyle"), Content = "일반 대화 연결",
-            IsChecked = connected, IsEnabled = Bool(cfg,"enabled") };
+        var connected = Bool(Child(cfg, "channels"), "general");
+        var toggle = new CheckBox
+        {
+            Style = (Style)FindResource("SettingsSwitch"),
+            Content = "일반 대화 연결",
+            IsChecked = connected,
+            IsEnabled = Bool(cfg, "enabled")
+        };
         toggle.Click += async (_, _) =>
         {
             toggle.IsEnabled = false;
             try
             {
-                await _app.Gateway.PutAsync(Runner+"general", Obj("connected",toggle.IsChecked == true));
+                await _app.Gateway.PutAsync(Runner + "general", Obj("connected", toggle.IsChecked == true));
                 if (panel.IsLoaded) RefreshPage(RunnerStatus);
             }
-            catch(Exception e) { toggle.IsChecked = connected; MaruiDialog.Show(e.Message); }
+            catch (Exception e) { toggle.IsChecked = connected; MaruiDialog.Show(e.Message); }
             finally { toggle.IsEnabled = true; }
         };
         panel.Children.Add(MakeCard(_app.Theme.Current, "접속 채널", toggle,
             Note("연결하면 Plan 승인 전에도 셸 명령과 파일 변경을 별도 확인 없이 실행할 수 있습니다.")));
-        if (!Bool(cfg,"enabled") || !connected)
+        if (!Bool(cfg, "enabled") || !connected)
         {
-            panel.Children.Add(Note(Bool(cfg,"enabled") ? "연결하면 저장공간이 표시됩니다." : "키 설정에서 Ubuntu Runner 사용을 허용해 주세요."));
+            panel.Children.Add(Note(Bool(cfg, "enabled") ? "연결하면 저장공간이 표시됩니다." : "키 설정에서 Ubuntu Runner 사용을 허용해 주세요."));
             return;
         }
-        var data = await _app.Gateway.GetAsync(Runner+"storage");
-        var capacity = Child(data,"capacity");
-        long total = Long(capacity,"total"), used = Long(capacity,"used"), free = Long(capacity,"free");
-        var meter = new ProgressBar { Maximum = Math.Max(1,total), Value = used, Height = 7,
-            Foreground = ThemeManager.ToBrush(_app.Theme.Current.Primary) };
+        var data = await _app.Gateway.GetAsync(Runner + "storage");
+        var capacity = Child(data, "capacity");
+        long total = Long(capacity, "total"), used = Long(capacity, "used"), free = Long(capacity, "free");
+        var meter = new ProgressBar
+        {
+            Maximum = Math.Max(1, total),
+            Value = used,
+            Height = 7,
+            Foreground = ThemeManager.ToBrush(_app.Theme.Current.Primary)
+        };
         var tools = new WrapPanel();
         tools.Children.Add(MaruiDialog.Button("새로고침", () => RefreshPage(RunnerStatus)));
-        tools.Children.Add(MaruiDialog.Button("파일 관리", () => RunnerFiles("",false)));
-        panel.Children.Insert(0,MakeCard(_app.Theme.Current,"Ubuntu Runner 저장공간",
-            Note(total > 0 ? $"{100d*used/total:0.#}% · 총 {FormatBytes(total)}" : "사용량 미확인"),
-            meter,Note($"사용 중 {FormatBytes(used)} · 사용 가능 {FormatBytes(free)}"),
-            Note($"시스템 예약 공간 {FormatBytes(Math.Max(0,total-used-free))} · {DateTime.Now:T} 기준"),tools));
-        if (!Bool(data,"manage")) return;
+        tools.Children.Add(MaruiDialog.Button("파일 관리", () => RunnerFiles("", false)));
+        panel.Children.Insert(0, MakeCard(_app.Theme.Current, "Ubuntu Runner 저장공간",
+            Note(total > 0 ? $"{100d * used / total:0.#}% · 총 {FormatBytes(total)}" : "사용량 미확인"),
+            meter, Note($"사용 중 {FormatBytes(used)} · 사용 가능 {FormatBytes(free)}"),
+            Note($"시스템 예약 공간 {FormatBytes(Math.Max(0, total - used - free))} · {DateTime.Now:T} 기준"), tools));
+        if (!Bool(data, "manage")) return;
         foreach (var mode in new[] { "empty", "reset" })
         {
             var title = mode == "empty" ? "워크스페이스 비우기" : "러너 완전 초기화";
@@ -108,142 +118,147 @@ public sealed partial class SettingsPanel
     private void RunnerFiles(string path, bool trash, int offset = 0, string query = "", int order = 0) => Page(trash ? "휴지통" : "/workspace/" + path, async panel =>
     {
         var url = Runner + "files";
-        string[] sorts = { "name","size","modified" };
-        var filter = Field(panel,"현재 폴더에서 검색",query);
-        var sort = Select(panel,"정렬",new[]{"이름순","큰 파일순","최근 수정순"},order);
+        string[] sorts = { "name", "size", "modified" };
+        var filter = Field(panel, "현재 폴더에서 검색", query);
+        var sort = Select(panel, "정렬", new[] { "이름순", "큰 파일순", "최근 수정순" }, order);
         var toolbar = new WrapPanel();
         panel.Children.Add(toolbar);
-        void Reload(int skip = 0) => RefreshPage(() => RunnerFiles(path,trash,skip,filter.Text,sort.SelectedIndex));
-        toolbar.Children.Add(MaruiDialog.Button("검색",()=>Reload()));
-        toolbar.Children.Add(MaruiDialog.Button("새로고침",()=>Reload(offset)));
-        if (!trash) toolbar.Children.Add(MaruiDialog.Button("휴지통",()=>RunnerFiles("",true)));
-        if (path.Length > 0) toolbar.Children.Add(MaruiDialog.Button("상위 폴더",()=>RunnerFiles(path.Contains('/') ? path[..path.LastIndexOf('/')] : "",false)));
+        void Reload(int skip = 0) => RefreshPage(() => RunnerFiles(path, trash, skip, filter.Text, sort.SelectedIndex));
+        toolbar.Children.Add(MaruiDialog.Button("검색", () => Reload()));
+        toolbar.Children.Add(MaruiDialog.Button("새로고침", () => Reload(offset)));
+        if (!trash) toolbar.Children.Add(MaruiDialog.Button("휴지통", () => RunnerFiles("", true)));
+        if (path.Length > 0) toolbar.Children.Add(MaruiDialog.Button("상위 폴더", () => RunnerFiles(path.Contains('/') ? path[..path.LastIndexOf('/')] : "", false)));
         var data = await _app.Gateway.GetAsync($"{url}?channel=general&sort={sorts[order]}&q={Uri.EscapeDataString(query)}&path={Uri.EscapeDataString(path)}&offset={offset}&trash={(trash ? "true" : "false")}");
         var files = Rows(data, "files");
         string Join(string name) => path.Length == 0 ? name : path + "/" + name;
         var chosen = new List<JsonObject>();
         var batch = new WrapPanel();
         panel.Children.Add(batch);
-        if (Bool(data,"manage"))
+        if (Bool(data, "manage"))
         {
             if (!trash)
             {
-                toolbar.Children.Add(MaruiDialog.Button("폴더 생성",()=>Target("폴더 생성","",target=>
-                    _app.Gateway.PostAsync(url,Obj("channel","general","action","mkdir","target",Join(target))))));
-                toolbar.Children.Add(SaveAction("파일 업로드",async () =>
+                toolbar.Children.Add(MaruiDialog.Button("폴더 생성", () => Target("폴더 생성", "", target =>
+                    _app.Gateway.PostAsync(url, Obj("channel", "general", "action", "mkdir", "target", Join(target))))));
+                toolbar.Children.Add(SaveAction("파일 업로드", async () =>
                 {
                     foreach (var local in MediaHelper.PickFiles(false))
                     {
                         if (new FileInfo(local).Length > 16777216) throw new IOException("파일당 16 MiB까지 올릴 수 있습니다.");
                         var bytes = await File.ReadAllBytesAsync(local);
-                        await _app.Gateway.PostAsync(Runner+"upload",Obj("channel","general","action","upload",
-                            "target",Join(Path.GetFileName(local)),"content",Convert.ToBase64String(bytes)));
+                        await _app.Gateway.PostAsync(Runner + "upload", Obj("channel", "general", "action", "upload",
+                            "target", Join(Path.GetFileName(local)), "content", Convert.ToBase64String(bytes)));
                     }
                     if (panel.IsLoaded) Reload();
                 }));
             }
-            foreach (var op in trash ? new[]{"restore","purge"} : new[]{"copy","move","zip","trash"})
+            foreach (var op in trash ? new[] { "restore", "purge" } : new[] { "copy", "move", "zip", "trash" })
             {
-                var label = op switch { "copy"=>"복사","move"=>"이동","zip"=>"ZIP 압축","restore"=>"복원","purge"=>"영구 삭제",_=>"삭제" };
+                var label = op switch { "copy" => "복사", "move" => "이동", "zip" => "ZIP 압축", "restore" => "복원", "purge" => "영구 삭제", _ => "삭제" };
                 batch.Children.Add(SaveAction(label, async () =>
                 {
                     var entries = chosen.ToArray();
-                    if (entries.Length==0) throw new ArgumentException("파일을 선택하세요.");
-                    if (op=="zip")
+                    if (entries.Length == 0) throw new ArgumentException("파일을 선택하세요.");
+                    if (op == "zip")
                     {
-                        Target(label,Join("archive.zip"),to=>_app.Gateway.PostAsync(url,Obj("channel","general","action","zip","items",new JsonArray(entries.Select(e=>e.DeepClone()).ToArray()),"target",to)));
+                        Target(label, Join("archive.zip"), to => _app.Gateway.PostAsync(url, Obj("channel", "general", "action", "zip", "items", new JsonArray(entries.Select(e => e.DeepClone()).ToArray()), "target", to)));
                         return;
                     }
                     var details = new List<JsonObject>();
                     foreach (var entry in entries)
                     {
-                        var check = await _app.Gateway.PostAsync(url,Obj("channel","general","action","inspect","item",entry));
+                        var check = await _app.Gateway.PostAsync(url, Obj("channel", "general", "action", "inspect", "item", entry));
                         if ((op is "move" or "trash") && check["schedules"] is JsonArray { Count: > 0 }) throw new IOException("연결된 예약을 먼저 확인하세요.");
                         details.Add(check);
                     }
                     if (!panel.IsLoaded) return;
                     var form = new StackPanel();
-                    var view = FormHost(form,out var actions);
-                    for (var i=0;i<entries.Length;i++)
-                        form.Children.Add(Note($"{Str(entries[i],"path")} · {FormatBytes(Long(details[i],"bytes"))} · 프로젝트 연결 {Int(details[i],"links")}개"));
-                    var folder = op is "copy" or "move" ? Field(form,"목적지 폴더 (빈칸은 /workspace)",path) : null;
+                    var view = FormHost(form, out var actions);
+                    for (var i = 0; i < entries.Length; i++)
+                        form.Children.Add(Note($"{Str(entries[i], "path")} · {FormatBytes(Long(details[i], "bytes"))} · 프로젝트 연결 {Int(details[i], "links")}개"));
+                    var folder = op is "copy" or "move" ? Field(form, "목적지 폴더 (빈칸은 /workspace)", path) : null;
                     if (op is "move" or "trash") form.Children.Add(Note("경로가 변경되면 연결된 프로젝트의 대화 연결이 해제됩니다."));
-                    if (op=="purge") form.Children.Add(Note("영구 삭제한 파일은 복구할 수 없습니다."));
-                    actions.Children.Add(MaruiDialog.Button("취소",PopPage));
-                    actions.Children.Add(SaveAction(label,async () =>
+                    if (op == "purge") form.Children.Add(Note("영구 삭제한 파일은 복구할 수 없습니다."));
+                    actions.Children.Add(MaruiDialog.Button("취소", PopPage));
+                    actions.Children.Add(SaveAction(label, async () =>
                     {
-                        for (int i=0;i<entries.Length;i++)
+                        for (int i = 0; i < entries.Length; i++)
                         {
-                            var entry=entries[i];
+                            var entry = entries[i];
                             if (!chosen.Contains(entry)) continue;
-                            var args=Obj("channel","general","action",op,"item",entry,"tree",details[i]["tree"],"unlink",true);
-                            if (op=="purge") args["confirm"]="permanent";
-                            if (op=="restore") args["target"]=Str(entry,"path");
-                            if (folder!=null) args["target"]=(folder.Text.Trim('/').Length==0?"":folder.Text.Trim('/')+"/")+Path.GetFileName(Str(entry,"path"));
-                            await _app.Gateway.PostAsync(url,args);
+                            var args = Obj("channel", "general", "action", op, "item", entry, "tree", details[i]["tree"], "unlink", true);
+                            if (op == "purge") args["confirm"] = "permanent";
+                            if (op == "restore") args["target"] = Str(entry, "path");
+                            if (folder != null) args["target"] = (folder.Text.Trim('/').Length == 0 ? "" : folder.Text.Trim('/') + "/") + Path.GetFileName(Str(entry, "path"));
+                            await _app.Gateway.PostAsync(url, args);
                             chosen.Remove(entry);
                         }
                         if (view.IsLoaded) { PopPage(); Reload(); }
                     }));
-                    PushPage(label,view);
+                    PushPage(label, view);
                 }));
             }
-            batch.IsEnabled=false;
+            batch.IsEnabled = false;
         }
-        void Target(string label,string initial,Func<string,Task> save)
+        void Target(string label, string initial, Func<string, Task> save)
         {
             var form = new StackPanel();
-            var field = Field(form,"경로",initial);
-            var view = FormHost(form,out var actions);
-            actions.Children.Add(MaruiDialog.Button("취소",PopPage));
-            actions.Children.Add(SaveAction(label,async () =>
+            var field = Field(form, "경로", initial);
+            var view = FormHost(form, out var actions);
+            actions.Children.Add(MaruiDialog.Button("취소", PopPage));
+            actions.Children.Add(SaveAction(label, async () =>
             {
                 if (string.IsNullOrWhiteSpace(field.Text)) throw new ArgumentException("경로를 입력하세요.");
                 await save(field.Text);
                 if (view.IsLoaded) { PopPage(); Reload(); }
             }));
-            PushPage(label,view);
+            PushPage(label, view);
         }
         if (files.Count == 0) panel.Children.Add(Note("파일이 없습니다."));
         foreach (var file in files)
         {
             var name = Str(file, "name");
-            bool directory = Bool(file,"directory");
+            bool directory = Bool(file, "directory");
             var reference = Obj("path", file["path"], "token", file["token"]);
             if (trash) reference["trash"] = file["trash"]?.DeepClone();
             var controls = new WrapPanel();
             Task<JsonObject> Act(string op) => _app.Gateway.PostAsync(url, Obj("action", op, "channel", "general", "item", reference));
-            if (Bool(data,"manage"))
+            if (Bool(data, "manage"))
             {
                 var check = new CheckBox { Content = "선택", VerticalAlignment = VerticalAlignment.Center };
-                check.Click += (_,_) => { if(check.IsChecked==true) chosen.Add(reference); else chosen.Remove(reference); batch.IsEnabled=chosen.Count>0; };
+                check.Click += (_, _) => { if (check.IsChecked == true) chosen.Add(reference); else chosen.Remove(reference); batch.IsEnabled = chosen.Count > 0; };
                 controls.Children.Add(check);
-                controls.Children.Add(SaveAction("상세 정보",async () =>
+                controls.Children.Add(SaveAction("상세 정보", async () =>
                 {
                     var info = await Act("inspect");
                     Page(name, p =>
                     {
-                        p.Children.Add(Note($"{Str(file,"path")} · {FormatBytes(Long(info,"bytes"))} · 파일 {Int(info,"files")}개 · 폴더 {Int(info,"folders")}개"));
-                        if (!trash) p.Children.Add(SaveAction(Bool(file,"protected")?"자동 정리 제외 해제":"자동 정리에서 제외",async () =>
+                        p.Children.Add(Note($"{Str(file, "path")} · {FormatBytes(Long(info, "bytes"))} · 파일 {Int(info, "files")}개 · 폴더 {Int(info, "folders")}개"));
+                        if (!trash) p.Children.Add(SaveAction(Bool(file, "protected") ? "자동 정리 제외 해제" : "자동 정리에서 제외", async () =>
                         {
-                            await _app.Gateway.PostAsync(url,Obj("action","protect","channel","general","item",reference,"protected",!Bool(file,"protected")));
+                            await _app.Gateway.PostAsync(url, Obj("action", "protect", "channel", "general", "item", reference, "protected", !Bool(file, "protected")));
                             if (p.IsLoaded) { PopPage(); Reload(); }
                         }));
                         return Task.CompletedTask;
                     });
                 }));
             }
-            if (directory && !trash) controls.Children.Add(MaruiDialog.Button("열기",()=>RunnerFiles(Str(file,"path"),false)));
+            if (directory && !trash) controls.Children.Add(MaruiDialog.Button("열기", () => RunnerFiles(Str(file, "path"), false)));
             if (Bool(data, "manage") && !trash && !directory)
             {
-                if (!string.IsNullOrEmpty(ToolSession) && Long(file,"size") <= 16777216)
+                if (!string.IsNullOrEmpty(ToolSession) && Long(file, "size") <= 16777216)
                     controls.Children.Add(SaveAction("현재 대화에 첨부", async () =>
                     {
-                        var result = await _app.Gateway.PostAsync(url, Obj("action","read","channel","general","item",reference,"session",ToolSession));
-                        var bytes = Convert.FromBase64String(Str(result,"content"));
+                        var result = await _app.Gateway.PostAsync(url, Obj("action", "read", "channel", "general", "item", reference, "session", ToolSession));
+                        var bytes = Convert.FromBase64String(Str(result, "content"));
                         if (!panel.IsLoaded) return;
-                        AttachRequested?.Invoke(new LocalAttachment { Name = AttachmentPacker.SanitizeFileName(name),
-                            Kind = AttachmentPacker.ClassifyFileKind(name,bytes.Length), SizeBytes = bytes.Length, Bytes = bytes });
+                        AttachRequested?.Invoke(new LocalAttachment
+                        {
+                            Name = AttachmentPacker.SanitizeFileName(name),
+                            Kind = AttachmentPacker.ClassifyFileKind(name, bytes.Length),
+                            SizeBytes = bytes.Length,
+                            Bytes = bytes
+                        });
                     }));
                 controls.Children.Add(SaveAction("다운로드", async () =>
                 {
@@ -260,20 +275,20 @@ public sealed partial class SettingsPanel
                     if (saved) Reload(offset);
                 }));
             }
-            if (Bool(data,"manage") && !trash && name.EndsWith(".zip",StringComparison.OrdinalIgnoreCase))
-                controls.Children.Add(MaruiDialog.Button("압축 풀기",()=>Target("압축 풀기",Join(Path.GetFileNameWithoutExtension(name)),
-                    target=>_app.Gateway.PostAsync(url,Obj("channel","general","action","unzip","item",reference,"target",target)))));
-            if (Bool(data,"manage") && !trash)
-                controls.Children.Add(MaruiDialog.Button("이름 변경",()=>Target("이름 변경",name,async value =>
+            if (Bool(data, "manage") && !trash && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                controls.Children.Add(MaruiDialog.Button("압축 풀기", () => Target("압축 풀기", Join(Path.GetFileNameWithoutExtension(name)),
+                    target => _app.Gateway.PostAsync(url, Obj("channel", "general", "action", "unzip", "item", reference, "target", target)))));
+            if (Bool(data, "manage") && !trash)
+                controls.Children.Add(MaruiDialog.Button("이름 변경", () => Target("이름 변경", name, async value =>
                 {
                     if (value.Contains('/') || value.Contains((char)92)) throw new ArgumentException("새 이름만 입력하세요.");
                     var info = await Act("inspect");
-                    if (info["schedules"] is JsonArray { Count: > 0 } || Int(info,"links")>0) throw new IOException("연결된 예약과 프로젝트를 먼저 확인하세요.");
-                    await _app.Gateway.PostAsync(url,Obj("action","move","channel","general","item",reference,"tree",info["tree"],"target",Join(value)));
+                    if (info["schedules"] is JsonArray { Count: > 0 } || Int(info, "links") > 0) throw new IOException("연결된 예약과 프로젝트를 먼저 확인하세요.");
+                    await _app.Gateway.PostAsync(url, Obj("action", "move", "channel", "general", "item", reference, "tree", info["tree"], "target", Join(value)));
                 })));
             panel.Children.Add(MakeCard(_app.Theme.Current, name, Note(FormatBytes(Long(file, "size"))), controls));
         }
-        if (offset>0) panel.Children.Add(MaruiDialog.Button("이전 목록",()=>Reload(Math.Max(0,offset-100))));
+        if (offset > 0) panel.Children.Add(MaruiDialog.Button("이전 목록", () => Reload(Math.Max(0, offset - 100))));
         if (files.Count == 100 && offset < 20000)
             panel.Children.Add(MaruiDialog.Button("더 보기", () => Reload(offset + files.Count)));
     });

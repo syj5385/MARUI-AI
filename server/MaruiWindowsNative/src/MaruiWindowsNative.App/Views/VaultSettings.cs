@@ -20,8 +20,8 @@ public sealed partial class SettingsPanel
         {
             var page = _contentHost.Children[0];
             var bar = new DockPanel();
-            var reload = IconAction("reload","보관함 새로고침",()=>RefreshPage(()=>VaultTab(index)));
-            DockPanel.SetDock(reload,Dock.Right);
+            var reload = IconAction("reload", "보관함 새로고침", () => RefreshPage(() => VaultTab(index)));
+            DockPanel.SetDock(reload, Dock.Right);
             bar.Children.Add(reload);
             panel.Children.Add(bar);
             var data = await _app.Gateway.GetAsync(GatewayClient.VaultPath);
@@ -38,22 +38,22 @@ public sealed partial class SettingsPanel
                 if (!Bool(result, "ok")) throw new IOException("저장 결과를 확인하지 못했습니다. 목록을 새로고침하세요.");
                 if (!IsLoaded) return;
                 if (_navStack.TryPeek(out var entry) && entry.Page == page) PopPage();
-                if (_contentHost.Children.Contains(page)) RefreshPage(()=>VaultTab(index));
+                if (_contentHost.Children.Contains(page)) RefreshPage(() => VaultTab(index));
             }
             if (index == 1)
             {
-                var create = IconAction("add","신규 연결",() =>
+                var create = IconAction("add", "신규 연결", () =>
                 {
                     var choices = new StackPanel { Margin = new Thickness(16) };
-                    foreach (var tool in tools.Where(t=>Rows(t,"scopes").Count>0))
-                        choices.Children.Add(MenuRow(Str(tool,"name"),()=> { PopPage(); LinkDialog(tool,items,schedules,Submit); }));
-                    if (choices.Children.Count==0) choices.Children.Add(Note("비밀값을 사용할 수 있는 도구가 없습니다."));
-                    PushPage("신규 연결", new ScrollViewer { Content=choices, VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
+                    foreach (var tool in tools.Where(t => Rows(t, "scopes").Count > 0))
+                        choices.Children.Add(MenuRow(Str(tool, "name"), () => { PopPage(); LinkDialog(tool, items, schedules, Submit); }));
+                    if (choices.Children.Count == 0) choices.Children.Add(Note("비밀값을 사용할 수 있는 도구가 없습니다."));
+                    PushPage("신규 연결", new ScrollViewer { Content = choices, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
                 });
-                DockPanel.SetDock(create,Dock.Right);
+                DockPanel.SetDock(create, Dock.Right);
                 bar.Children.Add(create);
                 bar.Children.Add(Note("도구 연결 관리"));
-                var filter = Field(panel,"연결 검색 · 도구, 대상 ID 또는 계정","");
+                var filter = Field(panel, "연결 검색 · 도구, 대상 ID 또는 계정", "");
                 var selected = new HashSet<JsonObject>();
                 var actions = new WrapPanel();
                 var list = new StackPanel();
@@ -63,75 +63,75 @@ public sealed partial class SettingsPanel
                 {
                     var affected = selected.ToList();
                     var form = new StackPanel();
-                    var view = FormHost(form,out var buttons);
+                    var view = FormHost(form, out var buttons);
                     var title = detach ? "연결 해제" : "승인 방식 변경";
                     foreach (var link in affected)
                     {
-                        form.Children.Add(Note(ToolName(Str(link,"tool_id"))+" · "+Str(link,"target")+" · "+ItemName(Str(link,"item"))));
-                        foreach (var plan in schedules.Where(s=>Str(s,"target")==Str(link,"target") && Str(s,"tool_id")==Str(link,"tool_id")))
-                            form.Children.Add(Note("예약 · "+Str(plan,"title")));
+                        form.Children.Add(Note(ToolName(Str(link, "tool_id")) + " · " + Str(link, "target") + " · " + ItemName(Str(link, "item"))));
+                        foreach (var plan in schedules.Where(s => Str(s, "target") == Str(link, "target") && Str(s, "tool_id") == Str(link, "tool_id")))
+                            form.Children.Add(Note("예약 · " + Str(plan, "title")));
                     }
                     if (detach) form.Children.Add(Note("관련 예약은 보류되며 보관함의 값은 유지됩니다."));
-                    var policy = detach ? null : Policy(form,affected.Count==1 ? affected[0] : null);
-                    buttons.Children.Add(MaruiDialog.Button("취소",PopPage));
-                    buttons.Children.Add(SaveAction(detach ? title : "적용",async () =>
+                    var policy = detach ? null : Policy(form, affected.Count == 1 ? affected[0] : null);
+                    buttons.Children.Add(MaruiDialog.Button("취소", PopPage));
+                    buttons.Children.Add(SaveAction(detach ? title : "적용", async () =>
                     {
                         var body = policy?.Invoke() ?? new JsonObject();
-                        body["action"]=detach?"detach":"policy";
-                        body["links"]=new JsonArray(affected.Select(l=>l["revision"]?.DeepClone()).ToArray());
-                        body["confirm"]=true;
+                        body["action"] = detach ? "detach" : "policy";
+                        body["links"] = new JsonArray(affected.Select(l => l["revision"]?.DeepClone()).ToArray());
+                        body["confirm"] = true;
                         await Submit(body);
                     }));
-                    PushPage(title,view);
+                    PushPage(title, view);
                 }
-                var policyButton = MaruiDialog.Button("승인 방식 변경",()=>EditBatch(false));
-                actions.Children.Add(MaruiDialog.Button("연결 해제",()=>EditBatch(true)));
+                var policyButton = MaruiDialog.Button("승인 방식 변경", () => EditBatch(false));
+                actions.Children.Add(MaruiDialog.Button("연결 해제", () => EditBatch(true)));
                 actions.Children.Add(policyButton);
                 void DrawLinks()
                 {
                     selected.Clear();
-                    actions.IsEnabled=false;
+                    actions.IsEnabled = false;
                     list.Children.Clear();
                     foreach (var link in links)
                     {
-                        var name = ToolName(Str(link,"tool_id"))+" · "+Str(link,"target");
-                        var account = ItemName(Str(link,"item"));
-                        if (!(name+" "+account).Contains(filter.Text.Trim(),StringComparison.OrdinalIgnoreCase)) continue;
-                        var tool = tools.FirstOrDefault(t=>Str(t,"id")==Str(link,"tool_id"));
+                        var name = ToolName(Str(link, "tool_id")) + " · " + Str(link, "target");
+                        var account = ItemName(Str(link, "item"));
+                        if (!(name + " " + account).Contains(filter.Text.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                        var tool = tools.FirstOrDefault(t => Str(t, "id") == Str(link, "tool_id"));
                         var line = new DockPanel();
-                        var check = new CheckBox { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,8,0) };
-                        System.Windows.Automation.AutomationProperties.SetName(check,name+" 선택");
-                        check.Click += (_,_) =>
+                        var check = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+                        System.Windows.Automation.AutomationProperties.SetName(check, name + " 선택");
+                        check.Click += (_, _) =>
                         {
-                            if(check.IsChecked==true)selected.Add(link);else selected.Remove(link);
-                            actions.IsEnabled=selected.Count>0;
-                            policyButton.IsEnabled=!selected.Any(v=>Bool(v,"review"));
+                            if (check.IsChecked == true) selected.Add(link); else selected.Remove(link);
+                            actions.IsEnabled = selected.Count > 0;
+                            policyButton.IsEnabled = !selected.Any(v => Bool(v, "review"));
                         };
                         line.Children.Add(check);
-                        if (tool!=null && Rows(tool,"scopes").Any(s=>Str(s,"id")==Str(link,"scope")))
+                        if (tool != null && Rows(tool, "scopes").Any(s => Str(s, "id") == Str(link, "scope")))
                         {
-                            var edit = IconAction("edit","연결 정보 수정",()=>LinkDialog(tool,items,schedules,Submit,link));
-                            DockPanel.SetDock(edit,Dock.Right);
+                            var edit = IconAction("edit", "연결 정보 수정", () => LinkDialog(tool, items, schedules, Submit, link));
+                            DockPanel.SetDock(edit, Dock.Right);
                             line.Children.Add(edit);
                         }
-                        var mode = Bool(link,"review")?"재승인 필요":Str(link,"mode") switch { "auto"=>"자동 승인","conditional"=>"조건부 승인",_=>"수동 승인" };
-                        line.Children.Add(Note(account+" · "+mode));
-                        list.Children.Add(MakeCard(_app.Theme.Current,name,line));
+                        var mode = Bool(link, "review") ? "재승인 필요" : Str(link, "mode") switch { "auto" => "자동 승인", "conditional" => "조건부 승인", _ => "수동 승인" };
+                        line.Children.Add(Note(account + " · " + mode));
+                        list.Children.Add(MakeCard(_app.Theme.Current, name, line));
                     }
-                    if(list.Children.Count==0)list.Children.Add(Note("표시할 연결이 없습니다."));
+                    if (list.Children.Count == 0) list.Children.Add(Note("표시할 연결이 없습니다."));
                 }
-                filter.TextChanged+=(_,_)=>DrawLinks();
+                filter.TextChanged += (_, _) => DrawLinks();
                 DrawLinks();
                 return;
             }
             if (index == 0)
             {
-                var create = IconAction("add","비밀값 신규 등록",()=>SecretEditor(null,Submit));
-                DockPanel.SetDock(create,Dock.Right);
+                var create = IconAction("add", "비밀값 신규 등록", () => SecretEditor(null, Submit));
+                DockPanel.SetDock(create, Dock.Right);
                 bar.Children.Add(create);
             }
             bar.Children.Add(Note(VaultNames[index]));
-            if (index==2) panel.Children.Add(Note("마지막 사용은 도구에 값을 전달한 시각입니다. 인증 성공 여부는 도구의 실행 결과에서 확인하세요."));
+            if (index == 2) panel.Children.Add(Note("마지막 사용은 도구에 값을 전달한 시각입니다. 인증 성공 여부는 도구의 실행 결과에서 확인하세요."));
             var query = Field(panel, "검색", "", 80);
             var results = new StackPanel();
             panel.Children.Add(results);
@@ -158,7 +158,7 @@ public sealed partial class SettingsPanel
                     }
                     else
                     {
-                        details.Children.Add(IconAction("edit","상세 정보 및 수정", () => SecretEditor(item, Submit)));
+                        details.Children.Add(IconAction("edit", "상세 정보 및 수정", () => SecretEditor(item, Submit)));
                         details.Children.Add(SaveAction("삭제", async () =>
                         {
                             if (await ConfirmAsync(impact + "\n삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다.",
@@ -180,7 +180,7 @@ public sealed partial class SettingsPanel
         var form = new StackPanel();
         var editor = FormHost(form, out var actions);
         var owner = Host;
-        editor.Loaded += (_,_)=>CaptureGuard.Protect(owner);
+        editor.Loaded += (_, _) => CaptureGuard.Protect(owner);
         var label = Field(form, "계정 별칭", Str(item, "label"), 80);
         var category = Field(form, "카테고리", Str(item, "category", "일반"), 48);
         form.Children.Add(Note(item is null ? "비밀값은 값 칸에만 입력하세요." : "값을 비우면 기존 값을 유지합니다. 변경하면 연결된 도구의 재승인이 필요할 수 있습니다."));
@@ -191,30 +191,32 @@ public sealed partial class SettingsPanel
             if (inputs.Count >= 12) return;
             var group = new StackPanel();
             form.Children.Add(group);
-            string initial = inputs.Count==0 ? "username" : "password";
-            var key = Field(group, "필드 ID", Str(field, "id",initial), 48);
-            var kind = Select(group, "종류", new[] { "사용자 이름", "비밀번호", "API 키", "접근 토큰", "SSH 키", "인증서", "사용자 지정" },
+            string initial = inputs.Count == 0 ? "username" : "password";
+            var defaultKey = initial;
+            for (int i = 2; inputs.Any(f => f.Key.Text == defaultKey); i++) defaultKey = initial + "_" + i;
+            var key = Field(group, "필드 ID", Str(field, "id", defaultKey), 48);
+            var kind = Select(group, "종류", new[] { "사용자 이름", "비밀번호", "API 키", "액세스 토큰", "SSH 키", "인증서", "사용자 지정" },
                 Array.IndexOf(kinds, Str(field, "kind", initial)));
             key.IsEnabled = kind.IsEnabled = field is null;
             group.Children.Add(Note("값"));
             var box = new PasswordBox { MaxLength = 4096, Padding = new Thickness(8) };
             group.Children.Add(box);
-            if (field==null)
+            if (field == null)
             {
-                kind.SelectionChanged+=(_,_) =>
+                kind.SelectionChanged += (_, _) =>
                 {
-                    if(kind.SelectedIndex<0)return;
-                    var basis=kinds[kind.SelectedIndex];
-                    var candidate=basis;
-                    for(int i=2;inputs.Any(f=>f.Key!=key && f.Key.Text==candidate);i++)candidate=basis+"_"+i;
-                    key.Text=candidate;
+                    if (kind.SelectedIndex < 0) return;
+                    var basis = kinds[kind.SelectedIndex];
+                    var candidate = basis;
+                    for (int i = 2; inputs.Any(f => f.Key != key && f.Key.Text == candidate); i++) candidate = basis + "_" + i;
+                    key.Text = candidate;
                     box.Clear();
                 };
-                group.Children.Add(IconAction("remove_item","필드 삭제",() =>
+                group.Children.Add(IconAction("remove_item", "필드 삭제", () =>
                 {
-                    if(inputs.Count<=1)return;
+                    if (inputs.Count <= 1) return;
                     box.Clear();
-                    inputs.RemoveAll(f=>f.Key==key);
+                    inputs.RemoveAll(f => f.Key == key);
                     form.Children.Remove(group);
                 }));
             }
@@ -248,36 +250,36 @@ public sealed partial class SettingsPanel
 
         }));
         editor.Unloaded += (_, _) => { foreach (var input in inputs) input.Value.Clear(); CaptureGuard.Release(owner); };
-        PushPage(item is null ? "비밀값 신규 등록" : "상세 정보 및 수정",editor);
+        PushPage(item is null ? "비밀값 신규 등록" : "상세 정보 및 수정", editor);
     }
 
     private Func<JsonObject> Policy(StackPanel form, JsonObject? old)
     {
-        string[] modes = { "ask","conditional","auto" };
-        var mode = Select(form,"승인 방식",new[]{"수동 승인","조건부 승인","자동 승인"},Array.IndexOf(modes,Str(old,"mode","ask")));
-        var conditions = Child(old,"conditions");
+        string[] modes = { "ask", "conditional", "auto" };
+        var mode = Select(form, "승인 방식", new[] { "수동 승인", "조건부 승인", "자동 승인" }, Array.IndexOf(modes, Str(old, "mode", "ask")));
+        var conditions = Child(old, "conditions");
         var group = new StackPanel();
         form.Children.Add(group);
-        var field = Field(group,"입력 필드",Str(conditions,"field"),64);
-        var expected = Field(group,"허용할 값",Str(conditions,"equals"));
-        string[] channels={"","general","schedule"};
-        var channel = Select(group,"적용 범위",new[]{"전체","일반","예약"},Array.IndexOf(channels,Str(conditions,"channel")));
-        void Update() => group.Visibility=mode.SelectedIndex==1 ? Visibility.Visible:Visibility.Collapsed;
-        mode.SelectionChanged+=(_,_)=>Update();
+        var field = Field(group, "입력 필드", Str(conditions, "field"), 64);
+        var expected = Field(group, "허용할 값", Str(conditions, "equals"));
+        string[] channels = { "", "general", "schedule" };
+        var channel = Select(group, "적용 범위", new[] { "전체", "일반", "예약" }, Array.IndexOf(channels, Str(conditions, "channel")));
+        void Update() => group.Visibility = mode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        mode.SelectionChanged += (_, _) => Update();
         Update();
         form.Children.Add(Note("자동 승인은 비밀값 사용 시 매번 확인하지 않습니다."));
         return () =>
         {
-            if(mode.SelectedIndex<0)throw new ArgumentException("승인 방식을 선택하세요.");
-            var rule=new JsonObject();
-            if(mode.SelectedIndex==1)
+            if (mode.SelectedIndex < 0) throw new ArgumentException("승인 방식을 선택하세요.");
+            var rule = new JsonObject();
+            if (mode.SelectedIndex == 1)
             {
-                if (string.IsNullOrWhiteSpace(field.Text)||channel.SelectedIndex<0)throw new ArgumentException("조건을 확인하세요.");
-                rule["field"]=field.Text.Trim();
-                rule["equals"]=expected.Text==Str(conditions,"equals") && conditions["equals"]!=null ? conditions["equals"]!.DeepClone():JsonValue.Create(expected.Text);
-                if(channel.SelectedIndex>0)rule["channel"]=channels[channel.SelectedIndex];
+                if (string.IsNullOrWhiteSpace(field.Text) || channel.SelectedIndex < 0) throw new ArgumentException("조건을 확인하세요.");
+                rule["field"] = field.Text.Trim();
+                rule["equals"] = expected.Text == Str(conditions, "equals") && conditions["equals"] != null ? conditions["equals"]!.DeepClone() : JsonValue.Create(expected.Text);
+                if (channel.SelectedIndex > 0) rule["channel"] = channels[channel.SelectedIndex];
             }
-            return Obj("mode",modes[mode.SelectedIndex],"conditions",rule);
+            return Obj("mode", modes[mode.SelectedIndex], "conditions", rule);
         };
     }
 
@@ -286,9 +288,9 @@ public sealed partial class SettingsPanel
     {
         if (items.Count == 0) { MaruiDialog.Show("먼저 비밀값을 등록하세요."); return; }
         var form = new StackPanel();
-        var editor=FormHost(form,out var actions);
-        var scopes=Rows(tool,"scopes");
-        var scope=Select(form,"사용 범위",scopes.Select(s=>Str(s,"name")),old==null ? 0 : scopes.FindIndex(s=>Str(s,"id")==Str(old,"scope")));
+        var editor = FormHost(form, out var actions);
+        var scopes = Rows(tool, "scopes");
+        var scope = Select(form, "사용 범위", scopes.Select(s => Str(s, "name")), old == null ? 0 : scopes.FindIndex(s => Str(s, "id") == Str(old, "scope")));
         form.Children.Add(Note(Str(tool, "name") + " · 일반 대화"));
         var account = Select(form, "보관함 항목", items.Select(i => Str(i, "label")), old is null ? 0 : items.FindIndex(i => Str(i, "id") == Str(old, "item")));
         var target = Field(form, "대상 ID", Str(old, "target"));
@@ -309,23 +311,23 @@ public sealed partial class SettingsPanel
         }
         Map();
         account.SelectionChanged += (_, _) => Map();
-        var readPolicy=Policy(form,old);
+        var readPolicy = Policy(form, old);
         var plans = new StackPanel();
         form.Children.Add(plans);
         var checkedPlans = new HashSet<string>();
         void UpdatePlans()
         {
             plans.Children.Clear(); checkedPlans.Clear();
-            if(scope.SelectedIndex<0 || Str(scopes[scope.SelectedIndex],"id")!="chat")return;
-            foreach(var plan in schedules.Where(s=>Str(s,"tool_id")==Str(tool,"id") && Str(s,"target")==target.Text.Trim()))
+            if (scope.SelectedIndex < 0 || Str(scopes[scope.SelectedIndex], "id") != "chat") return;
+            foreach (var plan in schedules.Where(s => Str(s, "tool_id") == Str(tool, "id") && Str(s, "target") == target.Text.Trim()))
             {
-                var check=new CheckBox { Content="예약에 적용 · "+Str(plan,"title") };
-                check.Click+=(_,_)=>{if(check.IsChecked==true)checkedPlans.Add(Str(plan,"id"));else checkedPlans.Remove(Str(plan,"id"));};
+                var check = new CheckBox { Content = "예약에 적용 · " + Str(plan, "title") };
+                check.Click += (_, _) => { if (check.IsChecked == true) checkedPlans.Add(Str(plan, "id")); else checkedPlans.Remove(Str(plan, "id")); };
                 plans.Children.Add(check);
             }
         }
-        scope.SelectionChanged+=(_,_)=>UpdatePlans();
-        target.TextChanged+=(_,_)=>UpdatePlans();
+        scope.SelectionChanged += (_, _) => UpdatePlans();
+        target.TextChanged += (_, _) => UpdatePlans();
         UpdatePlans();
         actions.Children.Add(MaruiDialog.Button("취소", PopPage));
         actions.Children.Add(SaveAction("저장", async () =>
@@ -334,10 +336,11 @@ public sealed partial class SettingsPanel
                 throw new ArgumentException("계정과 대상 ID, 필드 연결을 확인하세요.");
             var map = new JsonObject();
             foreach (var pair in mapping) map[pair.Key] = pair.Value.SelectedItem!.ToString();
-            var policy=readPolicy();
+            var policy = readPolicy();
             var affected = schedules.Where(s => Str(s, "tool_id") == Str(tool, "id") &&
                 (Str(s, "target") == target.Text || Str(s, "target") == Str(old, "target"))).Select(s => Str(s, "title")).ToArray();
-            var warning = $"{account.SelectedItem} · {target.Text} · {Str(policy,"mode")}\n연결을 저장할까요?";
+            var policyLabel = Str(policy, "mode") switch { "auto" => "자동 승인", "conditional" => "조건부 승인", _ => "수동 승인" };
+            var warning = $"{account.SelectedItem} · {target.Text} · {policyLabel}\n연결을 저장할까요?";
             if (affected.Length > 0) warning += "\n계정이나 대상 변경으로 보류될 수 있는 예약\n" + string.Join("\n", affected);
             if (await ConfirmAsync(warning, "연결 정보 확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             await submit(Obj("action", "bind", "tool_id", tool["id"], "version", tool["version"], "scope", scopes[scope.SelectedIndex]["id"],
@@ -345,6 +348,6 @@ public sealed partial class SettingsPanel
                 "mapping", map, "mode", policy["mode"], "conditions", policy["conditions"], "schedules", checkedPlans.ToArray(), "confirm", true));
 
         }));
-        PushPage(old is null ? "신규 연결" : "연결 정보 수정",editor);
+        PushPage(old is null ? "신규 연결" : "연결 정보 수정", editor);
     }
 }
