@@ -547,6 +547,12 @@ public partial class MainWindow : Window
             if (_calendarOpen) _ = _calendar.LoadMonthAsync();
         };
         win.UnreadCountChanged += UpdateUnreadBadge;
+        win.AttachRequested += file =>
+        {
+            if (_primaryChat.CurrentSessionId != win.ToolSession || SettingsHost.Content != win) return;
+            HidePanel();
+            _primaryChat.AddPreparedAttachment(file);
+        };
         win.ToolStarted += sid =>
         {
             if (_primaryChat.CurrentSessionId == sid) _ = _primaryChat.OpenSessionAsync(sid);

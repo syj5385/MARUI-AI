@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- Task Runner separates status, file browsing and folder usage. Select files for batch operations. Attach a file to the current general conversation without sending it. Tool Runner shows occupied and free slots and the longest wait.
+
 - Above 640 DIPs, settings show navigation beside the selected page. Shrinking the window keeps the open form. The color picker stays inside the settings panel.
 
 - Ctrl+N opens the conversation format picker in the focused pane. Ctrl+L focuses its editor. Ctrl+B toggles the conversation list. Ctrl+, opens settings. Esc returns one settings level.

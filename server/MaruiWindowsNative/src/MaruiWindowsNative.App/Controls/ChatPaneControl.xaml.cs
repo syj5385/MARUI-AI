@@ -1925,7 +1925,7 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
-    private void AddPreparedAttachment(LocalAttachment att)
+    internal void AddPreparedAttachment(LocalAttachment att)
     {
         long total = _pendingFiles.Sum(f => f.EffectiveBytes) + att.EffectiveBytes;
         if (total > ((long)_attachmentLimitMib << 20))

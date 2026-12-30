@@ -1120,26 +1120,33 @@ public sealed partial class SettingsPanel : UserControl
         var sp = new StackPanel { Margin = new Thickness(18) };
         var ring = new SlotRingControl(_app.Theme, 0, 1) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8) };
         var desc = new TextBlock { Text = "실행 슬롯 불러오는 중…", HorizontalAlignment = HorizontalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMuted) };
-        sp.Children.Add(MakeCard(t, "Tool Runner 슬롯 현황 (10초 자동 갱신)", ring, desc));
-
+        bool polling = false;
+        desc.TextWrapping = TextWrapping.Wrap;
+        sp.Children.Add(MakeCard(t, "공용 실행 슬롯", ring, desc, SaveAction("새로고침", Poll)));
         async Task Poll()
         {
+            if (polling || !sp.IsLoaded) return;
+            polling = true;
             try
             {
                 var ex = await _app.Gateway.GetAsync(GatewayClient.RunnerPath + "execution");
                 int used = Int(ex, "occupied");
                 int total = Math.Max(1, Int(ex, "slots", 1));
+                if (!sp.IsLoaded) return;
                 ring.UpdateSlots(used, total);
-                desc.Text = $"사용 중 {used} / 전체 {total} · 대기 {Int(ex, "waiting")}건";
+                var age = TimeSpan.FromSeconds(Math.Max(0, Long(ex, "oldest_seconds")));
+                desc.Text = $"사용 중 {used}개     빈 슬롯 {Math.Max(0,total-used)}개\n내 대기 작업 {Int(ex, "waiting")}건     최장 대기 {(int)age.TotalMinutes}분 {age.Seconds}초\n{DateTime.Now:T} 기준 · 10초마다 갱신";
             }
             catch (Exception e) { desc.Text = "조회 실패: " + e.Message; }
+            finally { polling = false; }
         }
 
         PushPage("Tool Runner", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
-        _ = Poll();
         _runnerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         _runnerTimer.Tick += (_, _) => _ = Poll();
-        _runnerTimer.Start();
+        var timer = _runnerTimer;
+        sp.Loaded += (_, _) => { _ = Poll(); timer.Start(); };
+        sp.Unloaded += (_, _) => timer.Stop();
     }
 
     private void ShowLabSettings()
