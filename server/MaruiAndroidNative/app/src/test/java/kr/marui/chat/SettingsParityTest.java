@@ -266,9 +266,9 @@ public class SettingsParityTest {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         String bodyText = text(panel.body);
-        assertTrue(bodyText.contains("라이트 (14)"));
-        assertTrue(bodyText.contains("다크 (12)"));
-        int index = 1; // System selection comes first.
+        assertTrue(bodyText.contains("퓨어 화이트"));
+        assertFalse(bodyText.contains("시스템 설정"));
+        int index = 0;
         int lightCount = 0, darkCount = 0;
         for (JSONObject theme : rows(a.theme.labels, "themes")) {
             View tile = views(panel.body, R.id.themeRow).get(index);
@@ -323,12 +323,12 @@ public class SettingsParityTest {
                             >= 4.5);
             if (index == 2) RenderTest.capture(panel.page, "multihue-themes");
         }
-        assertEquals(14, lightCount);
-        assertEquals(12, darkCount);
+        assertEquals(11, lightCount);
+        assertEquals(0, darkCount);
 
         a.theme.prefs.edit().putString("marui-chat-theme", "midnight-amber").apply();
         Appearance migrated = new Appearance(a);
-        assertEquals("linen-sage-dark", migrated.themeId);
+        assertEquals("pure-white", migrated.themeId);
         assertEquals(migrated.themeId, migrated.prefs.getString("marui-chat-theme", ""));
         a.theme.prefs.edit().putString("marui-chat-theme", "pure-white").apply();
         a.theme.setPureWhiteAccent("#265A55");
@@ -345,8 +345,8 @@ public class SettingsParityTest {
         Page panel = new Page(a, "테마");
         settings.themes(panel);
         RenderTest.capture(panel.page, "themes-grid");
-        assertEquals(27, views(panel.body, R.id.themeRow).size());
-        assertEquals(2, panel.body.<LinearLayout>findViewById(R.id.swatch).getChildCount());
+        assertEquals(11, views(panel.body, R.id.themeRow).size());
+        assertEquals(1, panel.body.<LinearLayout>findViewById(R.id.swatch).getChildCount());
         assertNotNull(panel.body.findViewById(R.id.themeSecondary));
         views(panel.body, R.id.themeRow).get(2).performClick();
         assertTrue(views(panel.body, R.id.themeRow).get(2).isSelected());

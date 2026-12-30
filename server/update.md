@@ -4,6 +4,12 @@
 
 ## 2026-12-30 (KST)
 
+### 화이트 테마와 의도칩
+
+- 웹과 Android 네이티브 앱에 퓨어 화이트와 새 화이트 테마 10종을 적용했습니다. 시스템 설정과 삭제된 테마는 퓨어 화이트로 전환하며 저장한 포인트 색을 유지합니다.
+- 의도칩 배경과 키워드에 선택한 색을 적용하고 제목을 검은색으로 바꿨습니다. 칩 좌우 여백을 넓혔습니다.
+- 넓은 웹 화면에서 새 주제 입력창을 가운데로 옮기고 설정 메뉴의 스크롤바와 항목 사이에 여백을 두었습니다.
+
 ### English authoring guidance
 
 New skill templates, built-in skill instructions, example guides and default memory headings use English. Existing user documents, exact source values and memory language settings are preserved.

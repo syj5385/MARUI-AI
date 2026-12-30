@@ -65,6 +65,22 @@ async function check(browser, width) {
     },[phase,focus]);
     await page.evaluate(() => Promise.all(el("topic-sheet").getAnimations().map(a => a.finished)));
   };
+  if(width>=900) {
+    assert(await page.evaluate(()=>{
+      const menu=document.querySelector(".settings-menu-scroll");
+      menu.scrollTop=menu.scrollHeight;
+      const gap=menu.getBoundingClientRect().right-menu.firstElementChild.getBoundingClientRect().right;
+      const scrolled=menu.scrollTop>0;
+      menu.scrollTop=0;
+      return scrolled && gap>=12;
+    }), "settings scrollbar clearance");
+    await click("#theme-settings-nav");
+    assert.equal(await page.locator(".theme-option").count(),11);
+    await click('[data-choice="white-olive-amber"]');
+    assert.equal(await page.evaluate(()=>localStorage.getItem("marui-chat-theme")),"white-olive-amber");
+    await click('[data-choice="pure-white"]');
+    await page.evaluate(()=>setSettingsView("conversation"));
+  }
   const spacing=await page.evaluate(()=>{
     const label=document.querySelector('#conversation-settings-panel label strong').getBoundingClientRect();
     return el("chat-style-trigger").getBoundingClientRect().top-label.bottom;
@@ -120,6 +136,26 @@ async function check(browser, width) {
   assert(!await page.locator("#topic-sheet").isVisible());
   await click("#topic-pen");
   await state("compact");
+  assert(await page.evaluate(()=>{
+    const sheet=el("topic-sheet"), box=sheet.getBoundingClientRect();
+    const pane=sheet.parentElement.getBoundingClientRect();
+    return Math.abs((box.left-pane.left)-(pane.right-box.right))<=1;
+  }), "topic composer must be centered");
+  assert(await page.evaluate(()=>{
+    const card=document.querySelector(".intent-card");
+    const title=card.querySelector(".intent-title b");
+    const colors=new Set();
+    for(const {id} of chatTheme.presets) {
+      chatTheme.set(id);
+      if(getComputedStyle(title).color!=="rgb(0, 0, 0)") return false;
+      colors.add(getComputedStyle(card).backgroundColor);
+    }
+    chatTheme.set("pure-white");
+    chatTheme.setPureWhiteAccent("#265A55");
+    const tinted=getComputedStyle(card).backgroundColor;
+    chatTheme.setPureWhiteAccent("#1F2937");
+    return colors.size>=10 && tinted!==getComputedStyle(card).backgroundColor;
+  }), "chip colors and custom accent");
   const gap=await page.evaluate(()=>{
     const pane=el("history");
     pane.scrollTop=0;
@@ -414,8 +450,9 @@ async function check(browser, width) {
   assert.deepEqual(await links.allTextContents(),["기기.html","가계부.xlsx"]);
   assert.equal(await links.locator("svg").count(),2);
   assert.equal(await links.last().getAttribute("download"),"가계부.xlsx");
-  for (const mode of ["dark","light"]) {
-    await page.evaluate(mode=>chatTheme.set(mode==="dark"?"linen-sage-dark":"linen-sage"),mode);
+  for (const theme of ["white-plum-gold","pure-white"]) {
+    const mode="light";
+    await page.evaluate(id=>chatTheme.set(id),theme);
     await frame.locator("html[data-marui-mode="+mode+"]").waitFor({state:"attached"});
     assert((await links.first().getAttribute("href")).endsWith("?save_theme="+mode));
     assert(!(await links.last().getAttribute("href")).includes("save_theme"));
@@ -488,7 +525,7 @@ async function check(browser, width) {
       x:mark.left+mark.width/2-el("history").getBoundingClientRect().left};
   });
   assert(rail.height >= rail.room-35,JSON.stringify(rail));
-  assert(rail.x <= 18 && rail.x >= 11,JSON.stringify(rail));
+  assert(rail.x <= 23 && rail.x >= 17,JSON.stringify(rail));
   await click(".intent-undo");
   await page.locator('[data-intent-id="middle"]').waitFor();
   // A mobile browser may enlarge paragraphs independently of the chat font controls.
@@ -545,6 +582,6 @@ async function check(browser, width) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [393,740,390,1280,320]) await check(browser,width);
+    for (const width of [1280,320,393,740,390]) await check(browser,width);
   } finally { await browser.close(); }
 })();

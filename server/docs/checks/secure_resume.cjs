@@ -112,7 +112,7 @@ const file={kind:"file",name:"secure-input.marui.json",url:source,preview:"inter
    await title.press("Enter");
    await box.waitFor();
    await page.evaluate(()=>{
-     chatTheme.set("linen-sage-dark");
+     chatTheme.set("white-indigo-coral");
      for(const [id,value] of [["chat-card-width",40],["chat-card-font",24]]){
        const control=document.getElementById(id);
        control.value=value;control.dispatchEvent(new Event("input"));

@@ -19,8 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Appearance {
-    static final String DEFAULT_LIGHT = "linen-sage";
-    static final String DEFAULT_DARK = "linen-sage-dark";
+    static final String DEFAULT_THEME = "pure-white";
     static final String PURE_WHITE_ACCENT_KEY = "marui-pure-white-accent";
     static final String PURE_WHITE_DEFAULT_ACCENT = "#1F2937";
     static final String[][] PURE_WHITE_ACCENTS = {
@@ -58,59 +57,11 @@ final class Appearance {
         prefs.edit().putString(PURE_WHITE_ACCENT_KEY, normalized).apply();
     }
 
-    private static final Map<String, String> LEGACY = new HashMap<>();
-
-    static {
-        LEGACY.put("botanical-terracotta", "linen-sage");
-        LEGACY.put("nordic-amber", "denim-ochre");
-        LEGACY.put("matcha-plum", "oat-rose-clay");
-        LEGACY.put("coastal-coral", "mist-terracotta");
-        LEGACY.put("lavender-sage", "pearl-mauve");
-        LEGACY.put("midnight-amber", "linen-sage-dark");
-        LEGACY.put("forest-copper", "fog-eucalyptus-dark");
-        LEGACY.put("espresso-rose", "sand-rose-dark");
-        LEGACY.put("obsidian-cyan", "denim-ochre-dark");
-        LEGACY.put("claude", "linen-sage");
-        LEGACY.put("claude-dark", "linen-sage-dark");
-        LEGACY.put("ocean", "mist-terracotta");
-        LEGACY.put("forest", "linen-sage");
-        LEGACY.put("lavender", "pearl-mauve");
-        LEGACY.put("rose", "sand-rose-dark");
-        LEGACY.put("mono", "denim-ochre");
-        LEGACY.put("midnight", "linen-sage-dark");
-        LEGACY.put("warm-paper", "linen-sage");
-        LEGACY.put("soft-lavender", "pearl-mauve");
-        LEGACY.put("mono-stone", "denim-ochre");
-        LEGACY.put("matcha-sage", "linen-sage");
-        LEGACY.put("nordic-mist", "denim-ochre");
-        LEGACY.put("blush-peach", "mist-terracotta");
-        LEGACY.put("butter-cream", "paper-indigo");
-        LEGACY.put("ocean-mint", "mist-terracotta");
-        LEGACY.put("sakura-milk", "pearl-mauve");
-        LEGACY.put("apricot-sunset", "linen-sage");
-        LEGACY.put("sand-olive", "oat-rose-clay");
-        LEGACY.put("indigo-linen", "paper-indigo");
-        LEGACY.put("cloud-ice", "mist-terracotta");
-        LEGACY.put("white-cobalt", "paper-indigo");
-        LEGACY.put("white-emerald", "linen-sage");
-        LEGACY.put("white-violet", "pearl-mauve");
-        LEGACY.put("white-raspberry", "oat-rose-clay");
-        LEGACY.put("white-tangerine", "linen-sage");
-        LEGACY.put("white-lagoon", "mist-terracotta");
-        LEGACY.put("charcoal-ink", "linen-sage-dark");
-        LEGACY.put("midnight-slate", "denim-ochre-dark");
-        LEGACY.put("espresso-dark", "sand-rose-dark");
-        LEGACY.put("forest-night", "fog-eucalyptus-dark");
-        LEGACY.put("velvet-plum", "denim-ochre-dark");
-        LEGACY.put("obsidian-oled", "denim-ochre-dark");
-        LEGACY.put("rosewood-amber", "sand-rose-dark");
-    }
-
     final Context app;
     final SharedPreferences prefs;
     final JSONObject labels;
-    String themeId = DEFAULT_LIGHT;
-    String themeName = "린넨 · 더스티 블루 · 세이지";
+    String themeId = DEFAULT_THEME;
+    String themeName = "퓨어 화이트";
     String themeDescription = "";
 
     // 14 Multi-Hue semantic color tokens (Single Source of Truth: themes.json)
@@ -183,32 +134,18 @@ final class Appearance {
         load();
     }
 
-    static String normalizeThemeId(String id) {
-        if (id == null || id.isEmpty() || id.equals("auto")) return "auto";
-        String mapped = LEGACY.get(id);
-        return mapped != null ? mapped : id;
-    }
-
     void load() {
         String next = prefs.getString("marui-font-family", FONTS[0]);
         if (!next.equals(family)) {
             family = next;
             face = family(Math.max(0, Arrays.asList(FONTS).indexOf(next)));
         }
-        String rawId = prefs.getString("marui-chat-theme", "auto");
-        String id = normalizeThemeId(rawId);
-        if (!rawId.equals(id)) {
-            prefs.edit().putString("marui-chat-theme", id).apply();
-        }
-        boolean night =
-                (app.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                        == Configuration.UI_MODE_NIGHT_YES;
-        if (id.equals("auto")) id = night ? DEFAULT_DARK : DEFAULT_LIGHT;
+        String rawId = prefs.getString("marui-chat-theme", DEFAULT_THEME);
         JSONObject t = arr(labels, "themes").optJSONObject(0);
-        for (JSONObject p : rows(labels, "themes")) if (id.equals(str(p, "id"))) t = p;
-
-        themeId = str(t, "id", DEFAULT_LIGHT);
-        themeName = str(t, "name", "린넨 · 더스티 블루 · 세이지");
+        for (JSONObject p : rows(labels, "themes")) if (rawId.equals(str(p, "id"))) t = p;
+        themeId = str(t, "id", DEFAULT_THEME);
+        if (!rawId.equals(themeId)) prefs.edit().putString("marui-chat-theme", themeId).apply();
+        themeName = str(t, "name", "퓨어 화이트");
         themeDescription = str(t, "description", "");
         dark = t.optBoolean("isDark", "dark".equals(str(t, "mode")));
 
@@ -229,10 +166,10 @@ final class Appearance {
 
         if ("pure-white".equals(themeId)) {
             String custom = normalizeHex(prefs.getString(PURE_WHITE_ACCENT_KEY, ""));
-            if (!custom.isEmpty()) {
+            if (!custom.isEmpty() && !custom.equals(PURE_WHITE_DEFAULT_ACCENT)) {
                 primary = Color.parseColor(custom);
                 double lum = androidx.core.graphics.ColorUtils.calculateLuminance(primary);
-                primaryContrast = lum > 0.52 ? Color.parseColor("#111827") : Color.WHITE;
+                primaryContrast = lum > 0.18 ? Color.parseColor("#111827") : Color.WHITE;
                 primarySoft = androidx.core.graphics.ColorUtils.blendARGB(primary, Color.WHITE, 0.88f);
             }
         }

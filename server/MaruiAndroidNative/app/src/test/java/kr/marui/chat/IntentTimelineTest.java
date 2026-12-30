@@ -38,6 +38,8 @@ public class IntentTimelineTest {
             tr.onBindViewHolder(cell,0);
             assertEquals(View.GONE,header.getVisibility());
             a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+            a.theme.setPureWhiteAccent("#265A55");
+            a.theme.load();
             tr.onBindViewHolder(cell,0);
             row.measure(View.MeasureSpec.makeMeasureSpec(390,View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
@@ -46,6 +48,9 @@ public class IntentTimelineTest {
             LinearLayout card = (LinearLayout)header.getChildAt(0);
             LinearLayout line = (LinearLayout)card.getChildAt(0);
             View title = line.getChildAt(1), raw = row.findViewById(R.id.user);
+            assertEquals(android.graphics.Color.BLACK, ((android.widget.TextView)title).getCurrentTextColor());
+            assertEquals(a.theme.primarySoft, ((android.graphics.drawable.GradientDrawable)
+                    card.getBackground()).getColor().getDefaultColor());
             assertEquals(1,row.<LinearLayout>findViewById(R.id.intentChildren).getChildCount());
             View follow = Transcript.childRow(row, "reply");
             View question = follow.findViewById(R.id.user);
@@ -210,7 +215,7 @@ public class IntentTimelineTest {
             tr.onBindViewHolder(cell,0);
             assertNotNull(Transcript.childRow(row,"follow"));
             assertNotNull(row.rail);
-            assertEquals(a.theme.dp(16), c.list.getPaddingLeft()+a.theme.dp(IntentTimeline.AXIS_DP));
+            assertEquals(a.theme.dp(20), c.list.getPaddingLeft()+a.theme.dp(IntentTimeline.AXIS_DP));
             a.account.edit().remove("dismissed:middle").apply();
             assertFalse(tr.lastVisible(0));
         }

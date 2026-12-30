@@ -6369,14 +6369,11 @@ const settingsTitles = {
 const defaultSettingsPanel = "common";
 let currentSettingsPanel = null;
 
-let themeFilter = "all";
-
 function updateThemeDescription() {
   const desc = el("theme-description");
   if (!desc || !window.chatTheme) return;
   const active = window.chatTheme.getTheme(window.chatTheme.current());
-  const prefix = window.chatTheme.current() === "auto" ? "시스템 설정 · " : "";
-  desc.textContent = active ? `${prefix}${active.name} — ${active.description}` : "";
+  desc.textContent = active ? `${active.name} — ${active.description}` : "";
 }
 
 function themeSwatch(themeId) {
@@ -6395,29 +6392,9 @@ function themeSwatch(themeId) {
 function renderThemeOptions() {
   const container = el("theme-options");
   if (!container) return;
-  const { presets, systemThemes, current } = window.chatTheme;
+  const { presets, current } = window.chatTheme;
   container.replaceChildren();
-  if (themeFilter === "all") {
-    addOption({ id: "auto", name: "시스템 설정", split: Object.values(systemThemes) });
-  }
-  const lightCount = presets.filter((entry) => entry.mode === "light").length;
-  const darkCount = presets.filter((entry) => entry.mode === "dark").length;
-  const counts = { all: ["전체", presets.length], light: ["라이트", lightCount], dark: ["다크", darkCount] };
-  for (const tab of document.querySelectorAll("#theme-filter-tabs [data-theme-filter]")) {
-    const [label, count] = counts[tab.dataset.themeFilter];
-    tab.textContent = `${label} ${count}`;
-  }
-  const groups = themeFilter === "light"
-    ? [["light", `라이트 (${lightCount})`]]
-    : themeFilter === "dark"
-      ? [["dark", `다크 (${darkCount})`]]
-      : [["light", `라이트 (${lightCount})`], ["dark", `다크 (${darkCount})`]];
-  for (const [group, title] of groups) {
-    container.append(node("strong", "theme-group-title", title));
-    for (const entry of presets) {
-      if (entry.mode === group) addOption(entry);
-    }
-  }
+  for (const entry of presets) addOption(entry);
   if (current() === "pure-white" && window.chatTheme.pureWhitePresets) {
     const accentBox = node("div", "pure-white-accent-box");
     accentBox.style.cssText = "grid-column:1/-1;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg-surface);margin-bottom:4px;";
@@ -6464,30 +6441,12 @@ function renderThemeOptions() {
     button.setAttribute("role", "radio");
     button.setAttribute("aria-checked", String(current() === entry.id));
     if (entry.description) button.title = entry.description;
-    if (entry.split) {
-      const split = node("span", "theme-swatch-split");
-      for (const part of entry.split) split.append(themeSwatch(part));
-      button.append(split);
-    } else {
-      button.append(themeSwatch(entry.id));
-    }
+    button.append(themeSwatch(entry.id));
     button.append(node("span", "", entry.name));
     button.dataset.choice = entry.id;
     button.addEventListener("click", () => window.chatTheme.set(entry.id));
     container.append(button);
   }
-}
-
-for (const tab of document.querySelectorAll("#theme-filter-tabs [data-theme-filter]")) {
-  tab.addEventListener("click", () => {
-    themeFilter = tab.dataset.themeFilter || "all";
-    for (const btn of document.querySelectorAll("#theme-filter-tabs [data-theme-filter]")) {
-      const active = btn === tab;
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-selected", String(active));
-    }
-    renderThemeOptions();
-  });
 }
 
 window.addEventListener("marui-theme-change", () => {
