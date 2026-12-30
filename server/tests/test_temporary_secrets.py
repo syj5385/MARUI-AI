@@ -213,7 +213,7 @@ async def test_session_restart_and_binding_boundaries(tmp_path,monkeypatch):
         async with db.tx():
             assert (await db.one("SELECT instructions FROM sessions"))["instructions"]=="세션 지침"
             guidance=db.general_context.instructions(owner)
-            assert guidance.startswith("개인 지침") and guidance.count("attachments.md") == 1
+            assert guidance == "개인 지침"
             guide = db.general_context.markdown(owner, "instructions/attachments.md")
             assert guide.count("For opening passwords") == 1
             assert guide.count("For a previously attached file") == 1

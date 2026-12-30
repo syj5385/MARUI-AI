@@ -69,7 +69,7 @@ async def test_v55_in_place_upgrade(tmp_path):
             job, = await db.all("SELECT spec FROM schedules WHERE schedule_id='q' AND status='active'")
             assert json.loads(job["spec"]) == {"execution_channel":"general","tool":{"delivery":"inbox"}}
             text = db.general_context.instructions("one")
-            assert text.splitlines().count(THREAD_RULE) == 1
+            assert THREAD_RULE not in text
             assert text.count("# 일반 대화의 행동 원칙") == text.count("내 Instant 사용 기록은 개인 문구") == 1
         finally:
             await db.close()

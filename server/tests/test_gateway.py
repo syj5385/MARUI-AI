@@ -16,7 +16,7 @@ from openai import AsyncOpenAI
 from app import backend as backend_module
 from app.backend import BackendError, Codex
 from app.keys import remember_original, rotate
-from app.general_context import SHARED_RULES, SHARED_HEADING, merge_shared_rules, seed_custom_instructions
+from app.general_context import SHARED_RULES, SHARED_HEADING, merge_shared_rules
 from app.main import CHAT_COOKIE, create_app
 from app.store import Store, digest
 from app.web_login import COOKIE, set_password
@@ -672,7 +672,7 @@ async def test_bearer_instructions_update_existing_codex_session(server):
     console = "/v1/admin/keys"
     payload = {"purpose": "지침 테스트", "access": "codex"}
     issued = (await server.post(console, headers=KEY, json=payload | {"default_instructions": " 처음 "})).json()
-    assert issued["default_instructions"] == seed_custom_instructions("처음")
+    assert issued["default_instructions"] == "처음"
     bearer = {"Authorization": "Bearer " + issued["token"]}
     route = console + "/" + issued["owner_id"]
     created = await server.post("/v1/sessions", headers=bearer, json={"instructions": "대화 지침"})
@@ -684,18 +684,14 @@ async def test_bearer_instructions_update_existing_codex_session(server):
         response = await server.post(session_path + "/chat", headers=bearer, json={"message": "check-key-instructions"})
         return response.json()["message"]["content"]
 
-    from app.context_guides import split
-    core, detail = split(seed_custom_instructions("처음"), covered={
-        "lookup", "order", "sections", "language", "progress", "reply", "no_phone", "execution_search",
-    })
-    assert detail and (await answer()) == "대화 지침\n" + core
+    assert await answer() == "대화 지침\n처음"
     assert (await server.patch(route + "/instructions", headers=bearer,
                                json={"default_instructions": "금지"})).status_code == 403
     saved = await server.patch(route, headers=KEY, json=payload | {"default_instructions": "새 지침"})
     assert saved.json()["default_instructions"] == "새 지침"
     assert (await answer()).splitlines()[-1] == "새 지침"
     assert (await server.patch(route, headers=KEY, json=payload)).json()["default_instructions"] == "새 지침"
-    assert (await server.patch(route, headers=KEY, json=payload | {"default_instructions": "  "})).json()["default_instructions"] is None
+    assert (await server.patch(route, headers=KEY, json=payload | {"default_instructions": "  "})).json()["default_instructions"] == ""
     assert await answer() == "대화 지침"
 
     protected = console + "/first"
@@ -2501,14 +2497,14 @@ async def test_new_key_has_private_documents_before_first_session(server):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("instructions", [None, "직접 작성한 지침", ""])
-async def test_new_key_personal_instructions_include_shared_rules(server, instructions):
+async def test_new_key_separates_personal_instructions_from_policy(server, instructions):
     response = await server.post("/v1/admin/keys", headers=KEY, json={
         "purpose": "사용자 지정", "access": "both", **({} if instructions is None else {"default_instructions": instructions})})
     assert response.status_code == 201
     context = server.gateway.db.general_context
     owner = response.json()["owner_id"]
-    from app.general_context import ENGLISH_SHARED_RULES, KEY_DEFAULTS, INSTRUCTION_DOCUMENTS
-    expected = (KEY_DEFAULTS / "AGENTS.md").read_text() if instructions is None else seed_custom_instructions(instructions)
+    from app.general_context import SYSTEM_POLICY, ENGLISH_SHARED_RULES, KEY_DEFAULTS, INSTRUCTION_DOCUMENTS
+    expected = (KEY_DEFAULTS / "AGENTS.md").read_text() if instructions is None else instructions
     assert context.instructions(owner) == response.json()["default_instructions"] == expected
     for path in INSTRUCTION_DOCUMENTS:
         assert context.markdown(owner, path) == (KEY_DEFAULTS / path).read_text()
@@ -2524,16 +2520,16 @@ async def test_new_key_personal_instructions_include_shared_rules(server, instru
     from app.service import general_base_messages
     turn = dict(owner_id=owner, input=json.dumps("확인"), session_id="synthetic", ordinal=1)
     current, index, *_ = await server.gateway.general_context_for_turn(turn, use_tools=True)
-    core = context_guides.prepare(turn, current, [markdown_edit.SPEC])
+    core = context_guides.prepare(turn, SYSTEM_POLICY, [markdown_edit.SPEC])
     prompt = "".join(general_base_messages(
-        core, index + turn["_guide_index"], use_tools=True, **turn["document_context"]
+        current, index + turn["_guide_index"], system_policy=core, use_tools=True, **turn["document_context"]
     ).values())
     guide = context_guides.read(turn, dict(action="guide", scope="shared", paths=["web-search"]))
     plan_review = guide["guides"]["web-search"]
     assert "search_routes" in plan_review and "search_routes" not in core
     assert all((core + "\n" + plan_review).splitlines().count(rule) == 1 for rule in ENGLISH_SHARED_RULES)
     if instructions:
-        assert core.startswith(instructions)
+        assert instructions in prompt and instructions not in core
     assert "instructions/scheduling.md" in prompt and "instructions/notifications.md" in prompt
     paths = ["instructions/scheduling.md", "instructions/notifications.md"]
     results = document_ops.read_many(
@@ -2643,9 +2639,9 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
     try:
         for owner, original in originals.items():
             content = db.general_context.document_view(owner, "AGENTS.md")["content"]
-            assert content.startswith(original or "")
-            assert content.count(SHARED_HEADING) == 1
-            assert all(content.count(line) == 1 for line in SHARED_RULES)
+            from app.general_context import KEY_DEFAULTS
+            assert content == {"a": "나만의 문장  \n\n", "b": "", "c": (KEY_DEFAULTS / "AGENTS.md").read_text(),
+                               "d": "개인 지침\n\n"}[owner]
         assert db.general_context.markdown("a", "USER.md") == "나의 프로필"
         db.general_context.write_instructions("b", "적용 후 편집")
         db.general_context.write_instructions("c", "")
@@ -2655,28 +2651,8 @@ async def test_shared_rules_upgrade_existing_owners_once(tmp_path):
     try:
         assert db.general_context.instructions("b") == "적용 후 편집"
         assert db.general_context.instructions("c") == ""
-        from app import memory_language
-        from app.general_context import MEMORY_SEARCH_RULE, MEMORY_TOOL_ORDER_RULE, MEMORY_SECTION_RULE
-        prior = merge_shared_rules(originals["a"], (memory_language.RULE,), heading="## Memory save language")
-        from app.general_context import MOBILE_RULE, MOBILE_SCHEDULE_RULE
-        prior = merge_shared_rules(prior, (MOBILE_RULE,), heading="## Smartphone privacy")
-        prior = merge_shared_rules(prior, (MOBILE_SCHEDULE_RULE,), heading="## Smartphone privacy")
-        prior = merge_shared_rules(prior, (MEMORY_SEARCH_RULE,), heading="## Memory retrieval")
-        prior = merge_shared_rules(prior, (MEMORY_TOOL_ORDER_RULE,), heading="## Memory retrieval")
-        prior = merge_shared_rules(prior, (MEMORY_SECTION_RULE,), heading="## Memory retrieval")
-        from app.general_context import THREAD_RULE
-        prior = merge_shared_rules(prior, (THREAD_RULE,), heading="## Scope and authority")
-        from app.general_context import EXECUTION_SEARCH_RULE, COMBINED_SEARCH_RULE
-        prior = merge_shared_rules(prior, (EXECUTION_SEARCH_RULE,), heading="## Tools and schedules")
-        prior = merge_shared_rules(prior, (COMBINED_SEARCH_RULE,), heading="## Tools and schedules")
-        assert db.general_context.instructions("a") == merge_shared_rules(prior)
-        # Subsequent releases add only new rules and respect an earlier manual removal.
-        from app.general_context import SHARED_REVISIONS
-        first_revision = next(iter(SHARED_REVISIONS))
-        async with db.tx():
-            await db.run("DELETE FROM key_instruction_updates WHERE owner_id='b' AND revision=?", (first_revision,))
-            await db.apply_shared_instructions("b")
-        assert db.general_context.instructions("b") == "적용 후 편집\n\n" + SHARED_HEADING + "\n\n" + SHARED_RULES[0]
+        assert db.general_context.instructions("a") == "나만의 문장  \n\n"
+        assert await db.one("SELECT 1 FROM key_instruction_updates WHERE owner_id='d' AND revision='personal-agents-v1'")
         async with db.tx():
             await db.run("DELETE FROM clients WHERE owner_id='d'")
         assert not await db.one("SELECT 1 FROM key_instruction_updates WHERE owner_id='d'")
@@ -2696,7 +2672,7 @@ async def test_full_personal_instruction_budget_and_shared_rules(server):
     headers = {"Authorization": "Bearer " + key.json()["token"]}
     path = "/v1/settings/memory/documents/AGENTS.md"
     doc = (await server.get(path, headers=headers)).json()
-    assert doc["content"] == seed_custom_instructions(personal)
+    assert doc["content"] == personal
     assert "max_length" not in doc and "instruction_limit" not in key.json()
     assert "maxLength" not in markdown_edit.SPEC["inputSchema"]["properties"]["content"]
     owner = key.json()["owner_id"]

@@ -114,7 +114,7 @@ async def test_cookie_and_new_blank_session(server):
 async def test_card_restart_and_instructions(tmp_path):
     from app import keys, first_setup, context_guides, markdown_edit
     from app.general_context import (
-        MEMORY_SEARCH_REVISION, MEMORY_SEARCH_RULE, MEMORY_TOOL_ORDER_REVISION, MEMORY_TOOL_ORDER_RULE,
+        SYSTEM_POLICY, MEMORY_SEARCH_REVISION, MEMORY_SEARCH_RULE, MEMORY_TOOL_ORDER_REVISION, MEMORY_TOOL_ORDER_RULE,
         MEMORY_SECTION_REVISION, MEMORY_SECTION_RULE, MEMORY_GUIDE, THREAD_REVISION, THREAD_RULE, EXECUTION_SEARCH_RULE, COMBINED_SEARCH_RULE,
     )
     from app.store import Store
@@ -126,12 +126,12 @@ async def test_card_restart_and_instructions(tmp_path):
             async with db.tx():
                 owner,_ = await keys.issue(db, "test",default_instructions=custom)
                 saved[owner] = db.general_context.instructions(owner)
-                assert saved[owner].splitlines().count(MEMORY_SEARCH_RULE) == 1
-                assert saved[owner].splitlines().count(MEMORY_TOOL_ORDER_RULE) == 1
-                assert saved[owner].splitlines().count(MEMORY_SECTION_RULE) == 1
+                assert saved[owner].splitlines().count(MEMORY_SEARCH_RULE) == 0
+                assert saved[owner].splitlines().count(MEMORY_TOOL_ORDER_RULE) == 0
+                assert saved[owner].splitlines().count(MEMORY_SECTION_RULE) == 0
                 spec = markdown_edit.personal_spec(db.general_context, owner)
                 turn = dict(owner_id=owner, input='"test"')
-                core = context_guides.prepare(turn, saved[owner], [spec])
+                core = context_guides.prepare(turn, SYSTEM_POLICY, [spec])
                 assert MEMORY_SEARCH_RULE in core
                 assert core.splitlines().count(THREAD_RULE) == 1
                 assert core.splitlines().count(EXECUTION_SEARCH_RULE) == 1
@@ -141,6 +141,7 @@ async def test_card_restart_and_instructions(tmp_path):
                 await first_setup.save(db,owner,first_setup.Submission(name="나비"))
                 await keys.rotate(db,owner)
         async with db.tx():
+            await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision='personal-agents-v1'", (owner,))
             legacy = '- For remembered facts and preferences, search first with markdown_document(action=search, scope=shared, query=…, path=… if known). Use sufficient excerpts directly. Open the body only if excerpts are insufficient, the user asks for it, or the task needs original text for a procedure or edit. Apply this order before the general document-reading guidance.'
             old_guide = '- Search remembered facts and preferences with markdown_document(action=search, scope=shared, query=…, path=… if known). Use an excerpt directly when it establishes the answer or the needed value. Read the body when excerpts are insufficient, the user asks for it, or the task needs original text for a procedure or edit. A failed or incomplete search cannot establish absence.'
             custom_line = legacy + " 개인 추가 문구"
@@ -161,14 +162,14 @@ async def test_card_restart_and_instructions(tmp_path):
         await db.close()
         await db.open()
         upgraded = db.general_context.instructions(owner)
-        assert upgraded.startswith("기존 키의 개인 지침\r\n" + MEMORY_SEARCH_RULE + "\r\n" + custom_line)
+        assert upgraded.startswith("기존 키의 개인 지침\r\n" + custom_line)
         assert db.general_context.markdown(owner, MEMORY_GUIDE) == MEMORY_SEARCH_RULE + "\r\n개인 설명"
-        assert upgraded.splitlines().count(MEMORY_SEARCH_RULE) == 1
-        assert upgraded.splitlines().count(MEMORY_TOOL_ORDER_RULE) == 1
-        assert upgraded.splitlines().count(MEMORY_SECTION_RULE) == 1
-        assert upgraded.splitlines().count(THREAD_RULE) == 1
-        assert upgraded.splitlines().count(EXECUTION_SEARCH_RULE) == 1
-        assert upgraded.splitlines().count(COMBINED_SEARCH_RULE) == 1
+        assert upgraded.splitlines().count(MEMORY_SEARCH_RULE) == 0
+        assert upgraded.splitlines().count(MEMORY_TOOL_ORDER_RULE) == 0
+        assert upgraded.splitlines().count(MEMORY_SECTION_RULE) == 0
+        assert upgraded.splitlines().count(THREAD_RULE) == 0
+        assert upgraded.splitlines().count(EXECUTION_SEARCH_RULE) == 0
+        assert upgraded.splitlines().count(COMBINED_SEARCH_RULE) == 0
         saved[owner] = upgraded
         await db.close()
         await db.open()

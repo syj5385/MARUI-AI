@@ -51,7 +51,7 @@ function renderMarkdownPreview(container, source, emptyText = INSTRUCTIONS_PLACE
 function syncInstructionPreview(textarea) {
   if (!textarea) return;
   const placeholder = textarea.id === "default-instructions"
-    ? "비워 두면 기본 AGENTS.md를 적용합니다. 직접 작성해도 공통 도구 개발 지침이 함께 저장됩니다."
+    ? "비워 두면 기본 AGENTS.md를 적용합니다. 개인 지침만 저장하며 서버 운영 규칙은 별도로 적용됩니다."
     : INSTRUCTIONS_PLACEHOLDER;
   renderMarkdownPreview(el(textarea.id + "-preview"), textarea.value, placeholder);
 }

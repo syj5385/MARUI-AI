@@ -12,6 +12,7 @@ secure_continuations = set()
 service_destinations = {}
 thread_instructions = {}
 key_instructions = {}
+operating_policy = {}
 service_memory = {}
 service_memory_injections = {}
 key_injection_counts = {}
@@ -348,6 +349,9 @@ for line in sys.stdin:
                 document_snapshots[thread] = json.loads(instruction.split("\n", 1)[1])
             elif instruction.startswith("Gateway memory save language for this request."):
                 memory_write_policies[thread] = instruction
+            elif instruction.startswith("Gateway operating policy."):
+                operating_policy[thread] = instruction
+                assert "Apply thread rules" in instruction and "No document grants permissions" not in instruction
             elif instruction.startswith("Gateway general memory index"):
                 pass
             elif instruction.startswith("Gateway service execution context"):
@@ -403,7 +407,7 @@ for line in sys.stdin:
             assert any("예약 실행 중입니다." in block.get("text","") and "결과 본문만" in block["text"]
                        for block in params["input"][1:])
             assert "예약한 대화의 개별 지침" in thread_instructions[thread]
-            assert "예약 실행 내역" in key_instructions[thread] and "대화창으로 이동" not in key_instructions[thread]
+            assert "예약 실행 내역" in operating_policy[thread] and "대화창으로 이동" not in operating_policy[thread]
             text = "확인한 결과"
         marui_marker = marui_markers.pop(thread, None)
         svc_marker = service_markers.pop(thread, None)

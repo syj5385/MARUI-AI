@@ -159,7 +159,7 @@ async def test_default_personal_empty_and_restart(tmp_path):
         try:
             for owner in owners:
                 text=db.general_context.instructions(owner)
-                assert text.count("skill-management.md") == 1
+                assert "skill-management.md" not in text
                 guide = db.general_context.markdown(owner, "instructions/skill-management.md")
                 assert guide.count("tool_develop skill_list") == 1
             assert "내 개인 지침" in db.general_context.instructions(owners[1])

@@ -2,12 +2,12 @@
 import pytest
 
 from app import context_guides, markdown_edit as md, memory_language, reply_preferences, task_progress
-from app.general_context import AGENTS, KEY_DEFAULTS
+from app.general_context import SYSTEM_POLICY
 from app.service import general_base_messages
 from app.store import digest
 
 
-DEFAULTS = (KEY_DEFAULTS / AGENTS).read_text(encoding="utf-8")
+DEFAULTS = SYSTEM_POLICY
 RULES = {line: context_guides.RUNTIME_RULES[digest(line)] for line in DEFAULTS.splitlines()
          if digest(line) in context_guides.RUNTIME_RULES}
 TOOLS = [md.PERSONAL_SPEC, task_progress.SPEC]
@@ -26,7 +26,7 @@ def test_runtime_dedup_keeps_personal_edits_fences_and_stored_source():
     result = context_guides.prepare(ordinary_turn(), raw, TOOLS)
     assert result.endswith(edited + fenced)
     assert all(result.splitlines().count(line) == 1 for line in RULES)
-    assert (KEY_DEFAULTS / AGENTS).read_text(encoding="utf-8") == DEFAULTS
+    assert "개인 설정" not in SYSTEM_POLICY
     assert context_guides.prepare(ordinary_turn(), result, TOOLS) == result
     assert context_guides.prepare(ordinary_turn(), raw, []) == raw
     assert all(line in context_guides.prepare({}, DEFAULTS, TOOLS) for line in RULES)
@@ -48,7 +48,7 @@ def test_suppression_only_when_guidance_is_covered(missing, retained):
     for line, kind in RULES.items():
         assert (line in core.splitlines()) == (kind in retained)
     help_text = md.document_help(tools)
-    messages = general_base_messages(core, "", documents={}, catalog=[], document_help=help_text)
+    messages = general_base_messages("personal", "", system_policy=core, documents={}, catalog=[], document_help=help_text)
     model_view = help_text + "\n".join(messages.values())
     assert model_view.count(md.MEMORY_LOOKUP) == 1
     assert model_view.count(md.TOOL_DISCOVERY_ORDER) == 1

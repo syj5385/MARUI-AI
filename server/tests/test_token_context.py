@@ -164,7 +164,7 @@ async def test_topic_document_is_not_global(server):
     assert before==(root/"AGENTS.md").read_text()
     assert "표본용 선호 A931" not in (root/"USER.md").read_text()
     rule,=[line for line in c.SHARED_RULES if "preferences/주제.md" in line]
-    assert g.split(before)[0].count(rule)==1
+    assert rule not in before
 
 
 @pytest.mark.asyncio
@@ -243,7 +243,7 @@ async def test_existing_key_upgrade_preserves_personal_and_session(tmp_path):
     db=Store(tmp_path)
     await db.open()
     rule,=[r for r in c.SHARED_RULES if "preferences/주제.md" in r]
-    revision=next(k for k,v in c.SHARED_REVISIONS.items() if v==rule)
+    revision="personal-agents-v1"
     before={}
     try:
         async with db.tx():
@@ -267,13 +267,13 @@ async def test_existing_key_upgrade_preserves_personal_and_session(tmp_path):
         try:
             for owner,text in before.items():
                 body=db.general_context.instructions(owner)
-                assert body.count(rule)==1 and (not text or body.startswith(text))
+                assert rule not in body and (not text or body.startswith(text))
                 assert db.general_context.markdown(owner,"preferences/test.md")=="개인 원문"
                 assert (await db.one("SELECT instructions FROM sessions WHERE owner_id=?",(owner,)))["instructions"]=="session-only"
                 t=dict()
-                core=guides.prepare(t,body,[markdown_edit.SPEC])
-                assert core.count(rule)==1 and "session-only" not in core
-                assert all(s in core or any(s in part for part in t["_guides"].values()) for s in c.SHARED_RULES)
+                core=guides.prepare(t,c.SYSTEM_POLICY,[markdown_edit.SPEC])
+                assert core.count(c.THREAD_RULE)==1 and "session-only" not in core
+                assert all(s in core or any(s in part for part in t["_guides"].values()) for s in c.ENGLISH_SHARED_RULES)
                 if cycle==0:
                     async with db.tx():
                         await keys.rotate(db,owner)
@@ -350,7 +350,7 @@ async def test_batch_rule_once_preserves_existing_workspace(tmp_path):
             for i,personal in enumerate([None,"","별도 지침"]):
                 owner,_=await keys.issue(db,"test",default_instructions=personal)
                 ctx=db.general_context
-                assert ctx.instructions(owner).count(c.ENGLISH_BATCH_RULE)==1
+                assert c.ENGLISH_BATCH_RULE not in ctx.instructions(owner)
                 assert "## Choosing documents" in ctx.markdown(owner,c.MEMORY_GUIDE)
                 original = ("개인 문구  \n## 상세 지침을 읽는 기준\n\n나의 절차" if not i else personal)
                 ctx.write_instructions(owner,original)
@@ -370,8 +370,8 @@ async def test_batch_rule_once_preserves_existing_workspace(tmp_path):
             for owner,(original,i) in fixtures.items():
                 ctx=db.general_context
                 raw=ctx.instructions(owner)
-                assert raw==c.insert_batch_rule(original,"## 상세 지침을 읽는 기준",c.BATCH_RULE)
-                assert context_guides.prepare({},raw,[markdown_edit.SPEC]).count(c.BATCH_RULE)==1
+                assert raw == original
+                assert context_guides.prepare({},c.SYSTEM_POLICY,[markdown_edit.SPEC]).count(c.ENGLISH_BATCH_RULE)==1
                 guide=ctx.markdown(owner,c.MEMORY_GUIDE)
                 if i==1:
                     assert guide is None

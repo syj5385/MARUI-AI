@@ -137,7 +137,7 @@ const toolNotices = {
   approval_user_denied: "도구 실행 요청을 거부했습니다.",
   approval_timed_out: "승인 시간이 지나 도구 실행 요청이 만료됐습니다.",
   approval_unavailable: "이 도구의 권한 요청을 처리할 수 없습니다.",
-  general_agent_updated: "AGENTS.md의 공통 지침을 갱신했습니다.",
+  general_agent_updated: "AGENTS.md의 개인 지침을 갱신했습니다.",
   general_profile_updated: "USER.md의 사용자 정보를 갱신했습니다.",
   general_instruction_remembered: "Markdown 문서를 저장했습니다.",
   general_memory_invalid_format: "장기기억 저장 요청의 형식을 확인하지 못했습니다.",
