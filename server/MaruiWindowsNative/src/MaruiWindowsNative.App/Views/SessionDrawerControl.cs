@@ -301,6 +301,7 @@ public sealed class SessionDrawerControl : Border
             content.Children.Add(dot);
         }
         var title = Label(name, _app.Prefs.FontSize, active);
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.Margin = new Thickness(0, 0, 8, 0);
         content.Children.Add(title);
         var select = new Button { Content = content, Style = StyleFor("TrayMenuItemStyle"), ToolTip = name,
@@ -524,19 +525,11 @@ public sealed class SessionDrawerControl : Border
     private string? SimplePrompt(string title, string desc, string initial)
     {
         string? res = null;
-        var win = new Window
-        {
-            Title = title,
-            Width = 380,
-            SizeToContent = SizeToContent.Height,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Window.GetWindow(this),
-            Background = ThemeManager.ToBrush(_app.Theme.Current.BgBase)
-        };
-        var sp = new StackPanel { Margin = new Thickness(16) };
-        sp.Children.Add(new TextBlock { Text = desc, Foreground = ThemeManager.ToBrush(_app.Theme.Current.TextMuted), Margin = new Thickness(0, 0, 0, 8) });
-        var tb = new TextBox { Text = initial, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 12) };
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var sp = new StackPanel();
+        var win = MaruiDialog.Create(Window.GetWindow(this), title, sp, out var btns, 380);
+        sp.Children.Add(new TextBlock { Text = desc, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
+        var tb = new TextBox { Text = initial };
+        win.Loaded += (_, _) => { tb.Focus(); tb.SelectAll(); };
         var cancel = new Button { Content = "취소", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         var save = new Button { Content = "저장", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         cancel.Click += (_, _) => win.Close();
@@ -544,8 +537,7 @@ public sealed class SessionDrawerControl : Border
         btns.Children.Add(cancel);
         btns.Children.Add(save);
         sp.Children.Add(tb);
-        sp.Children.Add(btns);
-        win.Content = sp;
+        save.IsDefault = true;
         win.ShowDialog();
         return res;
     }

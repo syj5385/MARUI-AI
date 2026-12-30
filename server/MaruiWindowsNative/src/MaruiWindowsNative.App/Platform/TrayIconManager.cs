@@ -119,6 +119,8 @@ public sealed class TrayIconManager : IDisposable
         double iconCenterX = pt.X / scale;
         double iconCenterY = pt.Y / scale;
         var workArea = MonitorArea.WorkArea(screen);
+        popup.MaxWidth = Math.Max(1, workArea.Width - 12);
+        popup.MaxHeight = Math.Max(1, workArea.Height - 12);
 
         // Approximate tray icon bounding box centered on right-click point (24x24 DIP)
         // If click is on bottom taskbar, anchor top of icon right around taskbar top edge.
@@ -149,8 +151,7 @@ public sealed class TrayIconManager : IDisposable
                 workArea,
                 verticalGap: 4.0,
                 edgeMargin: 6.0);
-            popup.Left = exact.X;
-            popup.Top = exact.Y;
+            MonitorArea.Move(popup, exact, scale);
         }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 

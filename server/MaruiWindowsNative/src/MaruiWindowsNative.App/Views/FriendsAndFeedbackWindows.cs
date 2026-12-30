@@ -27,8 +27,13 @@ public sealed class FriendsPage : UserControl
 
         var root = new StackPanel { Margin = new Thickness(16) };
         root.Children.Add(_profile);
-        root.Children.Add(new TextBlock { Text = "친구 검색 및 요청", FontWeight = FontWeights.Bold,
-            Foreground = ThemeManager.ToBrush(app.Theme.Current.TextMain), Margin = new Thickness(0, 12, 0, 8) });
+        root.Children.Add(new TextBlock
+        {
+            Text = "친구 검색 및 요청",
+            FontWeight = FontWeights.Bold,
+            Foreground = ThemeManager.ToBrush(app.Theme.Current.TextMain),
+            Margin = new Thickness(0, 12, 0, 8)
+        });
         var searchRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var searchBtn = new Button { Content = "검색", Style = (Style)Application.Current.FindResource("PrimaryButtonStyle"), Margin = new Thickness(8, 0, 0, 0) };
         DockPanel.SetDock(searchBtn, Dock.Right);
@@ -61,8 +66,12 @@ public sealed class FriendsPage : UserControl
             var change = MaruiDialog.Button("변경 ›", () => MarkdownView.OpenExternalUrl(_app.Gateway.KeysUrl));
             DockPanel.SetDock(change, Dock.Right);
             _profile.Children.Add(change);
-            _profile.Children.Add(new TextBlock { Text = $"내 표시 이름   {Str(me, "display_name", Str(me, "owner_id"))}\n관리자 키 페이지에서 변경 가능",
-                TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMain) });
+            _profile.Children.Add(new TextBlock
+            {
+                Text = $"내 표시 이름   {Str(me, "display_name", Str(me, "owner_id"))}\n관리자 키 페이지에서 변경 가능",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = ThemeManager.ToBrush(t.TextMain)
+            });
             var incoming = Rows(data, "incoming");
             var outgoing = Rows(data, "outgoing");
             _body.Children.Add(new TextBlock { Text = "친구 요청", FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMain) });
@@ -76,8 +85,11 @@ public sealed class FriendsPage : UserControl
                 list.Children.Clear();
                 foreach (Button tab in tabs.Children) tab.FontWeight = Equals(tab.Tag, sent) ? FontWeights.Bold : FontWeights.Normal;
                 var requests = sent ? outgoing : incoming;
-                if (requests.Count == 0) list.Children.Add(new TextBlock { Text = sent ? "보낸 친구 요청이 없습니다." : "받은 친구 요청이 없습니다.",
-                    Foreground = ThemeManager.ToBrush(t.TextMuted) });
+                if (requests.Count == 0) list.Children.Add(new TextBlock
+                {
+                    Text = sent ? "보낸 친구 요청이 없습니다." : "받은 친구 요청이 없습니다.",
+                    Foreground = ThemeManager.ToBrush(t.TextMuted)
+                });
                 foreach (var req in requests)
                 {
                     var id = Str(req, "friendship_id");
@@ -91,9 +103,13 @@ public sealed class FriendsPage : UserControl
                         DockPanel.SetDock(accept, Dock.Right);
                         row.Children.Add(accept);
                     }
-                    row.Children.Add(new TextBlock { Text = Str(req, sent ? "target_name" : "requester_name"),
-                        TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
-                        Foreground = ThemeManager.ToBrush(t.TextMain) });
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = Str(req, sent ? "target_name" : "requester_name"),
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = ThemeManager.ToBrush(t.TextMain)
+                    });
                     list.Children.Add(row);
                 }
             }
@@ -230,6 +246,8 @@ public sealed class ImprovementsPage : UserControl
     private readonly App _app;
     private readonly StackPanel _listHost;
 
+    public event Action? WriteRequested;
+    private int _generation;
     public ImprovementsPage(App app)
     {
         _app = app;
@@ -238,16 +256,16 @@ public sealed class ImprovementsPage : UserControl
         Background = ThemeManager.ToBrush(app.Theme.Current.BgBase);
 
         var dock = new DockPanel { Margin = new Thickness(16) };
-        var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var topBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         var writeBtn = new Button { Content = "개선 요구 작성", Style = (Style)Application.Current.FindResource("PrimaryButtonStyle") };
-        writeBtn.Click += (_, _) => OpenWriteDialog();
+        writeBtn.Click += (_, _) => WriteRequested?.Invoke();
         var refreshBtn = new Button { Content = "새로고침", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Margin = new Thickness(0, 0, 8, 0) };
         refreshBtn.Click += async (_, _) => await LoadAsync();
         DockPanel.SetDock(writeBtn, Dock.Right);
         DockPanel.SetDock(refreshBtn, Dock.Right);
         topBar.Children.Add(writeBtn);
         topBar.Children.Add(refreshBtn);
-        topBar.Children.Add(new TextBlock { Text = "공유 개선 요구사항 (개인정보·키 입력 금지)", VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(app.Theme.Current.TextMuted) });
+        topBar.Children.Add(new TextBlock { Text = "모든 Gateway 키에 공개 · 최신순", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(app.Theme.Current.TextMuted) });
         DockPanel.SetDock(topBar, Dock.Top);
         dock.Children.Add(topBar);
 
@@ -257,13 +275,15 @@ public sealed class ImprovementsPage : UserControl
         Loaded += async (_, _) => await LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(long before = 0)
     {
-        _listHost.Children.Clear();
+        int version = ++_generation;
+        if (before == 0) _listHost.Children.Clear();
         var t = _app.Theme.Current;
         try
         {
-            var res = await _app.Gateway.GetAsync(GatewayClient.ImprovementsPath);
+            var res = await _app.Gateway.GetAsync(GatewayClient.ImprovementsPath + (before == 0 ? "" : "?before=" + before));
+            if (version != _generation) return;
             var items = Rows(res, "items");
             if (items.Count == 0) items = Rows(res, "data");
             foreach (var item in items)
@@ -278,10 +298,18 @@ public sealed class ImprovementsPage : UserControl
                     Margin = new Thickness(0, 0, 0, 8)
                 };
                 var sp = new StackPanel();
-                sp.Children.Add(new TextBlock { Text = $"#{Str(item, "id")} · {Str(item, "created_at")}", FontSize = 11.5, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+                var stamp = Long(item, "created_at") is > 0 and var seconds ? DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime().ToString("g") : Str(item, "created_at");
+                sp.Children.Add(new TextBlock { Text = $"#{Str(item, "id")} · {stamp}", FontSize = 11.5, Foreground = ThemeManager.ToBrush(t.TextMuted) });
                 sp.Children.Add(new TextBlock { Text = Str(item, "content"), TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMain), Margin = new Thickness(0, 4, 0, 0) });
                 card.Child = sp;
                 _listHost.Children.Add(card);
+            }
+            if (items.Count == 0 && before == 0) _listHost.Children.Add(new TextBlock { Text = "아직 등록된 개선 요구사항이 없습니다." });
+            if (Long(res, "next_before") is > 0 and var cursor)
+            {
+                var more = MaruiDialog.Button("더 보기", () => { });
+                more.Click += async (_, _) => { _listHost.Children.Remove(more); await LoadAsync(cursor); };
+                _listHost.Children.Add(more);
             }
         }
         catch (Exception ex)
@@ -290,43 +318,6 @@ public sealed class ImprovementsPage : UserControl
         }
     }
 
-    private void OpenWriteDialog()
-    {
-        var win = new Window
-        {
-            Title = "개선 요구 작성 (최대 1,000자)",
-            Width = 460,
-            Height = 320,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Window.GetWindow(this),
-            Background = ThemeManager.ToBrush(_app.Theme.Current.BgBase)
-        };
-        var dock = new DockPanel { Margin = new Thickness(16) };
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
-        var cancel = new Button { Content = "취소", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-        var submit = new Button { Content = "등록", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-        var box = new TextBox { MaxLength = 1000, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(10), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        cancel.Click += (_, _) => win.Close();
-        var requestId = Guid.NewGuid().ToString("D");
-        submit.Click += async (_, _) =>
-        {
-            if (string.IsNullOrWhiteSpace(box.Text)) return;
-            try
-            {
-                await _app.Gateway.PostAsync(GatewayClient.ImprovementsPath, Obj("content", box.Text.Trim(), "request_id", requestId));
-                win.Close();
-                await LoadAsync();
-            }
-            catch (Exception ex) { MaruiDialog.Show("등록 실패: " + ex.Message); }
-        };
-        btns.Children.Add(cancel);
-        btns.Children.Add(submit);
-        DockPanel.SetDock(btns, Dock.Bottom);
-        dock.Children.Add(btns);
-        dock.Children.Add(box);
-        win.Content = dock;
-        win.ShowDialog();
-    }
 }
 
 public sealed class UpdatesWindow : Window

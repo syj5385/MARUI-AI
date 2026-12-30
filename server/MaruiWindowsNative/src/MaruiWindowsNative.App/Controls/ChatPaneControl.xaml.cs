@@ -49,7 +49,11 @@ public partial class ChatPaneControl : UserControl
     private readonly Dictionary<string, (string Text, LocalAttachment[] Files)> _sessionDrafts = new();
     private readonly List<(string Text, List<LocalAttachment> Files, string? Parent)> _failedDrafts = new();
     private int _attachmentLimitMib = 500;
-    public void SetAttachmentLimit(int mib) => _attachmentLimitMib = mib;
+    public void SetAttachmentLimit(int mib)
+    {
+        _attachmentLimitMib = mib;
+        RenderPendingFiles();
+    }
     private string? _lastDismissedTurnId;
     private DispatcherTimer? _undoTimer;
     private int _loadGeneration;
@@ -123,6 +127,7 @@ public partial class ChatPaneControl : UserControl
 
     private void UpdateWidths()
     {
+        if (FileScroll != null && ActualHeight > 0) FileScroll.MaxHeight = Math.Min(160, ActualHeight / 4);
         double limit = ContentLimit;
         foreach (var item in _sizedItems)
         {
@@ -169,6 +174,7 @@ public partial class ChatPaneControl : UserControl
         _followUpDrafts.Clear();
         _expandedOriginals.Clear();
         _expandedUsage.Clear();
+        _expandedDownloads.Clear();
         _collapsedTopics.Clear();
         _turns.Clear();
         _workHistoryByTurn.Clear();
@@ -206,12 +212,22 @@ public partial class ChatPaneControl : UserControl
         RenderHomeOverlay();
     }
 
+    internal void SetModelDefaults(JsonObject settings)
+    {
+        if(CurrentSessionId.Length>0)return;
+        _selectedModel=_availableModels.FirstOrDefault(m=>Str(m,"id")==Str(settings,"default_model")&&Str(m,"backend")==Str(settings,"default_backend"))
+            ?? _availableModels.FirstOrDefault();
+        _selectedReasoning=Str(settings,"default_reasoning_effort");
+        UpdateModelButtonLabel();
+    }
+
     private void SwitchDraft(string sessionId)
     {
         if (sessionId == CurrentSessionId) return;
         if (PromptBox.Text.Length > 0 || _pendingFiles.Count > 0)
             _sessionDrafts[CurrentSessionId] = (PromptBox.Text, _pendingFiles.ToArray());
         _pendingFiles.Clear();
+        _showFiles = false;
         PromptBox.Clear();
         if (_sessionDrafts.Remove(sessionId, out var draft))
         {
@@ -1001,16 +1017,8 @@ public partial class ChatPaneControl : UserControl
     private void OpenEditChipDialog(IntentTopicGroup group)
     {
         var t = _app.Theme.Current;
-        var win = new Window
-        {
-            Title = "요청 칩 편집",
-            Width = 440,
-            SizeToContent = SizeToContent.Height,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Window.GetWindow(this),
-            Background = ThemeManager.ToBrush(t.BgBase)
-        };
-        var root = new StackPanel { Margin = new Thickness(18) };
+        var root = new StackPanel();
+        var win = MaruiDialog.Create(Window.GetWindow(this), "요청 칩 편집", root, out var actions, 440);
         var color = RgbColor.Parse(_app.Prefs.ChipColor);
         var ink = ThemeCatalog.CalculateLuminance(color) > .18 ? Brushes.Black : Brushes.White;
         var previewText = ChipTitle("", ink);
@@ -1042,7 +1050,6 @@ public partial class ChatPaneControl : UserControl
         foreach (var box in keywordBoxes) box.TextChanged += (_, _) => UpdatePreview();
         UpdatePreview();
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var restoreBtn = new Button { Content = "원문 복원", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         var cancelBtn = new Button { Content = "취소", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         var saveBtn = new Button { Content = "저장", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
@@ -1056,6 +1063,12 @@ public partial class ChatPaneControl : UserControl
         saveBtn.Click += async (_, _) =>
         {
             var kws = Keywords();
+            if (titleBox.Text.Trim().EnumerateRunes().Count() is 0 or >40 || kws.Any(k=>k.EnumerateRunes().Count()>16))
+            {
+                countLabel.Text="제목은 1~40자, 키워드는 각각 16자까지 입력하세요.";
+                countLabel.TextWrapping=TextWrapping.Wrap;
+                return;
+            }
             saveBtn.IsEnabled = false;
             try
             {
@@ -1081,8 +1094,7 @@ public partial class ChatPaneControl : UserControl
         root.Children.Add(new TextBlock { Text = "키워드 (선택 · 최대 2개, 각 16자)", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
         foreach (var box in keywordBoxes) root.Children.Add(box);
         root.Children.Add(countLabel);
-        root.Children.Add(actions);
-        win.Content = root;
+        win.Loaded += (_, _) => { titleBox.Focus(); titleBox.SelectAll(); };
         win.ShowDialog();
     }
 
@@ -1346,6 +1358,7 @@ public partial class ChatPaneControl : UserControl
                     htmlCard.NoticeRequested += msg => NoticeRequested?.Invoke(msg);
                     _htmlCards.Add(key, htmlCard);
                 }
+                if (cardIndex == 1) htmlCard.UpdateFiles(downloadFiles);
                 cards.Children.Add(htmlCard);
             }
             else if (previewKind is "video" or "audio")
@@ -1369,7 +1382,7 @@ public partial class ChatPaneControl : UserControl
         foreach (var img in Rows(output, "images"))
             cards.Children.Add(BuildImageThumbnail(img, maxWidth * 0.65));
 
-        if (cardIndex == 0 && downloadFiles.Count > 0) AddDownloads(cards, downloadFiles);
+        if (cardIndex == 0 && downloadFiles.Count > 0) AddDownloads(cards, downloadFiles, "turn:" + tid);
         AddTurnActions(cards, turn);
         // Approval cards
         foreach (var appr in Rows(turn, "approvals"))
@@ -1927,7 +1940,7 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
-    private void AddPreparedAttachment(LocalAttachment att)
+    internal void AddPreparedAttachment(LocalAttachment att)
     {
         long total = _pendingFiles.Sum(f => f.EffectiveBytes) + att.EffectiveBytes;
         if (total > ((long)_attachmentLimitMib << 20))
@@ -1944,24 +1957,23 @@ public partial class ChatPaneControl : UserControl
     private void RenderPendingFiles()
     {
         AttachmentsHost.Children.Clear();
-        if (_pendingFiles.Count >= 3)
-        {
-            AttachmentsHost.Children.Add(MaruiDialog.Button($"첨부 파일 {_pendingFiles.Count}개 " + (_showFiles ? "접기" : "펼치기"), () =>
-            {
-                _showFiles = !_showFiles;
-                RenderPendingFiles();
-            }));
-            if (!_showFiles) return;
-        }
+        int count = _pendingFiles.Count;
+        FileSummary.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (count <= 3) _showFiles = false;
+        var total = _pendingFiles.Sum(f => f.EffectiveBytes);
+        FileUsage.Text = $"{count}개 · {total / 1048576d:F2} MB / {_attachmentLimitMib} MB";
+        FileUsage.SetResourceReference(TextBlock.ForegroundProperty,
+            total > ((long)_attachmentLimitMib << 20) ? "DangerBrush" : "TextMutedBrush");
+        FileScroll.MaxHeight = Math.Min(160, ActualHeight > 0 ? ActualHeight / 4 : 160);
         var t = _app.Theme.Current;
-        for (int i = 0; i < _pendingFiles.Count; i++)
+        int visible = count > 3 && !_showFiles ? 1 : count;
+        for (int i = 0; i < visible; i++)
         {
-            int idx = i;
             var f = _pendingFiles[i];
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(new TextBlock
             {
-                Text = $"{f.Name} ({FormatBytes(f.EffectiveBytes)})", MaxWidth = 210, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = f.Name, ToolTip = $"{f.Name} · {FormatBytes(f.EffectiveBytes)}", MaxWidth = 185, TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = ThemeManager.ToBrush(t.TextMain),
                 FontSize = 11.5,
                 VerticalAlignment = VerticalAlignment.Center
@@ -1973,7 +1985,8 @@ public partial class ChatPaneControl : UserControl
                 FontSize = 11,
                 Padding = new Thickness(6, 0, 2, 0)
             };
-            rm.Click += (_, _) => { _pendingFiles.RemoveAt(idx); RenderPendingFiles(); };
+            System.Windows.Automation.AutomationProperties.SetName(rm, f.Name + " 첨부 해제");
+            rm.Click += (_, _) => { if (_pendingFiles.Remove(f)) RenderPendingFiles(); };
             row.Children.Add(rm);
             AttachmentsHost.Children.Add(new Border
             {
@@ -1985,6 +1998,17 @@ public partial class ChatPaneControl : UserControl
                 Margin = new Thickness(0, 0, 6, 4),
                 Child = row
             });
+        }
+        if (count > 3)
+        {
+            var toggle = MaruiDialog.Button(_showFiles ? "접기" : $"+{count-1}", () =>
+            {
+                _showFiles = !_showFiles;
+                RenderPendingFiles();
+                FileScroll.ScrollToTop();
+            });
+            toggle.ToolTip = _showFiles ? "첨부 파일 접기" : $"나머지 {count-1}개 펼치기";
+            AttachmentsHost.Children.Add(toggle);
         }
     }
 
@@ -2236,19 +2260,10 @@ public partial class ChatPaneControl : UserControl
     {
         var t = _app.Theme.Current;
         string? result = null;
-        var win = new Window
-        {
-            Title = title,
-            Width = 400,
-            SizeToContent = SizeToContent.Height,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Window.GetWindow(this),
-            Background = ThemeManager.ToBrush(t.BgBase)
-        };
-        var panel = new StackPanel { Margin = new Thickness(16) };
+        var panel = new StackPanel();
+        var win = MaruiDialog.Create(Window.GetWindow(this), title, panel, out var row, 400);
         panel.Children.Add(new TextBlock { Text = description, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap });
         var tb = new TextBox { Text = initial, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 12) };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var cancel = new Button { Content = "취소", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         var ok = new Button { Content = "저장", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         cancel.Click += (_, _) => win.Close();
@@ -2256,8 +2271,8 @@ public partial class ChatPaneControl : UserControl
         row.Children.Add(cancel);
         row.Children.Add(ok);
         panel.Children.Add(tb);
-        panel.Children.Add(row);
-        win.Content = panel;
+        ok.IsDefault = true;
+        win.Loaded += (_,_) => { tb.Focus(); tb.SelectAll(); };
         win.ShowDialog();
         return result;
     }

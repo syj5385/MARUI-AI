@@ -15,7 +15,16 @@ public sealed class TrayNotificationPresenter : IDisposable
 
     public event Action<string, string>? NotificationActivated;
 
-    public TrayNotificationPresenter() => SystemParameters.StaticPropertyChanged += OnWorkAreaChanged;
+    public TrayNotificationPresenter()
+    {
+        SystemParameters.StaticPropertyChanged += OnWorkAreaChanged;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
+    }
+
+    private void OnDisplaysChanged(object? sender, EventArgs args)
+    {
+        if (!_disposed) Application.Current?.Dispatcher.InvokeAsync(Arrange);
+    }
 
     public void Show(NotificationItem item)
     {
@@ -37,27 +46,30 @@ public sealed class TrayNotificationPresenter : IDisposable
     private void Arrange()
     {
         if (_disposed) return;
-        var area = SystemParameters.WorkArea;
-        const double gap = 6;
-        double bottom = area.Bottom - gap;
-        void Position(TrayNotificationWindow card)
+        var screen = MonitorArea.ForWindow(Application.Current.MainWindow);
+        var area = MonitorArea.WorkArea(screen);
+        var scale = MonitorArea.Scale(screen);
+        int slots = Math.Clamp((int)((area.Height-12)/TrayNotificationWindow.CardHeight),1,3);
+        int count = Math.Max(_visible.Count, Math.Min(slots,_visible.Count + _pending.Count));
+        void Position(TrayNotificationWindow card, int index)
         {
-            card.Width = Math.Min(TrayNotificationWindow.CardWidth, Math.Max(1, area.Width - 2 * gap));
-            card.Left = area.Right - gap - card.Width;
-            card.Top = Math.Max(area.Top, bottom - card.Height);
-            bottom = card.Top;
+            var bounds = TrayAnchorCalculator.NotificationBounds(area,index,count,
+                TrayNotificationWindow.CardWidth,TrayNotificationWindow.CardHeight);
+            card.Width = bounds.Width;
+            card.Height = bounds.Height;
+            MonitorArea.Move(card,new PointD(bounds.Left,bounds.Top),scale);
         }
-        foreach (var card in _visible) Position(card);
-        while (_pending.Count > 0 && _visible.Count < 3)
+        for(int i=0;i<_visible.Count;i++)Position(_visible[i],i);
+        while (_pending.Count > 0 && _visible.Count < slots)
         {
-            if (_visible.Count > 0 && bottom - TrayNotificationWindow.CardHeight < area.Top) break;
             var item = _pending.Dequeue();
             var next = new TrayNotificationWindow(item);
-            Position(next);
+            Position(next, _visible.Count);
             next.OpenRequested += Open;
             next.Closed += OnClosed;
             _visible.Add(next);
             next.Show();
+            Position(next, _visible.Count-1);
             if (item.Sound) System.Media.SystemSounds.Asterisk.Play();
         }
     }
@@ -91,6 +103,7 @@ public sealed class TrayNotificationPresenter : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         SystemParameters.StaticPropertyChanged -= OnWorkAreaChanged;
         ClearAll();
     }

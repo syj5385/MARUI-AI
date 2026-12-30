@@ -10,6 +10,38 @@
 - Added an opt-in preview response to the existing session upload route. It checks membership, serves PDF and audio, shows the first stored video frame and uses the restricted reader for document text and archive listings. Text is limited to 250,000 characters. Opaque files do not trigger downloads.
 - Checked access isolation, original downloads, PDF and text responses, document and archive previews, Chromium at four widths, Android tests, lint and debug assembly, and Windows cross-compilation. Physical devices and built-in browser PDF rendering were not tested. Reviewed agent guidance and tools. No model, prompt, key or session instruction changes were needed.
 
+### Windows phase 7 · Verify settings flows and protect concurrent changes
+
+- Settings keep edited notification values available for retry. Saving merges edited fields into the latest settings. Vault search shows compact rows with account-specific edit and delete actions.
+- Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
+
+### Windows phase 8 · Align chat attachments and preserve preview state
+
+- Up to three draft files stay visible. For larger drafts use the +N button to see the rest. A single 첨부 파일 button expands downloads below each visualization. Duplicate names show their order. Chip editing and chat renaming use themed dialogs.
+- Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
+
+### Windows phase 9 · Improve monitor-aware tray placement and desktop navigation
+
+- Tray notifications follow the main window monitor. Use arrow keys and Home or End in the tray menu. Dialogs use the owner display for sizing.
+- Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
+
+### Windows phase 10 · Align display controls, preview tiles and runner status
+
+- Group the three bundled licenses under 글꼴 라이선스. Match the Android font sample and draw one segment per execution slot, up to 720 segments.
+
+- Adjust card width in 1% steps and preview card text and chip colors. Choose a theme by keyboard or mouse. Combine SDK category buttons with search. Tool Runner separates slot usage and queue statistics. The attachment limit saves on slider release and rolls back on failure.
+- Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
+
+### Windows settings detail pages
+
+- The skill library now has a single tab strip, file previews, review pages and SDK search. Schedule forms use a fixed save footer. Shared alert settings save together, while PC reception stays local. Calendar, inbox, feedback and most settings confirmations stay in the app.
+- General settings use the available model effort levels. Storage distinguishes file cleanup from deletion. Screen checks use synthetic data on the Windows runner. No server, model prompt or agent tool behavior changed.
+
+### Windows settings navigation and management
+
+- Settings adapt at 640 DIPs. Task Runner separates status, files and usage. Tool Runner displays slot availability and queue age. Secret 및 Key separates credentials, connections and usage with in-panel editors.
+- These changes use existing Gateway contracts. Model guidance and tool descriptions are unchanged.
+
 ### Intent chip filenames and shared chat notes
 
 - Halved filename text inside expanded request chips on web, native Android and Windows. The file order, underlines, save actions, messenger messages and follow-up sizes are unchanged.

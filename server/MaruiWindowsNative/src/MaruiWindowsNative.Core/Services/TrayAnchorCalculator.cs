@@ -16,9 +16,14 @@ public static class TrayAnchorCalculator
 {
     public static RectD RestoreWindow(RectD saved, IReadOnlyList<RectD> screens, RectD primary)
     {
-        var area = screens.FirstOrDefault(screen =>
-            Math.Min(screen.Right, saved.Right) - Math.Max(screen.Left, saved.Left) >= 96 &&
-            saved.Top >= screen.Top && saved.Top + 36 <= screen.Bottom);
+        // A straddling window belongs on the display which showed most of it.
+        var area = screens.Where(screen =>
+                Math.Min(screen.Right, saved.Right) - Math.Max(screen.Left, saved.Left) >= 96 &&
+                saved.Top >= screen.Top && saved.Top + 36 <= screen.Bottom)
+            .OrderByDescending(screen =>
+                (Math.Min(screen.Right, saved.Right) - Math.Max(screen.Left, saved.Left)) *
+                (Math.Min(screen.Bottom, saved.Bottom) - saved.Top))
+            .FirstOrDefault();
         bool missing = area.Width <= 0 || area.Height <= 0;
         if (missing) area = primary;
         var width = Math.Min(saved.Width, area.Width);
@@ -27,6 +32,15 @@ public static class TrayAnchorCalculator
             missing ? area.Left + (area.Width - width) / 2 : Math.Clamp(saved.Left, area.Left, area.Right - width),
             missing ? area.Top + (area.Height - height) / 2 : Math.Clamp(saved.Top, area.Top, area.Bottom - height),
             width, height);
+    }
+
+    public static RectD NotificationBounds(RectD area, int index, int count, double width, double height)
+    {
+        if (count < 1 || index < 0 || index >= count) throw new ArgumentOutOfRangeException(nameof(index));
+        var gap = Math.Min(6d, Math.Min(area.Width, area.Height) / 8);
+        width = Math.Min(width, area.Width - 2 * gap);
+        height = Math.Min(height, Math.Floor((area.Height - 2 * gap) / count));
+        return new RectD(area.Right - gap - width, area.Bottom - gap - (index + 1) * height, width, height);
     }
 
     public static PointD ComputePopupTopLeft(

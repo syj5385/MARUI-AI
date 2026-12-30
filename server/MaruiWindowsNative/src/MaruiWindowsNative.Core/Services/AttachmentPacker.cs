@@ -9,6 +9,7 @@ public sealed class LocalAttachment
 {
     public required string Name { get; init; }
     public required string Kind { get; init; }
+    public byte[]? Bytes { get; init; }
     public string? FilePath { get; init; }
     public long SizeBytes { get; init; }
     public List<byte[]>? JpegFrames { get; init; }
@@ -76,6 +77,11 @@ public static partial class AttachmentPacker
                     "name", item.Name,
                     "source_size", item.EffectiveBytes,
                     "frame_sizes", frameSizes));
+            }
+            else if (item.Bytes is { } bytes)
+            {
+                parts.Add(() => new MemoryStream(bytes, writable: false));
+                headerFiles.Add(Obj("name",item.Name,"kind",item.Kind,"binary_size",bytes.Length));
             }
             else if (!string.IsNullOrEmpty(item.FilePath))
             {

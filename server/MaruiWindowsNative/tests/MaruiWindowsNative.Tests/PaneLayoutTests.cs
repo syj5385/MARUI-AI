@@ -5,6 +5,45 @@ namespace MaruiWindowsNative.Tests;
 
 public class PaneLayoutTests
 {
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(2.0)]
+    public void TrayStacksStayOnTheChosenMonitor(double scale)
+    {
+        foreach (var (x,y,w,h) in new[]{(-1920,40,1920,1040),(0,-1200,1920,1160),(2560,0,1080,1880),(0,0,640,480)})
+        {
+            var area = new RectD(x/scale,y/scale,w/scale,h/scale);
+            double bottom=area.Bottom;
+            for(int i=0;i<3;i++)
+            {
+                var box=TrayAnchorCalculator.NotificationBounds(area,i,3,376,144);
+                Assert.InRange(box.Left,area.Left,area.Right);
+                Assert.InRange(box.Top,area.Top,area.Bottom);
+                Assert.True(box.Right<=area.Right && box.Bottom<=bottom);
+                Assert.True(box.Width>0 && box.Height>0);
+                bottom=box.Top;
+            }
+            foreach (var icon in new[]{new RectD(area.Left,area.Top-24,24,24),new RectD(area.Right-24,area.Bottom,24,24)})
+            {
+                var pos=TrayAnchorCalculator.ComputePopupTopLeft(icon,248,220,area);
+                Assert.InRange(pos.X,area.Left,area.Right-248);
+                Assert.InRange(pos.Y,area.Top,area.Bottom-220);
+            }
+        }
+    }
+
+    [Fact]
+    public void RestoreChoosesLargestOverlapRegardlessOfMonitorOrder()
+    {
+        var left=new RectD(-1280,0,1280,920);
+        var right=new RectD(0,0,1920,1040);
+        var old=new RectD(-130,80,900,700);
+        foreach(var screens in new[]{new[]{left,right},new[]{right,left}})
+            Assert.Equal(new RectD(0,80,900,700),TrayAnchorCalculator.RestoreWindow(old,screens,right));
+    }
+
     [Fact]
     public void HeaderFollowsTravelAndReversesBeforeReachingTheTop()
     {
