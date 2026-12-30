@@ -207,7 +207,7 @@ public sealed class SettingsWindow : Window
         };
         logoutBtn.Click += (_, _) =>
         {
-            if (MessageBox.Show("이 PC에 저장된 Gateway 키를 해제하고 로그아웃할까요?", "로그아웃", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            if (MaruiDialog.Show("이 PC에 저장된 Gateway 키를 해제하고 로그아웃할까요?", "로그아웃", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
                 Close();
                 LogoutRequested?.Invoke();
@@ -292,9 +292,9 @@ public sealed class SettingsWindow : Window
                             "auxiliary_model", aux is null ? null : Str(aux, "id"),
                             "auxiliary_reasoning_effort", aux is null ? null : auxEffortCombo.SelectedItem);
                         await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath, body);
-                        MessageBox.Show("일반 설정을 저장했습니다.", "저장 완료");
+                        MaruiDialog.Show("일반 설정을 저장했습니다.", "저장 완료");
                     }
-                    catch (Exception ex) { MessageBox.Show("저장 실패: " + ex.Message); }
+                    catch (Exception ex) { MaruiDialog.Show("저장 실패: " + ex.Message); }
                 };
 
                 sp.Children.Add(MakeCard(t, "기본 주 모델 및 보조 모델",
@@ -336,7 +336,7 @@ public sealed class SettingsWindow : Window
                 var clearCache = new Button { Content = "서버 캐시 비우기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger) };
                 clearCache.Click += async (_, _) =>
                 {
-                    if (MessageBox.Show("서버 응답 캐시와 임시 색인을 비울까요?", "캐시 비우기", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    if (MaruiDialog.Show("서버 응답 캐시와 임시 색인을 비울까요?", "캐시 비우기", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                     {
                         await _app.Gateway.PostAsync(GatewayClient.StoragePath, Obj("action", "cache", "confirm", true));
                         _app.ImageCache.ClearAll();
@@ -374,7 +374,7 @@ public sealed class SettingsWindow : Window
                 langCombo.SelectedIndex = Str(cfg, "memory_write_language") == "conversation" ? 1 : 0;
                 saveLang.IsEnabled = true;
             }
-            catch (Exception ex) { MessageBox.Show("설정 조회 실패: " + ex.Message); }
+            catch (Exception ex) { MaruiDialog.Show("설정 조회 실패: " + ex.Message); }
         });
         saveLang.Click += async (_, _) =>
         {
@@ -382,9 +382,9 @@ public sealed class SettingsWindow : Window
             try
             {
                 await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath + "/memory-language", Obj("memory_write_language", lang));
-                MessageBox.Show("새 기억 저장 언어를 저장했습니다.");
+                MaruiDialog.Show("새 기억 저장 언어를 저장했습니다.");
             }
-            catch (Exception ex) { MessageBox.Show("저장 실패: " + ex.Message); }
+            catch (Exception ex) { MaruiDialog.Show("저장 실패: " + ex.Message); }
         };
 
         sp.Children.Add(MakeCard(t, "새 기억 저장 언어",
@@ -457,7 +457,7 @@ public sealed class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show("문서를 열지 못했습니다: " + ex.Message);
+            MaruiDialog.Show("문서를 열지 못했습니다: " + ex.Message);
         }
     }
 
@@ -554,7 +554,7 @@ public sealed class SettingsWindow : Window
                         var next = cfg.DeepClone().AsObject();
                         next[key] = cb.IsChecked == true;
                         try { cfg = await _app.Gateway.PutAsync(GatewayClient.AutomationPath + "/settings?keep_web_push=true", next); }
-                        catch (Exception ex) { cb.IsChecked = Bool(cfg, key, def); MessageBox.Show("저장 실패: " + ex.Message); }
+                        catch (Exception ex) { cb.IsChecked = Bool(cfg, key, def); MaruiDialog.Show("저장 실패: " + ex.Message); }
                         finally { serverBox.IsEnabled = true; }
                     };
                     serverBox.Children.Add(cb);
@@ -654,7 +654,7 @@ public sealed class SettingsWindow : Window
             if (!string.IsNullOrEmpty(lic))
             {
                 var licBtn = new Button { Content = $"{fontName} 라이선스 보기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, -4, 0, 8) };
-                licBtn.Click += (_, _) => MessageBox.Show(lic[..Math.Min(lic.Length, 1500)], $"{fontName} SIL OFL 라이선스");
+                licBtn.Click += (_, _) => MaruiDialog.Show(lic, $"{fontName} SIL OFL 라이선스");
                 sp.Children.Add(licBtn);
             }
         }
@@ -697,7 +697,7 @@ public sealed class SettingsWindow : Window
         applyHex.Click += (_, _) =>
         {
             var norm = ThemeCatalog.NormalizeHex(hexBox.Text);
-            if (string.IsNullOrEmpty(norm)) { MessageBox.Show("예: #2563EB 형식으로 입력하세요."); return; }
+            if (string.IsNullOrEmpty(norm)) { MaruiDialog.Show("예: #2563EB 형식으로 입력하세요."); return; }
             _app.Theme.SetTheme(ThemeCatalog.DefaultThemeId, norm);
             DisplaySettingsChanged?.Invoke();
             PopPage();
@@ -722,7 +722,7 @@ public sealed class SettingsWindow : Window
             action.Click += (_, _) =>
             {
                 var hex = label == "적용" ? ThemeCatalog.NormalizeHex(chipHex.Text) : LocalPreferences.DefaultChipColor;
-                if (hex.Length == 0) { MessageBox.Show("6자리 HEX 색상 코드를 입력하세요."); return; }
+                if (hex.Length == 0) { MaruiDialog.Show("6자리 HEX 색상 코드를 입력하세요."); return; }
                 chipHex.Text = _app.Prefs.ChipColor = hex;
                 sample.Background = ThemeManager.ToBrush(RgbColor.Parse(hex));
                 _app.Theme.ReloadAndApply();
@@ -796,7 +796,7 @@ public sealed class SettingsWindow : Window
                 (int)widthSlider.Value,
                 styleCombo.SelectedIndex == 1 ? "intent" : "original");
             DisplaySettingsChanged?.Invoke();
-            MessageBox.Show("채팅창 설정을 적용했습니다.");
+            MaruiDialog.Show("채팅창 설정을 적용했습니다.");
         };
 
         sp.Children.Add(MakeCard(t, "채팅창 스타일 및 크기",
@@ -834,7 +834,7 @@ public sealed class SettingsWindow : Window
                 var existing = skills.FirstOrDefault(s => Str(s, "name") == name);
                 int index = existing is null ? skills.Count : skills.IndexOf(existing);
                 var warning = existing is null ? "설치할까요?" : "같은 이름의 스킬과 실행 설정을 교체하고 수정 승인을 초기화할까요?";
-                if (MessageBox.Show(this, name + "\n" + Str(preview, "content") + "\n" + warning,
+                if (MaruiDialog.Show(this, name + "\n" + Str(preview, "content") + "\n" + warning,
                     "스킬 검토", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 if (existing is null) skills.Add(preview);
                 else
@@ -844,11 +844,11 @@ public sealed class SettingsWindow : Window
                 }
                 await gateway.PutAsync(GatewayClient.SkillsPath, Obj("revision", catalog["revision"],
                     "install_request", Guid.NewGuid().ToString("D"), "imported_index", index, "skills", skills));
-                MessageBox.Show("스킬을 가져왔습니다.");
+                MaruiDialog.Show("스킬을 가져왔습니다.");
                 PopPage();
                 ShowSkillLibrary();
             }
-            catch (Exception ex) { MessageBox.Show("스킬 가져오기 실패: " + ex.Message); }
+            catch (Exception ex) { MaruiDialog.Show("스킬 가져오기 실패: " + ex.Message); }
         };
         sp.Children.Add(importFolderBtn);
 
@@ -899,7 +899,7 @@ public sealed class SettingsWindow : Window
                         var del = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger), HorizontalAlignment = HorizontalAlignment.Right };
                         del.Click += async (_, _) =>
                         {
-                            if (MessageBox.Show("삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다. 삭제할까요?", "삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                            if (MaruiDialog.Show("삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다. 삭제할까요?", "삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                             {
                                 await _app.Gateway.PostAsync(GatewayClient.VaultPath, Obj("action", "delete", "item", vid, "revision", data["revision"], "confirm", true));
                                 PopPage();

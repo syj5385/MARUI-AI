@@ -288,7 +288,7 @@ public sealed class CalendarPanelControl : Border
                 var delBtn = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger), FontSize = 11.5 };
                 delBtn.Click += async (_, _) =>
                 {
-                    if (MessageBox.Show("선택한 회차만 삭제할까요?", "일정 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    if (MaruiDialog.Show("선택한 회차만 삭제할까요?", "일정 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                     {
                         try
                         {
@@ -349,7 +349,7 @@ public sealed class CalendarPanelControl : Border
                 win.Close();
                 await LoadMonthAsync();
             }
-            catch (Exception ex) { MessageBox.Show("저장 실패: " + ex.Message); }
+            catch (Exception ex) { MaruiDialog.Show("저장 실패: " + ex.Message); }
         };
         row.Children.Add(cancel);
         row.Children.Add(save);

@@ -291,7 +291,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             else
             {
                 var action = Str(payload, "action", "run");
-                var confirm = MessageBox.Show(
+                var confirm = MaruiDialog.Show(
                     $"시각화 카드에서 '{action}' 작업을 실행할까요?",
                     "작업 실행 확인",
                     MessageBoxButton.YesNo,

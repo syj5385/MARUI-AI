@@ -113,7 +113,7 @@ public sealed class FriendsWindow : Window
                     var open = new Button { Content = "대화", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
                     del.Click += async (_, _) =>
                     {
-                        if (MessageBox.Show($"{name}님과의 친구 관계와 공유 대화를 삭제할까요?", "친구 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                        if (MaruiDialog.Show($"{name}님과의 친구 관계와 공유 대화를 삭제할까요?", "친구 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                         {
                             await _app.Gateway.DeleteAsync($"/v1/friends/{Uri.EscapeDataString(fid)}");
                             await LoadAsync();
@@ -271,7 +271,7 @@ public sealed class ImprovementsWindow : Window
                 win.Close();
                 await LoadAsync();
             }
-            catch (Exception ex) { MessageBox.Show("등록 실패: " + ex.Message); }
+            catch (Exception ex) { MaruiDialog.Show("등록 실패: " + ex.Message); }
         };
         btns.Children.Add(cancel);
         btns.Children.Add(submit);

@@ -377,7 +377,7 @@ public sealed class SessionDrawerControl : Border
     private void Report(Exception ex) => Notice?.Invoke("대화 목록 변경 실패: " + ex.Message);
 
     private bool Confirm(string message, string action) =>
-        MessageBox.Show(Window.GetWindow(this), message, action, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        MaruiDialog.Show(Window.GetWindow(this), message, action, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
     private Window Dialog(Window owner, string title, StackPanel body, WrapPanel actions)
     {
@@ -436,7 +436,7 @@ public sealed class SessionDrawerControl : Border
             try { _app.Prefs.SaveTags(tags); }
             catch (Exception ex)
             {
-                MessageBox.Show(win, "태그를 저장하지 못했습니다. " + ex.Message, "태그 설정");
+                MaruiDialog.Show(win, "태그를 저장하지 못했습니다. " + ex.Message, "태그 설정");
                 return;
             }
             win.Close();
@@ -473,7 +473,7 @@ public sealed class SessionDrawerControl : Border
         {
             var remove = ActionButton("삭제", () =>
             {
-                if (MessageBox.Show(win, "모든 대화에서 이 태그를 삭제할까요?", "삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (MaruiDialog.Show(win, "모든 대화에서 이 태그를 삭제할까요?", "삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 tags.Remove(old);
                 win.Close();
             });

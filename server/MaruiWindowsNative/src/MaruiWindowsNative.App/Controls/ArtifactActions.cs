@@ -89,7 +89,7 @@ internal sealed class ArtifactActions : StackPanel
         {
             var inputs = new JsonObject();
             foreach (var pair in fields) inputs[pair.Key] = pair.Value.Text;
-            if (MessageBox.Show(title + "\n" + inputs, "시각화 카드 실행 확인", MessageBoxButton.YesNo,
+            if (MaruiDialog.Show(title + "\n" + inputs, "시각화 카드 실행 확인", MessageBoxButton.YesNo,
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             if (previous != inputs.ToJsonString()) requestId = Guid.NewGuid().ToString("D");
             previous = inputs.ToJsonString();

@@ -163,15 +163,15 @@
                                 <Button x:Name="ConnectBtn" Content="연결" Style="{StaticResource PrimaryButtonStyle}" Click="ConnectBtn_Click" />
                             </StackPanel>
 
-                            <Button x:Name="RetryLoginBtn" Content="다시 시도" Visibility="Collapsed"
+                            <Button x:Name="RetryLoginBtn" Content="다시 연결" Visibility="Collapsed"
                                     Style="{StaticResource OutlineButtonStyle}" Margin="0,10,0,0" Click="RetryLoginBtn_Click" />
 
                             <TextBlock x:Name="LoginStatusText" Text="" TextWrapping="Wrap" TextAlignment="Center"
                                        FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,12,0,0" />
 
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
-                                <Button Content="키 발급" Style="{StaticResource PlainTextButtonStyle}" Click="IssueKeyBtn_Click" />
-                                <Button Content="사용 안내" Style="{StaticResource PlainTextButtonStyle}" Click="GuideBtn_Click" Margin="8,0,0,0" />
+                                <Button Content="Gateway 키 발급" Style="{StaticResource PlainTextButtonStyle}" Click="IssueKeyBtn_Click" />
+                                <Button Content="서버 안내" Style="{StaticResource PlainTextButtonStyle}" Click="GuideBtn_Click" Margin="8,0,0,0" />
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -204,7 +204,7 @@
                                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
                             <DockPanel>
                                 <DockPanel DockPanel.Dock="Top" Margin="8,4,8,2">
-                                    <Button x:Name="CloseSplitBtn" Content="{StaticResource Icon_close}" ToolTip="분할 창 닫기"
+                                    <Button x:Name="CloseSplitBtn" Content="{StaticResource Icon_close}" ToolTip="이 대화창 닫기"
                                             DockPanel.Dock="Right" Width="28" Height="28"
                                             Style="{StaticResource PlainIconButtonStyle}" Click="CloseSplitBtn_Click" />
                                     <Button x:Name="SwapSplitBtn" Content="{StaticResource Icon_swap}" ToolTip="좌우 대화창 바꾸기"

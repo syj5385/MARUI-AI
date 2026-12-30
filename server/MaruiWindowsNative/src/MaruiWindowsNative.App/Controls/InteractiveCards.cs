@@ -265,7 +265,7 @@ public sealed class ScheduleCardControl : Border
         });
         AddAction("삭제", t.Danger, async () =>
         {
-            if (MessageBox.Show("이 예약을 삭제할까요?", "예약 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+            if (MaruiDialog.Show("이 예약을 삭제할까요?", "예약 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             {
                 await gateway.DeleteAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}");
                 notify("예약을 삭제했습니다.");

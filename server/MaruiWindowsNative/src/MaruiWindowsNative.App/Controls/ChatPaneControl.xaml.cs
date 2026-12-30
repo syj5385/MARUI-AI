@@ -597,7 +597,7 @@ public partial class ChatPaneControl : UserControl
             var resendBtn = MakeChipAction("다시 보내기", () =>
             {
                 if (PromptBox.Text.Length > 0 && PromptBox.Text != rawPrompt &&
-                    MessageBox.Show("작성 중인 내용을 이 질문으로 바꿀까요?", "다시 보내기",
+                    MaruiDialog.Show("작성 중인 내용을 이 질문으로 바꿀까요?", "다시 보내기",
                         MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 ShowComposer(true);
                 PromptBox.Text = rawPrompt;
@@ -797,7 +797,7 @@ public partial class ChatPaneControl : UserControl
         var retry = new Button { Content = "재시도", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         retry.Click += async (_, _) =>
         {
-            if (MessageBox.Show("이미 실행된 작업이 있는지 확인하세요. 원래 요청을 다시 보낼까요?", "재시도", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+            if (MaruiDialog.Show("이미 실행된 작업이 있는지 확인하세요. 원래 요청을 다시 보낼까요?", "재시도", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             {
                 try
                 {
@@ -1305,7 +1305,7 @@ public partial class ChatPaneControl : UserControl
         long cached = Long(usage, "cached_input_tokens", -1);
         sb.AppendLine(cached >= 0 ? $"캐시 입력: {cached:N0}" : "캐시 입력: 미집계");
         sb.AppendLine($"총 토큰: {Long(usage, "total_tokens", Long(usage, "input_tokens") + Long(usage, "output_tokens")):N0}");
-        MessageBox.Show(sb.ToString(), "토큰 사용량 상세", MessageBoxButton.OK, MessageBoxImage.Information);
+        MaruiDialog.Show(sb.ToString(), "토큰 사용량 상세", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     public Task SendMessageAsync(string text, string? intentParent, string? replyToClarification = null)
@@ -1537,7 +1537,7 @@ public partial class ChatPaneControl : UserControl
             var s = await _app.Gateway.GetAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}");
             var usage = Child(s, "usage");
             var msg = $"세션 ID: {CurrentSessionId}\n상태: {Str(s, "status", "active")}\n모델: {Str(s, "model", "-")}\n추론 수준: {Str(s, "reasoning_effort", "-")}\n토큰: {FormatTokenSummary(usage)}";
-            MessageBox.Show(msg, "/status · 세션 정보", MessageBoxButton.OK, MessageBoxImage.Information);
+            MaruiDialog.Show(msg, "/status · 세션 정보", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { NoticeRequested?.Invoke("상태 조회 실패: " + ex.Message); }
     }
@@ -1552,7 +1552,7 @@ public partial class ChatPaneControl : UserControl
         try
         {
             var data = await _app.Gateway.GetAsync("/v1/backend-usage");
-            MessageBox.Show(data.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), "/usage · 모델 한도", MessageBoxButton.OK, MessageBoxImage.Information);
+            MaruiDialog.Show(data.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), "/usage · 모델 한도", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { NoticeRequested?.Invoke("한도 조회 실패: " + ex.Message); }
     }

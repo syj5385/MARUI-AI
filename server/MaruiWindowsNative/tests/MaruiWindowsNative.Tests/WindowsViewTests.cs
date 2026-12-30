@@ -112,6 +112,9 @@ public class WindowsViewTests
             drawer.UpdateData(new() { active }, new() { Obj("shared_session_id", "shared", "friend_name", "친구") },
                 1, true, new(), active, false);
             Flush();
+            foreach (var icon in new[] { "add_item", "card_graph", "clock", "eraser", "filter", "help", "person_add",
+                "resume", "schedule_pause", "schedule_run", "selected", "stop", "tag_dot", "work_list" })
+                Assert.IsType<Viewbox>(app.FindResource("Icon_" + icon));
             var labels = Find<TextBlock>(drawer).Select(t => t.Text).ToList();
             foreach (string name in new[] { "대화 세션", "고정된 세션", "고정 대화", "열림", "태그", "여행", "친구", "일반 세션" })
                 Assert.Contains(name, labels);

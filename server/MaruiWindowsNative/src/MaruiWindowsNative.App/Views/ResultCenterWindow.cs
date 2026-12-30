@@ -54,7 +54,7 @@ public sealed class ResultCenterWindow : Window
         {
             var through = _through;
             if (through <= 0) return;
-            if (MessageBox.Show("모든 예약 실행 내역과 결과 파일을 영구 삭제할까요?", "전체 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+            if (MaruiDialog.Show("모든 예약 실행 내역과 결과 파일을 영구 삭제할까요?", "전체 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
             {
                 try
                 {
@@ -149,7 +149,7 @@ public sealed class ResultCenterWindow : Window
                     var delBtn = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger) };
                     delBtn.Click += async (_, _) =>
                     {
-                        if (MessageBox.Show("이 실행 결과를 삭제할까요?", "삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                        if (MaruiDialog.Show("이 실행 결과를 삭제할까요?", "삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                         try
                         {
                             await _app.Gateway.PostAsync(GatewayClient.InboxPath, Obj("action", "delete", "ids", new[] { id }, "confirm", true));
