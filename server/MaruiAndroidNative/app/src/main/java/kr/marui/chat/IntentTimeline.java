@@ -465,7 +465,8 @@ final class IntentTimeline {
         LinearLayout files = raw.findViewById(R.id.userFiles);
         for (int i = 0; i < files.getChildCount(); i++) {
             TextView link = (TextView) files.getChildAt(i);
-            link.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, request.getTextSize());
+            link.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, request.getTextSize() * 1.1f);
+            link.setTypeface(t.face, Typeface.BOLD);
             link.setTextColor(request.getCurrentTextColor());
         }
         card.addView(original,-1,-2);

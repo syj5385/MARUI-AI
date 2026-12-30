@@ -34,7 +34,8 @@
 ## Settings and files
 
 - Settings opens inside the chat window. Narrow layouts use the entire content area. Larger layouts show a centered card. Esc returns one level and the close icon dismisses settings.
-- Expand the original request with the right arrow to see sent files, including photos. Inside the chip, each underlined filename appears on its own line at the same size as the original text. Select a name to save the available file. Messenger mode shows the list below the message.
+- Expand the original request with the right arrow to see sent files, including photos. Select a bold, underlined filename in the chip to open a full-screen preview. Filenames are 10% larger than the original text. Messenger and follow-up links still save files.
+- Preview photos, PDFs, text and audio. Office and Hangul documents show extracted text, archives show file lists and videos show the first stored frame. Browsers without a PDF viewer show extracted text when available. Text previews show up to 250,000 characters. Unsupported files and uploads over 50 MiB do not open or download automatically.
 - Select a completed answer’s token summary to expand input, cache, output and reasoning counts in place. Cached input and reasoning output are included in their respective totals. Follow-up questions show the author, time and copy action above the bold request.
 
 - In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.

@@ -20,6 +20,24 @@ ENCODED_LIMIT = 4 * ((FILE_LIMIT + 2) // 3)
 UNPACKED_LIMIT = 256 * 1024**2
 ENTRY_LIMIT = 4096
 PAGE = 12000
+VIEW_LIMIT = 250_000
+
+
+def viewer_text(kind, name, raw):
+    if kind == "text":
+        text = raw[:4 * (VIEW_LIMIT + 1)].decode("utf-8-sig", errors="replace")
+    elif kind == "zip":
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            text = "\n".join(f.filename for f in archive_files(archive))
+    elif kind in ("document", "archive"):
+        result = inspect_file(kind, name, raw, preview="viewer")
+        text = result.get("text") or "\n".join(f["name"] for f in result.get("entries", []))
+    else:
+        raise UploadError("preview_unavailable")
+    if not text:
+        raise UploadError("preview_unavailable")
+    return text[:VIEW_LIMIT] + ("\n… (앞부분만 표시)" if len(text) > VIEW_LIMIT else "")
+
 
 
 async def limit_mib(db, owner):

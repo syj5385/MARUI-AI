@@ -450,7 +450,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             link.setTextColor(theme.textMain);
             link.setTypeface(theme.face, Typeface.NORMAL);
             link.setPaintFlags(link.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-            if (!url.isEmpty()) link.setOnClickListener(v -> Page.confirm(a,
+            if (!url.isEmpty() && !nested && timeline(t))
+                link.setOnClickListener(v -> RequestViewer.open(a, name, url, str(file, "kind")));
+            else if (!url.isEmpty()) link.setOnClickListener(v -> Page.confirm(a,
                     "\"" + name + "\" 파일을 저장할까요?", "저장", () -> a.media.download(url, name, false)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.topMargin = theme.dp(6);

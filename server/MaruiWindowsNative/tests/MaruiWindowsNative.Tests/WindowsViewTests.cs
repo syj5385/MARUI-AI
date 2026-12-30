@@ -315,9 +315,14 @@ public class WindowsViewTests
             Assert.All(files, file =>
             {
                 Assert.True(file.IsVisible);
-                Assert.Equal(raw.FontSize, file.FontSize, 4);
+                Assert.Equal(raw.FontSize * 1.1, file.FontSize, 4);
+                Assert.Equal(FontWeights.Bold, file.FontWeight);
                 Assert.Contains(file.TextDecorations, d => d.Location == TextDecorationLocation.Underline);
             });
+            ClickChip(Find<Button>(chip).Single(b => b.Content == files[0]));
+            var viewer = Window.GetWindow(chat).OwnedWindows.OfType<MediaViewerWindow>().Single();
+            Assert.Equal(WindowState.Maximized, viewer.WindowState);
+            viewer.Close();
             Assert.True(files[1].TranslatePoint(new Point(), chip).Y > files[0].TranslatePoint(new Point(), chip).Y);
             foreach (string label in new[] { "원문 복사", "다시 보내기", "편집" })
             {

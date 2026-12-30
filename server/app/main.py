@@ -3619,7 +3619,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return Response(body_data, media_type=body_mime, headers=headers)
 
     @app.get("/v1/sessions/{session_id}/turns/{turn_id}/uploads/{position}")
-    async def turn_upload(session_id: str, turn_id: str, position: int, request: Request, thumb: bool = False, who=Owner):
+    async def turn_upload(session_id: str, turn_id: str, position: int, request: Request, thumb: bool = False, preview: bool = False, who=Owner):
         async with db.lock:
             await session_row_for_member(who["owner_id"], session_id)
             row = await turn_row(session_id, turn_id)
@@ -3629,6 +3629,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             item = files[position] if 0 <= position < len(files) else None
             data = None
             if item:
+                if preview and item.get("bytes", 0) > chat_uploads.FILE_LIMIT:
+                    raise ApiError("preview_unavailable", 413)
                 upload_id = item.get("upload_id")
                 if upload_id:
                     stored = await db.one(
@@ -3639,7 +3641,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         data = stored["data"]
                 elif item.get("text") is not None:
                     data = item["text"].encode("utf-8")
-                elif item.get("kind") == "image" and item.get("frames"):
+                elif (item.get("kind") == "image" or preview and item.get("kind") == "video") and item.get("frames"):
                     data = base64.b64decode(item["frames"][0])
         if item is None or data is None:
             raise ApiError("attachment_not_found", 404)
@@ -3657,6 +3659,22 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "X-Content-Type-Options": "nosniff",
             "Cross-Origin-Resource-Policy": "same-origin",
         }
+        if preview:
+            headers["Cache-Control"] = "private, no-store"
+            kind = item["kind"]
+            if kind == "video":
+                mime = "image/jpeg"
+            elif kind == "audio":
+                mime = {"mp3": "audio/mpeg", "m4a": "audio/mp4", "wav": "audio/wav"}[chat_uploads.extension(name)]
+            elif kind == "document" and chat_uploads.extension(name) == "pdf" and request.headers.get("accept") != "text/plain":
+                mime = "application/pdf"
+            else:
+                try:
+                    data = await asyncio.to_thread(chat_uploads.viewer_text, kind, name, data)
+                except chat_uploads.UploadError as exc:
+                    raise ApiError("preview_unavailable", 422) from exc
+                mime = "text/plain"
+            return Response(data, media_type=mime, headers=headers)
         if not thumb:
             headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{encoded_name}"
         if is_image:

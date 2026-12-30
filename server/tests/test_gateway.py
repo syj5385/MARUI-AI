@@ -895,6 +895,12 @@ async def test_chat_attachments(server):
         {"name": "source.txt", "kind": "text", "url": f"{path}/turns/{response.json()['turn_id']}/uploads/0"},
         {"name": "photo.jpg", "kind": "image", "url": f"{path}/turns/{response.json()['turn_id']}/images/user/1"},
     ]
+    url = history[0]["input"]["attachments"][0]["url"]
+    preview = await server.get(url + "?preview=true", headers=KEY)
+    assert preview.text == "file body" and preview.headers["content-type"].startswith("text/plain")
+    assert "content-disposition" not in preview.headers
+    assert (await server.get(url, headers=KEY)).headers["content-disposition"].startswith("attachment")
+    assert (await server.get(url + "?preview=true", headers=OTHER)).status_code in (403, 404)
     images = response.json()["message"]["images"]
     assert len(images) == 2 and history[0]["message"]["images"] == images
     for image in images:
@@ -2742,6 +2748,8 @@ async def test_large_chat_uploads(server):
         "message": 'chat-upload:{"member":0,"query":"여기서"}', "attachments":[archive]})
     assert r.status_code == 200, r.text[:200]
     assert json.loads(r.json()["message"]["content"])["text"].endswith("여기서 읽기")
+    listing = await server.get(other_chat + "/turns/" + r.json()["turn_id"] + "/uploads/0?preview=true", headers=KEY)
+    assert listing.text.splitlines() == ["src/검사.py", "binary.bin"]
     assert chat_uploads.read_data("zip",buffer.getvalue(),0,1,None)["error"] == "not_utf8_text"
     assert chat_uploads.read_data("zip",buffer.getvalue(),0,None,None)["count"] == 2
     for name,code in [("../bad","chat_zip_unsafe"), ("x","chat_zip_invalid")]:

@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Open supported request attachments in a full-screen viewer. Use bold, underlined filenames 10% larger than the original text.
+
 - Match filenames inside expanded intent chips to the original text size. Hide the model note below the composer in shared chats.
 
 - Slide each pane's top bar with the conversation. Keep the system status bar fixed and align the pinned request chip with the visible header.

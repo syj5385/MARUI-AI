@@ -134,6 +134,7 @@ public sealed class VideoPlayerControl : StackPanel, IDisposable
     private readonly TextBlock _statusText;
     private MediaElement? _media;
     private string? _tempFile;
+    private readonly CancellationTokenSource _playback = new();
 
     public VideoPlayerControl(GatewayClient gateway, ThemeManager theme, JsonObject file)
     {
@@ -181,7 +182,10 @@ public sealed class VideoPlayerControl : StackPanel, IDisposable
         try
         {
             _tempFile = Path.Combine(Path.GetTempPath(), $"marui_media_{Guid.NewGuid():N}{(_isAudio ? ".mp3" : ".mp4")}");
-            await _gateway.DownloadToFileAsync(_path + "?preview=true", _tempFile);
+            _toggleBtn.IsEnabled = false;
+            var token = _playback.Token;
+            await _gateway.DownloadToFileAsync(_path + "?preview=true", _tempFile, token);
+            token.ThrowIfCancellationRequested();
             _media = new MediaElement
             {
                 Source = new Uri(_tempFile),
@@ -203,8 +207,10 @@ public sealed class VideoPlayerControl : StackPanel, IDisposable
         }
         catch (Exception ex)
         {
+            TryDeleteTemp();
             _statusText.Text = "재생 실패: " + ex.Message;
         }
+        finally { _toggleBtn.IsEnabled = true; }
     }
 
     private void StopPlayback()
@@ -226,7 +232,13 @@ public sealed class VideoPlayerControl : StackPanel, IDisposable
         _tempFile = null;
     }
 
-    public void Dispose() => StopPlayback();
+    public void Dispose()
+    {
+        if (_playback.IsCancellationRequested) return;
+        _playback.Cancel();
+        _playback.Dispose();
+        if (_toggleBtn.IsEnabled) StopPlayback();
+    }
 }
 
 /// <summary>

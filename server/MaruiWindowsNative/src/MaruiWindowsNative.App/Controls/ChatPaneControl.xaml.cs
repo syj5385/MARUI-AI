@@ -697,7 +697,7 @@ public partial class ChatPaneControl : UserControl
                 {
                     Text = rawPrompt, TextWrapping = TextWrapping.Wrap, Foreground = ink, FontSize = originalSize
                 });
-            AddRequestFiles(originalBody, input, originalSize, ink);
+            AddRequestFiles(originalBody, input, originalSize * 1.1, ink, inChip: true);
             var followUpFiles = new List<StackPanel>();
             var original = new Border
             {
@@ -1086,7 +1086,7 @@ public partial class ChatPaneControl : UserControl
         win.ShowDialog();
     }
 
-    private StackPanel? AddRequestFiles(Panel host, JsonObject input, double size, Brush ink)
+    private StackPanel? AddRequestFiles(Panel host, JsonObject input, double size, Brush ink, bool inChip = false)
     {
         var files = Rows(input, "attachments");
         if (files.Count == 0) files = Rows(input, "images");
@@ -1098,6 +1098,7 @@ public partial class ChatPaneControl : UserControl
             var label = new TextBlock
             {
                 Text = name, TextDecorations = TextDecorations.Underline, TextWrapping = TextWrapping.Wrap,
+                FontWeight = inChip ? FontWeights.Bold : FontWeights.Normal,
                 FontSize = size, Foreground = ink, Margin = new Thickness(0, 4, 0, 0)
             };
             var url = Str(file, "url");
@@ -1111,7 +1112,8 @@ public partial class ChatPaneControl : UserControl
                     HorizontalContentAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand
                 };
                 System.Windows.Automation.AutomationProperties.SetName(link, name);
-                link.Click += async (_, _) => await SaveAttachmentAsync(name, url);
+                if (inChip) link.Click += (_, _) => OpenRequestFile(file, name, url);
+                else link.Click += async (_, _) => await SaveAttachmentAsync(name, url);
                 list.Children.Add(link);
             }
         }
