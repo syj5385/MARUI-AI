@@ -170,12 +170,16 @@ services:
     logging: *log
   caddy:
     image: ${CADDY_IMAGE:-caddy:2-alpine}
+    environment:
+      NO_PROXY: "gateway,localhost,127.0.0.1"
+      no_proxy: "gateway,localhost,127.0.0.1"
+      GATEWAY_HTTPS_HOST: "${GATEWAY_HTTPS_HOST:-${GATEWAY_HTTP_BIND:-127.0.0.1}}"
     restart: unless-stopped
     depends_on:
       gateway:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${GATEWAY_HTTPS_PORT:-5447}:443/tcp"
+      - "${GATEWAY_HTTP_BIND:-127.0.0.1}:${GATEWAY_HTTPS_PORT:-5447}:443/tcp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

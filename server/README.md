@@ -533,6 +533,8 @@ Tool Runner는 도구 작업마다 일회성 컨테이너를 생성합니다. CP
 
 ## macOS와 Ubuntu에서 시작하기
 
+`GATEWAY_HTTP_BIND` selects the host IPv4 address for HTTPS (5447) or direct HTTP (8000). The default is loopback. See [LAN access and existing installations](docs/ubuntu-proxy.md#lan-access) before changing it.
+
 On Ubuntu with AppArmor enabled, `./setup.sh` and `python3 scripts/gateway_apparmor.py --apply` detect the installed parser. AppArmor 3.x uses ABI 3.0 and 4.x uses ABI 4.0. No manual profile edits are needed.
 
 [Ubuntu, proxies and backend containers](docs/ubuntu-proxy.md) covers corporate CA trust, mirrors, first installation and upgrades. Operator keys can save public server-wide addresses in **설정 → 일반 설정 → 프록시 및 패키지 저장소**. Apply image and service changes with `python3 -m scripts.network_compose -- up -d --build --wait` while Gateway is running.

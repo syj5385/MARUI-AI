@@ -46,7 +46,7 @@ if [ ! -e .env ] && [ ! -L .env ]; then
     sed -e "s/^DOCKER_SOCKET_GID=.*/DOCKER_SOCKET_GID=$gid/" \
         -e "s/^RUNNER_APPARMOR=.*/RUNNER_APPARMOR=$apparmor/" .env.example > .env
     if [ "$http" = 1 ]; then
-        printf '\nCOMPOSE_FILE=compose.yaml:compose.http.yaml\nGATEWAY_HTTP_BIND=127.0.0.1\nGATEWAY_HTTP_PORT=8000\n' >> .env
+        printf '\nCOMPOSE_FILE=compose.yaml:compose.http.yaml\nGATEWAY_HTTP_PORT=8000\n' >> .env
     fi
 elif [ "$apparmor" = 1 ] && ! grep -q '^RUNNER_APPARMOR=1$' .env; then
     echo "Existing .env preserved. For runners set RUNNER_APPARMOR=1 and DOCKER_SOCKET_GID=$gid." >&2

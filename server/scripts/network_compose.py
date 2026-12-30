@@ -31,8 +31,11 @@ def overlay(settings, services, bypass=None):
             if values["docker"]:
                 result[name] = {"image": values["docker"] + "caddy:2-alpine"}
             if env:
-                result.setdefault(name, {})["environment"] = dict.fromkeys(
-                    ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"), "")
+                direct = "gateway,localhost,127.0.0.1"
+                proxy_keys = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+                result.setdefault(name, {})["environment"] = {
+                    **dict.fromkeys(proxy_keys, ""), "NO_PROXY": direct, "no_proxy": direct,
+                }
     return {"services": result}
 
 

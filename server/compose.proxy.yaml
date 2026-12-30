@@ -50,6 +50,8 @@ services:
       KEY_RUNNER_HTTPS_PROXY: ${KEY_RUNNER_HTTPS_PROXY:-}
   caddy:
     environment:
+      NO_PROXY: "gateway,localhost,127.0.0.1"
+      no_proxy: "gateway,localhost,127.0.0.1"
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       ALL_PROXY: ""

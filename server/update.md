@@ -4,6 +4,11 @@
 
 ## 2026-12-30 (KST)
 
+### Caddy proxy bypass and LAN binding
+
+- Caddy bypasses forward proxies for Gateway and loopback. HTTPS now uses the same optional host binding as direct HTTP. The example site accepts localhost and the selected IPv4 address.
+- Verified Compose resolution and HTTPS routing to a test upstream over loopback with a deliberately unreachable proxy. Physical LAN access and custom certificates remain untested. Agent permissions and tools are unchanged.
+
 ### Automatic AppArmor profile selection
 
 - Setup and repair now select ABI 3.0 or 4.0 from the installed AppArmor parser. No manual edits are required on Ubuntu 22.04. The installer checks the temporary Gateway profile before replacing the installed file.

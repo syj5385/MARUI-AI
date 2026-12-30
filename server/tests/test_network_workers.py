@@ -45,6 +45,8 @@ def test_overrides_do_not_add_optional_services_or_network_access(monkeypatch):
     assert overlay(dict.fromkeys(SETTINGS, ""), services) == {"services": {}}
     result = overlay(SETTINGS, services)["services"]
     assert set(result) == set(services)
+    direct = result["caddy"]["environment"]
+    assert direct["NO_PROXY"] == direct["no_proxy"] == "gateway,localhost,127.0.0.1"
     assert result["caddy"]["image"] == "mirror.example/library/caddy:2-alpine"
     assert result["gateway"]["build"]["args"]["PYPI_INDEX_URL"] == SETTINGS["pypi"]
     monkeypatch.setattr(runner_network, "overrides", {})
@@ -121,3 +123,36 @@ async def test_grants_after_real_key_operations(server, monkeypatch):
         dict(codex=True, claude=True, antigravity=False),
         dict(codex=True, claude=False, antigravity=False),
     ]
+
+
+@pytest.mark.parametrize("files,bind,hostname", [
+    ([], "", ""),
+    (["compose.proxy.yaml"], "192.0.2.10", ""),
+    (["compose.proxy.yaml"], "0.0.0.0", "192.0.2.20"),
+    (["compose.http.yaml"], "192.0.2.10", ""),
+])
+def test_compose_bind_and_caddy_bypass(files, bind, hostname):
+    import json
+    import os
+    from pathlib import Path
+    import shutil
+    import subprocess
+
+    if not shutil.which("docker"):
+        pytest.skip("requires Docker Compose")
+    cmd = ["docker", "compose", "--env-file", "/dev/null", "-f", "compose.example.yaml"]
+    for filename in files:
+        cmd.extend(["-f", filename])
+    env = dict(os.environ, GATEWAY_HTTP_BIND=bind, GATEWAY_HTTPS_HOST=hostname, COMPOSE_PROFILES="")
+    config = subprocess.check_output([*cmd, "config", "--format", "json"], env=env,
+                                     cwd=Path(__file__).resolve().parents[1])
+    services = json.loads(config)["services"]
+    if "compose.http.yaml" in files:
+        assert "caddy" not in services
+        assert services["gateway"]["ports"][0]["host_ip"] == bind
+        return
+    caddy = services["caddy"]
+    assert caddy["ports"][0]["host_ip"] == (bind or "127.0.0.1")
+    values = caddy["environment"]
+    assert values["GATEWAY_HTTPS_HOST"] == (hostname or bind or "127.0.0.1")
+    assert values["NO_PROXY"] == values["no_proxy"] == "gateway,localhost,127.0.0.1"

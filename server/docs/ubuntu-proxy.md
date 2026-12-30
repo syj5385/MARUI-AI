@@ -22,6 +22,14 @@ COMPOSE_FILE=compose.yaml:compose.antigravity.yaml:compose.proxy.yaml:compose.an
 
 5. Check `docker compose config --services`, then run `docker compose up -d --build --wait` for a new installation. Check `docker compose ps -a`. When no key grants Codex, use `docker compose run --rm --no-deps codex codex login --device-auth` to authenticate against the shared Codex volume. Do not create a dummy key to keep the worker running. Use the documented host-side rollback and retention procedure for upgrades.
 
+## LAN access
+
+The standard HTTPS setup publishes only on loopback. To serve a trusted LAN, set the host's actual interface IPv4 address in `.env`, for example `GATEWAY_HTTP_BIND=192.168.1.10`. The same setting controls the optional direct HTTP port. Prefer HTTPS. Restrict access to trusted clients at the network boundary.
+
+On an existing installation, setup preserves local files. Merge the Caddy environment and port mapping from `compose.example.yaml` into `compose.yaml` and the site addresses and default SNI from `Caddyfile.example` into `Caddyfile`. Preserve any custom certificate paths and access rules. Recreate Caddy with `docker compose up -d --no-deps --force-recreate caddy`. Use the network wrapper if operator overrides are active.
+
+The Docker binding selects the listening interface. Binding to a specific LAN IP does not publish the port on loopback. Caddy separately matches the request host. The template accepts localhost and the selected IP, uses that IP for clients without SNI, and obtains certificates from its internal CA. For a wildcard bind or NAT, set `GATEWAY_HTTPS_HOST` to the concrete IPv4 address clients use. A wildcard bind exposes all host interfaces. Clients must trust the issuing CA and the certificate must cover the requested address. Caddy bypasses forward proxies for `gateway,localhost,127.0.0.1`.
+
 ## Network scope
 
 - Set `GATEWAY_HTTP_PROXY` and `GATEWAY_HTTPS_PROXY` for an explicit proxy. Leave both empty for transparent inspection. Keep loopback and internal service names in `GATEWAY_NO_PROXY`. Caddy connects directly to Gateway. Keep the default loopback bind. Check the observed client IP against any custom allowlist before changing it. Incoming Caddy trust is independent of outbound proxy trust.

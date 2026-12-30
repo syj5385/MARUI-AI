@@ -1,9 +1,9 @@
 {
-  default_sni localhost
+  default_sni {$GATEWAY_HTTPS_HOST:localhost}
   auto_https disable_redirects
 }
 
-https://localhost {
+https://localhost, https://{$GATEWAY_HTTPS_HOST:127.0.0.1} {
   tls internal
   @runner_upload path /v1/settings/general/runner/upload
   @chat_upload path_regexp ^/v1/sessions/[^/]+/chat$
