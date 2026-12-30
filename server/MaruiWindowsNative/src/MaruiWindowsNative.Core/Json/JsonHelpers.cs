@@ -178,19 +178,4 @@ public static class JsonHelpers
         if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):F1} MB";
         return $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB";
     }
-
-    public static string FormatTokenSummary(JsonObject? usage)
-    {
-        if (usage is null || usage.Count == 0) return "";
-        long output = Long(usage, "output_tokens", Long(usage, "completion_tokens", -1));
-        long input = Long(usage, "input_tokens", Long(usage, "prompt_tokens", -1));
-        if (output < 0 && input < 0) return "";
-        long cached = Long(usage, "cached_input_tokens", -1);
-        long uncached = input >= 0 && cached > 0 ? Math.Max(0, input - cached) : input;
-        string outStr = output >= 0 ? output.ToString("N0") : "-";
-        string inStr = uncached >= 0 ? uncached.ToString("N0") : "-";
-        if (cached > 0) return $"[↓ {outStr} / ↑ {inStr} / C {cached:N0}]";
-        if (cached == 0) return $"[↓ {outStr} / ↑ {inStr}]";
-        return $"[↓ {outStr} / ↑ {inStr} / C 미집계]";
-    }
 }

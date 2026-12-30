@@ -82,6 +82,7 @@ public partial class MainWindow : Window
         _drawer.NewChatRequested += () => { CloseOverlay(); _ = _primaryChat.OpenSessionAsync(""); };
         _drawer.SplitSessionRequested += sid => OpenSplitSession(sid);
         _drawer.SettingsRequested += OpenSettings;
+        _calendar.ScheduleRequested += date => ShowPanel(p => p.ScheduleEditor(null, date));
         _drawer.UpdatesRequested += () => new UpdatesWindow(_app) { Owner = this }.Show();
         _drawer.FriendsManageRequested += OpenFriends;
         _drawer.RefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
@@ -103,6 +104,7 @@ public partial class MainWindow : Window
         ChatShell.SizeChanged += (_, _) => ApplyLayout();
         PreviewKeyDown += (_, e) =>
         {
+            if (SettingsHost.Content is SettingsPanel) return;
             if (IsConnected && Keyboard.Modifiers == ModifierKeys.Control && !e.IsRepeat)
             {
                 var pane = _secondaryChat is { IsKeyboardFocusWithin: true } ? _secondaryChat : _primaryChat;
@@ -470,10 +472,32 @@ public partial class MainWindow : Window
         _ = _secondaryChat.OpenSessionAsync(sessionId);
     }
 
-    private void OpenSettings()
+    private void OpenSettings() => ShowPanel();
+
+    private void HidePanel()
     {
-        var win = new SettingsWindow(_app, _models) { Owner = this,
-            ToolSession = _primaryChat.CurrentSession["shared"] is null ? _primaryChat.CurrentSessionId : "" };
+        if (SettingsHost.Content is null) return;
+        SettingsHost.Content = null;
+        SettingsHost.Visibility = Visibility.Collapsed;
+        ChatShell.IsEnabled = MenuBtn.IsEnabled = CalendarBtn.IsEnabled = ResultInboxBtn.IsEnabled = true;
+        if (IsConnected) MenuBtn.Focus();
+    }
+
+    private void ShowPanel(Action<SettingsPanel>? start = null)
+    {
+        if (!IsConnected || SettingsHost.Content is not null) return;
+        CloseOverlay();
+        var win = new SettingsPanel(_app, _models)
+        {
+            ToolSession = _primaryChat.CurrentSession["shared"] is null ? _primaryChat.CurrentSessionId : ""
+        };
+        win.CloseRequested += () =>
+        {
+            if (SettingsHost.Content != win) return;
+            HidePanel();
+            if (_calendarOpen) _ = _calendar.LoadMonthAsync();
+        };
+        win.UnreadCountChanged += UpdateUnreadBadge;
         win.ToolStarted += sid =>
         {
             if (_primaryChat.CurrentSessionId == sid) _ = _primaryChat.OpenSessionAsync(sid);
@@ -491,20 +515,18 @@ public partial class MainWindow : Window
         {
             ApplyAlwaysOnTop(Topmost);
         };
-        win.ShowDialog();
+        ChatShell.IsEnabled = MenuBtn.IsEnabled = CalendarBtn.IsEnabled = ResultInboxBtn.IsEnabled = false;
+        SettingsHost.Content = win;
+        SettingsHost.Visibility = Visibility.Visible;
+        if (start is not null) win.OpenDirect(start);
     }
 
-    private void OpenFriends()
-    {
-        var fw = new FriendsWindow(_app) { Owner = this };
-        fw.OpenSharedChatRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
-        fw.FriendsChanged += () => _ = RefreshSessionsAndFriendsAsync();
-        fw.ShowDialog();
-    }
+    private void OpenFriends() => ShowPanel(p => p.ShowFriends());
 
     public void OpenSessionFromNotification(string sessionId)
     {
         if (!IsConnected) return;
+        HidePanel();
         CloseOverlay();
         _ = _primaryChat.OpenSessionAsync(sessionId);
     }
@@ -512,14 +534,14 @@ public partial class MainWindow : Window
     public void OpenResultFromNotification(string resultId)
     {
         if (!IsConnected) return;
-        var win = new ResultCenterWindow(_app, resultId) { Owner = this };
-        win.UnreadCountChanged += UpdateUnreadBadge;
-        win.Show();
+        if (SettingsHost.Content is SettingsPanel panel) panel.ShowResults(resultId);
+        else ShowPanel(p => p.ShowResults(resultId));
     }
 
     private async Task LogoutAsync()
     {
         IsConnected = false;
+        HidePanel();
         _app.Notifications.Stop();
         foreach (Window window in OwnedWindows.Cast<Window>().ToArray()) window.Close();
         _noticeTimer?.Stop();
@@ -581,15 +603,10 @@ public partial class MainWindow : Window
     private void BrandArea_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!IsConnected) return;
-        new ImprovementsWindow(_app) { Owner = this }.ShowDialog();
+        ShowPanel(p => p.ShowFeedback());
     }
 
-    private void ResultInboxBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var win = new ResultCenterWindow(_app) { Owner = this };
-        win.UnreadCountChanged += UpdateUnreadBadge;
-        win.Show();
-    }
+    private void ResultInboxBtn_Click(object sender, RoutedEventArgs e) => ShowPanel(p => p.ShowResults());
 
     private void CalendarBtn_Click(object sender, RoutedEventArgs e)
     {

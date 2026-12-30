@@ -33,8 +33,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/windows_version.py
       - name: Run unit tests
+        env:
+          MARUI_UI_SNAPSHOTS: ${{ runner.temp }}/marui-ui-fixtures
         working-directory: server/MaruiWindowsNative
         run: dotnet test tests/MaruiWindowsNative.Tests/MaruiWindowsNative.Tests.csproj -c Release --verbosity normal
+      - name: Upload synthetic WPF screen checks
+        if: github.event_name == 'pull_request' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaruiWindowsNative-UI
+          path: ${{ runner.temp }}/marui-ui-fixtures/*.png
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish self-contained win-x64 app
         working-directory: server/MaruiWindowsNative
         shell: pwsh

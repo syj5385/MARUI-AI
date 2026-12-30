@@ -27,6 +27,7 @@ public sealed class CalendarPanelControl : Border
     private List<JsonObject> _events = new();
 
     public event Action? CloseRequested;
+    public event Action<string>? ScheduleRequested;
     public event Action<string>? OpenSessionRequested;
 
     public CalendarPanelControl(App app)
@@ -51,10 +52,7 @@ public sealed class CalendarPanelControl : Border
             list.Children.Add(MaruiDialog.Button("도구 실행 예약", () =>
             {
                 dialog.Close();
-                var settings = new SettingsWindow(_app, new()) { Owner = Window.GetWindow(this) };
-                settings.ScheduleEditor(null, _selectedDate.ToString("yyyy-MM-dd") + "T09:00");
-                settings.ShowDialog();
-                _ = LoadMonthAsync();
+                ScheduleRequested?.Invoke(_selectedDate.ToString("yyyy-MM-dd") + "T09:00");
             }));
             buttons.Children.Add(MaruiDialog.Button("취소", dialog.Close));
             dialog.ShowDialog();

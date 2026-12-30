@@ -15,7 +15,7 @@ namespace MaruiWindowsNative.App.Views;
 /// <summary>
 /// Grouped-card Settings Hub mirroring Android Settings.java (without smartphone data, app icon switcher, or self-updater).
 /// </summary>
-public sealed partial class SettingsWindow : Window
+public sealed partial class SettingsPanel : UserControl
 {
     private readonly App _app;
     private readonly List<JsonObject> _models;
@@ -31,27 +31,28 @@ public sealed partial class SettingsWindow : Window
     public event Action<int>? AttachmentLimitChanged;
     public event Action? DisplaySettingsChanged;
 
-    public SettingsWindow(App app, List<JsonObject> models)
+    public SettingsPanel(App app, List<JsonObject> models)
     {
         _app = app;
         _models = models;
-        Title = "설정 · 마루이 AI";
-        Width = 680;
-        Height = 720;
-        MinWidth = 380;
-        SourceInitialized += (_, _) =>
-        {
-            if (Owner is null) return;
-            Width = Math.Min(Width, Owner.ActualWidth);
-            Height = Math.Min(Height, Owner.ActualHeight);
-        };
-        MinHeight = 520;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Focusable = true;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
+        SetResourceReference(FontFamilyProperty, "AppFontFamily");
+        SetResourceReference(FontSizeProperty, "AppFontSize");
+        SetResourceReference(ForegroundProperty, "TextMainBrush");
+        System.Windows.Input.KeyboardNavigation.SetTabNavigation(this, System.Windows.Input.KeyboardNavigationMode.Cycle);
+        var layer = new Grid { Background = new SolidColorBrush(Color.FromArgb(102, 0, 0, 0)) };
+        Surface = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        layer.Children.Add(Surface);
+        layer.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == layer) { e.Handled = true; Back(); } };
+        SizeChanged += (_, _) => ResizeSurface();
+        Content = layer;
 
         var dock = new DockPanel();
 
         // Top bar
-        var header = new DockPanel { Margin = new Thickness(14, 12, 14, 10) };
+        var header = new DockPanel { Height = 52, Margin = new Thickness(16, 0, 6, 0) };
         _backBtn = new Button
         {
             Content = AppIcon.Get("back"), ToolTip = "뒤로",
@@ -63,7 +64,7 @@ public sealed partial class SettingsWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.Key != System.Windows.Input.Key.Escape || e.Handled) return;
-            if (_navStack.Count > 0) PopPage(); else Close();
+            Back();
             e.Handled = true;
         };
         _pageTitle = new TextBlock { Text = "설정", FontSize = 18, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
@@ -82,23 +83,44 @@ public sealed partial class SettingsWindow : Window
 
         _contentHost = new Grid();
         dock.Children.Add(_contentHost);
-        Content = dock;
+        Surface.Child = dock;
 
         void ApplyTheme()
         {
             var t = _app.Theme.Current;
-            Background = ThemeManager.ToBrush(t.BgBase);
+            ResizeSurface();
+            Surface.BorderBrush = ThemeManager.ToBrush(t.Border);
             headerWrap.BorderBrush = ThemeManager.ToBrush(t.Border);
             _pageTitle.Foreground = ThemeManager.ToBrush(t.TextMain);
         }
 
         ApplyTheme();
         void RefreshColors() => Dispatcher.InvokeAsync(ApplyTheme);
-        _app.Theme.ThemeChanged += RefreshColors;
-        Closed += (_, _) => _app.Theme.ThemeChanged -= RefreshColors;
-        Closed += (_, _) => _runnerTimer?.Stop();
+        Loaded += (_, _) => { _app.Theme.ThemeChanged += RefreshColors; ApplyTheme(); Focus(); };
+        Unloaded += (_, _) => { _app.Theme.ThemeChanged -= RefreshColors; _runnerTimer?.Stop(); };
 
         ShowHub();
+    }
+
+    public Border Surface { get; }
+    public event Action? CloseRequested;
+    public event Action<int>? UnreadCountChanged;
+    private Window Host => Window.GetWindow(this);
+    public void Close() => CloseRequested?.Invoke();
+    public void Back()
+    {
+        if (_navStack.Count > 0) PopPage();
+        else Close();
+    }
+
+    private void ResizeSurface()
+    {
+        bool full = ActualWidth <= 640 || _contentHost.Children.OfType<MarkdownEditor>().Any();
+        Surface.Width = full ? ActualWidth : Math.Min(600, ActualWidth - 32);
+        Surface.Height = full ? ActualHeight : Math.Min(680, Math.Round(ActualHeight * .85));
+        Surface.CornerRadius = new CornerRadius(full ? 0 : 20);
+        Surface.BorderThickness = new Thickness(full ? 0 : 1);
+        Surface.Background = ThemeManager.ToBrush(full ? _app.Theme.Current.BgBase : _app.Theme.Current.BgSurface);
     }
 
     private void PushPage(string title, UIElement page)
@@ -108,6 +130,7 @@ public sealed partial class SettingsWindow : Window
             _navStack.Push((_pageTitle.Text, _contentHost.Children[0]));
         _contentHost.Children.Clear();
         _contentHost.Children.Add(page);
+        ResizeSurface();
         _pageTitle.Text = title;
         _backBtn.Visibility = _navStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -119,15 +142,40 @@ public sealed partial class SettingsWindow : Window
         var prev = _navStack.Pop();
         _contentHost.Children.Clear();
         _contentHost.Children.Add(prev.Page);
+        ResizeSurface();
         _pageTitle.Text = prev.Title;
         _backBtn.Visibility = _navStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void OpenDirect(Action<SettingsPanel> open)
+    {
+        open(this);
+        _navStack.Clear();
+        _backBtn.Visibility = Visibility.Collapsed;
+    }
+
+    public void ShowFriends()
+    {
+        var friends = new FriendsPage(_app);
+        friends.OpenSharedChatRequested += sid => { Close(); OpenSharedChatRequested?.Invoke(sid); };
+        friends.FriendsChanged += () => FriendsChanged?.Invoke();
+        PushPage("친구 관리", friends);
+    }
+
+    public void ShowFeedback() => PushPage("개선 요구사항", new ImprovementsPage(_app));
+
+    public void ShowResults(string? id = null)
+    {
+        var results = new ResultsPage(_app, id);
+        results.UnreadCountChanged += count => UnreadCountChanged?.Invoke(count);
+        PushPage("예약 실행 내역", results);
     }
 
     private void ShowHub()
     {
         _navStack.Clear();
         var t = _app.Theme.Current;
-        var body = new StackPanel { Margin = new Thickness(18, 12, 18, 20) };
+        var body = new StackPanel { Margin = new Thickness(16, 4, 16, 20) };
 
         void AddSection(string label, params (string Title, Action OnClick)[] rows)
         {
@@ -152,12 +200,12 @@ public sealed partial class SettingsWindow : Window
                 {
                     Content = dock,
                     Style = (Style)Application.Current.FindResource("TrayMenuItemStyle"),
-                    Padding = new Thickness(14, 11, 14, 11)
+                    Padding = new Thickness(15, 8, 20, 8), MinHeight = 50
                 };
                 btn.Click += (_, _) => action();
                 cardStack.Children.Add(btn);
                 if (i < rows.Length - 1)
-                    cardStack.Children.Add(new Border { Height = 1, Background = ThemeManager.ToBrush(t.Border), Margin = new Thickness(14, 0, 14, 0) });
+                    cardStack.Children.Add(new Border { Height = 1, Background = ThemeManager.ToBrush(t.Border) });
             }
             body.Children.Add(new Border
             {
@@ -165,7 +213,7 @@ public sealed partial class SettingsWindow : Window
                 Background = ThemeManager.ToBrush(t.BgSurface),
                 BorderBrush = ThemeManager.ToBrush(t.Border),
                 BorderThickness = new Thickness(1),
-                Child = cardStack
+                Margin = new Thickness(0, 0, 0, 16), Child = cardStack
             });
         }
 
@@ -191,17 +239,11 @@ public sealed partial class SettingsWindow : Window
             ("Tool Runner", ShowToolRunner));
 
         AddSection("친구 및 실험실",
-            ("친구 관리", () =>
-            {
-                var fw = new FriendsWindow(_app) { Owner = this };
-                fw.OpenSharedChatRequested += sid => { Close(); OpenSharedChatRequested?.Invoke(sid); };
-                fw.FriendsChanged += () => FriendsChanged?.Invoke();
-                fw.ShowDialog();
-            }),
+            ("친구 관리", ShowFriends),
             ("실험실", ShowLabSettings));
 
         AddSection("지원 및 피드백",
-            ("개선 요구사항", () => new ImprovementsWindow(_app) { Owner = this }.ShowDialog()));
+            ("개선 요구사항", ShowFeedback));
 
         // Bottom row: Logout (left, red text) & Version (right, gray, no self-updater)
         var bottomRow = new DockPanel { Margin = new Thickness(4, 18, 4, 8) };
@@ -222,7 +264,7 @@ public sealed partial class SettingsWindow : Window
         };
         var versionText = new TextBlock
         {
-            Text = $"v{typeof(SettingsWindow).Assembly.GetName().Version!.ToString(3)}",
+            Text = $"v{typeof(SettingsPanel).Assembly.GetName().Version!.ToString(3)}",
             Foreground = ThemeManager.ToBrush(t.TextMuted),
             FontSize = 12.5,
             VerticalAlignment = VerticalAlignment.Center
@@ -415,7 +457,7 @@ public sealed partial class SettingsWindow : Window
         }
         panel.Children.Add(new Expander { Header = "대화 및 첨부 파일 · " + FormatBytes(Long(data, "chat")), Content = sessions });
         panel.Children.Add(MakeCard(t, "생성 결과 및 작업공간",
-            MaruiDialog.Button("예약 실행 결과 · " + FormatBytes(Long(data, "results")), () => new ResultCenterWindow(_app) { Owner = this }.ShowDialog()),
+            MaruiDialog.Button("예약 실행 결과 · " + FormatBytes(Long(data, "results")), () => ShowResults()),
             MaruiDialog.Button(data["workspace"] is null ? "Task Runner · 상태 보기" : "Task Runner · 워크스페이스 " + FormatBytes(Long(data, "workspace")), ShowTaskRunner),
             Note("휴지통 · " + FormatBytes(Long(data, "trash")))));
         panel.Children.Add(MakeCard(t, "캐시 및 임시 데이터", Note(FormatBytes(Long(data, "cache"))),
@@ -529,11 +571,8 @@ public sealed partial class SettingsWindow : Window
             var edit = new Button { Content = AppIcon.Get("edit"), ToolTip = "편집", Style = (Style)FindResource("PlainIconButtonStyle") };
             edit.Click += async (_, _) =>
             {
-                var editor = new MarkdownEditorWindow(_app.Theme, title, content, async updated =>
-                {
-                    await _app.Gateway.SaveDocumentAsync(path, updated, rev);
-                }) { Owner = this };
-                if (editor.ShowDialog() != true) return;
+                if (!await EditDocument(title, content, async updated =>
+                    await _app.Gateway.SaveDocumentAsync(path, updated, rev))) return;
                 try
                 {
                     var fresh = await _app.Gateway.GetAsync(path);
@@ -785,7 +824,7 @@ public sealed partial class SettingsWindow : Window
     private void PickColor(TextBox source, string title)
     {
         var panel = new StackPanel();
-        var dialog = MaruiDialog.Create(this, title, panel, out var buttons);
+        var dialog = MaruiDialog.Create(Host, title, panel, out var buttons);
         var sample = new Border { Height = 64, CornerRadius = new CornerRadius(14) };
         panel.Children.Add(sample);
         var hex = Field(panel, "HEX", source.Text, 7);

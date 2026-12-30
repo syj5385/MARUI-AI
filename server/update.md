@@ -4,6 +4,12 @@
 
 ## 2026-12-30 (KST)
 
+### Embedded Windows settings and conversation details
+
+- Open settings inside the main window. The drawer button fits its icon and label. Windows follows the Android settings width breakpoint.
+- Follow-up questions use a bold selectable body and separate author, time and copy row. Expand the token summary in place to inspect usage. Prefer turn totals, fall back to main and auxiliary usage, and keep unknown cache values explicit.
+- Gateway behavior, model instructions and tool definitions are unchanged.
+
 ### Responsive intent tags on web, Android and Windows
 
 - Keep all tags between the untrimmed summary and the timestamp when they fit. Move the entire group below the summary when space runs out. The edit preview follows the same rule.

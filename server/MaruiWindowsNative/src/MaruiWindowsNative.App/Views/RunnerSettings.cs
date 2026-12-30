@@ -8,7 +8,7 @@ using static MaruiWindowsNative.Core.Json.JsonHelpers;
 
 namespace MaruiWindowsNative.App.Views;
 
-public sealed partial class SettingsWindow
+public sealed partial class SettingsPanel
 {
     private const string Runner = GatewayClient.RunnerPath;
 
@@ -49,7 +49,7 @@ public sealed partial class SettingsWindow
                 var request = Obj("channel", "general", "mode", mode);
                 var snapshot = await _app.Gateway.PostAsync(Runner + "maintenance", request);
                 var form = new StackPanel();
-                var dialog = MaruiDialog.Create(this, title, form, out var buttons);
+                var dialog = MaruiDialog.Create(Host, title, form, out var buttons);
                 var phrase = mode == "empty" ? "비우기" : "완전 초기화";
                 form.Children.Add(Note($"파일 {Int(snapshot, "count")}개 · {FormatBytes(Long(snapshot, "bytes"))} · 예약 {Int(snapshot, "schedules")}개"));
                 form.Children.Add(Note(mode == "reset" ? "러너 데이터를 복구할 수 없습니다. 연결된 예약이 보류됩니다." : "정리 가능한 항목을 휴지통으로 이동합니다."));
@@ -96,11 +96,11 @@ public sealed partial class SettingsWindow
                 if (Long(file, "size") <= 1048576) controls.Children.Add(SaveAction("텍스트 수정", async () =>
                 {
                     var text = new System.Text.UTF8Encoding(false, true).GetString(Convert.FromBase64String(Str(await Act("read"), "content")));
-                    var editor = new MarkdownEditorWindow(_app.Theme, name, text, async updated =>
+                    var saved = await EditDocument(name, text, async updated =>
                     {
                         await _app.Gateway.PostAsync(url, Obj("action", "edit", "channel", "general", "item", reference, "content", updated));
-                    }) { Owner = this };
-                    if (editor.ShowDialog() == true) { PopPage(); RunnerFiles(path, trash, offset); }
+                    });
+                    if (saved) { PopPage(); RunnerFiles(path, trash, offset); }
                 }));
             }
             if (trash && Bool(data, "manage")) controls.Children.Add(SaveAction("복원", async () =>

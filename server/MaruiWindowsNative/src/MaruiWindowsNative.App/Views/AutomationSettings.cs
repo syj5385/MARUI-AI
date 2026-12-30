@@ -8,14 +8,14 @@ using static MaruiWindowsNative.Core.Json.JsonHelpers;
 
 namespace MaruiWindowsNative.App.Views;
 
-public sealed partial class SettingsWindow
+public sealed partial class SettingsPanel
 {
     private const string Automation = GatewayClient.AutomationPath;
     private void ShowAutomationSettings() => Page("예약 및 자동 메시지", panel =>
     {
         panel.Children.Add(MaruiDialog.Button("예약 관리", ShowSchedules));
         panel.Children.Add(MaruiDialog.Button("실행 설정", ExecutionSettings));
-        panel.Children.Add(MaruiDialog.Button("예약 실행 내역", () => new ResultCenterWindow(_app) { Owner = this }.ShowDialog()));
+        panel.Children.Add(MaruiDialog.Button("예약 실행 내역", () => ShowResults()));
         panel.Children.Add(MaruiDialog.Button("Gateway 실행 기록", () => RunHistory(0)));
         return Task.CompletedTask;
     });
@@ -144,7 +144,7 @@ public sealed partial class SettingsWindow
             var options = Rows(await _app.Gateway.GetAsync(Automation + "/tools/" + sid), "data");
             if (Sid() != sid) return;
             var list = new StackPanel();
-            var picker = MaruiDialog.Create(this, "도구 선택", list, out var buttons);
+            var picker = MaruiDialog.Create(Host, "도구 선택", list, out var buttons);
             if (options.Count == 0) list.Children.Add(Note("사용할 수 있는 도구가 없습니다."));
             foreach (var option in options)
                 list.Children.Add(MaruiDialog.Button(Str(option, "name"), () =>

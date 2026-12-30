@@ -11,7 +11,7 @@ namespace MaruiWindowsNative.App.Views;
 /// <summary>
 /// Alarm-clock Result Center (예약 실행 내역) window.
 /// </summary>
-public sealed class ResultCenterWindow : Window
+public sealed class ResultsPage : UserControl
 {
     private readonly App _app;
     private readonly StackPanel _listHost;
@@ -20,13 +20,11 @@ public sealed class ResultCenterWindow : Window
 
     public event Action<int>? UnreadCountChanged;
 
-    public ResultCenterWindow(App app, string? initialResultId = null)
+    public ResultsPage(App app, string? initialResultId = null)
     {
         _app = app;
-        Title = "예약 실행 내역";
-        Width = 640;
-        Height = 600;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
         Background = ThemeManager.ToBrush(app.Theme.Current.BgBase);
 
         var dock = new DockPanel { Margin = new Thickness(16) };
@@ -189,7 +187,7 @@ public sealed class ResultCenterWindow : Window
                 Width = 680,
                 Height = 560,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = this,
+                Owner = Window.GetWindow(this),
                 Background = ThemeManager.ToBrush(_app.Theme.Current.BgBase)
             };
             var sp = new StackPanel { Margin = new Thickness(16) };
