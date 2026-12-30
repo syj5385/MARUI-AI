@@ -1102,7 +1102,13 @@ public class WindowsViewTests
         }
         RightClick();
         var first = Menu();
-        Snapshot((Border)first.Content, "tray-popup");
+        Snapshot(first, "tray-popup");
+        // Simulate Explorer taking activation while the next popup is opening.
+        RightClick();
+        app.MainWindow.Show();
+        app.MainWindow.Activate();
+        app.MainWindow.Hide();
+        Menu();
         RightClick();
         RightClick();
         var latest = Menu();
