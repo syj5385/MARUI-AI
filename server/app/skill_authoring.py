@@ -24,7 +24,16 @@ REGISTRATION = (
     "Check proposals and search before installing. Check saved scope and linked_channels. "
     "Report the type, scope and what was actually tested. Structural checks do not prove execution."
 )
+DECISION_GUIDE = (
+    "For new rule-based decisions (thresholds, exceptions, holds or refusals), require status:string, "
+    "confirmed:boolean and reason:string in output_schema and return all three on every branch. "
+    "Set confirmed=true for authoritative values including zero. Explain the applied rule in the user's "
+    "language, particularly minimums and overrides. For holds, refusals and invalid input use false, "
+    "omit decision values and provide next_action:string when useful. Test these fields and omissions. "
+    "Skip this for plain lookups and instruction-only skills. Preserve existing contracts."
+)
 GUIDE = (
+    DECISION_GUIDE + " "
     "Use requests.skill_template for SKILL.md. Adapt it to the user's language. "
     "Write YAML name (lowercase hyphenated slug) and description with request phrases. "
     "For build/submit supply full instructions. Front-load the entry's purpose and distinguishing inputs "
@@ -66,6 +75,8 @@ description: 어떤 요청에 어떤 결과를 제공하는지 한 문장으로 
 
 ## 결과 확인과 오류 대응
 핵심 요구별 성공 조건과 이를 확인할 합성 시험을 짝짓는다. 실제 반환 필드, 미검증 경로, 실패 원인별 비교 방법과 재시도 중단 조건을 적는다.
+새 규칙 판정 도구는 status·confirmed·reason을 모든 결과에 포함하고 각 판정 분기에서 근거를 정한다. 확정값은 0도 그대로 전달한다.
+미확정 시 대체값을 계산하지 않고 사유와 필요한 next_action을 안내한다. 단순 조회나 지침형에는 강제하지 않는다.
 모의 시험, 명령 접수, 화면 표시, 외부 저장·적용을 구분한다.
 
 ## 출력과 검증

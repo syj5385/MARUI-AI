@@ -123,3 +123,45 @@ async def test_only_unedited_defaults_migrate_once(tmp_path):
                     await keys.rotate(db,o)
         finally:
             await db.close()
+
+
+@pytest.mark.asyncio
+async def test_decision_guidance_only_on_matching_chat_tools(server):
+    await session(server)
+    db = server.gateway.db
+    payload = [package(f"Result{i}", "Keep this public note.") for i in range(4)]
+    for i, obj in enumerate(payload):
+        manifest = obj["files"][0]
+        scripts = json.loads(manifest["content"])
+        fields = {"status": "string", "confirmed": "boolean", "reason": "string"}
+        if i == 3:
+            fields["confirmed"] = "string"
+        scripts["echo"]["output_schema"] = {
+            "type": "object", "required": ["status"] if i == 2 else list(fields),
+            "properties": {k: {"type": v} for k, v in fields.items()},
+        }
+        manifest["content"] = json.dumps(scripts)
+    saved = await server.put("/v1/skills", headers=KEY, json={"revision": 0, "skills": payload})
+    assert saved.is_success, saved.text
+    raw = await skill_files.stored_json(db, "first")
+    scripts = list(tool_history.scripts("first", json.loads(raw)))
+    assert len(scripts) == 4
+    rules = {s.tool_id: {"links": ["general"], "general": "always" if i == 1 else "on_demand"}
+             for i, s in enumerate(scripts)}
+    async with db.tx():
+        await db.run("INSERT INTO tool_rules VALUES('first',1,?)", (json.dumps(rules),))
+    cfg = await tool_policy.general_settings(db, "first")
+    links = tool_policy.linked_scripts("first", raw, cfg, "general")
+    dispatch = tool_policy.Dispatch(db, "first", "general", cfg, [x["spec"] for x in links.values()], links)
+    hint = skill_format.DECISION_USAGE
+    assert json.dumps(dispatch.direct, ensure_ascii=False).count(hint) == 1
+    assert hint not in raw
+    for i, script in enumerate(scripts):
+        assert skill_format.tool_usage(script) == "Keep this public note."
+        ok, result = await dispatch.call("tool_describe", {"tool_id": script.tool_id}, None)
+        assert ok
+        usage = json.loads(result)["skill_usage"]
+        assert usage.endswith("Keep this public note.")
+        assert usage.count(hint) == int(i < 2)
+    assert hint not in json.dumps(await scheduled_tools.agent_choices(
+        db, "first", (await session(server)).split("/")[-1]))
