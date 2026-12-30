@@ -732,6 +732,12 @@ public class WindowsViewTests
             Visit("대화 세션","새 기억 저장 언어");
             Visit("일반 옵션","메시지당 첨부 총용량");
             Visit("글꼴");
+            // Navigation alone must not rebuild the transcript. A theme change
+            // deliberately restyles it, preserving drafts and expansion state.
+            Assert.Same(question, Find<TextBox>(thread).Single(b => b.Text == question.Text));
+            var draft = (TextBox)thread.FindName("PromptBox");
+            draft.Text = "작성 중인 질문";
+            ClickChip(usage);
             Visit("테마","의도칩 배경색");
             Visit("채팅창","화면 글자 크기 따르기");
             Visit("Gateway SDK","SDK 함수 검색","gateway.demo.read");
@@ -752,7 +758,14 @@ public class WindowsViewTests
             thread.IsEnabled = true;
             Flush();
             Snapshot(surface, "thread-900");
-            Assert.Same(question, Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘."));
+            var restyled = Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘.");
+            Assert.True(restyled.IsVisible && restyled.IsReadOnly);
+            Assert.Equal(FontWeights.Bold, restyled.FontWeight);
+            Assert.Equal((double)prefs.CardFontSize, restyled.FontSize);
+            Assert.Equal("작성 중인 질문", draft.Text);
+            var expandedUsage = Find<Button>(thread).Single(b => Equals(b.ToolTip, "토큰 사용량 접기"));
+            Assert.Contains("총 토큰 1,055", Assert.IsType<TextBlock>(expandedUsage.Content).Text);
+            ClickChip(expandedUsage);
             surface.Children.Clear();
             surface.Width = 390;
             surface.Height = 844;
