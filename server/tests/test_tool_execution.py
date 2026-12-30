@@ -226,3 +226,86 @@ async def test_browser_status_polling_has_separate_limit(server, monkeypatch):
         assert (await server.get(path+"/tool-jobs", headers=browser)).is_success
     assert (await server.get(path+"/tool-jobs", headers=browser)).status_code == 429
     assert (await server.get(LIB, headers=browser)).is_success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["fast", "slow", "failure", "cancel", "revoked", "file", "large", "race"])
+async def test_linked_chat_job_handoff(server, monkeypatch, case):
+    from unittest.mock import AsyncMock
+    from app import vault
+    path, tool, config = await setup(server)
+    assert (await save(server, config, {tool["id"]: {"links": ["general"]}})).is_success
+    db = server.gateway.db
+    runtime = db.tool_runtime
+    sid, tid = path.split("/")[-1], "turn_" + "b"*32
+    turn = dict(session_id=sid, turn_id=tid, owner_id="first")
+    script = dict(id=tool["id"], version=tool["version"], name="echo", spec={"inputSchema":{"type":"object"}})
+    async with db.tx():
+        await db.run("INSERT INTO turns(turn_id,session_id,request_id,status,created_at) VALUES(?,?,?,'running',?)",
+                     (tid, sid, "demo", time.time()))
+    signal = asyncio.Event()
+    monkeypatch.setattr(vault, "approve", AsyncMock(return_value=None))
+    if case in ("slow", "race"):
+        monkeypatch.setattr(tool_runtime, "CHAT_WAIT_SECONDS", 0)
+    payload = {"total": 3}
+    if case == "file":
+        payload["_attachments"] = [{"name":"out.txt", "encoding":"base64", "content":"YWJj"}]
+    if case == "large":
+        payload["details"] = "가"*6000
+    enqueue = runtime.enqueue
+
+    async def submit(*args, **kwargs):
+        receipt = await enqueue(*args, **kwargs)
+        job = await db.one("SELECT * FROM tool_jobs WHERE job_id=?", (receipt["job_id"],))
+        assert not job["background"]
+        if case == "cancel":
+            signal.set()
+        elif case == "failure":
+            await runtime.finish(job, "failed", error="execution_unknown")
+        elif case == "race":
+            # Finish after the waiter reads a pending row but before its conditional update.
+            read = db.one
+            async def finish_during_read(query, params=()):
+                row = await read(query, params)
+                if query.startswith("SELECT * FROM tool_jobs"):
+                    monkeypatch.setattr(db, "one", read)
+                    await db.run("UPDATE tool_jobs SET status='completed',finished=?,result=? WHERE job_id=?",
+                                 (time.time(), db.key_cipher.encrypt(b'{"total":3}'), job["job_id"]))
+                return row
+            monkeypatch.setattr(db, "one", finish_during_read)
+        elif case != "slow":
+            await runtime.finish(job, "completed", payload)
+            if case == "revoked":
+                async with db.tx():
+                    await db.run("UPDATE turns SET cancel_requested=1 WHERE turn_id=?", (tid,))
+        return receipt
+
+    monkeypatch.setattr(runtime, "enqueue", submit)
+    runtime.loop = asyncio.current_task()
+    try:
+        ok, raw = await server.gateway.linked_job(turn, signal, script, {"n":3}, "codex")
+    finally:
+        runtime.loop = None
+    result = json.loads(raw)
+    job, = await db.all("SELECT * FROM tool_jobs WHERE turn_id=?", (tid,))
+    assert job["job_id"] not in runtime.callbacks
+    if case in ("cancel", "revoked", "failure"):
+        assert not ok and "total" not in raw
+        assert bool(job["cancel"]) == (case == "cancel")
+    elif case in ("file", "large", "slow"):
+        assert ok and result["background"] and result["job_id"] == job["job_id"]
+        assert job["background"] and not job["cancel"] and len(raw)<500 and "YWJj" not in raw
+        if case == "slow":
+            assert result["status"] == "queued"
+            await runtime.finish(job, "completed", payload)
+        else:
+            assert result["status"] == "completed"
+        card, = (await server.get(path+"/tool-jobs", headers=KEY)).json()["jobs"]
+        assert card["job_id"] == job["job_id"] and card["status"] == "completed"
+        if case == "file":
+            url = path+"/turns/turn_"+job["job_id"]+"/artifacts/0"
+            assert (await server.get(url, headers=KEY)).content == b"abc"
+            assert (await server.get(url, headers=OTHER)).status_code == 404
+    else:
+        assert ok and result == payload
+        assert not job["background"] and job["result"] is None

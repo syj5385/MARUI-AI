@@ -5,37 +5,52 @@ from . import tool_schema, tool_testing
 from .sheets_mcp_client import SheetsMcpError
 
 
+# Keep the choice before the large SDK and editing contracts. Scope is independent.
+CHOICE = (
+    "Choose by outcome before writing. Honor an explicit instruction-only or executable request. "
+    "Check existing skills and tools first. Reuse a match or extend it within scope. "
+    "Use instructions for writing, judgment, formatting or sequencing existing tools. "
+    "Prefer an executable for repeatable calculations (even simple formulas with boundaries, units or rounding), "
+    "validation, batch or file processing, persistent state and new external actions. "
+    "When results must be reproducible implement and test the rule, even if you can solve one example mentally. "
+    "Markdown adds context to unrelated chats. Executables cost a tool call. "
+    "Choose session vs library separately. Ask only about consequential ambiguity."
+)
+REGISTRATION = (
+    "Announce changes first. For instructions only, use skill_create with name and instructions, "
+    "then skill_promote with skill_id and version for library registration. "
+    "For executable skills check search and requests before coding. Use build(scope=session) for local use, "
+    "promote an existing session tool, or submit a new explicitly requested library tool. "
+    "Check proposals and search before installing. Check saved scope and linked_channels. "
+    "Report the type, scope and what was actually tested. Structural checks do not prove execution."
+)
+DECISION_GUIDE = (
+    "For new rule-based decisions (thresholds, exceptions, holds or refusals), require status:string, "
+    "confirmed:boolean and reason:string in output_schema and return all three on every branch. "
+    "Set confirmed=true for authoritative values including zero. Explain the applied rule in the user's "
+    "language, particularly minimums and overrides. For holds, refusals and invalid input use false, "
+    "omit decision values and provide next_action:string when useful. Test these fields and omissions. "
+    "Skip this for plain lookups and instruction-only skills. Preserve existing contracts."
+)
 GUIDE = (
-    "For every new skill, send complete SKILL.md in instructions on build/submit. "
-    "Adapt action=requests skill_template, replacing every placeholder. Use YAML name (lowercase hyphenated slug) and description "
-    "(purpose and when to use), then concise actionable Markdown in the user's language. "
-    "Document channel, prerequisites, access and approvals, steps, real entry names, safe synthetic JSON "
-    "matching input_schema, output checks, failures, recovery and relative links to existing files. "
-    "Keep domain logic in the skill. Put user phrases in the YAML description and entry descriptions. "
-    "Group SKILL.md by user outcome. For frequent paths show the entry, required fields and one small example. "
-    "Use references/tool-usage.md for shared public runtime instructions (up to 1000 characters, no secrets). "
-    "Keep long exceptions in linked references. Reuse complete schemas and verified results. "
-    "Let the model choose supported output formats. For a ready-made card define the data, units, totals, "
-    "empty/error states and verification fields in the skill. Test text and card variants. "
-    "Reuse the same card and staged_html display_block without replaying side effects. "
-    "Map each core goal to a representative success test and observable evidence. Check test_coverage and explain untested paths. "
-    "Test success and rejection separately. On tool_test_failed preserve the initial diagnosis and report automatic repair status separately. "
-    "Separate mock results, acceptance and confirmed effects. Never retry uncertain writes. "
-    "Keep secrets, personal records and real identifiers out of examples. "
-    "On edits check current instructions, source, declarations and tests. Preserve custom rules, metadata "
-    "and unrelated files. Keep changed behavior and documentation in sync. Verify saved version and scope. Check advisory warnings for broken links and invalid example inputs. Mark fenced JSON input examples with json tool=entry_name to disambiguate. Fix the guide without repeating live effects."
+    DECISION_GUIDE + " "
+    "Use requests.skill_template for SKILL.md. Adapt it to the user's language. "
+    "Write YAML name (lowercase hyphenated slug) and description with request phrases. "
+    "For build/submit supply full instructions. Front-load the entry's purpose and distinguishing inputs "
+    "in its first 160 characters. Group by outcome with required fields and a safe JSON example "
+    "marked json tool=entry_name. Document approval, expected results, failures and recovery. "
+    "Add references/tool-usage.md only for shared rules missing from the schema (public, up to 1000 characters). "
+    "Link long exceptions separately. For cards let the model choose output, check units, totals, missing data "
+    "and parity with text. Reuse one staged_html display_block. Never replay uncertain effects. "
+    "Check test_coverage and advisory warnings. Keep secrets, identifiers and private data out of examples."
 )
 CHAT = (
-    "For instruction-only skill_create, use name and instructions with a concrete workflow and outcome, "
-    "omit inapplicable code sections. Before editing read the current SKILL.md via skill_read. "
-    "For behavior changes use one skill_apply with full SKILL.md and affected files, examples, tests and "
-    "any changed declarations. Check reference paths and re-read the saved skill. "
-    "Use repair alone only for a code fix that preserves documented behavior."
+    "Omit code sections for instructions only. Read skill_read before editing. "
+    "For behavior changes use one skill_apply with SKILL.md, affected files, examples, tests and declarations. "
+    "Preserve personal text, unrelated files and permissions. Re-read saved changes. "
+    "Use repair alone for a code fix preserving documented behavior."
 )
-FIELD = (
-    "Full SKILL.md for a new skill. Include purpose and usage conditions, prerequisites, procedure, "
-    "safe examples, observable success and failure handling. See requests.skill_template."
-)
+FIELD = "Full SKILL.md matching requests.skill_template. Include only applicable sections."
 
 # Instructions for filling the sections, never installed as a skill.
 TEMPLATE = """---
@@ -49,8 +64,8 @@ description: 어떤 요청에 어떤 결과를 제공하는지 한 문장으로 
 적용할 대화와 대상, 필요한 연결·패키지·권한·승인, 비슷한 기능과의 선택 기준을 적는다.
 
 ## 요청별 빠른 실행
-사용자가 자주 쓰는 요청 표현을 설명과 도구 설명에 넣고, 원하는 결과별로 도구 이름·필수 입력·짧은 예시를 연결한다.
-공통 실행법은 필요하면 references/tool-usage.md에 공개 가능한 내용만 1,000자 이내로 쓴다. 긴 예외 절차는 해당 참조 파일에 둔다.
+실행형은 요청별 도구 이름·필수 입력·예시를 연결한다. 도구 설명 첫 160자에 사용자가 부르는 말과 구별 기준을 넣는다.
+규격만으로 알 수 없는 공통 절차는 필요하면 references/tool-usage.md에 공개 가능한 내용만 1,000자 이내로 쓴다. 긴 예외 절차는 해당 참조 파일에 둔다.
 
 ## 실행 절차
 대상 식별부터 결과 확인까지 실제 순서와 분기를 적는다. 실행 기능은 등록 이름과 필수 입력, 단위, 기본값을 명시한다.
@@ -60,6 +75,8 @@ description: 어떤 요청에 어떤 결과를 제공하는지 한 문장으로 
 
 ## 결과 확인과 오류 대응
 핵심 요구별 성공 조건과 이를 확인할 합성 시험을 짝짓는다. 실제 반환 필드, 미검증 경로, 실패 원인별 비교 방법과 재시도 중단 조건을 적는다.
+새 규칙 판정 도구는 status·confirmed·reason을 모든 결과에 포함하고 각 판정 분기에서 근거를 정한다. 확정값은 0도 그대로 전달한다.
+미확정 시 대체값을 계산하지 않고 사유와 필요한 next_action을 안내한다. 단순 조회나 지침형에는 강제하지 않는다.
 모의 시험, 명령 접수, 화면 표시, 외부 저장·적용을 구분한다.
 
 ## 출력과 검증

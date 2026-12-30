@@ -112,8 +112,11 @@ async def test_linked_html_result_once(server, monkeypatch):
     runtime.enqueue.assert_awaited_once()
     script["html_result"]=False
     ok, raw=await gw.linked_job(turn,asyncio.Event(),script,{},"codex")
-    assert ok and json.loads(raw)["background"] and runtime.enqueue.await_args.kwargs["background"]
-    runtime.wait.assert_awaited_once()
+    assert ok and json.loads(raw)["count"]==3 and not runtime.enqueue.await_args.kwargs["background"]
+    assert runtime.wait.await_args.kwargs=={"brief":True}
+    turn["requested_alert"]=True
+    await gw.linked_job(turn,asyncio.Event(),script,{},"codex")
+    assert runtime.wait.await_args.kwargs=={}
 
 
 @pytest.mark.asyncio

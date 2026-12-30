@@ -6,7 +6,7 @@ from . import secure_actions, task_progress, tool_library
 from .general_memory_tools import GENERAL_MEMORY_TOOLS
 
 # Changing the wire format needs a new thread, not a new tool ID or grant.
-SIGNATURE = ":compact-tools-v3"
+SIGNATURE = ":compact-tools-v4"
 
 FACTS = (
     "Read explicitly authorized fields only. For markdown_document observation use result_id and eligible fields. "
@@ -40,7 +40,7 @@ CALL = (
     "execution approvals, USER.md search preferences, restrictions and quota. Never expose arguments or "
     "outputs in progress (작업 내역). Check errors, _gateway_review and actual effects. Never replay uncertain "
     "effects. For staged_html copy the decoded display_block (card) or download_block (file only) verbatim "
-    "on two lines. Never rerun or duplicate. A background receipt is not success. Refer to the job card. "
+    "on two lines. Never rerun or duplicate. Use direct results. For background=true cite the job card and status, never resubmit. "
     "For requested completion alerts pass after_job_id to send_notification. Alerts prove neither grant "
     "nor delivery. Do not repeat work for missing alerts."
 )
@@ -207,6 +207,6 @@ def execution_help(dispatch):
         parts.append("On demand via tool_search(detail=execution) by exact name: " + ", ".join(deferred) + ".")
     if "gateway.tool_develop" in dispatch.discover:
         parts.append("For development or edits get tool_describe gateway.tool_develop first. "
-                     "Use its version via tool_call. Announce changes, search before build, test offline, "
+                     "Choose behavior and scope separately. Announce changes, search before build, test offline, "
                      "preserve user edits and verify saved scope. Never send secrets.")
     return " ".join(parts)

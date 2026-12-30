@@ -395,7 +395,7 @@ class Dispatch:
                     continue
                 self.session_direct[alias]=(item.tool_id,item.version)
                 self.display_names[alias] = item.name
-                description = skill_format.describe_tool(item.name+" · "+item.entry["description"], skill_format.tool_usage(item))
+                description = skill_format.describe_tool(item.name+" · "+item.entry["description"], skill_format.execution_usage(item))
                 self.direct.append(tool_spec(alias,description,item.entry["input_schema"]))
 
     async def current_settings(self):
@@ -502,7 +502,7 @@ class Dispatch:
                     mode="always" if pinned else "on_demand",
                     direct_name=alias if pinned else None,
                     description=entry["description"], input_schema=entry["input_schema"],
-                    **({"skill_usage": usage} if (usage := skill_format.tool_usage(script)) else {}),
+                    **({"skill_usage": usage} if (usage := skill_format.execution_usage(script)) else {}),
                     output_schema=entry["output_schema"], operations=ops,
                     secret_fields=entry.get("secret_fields", []), target_field=entry.get("target_field"),
                     validation={"status":"synthetic_only"},
@@ -712,7 +712,7 @@ class Dispatch:
                                                 (self.owner,tid,item.version))
                         cfg=await self.current_settings()
                     details["skill_name"] = script.skill["name"]
-                    if usage := skill_format.tool_usage(script):
+                    if usage := skill_format.execution_usage(script):
                         details["skill_usage"] = usage
                     if script.name != details["name"]:
                         details["registered_name"] = script.name
@@ -797,6 +797,6 @@ def linked_scripts(owner, raw, config, channel):
                          + hint + " First use follows declared SDKs. Vault permissions are separate.",
                          script.entry["input_schema"])
         entries[alias] = {"id": script.tool_id, "version": script.version, "spec": spec, "name": script.name,
-                          "search": search_metadata(script), "usage": skill_format.tool_usage(script), "html_result": html_result, "packages": bool(script.entry.get("packages")),
+                          "search": search_metadata(script), "usage": skill_format.execution_usage(script), "html_result": html_result, "packages": bool(script.entry.get("packages")),
                           "operations": script.entry.get("operations", [])}
     return entries

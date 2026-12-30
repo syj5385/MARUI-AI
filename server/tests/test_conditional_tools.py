@@ -143,6 +143,7 @@ async def test_deferred_developer_requests_use_live_contract(server,monkeypatch)
                                           arguments={"action":"requests"}),invoke)
     assert ok
     assert json.loads(raw)["skill_template"] == skill_authoring.TEMPLATE
+    assert json.loads(raw)["test_contract"] == tool_development.TEST_CONTRACT
 
 
 def test_no_deferred_native_alias_collision_and_no_non_codex_override():
@@ -156,3 +157,62 @@ def test_no_deferred_native_alias_collision_and_no_non_codex_override():
     assert tool_policy.presentation_mode(cfg,tid,"general",True)=="always"
     cfg["rules"][tid]={"key":"disabled"}
     assert tool_policy.presentation_mode(cfg,tid,"general",True)=="disabled"
+
+
+def test_choice_and_installation_precede_long_contracts():
+    dev = tool_development
+    full = dev.SPEC["description"]
+    assert full.startswith(skill_authoring.CHOICE)
+    assert full.index(skill_authoring.REGISTRATION) < full.index(dev.SDK_BOUNDARY)
+    assert full.index("skill_create") < full.index(dev.SOURCE_GUIDANCE)
+    assert full.index("Prefer an executable") < full.index("skill_create")
+    for piece in (skill_authoring.CHOICE, skill_authoring.REGISTRATION, skill_authoring.GUIDE,
+                  dev.TEST_GUIDANCE, dev.SKILL_GUIDE):
+        assert full.count(piece) == 1
+        assert piece not in dev.guidance([dev.SPEC], registered=True)
+    assert dev.TEST_CONTRACT not in full
+    assert "requests.test_contract" in full and "tests[i].steps" in dev.TEST_CONTRACT
+    assert "skill_create" not in dev.TURN_SPEC["description"]
+    assert skill_authoring.CHOICE not in dev.guidance([])
+    assert "160" in skill_authoring.TEMPLATE and "160" in skill_authoring.GUIDE
+
+
+@pytest.mark.asyncio
+async def test_skill_choice_guide_upgrade_with_custom_and_empty_keys(tmp_path):
+    from app import general_context as gc, keys
+    from app.store import Store
+
+    old = {
+        "instructions/skill-development.md": '- In General, compare existing skills and tools by purpose, inputs, and outputs before extending one or creating a skill. Before development, edits, restoration, or library registration, state the target and change in chat. The notice needs no response. Request any required approval separately.',
+        "instructions/skill-management.md": '- Search with tool_develop before creating a skill, then validate it in the session with build(scope=session), documenting usage and verification in instructions. Determine whether reuse is needed and respect a request to keep it session-only. Check proposals and search before registration. Use promote to move an existing session skill as a whole, and submit for an explicitly requested new permanent installation. Wait for the user to resolve a name collision.',
+    }
+    db = Store(tmp_path)
+    await db.open()
+    expected = {}
+    try:
+        for custom in (None, "", "내가 정한 규칙"):
+            async with db.tx():
+                owner, _ = await keys.issue(db, "test", default_instructions=custom)
+                context = db.general_context
+                personal = context.instructions(owner)
+                for name, previous in old.items():
+                    current = context.markdown(owner, name)
+                    assert "separately" in current or "independently" in current
+                    edited = previous + " 개인 문구"
+                    context.write_markdown(owner, name, previous + "\n" + edited)
+                    await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision=?",
+                                 (owner, gc.SKILL_CHOICE_REVISION + ":" + name.split("/")[-1]))
+                await db.apply_shared_instructions(owner)
+                await keys.rotate(db, owner)
+                assert context.instructions(owner) == personal
+                for name, previous in old.items():
+                    saved = context.markdown(owner, name)
+                    assert saved.splitlines()[0] in (gc.KEY_DEFAULTS / name).read_text().splitlines()
+                    assert saved.splitlines()[1:] == [previous + " 개인 문구"]
+                    expected[owner, name] = saved
+        await db.close()
+        await db.open()
+        for (owner, name), saved in expected.items():
+            assert db.general_context.markdown(owner, name) == saved
+    finally:
+        await db.close()

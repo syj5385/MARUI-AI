@@ -39,6 +39,12 @@ REASONS.update({
 })
 def explain(code,detail=None):
     reason,fix=REASONS.get(code,("요청한 작업을 완료하지 못했습니다.","오류 코드와 현재 버전·실행 조건을 확인하세요."))
+    if code=="invalid_tool_tests" and isinstance(detail,dict) and detail.get("stage")=="test_limits":
+        reason=(f"합성 시험 한도를 초과했습니다. {detail['count']}/{detail['max_count']}개, "
+                f"{detail['bytes']}/{detail['max_bytes']}바이트입니다.")
+        fix=("성공·경계·거절 검증을 유지하며 중복 사례와 긴 예시를 줄이세요. "
+             "tests 전체 배열은 비ASCII 문자를 이스케이프한 공백 없는 JSON 기준입니다. "
+             "두 한도를 확인한 뒤 수정한 요청을 제출하세요.")
     if code=="tool_test_failed" and detail and detail.get("repair"):
         status=detail["repair"]["status"]
         reason="합성 검증에 실패했습니다. "+{

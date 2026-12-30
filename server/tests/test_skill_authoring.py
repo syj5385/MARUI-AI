@@ -107,3 +107,15 @@ def test_shared_authoring_rules_reach_default_and_custom_text_once():
         merged=general_context.merge_shared_rules(personal)
         assert all(merged.splitlines().count(rule)==1 for rule in rules)
         assert general_context.merge_shared_rules(merged)==merged
+
+
+def test_decision_contract_is_in_full_authoring_guidance_only():
+    hint = skill_authoring.DECISION_GUIDE
+    for spec in (dev.SPEC, dev.TURN_SPEC):
+        assert spec["description"].count(hint) == 1
+        assert hint not in dev.guidance([spec], registered=True)
+        assert hint in dev.guidance(dev.advertised([spec]))
+    assert hint not in dev.guidance([])
+    assert hint not in dev.DIRECT_DESCRIPTION
+    for field in ("confirmed", "reason", "next_action"):
+        assert field in hint and field in skill_authoring.TEMPLATE
