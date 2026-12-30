@@ -735,8 +735,21 @@ public class WindowsViewTests
                         sound.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     }
                     Assert.Equal(4,handler.AlertWrites);
+                    // An idle dispatcher does not imply that the asynchronous HTTP
+                    // continuation has posted the second save back to the UI thread.
+                    var completion = new DispatcherFrame();
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+                    bool Saved() => Find<TextBlock>(settings).Any(b=>b.Text == "저장했습니다.");
+                    timer.Tick += (_,_) =>
+                    {
+                        if (Saved() || clock.Elapsed > TimeSpan.FromSeconds(5)) completion.Continue = false;
+                    };
                     handler.DelayAlert.SetResult();
-                    Flush();
+                    timer.Start();
+                    try { Dispatcher.PushFrame(completion); }
+                    finally { timer.Stop(); }
+                    Assert.True(Saved());
                     Assert.Equal(5,handler.AlertWrites);
                     Assert.False(Bool(handler.AlertSettings,"sound"));
                     startField.BringIntoView(); Flush();
