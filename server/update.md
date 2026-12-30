@@ -9,7 +9,7 @@
 - Read saved answers from message.content, consume message.delta events, and retrieve the final turn after streaming. History loads all pages and merges pending turns by ID. Network recovery reads status without replaying user messages.
 - Match Android session grouping, active rows, pinned timestamps, tag folders, friend conversations, action icons and pagination. Preserve legacy local memberships and save tag colors and names by server and key.
 - Use rounded WPF templates for app dropdowns and action menus, with theme resources for selections and hover states.
-- Verified 64 local tests and a self-contained win-x64 publish. Added Windows-only WPF checks with simulated Gateway responses. Live Windows account testing and device-by-device visual comparison remain unverified.
+- The isolated Windows test host could not load the application entry point's XAML. The app and test now load the same AppResources.xaml dictionary. All 65 Windows tests passed, including the WPF check for saved, streaming and completed answers, tag folders, pinned sessions and rounded menus. Startup, resizing and installer packaging also passed. Live Windows account testing and device-by-device visual comparison remain unverified.
 - The Android reference and Gateway protocol are unchanged. Agent instructions, tools and permissions require no changes.
 
 ### Intent timeline margins and Windows focus

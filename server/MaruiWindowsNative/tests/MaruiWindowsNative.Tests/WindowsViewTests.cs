@@ -71,7 +71,11 @@ public class WindowsViewTests
     {
         var root = Directory.CreateTempSubdirectory();
         var app = new TestApp();
-        app.InitializeComponent();
+        app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        app.Resources = new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/MaruiWindowsNative;component/AppResources.xaml")
+        };
         var prefs = new LocalPreferences(root.FullName);
         prefs.BindAccount("test");
         prefs.SaveTags(new[] { new SessionTag("여행", "#356789", new() { "demo" }) });
