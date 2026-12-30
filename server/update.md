@@ -4,6 +4,10 @@
 
 ## 2026-12-30 (KST)
 
+### Windows 설치 파일 자동 게시
+
+- Windows 앱을 변경해 main에 병합하면 GitHub Actions가 Windows 버전을 올리고 설치 EXE와 SHA-256 파일을 GitHub Releases에 게시합니다. Android도 함께 변경하면 같은 릴리스에서 두 앱을 받을 수 있습니다.
+
 ### Windows 네이티브 앱
 
 - Windows용 마루이 채팅 앱과 설치 프로그램 빌드 절차를 추가했습니다. 의도칩과 편집 미리보기의 테두리, 주제 연결선과 후속 질문 세로선을 검은색으로 고정했습니다.

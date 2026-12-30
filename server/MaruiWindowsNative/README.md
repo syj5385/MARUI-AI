@@ -4,6 +4,12 @@
 
 `server/MaruiAndroidNative` (`v1.1.0`)의 UI/UX, 화이트 테마 11종, 의도 칩, 시각화 카드 및 Gateway API 계약을 Windows 데스크톱 환경에 맞춰 독립 구현한 C# · .NET 8 · WPF 네이티브 애플리케이션입니다.
 
+## 설치 파일과 자동 버전
+
+[GitHub Releases](https://github.com/syj5385/MARUI-AI/releases)에서 제목에 Windows가 포함된 최신 릴리스의 `MaruiWindowsNative-Setup-X.Y.Z.exe`를 받습니다. 같은 이름의 `.exe.sha256` 파일로 무결성을 확인할 수 있습니다.
+
+`main`에 앱 소스나 설치 프로그램 변경이 반영되면 기존 정식 릴리스의 Windows 설치 파일 중 가장 높은 패치 번호를 1 올립니다. 첫 자동 게시 버전은 1.1.1입니다. 더 높은 주·부 버전을 시작할 때는 앱 프로젝트의 `Version`에 새 `X.Y.0`을 지정합니다. 자동 증가분은 소스에 커밋하지 않습니다. PR 빌드는 게시 전 후보 버전을 검증하며 릴리스를 만들지 않습니다.
+
 ## 주요 특징 및 Android 대비 차이점
 
 - **의도 칩**은 테마를 바꿔도 검은색 테두리를 유지합니다. 주제 연결선과 후속 질문 왼쪽 세로선도 검은색으로 표시합니다.
@@ -28,7 +34,7 @@
 | `src/MaruiWindowsNative.Core/` | 플랫폼 독립 코어 (`GatewayClient`, `EventStreamParser`, `AttachmentPacker`, `ThemeCatalog`, `IntentTimelineGrouper`, `MarkdownDocumentParser`, `NotificationPoller`, `ImageDiskCache`, `LocalPreferences`, `TrayAnchorCalculator`) |
 | `src/MaruiWindowsNative.App/` | WPF 네이티브 UI, WebView2 격리 시각화 카드, DPAPI/CaptureGuard/StartupRegistry/SingleInstance/Tray/Toast 플랫폼 계층 |
 | `tests/MaruiWindowsNative.Tests/` | xUnit 단위 테스트 (테마 11종, Gateway/SSE/알림 폴링/첨부 프레이밍, 의도 칩/Markdown, 트레이 좌표 계산, 이미지 캐시) |
-| `installer/MaruiWindowsNative.iss` | Inno Setup 설치형 `.exe` 스크립트 (`MaruiWindowsNative-Setup-1.1.0.exe`) |
+| `installer/MaruiWindowsNative.iss` | Inno Setup 설치형 `.exe` 스크립트 (`MaruiWindowsNative-Setup-X.Y.Z.exe`) |
 
 ## 빌드 및 설치 파일 생성 (Windows / GitHub Actions)
 

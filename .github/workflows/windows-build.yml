@@ -1,41 +1,75 @@
 name: Build MaruiWindowsNative Installer
 
 on:
+  workflow_call:
+    outputs:
+      version:
+        value: ${{ jobs.build-windows.outputs.version }}
   push:
-    branches:
-      - main
-      - feat/marui-windows-native
+    branches: [feat/marui-windows-native]
     paths:
       - "server/MaruiWindowsNative/**"
       - ".github/workflows/windows-build.yml"
+      - ".github/scripts/windows_version.py"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-windows:
     name: Test, Build & Package MaruiWindowsNative (.exe)
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - name: Resolve next Windows version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/windows_version.py
       - name: Run unit tests
         working-directory: server/MaruiWindowsNative
-        run: |
-          dotnet test tests/MaruiWindowsNative.Tests/MaruiWindowsNative.Tests.csproj -c Release --verbosity normal
+        run: dotnet test tests/MaruiWindowsNative.Tests/MaruiWindowsNative.Tests.csproj -c Release --verbosity normal
       - name: Publish self-contained win-x64 app
         working-directory: server/MaruiWindowsNative
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          dotnet publish src/MaruiWindowsNative.App/MaruiWindowsNative.App.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
-      - name: Build Inno Setup installer (.exe)
+          $v = $env:VERSION
+          $manifest = "src/MaruiWindowsNative.App/app.manifest"
+          [xml]$xml = Get-Content -Raw $manifest
+          $xml.assembly.assemblyIdentity.version = "$v.0"
+          $xml.Save((Resolve-Path $manifest).Path)
+          dotnet publish src/MaruiWindowsNative.App/MaruiWindowsNative.App.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64 "-p:Version=$v" "-p:FileVersion=$v.0" "-p:AssemblyVersion=$v.0"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-Item "publish/win-x64/MaruiWindowsNative.exe"
+          if ($exe.VersionInfo.FileVersion -ne "$v.0") { throw "Windows app version mismatch" }
+      - name: Build and verify Inno Setup installer
         working-directory: server/MaruiWindowsNative/installer
         shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { $iscc = "iscc" }
-          & $iscc MaruiWindowsNative.iss
-      - name: Upload installer artifact
+          & $iscc "/DMyAppVersion=$env:VERSION" MaruiWindowsNative.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $file = Get-Item "output/MaruiWindowsNative-Setup-$env:VERSION.exe"
+          if ($file.VersionInfo.FileVersion -ne "$env:VERSION.0") { throw "Installer version mismatch" }
+          $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($file.Name)`n" | Set-Content -NoNewline -Encoding ascii "$($file.FullName).sha256"
+      - name: Upload installer and checksum
         uses: actions/upload-artifact@v4
         with:
           name: MaruiWindowsNative-Setup
-          path: server/MaruiWindowsNative/installer/output/*.exe
+          path: |
+            server/MaruiWindowsNative/installer/output/*.exe
+            server/MaruiWindowsNative/installer/output/*.exe.sha256
+          if-no-files-found: error
+          overwrite: true
