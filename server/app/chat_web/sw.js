@@ -1,12 +1,12 @@
 "use strict";
 
-const CACHE_VERSION = "marui-pwa-v27";
+const CACHE_VERSION = "marui-pwa-v28";
 const PRECACHE_URLS = [
   "/offline.html",
   "/conversions/themes.css?v=white-accent-1",
   "/keys/style.css?v=v1.0.0-logo",
   "/conversions/style.css?v=v1.0.0-logo",
-  "/conversions/style.css?v=input-links-2",
+  "/conversions/style.css?v=scroll-bar-1",
   "/conversions/theme.js?v=tag-palette-1",
   "/manifest.webmanifest",
   "/favicon.ico?v=ye-ivory-1",

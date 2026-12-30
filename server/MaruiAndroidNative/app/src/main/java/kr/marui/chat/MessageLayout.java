@@ -77,7 +77,7 @@ public final class MessageLayout extends LinearLayout {
             return;
         }
         int start = getParent() instanceof androidx.recyclerview.widget.RecyclerView list
-                ? list.getPaddingTop() : 0;
+                ? list.getPaddingTop() - (list.getAdapter() instanceof Transcript tr ? tr.c.view.hiddenBar() : 0) : 0;
         header.setTranslationY(Math.max(0, Math.min(start-getTop(), getHeight()-header.getHeight())));
     }
 

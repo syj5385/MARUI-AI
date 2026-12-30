@@ -687,6 +687,53 @@ public class ServerUpdateTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
+    public void topBarTracksReadingAndPinnedChipWithoutResizingTheList() {
+        a.findViewById(R.id.login).setVisibility(View.GONE);
+        a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+        chat.current = obj("session_id", second,"chat_style","intent","backend","codex");
+        chat.controls();
+        chat.update(obj("turn_id","topic","status","completed","input",obj("content","정리"),
+                "message",obj("content","긴 답변입니다.\n\n".repeat(100))));
+        layoutChat();
+        int height = chat.list.getHeight(), bar = chat.view.barHeight;
+        assertTrue(bar >= 52);
+        assertEquals(0,chat.view.hiddenBar());
+        chat.list.scrollBy(0,-100000);
+        chat.list.scrollBy(0,200);
+        assertEquals(0,chat.view.hiddenBar());
+        View row = chat.history.findViewByPosition(0);
+        View chip = row.findViewById(R.id.intentHeader);
+        long start = android.os.SystemClock.uptimeMillis();
+        int y = 450, i = 0, origin = row.getTop();
+        for (int move : new int[]{0, 32, 100, -18, -120}) {
+            y -= move;
+            MotionEvent event = MotionEvent.obtain(start,start+20L*i,
+                    i++ == 0 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_MOVE, 160, y, 0);
+            chat.list.onTouchEvent(event);
+            event.recycle();
+            int offset = chat.view.hiddenBar();
+            if (i == 2) {
+                assertTrue("offset="+offset+" consumed="+(origin-row.getTop()),offset > 0 && offset < bar);
+                assertEquals(origin-row.getTop(),offset);
+            }
+            if (i == 3) assertEquals(bar,offset);
+            if (i == 4) assertEquals(bar-18,offset);
+            if (i == 5) assertEquals(0,offset);
+            assertEquals(height,chat.list.getHeight());
+            assertEquals(chat.list.getPaddingTop()-offset,row.getTop()+chip.getY(),1f);
+        }
+        MotionEvent cancel = MotionEvent.obtain(start,start+120,MotionEvent.ACTION_CANCEL,160,y,0);
+        chat.list.onTouchEvent(cancel);
+        cancel.recycle();
+        chat.view.followScroll(bar);
+        assertEquals(bar,chat.view.hiddenBar());
+        chat.detach();
+        assertEquals(0,chat.view.hiddenBar());
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ko-rKR-w390dp-h844dp-mdpi")
     public void lastIntentHoldsItsPositionDuringStreaming() throws Exception {
         a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
         a.findViewById(R.id.login).setVisibility(View.GONE);

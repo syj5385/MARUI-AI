@@ -1,20 +1,13 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<kr.marui.chat.ChatPane xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:id="@+id/pane"
     android:layout_weight="1"
-    android:tag="bg"
-    android:orientation="vertical">
-    <include layout="@layout/view_header" />
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:tag="line" />
+    android:tag="bg">
     <FrameLayout
         android:id="@+id/chatBody"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_height="match_parent">
         <LinearLayout
             android:id="@+id/chatContent"
             android:layout_width="match_parent"
@@ -196,4 +189,14 @@
             <include layout="@layout/view_drawer"/>
         </kr.marui.chat.SessionDrawer>
     </FrameLayout>
-</LinearLayout>
+    <LinearLayout
+        android:id="@+id/chatTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:importantForAccessibility="no"
+        android:orientation="vertical">
+        <include layout="@layout/view_header" />
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:tag="line" />
+    </LinearLayout>
+</kr.marui.chat.ChatPane>

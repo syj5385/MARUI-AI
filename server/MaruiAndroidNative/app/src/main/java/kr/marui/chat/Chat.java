@@ -28,7 +28,7 @@ final class Chat {
     }
 
     final MainActivity a;
-    final View view;
+    final ChatPane view;
     final EditText prompt;
     final ChatCommands commands;
     final AttachmentMenu attachments;
@@ -50,7 +50,7 @@ final class Chat {
 
     Chat(MainActivity a, View view) {
         this.a = a;
-        this.view = view;
+        this.view = (ChatPane) view;
         slot = "new." + uid();
         list = view.findViewById(R.id.history);
         send = view.findViewById(R.id.send);
@@ -78,6 +78,8 @@ final class Chat {
 
                     @Override
                     public void onScrolled(RecyclerView rv, int dx, int dy) {
+                        if (dragging || Chat.this.view.wheelScrolling) Chat.this.view.followScroll(dy);
+                        else if (!rv.canScrollVertically(-1)) Chat.this.view.showBar();
                         IntentTimeline.pin(rv);
                         if (dragging && !topics.enabled()) {
                             if (dy < 0) collapse(true);
@@ -225,6 +227,7 @@ final class Chat {
     }
 
     void detach() {
+        view.showBar();
         SessionDrawer overlay = view.findViewById(R.id.drawerOverlay);
         if (!keepDrawer && (overlay.menu != null || !a.connected || a.isFinishing()))
             overlay.close(false);

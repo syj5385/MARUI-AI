@@ -95,7 +95,8 @@ final class ThreadComposer {
                 c.collapsed = false;
                 c.prompt.setVisibility(View.VISIBLE);
             }
-            c.list.setPadding(mounted ? c.a.theme.dp(3) : leftPadding, mounted ? Math.round(topPadding / 3f) : topPadding,
+            c.list.setPadding(mounted ? c.a.theme.dp(3) : leftPadding,
+                    c.view.barHeight + (mounted ? Math.round(topPadding / 3f) : topPadding),
                     mounted ? c.a.theme.dp(3) : rightPadding,
                     mounted ? c.a.theme.dp(78) : padding);
         }

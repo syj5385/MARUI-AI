@@ -18,6 +18,13 @@ final class HistoryLayout extends LinearLayoutManager {
     }
 
     @Override
+    protected void calculateExtraLayoutSpace(RecyclerView.State state, int[] extra) {
+        super.calculateExtraLayoutSpace(state, extra);
+        // Keep rows drawn under the moving bar attached, including during a reverse fling.
+        extra[0] = Math.max(extra[0], getPaddingTop());
+    }
+
+    @Override
     public boolean isAutoMeasureEnabled() {
         // The pane fixes both dimensions. The weighted parent may first measure with
         // an unbounded height, which would temporarily make every row look visible.
