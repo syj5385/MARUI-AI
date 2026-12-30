@@ -936,7 +936,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "runner_disk_gib": row["runner_disk_gib"],
             "runner_external_network": bool(row["runner_external_network"]),
             "can_copy": bool(row["enabled"] and row["can_copy"]),
-            "default_instructions": db.general_context.instructions(row["owner_id"]) or None,
+            "default_instructions": db.general_context.markdown(row["owner_id"], "AGENTS.md"),
             "instruction_revision": digest(db.general_context.instructions(row["owner_id"]) or ""),
             "protected": row["role"] == "operator" or row["owner_id"] == antigravity.owner,
         }

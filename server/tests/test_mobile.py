@@ -130,8 +130,8 @@ async def test_shared_rule_once(tmp_path,initial):
     await db.open()
     try:
         current=db.general_context.instructions(owner)
-        assert current.count(general_context.MOBILE_RULE)==1
-        assert current.count(general_context.MOBILE_SCHEDULE_RULE)==1
+        assert general_context.MOBILE_RULE not in current
+        assert general_context.MOBILE_SCHEDULE_RULE not in current
         if initial:
             assert initial in current
     finally:
@@ -278,10 +278,9 @@ async def test_mobile_rule_upgrade_preserves_personal_text(server,previous):
         await db.apply_shared_instructions("first")
         await db.apply_shared_instructions("first")
     value=db.general_context.instructions("first")
-    assert "개인 문구\n"+gc.MOBILE_RULE+"\n사용자 설정" in value
-    assert value.count(gc.MOBILE_SCHEDULE_RULE)==1 and gc.LEGACY_SCHEDULE_RULE not in value
+    assert value == "개인 문구\n사용자 설정\n"
     assert db.general_context.markdown("first",gc.SCHEDULE_DOCUMENT)==gc.PHONE_DOCUMENT_RULE+"\n내 예약 메모"
-    assert gc.LEGACY_MOBILE_RULE not in value and value.count(gc.MOBILE_RULE)==1
+    assert gc.SYSTEM_POLICY.count(gc.MOBILE_RULE) == gc.SYSTEM_POLICY.count(gc.MOBILE_SCHEDULE_RULE) == 1
 
 
 async def test_recheck_mobile_deletion_and_expire_on_cancellation(server):

@@ -506,7 +506,7 @@ final class Settings {
 
     private static String docSubtitle(String name) {
         return switch (name) {
-            case "AGENTS.md" -> "공통 행동 지침";
+            case "AGENTS.md" -> "이 키의 개인 지침";
             case "IDENTITY.md" -> "이름과 역할";
             case "SOUL.md" -> "성격과 말투";
             case "USER.md" -> "호칭과 공통 선호";

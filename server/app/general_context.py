@@ -89,9 +89,10 @@ BATCH_GUIDE = _legacy_batch[MEMORY_GUIDE]
 ENGLISH_SHARED_HEADING = "## Shared operating instructions"
 
 
-# All three new-key modes use the same core rules and topic documents.
+# Server-owned policy is never seeded into a personal workspace.
+SYSTEM_POLICY = Path(__file__).with_name("SYSTEM.md").read_text(encoding="utf-8")
 ENGLISH_SHARED_RULES = tuple(
-    line for line in (KEY_DEFAULTS / AGENTS).read_text(encoding="utf-8").splitlines()
+    line for line in SYSTEM_POLICY.splitlines()
     if line.startswith("- ")
 )
 THREAD_RULE, = (r for r in ENGLISH_SHARED_RULES if r.startswith("- Apply thread rules only "))
@@ -393,11 +394,6 @@ def merge_shared_rules(text, rules=SHARED_RULES, *, heading=SHARED_HEADING):
     return text + separator + title + "\n".join(missing)
 
 
-def seed_custom_instructions(text):
-    # Keep the supplied instructions verbatim and add the new-key version of the common policy.
-    return merge_shared_rules(text, ENGLISH_SHARED_RULES, heading=ENGLISH_SHARED_HEADING)
-
-
 def document_fits(name, text):
     return isinstance(text, str) and "\x00" not in text
 
@@ -499,7 +495,7 @@ class GeneralContextStore:
         self.scope(owner_id).mkdir(parents=True, mode=0o700, exist_ok=False)
         rollback.callback(self.purge, owner_id)
         if instructions is not None:
-            self.write_instructions(owner_id, seed_custom_instructions(instructions))
+            self.write_instructions(owner_id, instructions)
         self._seed_documents(owner_id, knowledge=True)
 
     def uses_knowledge(self, owner_id):
@@ -523,8 +519,7 @@ class GeneralContextStore:
         initialized = self.scope(owner_id) / ".initialized"
         for name in (KNOWLEDGE_DOCUMENTS if knowledge else DEFAULT_DOCUMENTS):
             if not self.markdown_path(owner_id, name).exists():
-                source = "legacy-agent.md" if not knowledge and name == AGENTS else name
-                content = (KEY_DEFAULTS / source).read_text(encoding="utf-8")
+                content = (KEY_DEFAULTS / name).read_text(encoding="utf-8")
                 if name not in INSTRUCTION_DOCUMENTS:
                     content = content.rstrip("\n")
                 self.write_markdown(owner_id, name, content)

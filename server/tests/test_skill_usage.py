@@ -102,7 +102,7 @@ async def test_only_unedited_defaults_migrate_once(tmp_path):
                 owners.append(owner)
                 assert "smart-home" not in db.general_context.instructions(owner)
             db.general_context.write_instructions(owner, old+"\n"+custom+"\n")
-            await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision='skill-scoped-guidance-v1'",(owner,))
+            await db.run("DELETE FROM key_instruction_updates WHERE owner_id=? AND revision='personal-agents-v1'",(owner,))
             await db.run("INSERT OR IGNORE INTO key_instruction_updates VALUES(?,'general-only-guidance-v1')",(owner,))
     finally:
         await db.close()
@@ -111,7 +111,7 @@ async def test_only_unedited_defaults_migrate_once(tmp_path):
         try:
             saved = [db.general_context.instructions(o) for o in owners]
             assert old not in saved[-1].splitlines() and saved[-1].count(custom)==1
-            assert saved[-1].count("verify the stop mechanism")==1
+            assert saved[-1] == custom + "\n"
             turn = {}
             core = context_guides.prepare(turn,saved[-1],[markdown_edit.SPEC])
             assert custom in core and "smart-home" not in turn["_guides"]

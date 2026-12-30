@@ -12,8 +12,7 @@ from uuid import uuid4
 import aiosqlite
 from cryptography.fernet import Fernet
 
-from . import memory_language
-from .general_context import AGENTS, GeneralContextStore, SHARED_REVISIONS, merge_shared_rules
+from .general_context import AGENTS, GeneralContextStore, SHARED_REVISIONS
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 TERMINAL = {"completed", "failed", "cancelled", "timed_out", "unknown"}
@@ -115,65 +114,51 @@ class Store:
         return row["rules"] if row else ""
 
     async def apply_shared_instructions(self, owner_id, *, template_seeded=False):
-        from . import document_files, general_context as gc
+        from . import agent_migration, document_files, document_ops, general_context as gc
 
         self.general_context.ensure_documents(owner_id)
         await self.run("INSERT OR IGNORE INTO workspace_setup(owner_id) VALUES (?)", (owner_id,))
         # Record the revision even when already present, so later personal edits survive restart.
         applied = await self.all("SELECT revision FROM key_instruction_updates WHERE owner_id=?", (owner_id,))
         revisions = {item["revision"] for item in applied}
-        if gc.MEMORY_SEARCH_REVISION not in revisions or gc.MEMORY_TOOL_ORDER_REVISION not in revisions:
-            context = self.general_context
-            for name in gc.LEGACY_LOOKUP_RULES:
-                original = context.markdown(owner_id, name)
-                if original:
-                    updated = gc.upgrade_lookup_rules(name, original)
-                    if updated != original:
-                        document_files.publish(self, context.scope(owner_id), {name: original}, {name: updated})
-        for revision, rule, heading in (
-            (memory_language.REVISION, memory_language.RULE, "## Memory save language"),
-            ("native-mobile-v2", gc.MOBILE_RULE, "## Smartphone privacy"),
-            ("native-mobile-schedule-v3", gc.MOBILE_SCHEDULE_RULE, "## Smartphone privacy"),
-            (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_SEARCH_RULE, "## Memory retrieval"),
-            (gc.MEMORY_TOOL_ORDER_REVISION, gc.MEMORY_TOOL_ORDER_RULE, "## Memory retrieval"),
-            (gc.MEMORY_SECTION_REVISION, gc.MEMORY_SECTION_RULE, "## Memory retrieval"),
-            (gc.THREAD_REVISION, gc.THREAD_RULE, "## Scope and authority"),
-            ("execution-search-v1", gc.EXECUTION_SEARCH_RULE, "## Tools and schedules"),
-            ("combined-search-v1", gc.COMBINED_SEARCH_RULE, "## Tools and schedules"),
-        ):
-            if revision in revisions:
-                continue
-            context = self.general_context
-            if rule == gc.MOBILE_SCHEDULE_RULE:
-                name = gc.SCHEDULE_DOCUMENT
-                guide = context.markdown(owner_id,name)
-                if guide:
-                    changed = "".join(line.replace(line.strip(),gc.PHONE_DOCUMENT_RULE)
-                                      if line.strip() in (gc.LEGACY_PHONE_GUIDE, gc.PREVIOUS_PHONE_GUIDE) else line
-                                      for line in guide.splitlines(keepends=True))
-                    if changed != guide:
-                        document_files.publish(self,context.scope(owner_id),{name:guide},{name:changed})
-            original = context.markdown(owner_id, AGENTS)
-            if original is not None:
-                base = original
-                if rule == gc.MOBILE_SCHEDULE_RULE:
-                    base = "".join(line.replace(line.strip(),rule)
-                                   if line.strip() in (gc.LEGACY_SCHEDULE_RULE, gc.PREVIOUS_SCHEDULE_RULE) else line
-                                   for line in original.splitlines(keepends=True))
-                if rule == gc.MOBILE_RULE:
-                    base = "".join(line.replace(gc.LEGACY_MOBILE_RULE, rule)
-                                   if line.strip() == gc.LEGACY_MOBILE_RULE else line
-                                   for line in original.splitlines(keepends=True))
-                updated = merge_shared_rules(base, (rule,), heading=heading)
-                if updated != original:
-                    document_files.publish(self, context.scope(owner_id), {AGENTS: original}, {AGENTS: updated})
+        context = self.general_context
+        if agent_migration.REVISION not in revisions:
+            if not template_seeded:
+                original = context.markdown(owner_id, AGENTS)
+                if original and (personal := agent_migration.personal_text(original)) != original:
+                    await document_ops.publish(self, owner_id, "shared", context.scope(owner_id),
+                                               {AGENTS: original}, {AGENTS: personal}, "gateway",
+                                               "공통 운영 지침 분리 전 원문")
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
-                           (owner_id, revision))
+                           (owner_id, agent_migration.REVISION))
+
+        # Historical migrations still maintain the separate procedure documents.
+        if gc.MEMORY_SEARCH_REVISION not in revisions or gc.MEMORY_TOOL_ORDER_REVISION not in revisions:
+            for name in gc.LEGACY_LOOKUP_RULES:
+                if name == AGENTS:
+                    continue
+                original = context.markdown(owner_id, name)
+                if original and (updated := gc.upgrade_lookup_rules(name, original)) != original:
+                    document_files.publish(self, context.scope(owner_id), {name: original}, {name: updated})
+            for revision in (gc.MEMORY_SEARCH_REVISION, gc.MEMORY_TOOL_ORDER_REVISION):
+                await self.run("INSERT OR IGNORE INTO key_instruction_updates VALUES (?,?)", (owner_id, revision))
+        if "native-mobile-schedule-v3" not in revisions:
+            name = gc.SCHEDULE_DOCUMENT
+            guide = context.markdown(owner_id, name)
+            if guide:
+                changed = "".join(line.replace(line.strip(), gc.PHONE_DOCUMENT_RULE)
+                                  if line.strip() in (gc.LEGACY_PHONE_GUIDE, gc.PREVIOUS_PHONE_GUIDE) else line
+                                  for line in guide.splitlines(keepends=True))
+                if changed != guide:
+                    document_files.publish(self, context.scope(owner_id), {name: guide}, {name: changed})
+            await self.run("INSERT INTO key_instruction_updates VALUES (?,?)", (owner_id, "native-mobile-schedule-v3"))
         for revision, names, replacements in gc.GUIDE_UPDATES:
             if revision in revisions:
                 continue
             context = self.general_context
             for name in names:
+                if name == AGENTS:
+                    continue
                 raw = context.markdown(owner_id, name)
                 if raw and (updated := gc.upgrade_guide_lines(raw, replacements)) != raw:
                     document_files.publish(self, context.scope(owner_id), {name: raw}, {name: updated})
@@ -181,7 +166,7 @@ class Store:
                            (owner_id, revision))
         if "skill-scoped-guidance-v1" not in revisions:
             context = self.general_context
-            for name in (gc.AGENTS, *gc.INSTRUCTION_DOCUMENTS):
+            for name in gc.INSTRUCTION_DOCUMENTS:
                 raw = context.markdown(owner_id, name)
                 if not raw:
                     continue
@@ -196,32 +181,15 @@ class Store:
                     document_files.publish(self, context.scope(owner_id), {name: raw}, {name: content})
             await self.run("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
                            (owner_id, "skill-scoped-guidance-v1"))
-        pending = dict(SHARED_REVISIONS)
-        for item in applied:
-            pending.pop(item["revision"], None)
-        if not pending:
-            return
-        # The split template supersedes historical rules. Record them once so
-        # startup won't append the old inline text to the new AGENTS.md.
-        if not template_seeded:
-            context = self.general_context
-            # An existing owner's only new rule must not rewrite legacy or personal text.
-            if list(pending.values()) != [gc.BATCH_RULE]:
-                context.add_instruction_rules(owner_id, pending.values())
-            if gc.BATCH_RULE in pending.values():
-                before, after = {}, {}
-                for name, heading, rule in ((gc.AGENTS, "## 상세 지침을 읽는 기준", gc.BATCH_RULE),
-                                            (gc.MEMORY_GUIDE, "## 문서 선택", gc.BATCH_GUIDE)):
-                    original = context.markdown(owner_id, name)
-                    if original is None:
-                        continue  # Never restore a removed document.
-                    updated = gc.insert_batch_rule(original, heading, rule)
-                    if updated != original:
-                        before[name], after[name] = original, updated
-                if after:
-                    document_files.publish(self, context.scope(owner_id), before, after)
-        await self.db.executemany("INSERT INTO key_instruction_updates(owner_id,revision) VALUES (?,?)",
-                                  [(owner_id, revision) for revision in pending])
+        batch_revision = next(k for k, rule in SHARED_REVISIONS.items() if rule == gc.BATCH_RULE)
+        if batch_revision not in revisions:
+            name = gc.MEMORY_GUIDE
+            original = context.markdown(owner_id, name)
+            if not template_seeded and original:
+                updated = gc.insert_batch_rule(original, "## 문서 선택", gc.BATCH_GUIDE)
+                if updated != original:
+                    document_files.publish(self, context.scope(owner_id), {name: original}, {name: updated})
+            await self.run("INSERT INTO key_instruction_updates VALUES (?,?)", (owner_id, batch_revision))
 
     def load_key_cipher(self, *, existing):
         override = os.getenv("GATEWAY_KEY_COPY_DIR")

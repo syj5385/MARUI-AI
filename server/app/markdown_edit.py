@@ -62,7 +62,7 @@ OTHER_ACTIONS = ["guide","list","read","read_many","history","sources","source",
 CHANGE={"type":"object","properties":{"action":{"type":"string","enum":WRITE},**FIELDS},
         "required":["action","path"],"additionalProperties":False}
 DESCRIPTION = (
-    "Read and manage Markdown instructions, memory, and references. "
+    "Manage Markdown documents and memory. AGENTS.md holds personal instructions only. Never copy server policy into it. "
     "Use scope=shared for General documents. Choose relevant procedures in instructions/ "
     "and look up preferences/ or knowledge/ only when needed. {lookup} "
     "Use read for one file, or read_many with 1–5 exact topic paths and up to 16,000 body characters per call. "

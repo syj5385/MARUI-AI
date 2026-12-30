@@ -54,7 +54,7 @@ async def test_rule_migrates_once_and_key_setting_survives_rotation_and_restart(
         async with store.tx():
             for private in (None, "", "사용자 지정"):
                 owner, _ = await keys.issue(store, "test", default_instructions=private)
-                assert store.general_context.instructions(owner).count(memory_language.RULE) == 1
+                assert store.general_context.instructions(owner).count(memory_language.RULE) == 0
                 assert await memory_language.get(store, owner) == "english"
             await store.run("INSERT INTO clients(owner_id,token_hash,role,created_at) VALUES(?,?,'user',0)",
                             ("old",digest("old")))
@@ -72,7 +72,7 @@ async def test_rule_migrates_once_and_key_setting_survives_rotation_and_restart(
         try:
             assert await memory_language.get(store, "old") == "conversation"
             assert store.general_context.instructions("old").startswith(original)
-            assert store.general_context.instructions("old").count(memory_language.RULE) == 1
+            assert store.general_context.instructions("old").count(memory_language.RULE) == 0
             assert store.general_context.markdown("old", "MEMORY.md") == "기존 기억"
             assert (await store.one("SELECT instructions FROM sessions WHERE session_id='old-session'"))["instructions"] == "세션 지침"
             async with store.tx():

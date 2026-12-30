@@ -650,7 +650,7 @@ async def test_document_rules_sent_once_per_model_thread(server, monkeypatch, ki
         assert sum(name == "turn/start" for name, _ in calls) == 1
         # General chat reuses its loaded thread.
         expected = int(index == 0)
-        for rule in (md.MEMORY_LOOKUP, md.SECTION_GUIDANCE, md.SECTION_WRITING):
+        for rule in ("Gateway operating policy.", "Gateway key instructions from AGENTS.md", md.MEMORY_LOOKUP, md.SECTION_GUIDANCE, md.SECTION_WRITING):
             literal = json.dumps(rule, ensure_ascii=False)[1:-1]
             assert sum(raw.count(literal) for _, raw in calls) == expected
     assert db.general_context.instructions(owner) == saved

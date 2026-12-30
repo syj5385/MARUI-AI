@@ -5,13 +5,13 @@ import pytest
 
 from app import (calendar_contract, context_guides, markdown_edit, secure_actions, skill_authoring,
                  skill_review, tool_development, tool_library, tool_policy, tool_presentation)
-from app.general_context import AGENTS, KEY_DEFAULTS
+from app.general_context import SYSTEM_POLICY
 from app.store import digest
 from test_gateway import server
 
 
 def test_conditional_default_lines_and_user_edits():
-    raw = (KEY_DEFAULTS / AGENTS).read_text()
+    raw = SYSTEM_POLICY
     rules = {line: context_guides.CONDITIONAL_RULES[digest(line)] for line in raw.splitlines()
              if digest(line) in context_guides.CONDITIONAL_RULES}
     assert len(rules) == 4
