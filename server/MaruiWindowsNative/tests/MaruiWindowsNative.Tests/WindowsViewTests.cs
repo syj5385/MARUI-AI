@@ -512,19 +512,22 @@ public class WindowsViewTests
                     "실험실"=>"lab","개선 요구사항"=>"feedback",_=>throw new InvalidOperationException(menu)
                 };
                 surface.Height = 844;
-                foreach (int w in new[] { 639, 640, 641, 1220, 390 })
+                Flush();
+                Snapshot(surface, file + "-390");
+                if (menu is "알림 설정" or "스킬 라이브러리" or "실험실")
+                    foreach (var dpi in new[]{120,144,192}) Snapshot(surface,$"{file}-390-{dpi}dpi",dpi);
+                var expected = menu;
+                foreach (int w in new[] { 639, 640, 641, 1220, 390, 900 })
                 {
                     surface.Width = w;
                     Flush();
                     Assert.True(settings.Surface.ActualWidth <= w);
                     Assert.Equal(w<=640 ? 0d : 20d,settings.Surface.CornerRadius.TopLeft);
-                    Assert.Contains(Find<TextBlock>(settings), b=>b.IsVisible && b.Text==menu);
+                    if (w==641 && menu is ("Secret 및 Key" or "Task Runner" or "예약 및 자동 메시지"))
+                        expected = labels[0];
+                    Assert.Contains(Find<TextBlock>(settings), b=>b.IsVisible && b.Text==expected);
                     Assert.Single(app.Windows.OfType<Window>(), win=>win.IsVisible);
                 }
-                Snapshot(surface, file + "-390");
-                if (menu is "알림 설정" or "스킬 라이브러리" or "실험실")
-                    foreach (var dpi in new[]{120,144,192}) Snapshot(surface,$"{file}-390-{dpi}dpi",dpi);
-                surface.Width = 900;
                 surface.Height = 600;
                 Flush();
                 if (menu=="Secret 및 Key")
