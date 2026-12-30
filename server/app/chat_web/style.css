@@ -762,10 +762,12 @@ body.keyboard-open #prompt { min-height: 2.8rem; max-height: 22dvh; }
 .draft-files .draft-files-toggle { color: var(--accent); font-weight: 600; }
 .draft-files button:hover { color: var(--ink); text-decoration: underline; }
 .draft-files button:focus-visible { outline-offset: -2px; }
-.attachment-list { display: flex; flex-wrap: wrap; gap: .24rem; margin: .15rem .25rem; padding: 0; list-style: none; }
-.attachment-list li { display: inline-flex; align-items: center; gap: .25rem; max-width: 100%; background: var(--selected); border-radius: .42rem; padding: .14rem .35rem; font-size: .82rem; overflow-wrap: anywhere; }
-.attachment-file-btn { display: inline-flex; align-items: center; gap: .25rem; border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
-.attachment-file-btn:hover { text-decoration: underline; }
+.attachment-list { display:flex; flex-direction:column; gap:.24rem; padding:0; list-style:none; }
+.attachment-list li { font-size:2em; overflow-wrap:anywhere; text-decoration:underline; line-height:1.35; }
+.attachment-file-btn { display:block; max-width:100%; border:0; background:transparent; padding:0; color:inherit; font:inherit; cursor:pointer; text-align:start; text-decoration:underline; overflow-wrap:anywhere; white-space:normal; }
+.intent-group:not(.intent-follow) > .intent-pin .attachment-list { font-size:calc(.94rem * 2 / 3); color:var(--chip-muted); }
+.intent-follow .attachment-list { font-size:var(--chat-card-font,1rem); }
+.intent-group:not(.intent-follow,.original-open) .intent-follow .attachment-list { display:none; }
 .message .attachment-list { margin: .3rem 0; }
 .message-downloads { display:flex; flex-direction:column; gap:.15rem; list-style: none; margin: .55rem 0 0; padding: 0; }
 .message-downloads li { min-width: 0; }
@@ -775,10 +777,6 @@ body.keyboard-open #prompt { min-height: 2.8rem; max-height: 22dvh; }
 @media (hover: hover) and (pointer: fine) { .attachment-link:hover { color: var(--accent); } }
 .attachment-link:active { color: var(--accent); }
 .message-images { display: flex; flex-wrap: wrap; gap: .45rem; margin: .45rem 0 .15rem; }
-.human-below-images { display: flex; flex-wrap: wrap; gap: .45rem; margin: -.15rem 0 .15rem; max-width: 100%; }
-.human-below-images .message-images { margin: 0; }
-.human-below-images.is-user { align-self: flex-end; justify-content: flex-end; }
-.human-below-images.is-peer { align-self: flex-start; justify-content: flex-start; }
 .image-thumb { display: grid; place-items: center; width: min(42.5cqi, 12.5rem); max-width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: .65rem; background: var(--paper); color: var(--muted); cursor: zoom-in; }
 .image-thumb img { width: 100%; height: auto; max-height: 15rem; object-fit: cover; grid-area: 1 / 1; display: block; }
 .image-thumb span { grid-area: 1 / 1; font-size: .78rem; padding: 1.5rem 0; }

@@ -674,15 +674,25 @@ public partial class ChatPaneControl : UserControl
             var words = new WrapPanel();
             SetChipTags(words, group.Keywords);
             chipStack.Children.Add(ChipHeading(group, summary, words, ink, arrow));
-            var rawPrompt = Str(Child(group.RootTurn, "input"), "content");
+            var input = Child(group.RootTurn, "input");
+            var rawPrompt = Str(input, "content");
+            var originalBody = new StackPanel();
+            double originalSize = _app.Prefs.FontSize * .94 * 2 / 3;
+            if (rawPrompt.Length > 0)
+                originalBody.Children.Add(new TextBlock
+                {
+                    Text = rawPrompt, TextWrapping = TextWrapping.Wrap, Foreground = ink, FontSize = originalSize
+                });
+            AddRequestFiles(originalBody, input, originalSize, ink);
+            var followUpFiles = new List<StackPanel>();
             var original = new Border
             {
                 BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = ThemeManager.ToBrush(t.Border),
                 Margin = new Thickness(0, 3, 0, 0), Padding = new Thickness(0, 4, 0, 0),
-                Child = new TextBlock
+                Child = new ScrollViewer
                 {
-                    Text = rawPrompt, TextWrapping = TextWrapping.Wrap,
-                    Foreground = ink, FontSize = _app.Prefs.FontSize * .94 * 2 / 3
+                    Content = originalBody, MaxHeight = 240, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
                 }
             };
             chipStack.Children.Add(original);
@@ -727,7 +737,9 @@ public partial class ChatPaneControl : UserControl
                 string replyAction = collapsed ? "AI 답변 펼치기" : "AI 답변 접기";
                 summary.ToolTip = replyAction;
                 System.Windows.Automation.AutomationProperties.SetName(summary, $"{replyAction} · {group.Title}");
-                original.Visibility = showOriginal && rawPrompt.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                foreach (var links in followUpFiles)
+                    links.Visibility = showOriginal ? Visibility.Visible : Visibility.Collapsed;
+                original.Visibility = showOriginal && originalBody.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 actionBtns.Visibility = showOriginal ? Visibility.Visible : Visibility.Collapsed;
                 answer.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
             }
@@ -745,7 +757,6 @@ public partial class ChatPaneControl : UserControl
             }
             arrow.Click += (_, _) => ToggleOriginal();
             summary.Click += (_, _) => ToggleAnswer();
-            PaintChip();
 
             // Root turn failure or answer
             if (IntentTimelineGrouper.IsFailed(group.RootTurn))
@@ -756,13 +767,14 @@ public partial class ChatPaneControl : UserControl
             // Follow-up turns under this topic
             foreach (var fu in group.FollowUps)
             {
-                answer.Children.Add(BuildFollowUpRequest(fu, maxW));
+                answer.Children.Add(BuildFollowUpRequest(fu, followUpFiles));
                 if (IntentTimelineGrouper.IsFailed(fu))
                     answer.Children.Add(BuildFailureBar(fu));
                 else
                     answer.Children.Add(BuildAssistantArea(fu, maxW, isFollowUp: true));
             }
 
+            PaintChip();
             answer.Children.Add(BuildFollowUpComposer(tid));
 
             Grid.SetColumn(bodyStack, 1);
@@ -771,7 +783,7 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
-    private UIElement BuildFollowUpRequest(JsonObject turn, double maxWidth)
+    private UIElement BuildFollowUpRequest(JsonObject turn, List<StackPanel> followUpFiles)
     {
         var t = _app.Theme.Current;
         var input = Child(turn, "input");
@@ -814,11 +826,8 @@ public partial class ChatPaneControl : UserControl
                 Foreground = ThemeManager.ToBrush(t.TextMain), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
             });
-        var files = Rows(input, "attachments");
-        foreach (var image in files.Where(f => Str(f, "kind") == "image"))
-            body.Children.Add(BuildImageThumbnail(image, maxWidth * .5));
-        var downloads = files.Where(f => Str(f, "kind") != "image").ToList();
-        if (downloads.Count > 0) AddDownloads(body, downloads);
+        var links = AddRequestFiles(body, input, _app.Prefs.CardFontSize, ThemeManager.ToBrush(t.TextMain));
+        if (links != null) followUpFiles.Add(links);
         return new Border
         {
             BorderBrush = Brushes.Black, BorderThickness = new Thickness(2, 0, 0, 0),
@@ -1063,6 +1072,39 @@ public partial class ChatPaneControl : UserControl
         win.ShowDialog();
     }
 
+    private StackPanel? AddRequestFiles(Panel host, JsonObject input, double size, Brush ink)
+    {
+        var files = Rows(input, "attachments");
+        if (files.Count == 0) files = Rows(input, "images");
+        if (files.Count == 0) return null;
+        var list = new StackPanel();
+        foreach (var file in files)
+        {
+            var name = Str(file, "name", "첨부 파일");
+            var label = new TextBlock
+            {
+                Text = name, TextDecorations = TextDecorations.Underline, TextWrapping = TextWrapping.Wrap,
+                FontSize = size * 2, Foreground = ink, Margin = new Thickness(0, 4, 0, 0)
+            };
+            var url = Str(file, "url");
+            if (string.IsNullOrWhiteSpace(url)) list.Children.Add(label);
+            else
+            {
+                var link = new Button
+                {
+                    Style = (Style)FindResource("PlainIconButtonStyle"), Content = label, Padding = new Thickness(0),
+                    Width = double.NaN, Height = double.NaN, HorizontalAlignment = HorizontalAlignment.Left,
+                    HorizontalContentAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand
+                };
+                System.Windows.Automation.AutomationProperties.SetName(link, name);
+                link.Click += async (_, _) => await SaveAttachmentAsync(name, url);
+                list.Children.Add(link);
+            }
+        }
+        host.Children.Add(list);
+        return list;
+    }
+
     private UIElement BuildUserBubble(JsonObject turn, double maxWidth)
     {
         var t = _app.Theme.Current;
@@ -1115,11 +1157,7 @@ public partial class ChatPaneControl : UserControl
         bubble.Child = content;
         wrap.Children.Add(bubble);
 
-        // Render attached user images below bubble at half max width
-        var userImages = Rows(input, "images");
-        foreach (var img in userImages)
-            wrap.Children.Add(BuildImageThumbnail(img, maxWidth * 0.5));
-
+        AddRequestFiles(content, input, body.FontSize, body.Foreground);
         return wrap;
     }
 

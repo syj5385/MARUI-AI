@@ -80,7 +80,7 @@ public class WindowsViewTests
                     """,
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
-                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
+                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문","attachments":[{"name":"사진.jpg","kind":"image","url":"/photo"},{"name":"문서.pdf","kind":"file","url":"/pdf"}]}}]}""",
                 "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
             };
@@ -286,7 +286,6 @@ public class WindowsViewTests
             var plain = Find<Button>(chat).Single(b => b != summary && Equals(b.ToolTip, "AI 답변 접기"));
             var plainRow = Assert.IsAssignableFrom<Panel>(plain.Parent);
             Assert.Equal(plainRow.ActualHeight, Assert.IsType<StackPanel>(plainRow.Parent).ActualHeight);
-            var raw = Find<TextBlock>(chip).Single(t => t.Text == "질문");
             var saved = Find<RichTextBox>(chat).Single(r =>
                 new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim() == "저장된 답변");
             void ClickChip(Button button)
@@ -294,15 +293,27 @@ public class WindowsViewTests
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Flush();
             }
-            Assert.False(raw.IsVisible);
+            void AssertRequestHidden() => Assert.DoesNotContain(Find<TextBlock>(chip),
+                t => t.IsVisible && (t.Text is "질문" or "사진.jpg" or "문서.pdf"));
+            AssertRequestHidden();
             ClickChip(summary);
             Assert.False(saved.IsVisible);
-            Assert.False(raw.IsVisible);
+            AssertRequestHidden();
             ClickChip(arrow);
+            var raw = Find<TextBlock>(chip).Single(t => t.Text == "질문");
+            var files = Find<TextBlock>(chip).Where(t => t.Text is "사진.jpg" or "문서.pdf").ToList();
+            Assert.Equal(new[] { "사진.jpg", "문서.pdf" }, files.Select(f => f.Text));
             Assert.True(raw.IsVisible);
             Assert.False(saved.IsVisible);
             Assert.Equal(TextWrapping.NoWrap, title.TextWrapping);
             Assert.Equal(prefs.FontSize * .94 * 2 / 3, raw.FontSize, 4);
+            Assert.All(files, file =>
+            {
+                Assert.True(file.IsVisible);
+                Assert.Equal(raw.FontSize * 2, file.FontSize, 4);
+                Assert.Contains(file.TextDecorations, d => d.Location == TextDecorationLocation.Underline);
+            });
+            Assert.True(files[1].TranslatePoint(new Point(), chip).Y > files[0].TranslatePoint(new Point(), chip).Y);
             foreach (string label in new[] { "원문 복사", "다시 보내기", "편집" })
             {
                 var action = Find<Button>(chip).Single(b => Equals(b.ToolTip, label));
@@ -314,6 +325,7 @@ public class WindowsViewTests
             Assert.True(raw.IsVisible);
             ClickChip(arrow);
             Assert.False(raw.IsVisible);
+            Assert.All(files, file => Assert.False(file.IsVisible));
             Assert.True(saved.IsVisible);
             var prompt = (TextBox)chat.FindName("PromptBox");
             prompt.Text = "보존할 요청";

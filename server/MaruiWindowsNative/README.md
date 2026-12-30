@@ -32,6 +32,7 @@
 ## Settings and files
 
 - Settings opens inside the chat window. Narrow layouts use the entire content area. Larger layouts show a centered card. Esc returns one level and the close icon dismisses settings.
+- Expand the original request with the right arrow to see sent files, including photos. Each underlined filename appears on its own line at twice the request text size. Select a name to save the available file. Messenger mode shows the list below the message.
 - Select a completed answer’s token summary to expand input, cache, output and reasoning counts in place. Cached input and reasoning output are included in their respective totals. Follow-up questions show the author, time and copy action above the bold request.
 
 - In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.

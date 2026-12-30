@@ -439,50 +439,24 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         ((TextView) root.findViewById(R.id.time)).setText(time(str(t, "created_at")));
         TextView sent = root.findViewById(R.id.requestText);
         LinearLayout userFilesBox = root.findViewById(R.id.userFiles);
-        LinearLayout userPhotosBox = root.findViewById(R.id.userPhotos);
-        if (userFilesBox != null) userFilesBox.removeAllViews();
-        if (userPhotosBox != null) {
-            userPhotosBox.removeAllViews();
-            LinearLayout.LayoutParams plp = (LinearLayout.LayoutParams) userPhotosBox.getLayoutParams();
-            plp.gravity = isPeer ? Gravity.START : Gravity.END;
-            userPhotosBox.setLayoutParams(plp);
+        userFilesBox.removeAllViews();
+        if (nested) IntentTimeline.styleFollowUp(user, theme);
+        for (JSONObject file : rows(in, "attachments")) {
+            String name = str(file, "name", "첨부 파일");
+            String url = str(file, "url");
+            TextView link = new TextView(a);
+            link.setText(name);
+            link.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sent.getTextSize() * 2);
+            link.setTextColor(theme.textMain);
+            link.setTypeface(theme.face, Typeface.NORMAL);
+            link.setPaintFlags(link.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+            if (!url.isEmpty()) link.setOnClickListener(v -> Page.confirm(a,
+                    "\"" + name + "\" 파일을 저장할까요?", "저장", () -> a.media.download(url, name, false)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.topMargin = theme.dp(6);
+            userFilesBox.addView(link, lp);
         }
-        List<JSONObject> userFiles = rows(in, "attachments");
-        boolean hasFiles = false;
-        boolean hasPhotos = false;
-        for (JSONObject f : userFiles) {
-            if (str(f, "kind").equals("image") && f.has("url")) {
-                if (userPhotosBox != null) {
-                    a.media.thumbnail(userPhotosBox, f);
-                    hasPhotos = true;
-                }
-            } else if (userFilesBox != null) {
-                String fname = str(f, "name", "첨부 파일");
-                String furl = str(f, "url");
-                TextView chip = new TextView(a);
-                chip.setText("📎 " + fname);
-                chip.setTextSize(13f);
-                chip.setTextColor(theme.textMain);
-                chip.setTypeface(theme.face, Typeface.BOLD);
-                chip.setBackground(theme.shape(theme.bgSurface, 10, true));
-                chip.setPadding(theme.dp(10), theme.dp(6), theme.dp(10), theme.dp(6));
-                if (!furl.isEmpty()) {
-                    chip.setOnClickListener(
-                            v ->
-                                    Page.confirm(
-                                            a,
-                                            "\"" + fname + "\" 파일을 저장할까요?",
-                                            "저장",
-                                            () -> a.media.download(furl, fname, false)));
-                }
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-                clp.topMargin = theme.dp(6);
-                userFilesBox.addView(chip, clp);
-                hasFiles = true;
-            }
-        }
-        if (userFilesBox != null) userFilesBox.setVisibility(hasFiles ? View.VISIBLE : View.GONE);
-        if (userPhotosBox != null) userPhotosBox.setVisibility(hasPhotos ? View.VISIBLE : View.GONE);
+        userFilesBox.setVisibility(userFilesBox.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         // Resetting selectable text also resets its selection during a Plan refresh.
         sent.setVisibility(question.isEmpty() ? View.GONE : View.VISIBLE);
         if (!tid.equals(sent.getTag(R.id.requestText)) || !question.contentEquals(sent.getText())) {
@@ -490,7 +464,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             sent.setTag(R.id.requestText, tid);
         }
         click(root, R.id.copy, () -> a.copy(question));
-        if (nested) IntentTimeline.styleFollowUp(user, theme);
         View brand = root.findViewById(R.id.assistantBrand);
         if (humanOnly) {
             brand.setVisibility(View.GONE);
