@@ -183,4 +183,77 @@
             <Path Data="M5.6,7a1.4,1.4 0,1 0,2.8 0a1.4,1.4 0,1 0,-2.8 0" Fill="White"/>
         </Canvas>
     </Viewbox>
+    <Viewbox x:Key="Icon_add_item" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M12 4v16M4 12h16" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_card_graph" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="160" Height="32">
+            <Path Data="M0 26L24 16L47 21L73 8L98 15L116 11L132 14L160 2V32H0Z" Fill="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" Opacity=".12"/>
+            <Path Data="M0 26L24 16L47 21L73 8L98 15L116 11L132 14L160 2" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_clock" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M12 7v5l4 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_eraser" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M20 20H7L3 16c-.8-.8-.8-2 0-2.8l9.9-9.9c.8-.8 2-.8 2.8 0l5 5c.8.8.8 2 0 2.8L13 19M11 6l7 7" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_filter" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M4 6h16M7 12h10M10 18h4" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_help" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M9 9a3 3 0 1 1 4 3q-1 0-1 2M12 17h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_person_add" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M16,21v-2a4,4 0,0 0,-4 -4H6a4,4 0,0 0,-4 4v2" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+            <Path Data="M9,3a4,4 0,1 0,0 8a4,4 0,1 0,0 -8z" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+            <Path Data="M19,8v6M22,11h-6" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_resume" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M6 4v16l14-8Z" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_schedule_pause" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M8 5v14M16 5v14" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_schedule_run" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M13 2 4 14h7l-1 8 10-13h-8Z" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_selected" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="18" Height="18">
+            <Path Data="M3.5,9 L7.2,12.5 L14.5,5" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_stop" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M6 6h12v12H6z" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_tag_dot" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M5.6,7a1.4,1.4 0,1 0,2.8 0a1.4,1.4 0,1 0,-2.8 0" Fill="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" Opacity="1"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_work_list" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M3,6h1 M9,6h12 M3,12h1 M9,12h12 M3,18h1 M9,18h12" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Canvas>
+    </Viewbox>
 </ResourceDictionary>

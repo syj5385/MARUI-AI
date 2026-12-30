@@ -8,6 +8,25 @@
 
 - Keep the summary, time and arrow on one line. Show tags only when present. Tap the summary to toggle replies and the arrow to toggle the smaller original text and plain action icons.
 - Checked both toggles and tag placement in Chromium at widths of 320, 390, 844 and 1280 pixels. Ran Android timeline and server update tests under Robolectric, built the debug APK and passed eight server intent tests. Physical Android devices were not tested. Windows controls, model instructions and tool contracts are unchanged.
+
+### Windows conversation, settings and scheduling updates
+
+- Aligned dialog styling, home shortcuts, friend requests, tag editing, font ranges, quota display and keyboard access with the Android workflow. The desktop app restores a reachable window position when a display is removed.
+- Added memory preview, storage management, skill and credential views, runner files, card controls, scheduling and calendar editing. These use existing Gateway APIs. Approval, server permissions and revision checks still apply.
+- See the Windows UI comparison for remaining device and integration checks. No changes to model instructions, tool definitions, Gateway execution or Android code.
+
+### Windows first setup, intent chip editing and draft recovery
+
+- Matched the existing Gateway setup and intent chip contracts. Shared conversations hide personal setup. Chip editing checks title length and two separate keyword fields.
+- Added confirmation before overwriting a draft and recovery after failed sends. Check uncertain delivery before retrying. No Gateway, Android, agent instruction or tool changes.
+
+### Windows tray notification cards
+
+- Replaced Windows toast delivery with rounded WPF cards that follow the active theme and open without taking focus. Click to open the target conversation or result. Dismissal, timeout and logout do not navigate.
+- The same presenter handles test notifications. It queues overflow, ignores duplicate IDs while pending and clears the queue when notifications stop. Cards are not recorded in Windows Notification Center.
+- Kept the Gateway feed, sound flag and account-specific cursor. No changes to agent guidance, tools, Android or server notification policy.
+- Checked 64 local tests and the win-x64 build. Added Windows UI coverage for theme updates, stacking, dismissal, cleanup and click targets. Physical multi-monitor and live notification delivery checks remain outstanding.
+
 ### Windows replies, session list and selection menus
 
 - Read saved answers from message.content, consume message.delta events, and retrieve the final turn after streaming. History loads all pages and merges pending turns by ID. Network recovery reads status without replaying user messages.

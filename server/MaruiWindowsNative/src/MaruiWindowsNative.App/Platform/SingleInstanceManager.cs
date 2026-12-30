@@ -5,7 +5,7 @@ namespace MaruiWindowsNative.App.Platform;
 
 /// <summary>
 /// Ensures only one MaruiWindowsNative instance runs per Windows user and forwards
-/// activation / Toast deep-link messages to the existing instance.
+/// activation / notification deep-link messages to the existing instance.
 /// </summary>
 public sealed class SingleInstanceManager : IDisposable
 {

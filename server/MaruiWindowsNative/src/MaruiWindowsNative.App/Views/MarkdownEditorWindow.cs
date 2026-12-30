@@ -14,6 +14,7 @@ public sealed class MarkdownEditorWindow : Window
     public MarkdownEditorWindow(ThemeManager theme, string title, string initialContent, Func<string, Task> onSave, bool protectCapture = false)
     {
         Title = title;
+        WindowState = WindowState.Maximized;
         Width = 860;
         Height = 680;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

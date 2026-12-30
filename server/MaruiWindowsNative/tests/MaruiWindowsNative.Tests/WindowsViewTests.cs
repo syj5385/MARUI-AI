@@ -32,9 +32,18 @@ public class WindowsViewTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/turns/live") return Final.Task;
+            if (request.RequestUri.AbsolutePath == "/v1/sessions/demo/chat")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
             string body = request.RequestUri.AbsolutePath switch
             {
+                "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","session_id":"demo","title":"아침 일정","status":"active","content":"알림"}],"settings":{"enabled":true}}""",
+                "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
+                "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
+                "/v1/settings/general/runner/storage" => """{"channels":{"general":true},"enabled":true,"manage":true,"capacity":{"total":2048,"used":1024,"free":1024}}""",
+                "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
+                "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
                 "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
                 "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
@@ -108,6 +117,9 @@ public class WindowsViewTests
             drawer.UpdateData(new() { active }, new() { Obj("shared_session_id", "shared", "friend_name", "친구") },
                 1, true, new(), active, false);
             Flush();
+            foreach (var icon in new[] { "add_item", "card_graph", "clock", "eraser", "filter", "help", "person_add",
+                "resume", "schedule_pause", "schedule_run", "selected", "stop", "tag_dot", "work_list" })
+                Assert.IsType<Viewbox>(app.FindResource("Icon_" + icon));
             var labels = Find<TextBlock>(drawer).Select(t => t.Text).ToList();
             foreach (string name in new[] { "대화 세션", "고정된 세션", "고정 대화", "열림", "태그", "여행", "친구", "일반 세션" })
                 Assert.Contains(name, labels);
@@ -116,6 +128,16 @@ public class WindowsViewTests
             folder.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Flush();
             Assert.Equal(2, Find<TextBlock>(drawer).Count(t => t.Text == "고정 대화"));
+            chat.ConfigureEnvironment(new(), new(), false,
+                Obj("defaults", Obj("name", "마루이", "address", "사용자", "personality", "친절하게")));
+            Flush();
+            _ = chat.OpenSessionAsync("");
+            Flush();
+            var setupHost = (StackPanel)chat.FindName("FirstSetupHost");
+            Assert.Contains(Find<TextBox>(setupHost), field => field.Text == "마루이");
+            Find<Button>(setupHost).Single(b => Equals(b.Content, "제출")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Flush();
+            Assert.Contains(Find<TextBlock>(setupHost), label => label.Text == "첫 설정을 저장했어요.");
             var load = chat.OpenSessionAsync("demo");
             Flush();
             Assert.True(load.IsCompletedSuccessfully);
@@ -133,9 +155,19 @@ public class WindowsViewTests
                 Flush();
                 var answers = Find<RichTextBox>(chat).Where(r => r.IsVisible && r.ActualHeight > 0)
                     .Select(r => new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim()).ToList();
+                Assert.Contains(Find<Button>(chat), b => Equals(b.Content, "결과 보기"));
                 Assert.Contains("저장된 답변", answers);
                 Assert.Contains("완료된 답변", answers);
             }
+            var prompt = (TextBox)chat.FindName("PromptBox");
+            prompt.Text = "보존할 요청";
+            ((Button)chat.FindName("SendBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Flush();
+            Assert.Equal("보존할 요청", prompt.Text);
+            Assert.True(prompt.IsVisible);
+            _ = chat.OpenSessionAsync("");
+            Flush();
+            Assert.Empty(prompt.Text);
             combo.IsDropDownOpen = true;
             Flush();
             var popup = Assert.IsType<Popup>(combo.Template.FindName("PART_Popup", combo));
@@ -150,6 +182,34 @@ public class WindowsViewTests
             Flush();
             Assert.Contains(Find<Border>(menu), b => b.CornerRadius.TopLeft == 14);
             menu.IsOpen = false;
+            var settings = new SettingsWindow(app, new()) { Owner = window, ShowInTaskbar = false };
+            settings.Show();
+            Flush();
+            void Visit(string menu, params string[] labels)
+            {
+                var row = Find<Button>(settings).Single(b => b.Content is DockPanel d && d.Children.OfType<TextBlock>().Any(l => l.Text == menu));
+                row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Flush();
+                var visible = Find<TextBlock>(settings).Select(t => t.Text).Concat(Find<Button>(settings).Select(b => b.Content as string)).ToList();
+                foreach (var label in labels) Assert.Contains(label, visible);
+                if (menu == "예약 및 자동 메시지")
+                {
+                    Find<Button>(settings).Single(b => Equals(b.Content, "예약 관리")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Flush();
+                    Assert.Contains(Find<TextBlock>(settings), b => b.Text.Contains("아침 일정"));
+                    Assert.Contains(Find<Button>(settings), b => Equals(b.Content, "일시정지"));
+                    Find<Button>(settings).First(b => Equals(b.ToolTip, "뒤로")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Flush();
+                }
+                Find<Button>(settings).First(b => Equals(b.ToolTip, "뒤로")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Flush();
+            }
+            Visit("스킬 라이브러리", "내 스킬", "실행 도구", "세션 스킬", "공용 도구", "설치 관리", "검증 및 최적화", "기본 설정", "분석 스킬");
+            Visit("Secret 및 Key", "비밀값 목록", "도구 연결 관리", "사용 현황", "연습 계정");
+            Visit("Task Runner", "상태 보기", "접속 채널", "워크스페이스", "휴지통");
+            Visit("예약 및 자동 메시지", "예약 관리", "실행 설정", "예약 실행 내역", "Gateway 실행 기록");
+            settings.Close();
+            CheckTrayNotifications(app, theme, Flush);
         }
         finally
         {
@@ -157,6 +217,55 @@ public class WindowsViewTests
             app.Shutdown();
             root.Delete(true);
         }
+    }
+
+    private static void CheckTrayNotifications(TestApp app, ThemeManager theme, Action flush)
+    {
+        using var presenter = new TrayNotificationPresenter();
+        var opened = new List<(string Kind, string Target)>();
+        presenter.NotificationActivated += (kind, target) => opened.Add((kind, target));
+        TrayNotificationWindow[] Cards() => app.Windows.OfType<TrayNotificationWindow>().ToArray();
+        void Click(TrayNotificationWindow window, string name)
+        {
+            Assert.IsType<Button>(window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            flush();
+        }
+
+        var chat = new NotificationItem("1", "sess_chat", null, "대화 알림", false);
+        presenter.Show(chat);
+        presenter.Show(chat);
+        flush();
+        var card = Assert.Single(Cards());
+        Assert.False(card.ShowActivated);
+        Assert.False(card.ShowInTaskbar);
+        Assert.True(card.Topmost);
+        Assert.True(card.Top + card.Height <= SystemParameters.WorkArea.Bottom + 1);
+        Assert.True(Assert.IsType<Border>(card.FindName("Card")).CornerRadius.TopLeft > 0);
+        Assert.Contains(Find<TextBlock>(card), b => b.Text == "대화 알림");
+        var tile = Assert.IsType<Border>(card.FindName("IconTile"));
+        var initial = ((SolidColorBrush)tile.Background).Color;
+        theme.SetTheme("white-cobalt-pure");
+        flush();
+        Assert.NotEqual(initial, ((SolidColorBrush)tile.Background).Color);
+        Assert.Equal(((SolidColorBrush)app.Resources["PrimaryBrush"]).Color, ((SolidColorBrush)tile.Background).Color);
+        Click(card, "DismissButton");
+        Assert.Empty(opened);
+        Assert.Empty(Cards());
+
+        presenter.Show(chat);
+        presenter.Show(new NotificationItem("2", "sess_other", "turn_result", "실행 결과", false));
+        presenter.Show(chat with { Id = "3" });
+        presenter.Show(chat with { Id = "4" });
+        flush();
+        Assert.InRange(Cards().Length, 1, 3);
+        var visible = Cards().OrderBy(c => c.Top).ToArray();
+        for (int i = 1; i < visible.Length; ++i)
+            Assert.True(visible[i - 1].Top + visible[i - 1].Height <= visible[i].Top + 1);
+        Click(Cards().Single(c => c.Item.Id == "1"), "OpenButton");
+        Click(Cards().Single(c => c.Item.Id == "2"), "OpenButton");
+        Assert.Equal(new[] { ("session", "sess_chat"), ("result", "turn_result") }, opened);
+        presenter.ClearAll();
+        Assert.Empty(Cards());
     }
 }
 #endif

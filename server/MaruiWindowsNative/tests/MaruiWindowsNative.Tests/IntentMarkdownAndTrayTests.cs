@@ -28,11 +28,24 @@ public sealed class IntentMarkdownAndTrayTests
     }
 
     [Fact]
-    public void BuildEditChipPayloadLimitsToTwoUniqueKeywords()
+    public void BuildEditChipPayloadTrimsAndOmitsBlankKeywords()
     {
-        var payload = IntentTimelineGrouper.BuildEditChipPayload("  새 제목  ", new[] { "키1", "키1", "키2", "키3" });
+        var payload = IntentTimelineGrouper.BuildEditChipPayload("  새 제목  ", new[] { " 키1 ", " ", "키2" });
         Assert.Equal("새 제목", Str(payload, "title"));
         Assert.Equal(new[] { "키1", "키2" }, Strings(payload, "keywords"));
+    }
+
+    [Fact]
+    public void ChipValidationCountsUnicodeScalarsAndRejectsInvalidEdits()
+    {
+        var title = new string('가', 39) + "😀";
+        var keyword = new string('나', 15) + "😀";
+        Assert.Equal(title, Str(IntentTimelineGrouper.BuildEditChipPayload(title, new[] { keyword }), "title"));
+        Assert.Throws<ArgumentException>(() => IntentTimelineGrouper.BuildEditChipPayload(" ", Array.Empty<string>()));
+        Assert.Throws<ArgumentException>(() => IntentTimelineGrouper.BuildEditChipPayload(title + "가", Array.Empty<string>()));
+        Assert.Throws<ArgumentException>(() => IntentTimelineGrouper.BuildEditChipPayload(title, new[] { keyword + "나" }));
+        Assert.Throws<ArgumentException>(() => IntentTimelineGrouper.BuildEditChipPayload(title, new[] { "가", " 가 " }));
+        Assert.Throws<ArgumentException>(() => IntentTimelineGrouper.BuildEditChipPayload(title, new[] { "가", "나", "다" }));
     }
 
     [Fact]

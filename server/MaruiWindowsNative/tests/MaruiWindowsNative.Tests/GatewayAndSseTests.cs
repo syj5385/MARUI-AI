@@ -9,12 +9,57 @@ namespace MaruiWindowsNative.Tests;
 
 public sealed class GatewayAndSseTests
 {
+    [Fact]
+    public async Task CalendarUsesMonthAndExactOccurrenceAndHandlesApplicationErrors()
+    {
+        var item = Obj("kind", "personal", "event_id", "evt", "revision", 3, "occurrence", "2026-12-30",
+            "start", "2026-12-30T17:00", "end", "2027-01-01T00:00");
+        Assert.True(CalendarRequests.OnDay(item, "2026-12-31"));
+        Assert.False(CalendarRequests.OnDay(item, "2027-01-01"));
+        Assert.Equal(3, Int(CalendarRequests.Change(item, "one"), "revision"));
+        Assert.Throws<ArgumentException>(() => CalendarRequests.Change(Obj("kind", "tool"), "all"));
+        var list = CalendarRequests.List(new DateTime(2026, 12, 30));
+        Assert.Equal("list", Str(list, "action"));
+        Assert.Equal("2026-12", Str(list, "month"));
+        using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("""{"error":"일정이 변경됐습니다."}""") });
+        using var gateway = new GatewayClient("https://gateway.test", handler);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CalendarRequests.SendAsync(gateway, list));
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;
         public StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) => _handler = handler;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             Task.FromResult(_handler(request));
+    }
+
+    [Fact]
+    public async Task FirstSetupAndChipWritesUseGatewayContracts()
+    {
+        var requests = new List<(HttpMethod Method, string Path, JsonObject Body)>();
+        using var handler = new StubHandler(req =>
+        {
+            requests.Add((req.Method, req.RequestUri!.AbsolutePath,
+                JsonNode.Parse(req.Content!.ReadAsStringAsync().GetAwaiter().GetResult())!.AsObject()));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        });
+        using var gateway = new GatewayClient("https://gateway.test", handler);
+        await gateway.SubmitFirstSetupAsync("demo", false, " 마루이 ", "사용자", "");
+        await gateway.SubmitFirstSetupAsync("", true, "ignored", "ignored", "ignored");
+        await gateway.EditIntentChipAsync("demo", "turn1", "일정", new[] { "회의" });
+        Assert.Equal(3, requests.Count);
+        Assert.All(requests.Take(2), r =>
+        {
+            Assert.Equal(HttpMethod.Post, r.Method);
+            Assert.Equal("/v1/settings/first-setup", r.Path);
+        });
+        Assert.True(JsonNode.DeepEquals(Obj("session_id", "demo", "name", "마루이", "address", "사용자", "personality", ""), requests[0].Body));
+        Assert.True(JsonNode.DeepEquals(Obj("later", true), requests[1].Body));
+        Assert.Equal(HttpMethod.Put, requests[2].Method);
+        Assert.Equal("/v1/sessions/demo/turns/turn1/intent-chip", requests[2].Path);
+        Assert.True(JsonNode.DeepEquals(Obj("title", "일정", "keywords", new[] { "회의" }), requests[2].Body));
     }
 
     [Theory]

@@ -99,16 +99,14 @@ public static class IntentTimelineGrouper
 
     public static JsonObject BuildEditChipPayload(string title, IEnumerable<string> keywords)
     {
-        var cleanTitle = (title ?? "").Trim();
-        if (cleanTitle.Length > 60) cleanTitle = cleanTitle[..60];
-        var cleanKeywords = keywords
-            .Select(k => (k ?? "").Trim())
-            .Where(k => !string.IsNullOrEmpty(k))
-            .Select(k => k.Length > 20 ? k[..20] : k)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(2)
-            .ToList();
-
-        return Obj("title", cleanTitle, "keywords", cleanKeywords);
+        var cleanTitle = title.Trim();
+        var labels = keywords.Select(k => k.Trim()).Where(k => k.Length > 0).ToArray();
+        if (cleanTitle.Length == 0 || cleanTitle.EnumerateRunes().Count() > 40)
+            throw new ArgumentException("제목은 1~40자로 입력하세요.");
+        if (labels.Length > 2 || labels.Any(k => k.EnumerateRunes().Count() > 16))
+            throw new ArgumentException("키워드는 최대 2개, 각 16자까지 입력하세요.");
+        if (labels.Distinct(StringComparer.Ordinal).Count() != labels.Length)
+            throw new ArgumentException("서로 다른 키워드를 입력하세요.");
+        return Obj("title", cleanTitle, "keywords", labels);
     }
 }

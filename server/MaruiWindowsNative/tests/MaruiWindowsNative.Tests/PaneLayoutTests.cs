@@ -5,6 +5,25 @@ namespace MaruiWindowsNative.Tests;
 
 public class PaneLayoutTests
 {
+    [Fact]
+    public void RestoreUsesAvailableDisplaysAndKeepsCaptionReachable()
+    {
+        var primary = new RectD(0, 0, 1280, 760);
+        var secondary = new RectD(-1600, 0, 1600, 900);
+        var saved = new RectD(-1500, 40, 1000, 700);
+        Assert.Equal(saved, TrayAnchorCalculator.RestoreWindow(saved, new[] { primary, secondary }, primary));
+        Assert.Equal(new RectD(140, 30, 1000, 700), TrayAnchorCalculator.RestoreWindow(saved, new[] { primary }, primary));
+        Assert.Equal(primary, TrayAnchorCalculator.RestoreWindow(new RectD(10, -10, 1920, 1080), new[] { primary }, primary));
+    }
+
+    [Theory]
+    [InlineData(550, 800, 550)]
+    [InlineData(550, 450, 320)]
+    [InlineData(650, 960, 650)]
+    [InlineData(800, 900, 320)]
+    public void OverlayFollowsAndroidAspectRatio(int width, int height, int expected) =>
+        Assert.Equal(expected, PaneLayout.OverlayWidth(width, height));
+
     [Theory]
     [InlineData(368, true, 100, 296)]
     [InlineData(368, true, 80, 236.8)]
@@ -49,7 +68,15 @@ public class PaneLayoutTests
             Assert.Equal(16, prefs.FontSize);
             Assert.Equal("#F4F5F7", prefs.ChipColor);
             prefs.ChipColor = "abcd01";
+            prefs.FontSize = 12;
+            Assert.Equal(14, prefs.FontSize);
+            prefs.CardFontSize = 24;
+            prefs.CardWidthPercent = 40;
+            Assert.Equal(24, prefs.CardFontSize);
+            Assert.Equal(40, prefs.CardWidthPercent);
+            prefs.SetGlobal("marui-chat-card-font", null);
             prefs.FontSize = 15;
+            Assert.Equal(15, prefs.CardFontSize);
             prefs.ThemeId = "white-cobalt-pure";
             var restored = new LocalPreferences(root.FullName);
             Assert.Equal("#ABCD01", restored.ChipColor);

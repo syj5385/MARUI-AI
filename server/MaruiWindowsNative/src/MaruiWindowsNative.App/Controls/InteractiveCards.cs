@@ -32,7 +32,7 @@ public sealed class ApprovalCardControl : Border
 
         var stack = new StackPanel();
         var title = Str(approval, "title", Str(approval, "kind") == "time_extension" ? "작업 시간 연장" : "실행 승인 필요");
-        var summary = Str(approval, "summary", Str(approval, "message", "권한 확인이 필요합니다."));
+        var summary = Str(approval, "details", Str(approval, "summary", Str(approval, "message", "권한 확인이 필요합니다.")));
         var status = Str(approval, "status", "pending");
 
         stack.Children.Add(new TextBlock
@@ -54,40 +54,81 @@ public sealed class ApprovalCardControl : Border
         if (status == "pending")
         {
             var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-            var kind = Str(approval, "kind");
-            var turnId = Str(turn, "turn_id");
-            var approvalId = Str(approval, "approval_id", Str(approval, "id"));
-            var nonce = Str(approval, "nonce");
-
-            async Task SendDecision(string decision, string? endpointOverride = null)
+            var source = Child(turn, "approval_turn");
+            var sid = Str(source, "session_id", sessionId);
+            var turnId = Str(source, "turn_id", Str(turn, "turn_id"));
+            var approvalId = Str(approval, "id", Str(approval, "approval_id"));
+            var path = $"{GatewayClient.SessionsPath}/{sid}/turns/{turnId}/approvals/{approvalId}";
+            async Task Decide(string decision, JsonObject? fields = null)
             {
+                if (!actions.IsEnabled) return;
+                actions.IsEnabled = false;
                 try
                 {
-                    var path = endpointOverride ?? $"{GatewayClient.SessionsPath}/{sessionId}/turns/{turnId}/approval";
-                    var body = Obj("approval_id", approvalId, "decision", decision);
-                    if (!string.IsNullOrEmpty(nonce))
-                        await gateway.ConsentAsync(path, body, nonce, decision);
-                    else
-                        await gateway.PostAsync(path, body);
+                    var request = fields ?? new JsonObject();
+                    request["decision"] = decision;
+                    await gateway.PostAsync(path, request);
                     notify("승인 응답을 전달했습니다.");
                     refreshTurn();
                 }
                 catch (Exception ex)
                 {
-                    notify("처리 실패: " + ex.Message);
+                    notify("승인 결과를 확인하지 못했습니다. 대화를 다시 열어 확인하세요. " + ex.Message);
                 }
             }
-
-            if (kind == "time_extension")
+            bool time = Str(approval, "scope") == "time_extension";
+            bool vault = approval["vault_review"] is JsonObject;
+            var details = new Expander { Header = "기술 정보", Foreground = ThemeManager.ToBrush(t.TextMuted),
+                Content = new TextBlock { Text = approval.ToString(), TextWrapping = TextWrapping.Wrap } };
+            stack.Children.Add(details);
+            actions.Children.Add(MakePlainAction(time ? "종료" : "거절", t.Danger, () => _ = Decide("deny")));
+            void Offer(string label, string decision) =>
+                actions.Children.Add(MakePlainAction(label, t.Primary, () => _ = Decide(decision)));
+            if (time) Offer("10분 연장", "extend_time");
+            else if (vault) Offer("재승인하고 계속", "vault_renew");
+            else if (approval["collision"] is JsonObject collision)
             {
-                actions.Children.Add(MakePlainAction("종료", t.Danger, () => _ = SendDecision("stop")));
-                actions.Children.Add(MakePlainAction("10분 연장", t.Primary, () => _ = SendDecision("extend")));
+                var name = new TextBox { MaxLength = 48, ToolTip = "새 도구 이름" };
+                stack.Children.Add(name);
+                actions.Children.Add(MakePlainAction("새 이름으로 설치", t.Primary, () =>
+                {
+                    if (System.Text.RegularExpressions.Regex.IsMatch(name.Text.Trim(), "^[a-z][a-z0-9_]{0,47}$"))
+                        _ = Decide("rename", Obj("name", name.Text.Trim()));
+                    else notify("영문 소문자로 시작하는 소문자·숫자·밑줄 1~48자를 입력하세요.");
+                }));
+                if (Bool(collision, "replace"))
+                    actions.Children.Add(MakePlainAction("기존 스킬 교체 후 설치", t.Danger, () =>
+                    {
+                        if (MaruiDialog.Show("기존 스킬을 교체할까요?", "교체", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                            _ = Decide("replace");
+                    }));
+            }
+            else if (approval["skill_choices"] is JsonArray)
+            {
+                var selected = new HashSet<string>();
+                foreach (var item in Rows(approval, "skill_choices"))
+                {
+                    var id = Str(item, "id");
+                    var check = new CheckBox { Content = Str(item, "name"), Style = (Style)FindResource("ToggleSwitchStyle") };
+                    check.Click += (_, _) => { if (check.IsChecked == true) selected.Add(id); else selected.Remove(id); };
+                    stack.Children.Add(check);
+                }
+                actions.Children.Add(MakePlainAction("선택한 스킬 수정 허용", t.Primary, () =>
+                {
+                    if (selected.Count == 0) notify("수정을 허용할 스킬을 선택하세요.");
+                    else _ = Decide("skill_choices", Obj("skills", selected.ToArray()));
+                }));
             }
             else
             {
-                actions.Children.Add(MakePlainAction("거절", t.Danger, () => _ = SendDecision("deny")));
-                actions.Children.Add(MakePlainAction("이번만 허용", t.Primary, () => _ = SendDecision("approve_once")));
-                actions.Children.Add(MakePlainAction("자동 승인", t.Primary, () => _ = SendDecision("approve_always")));
+                if (!Bool(approval, "temporary_secret") && approval["temporary_secret"] is not JsonObject)
+                {
+                    if (Bool(approval, "repeat_read")) Offer("이번 요청에서 같은 조회 계속 허용", "read_turn");
+                    if (!Bool(approval, "single_use") && Str(approval, "scope") is not ("general" or "general_other"))
+                        Offer("이번 요청에서 계속 허용", "allow_turn");
+                }
+                Offer(approval["packages"] is not null ? "전체 설치 승인" : approval["skill_edit"] is not null ?
+                    "이 세션에서 수정 허용" : "이번만 허용", "allow");
             }
             stack.Children.Add(actions);
         }
@@ -121,144 +162,6 @@ public sealed class ApprovalCardControl : Border
         };
         btn.Click += (_, _) => onClick();
         return btn;
-    }
-}
-
-/// <summary>
-/// Inline Vault Secure Input card with automatic Win32 screen-capture protection (WDA_EXCLUDEFROMCAPTURE).
-/// </summary>
-public sealed class SecureInputControl : Border
-{
-    private Window? _protectedWindow;
-
-    public SecureInputControl(
-        GatewayClient gateway,
-        ThemeManager theme,
-        string sessionId,
-        string turnId,
-        JsonObject secureRequest,
-        Action<string> notify,
-        Action refreshTurn)
-    {
-        var t = theme.Current;
-        CornerRadius = new CornerRadius(16);
-        BorderBrush = ThemeManager.ToBrush(t.Border);
-        BorderThickness = new Thickness(1);
-        Background = Brushes.Transparent;
-        Padding = new Thickness(14);
-        Margin = new Thickness(0, 6, 0, 8);
-
-        var stack = new StackPanel();
-        stack.Children.Add(new TextBlock
-        {
-            Text = "🔒 보안 입력 (화면 캡처 자동 차단)",
-            FontWeight = FontWeights.Bold,
-            Foreground = ThemeManager.ToBrush(t.TextMain)
-        });
-        stack.Children.Add(new TextBlock
-        {
-            Text = $"도구: {Str(secureRequest, "tool_name", Str(secureRequest, "tool"))} · 대상: {Str(secureRequest, "target_id", "-")}",
-            Foreground = ThemeManager.ToBrush(t.TextMuted),
-            FontSize = theme.Prefs.FontSize * 0.85,
-            Margin = new Thickness(0, 4, 0, 8)
-        });
-
-        var formPanel = new StackPanel { Visibility = Visibility.Collapsed };
-        var aliasBox = new TextBox { Margin = new Thickness(0, 4, 0, 6), Padding = new Thickness(8, 6, 8, 6) };
-        var secretBox = new PasswordBox { Margin = new Thickness(0, 4, 0, 6), Padding = new Thickness(8, 6, 8, 6) };
-        var policyCombo = new ComboBox { Margin = new Thickness(0, 4, 0, 8) };
-        policyCombo.Items.Add("수동 승인 (기본)");
-        policyCombo.Items.Add("조건부 자동 승인");
-        policyCombo.Items.Add("자동 승인");
-        policyCombo.SelectedIndex = 0;
-
-        formPanel.Children.Add(new TextBlock { Text = "계정 별칭", Foreground = ThemeManager.ToBrush(t.TextMuted), FontSize = 12 });
-        formPanel.Children.Add(aliasBox);
-        formPanel.Children.Add(new TextBlock { Text = "비밀값", Foreground = ThemeManager.ToBrush(t.TextMuted), FontSize = 12 });
-        formPanel.Children.Add(secretBox);
-        formPanel.Children.Add(new TextBlock { Text = "사용 승인 방식", Foreground = ThemeManager.ToBrush(t.TextMuted), FontSize = 12 });
-        formPanel.Children.Add(policyCombo);
-
-        var openBtn = new Button
-        {
-            Content = "보안 입력 열기",
-            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-
-        var actionsRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var cancelBtn = new Button { Content = "취소", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-        var submitBtn = new Button { Content = "저장 및 전달", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-        actionsRow.Children.Add(cancelBtn);
-        actionsRow.Children.Add(submitBtn);
-        formPanel.Children.Add(actionsRow);
-
-        openBtn.Click += (_, _) =>
-        {
-            formPanel.Visibility = Visibility.Visible;
-            openBtn.Visibility = Visibility.Collapsed;
-            var owner = Window.GetWindow(this);
-            if (owner is not null && _protectedWindow is null)
-            {
-                _protectedWindow = owner;
-                CaptureGuard.Protect(owner);
-            }
-        };
-
-        void ReleaseGuardAndClear()
-        {
-            aliasBox.Clear();
-            secretBox.Clear();
-            if (_protectedWindow is not null)
-            {
-                CaptureGuard.Release(_protectedWindow);
-                _protectedWindow = null;
-            }
-        }
-
-        cancelBtn.Click += (_, _) =>
-        {
-            ReleaseGuardAndClear();
-            formPanel.Visibility = Visibility.Collapsed;
-            openBtn.Visibility = Visibility.Visible;
-        };
-
-        submitBtn.Click += async (_, _) =>
-        {
-            if (string.IsNullOrWhiteSpace(secretBox.Password))
-            {
-                notify("비밀값을 입력하세요.");
-                return;
-            }
-            try
-            {
-                string approvalMode = policyCombo.SelectedIndex switch
-                {
-                    1 => "conditional",
-                    2 => "auto",
-                    _ => "manual"
-                };
-                var payload = Obj(
-                    "request_id", Str(secureRequest, "request_id", Str(secureRequest, "id")),
-                    "alias", aliasBox.Text.Trim(),
-                    "secret", secretBox.Password,
-                    "approval_mode", approvalMode);
-                await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sessionId}/turns/{turnId}/secure-input", payload);
-                ReleaseGuardAndClear();
-                notify("보안 입력을 전달했습니다.");
-                refreshTurn();
-            }
-            catch (Exception ex)
-            {
-                notify("보안 입력 실패: " + ex.Message);
-            }
-        };
-
-        Unloaded += (_, _) => ReleaseGuardAndClear();
-
-        stack.Children.Add(openBtn);
-        stack.Children.Add(formPanel);
-        Child = stack;
     }
 }
 
@@ -355,7 +258,7 @@ public sealed class ScheduleCardControl : Border
 
         var id = Str(schedule, "id", Str(schedule, "schedule_id"));
         var name = Str(schedule, "name", Str(schedule, "title", "예약 작업"));
-        var summary = Str(schedule, "summary", Str(schedule, "prompt", Str(schedule, "schedule_text")));
+        var summary = Str(schedule, "repeat_label") + " · " + Str(schedule, "content", Str(schedule, "summary"));
         var paused = Bool(schedule, "paused") || Str(schedule, "status") == "paused";
         var notifyOn = Bool(schedule, "notify", true);
 
@@ -390,8 +293,12 @@ public sealed class ScheduleCardControl : Border
             };
             b.Click += async (_, _) =>
             {
+                if (label is "지금 실행" or "재개" or "일시정지" &&
+                    MaruiDialog.Show(name + " · " + label + "할까요?", "확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                actions.IsEnabled = false;
                 try { await op(); refresh(); }
                 catch (Exception ex) { notify("요청 실패: " + ex.Message); }
+                finally { actions.IsEnabled = true; }
             };
             actions.Children.Add(b);
         }
@@ -408,14 +315,14 @@ public sealed class ScheduleCardControl : Border
         });
         AddAction("지금 실행", t.Primary, async () =>
         {
-            await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}/run");
+            await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}/run", null, Uid());
             notify("실행을 요청했습니다. 자명종에서 결과를 확인하세요.");
         });
         AddAction("삭제", t.Danger, async () =>
         {
-            if (MessageBox.Show("이 예약을 삭제할까요?", "예약 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+            if (MaruiDialog.Show("이 예약을 삭제할까요?", "예약 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             {
-                await gateway.DeleteAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}");
+                await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}/delete");
                 notify("예약을 삭제했습니다.");
             }
         });
