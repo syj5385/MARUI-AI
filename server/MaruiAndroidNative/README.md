@@ -16,6 +16,8 @@ Operator keys can open **설정 → 일반 설정 → 프록시 및 패키지 �
 
 ## 의도 칩으로 대화 읽기
 
+In both Original and intent chip views, the cat logo and 마루이 identify assistant replies, including follow-ups. Copying a reply copies only its content.
+
 The chip, answer and follow-up editor share the same side margins. Nested replies use the parent column, including in split view.
 
 설정 → 화면 → 채팅창 → 채팅창 스타일에서 Original(기본값) 또는 의도 칩을 선택합니다. 선택은 이 기기에 저장됩니다. 개인 일반 대화에 적용되며 공유 대화는 기존 화면을 유지합니다.

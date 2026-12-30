@@ -227,6 +227,14 @@ console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoD
         assert actual.get("send") == expected["tokens"].get("chatSend")
 
 
+def test_assistant_headers_share_the_windows_cat_logo():
+    logo = (ROOT / "MaruiWindowsNative/src/MaruiWindowsNative.App/Assets/marui_logo_cat.png").read_bytes()
+    assert (CHAT_WEB / "marui-logo.png").read_bytes() == logo
+    assert (ANDROID_ASSETS.parent / "res/drawable-nodpi/marui_logo_cat.png").read_bytes() == logo
+    css = (CHAT_WEB / "style.css").read_text(encoding="utf-8")
+    assert "currentColor" in css.split(".assistant-brand .logo-cat-mark {", 1)[1].split("}", 1)[0]
+
+
 def test_prototype_ui_structure_and_home_suggestions():
     html = (CHAT_WEB / "index.html").read_text(encoding="utf-8")
     app_js = (CHAT_WEB / "app.js").read_text(encoding="utf-8")

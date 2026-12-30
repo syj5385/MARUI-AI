@@ -491,7 +491,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         click(root, R.id.copy, () -> a.copy(question));
         if (nested) IntentTimeline.styleFollowUp(user, theme);
+        View brand = root.findViewById(R.id.assistantBrand);
         if (humanOnly) {
+            brand.setVisibility(View.GONE);
             root.findViewById(R.id.sender).setVisibility(View.GONE);
             View wp = root.findViewById(R.id.workProgress);
             if (wp != null) wp.setVisibility(View.GONE);
@@ -517,6 +519,8 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         else if (t.has("schedule_result")) source = "예약 실행";
         else if (t.has("job")) source = "도구 실행";
         else if (t.has("context_event")) source = str(t, "context_event");
+        boolean reply = source.isEmpty() || (t.has("context_event") && (m.length() > 0 || RunWatcher.pending(t)));
+        brand.setVisibility(reply && !IntentTimeline.failed(t) ? View.VISIBLE : View.GONE);
         senderView.setText(source);
         senderView.setVisibility(source.isEmpty() ? View.GONE : View.VISIBLE);
         LinearLayout cards = root.findViewById(R.id.scheduleCards);

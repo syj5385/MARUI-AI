@@ -384,6 +384,7 @@ final class Appearance {
                         case "badge-pri", "badge-sec", "badge-danger" -> Math.max(11f, font * .72f);
                         case "pill", "pill-surface", "pill-sec" -> Math.max(12f, font * .78f);
                         case "small", "speech" -> font * .8f;
+                        case "assistant-name" -> font * .875f;
                         case "action" -> font * .93f;
                         default -> font;
                     });
@@ -454,6 +455,8 @@ final class Appearance {
             bar.setProgressTintList(ColorStateList.valueOf(primary));
             bar.setThumbTintList(ColorStateList.valueOf(primary));
         }
+        if (v.getId() == R.id.assistantLogo && v instanceof ImageView logo)
+            logo.setColorFilter(textMain, PorterDuff.Mode.SRC_IN);
         if (v.getId() == R.id.chevron && v instanceof ImageView arrow)
             arrow.setColorFilter(textMuted);
         if (v instanceof ImageButton b) {

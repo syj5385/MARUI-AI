@@ -58,6 +58,8 @@ Gateway DB 버전 58에서 대화 이력, 진행 보고, 토큰 집계는 일반
 
 ## 의도 칩으로 대화 읽기
 
+In both Original and intent chip views, the cat logo and 마루이 identify assistant replies, including follow-ups. Copying a reply copies only its content.
+
 Web, Android and Windows align the intent chip, answer and follow-up editor within equal left and right margins. Nested replies share the same text column.
 
 웹의 채팅창 설정에서 카드 글자 크기를 조절하면 후속 질문과 작성 중인 답변, 완료된 답변의 본문·표에 같은 크기가 적용됩니다. 브라우저마다 저장한 설정이 다를 수 있습니다. 기본 크기로 돌아가려면 ‘화면 글자 크기 따르기’를 누르세요.

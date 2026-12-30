@@ -4,6 +4,11 @@
 
 ## 2026-12-30 (KST)
 
+### Marui reply headers
+
+- Web and native Android show the Windows cat logo and 마루이 above live and saved replies. The header follows the answer when a topic is collapsed. Sender labels and copy actions remain separate from the header.
+- Checked Original and intent views in Chromium at 320, 390, 844 and 1280 pixels. All Android unit tests, the debug build and lint passed, including coverage for recycled rows, follow-ups and folded replies. The 19 server theme and intent tests passed. No physical device was tested. No changes to Windows, model instructions, tools or stored messages.
+
 ### Responsive intent tags on web, Android and Windows
 
 - Keep all tags between the untrimmed summary and the timestamp when they fit. Move the entire group below the summary when space runs out. The edit preview follows the same rule.
