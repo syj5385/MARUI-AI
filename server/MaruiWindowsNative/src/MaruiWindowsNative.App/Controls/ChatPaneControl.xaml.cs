@@ -32,7 +32,8 @@ public partial class ChatPaneControl : UserControl
     private readonly List<FrameworkElement> _sizedItems = new();
     private readonly List<(Grid Topic, Border Chip, Border Mark)> _headers = new();
     private bool _topicOpen;
-    private bool TopicMode => _app.Prefs.ChatStyle == "intent" && _currentSession["shared"] is not JsonObject;
+    private bool TopicMode => _currentSession["shared"] is not JsonObject &&
+        Str(_currentSession, "chat_style", CurrentSessionId.Length == 0 ? "original" : _app.Prefs.LegacyChatStyle) == "intent";
     private bool AtEnd => ChatScroll.ScrollableHeight - ChatScroll.VerticalOffset < 4;
 
     private JsonObject _currentSession = new();
@@ -208,7 +209,7 @@ public partial class ChatPaneControl : UserControl
         RenderPendingFiles();
     }
 
-    public async Task OpenSessionAsync(string sessionId)
+    public async Task OpenSessionAsync(string sessionId, string newChatStyle = "original")
     {
         int gen = ++_loadGeneration;
         bool same = !string.IsNullOrWhiteSpace(sessionId) && sessionId == CurrentSessionId;
@@ -230,7 +231,7 @@ public partial class ChatPaneControl : UserControl
         if (string.IsNullOrWhiteSpace(sessionId))
         {
             SwitchDraft("");
-            _currentSession = new JsonObject();
+            _currentSession = Obj("chat_style", newChatStyle);
             SilentBtn.Visibility = Visibility.Collapsed;
             _silentMode = false;
             HomeOverlay.Visibility = Visibility.Visible;
@@ -1484,6 +1485,7 @@ public partial class ChatPaneControl : UserControl
             if (isNew)
             {
                 var createBody = Obj(
+                    "chat_style", TopicMode ? "intent" : "original",
                     "backend", Str(_selectedModel, "backend", "codex"),
                     "model", Str(_selectedModel, "id"));
                 if (!string.IsNullOrEmpty(_selectedReasoning))
@@ -1509,7 +1511,7 @@ public partial class ChatPaneControl : UserControl
                 "async", true,
                 "plan_mode", mainDraft && !useSilent && _planMode);
             if (useSilent) payload["silent"] = true;
-            if (_app.Prefs.ChatStyle == "intent") payload["show_intent"] = true;
+            if (TopicMode) payload["show_intent"] = true;
             if (!string.IsNullOrEmpty(intentParent)) payload["intent_parent"] = intentParent;
             if (isNew) payload["auto_title"] = true;
             if (!string.IsNullOrEmpty(replyToClarification)) payload["reply_to_clarification"] = replyToClarification;

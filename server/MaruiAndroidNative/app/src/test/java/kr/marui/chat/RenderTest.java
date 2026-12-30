@@ -76,6 +76,27 @@ public class RenderTest {
         }
     }
 
+    @Test public void newChatPickerFitsAboveCancel() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            a.account = a.getSharedPreferences("demo", 0);
+            a.connected = true;
+            a.api = new ConversationTest.Fake();
+            Sessions drawer = new Sessions(a.primary);
+            drawer.show();
+            View root = drawer.p.page;
+            capture(root, "new-chat-drawer");
+            root.findViewById(R.id.openGeneral).performClick();
+            View panel = a.dialogs.get(a.dialogs.size()-1).findViewById(R.id.page);
+            panel.measure(View.MeasureSpec.makeMeasureSpec(358, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(710, View.MeasureSpec.AT_MOST));
+            panel.layout(0,0,panel.getMeasuredWidth(),panel.getMeasuredHeight());
+            assertTrue(panel.getHeight() < 400);
+            assertTrue(panel.findViewById(R.id.decisions).getHeight() >= 36);
+            captureDialog(root, panel, "new-chat-style");
+        }
+    }
+
     @Test
     public void drawerShortcutsFollowThemeWithoutFill() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {

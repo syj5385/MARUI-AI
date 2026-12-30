@@ -88,13 +88,6 @@ final class DisplaySettings {
 
     void cards(Page p) {
         p.clear();
-        p.select("채팅창 스타일", List.of("Original", "의도 칩"), IntentTimeline.active(t) ? 1 : 0,
-                i -> {
-                    t.prefs.edit().putString(IntentTimeline.KEY, i == 1 ? "intent" : "original").apply();
-                    a.applyTheme();
-                });
-        p.text("요청 요약을 누르면 AI 답변을, 오른쪽 화살표를 누르면 사용자 원문을 접거나 펼칩니다.")
-                .setTextColor(t.textMuted);
         LinearLayout card = p.card();
         View preview = a.getLayoutInflater().inflate(R.layout.item_card_sample, card, false);
         Runnable update =

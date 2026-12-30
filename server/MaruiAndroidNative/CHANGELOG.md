@@ -2,6 +2,7 @@
 
 ## 미배포 · 2026-12-30 (KST)
 
+- Choose 메신저형 or 타임라인형 when starting a new chat. The selection is stored per conversation on first send. The chat settings page retains card width and text size controls.
 - Center inline tags on the summary. Keep mint and lavender fills when the theme changes.
 - Show the cat logo and 마루이 above assistant replies. Keep the sender name on messages from friends and the source label on scheduled results.
 - Place all tags between the summary and time when they fit. Recheck the available width in chat and the edit preview after resizing.

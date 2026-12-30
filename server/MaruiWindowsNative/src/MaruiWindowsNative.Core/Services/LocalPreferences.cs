@@ -94,11 +94,7 @@ public sealed class LocalPreferences
         set => SetGlobal("marui-intent-chip-bg", ThemeCatalog.NormalizeHex(value));
     }
 
-    public string ChatStyle
-    {
-        get => GetGlobalString("marui-chat-style", "original");
-        set => SetGlobal("marui-chat-style", value == "intent" ? "intent" : "original");
-    }
+    public string LegacyChatStyle => GetGlobalString("marui-chat-style", "original");
 
     public bool AlwaysOnTop
     {
