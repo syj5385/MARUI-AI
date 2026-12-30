@@ -61,6 +61,8 @@ public class WindowsViewTests
             string body = request.RequestUri.AbsolutePath switch
             {
                 "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","session_id":"demo","title":"아침 일정","status":"active","content":"알림"}],"settings":{"enabled":true}}""",
+                "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"}]}""",
+                "/v1/tool-library" => """{"tools":[{"id":"example","name":"샘플 도구","kind":"script","configurable":true}],"configuration":{"rules":{}}}""",
                 "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
                 "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
                 "/v1/settings/general" => """{"attachment_limit_mib":500}""",
@@ -476,6 +478,15 @@ public class WindowsViewTests
                 Snapshot(surface, file + "-900");
                 surface.Width = 390;
                 Flush();
+                if (menu=="스킬 라이브러리")
+                {
+                    var tabs=Find<Button>(settings).Where(b=>b.Content is string s && labels.Take(7).Contains(s)).ToList();
+                    Assert.Equal(7,tabs.Count);
+                    Assert.Single(tabs.Select(b=>b.TranslatePoint(new Point(),settings).Y).Distinct());
+                    ClickChip(tabs[1]);
+                    Assert.Contains(Find<Expander>(settings), b=>Equals(b.Header,"샘플 도구"));
+                    Snapshot(surface,"library-tools");
+                }
                 if (menu is "Task Runner" or "Secret 및 Key") { settings.Back(); Flush(); }
                 if (menu == "예약 및 자동 메시지")
                 {

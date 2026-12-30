@@ -121,6 +121,7 @@ public sealed partial class SettingsPanel : UserControl
     private readonly Border _rail = new() { BorderThickness = new Thickness(0,0,1,0), Visibility = Visibility.Collapsed };
     private sealed class MenuPage : ScrollViewer
     {
+        public MenuPage() => SetResourceReference(StyleProperty,typeof(ScrollViewer));
         public Action? First;
         public Button? Selected;
     }
@@ -169,7 +170,7 @@ public sealed partial class SettingsPanel : UserControl
     {
         var list = new StackPanel();
         var menu = new MenuPage { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new Border { Child = list, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1),
+            Content = new Border { Child = list, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), VerticalAlignment=VerticalAlignment.Top,
                 BorderBrush = ThemeManager.ToBrush(_app.Theme.Current.Border), Margin = new Thickness(16) } };
         foreach (var (label, open) in options)
         {
@@ -209,7 +210,7 @@ public sealed partial class SettingsPanel : UserControl
         Surface.Background = ThemeManager.ToBrush(full ? _app.Theme.Current.BgBase : _app.Theme.Current.BgSurface);
         var active = _contentHost.Children.OfType<UIElement>().FirstOrDefault();
         var menu = !full && active is not MenuPage && _navStack.TryPeek(out var prev) ? prev.Page as MenuPage : null;
-        _rail.Width = Math.Clamp(FontSize * 14, 216, Math.Max(216, Surface.Width * .4));
+        _rail.Width = Math.Clamp(FontSize * 15, 224, Math.Max(224, Surface.Width * .4));
         if (_rail.Child != menu) _rail.Child = menu;
         _rail.Visibility = menu == null ? Visibility.Collapsed : Visibility.Visible;
         if (openDefault && !full && active is MenuPage landing) landing.First?.Invoke();
@@ -291,7 +292,7 @@ public sealed partial class SettingsPanel : UserControl
                 var chevron = new TextBlock { Text = "›", FontSize = 16, Foreground = ThemeManager.ToBrush(t.TextMuted), VerticalAlignment = VerticalAlignment.Center };
                 DockPanel.SetDock(chevron, Dock.Right);
                 dock.Children.Add(chevron);
-                dock.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMain), FontSize = _app.Prefs.FontSize });
+                dock.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, Margin=new Thickness(0,0,6,0), VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMain), FontSize = _app.Prefs.FontSize });
                 var btn = new Button
                 {
                     Content = dock,
