@@ -454,11 +454,29 @@ public class WindowsViewTests
                 surface.Width = 900;
                 surface.Height = 600;
                 Flush();
+                if (menu=="Secret 및 Key")
+                {
+                    Assert.Contains(Find<TextBlock>(settings), x=>x.Text=="연습 계정");
+                    var search = Find<TextBox>(settings).Single(b=>b.IsVisible);
+                    search.Text="연습";
+                    surface.Width=640;
+                    Flush();
+                    Assert.True(search.IsVisible);
+                    surface.Width=900;
+                    Flush();
+                    Assert.Equal("연습",search.Text);
+                    Find<Button>(settings).Single(b=>Equals(b.ToolTip,"비밀값 신규 등록")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Flush();
+                    Assert.Equal(2,Find<PasswordBox>(settings).Count());
+                    Assert.Single(app.Windows.OfType<Window>(), w => w.IsVisible);
+                    settings.Back();
+                    Flush();
+                }
                 if (menu=="Task Runner") Assert.Contains(Find<TextBlock>(settings), x=>x.Text.Contains("50%"));
                 Snapshot(surface, file + "-900");
                 surface.Width = 390;
                 Flush();
-                if (menu=="Task Runner") { settings.Back(); Flush(); }
+                if (menu is "Task Runner" or "Secret 및 Key") { settings.Back(); Flush(); }
                 if (menu == "예약 및 자동 메시지")
                 {
                     Find<Button>(settings).Single(b => Equals(b.Content, "예약 관리")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -472,7 +490,7 @@ public class WindowsViewTests
                 Flush();
             }
             Visit("스킬 라이브러리", "내 스킬", "실행 도구", "세션 스킬", "공용 도구", "설치 관리", "검증 및 최적화", "기본 설정", "분석 스킬");
-            Visit("Secret 및 Key", "비밀값 목록", "도구 연결 관리", "사용 현황", "연습 계정");
+            Visit("Secret 및 Key", "비밀값 목록", "도구 연결 관리", "사용 현황");
             Visit("Task Runner", "상태 보기", "파일 탐색기", "폴더별 용량");
             Visit("예약 및 자동 메시지", "예약 관리", "실행 설정", "예약 실행 내역", "Gateway 실행 기록");
             Visit("알림 설정", "마루이 트레이 알림", "알림 조건");

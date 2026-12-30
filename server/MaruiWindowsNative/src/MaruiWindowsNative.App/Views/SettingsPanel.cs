@@ -60,7 +60,7 @@ public sealed partial class SettingsPanel : UserControl
             Visibility = Visibility.Collapsed,
             Margin = new Thickness(0, 0, 6, 0)
         };
-        _backBtn.Click += (_, _) => PopPage();
+        _backBtn.Click += (_, _) => Back();
         KeyDown += (_, e) =>
         {
             if (e.Key != System.Windows.Input.Key.Escape || e.Handled) return;
@@ -113,6 +113,7 @@ public sealed partial class SettingsPanel : UserControl
     public void Close() => CloseRequested?.Invoke();
     public void Back()
     {
+        if (_rail.Child != null && _navStack.Count > 0) _navStack.Pop();
         if (_navStack.Count > 0) PopPage();
         else Close();
     }
@@ -139,6 +140,15 @@ public sealed partial class SettingsPanel : UserControl
         menu.Selected = row;
         row.Background = ThemeManager.ToBrush(_app.Theme.Current.PrimarySoft);
         open();
+    }
+
+    private Button IconAction(string icon, string label, Action action)
+    {
+        var b = new Button { Style = (Style)FindResource("PlainIconButtonStyle"), Content = AppIcon.Get(icon),
+            Width = 44, Height = 44, ToolTip = label };
+        System.Windows.Automation.AutomationProperties.SetName(b,label);
+        b.Click += (_,_) => action();
+        return b;
     }
 
     private Button MenuRow(string title, Action action)
@@ -189,7 +199,7 @@ public sealed partial class SettingsPanel : UserControl
         return host;
     }
 
-    private void ResizeSurface()
+    private void ResizeSurface(bool openDefault = true)
     {
         bool full = ActualWidth <= 640 || _contentHost.Children.OfType<MarkdownEditor>().Any();
         Surface.Width = full ? ActualWidth : Math.Min(1152, ActualWidth - 32);
@@ -202,7 +212,7 @@ public sealed partial class SettingsPanel : UserControl
         _rail.Width = Math.Clamp(FontSize * 14, 216, Math.Max(216, Surface.Width * .4));
         if (_rail.Child != menu) _rail.Child = menu;
         _rail.Visibility = menu == null ? Visibility.Collapsed : Visibility.Visible;
-        if (!full && active is MenuPage landing) landing.First?.Invoke();
+        if (openDefault && !full && active is MenuPage landing) landing.First?.Invoke();
     }
 
     private void PushPage(string title, UIElement page)
@@ -224,16 +234,11 @@ public sealed partial class SettingsPanel : UserControl
         if (_navStack.Count == 0) return;
         _rail.Child = null;
         var prev = _navStack.Pop();
-        if (ActualWidth > 640 && prev.Page is MenuPage)
-        {
-            if (_navStack.Count == 0) { Close(); return; }
-            prev = _navStack.Pop();
-        }
         _contentHost.Children.Clear();
         _contentHost.Children.Add(prev.Page);
         if (prev.Page is MenuPage returned) returned.Selected?.Focus();
         _pageTitle.Text = prev.Title;
-        ResizeSurface();
+        ResizeSurface(false);
         _backBtn.Visibility = _navStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Windows settings navigation and management
+
+- Settings adapt at 640 DIPs. Task Runner separates status, files and usage. Tool Runner displays slot availability and queue age. Secret 및 Key separates credentials, connections and usage with in-panel editors.
+- These changes use existing Gateway contracts. Model guidance and tool descriptions are unchanged.
+
 ### Scroll the top bar with the conversation
 
 - Web, native Android and Windows hide the bar by the distance scrolled and reveal it on reversal. Automatic bottom following keeps the controls available. The pinned request chip tracks the visible edge of the header. Windows also reveals the shared bar when the pointer reaches the top edge.

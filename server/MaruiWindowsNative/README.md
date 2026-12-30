@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- Secret 및 Key opens 비밀값 목록, 도구 연결 관리 and 사용 현황. Select links to detach or change approval policy. Check the affected schedules before saving. The host window requests capture protection during secret entry.
+
 - Task Runner separates status, file browsing and folder usage. Select files for batch operations. Attach a file to the current general conversation without sending it. Tool Runner shows occupied and free slots and the longest wait.
 
 - Above 640 DIPs, settings show navigation beside the selected page. Shrinking the window keeps the open form. The color picker stays inside the settings panel.
