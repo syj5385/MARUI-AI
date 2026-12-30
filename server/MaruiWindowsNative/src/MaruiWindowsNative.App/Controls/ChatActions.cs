@@ -17,17 +17,19 @@ public partial class ChatPaneControl
         foreach (var file in files)
         {
             var name = Str(file, "name", "첨부");
-            var button = MaruiDialog.Button(name, async () =>
-            {
-                var dest = MediaHelper.PickSaveFile(name);
-                if (string.IsNullOrWhiteSpace(dest)) return;
-                try { await _app.Gateway.DownloadToFileAsync(Str(file, "url"), dest); NoticeRequested?.Invoke("저장했습니다."); }
-                catch (Exception ex) { NoticeRequested?.Invoke("저장 실패: " + ex.Message); }
-            });
+            var button = MaruiDialog.Button(name, async () => await SaveAttachmentAsync(name, Str(file, "url")));
             button.ToolTip = Str(file, "purpose", name);
             list.Children.Add(button);
         }
         host.Children.Add(list);
+    }
+
+    private async Task SaveAttachmentAsync(string name, string url)
+    {
+        var dest = MediaHelper.PickSaveFile(name);
+        if (string.IsNullOrWhiteSpace(dest)) return;
+        try { await _app.Gateway.DownloadToFileAsync(url, dest); NoticeRequested?.Invoke("저장했습니다."); }
+        catch (Exception ex) { NoticeRequested?.Invoke("저장 실패: " + ex.Message); }
     }
 
     private void AddTurnActions(Panel host, JsonObject turn)

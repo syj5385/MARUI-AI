@@ -42,13 +42,11 @@ final class IntentTimeline {
         LinearLayout pin = row.findViewById(R.id.intentHeader);
         if (row.rail != null) {
             // Put the existing request views back before RecyclerView reuses this row.
-            View raw = row.findViewById(R.id.user), photos = row.findViewById(R.id.userPhotos);
+            View raw = row.findViewById(R.id.user);
             ((ViewGroup) raw.getParent()).removeView(raw);
-            ((ViewGroup) photos.getParent()).removeView(photos);
             row.restoreRequestSpacing.run();
             row.restoreRequestSpacing = null;
             row.addView(raw,1);
-            row.addView(photos,2);
             raw.findViewById(R.id.meta).setVisibility(View.VISIBLE);
         }
         pin.removeAllViews();
@@ -427,11 +425,9 @@ final class IntentTimeline {
             chipAction(c, tools, R.drawable.ic_edit, "편집", () -> editChip(c, turn, label));
 
 
-        // The raw text, files and photos stay inside the question, even while pinned.
-        View raw = row.findViewById(R.id.user), photos = row.findViewById(R.id.userPhotos);
-        boolean hasPhotos = photos.getVisibility()==View.VISIBLE;
+        // The raw text and file names stay inside the question, even while pinned.
+        View raw = row.findViewById(R.id.user);
         row.removeView(raw);
-        row.removeView(photos);
         raw.setBackground(null);
         raw.findViewById(R.id.meta).setVisibility(View.GONE);
         LinearLayout.LayoutParams spacing = (LinearLayout.LayoutParams)raw.getLayoutParams();
@@ -449,7 +445,6 @@ final class IntentTimeline {
         divider.setBackgroundColor(t.border);
         body.addView(divider,-1,Math.max(1,t.dp(1)));
         body.addView(raw);
-        body.addView(photos);
         ScrollView original = new ScrollView(c.a) {
             @Override protected void onMeasure(int width, int height) {
                 int room = c.list.getHeight();
@@ -463,6 +458,12 @@ final class IntentTimeline {
         request.setTextColor(Appearance.readable(t.textMuted, t.chipBackground, t.chipForeground));
         request.setTextSize(t.font * .94f * 2 / 3);
         request.setTypeface(t.face, Typeface.NORMAL);
+        LinearLayout files = raw.findViewById(R.id.userFiles);
+        for (int i = 0; i < files.getChildCount(); i++) {
+            TextView link = (TextView) files.getChildAt(i);
+            link.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, request.getTextSize() * 2);
+            link.setTextColor(request.getCurrentTextColor());
+        }
         card.addView(original,-1,-2);
         card.addView(tools,-1,-2);
 
@@ -490,10 +491,14 @@ final class IntentTimeline {
             title.setContentDescription(label + (folded ? " AI 답변 펼치기" : " AI 답변 접기"));
             arrow.setContentDescription(description);
             arrow.setImageResource(opened ? R.drawable.ic_intent_collapse : R.drawable.ic_intent_expand);
+            LinearLayout replies = row.findViewById(R.id.intentChildren);
+            for (int i = 0; i < replies.getChildCount(); i++) {
+                LinearLayout links = replies.getChildAt(i).findViewById(R.id.userFiles);
+                links.setVisibility(opened && links.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+            }
             original.setVisibility(opened ? View.VISIBLE : View.GONE);
             tools.setVisibility(opened ? View.VISIBLE : View.GONE);
             raw.setVisibility(opened ? View.VISIBLE : View.GONE);
-            photos.setVisibility(opened && hasPhotos ? View.VISIBLE : View.GONE);
             row.showAnswer(!folded, inset);
             mark.setImageResource(!folded ? R.drawable.ic_intent_minus : R.drawable.ic_intent_plus);
             mark.setColorFilter(!folded ? t.primaryContrast : t.approvalAction);

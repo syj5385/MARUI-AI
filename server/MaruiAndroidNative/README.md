@@ -22,6 +22,7 @@ The chip, answer and follow-up editor share the same side margins. Nested replie
 
 설정 → 화면 → 채팅창 → 채팅창 스타일에서 Original(기본값) 또는 의도 칩을 선택합니다. 선택은 이 기기에 저장됩니다. 개인 일반 대화에 적용되며 공유 대화는 기존 화면을 유지합니다.
 
+- Expand the original request with the right arrow to see sent files, including photos. Each underlined filename appears on its own line at twice the request text size. Select a name to save the available file. Original mode shows the list below the message.
 - On the web and in the native Android app, the request preview or summary shares one line with the send time and arrow. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to toggle the AI reply and follow-ups. Only the right arrow toggles the original request and its copy, resend and edit actions. The left marker shows the reply state. Resend puts the original text in the composer without attachments. Select Send to submit it.
 - 긴 답변을 스크롤할 때 왼쪽 세로선은 고정된 요청 칩에서 해당 답변 끝까지 이어집니다. 맨 아래에서는 마지막 질문이 상단에 고정됩니다. 위로 스크롤하면 이전 질문과 답변을 읽을 수 있습니다. Original에서는 전체 대화가 전송 순서대로 보입니다.
 - 답변 아래에서 같은 주제로 계속 질문합니다. 입력란을 누르기 전에도 일반 높이와 전송 버튼이 유지됩니다. 긴 초안은 입력란 오른쪽에 세로 스크롤바가 나타나며 입력란 안에서 위아래로 스크롤할 수 있습니다. 후속 질문은 왼쪽 세로선과 ‘나’ 표시로 구분합니다. 뒤로 가기로 키보드를 닫아도 각 입력창의 초안은 화면에 남습니다. 새 주제의 첨부 파일과 Plan 설정은 후속 질문에 포함되지 않습니다.

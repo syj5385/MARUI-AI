@@ -351,6 +351,7 @@ const intentTimeline = (() => {
     e.original.hidden = !e.open && !e.group.classList.contains("intent-follow");
     e.answer.hidden = e.folded && !e.group.classList.contains("intent-follow");
     e.group.classList.toggle("is-folded", e.folded);
+    e.group.classList.toggle("original-open", e.open);
     e.toggle.setAttribute("aria-expanded",String(!e.folded));
     e.toggle.title = e.folded ? "AI 답변 펼치기" : "AI 답변 접기";
     e.toggle.setAttribute("aria-label",e.toggle.title + " · " + label);
@@ -500,7 +501,6 @@ const intentTimeline = (() => {
     e.children = node("div","intent-children");
     group.append(pin,e.answer);
     move(e.original,e.user);
-    if (e.user._attachedMedia) move(e.original,e.user._attachedMedia);
     move(e.answer,e.assistant);
     e.answer.append(e.children,e.ask);
     roots.set(e.id,e);
@@ -531,7 +531,7 @@ const intentTimeline = (() => {
       time.textContent = time.title;
       time.removeAttribute("title");
     }
-    for (const item of [e.user,e.user._attachedMedia,e.assistant]) {
+    for (const item of [e.user,e.assistant]) {
       if (item) move(e.anchor.parentNode,item,e.anchor);
     }
     e.anchor.remove();

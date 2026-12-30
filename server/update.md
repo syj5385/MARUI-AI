@@ -4,6 +4,11 @@
 
 ## 2026-12-30 (KST)
 
+### Sent files in the conversation
+
+- Web, Android and Windows show sent files in upload order as underlined names below the original request. Expanding the request reveals the names at twice its text size. Folding the answer is independent.
+- Composer previews, assistant downloads, Gateway APIs and model instructions are unchanged.
+
 ### Embedded Windows settings and conversation details
 
 - Open settings inside the main window. The drawer button fits its icon and label. Windows follows the Android settings width breakpoint.

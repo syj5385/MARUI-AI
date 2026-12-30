@@ -2959,48 +2959,38 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
   if (isHuman && files.length) {
     const list = node("ul", "attachment-list");
     for (const file of files) {
-      if (file.kind !== "image" || !(file.url || file.frames?.[0])) {
-        const li = node("li");
-        if (file.url) {
-          const btn = node("button", "attachment-file-btn", "📎 " + file.name);
-          btn.type = "button";
-          btn.addEventListener("click", async () => {
-            if (!confirm(`"${file.name}" 파일을 저장할까요?`)) return;
-            try {
-              const res = await request(file.url);
-              const blob = await res.blob();
-              const href = URL.createObjectURL(blob);
-              const link = node("a");
-              link.href = href;
-              link.download = file.name;
-              document.body.append(link);
-              link.click();
-              link.remove();
-              setTimeout(() => URL.revokeObjectURL(href), 5000);
-            } catch (err) {
-              showFeedback(describe(err), true);
-            }
-          });
-          li.append(btn);
-        } else {
-          li.textContent = "📎 " + file.name;
-        }
-        list.append(li);
+      const name = file.name || "첨부 파일";
+      const li = node("li");
+      if (file.url) {
+        const btn = node("button", "attachment-file-btn", name);
+        btn.type = "button";
+        btn.addEventListener("click", async () => {
+          if (!confirm(`"${name}" 파일을 저장할까요?`)) return;
+          try {
+            const res = await request(file.url);
+            const blob = await res.blob();
+            const href = URL.createObjectURL(blob);
+            const link = node("a");
+            link.href = href;
+            link.download = name;
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(href), 5000);
+          } catch (err) {
+            showFeedback(describe(err), true);
+          }
+        });
+        li.append(btn);
+      } else {
+        li.textContent = name;
       }
+      list.append(li);
     }
     if (list.childElementCount) article.append(list);
   }
   el("messages").append(article);
-  if (isHuman) {
-    const holder = node("div", "human-below-images is-" + role);
-    appendImages(holder, files, false);
-    if (holder.childElementCount) {
-      article._attachedMedia = holder;
-      el("messages").append(holder);
-    }
-  } else {
-    appendImages(article, files, true);
-  }
+  if (!isHuman) appendImages(article, files, true);
   el("welcome").hidden = true;
   return text;
 }
@@ -3062,7 +3052,6 @@ async function retryFailedTurn(turn, input, failedRow, assistantArticle) {
     sending = false;
     if (anchor && userEl) {
       anchor.before(userEl);
-      if (userEl._attachedMedia) anchor.before(userEl._attachedMedia);
       anchor.before(textEl.parentElement);
       anchor.remove();
       followLatest = false;
@@ -3724,11 +3713,9 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
       userArticle = appendMessage(msgRole, turn.input.content, turn.input.attachments, turn.created_at, turn.sender_name).parentElement;
       if (turn.turn_id) {
         userArticle.dataset.turnId = turn.turn_id;
-        if (userArticle._attachedMedia) userArticle._attachedMedia.dataset.turnId = turn.turn_id;
       }
       if (fragment) {
         fragment.append(userArticle);
-        if (userArticle._attachedMedia) fragment.append(userArticle._attachedMedia);
       }
       contextMarker(userArticle, turn.context_event);
     }

@@ -62,7 +62,9 @@ public class IntentTimelineTest {
             tr.clear();
             JSONObject chip = obj("title","일정 확인","icon","calendar",
                     "keywords", new JSONArray().put("오늘").put("오후").put("두 시간"));
-            tr.upsert(obj("turn_id","root","status","completed","input",obj("content","일정 알려줘"),
+            tr.upsert(obj("turn_id","root","status","completed","input",obj("content","일정 알려줘","attachments",new JSONArray()
+                    .put(obj("name","사진.jpg","kind","image","url","/photo"))
+                    .put(obj("name","자료.pdf","kind","file","url","/pdf"))),
                     "intent_chip",chip,"message",obj("content","회의는 2시입니다.\n".repeat(50))),false);
             tr.upsert(obj("turn_id","next","status","completed","input",obj("content","날씨"),
                     "message",obj("content","맑음")),false);
@@ -189,6 +191,15 @@ public class IntentTimelineTest {
             assertTrue(card.findViewById(R.id.user)==raw);
             assertTrue(card.getChildAt(1) instanceof android.widget.ScrollView);
             android.widget.TextView request = raw.findViewById(R.id.requestText);
+            LinearLayout files = raw.findViewById(R.id.userFiles);
+            assertEquals(2, files.getChildCount());
+            for (int i = 0; i < 2; i++) {
+                android.widget.TextView file = (android.widget.TextView) files.getChildAt(i);
+                assertEquals(i == 0 ? "사진.jpg" : "자료.pdf", file.getText().toString());
+                assertEquals(request.getTextSize() * 2, file.getTextSize(), .1f);
+                assertTrue(file.getPaint().isUnderlineText());
+                assertTrue(file.hasOnClickListeners());
+            }
             assertFalse(request.getTypeface().isBold());
             assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.94f*2/3, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
             assertNull(raw.getBackground());
