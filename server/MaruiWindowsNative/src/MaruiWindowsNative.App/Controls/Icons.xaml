@@ -256,4 +256,26 @@
             <Path Data="M3,6h1 M9,6h12 M3,12h1 M9,12h12 M3,18h1 M9,18h12" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Viewbox}}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
         </Canvas>
     </Viewbox>
+    <Viewbox x:Key="Icon_style_original" x:Shared="False" Width="110" Height="82.5">
+        <Canvas Width="112" Height="84">
+            <Path Data="M44 7H91Q101 7 101 17V29L105 37L94 34H44Q34 34 34 24V17Q34 7 44 7Z" Fill="#D6EFE6" Stroke="#357D6C" StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M49 18H86M49 24H73" Fill="Transparent" Stroke="#377B68" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M21 42H61Q72 42 72 53V62Q72 73 61 73H21L8 77L12 67V53Q12 42 21 42Z" Fill="#F2F5F7" Stroke="#354151" StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M27.0,57.5 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0Z" Fill="#354151"/>
+            <Path Data="M39.0,57.5 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0Z" Fill="#354151"/>
+            <Path Data="M51.0,57.5 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0Z" Fill="#354151"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_style_intent" x:Shared="False" Width="110" Height="82.5">
+        <Canvas Width="112" Height="84">
+            <Path Data="M12 17V65" Fill="Transparent" Stroke="#455266" StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M7.0,17.0 a5.0,5.0 0 1,0 10.0,0 a5.0,5.0 0 1,0 -10.0,0Z" Fill="#7962AF"/>
+            <Path Data="M7.0,64.0 a5.0,5.0 0 1,0 10.0,0 a5.0,5.0 0 1,0 -10.0,0Z" Fill="#7962AF"/>
+            <Path Data="M33,6.5h65q7,0 7,7v7q0,7 -7,7h-65q-7,0 -7,-7v-7q0,-7 7,-7Z" Fill="#E9E3FA" Stroke="#7159A6" StrokeThickness="2.1" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M33,53.5h65q7,0 7,7v7q0,7 -7,7h-65q-7,0 -7,-7v-7q0,-7 7,-7Z" Fill="#E9E3FA" Stroke="#7159A6" StrokeThickness="2.1" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M37 17H67M37 64H77" Fill="Transparent" Stroke="#7159A6" StrokeThickness="3.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M88 19L92 15L96 19M88 62L92 66L96 62" Fill="Transparent" Stroke="#7159A6" StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M31 36H90M31 43H70" Fill="Transparent" Stroke="#596577" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        </Canvas>
+    </Viewbox>
 </ResourceDictionary>

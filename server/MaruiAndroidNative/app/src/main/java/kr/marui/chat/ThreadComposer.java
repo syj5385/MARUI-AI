@@ -68,7 +68,7 @@ final class ThreadComposer {
     }
 
     boolean enabled() {
-        return IntentTimeline.active(c.a.theme) && c.current.isNull("shared");
+        return IntentTimeline.active(c);
     }
 
     boolean hasDraft() {

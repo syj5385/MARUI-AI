@@ -2,11 +2,11 @@
 
 // Keep the original articles and their live previews. Only their presentation changes.
 const intentTimeline = (() => {
-  const preference = "marui-chat-style";
-  let mode = "original";
   const roots = new Map();
-  try { if (localStorage.getItem(preference) === "intent") mode = "intent"; } catch {}
-  const enabled = session => mode === "intent" && !session?.shared;
+  let legacy = "original";
+  try { if (localStorage.getItem("marui-chat-style") === "intent") legacy = "intent"; } catch {}
+  const enabled = session => !session?.shared &&
+    (session ? session.chat_style || legacy : draftChatStyle) === "intent";
   function button(css, label, fn) {
     const b = node("button", css, label);
     b.type = "button";
@@ -601,35 +601,7 @@ const intentTimeline = (() => {
       viewport.style.setProperty("--intent-room", entry.contentRect.height + "px");
     });
     size.observe(viewport);
-    const field = el("chat-style");
-    field.value = mode;
     initDock();
-    window.addEventListener("storage", event => {
-      if (event.key !== preference || field.value === event.newValue) return;
-      field.value = event.newValue === "intent" ? "intent" : "original";
-      field.dispatchEvent(new Event("change"));
-    });
-    field.addEventListener("change", () => {
-      mode = field.value;
-      try { localStorage.setItem(preference,mode); } catch { showFeedback("이 화면에만 적용했습니다.",true); }
-      const reloadFailures = el("messages").querySelector(".failed-row,.intent-recovery,.attempt-log");
-      if (enabled(selected)) {
-        for (const article of el("messages").querySelectorAll(".message.user")) {
-          const e = article._intent;
-          if (e && e.assistant.isConnected && !article.closest(".failed-row")) mount(e);
-        }
-        regroup();
-      } else {
-        for (const e of [...roots.values()].reverse()) if (e.anchor.parentNode) restore(e);
-        clear();
-      }
-      sync();
-      updateControls();
-      if (reloadFailures && selected && !isCurrentBusy()) {
-        void run(()=>openSession(selected.session_id));
-      } else if (enabled(selected)) enter();
-      if (followLatest) scrollToEnd();
-    });
   }
   function prepare(payload,session,parent) {
     if (!enabled(session) && !parent) return;

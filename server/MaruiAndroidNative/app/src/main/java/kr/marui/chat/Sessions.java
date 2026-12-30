@@ -28,6 +28,65 @@ final class Sessions {
 
     CalendarPanel calendar;
 
+    private void chooseChatStyle() {
+        Page picker = new Page(a, "새 대화 시작", Page.Size.CHAT_STYLE);
+        Appearance t = a.theme;
+        picker.page.findViewById(R.id.back).setVisibility(View.GONE);
+        picker.page.findViewById(R.id.close).setVisibility(View.GONE);
+        picker.page.<TextView>findViewById(R.id.pageTitle).setGravity(Gravity.CENTER);
+        picker.page.findViewWithTag("line").setVisibility(View.GONE);
+        picker.body.setPadding(t.dp(20), 0, t.dp(20), 0);
+        TextView hint = picker.text("이번 대화에 사용할 형식을 선택해 주세요.");
+        hint.setGravity(Gravity.CENTER);
+        hint.setTextSize(t.font * .875f);
+        hint.setTextColor(t.textMuted);
+        hint.setPadding(0, 0, 0, t.dp(20));
+        LinearLayout row = new LinearLayout(a);
+        picker.body.addView(row, -1, -2);
+        addStyleChoice(picker, row, "original", "메신저형", R.drawable.ic_style_original);
+        addStyleChoice(picker, row, "intent", "타임라인형", R.drawable.ic_style_intent);
+        picker.footer.setGravity(Gravity.CENTER);
+        picker.footer.setPadding(0, t.dp(10), 0, t.dp(8));
+        picker.action("취소", picker::close);
+        Page.resize(a, picker.dialog);
+    }
+
+    private void addStyleChoice(Page picker, LinearLayout row, String style, String label, int icon) {
+        Appearance t = a.theme;
+        Drawable picture = a.getDrawable(icon).mutate();
+        Button tile = new Button(a) {
+            @Override protected void onMeasure(int w, int h) {
+                int side = MeasureSpec.getSize(w);
+                int width = Math.min(t.dp(110), Math.round(side * .66f));
+                if (picture.getBounds().width() != width) {
+                    picture.setBounds(0, 0, width, Math.round(width * .75f));
+                    setCompoundDrawables(null, picture, null, null);
+                }
+                int pad = Math.max(0, (side - picture.getBounds().height() - getCompoundDrawablePadding() - getLineHeight()) / 2);
+                if (getPaddingTop() != pad) setPadding(0,pad,0,pad);
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY));
+            }
+        };
+        tile.setText(label);
+        tile.setAllCaps(false);
+        tile.setTag("btn-outline");
+        tile.setIncludeFontPadding(false);
+        tile.setPadding(0,0,0,0);
+        tile.setCompoundDrawablePadding(t.dp(9));
+        tile.setGravity(Gravity.CENTER);
+        tile.setTypeface(t.face, Typeface.BOLD);
+        tile.setTextSize(t.font);
+        tile.setOnClickListener(v -> {
+            picker.close();
+            p.close();
+            c.startNewChat(style);
+        });
+        t.paint(tile);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,-2,1);
+        if (row.getChildCount() > 0) lp.setMarginStart(t.dp(12));
+        row.addView(tile,lp);
+    }
+
     void showCalendar() {
         SessionDrawer drawer = c.view.findViewById(R.id.drawerOverlay);
         p = new Page(a,drawer);
@@ -133,13 +192,7 @@ final class Sessions {
         a.theme.paint(head);
 
         View shortcuts = p.add(R.layout.item_shortcuts);
-        click(
-                shortcuts,
-                R.id.openGeneral,
-                () -> {
-                    p.close();
-                    c.open("");
-                });
+        click(shortcuts, R.id.openGeneral, this::chooseChatStyle);
         List<JSONObject> fixed = new ArrayList<>(),
                 normal = new ArrayList<>();
         boolean activeShared = c.current.has("shared") && !c.current.isNull("shared");

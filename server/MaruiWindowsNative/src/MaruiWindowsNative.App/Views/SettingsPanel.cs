@@ -227,7 +227,7 @@ public sealed partial class SettingsPanel : UserControl
             ("일반 옵션", ShowDisplayOptions),
             ("글꼴", ShowFontSettings),
             ("테마", ShowThemeSettings),
-            ("채팅창", ShowChatStyleSettings));
+            ("채팅창", ShowChatCardSettings));
 
         AddSection("Tool 및 Secret",
             ("스킬 라이브러리", ShowSkillLibrary),
@@ -974,15 +974,10 @@ public sealed partial class SettingsPanel : UserControl
         PushPage("테마", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
     }
 
-    private void ShowChatStyleSettings()
+    private void ShowChatCardSettings()
     {
         var t = _app.Theme.Current;
         var sp = new StackPanel { Margin = new Thickness(18) };
-
-        var styleCombo = new ComboBox { Margin = new Thickness(0, 4, 0, 10) };
-        styleCombo.Items.Add("Original");
-        styleCombo.Items.Add("의도 칩");
-        styleCombo.SelectedIndex = _app.Prefs.ChatStyle == "intent" ? 1 : 0;
 
         var widthLabel = new TextBlock { Text = $"대화창 카드 가로 최대 크기 비율: {_app.Prefs.CardWidthPercent}%" };
         var widthSlider = new Slider { Minimum = 40, Maximum = 100, Value = _app.Prefs.CardWidthPercent, IsSnapToTickEnabled = true, TickFrequency = 5, Margin = new Thickness(0, 4, 0, 10) };
@@ -1009,7 +1004,6 @@ public sealed partial class SettingsPanel : UserControl
         }
         widthSlider.ValueChanged += (_, _) => { _app.Prefs.CardWidthPercent = (int)widthSlider.Value; Apply(); };
         cardFontSlider.ValueChanged += (_, _) => { if (!following) { _app.Prefs.CardFontSize = (int)cardFontSlider.Value; Apply(); } };
-        styleCombo.SelectionChanged += (_, _) => { _app.Prefs.ChatStyle = styleCombo.SelectedIndex == 1 ? "intent" : "original"; Apply(); };
         var applyBtn = MaruiDialog.Button("화면 글자 크기 따르기", () =>
         {
             following = true;
@@ -1019,13 +1013,7 @@ public sealed partial class SettingsPanel : UserControl
             Apply();
         });
 
-        sp.Children.Add(MakeCard(t, "채팅창 스타일 및 크기",
-            new TextBlock { Text = "채팅창 스타일", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) }, styleCombo,
-            new TextBlock
-            {
-                Text = "요청 요약을 누르면 AI 답변을, 오른쪽 화살표를 누르면 사용자 원문을 접거나 펼칩니다.",
-                Foreground = ThemeManager.ToBrush(t.TextMuted), TextWrapping = TextWrapping.Wrap
-            },
+        sp.Children.Add(MakeCard(t, "시각화 카드 크기",
             widthLabel, widthSlider,
             cardFontLabel, cardFontSlider, sample,
             applyBtn));

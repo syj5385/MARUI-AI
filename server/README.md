@@ -58,17 +58,17 @@ Gateway DB 버전 58에서 대화 이력, 진행 보고, 토큰 집계는 일반
 
 ## 의도 칩으로 대화 읽기
 
-In both Original and intent chip views, the cat logo and 마루이 identify assistant replies, including follow-ups. Copying a reply copies only its content.
+In both 메신저형 and 타임라인형, the cat logo and 마루이 identify assistant replies, including follow-ups. Copying a reply copies only its content.
 
 Web, Android and Windows align the intent chip, answer and follow-up editor within equal left and right margins. Nested replies share the same text column.
 
 웹의 채팅창 설정에서 카드 글자 크기를 조절하면 후속 질문과 작성 중인 답변, 완료된 답변의 본문·표에 같은 크기가 적용됩니다. 브라우저마다 저장한 설정이 다를 수 있습니다. 기본 크기로 돌아가려면 ‘화면 글자 크기 따르기’를 누르세요.
 
-설정 → 화면 → 채팅창 → 채팅창 스타일에서 Original(기본값) 또는 의도 칩을 선택합니다. 선택은 이 기기에 저장됩니다. 개인 일반 대화에 적용되며 공유 대화는 기존 화면을 유지합니다.
+Choose **대화 목록 → ＋ 새 대화 시작**. **메신저형** shows messages in time order. **타임라인형** groups replies and follow-ups under request chips. Select a tile to start, or choose **취소** to keep the current conversation and draft. The first send saves the format with the session so it follows you across updated clients. Older conversations without a saved format use the previous preference on each device. Friend chats stay in messenger view.
 
 - On the web and in the native Android and Windows apps, the request preview or summary shares one line with the send time and arrow. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to toggle the AI reply and follow-ups. Only the right arrow toggles the original request and its copy, resend and edit actions. The left marker shows the reply state. Resend puts the original text in the composer without attachments. Select Send to submit it.
 - 대화 목록을 열면 목록이 입력창과 연필 버튼 위에 표시됩니다. 목록을 닫으면 작성 중이던 초안을 이어 쓸 수 있습니다.
-- 긴 답변을 스크롤할 때 왼쪽 세로선은 고정된 요청 칩에서 해당 답변 끝까지 이어집니다. 맨 아래에서는 마지막 질문이 상단에 고정됩니다. 위로 스크롤하면 이전 질문과 답변을 읽을 수 있습니다. Original에서는 전체 대화가 전송 순서대로 보입니다.
+- 긴 답변을 스크롤할 때 왼쪽 세로선은 고정된 요청 칩에서 해당 답변 끝까지 이어집니다. 맨 아래에서는 마지막 질문이 상단에 고정됩니다. 위로 스크롤하면 이전 질문과 답변을 읽을 수 있습니다. 메신저형에서는 전체 대화가 전송 순서대로 보입니다.
 - 답변 아래에서 같은 주제로 계속 질문합니다. 입력란을 누르기 전에도 일반 높이와 전송 버튼이 유지됩니다. 긴 초안은 입력란 오른쪽에 세로 스크롤바가 나타나며 입력란 안에서 위아래로 스크롤할 수 있습니다. 후속 질문은 왼쪽 세로선과 ‘나’ 표시로 구분합니다. 뒤로 가기로 키보드를 닫아도 각 입력창의 초안은 화면에 남습니다. 새 주제의 첨부 파일과 Plan 설정은 후속 질문에 포함되지 않습니다.
 - 실패하거나 중단한 질문은 같은 위치에서 확인하고 재시도합니다. 실행 결과가 불분명하면 실행 대상의 상태를 먼저 확인하세요. 왼쪽으로 밀거나 삭제를 누르면 이 기기의 의도 칩 화면에서 숨깁니다. 5초 동안 실행 취소할 수 있고 서버의 작업 기록은 유지됩니다.
 - ‘다시 보내기’ 오른쪽의 **편집**을 누르면 제목(1~40자)과 키워드(최대 2개, 각 16자)를 수정할 수 있습니다. 상단에서 변경된 칩을 바로 확인하세요. ‘원문 복원’을 누르면 편집창을 열 때의 제목과 키워드로 돌아갑니다. 키워드를 지우려면 칸을 비우고 저장하세요. 저장하면 같은 키로 웹과 앱에서 대화를 다시 열 때 반영됩니다. 원문과 답변은 유지되며 모델을 다시 호출하지 않습니다. 취소하면 변경을 버립니다.
@@ -931,7 +931,7 @@ curl -sS --cacert "$GATEWAY_CA" \
 | HTTP 요청 | 설명 |
 | --- | --- |
 | `POST /v1/chat/completions` | OpenAI 호환 요청으로 JSON 또는 스트리밍 응답을 받습니다. |
-| `POST /v1/sessions` | 백엔드와 모델을 선택해 세션을 만듭니다. `ttl_seconds`로 만료 시간을 정할 수 있습니다. |
+| `POST /v1/sessions` | Choose the backend, model and optional `ttl_seconds`. Set `chat_style` to `original` (메신저형) or `intent` (타임라인형). The session list and detail responses return the selection. Omit it for legacy clients. Fork and restart preserve the source format. |
 | `GET /v1/sessions` | 일반 대화를 백엔드와 상태로 필터링합니다. |
 | `GET /v1/sessions/{session_id}` | 대화 상태, 모델, 현재 처리 중인 요청을 확인합니다. |
 | `PATCH /v1/sessions/{session_id}` | 대화의 이름을 변경합니다. |

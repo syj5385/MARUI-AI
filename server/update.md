@@ -4,6 +4,12 @@
 
 ## 2026-12-30 (KST)
 
+### Choose a format for each new conversation
+
+- Web, native Android and Windows open a two-tile picker from ＋ 새 대화 시작. Windows Ctrl+N uses the same picker. Cancel keeps the drawer and draft. Settings retain card sizing controls.
+- The Gateway validates optional `chat_style` on session creation. The first send stores the choice. Reopening, forking and restarting retain it. Older rows remain nullable so their previous device preference still works. Shared conversations stay in messenger view. The existing timeline request flags, permission checks, model instructions and tools are unchanged.
+- Tested migration, reopening, isolation and replay. Checked the web dialog on five viewport sizes with a simulated Gateway. All Android unit tests, lint and debug build passed. Verified the rendered picker, cancellation, first send and restoration. Windows app and WPF tests for both tiles and first send compiled on macOS. Physical device checks remain outstanding. No live user messages or production deployments were used.
+
 ### Embedded Windows settings and conversation details
 
 - Open settings inside the main window. The drawer button fits its icon and label. Windows follows the Android settings width breakpoint.

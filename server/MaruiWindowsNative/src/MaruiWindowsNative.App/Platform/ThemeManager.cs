@@ -49,14 +49,6 @@ public sealed class ThemeManager
         ReloadAndApply();
     }
 
-    public void SetCardSettings(int cardFontSize, int cardWidthPercent, string chatStyle)
-    {
-        Prefs.CardFontSize = cardFontSize;
-        Prefs.CardWidthPercent = cardWidthPercent;
-        Prefs.ChatStyle = chatStyle;
-        ReloadAndApply();
-    }
-
     public static Color ToWpfColor(RgbColor c) => Color.FromArgb(c.A, c.R, c.G, c.B);
 
     public static SolidColorBrush ToBrush(RgbColor c)

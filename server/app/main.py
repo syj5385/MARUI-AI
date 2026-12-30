@@ -376,6 +376,7 @@ class SkillImport(Strict):
 
 
 class Create(Strict):
+    chat_style: Literal["original", "intent"] | None = None
     backend: Literal["codex", "antigravity", "claude"] = "codex"
     name: Name | None = None
     model: Model = "codex"
@@ -673,6 +674,7 @@ def view_session(row):
     return {
         **{name: row[name] for name in names},
         "channel_type": channel_type,
+        **({"chat_style": row["chat_style"]} if row.get("chat_style") else {}),
         **{name: utc(row[name]) for name in ("created_at", "updated_at", "last_used_at", "pinned_at")},
     }
 
@@ -2548,8 +2550,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                         item.pop("binary_size",None)
                 if getattr(request.state,"binary_digest",None):
                     fields["binary_digest"] = request.state.binary_digest
-        if isinstance(body, Create) and body.backend == "codex":
-            fields.pop("backend")
+        if isinstance(body, Create):
+            if body.backend == "codex":
+                fields.pop("backend")
+            if body.chat_style is None:
+                fields.pop("chat_style")
         return (request.url.path, key, digest(encoded(fields)))
 
     async def previous(owner, idem):
@@ -2577,11 +2582,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         await db.run("""
             INSERT INTO sessions(session_id, owner_id, codex_thread_id, parent_session_id, model, reasoning_effort,
                 name, instructions, status, created_at, updated_at, last_used_at, ttl_seconds, ephemeral,
-                backend, antigravity_session_id, general_memory_tools)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                backend, antigravity_session_id, general_memory_tools, chat_style)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (sid, owner, thread, parent, model, spec.reasoning_effort, spec.name, spec.instructions,
              "active", now, now, now, spec.ttl_seconds, int(ephemeral), spec.backend, agent_session,
-             int(general_memory_tools)),
+             int(general_memory_tools), spec.chat_style),
         )
         return sid
 
@@ -2903,7 +2908,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 if await busy(session_id):
                     raise ApiError("session_busy", 409)
             async with allocate_session(who, body, default_medium=True) as (model, agent_session, effort):
-                spec = body.model_copy(update={"reasoning_effort": effort})
+                spec = body.model_copy(update={"reasoning_effort": effort, "chat_style": old["chat_style"]})
                 async with db.tx():
                     current = await session_row(owner, session_id)
                     if await busy(session_id):
@@ -3382,6 +3387,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 _, thread = await codex.thread(original["model"], original["instructions"], old=thread, fork=True,
                                                 tools=True)
             spec = Create(name=body.name, backend=original["backend"], model=original["model"],
+                          chat_style=original["chat_style"],
                           reasoning_effort=original["reasoning_effort"] if original["backend"] in ("codex", "claude") else None,
                           instructions=original["instructions"], ttl_seconds=original["ttl_seconds"])
             async with db.tx():
