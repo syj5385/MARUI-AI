@@ -765,7 +765,8 @@ body.keyboard-open #prompt { min-height: 2.8rem; max-height: 22dvh; }
 .attachment-list { display:flex; flex-direction:column; gap:.24rem; padding:0; list-style:none; }
 .attachment-list li { font-size:2em; overflow-wrap:anywhere; text-decoration:underline; line-height:1.35; }
 .attachment-file-btn { display:block; max-width:100%; border:0; background:transparent; padding:0; color:inherit; font:inherit; cursor:pointer; text-align:start; text-decoration:underline; overflow-wrap:anywhere; white-space:normal; }
-.intent-group:not(.intent-follow) > .intent-pin .attachment-list { font-size:calc(.94rem * 2 / 3); color:var(--chip-muted); }
+.intent-group:not(.intent-follow) > .intent-pin .attachment-list { color:var(--chip-muted); }
+.intent-group:not(.intent-follow) > .intent-pin .attachment-list li { font-size:inherit; }
 .intent-follow .attachment-list { font-size:var(--chat-card-font,1rem); }
 .intent-group:not(.intent-follow,.original-open) .intent-follow .attachment-list { display:none; }
 .message .attachment-list { margin: .3rem 0; }
@@ -3637,7 +3638,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-group .intent-original .content,.intent-group .intent-original .content * {
   font-size:.94rem; font-weight:400; line-height:1.6;
 }
-.intent-group:not(.intent-follow) > .intent-pin .intent-original :is(.content,.content *) {
+.intent-group:not(.intent-follow) > .intent-pin .intent-original :is(.content,.content *,.attachment-list) {
   font-size:calc(.94rem * 2 / 3);
 }
 .intent-follow .intent-tools {display:none}

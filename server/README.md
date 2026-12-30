@@ -68,7 +68,7 @@ Choose **대화 목록 → ＋ 새 대화 시작**. **메신저형** shows messa
 
 Scroll down in 메신저형 or 타임라인형 to slide the top bar out of view. Scroll up anywhere in the conversation to bring it back. On the web, Page Up works even while the message editor is folding. A pinned request chip follows the visible edge of the bar. On Windows, move the pointer to the top edge to reveal the window controls.
 
-- Expand the original request with the right arrow to see sent files, including photos. Each underlined filename appears on its own line at twice the request text size. Select a name to save the available file. Messenger mode shows the list below the message.
+- Expand the original request with the right arrow to see sent files, including photos. Inside the chip, each underlined filename appears on its own line at the same size as the original text. Select a name to save the available file. Messenger mode shows the list below the message.
 - On the web and in the native Android and Windows apps, the request preview or summary shares one line with the send time and arrow. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to toggle the AI reply and follow-ups. Only the right arrow toggles the original request and its copy, resend and edit actions. The left marker shows the reply state. Resend puts the original text in the composer without attachments. Select Send to submit it.
 - 대화 목록을 열면 목록이 입력창과 연필 버튼 위에 표시됩니다. 목록을 닫으면 작성 중이던 초안을 이어 쓸 수 있습니다.
 - 긴 답변을 스크롤할 때 왼쪽 세로선은 고정된 요청 칩에서 해당 답변 끝까지 이어집니다. 맨 아래에서는 마지막 질문이 상단에 고정됩니다. 위로 스크롤하면 이전 질문과 답변을 읽을 수 있습니다. 메신저형에서는 전체 대화가 전송 순서대로 보입니다.

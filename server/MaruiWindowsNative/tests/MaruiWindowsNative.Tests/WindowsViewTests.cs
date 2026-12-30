@@ -251,6 +251,11 @@ public class WindowsViewTests
                 var answers = Find<RichTextBox>(chat).Where(r => r.IsVisible && r.ActualHeight > 0)
                     .Select(r => new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim()).ToList();
                 Assert.Contains(Find<Button>(chat), b => Equals(b.Content, "결과 보기"));
+                if (mode == "original")
+                {
+                    var sentFile = Find<TextBlock>(chat).Single(t => t.Text == "문서.pdf");
+                    Assert.Equal(prefs.FontSize * 2d, sentFile.FontSize, 4);
+                }
                 Assert.Contains("저장된 답변", answers);
                 Assert.Contains("완료된 답변", answers);
             }
@@ -310,7 +315,7 @@ public class WindowsViewTests
             Assert.All(files, file =>
             {
                 Assert.True(file.IsVisible);
-                Assert.Equal(raw.FontSize * 2, file.FontSize, 4);
+                Assert.Equal(raw.FontSize, file.FontSize, 4);
                 Assert.Contains(file.TextDecorations, d => d.Location == TextDecorationLocation.Underline);
             });
             Assert.True(files[1].TranslatePoint(new Point(), chip).Y > files[0].TranslatePoint(new Point(), chip).Y);

@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Intent chip filenames and shared chat notes
+
+- Halved filename text inside expanded request chips on web, native Android and Windows. The file order, underlines, save actions, messenger messages and follow-up sizes are unchanged.
+- Removed the model note and its space below the shared chat composer on web and native Android. Model permissions, Silent mode and delivery errors are unchanged.
+- Checked both layouts, file confirmation and shared chat permissions in Chromium at four widths and two font sizes. Added native regression tests. Physical devices were not tested. No changes to model instructions, tools or Gateway data.
+
 ### Scroll the top bar with the conversation
 
 - Fixed a web case where the messenger editor folded during Page Up and the bar stayed hidden. Verified Page Up, Page Down, wheel input, focus, automatic scrolling and conversation changes in both formats at four viewport sizes. No changes to native clients or agent behavior.

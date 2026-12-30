@@ -398,8 +398,8 @@ final class Chat {
                 .setVisibility(a.secondary == null ? View.GONE : View.VISIBLE);
         boolean command = commands.matches();
         boolean commandsOnly = false;
-        boolean showSilent = current.has("shared") && !current.isNull("shared");
-        boolean silentOn = showSilent && draft.silent;
+        boolean sharedChat = current.has("shared") && !current.isNull("shared");
+        boolean silentOn = sharedChat && draft.silent;
         int actions = commandsOnly ? View.GONE : View.VISIBLE;
         view.findViewById(R.id.attach).setVisibility(actions);
         view.findViewById(R.id.plan).setVisibility((commandsOnly || silentOn) ? View.GONE : View.VISIBLE);
@@ -419,7 +419,7 @@ final class Chat {
                             : sample("promptPlaceholders"));
         Button silentBtn = view.findViewById(R.id.silent);
         if (silentBtn != null) {
-            silentBtn.setVisibility(showSilent ? View.VISIBLE : View.GONE);
+            silentBtn.setVisibility(sharedChat ? View.VISIBLE : View.GONE);
             silentBtn.setText("Silent");
             silentBtn.setContentDescription(silentOn ? "Silent 켜짐" : "Silent 꺼짐");
             silentBtn.setTextColor(silentOn ? a.theme.secondarySoftReadable : a.theme.textMuted);
@@ -469,7 +469,7 @@ final class Chat {
         model.setTextColor(a.theme.textMain);
         TextView note = view.findViewById(R.id.note);
         note.setText(
-                locked
+                locked && !sharedChat
                         ? backend(str(current, "backend"))
                                 + " 모델과 추론 수준은 새 대화에서 선택할 수 있습니다."
                         : "");
