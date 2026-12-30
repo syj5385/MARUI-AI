@@ -3452,7 +3452,10 @@ function followHistoryGestures() {
   }
   history.addEventListener("scroll", () => {
     const current = history.scrollTop;
-    chatBar.follow(current, lastScrollTop, !programmaticScroll && lastHeight === history.clientHeight);
+    // The messenger composer collapses while scrolling up. Its height can
+    // change on every frame of the same touch, wheel or PageUp gesture.
+    const reading = !programmaticScroll && (!followLatest || lastHeight === history.clientHeight);
+    chatBar.follow(current, lastScrollTop, reading);
     if (atBottom()) followLatest = true;
     else if (lastHeight === history.clientHeight && current < lastScrollTop) followLatest = false;
     history.classList.toggle("follow-latest", followLatest);
