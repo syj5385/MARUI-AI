@@ -62,6 +62,16 @@ public partial class ChatPaneControl : UserControl
     public event Action? FirstSetupCompleted;
     public event Action? SessionsListRefreshRequested;
     public event Action<string>? SessionChanged;
+    public event Action<double, double>? ReadingScrolled;
+    private bool _followingEnd;
+
+    public void SetHeaderOffset(double hidden)
+    {
+        // The viewport grows by exactly this amount. Preserve the scroll range
+        // and the on-screen position of the reader's text in both panes.
+        TranscriptHost.Margin = new Thickness(0, hidden, 0, 0);
+        PinHeaders();
+    }
 
     public ChatPaneControl(App app)
     {
@@ -85,7 +95,11 @@ public partial class ChatPaneControl : UserControl
         };
         ChatScroll.ScrollChanged += (_, e) =>
         {
-            if (e.OriginalSource == ChatScroll) PinHeaders();
+            if (e.OriginalSource != ChatScroll) return;
+            if (!_followingEnd && e.VerticalChange != 0 && e.ExtentHeightChange == 0 &&
+                e.ViewportHeightChange == 0)
+                ReadingScrolled?.Invoke(e.VerticalChange, e.VerticalOffset);
+            PinHeaders();
         };
         TranscriptHost.SizeChanged += (_, _) => PinHeaders();
         PreviewDragOver += (_, e) =>
@@ -123,7 +137,7 @@ public partial class ChatPaneControl : UserControl
         {
             if (!topic.IsVisible || !topic.IsArrangeValid) continue;
             double top = topic.TranslatePoint(new Point(), TranscriptHost).Y;
-            double offset = Math.Clamp(ChatScroll.VerticalOffset - top, 0, Math.Max(0, topic.ActualHeight - chip.ActualHeight - 6));
+            double offset = Math.Clamp(ChatScroll.VerticalOffset - TranscriptHost.Margin.Top - top, 0, Math.Max(0, topic.ActualHeight - chip.ActualHeight - 6));
             ((TranslateTransform)chip.RenderTransform).Y = offset;
             ((TranslateTransform)mark.RenderTransform).Y = offset;
         }
@@ -2181,7 +2195,12 @@ public partial class ChatPaneControl : UserControl
 
     private void ScrollToBottom()
     {
-        Dispatcher.InvokeAsync(() => ChatScroll.ScrollToEnd(), DispatcherPriority.Loaded);
+        Dispatcher.InvokeAsync(() =>
+        {
+            _followingEnd = true;
+            ChatScroll.ScrollToEnd();
+            Dispatcher.InvokeAsync(() => _followingEnd = false, DispatcherPriority.ContextIdle);
+        }, DispatcherPriority.Loaded);
     }
 
     private void StopAllStreams()

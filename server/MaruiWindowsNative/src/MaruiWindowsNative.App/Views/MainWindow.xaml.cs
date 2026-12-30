@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Shell;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -56,6 +57,13 @@ public partial class MainWindow : Window
         _drawer = new SessionDrawerControl(_app);
         _calendar = new CalendarPanelControl(_app);
         _primaryChat = new ChatPaneControl(_app);
+        TrackTopBar(_primaryChat);
+        // Keep the window controls reachable without reversing the scroll.
+        PreviewMouseMove += (_, e) =>
+        {
+            if (_hiddenBar > 0 && e.GetPosition(this).Y <= 12) SetHiddenBar(0);
+        };
+        TitleBar.GotKeyboardFocus += (_, _) => SetHiddenBar(0);
 
         DrawerHost.Content = _drawer;
         CalendarHost.Content = _calendar;
@@ -411,6 +419,35 @@ public partial class MainWindow : Window
 
     private void DismissOverlay(object sender, MouseButtonEventArgs e) => CloseOverlay();
 
+    private double _hiddenBar;
+
+    private void TrackTopBar(ChatPaneControl pane)
+    {
+        pane.SessionChanged += _ => SetHiddenBar(0);
+        pane.ReadingScrolled += (delta, position) =>
+        {
+            if (!IsConnected || SettingsHost.Content != null || Scrim.IsVisible || !pane.IsVisible) return;
+            SetHiddenBar(PaneLayout.HiddenHeader(_hiddenBar, delta, position, TitleBar.Height));
+        };
+    }
+
+    private void SetHiddenBar(double hidden)
+    {
+        if (hidden == _hiddenBar) return;
+        _hiddenBar = hidden;
+        TitleBar.Margin = new Thickness(0, -hidden, 0, 0);
+        // Only the visible caption should drag the window. Leave native resize edges intact.
+        var chrome = WindowChrome.GetWindowChrome(this);
+        if (chrome.IsFrozen)
+        {
+            chrome = (WindowChrome)chrome.Clone();
+            WindowChrome.SetWindowChrome(this, chrome);
+        }
+        chrome.CaptionHeight = TitleBar.Height - hidden;
+        _primaryChat.SetHeaderOffset(hidden);
+        _secondaryChat?.SetHeaderOffset(hidden);
+    }
+
     private void ChooseNewChat(ChatPaneControl pane)
     {
         var dialog = new NewChatDialog { Owner = this };
@@ -461,6 +498,7 @@ public partial class MainWindow : Window
 
     private void OpenSplitSession(string sessionId)
     {
+        SetHiddenBar(0);
         if (ChatShell.ActualWidth < 2 * PaneLayout.MinPane)
         {
             CloseOverlay();
@@ -470,6 +508,7 @@ public partial class MainWindow : Window
         if (_secondaryChat is null)
         {
             _secondaryChat = new ChatPaneControl(_app);
+            TrackTopBar(_secondaryChat);
             _secondaryChat.FirstSetupCompleted += _primaryChat.ClearPendingSetup;
             _secondaryChat.NoticeRequested += ShowNotice;
             _secondaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
@@ -495,6 +534,7 @@ public partial class MainWindow : Window
     private void ShowPanel(Action<SettingsPanel>? start = null)
     {
         if (!IsConnected || SettingsHost.Content is not null) return;
+        SetHiddenBar(0);
         CloseOverlay();
         var win = new SettingsPanel(_app, _models)
         {
@@ -549,6 +589,7 @@ public partial class MainWindow : Window
 
     private async Task LogoutAsync()
     {
+        SetHiddenBar(0);
         IsConnected = false;
         HidePanel();
         _app.Notifications.Stop();
@@ -601,6 +642,7 @@ public partial class MainWindow : Window
     // Window & Topbar button handlers
     private void MenuBtn_Click(object sender, RoutedEventArgs e)
     {
+        SetHiddenBar(0);
         if (!IsConnected) return;
         if (_layout.DockDrawer) _drawerPinned = !_drawerPinned;
         else _drawerOverlay = !_drawerOverlay;
@@ -619,6 +661,7 @@ public partial class MainWindow : Window
 
     private void CalendarBtn_Click(object sender, RoutedEventArgs e)
     {
+        SetHiddenBar(0);
         _drawerOverlay = false;
         _calendarOpen = !_calendarOpen;
         ApplyLayout();

@@ -2577,7 +2577,7 @@ function addPreviewViewer(entry, label, media, secure) {
     fit();
     entry.style.removeProperty("height");
     if (viewer.isConnected) {
-      el("history").scrollTop = chatScrollTop;
+      setHistoryPosition(chatScrollTop);
       frame?.contentWindow?.postMessage("marui-measure-preview", "*");
       expand.focus({ preventScroll: true });
     }
@@ -2998,13 +2998,16 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
 
 let followLatest = true;
 let programmaticScroll = false;
+function setHistoryPosition(top) {
+  programmaticScroll = true;
+  el("history").scrollTop = top;
+  requestAnimationFrame(() => { programmaticScroll = false; });
+}
 function scrollToEnd() {
   const history = el("history");
   followLatest = true;
   history.classList.add("follow-latest");
-  programmaticScroll = true;
-  history.scrollTop = history.scrollHeight;
-  requestAnimationFrame(() => { programmaticScroll = false; });
+  setHistoryPosition(history.scrollHeight);
 }
 
 function resendIcon() {
@@ -3393,6 +3396,39 @@ if (window.visualViewport) {
   syncVisualViewport();
 }
 
+// Each split pane owns a separate scrollport and header. Only the travel since
+// the previous frame matters, so a reversal reveals the bar even mid-answer.
+const chatBar = (() => {
+  const bar = document.querySelector(".chat-topbar"), history = el("history");
+  let height = 0, hidden = 0;
+  function move(next) {
+    if (next === hidden) return;
+    hidden = next;
+    const shift = hidden + "px";
+    bar.style.setProperty("--bar-shift",shift);
+    history.style.setProperty("--bar-shift",shift);
+  }
+  function show() { move(0); }
+  function measure() {
+    height = Math.max(0,bar.getBoundingClientRect().height - parseFloat(getComputedStyle(bar).paddingTop));
+    show();
+  }
+  new ResizeObserver(measure).observe(bar);
+  measure();
+  bar.addEventListener("focusin", event => { if (event.target.matches(":focus-visible")) show(); });
+  bar.addEventListener("click", show, true);
+  return {
+    show,
+    follow(current, previous, reading) {
+      const end = Math.max(0, history.scrollHeight - history.clientHeight);
+      if (current <= 0 || !end) return show();
+      if (!reading || !el("welcome").hidden || history.closest("[inert]")) return;
+      const delta = Math.min(current,end) - Math.max(0,Math.min(previous,end));
+      move(Math.max(0, Math.min(height, current, hidden + delta)));
+    }
+  };
+})();
+
 function followHistoryGestures() {
   const history = el("history");
   const atBottom = () => history.scrollHeight - history.scrollTop - history.clientHeight <= 2;
@@ -3416,6 +3452,7 @@ function followHistoryGestures() {
   }
   history.addEventListener("scroll", () => {
     const current = history.scrollTop;
+    chatBar.follow(current, lastScrollTop, !programmaticScroll && lastHeight === history.clientHeight);
     if (atBottom()) followLatest = true;
     else if (lastHeight === history.clientHeight && current < lastScrollTop) followLatest = false;
     history.classList.toggle("follow-latest", followLatest);
@@ -3460,6 +3497,7 @@ function followHistoryGestures() {
 }
 
 function clearTranscript() {
+  chatBar.show();
   followLatest = true;
   if (el("image-viewer").open) el("image-viewer").close();
   for (const [button, item] of previews) {
@@ -3761,7 +3799,7 @@ window.reloadActiveSession = (id, force = false) => {
 function setSidebar(open, keepHistory = false) {
   const sidebar = el("sidebar");
   if (sidebar.classList.contains("open") === open) return;
-  if (open) pushModalHistory("sidebar");
+  if (open) { chatBar.show(); pushModalHistory("sidebar"); }
   else if (!keepHistory && !closingFromPopstate) popModalHistoryFor(["sidebar"]);
   sidebar.classList.toggle("open", open);
   sidebar.inert = !open;

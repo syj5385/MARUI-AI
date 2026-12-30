@@ -22,6 +22,8 @@ The chip, answer and follow-up editor share the same side margins. Nested replie
 
 Choose **대화 목록 → ＋ 새 대화 시작**. **메신저형** shows messages in time order. **타임라인형** groups replies and follow-ups under request chips. Select a tile to start, or choose **취소** to keep the current conversation and draft. The first send saves the format with the session so it follows you across updated clients. Older conversations without a saved format use the previous preference on each device. Friend chats stay in messenger view.
 
+Scroll down in 메신저형 or 타임라인형 to slide the top bar out of view. Scroll up anywhere in the conversation to bring it back. A pinned request chip follows the visible edge of the bar.
+
 - Expand the original request with the right arrow to see sent files, including photos. Each underlined filename appears on its own line at twice the request text size. Select a name to save the available file. Messenger mode shows the list below the message.
 - On the web and in the native Android app, the request preview or summary shares one line with the send time and arrow. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to toggle the AI reply and follow-ups. Only the right arrow toggles the original request and its copy, resend and edit actions. The left marker shows the reply state. Resend puts the original text in the composer without attachments. Select Send to submit it.
 - 긴 답변을 스크롤할 때 왼쪽 세로선은 고정된 요청 칩에서 해당 답변 끝까지 이어집니다. 맨 아래에서는 마지막 질문이 상단에 고정됩니다. 위로 스크롤하면 이전 질문과 답변을 읽을 수 있습니다. 메신저형에서는 전체 대화가 전송 순서대로 보입니다.

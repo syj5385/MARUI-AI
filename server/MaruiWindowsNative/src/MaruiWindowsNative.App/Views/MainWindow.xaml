@@ -23,12 +23,12 @@
     <Border x:Name="OuterFrame" CornerRadius="18" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource BgBaseBrush}">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="52" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
             <!-- Custom TitleBar / Topbar matching Android view_header.xml + Windows Pin/Min/Max/Close right of Calendar -->
-            <Border Grid.Row="0"
+            <Border Grid.Row="0" x:Name="TitleBar" Height="52" VerticalAlignment="Top"
                     Background="{DynamicResource ChatChromeBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="0,0,0,1">
