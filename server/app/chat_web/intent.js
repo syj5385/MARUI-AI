@@ -3,14 +3,6 @@
 // Keep the original articles and their live previews. Only their presentation changes.
 const intentTimeline = (() => {
   const preference = "marui-chat-style";
-  const faces = {
-    chat:"M3 4h18v13H9l-6 4Z", calendar:"M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 15h3",
-    home:"M2 11 12 2l10 9M5 9v12h14V9M10 21v-7h4v7", money:"M4 20h16M5 16v-5m7 5V4m7 12V8",
-    document:"M5 2h10l4 4v16H5zM9 11h6m-6 5h6", code:"M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18",
-    search:"M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0M15 15l6 6",
-    travel:"M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13ZM15 9a3 3 0 1 0-6 0 3 3 0 1 0 6 0",
-    weather:"M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"
-  };
   let mode = "original";
   const roots = new Map();
   try { if (localStorage.getItem(preference) === "intent") mode = "intent"; } catch {}
@@ -328,6 +320,9 @@ const intentTimeline = (() => {
     try { e.group.hidden = localStorage.getItem("marui-dismissed:"+e.id)==="1"; } catch {}
     updateIssues(e.parent);
   }
+  function renderTags(container, words) {
+    container.replaceChildren(...words.slice(0,2).map(w => node("span","",w.startsWith("#") ? w : "#"+w)));
+  }
   function paint(e) {
     const label = title(e);
     e.label.textContent = label;
@@ -342,12 +337,15 @@ const intentTimeline = (() => {
         log.append(node("div","",(reasons[a.status]||a.status)+" · "+new Date(a.created_at*1000).toLocaleString("ko-KR")));
       e.answer.prepend(log);
     }
-    e.path.setAttribute("d", faces[e.chip?.icon] || faces.chat);
-    e.tags.replaceChildren(...(e.chip?.keywords || []).slice(0,2).map(w => node("span","",w)));
-    e.mark.replaceChildren(svgIcon([e.folded ? "M5 12h14M12 5v14" : "M5 12h14"],18));
+    renderTags(e.tags, e.chip?.keywords || []);
+    e.mark.replaceChildren(svgIcon([!e.open ? "M5 12h14M12 5v14" : "M5 12h14"],18));
     e.arrow.setAttribute("d", e.open ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7");
-    e.raw.setAttribute("aria-expanded", String(e.open));
-    e.raw.setAttribute("aria-label", label + (e.open ? " 원문 접기" : " 원문 펼치기"));
+    for (const control of [e.mark, e.raw, e.chevron]) {
+      control.setAttribute("aria-expanded", String(e.open));
+      control.setAttribute("aria-label", label + (e.open ? " 원문 접기" : " 원문 펼치기"));
+    }
+    e.tools.hidden = !e.open;
+    e.expandAnswer.hidden = !e.folded;
     e.original.hidden = !e.open && !e.group.classList.contains("intent-follow");
     e.answer.hidden = e.folded && !e.group.classList.contains("intent-follow");
     e.group.classList.toggle("is-folded", e.folded);
@@ -377,13 +375,12 @@ const intentTimeline = (() => {
     error.hidden = true;
     const fields = [heading, first, second];
     const original = fields.map(field => field.value);
-    const preview = el("intent-preview"), sample = node("div"), caption = node("b"), tags = node("small");
-    sample.append(caption,tags);
-    preview.replaceChildren(e.path.parentNode.cloneNode(true), sample, node("time","",e.toggle.textContent));
+    const preview = el("intent-preview"), caption = node("b"), tags = node("div","intent-words");
+    preview.replaceChildren(tags, node("time","",e.toggle.textContent), caption);
     function refresh() {
       error.hidden = true;
       caption.textContent = heading.value.trim() || "제목";
-      tags.textContent = [first, second].map(f=>f.value.trim()).filter(Boolean).map(w=>"#"+w).join("  ");
+      renderTags(tags, [first.value.trim(),second.value.trim()].filter(Boolean));
       fields.forEach((field,i)=>{
         const count = [...field.value].length, max = i ? 16 : 40;
         const counter = el(["intent-title-count","intent-first-count","intent-second-count"][i]);
@@ -458,20 +455,16 @@ const intentTimeline = (() => {
     const pin = e.pin = node("div","intent-pin");
     const card = node("div","intent-card");
     const line = node("div","intent-line");
-    const mark = e.mark = node("span","intent-mark");
-    mark.setAttribute("aria-hidden","true");
+    const mark = e.mark = button("intent-mark", "", () => toggle(e,"open"));
     const raw = e.raw = button("intent-title", "", () => toggle(e,"open"));
-    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
-    svg.setAttribute("viewBox","0 0 24 24");
-    svg.setAttribute("aria-hidden","true");
-    e.path = document.createElementNS(svg.namespaceURI,"path");
-    svg.append(e.path);
     e.label = node("b");
     const arrow = svgIcon([""]);
     arrow.classList.add("intent-arrow");
     e.arrow = arrow.firstElementChild;
     e.issue=node("span","intent-issue");
-    raw.append(svg,e.label,e.issue,arrow);
+    raw.append(e.label,e.issue);
+    e.chevron = button("intent-chevron", "", () => toggle(e,"open"));
+    e.chevron.append(arrow);
     const stamp = e.user.querySelector("time")?.dateTime;
     const time = stamp ? new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul",hour:"2-digit",
       minute:"2-digit",hourCycle:"h23"}).format(new Date(stamp)) : "답변";
@@ -493,11 +486,12 @@ const intentTimeline = (() => {
     const edit = e.edit = window.actionIcon(button("intent-edit", "", () => editChip(e)), "edit", "편집");
     edit.setAttribute("aria-haspopup","dialog");
     actions.append(copy,resend,edit);
-    const tools = node("div","intent-tools");
-    tools.append(e.tags,actions);
-    line.append(raw,e.toggle);
+    const tools = e.tools = node("div","intent-tools");
+    tools.append(actions);
+    line.append(e.tags,e.toggle,e.chevron);
+    e.expandAnswer = button("intent-show-answer", "답변 펼치기", () => toggle(e,"folded"));
     e.original = node("div","intent-original");
-    card.append(line,e.original,tools);
+    card.append(line,raw,e.original,tools,e.expandAnswer);
     pin.append(mark,card);
     e.answer = node("div","intent-answer");
     e.ask = replyField(e);
