@@ -134,6 +134,7 @@ def test_theme_js_switches_palettes_migrates_choices_and_keeps_white_accent():
     theme_js = (CHAT_WEB / "theme.js").read_text(encoding="utf-8")
     probe = f"""
 const store = new Map([["marui-chat-theme", "botanical-terracotta"], ["marui-pure-white-accent", "#265A55"]]);
+store.set("marui-intent-background", "#cde0ef");
 const media = {{ matches: false, addEventListener() {{}} }};
 const rootStyle = new Map();
 const rootAttrs = new Map();
@@ -172,6 +173,7 @@ for (const preset of window.chatTheme.presets) {{
   window.chatTheme.set(preset.id);
   results.push({{
     pageColor,
+    chip: rootStyle.get("--chip-bg"),
     id: preset.id,
     dataTheme: rootAttrs.get("data-theme"),
     bgBase: rootStyle.get("--bg-base"),
@@ -214,6 +216,7 @@ console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoD
         "hasSendOverride": False,
     }
     for expected, actual in zip(web_themes, data["results"]):
+        assert actual["chip"] == "#CDE0EF"
         assert actual["dataTheme"] == expected["id"]
         assert actual["bgBase"] == expected["tokens"]["bgBase"]
         assert actual["primary"] == expected["tokens"]["primary"]

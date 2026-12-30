@@ -19,13 +19,13 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=white-accent-1">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=white-accent-1">
-  <script src="/conversions/theme.js?v=white-accent-1"></script>
+  <link rel="stylesheet" href="/conversions/style.css?v=chip-outline-1">
+  <script src="/conversions/theme.js?v=chip-bg-1"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
   <script defer src="/conversions/intent.js?v=chip-sides-1"></script>
-  <script defer src="/conversions/app.js?v=white-accent-1"></script>
+  <script defer src="/conversions/app.js?v=chip-bg-1"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
@@ -731,6 +731,18 @@
         <div class="card theme-panel-card">
           <p class="muted">흰 배경의 테마 11종 중 하나를 선택하세요. 퓨어 화이트는 포인트 색을 직접 고를 수 있습니다. 직접 고른 테마는 이 브라우저에 저장됩니다.</p>
           <p id="theme-description" class="theme-description" role="status"></p>
+          <section class="chip-background-settings" aria-labelledby="chip-background-title">
+            <div class="chip-background-row">
+              <strong id="chip-background-title">의도칩 배경색</strong>
+              <button type="button" class="plain-button" id="chip-background-reset">기본색으로 복원</button>
+            </div>
+            <div class="chip-background-row">
+              <input type="color" id="chip-background-color" aria-label="의도칩 배경색 직접 선택">
+              <input type="text" id="chip-background-hex" aria-label="의도칩 배경색 HEX 코드" maxlength="7" autocomplete="off" spellcheck="false" placeholder="#RRGGBB">
+              <div class="chip-background-sample"><b>오늘의 일정 확인</b></div>
+            </div>
+            <small class="muted" id="chip-background-help" role="status">테마를 바꿔도 선택한 배경색이 유지됩니다.</small>
+          </section>
           <div id="theme-options" class="theme-options" role="radiogroup" aria-label="테마"></div>
         </div>
       </section>

@@ -12,8 +12,13 @@ import org.json.*;
 
 /** The adapter keeps the chronological turns. Only the presentation groups replies. */
 final class IntentTimeline {
+    private static void protectTitle(Appearance t, TextView title) {
+        if (t.chipForeground == Color.WHITE) title.setBackground(t.shape(0xddffffff, 8, false));
+    }
+
     private static int chipInk(Appearance t) {
-        return "pure-white".equals(t.themeId) ? t.approvalEmphasis : t.secondarySoftReadable;
+        return Appearance.readable("pure-white".equals(t.themeId) ? t.primary : t.secondary,
+                t.chipBackground, t.chipForeground);
     }
 
     static final int AXIS_DP = 17;
@@ -60,7 +65,7 @@ final class IntentTimeline {
                 float start = top + header.getPaddingTop() + t.dp(27);
                 float end = row.hiddenAnswer ? top + header.getHeight() : row.getY() + row.getHeight();
                 if (end <= start) continue;
-                stroke.setColor(ColorUtils.blendARGB(t.bgBase,t.primary,.32f));
+                stroke.setColor(Color.BLACK);
                 stroke.setStrokeWidth(t.dp(1.5f));
                 canvas.drawLine(x,start,x,end,stroke);
             }
@@ -145,8 +150,14 @@ final class IntentTimeline {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(theme.dp(nested?0:25),0,0,0);
         parent.addView(bar,-1,-2);
-        TextView status = text(c,reason(t),.8f,str(t,"status").equals("cancelled") ? theme.textMuted :
-                str(t,"status").equals("failed") ? theme.red : chipInk(theme));
+        int tone = switch (str(t, "status")) {
+            case "cancelled" -> theme.textMuted;
+            case "failed" -> theme.red;
+            default -> theme.secondary;
+        };
+        int ink = nested ? Appearance.readable(tone, theme.bgBase, theme.textMain)
+                : Appearance.readable(tone, theme.chipBackground, theme.chipForeground);
+        TextView status = text(c, reason(t), .8f, ink);
         bar.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         c.button(bar,"재시도",()->Page.confirm(c.a,
                 "이미 실행된 작업이 있는지 확인하세요. 원래 요청을 다시 보낼까요?",
@@ -169,6 +180,10 @@ final class IntentTimeline {
             else edit.run();
         });
         c.button(bar,"삭제",()->dismiss(c,t));
+        if (!nested) {
+            for (int i = 1; i < bar.getChildCount(); i++)
+                if (bar.getChildAt(i) instanceof Button button) button.setTextColor(theme.chipAction);
+        }
         View container = parent;
         while (!(container instanceof MessageLayout) && container.getParent() instanceof View v)
             container = v;
@@ -192,7 +207,7 @@ final class IntentTimeline {
         LinearLayout sample = new LinearLayout(c.a);
         sample.setGravity(Gravity.CENTER_VERTICAL);
         sample.setPadding(t.dp(12), t.dp(12), t.dp(12), t.dp(12));
-        sample.setBackground(t.shape(t.bgBase, 14, true));
+        sample.setBackground(t.strokeShape(t.chipBackground, 14, Color.BLACK));
         LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(-1, -2);
         space.setMargins(0, t.dp(8), 0, t.dp(14));
         page.body.addView(sample, space);
@@ -204,12 +219,13 @@ final class IntentTimeline {
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(t.dp(8), 0, t.dp(8), 0);
         sample.addView(labels, new LinearLayout.LayoutParams(0,-2,1));
-        TextView preview = text(c, "", 1f, t.textMain);
-        TextView tags = text(c, "", .82f, t.approvalAction);
+        TextView preview = text(c, "", 1f, Color.BLACK);
+        protectTitle(t, preview);
+        TextView tags = text(c, "", .82f, t.chipAction);
         labels.addView(preview);
         labels.addView(tags);
         String time = Transcript.time(str(turn,"created_at"));
-        sample.addView(text(c, time.substring(Math.max(0,time.length()-5)), .8f, t.textMuted));
+        sample.addView(text(c, time.substring(Math.max(0,time.length()-5)), .8f, chipInk(t)));
 
         LinearLayout caption = new LinearLayout(c.a);
         page.body.addView(caption,-1,-2);
@@ -337,7 +353,7 @@ final class IntentTimeline {
         lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
         lp.gravity = Gravity.START;
         android.graphics.drawable.LayerDrawable rail = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(t.primary)});
+                new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(Color.BLACK)});
         rail.setLayerWidth(0, Math.max(1, t.dp(2)));
         rail.setLayerGravity(0, Gravity.START | Gravity.FILL_VERTICAL);
         request.setBackground(rail);
@@ -364,7 +380,7 @@ final class IntentTimeline {
         action.setBackground(null);
         action.setPadding(0,0,0,0);
         action.setImageResource(icon);
-        action.setColorFilter(t.approvalAction);
+        action.setColorFilter(t.chipAction);
         action.setContentDescription(label);
         action.setTooltipText(label);
         action.setOnClickListener(v -> run.run());
@@ -384,7 +400,7 @@ final class IntentTimeline {
         pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(5));
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(t.shape("pure-white".equals(t.themeId) ? t.primarySoft : t.secondarySoft, 17, false));
+        card.setBackground(t.strokeShape(t.chipBackground, 17, Color.BLACK));
         card.setPadding(t.dp(AXIS_DP - 11),t.dp(1),t.dp(15),t.dp(2));
         pin.addView(card,-1,-2);
         LinearLayout line = new LinearLayout(c.a);
@@ -396,6 +412,7 @@ final class IntentTimeline {
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         line.addView(mark,t.dp(22),t.dp(22));
         TextView title = text(c,"",1.04f,android.graphics.Color.BLACK);
+        protectTitle(t, title);
         title.setPadding(t.dp(7),0,t.dp(5),0);
         title.setMinHeight(t.dp(30));
         title.setMaxLines(2);
@@ -454,6 +471,7 @@ final class IntentTimeline {
         original.setPadding(t.dp(16),0,0,0);
         original.addView(body,-1,-2);
         TextView request = raw.findViewById(R.id.requestText);
+        request.setTextColor(Appearance.readable(t.textMain, t.chipBackground, t.chipForeground));
         request.setTextSize(t.font * .8f);
         request.setTypeface(t.face, Typeface.NORMAL);
         card.addView(original,1,new LinearLayout.LayoutParams(-1,-2));
@@ -480,7 +498,7 @@ final class IntentTimeline {
             title.setText(symbol(str(chip,"icon"))+"  "+label+(folded?suffix:""));
             android.graphics.drawable.Drawable arrow = c.a.getDrawable(
                     opened ? R.drawable.ic_intent_collapse : R.drawable.ic_intent_expand).mutate();
-            arrow.setTint(chipInk(t));
+            arrow.setTint(t.chipForeground == Color.WHITE ? Color.BLACK : chipInk(t));
             title.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow,null);
             original.setVisibility(opened?View.VISIBLE:View.GONE);
             title.setContentDescription(label+(opened?" 원문 접기":" 원문 펼치기"));

@@ -341,6 +341,24 @@ public class SettingsParityTest {
     }
 
     @Test
+    public void chipBackgroundPersistsAcrossThemesAndCanBeReset() {
+        Page panel = new Page(a, "테마");
+        settings.themes(panel);
+        DrawerSettingsTest.clickByText(panel.body, "의도칩 배경색");
+        top().<EditText>findViewById(R.id.field).setText("#234567");
+        DrawerSettingsTest.clickByText(top().findViewById(R.id.page), "취소");
+        assertEquals(Appearance.DEFAULT_CHIP_BACKGROUND, a.theme.chipHex());
+        DrawerSettingsTest.clickByText(panel.body, "의도칩 배경색");
+        top().<EditText>findViewById(R.id.field).setText("cde0ef");
+        DrawerSettingsTest.clickByText(top().findViewById(R.id.page), "적용");
+        assertEquals("#CDE0EF", a.theme.chipHex());
+        views(panel.body, R.id.themeRow).get(3).performClick();
+        assertEquals("#CDE0EF", new Appearance(a).chipHex());
+        DrawerSettingsTest.clickByText(panel.body, "기본색으로 복원");
+        assertEquals(Appearance.DEFAULT_CHIP_BACKGROUND, new Appearance(a).chipHex());
+    }
+
+    @Test
     public void displayAndFonts() throws Exception {
         Page panel = new Page(a, "테마");
         settings.themes(panel);

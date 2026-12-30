@@ -81,6 +81,23 @@ async function check(browser, width) {
     await click('[data-choice="pure-white"]');
     await page.evaluate(()=>setSettingsView("conversation"));
   }
+  await page.evaluate(()=>setSettingsView("theme"));
+  const hex=page.locator("#chip-background-hex");
+  await hex.fill("xyz");
+  await hex.press("Enter");
+  assert.equal(await hex.getAttribute("aria-invalid"),"true");
+  await hex.fill("#ABCDEF");
+  await hex.press("Enter");
+  assert.equal(await page.locator("#chip-background-color").inputValue(),"#abcdef");
+  await page.locator("#chip-background-color").fill("#234567");
+  assert.equal(await hex.inputValue(),"#234567");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("marui-intent-background")),"#234567");
+  assert(await page.locator(".chip-background-settings").evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await click("#chip-background-reset");
+  assert.equal(await hex.inputValue(),"#F4F5F7");
+  await hex.fill("234567");
+  await hex.press("Enter");
+  await page.evaluate(()=>setSettingsView("conversation"));
   const spacing=await page.evaluate(()=>{
     const label=document.querySelector('#conversation-settings-panel label strong').getBoundingClientRect();
     return el("chat-style-trigger").getBoundingClientRect().top-label.bottom;
@@ -148,13 +165,20 @@ async function check(browser, width) {
     for(const {id} of chatTheme.presets) {
       chatTheme.set(id);
       if(getComputedStyle(title).color!=="rgb(0, 0, 0)") return false;
+      const black="rgb(0, 0, 0)";
+      if(getComputedStyle(card).borderColor!==black || getComputedStyle(card).borderWidth!=="1px" ||
+         getComputedStyle(card.closest(".intent-group"),"::before").backgroundColor!==black ||
+         getComputedStyle(card.closest(".intent-pin"),"::after").backgroundColor!==black) return false;
       colors.add(getComputedStyle(card).backgroundColor);
     }
     chatTheme.set("pure-white");
     chatTheme.setPureWhiteAccent("#265A55");
     const tinted=getComputedStyle(card).backgroundColor;
     chatTheme.setPureWhiteAccent("#1F2937");
-    return colors.size>=10 && tinted!==getComputedStyle(card).backgroundColor;
+    if(colors.size!==1 || tinted!=="rgb(35, 69, 103)" ||
+       tinted!==getComputedStyle(card).backgroundColor) return false;
+    chatTheme.setChipBackground(null);
+    return getComputedStyle(card).backgroundColor==="rgb(244, 245, 247)";
   }), "chip colors and custom accent");
   const gap=await page.evaluate(()=>{
     const pane=el("history");
@@ -346,6 +370,7 @@ async function check(browser, width) {
     const question=e.querySelector(".intent-original");
     const user=question.querySelector(".message.user");
     return getComputedStyle(question).borderLeftWidth==="2px" &&
+      getComputedStyle(question).borderLeftColor==="rgb(0, 0, 0)" &&
       getComputedStyle(e).borderLeftWidth==="0px" &&
       getComputedStyle(user).backgroundColor==="rgba(0, 0, 0, 0)" &&
       parseFloat(getComputedStyle(user.querySelector(".content")).fontWeight)>=600 &&

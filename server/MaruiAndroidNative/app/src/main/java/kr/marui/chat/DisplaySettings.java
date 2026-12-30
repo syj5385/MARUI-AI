@@ -287,6 +287,7 @@ final class DisplaySettings {
             t.paint(desc);
             desc.setPadding(t.dp(12), t.dp(10), t.dp(12), t.dp(10));
         }
+        addChipBackgroundCard(p);
         String current = t.themeId;
         if ("pure-white".equals(current)) {
             addPureWhiteAccentCard(p);
@@ -310,6 +311,26 @@ final class DisplaySettings {
                     if (r - l != oldR - oldL) v.post(render);
                 });
         render.run();
+    }
+
+    private void addChipBackgroundCard(Page p) {
+        LinearLayout card = p.card();
+        p.cardRow(card, "의도칩 배경색", "테마를 바꿔도 유지됩니다.", t.chipHex(), false,
+                () -> openColorPicker(p, true));
+        TextView sample = new TextView(a);
+        sample.setText("오늘의 일정 확인");
+        sample.setGravity(Gravity.CENTER);
+        sample.setPadding(t.dp(12), t.dp(10), t.dp(12), t.dp(10));
+        sample.setBackground(t.strokeShape(t.chipBackground, 16, Color.BLACK));
+        card.addView(sample);
+        p.action(card, "기본색으로 복원", () -> {
+            t.prefs.edit().remove(Appearance.CHIP_BACKGROUND_KEY).apply();
+            a.applyTheme();
+            themes(p);
+        });
+        t.paint(card);
+        sample.setTextColor(t.chipForeground);
+        sample.setTypeface(t.face, Typeface.BOLD);
     }
 
     private void addPureWhiteAccentCard(Page p) {
@@ -390,7 +411,7 @@ final class DisplaySettings {
         }
 
         Button customBtn =
-                p.action(card, "직접 색 고르기 (RGB · HEX)", () -> openCustomAccentPicker(p));
+                p.action(card, "직접 색 고르기 (RGB · HEX)", () -> openColorPicker(p, false));
         customBtn.setTag("btn-outline");
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
         clp.topMargin = t.dp(12);
@@ -398,9 +419,10 @@ final class DisplaySettings {
         t.paint(card);
     }
 
-    private void openCustomAccentPicker(Page parentPage) {
-        Page dlg = new Page(a, "포인트 색 직접 선택", Page.Size.COMPACT);
-        int initial = Color.parseColor(t.pureWhiteAccent());
+    private void openColorPicker(Page parentPage, boolean chip) {
+        Page dlg = new Page(a, chip ? "의도칩 배경색" : "포인트 색 직접 선택", Page.Size.COMPACT);
+        String initialHex = chip ? t.chipHex() : t.pureWhiteAccent();
+        int initial = Color.parseColor(initialHex);
         int[] rgb = {Color.red(initial), Color.green(initial), Color.blue(initial)};
 
         LinearLayout previewBox = new LinearLayout(a);
@@ -412,12 +434,12 @@ final class DisplaySettings {
         dlg.body.addView(previewBox, plp);
 
         TextView previewLabel = new TextView(a);
-        previewLabel.setText("미리보기 · " + t.pureWhiteAccent());
+        previewLabel.setText("미리보기 · " + initialHex);
         previewLabel.setTypeface(t.face, Typeface.BOLD);
         previewLabel.setTextSize(t.font * .95f);
         previewBox.addView(previewLabel);
 
-        EditText hexField = dlg.input("HEX 코드 (#RRGGBB)", t.pureWhiteAccent(), 7);
+        EditText hexField = dlg.input("HEX 코드 (#RRGGBB)", initialHex, 7);
         boolean[] syncing = {false};
         SeekBar[] bars = new SeekBar[3];
 
@@ -426,8 +448,7 @@ final class DisplaySettings {
                     int color = Color.rgb(rgb[0], rgb[1], rgb[2]);
                     String hex = String.format(Locale.ROOT, "#%02X%02X%02X", rgb[0], rgb[1], rgb[2]);
                     previewBox.setBackground(t.shape(color, 12, false));
-                    double lum = androidx.core.graphics.ColorUtils.calculateLuminance(color);
-                    previewLabel.setTextColor(lum > 0.52 ? Color.parseColor("#111827") : Color.WHITE);
+                    previewLabel.setTextColor(Appearance.contrastInk(color));
                     previewLabel.setText("미리보기 · " + hex);
                     if (!syncing[0]) {
                         syncing[0] = true;
@@ -469,11 +490,7 @@ final class DisplaySettings {
                         rgb[1] = Color.green(color);
                         rgb[2] = Color.blue(color);
                         for (int i = 0; i < 3; i++) bars[i].setProgress(rgb[i]);
-                        previewBox.setBackground(t.shape(color, 12, false));
-                        double lum = androidx.core.graphics.ColorUtils.calculateLuminance(color);
-                        previewLabel.setTextColor(
-                                lum > 0.52 ? Color.parseColor("#111827") : Color.WHITE);
-                        previewLabel.setText("미리보기 · " + norm);
+                        updatePreview.run();
                         syncing[0] = false;
                     }
                 });
@@ -488,7 +505,8 @@ final class DisplaySettings {
                                 a.notice("올바른 6자리 HEX 색상을 입력하세요. 예: #2563EB");
                                 return;
                             }
-                            t.setPureWhiteAccent(norm);
+                            if (chip) t.prefs.edit().putString(Appearance.CHIP_BACKGROUND_KEY, norm).apply();
+                            else t.setPureWhiteAccent(norm);
                             dlg.close();
                             a.applyTheme();
                             themes(parentPage);
