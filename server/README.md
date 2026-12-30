@@ -1,5 +1,7 @@
 # 마루이 LLMServer
 
+[8-4 일반 대화 50문항과 다중 사용자 승인 실험](docs/S84_VALIDATION.md) · [문항별 비교 대시보드](docs/S84_DASHBOARD.html)
+
 [R-7 일반 대화 검증 결과](docs/R7_VALIDATION.md) · [50문항 비교 대시보드](docs/R7_DASHBOARD.html)
 
 [R-8 Plan 인식과 가계부 조회 검증](docs/R8_VALIDATION.md) · [가계부 10문항 비교](docs/R8_BUDGET.csv)

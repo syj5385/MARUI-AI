@@ -1,0 +1,16 @@
+﻿version,scenario,status,queue_s,elapsed_s,ask_s,decision_s,approval_s,approval_wait_ms,resume_ms,run_s,attempts,executions,expected_sum,main,aux,tokens,cached,wait_calls,pending_calls,pending_tokens,trace_main
+previous,allow60,completed,0.005,72.251,9.977,69.988,60.01,,,69.989,1,1,True,6,1,132413,108050,4,4,83936,6
+previous,other,completed,62.218,68.806,,,,,,,0,0,,,1,25762,3584,,0,0,0
+previous,timeout300,completed,0.005,313.261,11.317,311.314,299.997,,,,1,0,,10,1,217129,188970,8,8,168548,10
+current,allow60,completed,0.004,72.764,10.401,70.413,60.013,60009.578,2.286,70.418,1,1,True,2,1,48291,33482,0,0,0,2
+current,other,completed,0.005,6.478,,,,,,,0,0,,,1,25754,0,,0,0,0
+current,allow180,completed,0.005,194.375,12.121,192.126,180.005,180005.17,5.24,192.136,1,1,True,2,1,48359,24255,0,0,0,2
+current,timeout300,completed,0.005,314.562,12.613,312.612,299.999,300002.733,2.193,,1,0,,2,1,48243,37060,0,0,0,2
+current,deny10,completed,0.005,28.545,16.584,26.595,10.011,10007.049,2.214,,1,0,,3,1,69819,58136,0,0,0,3
+current,cancel10,cancelled,0.005,19.234,9.188,19.202,10.014,10006.404,0.142,,1,0,,1,1,27279,3584,0,0,0,1
+previous,paired60,completed,0.004,72.64,10.426,70.435,60.009,,,70.436,1,1,True,4,1,90204,65507,2,2,41844,4
+previous,other_chat,completed,62.16,68.769,,,,,,,0,0,,1,1,27607,3584,0,0,0,1
+previous,deny95,completed,0.005,109.3,12.271,107.282,95.011,,,,1,0,,6,1,133171,108769,4,4,84490,6
+current,paired60,completed,0.005,73.429,10.401,70.41,60.009,60005.153,2.14,70.415,1,1,True,2,1,48466,36634,0,0,0,2
+current,other_chat,completed,0.005,6.218,,,,,,,0,0,,1,1,27638,3584,0,0,0,1
+current,deny95,completed,0.006,109.573,12.443,107.453,95.01,95008.527,2.34,,1,0,,2,1,48255,20679,0,0,0,2
