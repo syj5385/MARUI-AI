@@ -98,17 +98,12 @@ public class WindowsViewTests
         Directory.CreateDirectory(directory);
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(fixture.ActualWidth), (int)Math.Ceiling(fixture.ActualHeight),
             96, 96, PixelFormats.Pbgra32);
-        var drawing = new DrawingVisual();
-        using (var dc = drawing.RenderOpen())
-        {
-            // Offscreen scroll content must not rescale a screenshot after a viewport resize.
-            var bounds = new Rect(fixture.RenderSize);
-            var brush = new VisualBrush(fixture) { ViewboxUnits = BrushMappingMode.Absolute,
-                Viewbox = new Rect((Point)VisualTreeHelper.GetOffset(fixture), fixture.RenderSize),
-                Stretch = Stretch.Fill };
-            dc.DrawRectangle(brush, null, bounds);
-        }
-        bitmap.Render(drawing);
+        // The fixture is arranged at the origin inside a Viewbox, independent of the runner desktop.
+        bitmap.Render(fixture);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(Path.Combine(directory, name + ".png"));
+        encoder.Save(stream);
         if (fixture is Grid)
         {
             var pixel = new byte[4];
@@ -118,10 +113,6 @@ public class WindowsViewTests
                 Assert.True(pixel[3] == 255, $"{name} clipped at {x},{y}");
             }
         }
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var stream = File.Create(Path.Combine(directory, name + ".png"));
-        encoder.Save(stream);
     }
 
     private static void CheckViews()
@@ -290,8 +281,9 @@ public class WindowsViewTests
             menu.IsOpen = false;
             var surface = new Grid { Background = Brushes.White, Width = 390, Height = 844,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-            window.Height = 910;
-            window.Content = surface;
+            // A hosted Windows worker can have less than 844 DIPs of vertical space.
+            // Arrange the content at its requested logical size and scale only the outer host.
+            window.Content = new Viewbox { Child = surface, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
             var thread = new ChatPaneControl(app);
             surface.Children.Add(thread);
             Flush();
