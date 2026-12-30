@@ -62,7 +62,7 @@ final class IntentTimeline {
                 Appearance t = row.rail;
                 float x = row.getX() + t.dp(AXIS_DP);
                 float top = row.getY() + header.getY();
-                float start = top + header.getPaddingTop() + t.dp(27);
+                float start = top + header.getPaddingTop() + t.dp(40);
                 float end = row.hiddenAnswer ? top + header.getHeight() : row.getY() + row.getHeight();
                 if (end <= start) continue;
                 stroke.setColor(Color.BLACK);
@@ -85,20 +85,6 @@ final class IntentTimeline {
         v.setTypeface(c.a.theme.face, Typeface.BOLD);
         v.setGravity(Gravity.CENTER_VERTICAL);
         return v;
-    }
-
-    private static String symbol(String icon) {
-        return switch (icon) {
-            case "calendar" -> "▦";
-            case "home" -> "⌂";
-            case "money" -> "₩";
-            case "document" -> "▤";
-            case "code" -> "〈〉";
-            case "weather" -> "☀︎";
-            case "travel" -> "✈︎";
-            case "search" -> "⚲";
-            default -> "◫";
-        };
     }
 
     static boolean failed(JSONObject t) {
@@ -148,7 +134,7 @@ final class IntentTimeline {
         Appearance theme = c.a.theme;
         LinearLayout bar = new LinearLayout(c.a);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(theme.dp(nested?0:25),0,0,0);
+        bar.setPadding(0,0,0,0);
         parent.addView(bar,-1,-2);
         int tone = switch (str(t, "status")) {
             case "cancelled" -> theme.textMuted;
@@ -211,21 +197,18 @@ final class IntentTimeline {
         LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(-1, -2);
         space.setMargins(0, t.dp(8), 0, t.dp(14));
         page.body.addView(sample, space);
-        TextView icon = text(c, symbol(str(child(turn,"intent_chip"),"icon")), 1f, t.approvalEmphasis);
-        icon.setBackground(t.shape(t.primarySoft, 6, false));
-        icon.setGravity(Gravity.CENTER);
-        sample.addView(icon, t.dp(26), t.dp(26));
-        LinearLayout labels = new LinearLayout(c.a);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        labels.setPadding(t.dp(8), 0, t.dp(8), 0);
-        sample.addView(labels, new LinearLayout.LayoutParams(0,-2,1));
+        sample.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout meta = new LinearLayout(c.a);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tags = text(c, "", .82f, t.chipAction);
+        meta.addView(tags,new LinearLayout.LayoutParams(0,-2,1));
+        String time = Transcript.time(str(turn,"created_at"));
+        meta.addView(text(c,time.substring(Math.max(0,time.length()-5)),.8f,chipInk(t)));
+        sample.addView(meta,-1,-2);
         TextView preview = text(c, "", 1f, Color.BLACK);
         protectTitle(t, preview);
-        TextView tags = text(c, "", .82f, t.chipAction);
-        labels.addView(preview);
-        labels.addView(tags);
-        String time = Transcript.time(str(turn,"created_at"));
-        sample.addView(text(c, time.substring(Math.max(0,time.length()-5)), .8f, chipInk(t)));
+        preview.setPadding(0,t.dp(6),0,0);
+        sample.addView(preview,-1,-2);
 
         LinearLayout caption = new LinearLayout(c.a);
         page.body.addView(caption,-1,-2);
@@ -255,10 +238,10 @@ final class IntentTimeline {
             StringBuilder line = new StringBuilder();
             for (EditText field : new EditText[]{first,second}) {
                 String value = field.getText().toString().trim();
-                if (!value.isEmpty()) line.append("#").append(value).append("  ");
+                if (!value.isEmpty()) line.append(value.startsWith("#") ? value : "#"+value).append("  ");
             }
             tags.setText(line.toString().trim());
-            tags.setVisibility(line.length()==0 ? View.GONE : View.VISIBLE);
+            tags.setVisibility(line.length()==0 ? View.INVISIBLE : View.VISIBLE);
         };
         for (EditText field : new EditText[]{title,first,second}) VaultLinks.watch(field,refresh);
         refresh.run();
@@ -377,14 +360,19 @@ final class IntentTimeline {
     private static void chipAction(Chat c, LinearLayout tools, int icon, String label, Runnable run) {
         Appearance t = c.a.theme;
         ImageButton action = new ImageButton(c.a);
-        action.setBackground(null);
+        boolean edit = icon == R.drawable.ic_edit;
+        int fill = edit ? ColorUtils.blendARGB(t.bgSurface,t.primary,.23f)
+                : ColorUtils.blendARGB(t.bgSubtle,t.textMain,.05f);
+        action.setBackground(t.shape(fill,18,false));
         action.setPadding(0,0,0,0);
         action.setImageResource(icon);
-        action.setColorFilter(t.chipAction);
+        action.setColorFilter(edit ? Appearance.readable(t.primary,fill,t.textMain) : t.textMain);
         action.setContentDescription(label);
         action.setTooltipText(label);
         action.setOnClickListener(v -> run.run());
-        tools.addView(action, t.dp(40), t.dp(36));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(t.dp(36), t.dp(36));
+        if (tools.getChildCount() > 0) lp.setMarginStart(t.dp(7));
+        tools.addView(action, lp);
     }
 
     static void bind(Chat c, MessageLayout row, JSONObject turn, String input) {
@@ -392,46 +380,53 @@ final class IntentTimeline {
         String id = str(turn, "turn_id");
         String key = "intent:" + id;
         JSONObject chip = child(turn, "intent_chip");
-        String label = str(chip, "title", input.replace('\n',' ').trim());
+        String fallback = input.replace('\n',' ').trim();
+        if (fallback.isEmpty()) fallback = "첨부 파일";
+        if (fallback.codePointCount(0,fallback.length()) > 60)
+            fallback = fallback.substring(0,fallback.offsetByCodePoints(0,60)) + "…";
+        String label = str(chip, "title", fallback);
         LinearLayout pin = row.findViewById(R.id.intentHeader);
         pin.setVisibility(View.VISIBLE);
         pin.setBackgroundColor(t.bgBase);
         pin.setOutlineProvider(null); // z-order above the answer, without an elevation shadow
         pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(5));
+        pin.setOrientation(LinearLayout.HORIZONTAL);
+        pin.setGravity(Gravity.TOP);
+        ImageButton mark = new ImageButton(c.a);
+        mark.setScaleType(ImageView.ScaleType.CENTER);
+        mark.setPadding(0,0,0,0);
+        LinearLayout.LayoutParams marker = new LinearLayout.LayoutParams(t.dp(24), t.dp(24));
+        marker.setMargins(t.dp(AXIS_DP-12),t.dp(12),t.dp(8),0);
+        pin.addView(mark, marker);
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(t.strokeShape(t.chipBackground, 17, Color.BLACK));
-        card.setPadding(t.dp(AXIS_DP - 11),t.dp(1),t.dp(15),t.dp(2));
-        pin.addView(card,-1,-2);
+        card.setPadding(t.dp(14),t.dp(8),t.dp(14),t.dp(12));
+        pin.addView(card,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout line = new LinearLayout(c.a);
         line.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(line,-1,-2);
-        ImageView mark = new ImageView(c.a);
-        mark.setScaleType(ImageView.ScaleType.CENTER);
-        mark.setClickable(true); // consume taps without toggling
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        line.addView(mark,t.dp(22),t.dp(22));
-        TextView title = text(c,"",1.04f,android.graphics.Color.BLACK);
-        protectTitle(t, title);
-        title.setPadding(t.dp(7),0,t.dp(5),0);
-        title.setMinHeight(t.dp(30));
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        line.addView(title,-2,-2);
-        title.setCompoundDrawablePadding(t.dp(4));
+        Tags tags = new Tags(c, arr(chip,"keywords"));
+        line.addView(tags,new LinearLayout.LayoutParams(0,-2,1));
         String stamp = Transcript.time(str(turn,"created_at"));
-        TextView time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.78f,chipInk(t));
+        TextView time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.8f,chipInk(t));
         time.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        time.setMinHeight(t.dp(30));
-        time.setMinWidth(t.dp(46));
-        line.addView(time,new LinearLayout.LayoutParams(0,-2,1));
-        // Reserve room for time even when the title needs two lines.
-        line.addOnLayoutChangeListener((v,l,y,r,b,ol,oy,or,ob)->{
-            int width = Math.max(t.dp(50),r-l-t.dp(80));
-            if (title.getMaxWidth()!=width) title.setMaxWidth(width);
-        });
+        time.setMinHeight(t.dp(32));
+        time.setPadding(t.dp(4),0,0,0);
+        line.addView(time,-2,-2);
+        ImageButton arrow = new ImageButton(c.a);
+        arrow.setBackground(null);
+        arrow.setPadding(0,0,0,0);
+        arrow.setColorFilter(chipInk(t));
+        line.addView(arrow,t.dp(30),t.dp(32));
+        TextView title = text(c,"",1.04f,Color.BLACK);
+        protectTitle(t, title);
+        title.setPadding(0,t.dp(4),0,0);
+        title.setMinHeight(t.dp(30));
+        card.addView(title,-1,-2);
         LinearLayout tools = new LinearLayout(c.a);
-        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        tools.setPadding(0,t.dp(8),0,0);
         chipAction(c, tools, R.drawable.ic_copy, "원문 복사", () -> c.a.copy(input));
         chipAction(c, tools, R.drawable.ic_reload, "다시 보내기", () -> {
             Runnable fill = () -> {
@@ -444,7 +439,7 @@ final class IntentTimeline {
         });
         if (str(turn, "intent_parent").isEmpty())
             chipAction(c, tools, R.drawable.ic_edit, "편집", () -> editChip(c, turn, label));
-        card.addView(new ToolRow(c,tools,arr(chip,"keywords")),-1,-2);
+
 
         // The raw text, files and photos stay inside the question, even while pinned.
         View raw = row.findViewById(R.id.user), photos = row.findViewById(R.id.userPhotos);
@@ -468,13 +463,18 @@ final class IntentTimeline {
                 super.onMeasure(width, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
             }
         };
-        original.setPadding(t.dp(16),0,0,0);
+        original.setPadding(0,t.dp(9),0,0);
         original.addView(body,-1,-2);
         TextView request = raw.findViewById(R.id.requestText);
-        request.setTextColor(Appearance.readable(t.textMain, t.chipBackground, t.chipForeground));
-        request.setTextSize(t.font * .8f);
+        request.setTextColor(Appearance.readable(t.textMuted, t.chipBackground, t.chipForeground));
+        request.setTextSize(t.font * .94f);
         request.setTypeface(t.face, Typeface.NORMAL);
-        card.addView(original,1,new LinearLayout.LayoutParams(-1,-2));
+        card.addView(original,-1,-2);
+        card.addView(tools,-1,-2);
+        TextView expandAnswer = text(c,"답변 펼치기",.84f,t.chipAction);
+        expandAnswer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        expandAnswer.setMinHeight(t.dp(32));
+        card.addView(expandAnswer,-1,-2);
 
         if ("completed".equals(str(turn,"status")) && !RunWatcher.pending(turn)
                 && str(turn,"intent_parent").isEmpty()) c.topics.bindInput(row,id,label);
@@ -495,26 +495,34 @@ final class IntentTimeline {
         Runnable refresh = () -> {
             boolean opened = c.a.account.getBoolean(key+":raw",false);
             boolean folded = c.a.account.getBoolean(key+":fold",failed(turn)) && !RunWatcher.pending(turn);
-            title.setText(symbol(str(chip,"icon"))+"  "+label+(folded?suffix:""));
-            android.graphics.drawable.Drawable arrow = c.a.getDrawable(
-                    opened ? R.drawable.ic_intent_collapse : R.drawable.ic_intent_expand).mutate();
-            arrow.setTint(t.chipForeground == Color.WHITE ? Color.BLACK : chipInk(t));
-            title.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow,null);
-            original.setVisibility(opened?View.VISIBLE:View.GONE);
-            title.setContentDescription(label+(opened?" 원문 접기":" 원문 펼치기"));
-            raw.setVisibility(opened?View.VISIBLE:View.GONE);
-            photos.setVisibility(opened && hasPhotos?View.VISIBLE:View.GONE);
-            row.showAnswer(!folded,t.dp(AXIS_DP + 12));
-            mark.setImageResource(folded ? R.drawable.ic_intent_plus : R.drawable.ic_intent_minus);
-            mark.setColorFilter(folded ? t.approvalAction : t.primaryContrast);
-            mark.setBackground(t.shape(folded?t.bgSurface:t.primary,12,false));
+            title.setMaxLines(opened ? Integer.MAX_VALUE : 1);
+            title.setEllipsize(opened ? null : TextUtils.TruncateAt.END);
+            title.setText(label + (folded ? suffix : ""));
+            String description = label + (opened ? " 원문 접기" : " 원문 펼치기");
+            title.setContentDescription(description);
+            arrow.setContentDescription(description);
+            mark.setContentDescription(description);
+            arrow.setImageResource(opened ? R.drawable.ic_intent_collapse : R.drawable.ic_intent_expand);
+            original.setVisibility(opened ? View.VISIBLE : View.GONE);
+            tools.setVisibility(opened ? View.VISIBLE : View.GONE);
+            raw.setVisibility(opened ? View.VISIBLE : View.GONE);
+            photos.setVisibility(opened && hasPhotos ? View.VISIBLE : View.GONE);
+            expandAnswer.setVisibility(folded ? View.VISIBLE : View.GONE);
+            row.showAnswer(!folded,t.dp(AXIS_DP + 20));
+            mark.setImageResource(opened ? R.drawable.ic_intent_minus : R.drawable.ic_intent_plus);
+            mark.setColorFilter(opened ? t.primaryContrast : t.approvalAction);
+            mark.setBackground(opened ? t.shape(t.primary,12,false) : t.strokeShape(t.bgSurface,12,t.primary));
             card.setContentDescription(stamp+(folded?" AI 답변 펼치기":" AI 답변 접기"));
             pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(folded?15:5));
         };
-        title.setOnClickListener(v->{
+        View.OnClickListener toggleOriginal = v -> {
             c.a.account.edit().putBoolean(key+":raw",raw.getVisibility()!=View.VISIBLE).apply();
             refresh.run();
-        });
+        };
+        title.setOnClickListener(toggleOriginal);
+        arrow.setOnClickListener(toggleOriginal);
+        mark.setOnClickListener(toggleOriginal);
+        expandAnswer.setOnClickListener(v -> card.performClick());
         card.setOnClickListener(v->{
             if (RunWatcher.pending(turn)) return;
             boolean sticky = pin.getTranslationY()>0;
@@ -528,40 +536,6 @@ final class IntentTimeline {
         refresh.run();
     }
 
-    /** Allow the keyword pair to wrap as a unit instead of squeezing the edit action. */
-    private static final class ToolRow extends ViewGroup {
-        final LinearLayout actions;
-        final Tags tags;
-        final int gap;
-        boolean wrap;
-
-        ToolRow(Chat c, LinearLayout actions, JSONArray words) {
-            super(c.a);
-            this.actions = actions;
-            tags = new Tags(c,words);
-            gap = c.a.theme.dp(6);
-            setPadding(c.a.theme.dp(25),0,0,0);
-            addView(tags,-2,-2);
-            addView(actions,-2,-2);
-        }
-
-        @Override protected void onMeasure(int w, int h) {
-            int width = MeasureSpec.getSize(w);
-            measureChild(actions,w,h);
-            measureChild(tags,w,h);
-            wrap = tags.getChildCount()>0 && actions.getMeasuredWidth()+gap+tags.getMeasuredWidth()>width-getPaddingLeft();
-            setMeasuredDimension(width,wrap ? actions.getMeasuredHeight()+tags.getMeasuredHeight()
-                    : Math.max(actions.getMeasuredHeight(),tags.getMeasuredHeight()));
-        }
-
-        @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
-            int y = wrap ? 0 : (b-t-tags.getMeasuredHeight())/2;
-            tags.layout(getPaddingLeft(),y,getPaddingLeft()+tags.getMeasuredWidth(),y+tags.getMeasuredHeight());
-            y = wrap ? tags.getMeasuredHeight() : (b-t-actions.getMeasuredHeight())/2;
-            actions.layout(r-l-actions.getMeasuredWidth(),y,r-l,y+actions.getMeasuredHeight());
-        }
-    }
-
     private static class Tags extends ViewGroup {
         Tags(Chat c, JSONArray tags) {
             super(c.a);
@@ -570,9 +544,10 @@ final class IntentTimeline {
             for(int i=0;i<Math.min(tags.length(),2);i++){
                 int hue=colors[i];
                 int bg=ColorUtils.blendARGB(t.bgSurface,hue,i == 0 ? .23f : .15f);
-                TextView tag=text(c,tags.optString(i),.8f,Appearance.readable(hue,bg,t.textMain));
-                tag.setPadding(t.dp(9),t.dp(1),t.dp(9),t.dp(1));
-                tag.setBackground(t.shape(bg,8,false));
+                String word = tags.optString(i);
+                TextView tag=text(c,word.startsWith("#") ? word : "#"+word,.8f,Appearance.readable(hue,bg,t.textMain));
+                tag.setPadding(t.dp(9),t.dp(3),t.dp(9),t.dp(3));
+                tag.setBackground(t.shape(bg,24,false));
                 addView(tag,-2,-2);
             }
             setPadding(0,0,0,t.dp(3));
@@ -585,7 +560,7 @@ final class IntentTimeline {
                 measureChild(child,w,h);
                 natural += child.getMeasuredWidth() + (i == 0 ? 0 : getPaddingBottom());
             }
-            width = Math.min(width,natural);
+            width = resolveSize(natural,w);
             setMeasuredDimension(width,arrange(width,false));
         }
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b){

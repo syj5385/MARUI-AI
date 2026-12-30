@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -46,9 +47,9 @@ public class IntentTimelineTest {
                     View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
             row.layout(0,-100,390,row.getMeasuredHeight()-100);
             assertEquals(100f,header.getTranslationY(),.5f);
-            LinearLayout card = (LinearLayout)header.getChildAt(0);
+            LinearLayout card = (LinearLayout)header.getChildAt(1);
             LinearLayout line = (LinearLayout)card.getChildAt(0);
-            View title = line.getChildAt(1), raw = row.findViewById(R.id.user);
+            View title = card.getChildAt(1), raw = row.findViewById(R.id.user);
             assertEquals(android.graphics.Color.BLACK, ((android.widget.TextView)title).getCurrentTextColor());
             assertEquals(android.graphics.Color.parseColor("#234567"), ((android.graphics.drawable.GradientDrawable)
                     card.getBackground()).getColor().getDefaultColor());
@@ -75,21 +76,21 @@ public class IntentTimelineTest {
             assertTrue(follow.<android.widget.TextView>findViewById(R.id.time).getText().length() == 5);
             assertTrue(follow.findViewById(R.id.copy).hasOnClickListeners());
             assertEquals(View.GONE,raw.getVisibility());
-            assertTrue(line.getChildAt(0) instanceof android.widget.ImageView);
-            assertNotNull(((android.widget.TextView)title).getCompoundDrawablesRelative()[2]);
-            android.view.ViewGroup bar = (android.view.ViewGroup)card.getChildAt(2);
-            View tags = bar.getChildAt(0);
-            LinearLayout tools = (LinearLayout)bar.getChildAt(1);
-            for (int dp : new int[]{360,180}) {
-                int width = a.theme.dp(dp);
-                bar.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),0);
-                bar.layout(0,0,width,bar.getMeasuredHeight());
-                assertEquals(bar.getPaddingLeft(),tags.getLeft());
-                assertEquals(width,tools.getRight());
-                if (dp==360) assertTrue(tags.getRight()<=tools.getLeft());
-                else assertTrue(tags.getBottom()<=tools.getTop());
-            }
+            View mark = header.getChildAt(0), arrow = line.getChildAt(2);
+            assertTrue(mark.getRight() < card.getLeft());
+            assertEquals(1, ((TextView) title).getMaxLines());
+            android.view.ViewGroup tags = (android.view.ViewGroup)line.getChildAt(0);
+            assertEquals("#오늘", ((TextView) tags.getChildAt(0)).getText().toString());
+            assertTrue(tags.getRight() <= line.getChildAt(1).getLeft());
+            LinearLayout tools = (LinearLayout)card.getChildAt(3);
+            assertEquals(View.GONE, tools.getVisibility());
+            mark.performClick();
             assertEquals(View.VISIBLE, tools.getVisibility());
+            assertTrue(((TextView)title).getMaxLines() > 1);
+            assertFalse(row.hiddenAnswer);
+            arrow.performClick();
+            assertEquals(View.GONE,tools.getVisibility());
+            title.performClick();
             String[] labels = {"원문 복사","다시 보내기","편집"};
             assertEquals(labels.length,tools.getChildCount());
             for (int i=0; i<labels.length; i++) {
@@ -102,12 +103,11 @@ public class IntentTimelineTest {
             tools.getChildAt(1).performClick();
             assertEquals("일정 알려줘",c.prompt.getText().toString());
             assertEquals(3,tr.items.size());
-            title.performClick();
             assertTrue(card.findViewById(R.id.user)==raw);
-            assertTrue(card.getChildAt(1) instanceof android.widget.ScrollView);
+            assertTrue(card.getChildAt(2) instanceof android.widget.ScrollView);
             android.widget.TextView request = raw.findViewById(R.id.requestText);
             assertFalse(request.getTypeface().isBold());
-            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.8f, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
+            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.94f, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
             assertNull(raw.getBackground());
             assertEquals(View.GONE,raw.findViewById(R.id.meta).getVisibility());
             card.performClick();
@@ -115,7 +115,7 @@ public class IntentTimelineTest {
             assertTrue(row.hiddenAnswer);
             tr.onBindViewHolder(cell,0);
             assertTrue(row.hiddenAnswer);
-            header.getChildAt(0).performClick();
+            header.getChildAt(1).performClick();
             assertFalse(row.hiddenAnswer);
             tr.upsert(obj("turn_id","reply","status","running"),false);
             assertEquals(0,tr.owner(2));
@@ -159,7 +159,7 @@ public class IntentTimelineTest {
             layout.run();
             MessageLayout first=(MessageLayout)c.history.findViewByPosition(0);
             assertTrue(first.hiddenAnswer);
-            first.<LinearLayout>findViewById(R.id.intentHeader).getChildAt(0).performClick();
+            first.<LinearLayout>findViewById(R.id.intentHeader).getChildAt(1).performClick();
             c.history.keepPosition(0,0);
             layout.run();
             int color=android.graphics.Color.BLACK;
@@ -262,8 +262,8 @@ public class IntentTimelineTest {
             ChatPrompt draft = cell.itemView.findViewById(R.id.topicPrompt);
             draft.setText("후속 초안");
             LinearLayout header = cell.itemView.findViewById(R.id.intentHeader);
-            LinearLayout tools = (LinearLayout)((android.view.ViewGroup)((LinearLayout)header
-                    .getChildAt(0)).getChildAt(2)).getChildAt(1);
+            header.getChildAt(0).performClick();
+            LinearLayout tools = (LinearLayout)((LinearLayout)header.getChildAt(1)).getChildAt(3);
             View edit = tools.getChildAt(2);
             assertEquals("편집",edit.getContentDescription());
             edit.performClick();

@@ -187,21 +187,29 @@ async function check(browser, width) {
   });
   assert(await page.evaluate(()=>{
     const pane=el("history").getBoundingClientRect(), card=document.querySelector(".intent-card").getBoundingClientRect();
-    return Math.abs((card.left-pane.left)-(pane.right-card.right))<=1;
-  }), "unequal chip margins");
+    const mark=document.querySelector(".intent-mark").getBoundingClientRect();
+    return pane.left<=mark.left && mark.right<card.left && card.right<=pane.right+1;
+  }), "marker must sit outside the chip");
   assert(gap>0 && gap<=14, "chip gap "+gap);
   await checkDrawer();
   await page.goBack();
   await state("closed");
   await checkDrawer();
   const a = "[data-intent-id=a] .intent-field", b = "[data-intent-id=b] .intent-field";
-  await click("[data-intent-id=a] .intent-title");
+  assert(!await page.locator("[data-intent-id=a] .intent-tools").isVisible());
+  await click("[data-intent-id=a] .intent-mark");
   assert.deepEqual(await page.evaluate(() => {
     const card = document.querySelector(".intent-card");
     const raw = card.querySelector(".intent-original .content"), action = card.querySelector(".intent-actions button");
     return [raw.getBoundingClientRect().bottom <= action.getBoundingClientRect().top,
-      Math.abs(parseFloat(getComputedStyle(raw).fontSize) - parseFloat(getComputedStyle(document.documentElement).fontSize)*.8)<.1, getComputedStyle(raw).fontWeight];
+      Math.abs(parseFloat(getComputedStyle(raw).fontSize) - parseFloat(getComputedStyle(document.documentElement).fontSize)*.94)<.1, getComputedStyle(raw).fontWeight];
   }), [true,true,"400"]);
+  const keyword = await page.locator("[data-intent-id=a] .intent-words span").first().boundingBox();
+  await page.touchscreen.tap(keyword.x + 8,keyword.y + 8);
+  assert(await page.locator("[data-intent-id=a] .intent-original").isVisible());
+  assert(!await page.locator("[data-intent-id=a] .intent-answer").isVisible());
+  await click("[data-intent-id=a] .intent-show-answer");
+  assert(await page.locator("[data-intent-id=a] .intent-answer").isVisible());
   await click("[data-intent-id=a] .intent-title");
   async function toggleBoth() {
     for (const id of ["a","b"]) await click("[data-intent-id="+id+"] .intent-time");
@@ -259,20 +267,21 @@ async function check(browser, width) {
   const name = editor.locator("#intent-edit-title");
   const word1 = editor.locator("#intent-edit-first"), word2 = editor.locator("#intent-edit-second");
   const save = editor.locator("#intent-edit-save");
-  const checkToolbar = () => chip.locator(".intent-tools").evaluate(row=>{
+  await chip.locator(".intent-chevron").tap();
+  const checkToolbar = () => chip.locator(".intent-card").first().evaluate(row=>{
     const words=row.querySelector(".intent-words"), tags=words.getBoundingClientRect();
     const actions=row.querySelector(".intent-actions").getBoundingClientRect();
     const bounds=row.getBoundingClientRect(), style=getComputedStyle(row);
     return Math.abs(bounds.right-parseFloat(style.paddingRight)-actions.right)<1 &&
       (!words.childElementCount || (Math.abs(tags.left-bounds.left-parseFloat(style.paddingLeft))<1 &&
-      (tags.right<=actions.left || tags.bottom<=actions.top)));
+      tags.bottom<=row.querySelector(".intent-title").getBoundingClientRect().top && tags.bottom<=actions.top));
   });
   assert(await checkToolbar());
   const actions=chip.locator(".intent-actions button");
   assert.deepEqual(await actions.evaluateAll(buttons=>buttons.map(b=>b.getAttribute("aria-label"))),
     ["원문 복사","다시 보내기","편집"]);
   assert(await actions.evaluateAll(buttons=>buttons.every(b=>b.title===b.getAttribute("aria-label") &&
-    !b.textContent && b.querySelector("svg path") && b.offsetWidth>=36 && b.offsetHeight>=36)));
+    !b.textContent && b.querySelector("svg path") && b.offsetWidth>=36 && b.offsetHeight===b.offsetWidth)));
   await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,
     value:{writeText:async text=>window.copiedQuestion=text}}));
   await actions.first().tap();
@@ -285,7 +294,7 @@ async function check(browser, width) {
   if (process.env.CHIP_SHOTS) await page.screenshot({path:process.env.CHIP_SHOTS+width+".png"});
   await name.fill("취소할 내용");
   await word2.fill("내일");
-  assert.match(await editor.locator("#intent-preview").innerText(), /취소할 내용.*#거실.*#내일/s);
+  assert.match(await editor.locator("#intent-preview").innerText(), /#거실.*#내일.*취소할 내용/s);
   await editor.locator("#intent-clear").tap();
   assert.equal(await name.inputValue(),"");
   await editor.locator("#intent-restore").tap();
@@ -312,7 +321,7 @@ async function check(browser, width) {
   await editor.waitFor({state:"hidden"});
   await page.waitForFunction(()=>!history.state?.modal);
   assert.equal(await chip.locator(".intent-title b").innerText(),"오후 공기질");
-  assert.deepEqual(await chip.locator(".intent-words span").allTextContents(),["거실","미세먼지"]);
+  assert.deepEqual(await chip.locator(".intent-words span").allTextContents(),["#거실","#미세먼지"]);
   assert.equal(await page.inputValue(a),"첫 번째 초안");
   assert.equal(sent.length,0);
   await edit.tap();
@@ -328,6 +337,7 @@ async function check(browser, width) {
   await page.goBack();
   await editor.waitFor({state:"hidden"});
   assert.equal(edits.length,3);
+  await chip.locator(".intent-chevron").tap();
   await click("#topic-pen");
   await state("compact");
   await click("#send");
@@ -385,6 +395,7 @@ async function check(browser, width) {
   assert.equal(sent.length,2);
   assert.equal(sent[1].show_intent,true);
   assert(!sent[1].intent_parent);
+  await click("[data-intent-id=a] .intent-title");
   await page.locator("[data-intent-id=a]").getByRole("button",{name:"다시 보내기",exact:true}).tap();
   await state("expanded","prompt");
   assert.equal(await page.inputValue("#prompt"),"거실 공기질 확인해 줘");
@@ -549,7 +560,7 @@ async function check(browser, width) {
       room:parseFloat(getComputedStyle(group).getPropertyValue("--intent-room")),
       x:mark.left+mark.width/2-el("history").getBoundingClientRect().left};
   });
-  assert(rail.height >= rail.room-35,JSON.stringify(rail));
+  assert(rail.height >= rail.room-50,JSON.stringify(rail));
   assert(rail.x <= 23 && rail.x >= 17,JSON.stringify(rail));
   await click(".intent-undo");
   await page.locator('[data-intent-id="middle"]').waitFor();
