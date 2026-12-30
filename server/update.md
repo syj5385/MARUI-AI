@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Scroll the top bar with the conversation
+
+- Web, native Android and Windows hide the bar by the distance scrolled and reveal it on reversal. Automatic bottom following keeps the controls available. The pinned request chip tracks the visible edge of the header. Windows also reveals the shared bar when the pointer reaches the top edge.
+- Checked both chat formats at four Chromium viewport sizes. Android touch tests, debug build and lint passed. Windows view tests and the client compiled on macOS. Physical touch devices remain untested. No changes to model instructions, tools, Gateway or stored sessions.
+
 ### Sent files in the conversation
 
 - Web, Android and Windows show sent files in upload order as underlined names below the original request. Expanding the request reveals the names at twice its text size. Folding the answer is independent.

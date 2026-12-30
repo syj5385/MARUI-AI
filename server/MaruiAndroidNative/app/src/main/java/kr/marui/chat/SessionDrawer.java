@@ -60,6 +60,7 @@ public final class SessionDrawer extends FrameLayout {
     // Session list is physically left, calendar physically right, matching the swipe directions.
     @android.annotation.SuppressLint("RtlHardcoded")
     void open(Sessions owner) {
+        owner.c.view.showBar();
         MainActivity a = owner.a;
         if (a.drawer != null) a.drawer.close(false);
         boolean previous = right;

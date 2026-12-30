@@ -8,7 +8,7 @@ input:not([type=radio]):not([type=checkbox]), select, textarea { background-colo
 .badge { background: var(--bg-subtle); color: var(--text-muted); }
 .badge.active { background: var(--secondary-soft); color: var(--secondary-soft-readable, var(--secondary)); }
 
-body { --chat-topbar-height: calc(3.25rem + env(safe-area-inset-top)); --site-header-height: var(--chat-topbar-height); --viewport-height: 100dvh; --viewport-offset-top: 0px; min-height: var(--viewport-height); padding-bottom: 0; }
+body { --bar-room: 3.25rem; --chat-topbar-height: calc(var(--bar-room) + env(safe-area-inset-top)); --site-header-height: var(--chat-topbar-height); --viewport-height: 100dvh; --viewport-offset-top: 0px; min-height: var(--viewport-height); padding-bottom: 0; }
 body.chat-viewport-lock { position: fixed; left: 0; right: 0; top: var(--viewport-offset-top); height: var(--viewport-height); min-height: 0; overflow: hidden; }
 .chat-topbar { position: relative; min-height: var(--site-header-height); padding: max(.25rem, env(safe-area-inset-top)) max(clamp(.5rem, 2.4vw, 1.6rem), env(safe-area-inset-right)) .25rem max(clamp(.5rem, 2.4vw, 1.6rem), env(safe-area-inset-left)); gap: .3rem; justify-content: flex-start; background: var(--chat-chrome, var(--bg-base)); border-bottom: 1px solid var(--border); }
 /* A stationary pointer must not make a released header control look pressed. */
@@ -2138,6 +2138,21 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 /* Keep the header background continuous through the top safe area. */
 .chat-topbar {
   height:var(--site-header-height); padding:env(safe-area-inset-top) 14px 0;
+  z-index:3; transform:translateY(calc(-1 * var(--bar-shift, 0px)));
+}
+/* The bar overlays a fixed scrollport. Changing its offset must not resize the
+   history, move the composer or trigger bottom-follow during a gesture. */
+.chat-topbar::after {
+  content:""; position:absolute; inset:0 0 auto; height:env(safe-area-inset-top);
+  transform:translateY(var(--bar-shift, 0px)); background:inherit;
+}
+.history {
+  margin-top:calc(-1 * var(--bar-room));
+  --visible-bar:calc(var(--bar-room) - var(--bar-shift, 0px));
+  scroll-padding-top:var(--visible-bar);
+}
+.history::before {
+  content:""; flex:0 0 var(--bar-room);
 }
 .chat-topbar .plain-icon {
   width: 36px; height: 36px; min-width: 36px; min-height: 36px;
@@ -3485,7 +3500,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   content:""; position:absolute; left:calc(var(--axis) - 1px); top:2.32rem;
   bottom:0; width:2px; background:black; pointer-events:none;
 }
-.intent-pin { position:sticky; top:0; z-index:2; background:var(--bg-base); padding:.1167rem 0 .35rem; }
+.intent-pin { position:sticky; top:var(--visible-bar, 0px); z-index:2; background:var(--bg-base); padding:.1167rem 0 .35rem; }
 .intent-card {
   border:1px solid black; border-radius:1rem; background:var(--chip-bg); overflow-wrap:anywhere;
 }
@@ -3526,7 +3541,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-group.is-folded > .intent-pin .intent-mark {
   background:var(--bg-surface); color:var(--approval-action); box-shadow:inset 0 0 0 2px var(--primary);
 }
-#messages > .intent-group:not([hidden]):not(:has(~ :not([hidden]))) { min-height:var(--intent-room,0px); box-sizing:border-box; }
+#messages > .intent-group:not([hidden]):not(:has(~ :not([hidden]))) { min-height:calc(var(--intent-room,0px) - var(--bar-room)); box-sizing:border-box; }
 .intent-tools { display:flex; justify-content:flex-end; }
 .intent-actions { display:flex; gap:.2rem; flex-wrap:wrap; justify-content:flex-end; }
 .intent-actions button.plain-icon {

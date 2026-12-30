@@ -191,7 +191,7 @@ const intentTimeline = (() => {
     if (field!==document.activeElement || !field.matches(".intent-field")) return;
     const h=el("history");
     const delta=field.getBoundingClientRect().bottom-h.getBoundingClientRect().bottom+80;
-    if (delta>0) h.scrollTop+=delta;
+    if (delta>0) setHistoryPosition(h.scrollTop+delta);
   }
   function initDock() {
     initialized=true;
@@ -366,7 +366,7 @@ const intentTimeline = (() => {
     paint(e);
     try { localStorage.setItem("marui-fold:"+e.id, JSON.stringify([e.open,e.folded])); } catch {}
     if (stuck && (key === "folded" || e.pin.getBoundingClientRect().top < y - 1))
-      history.scrollTop += e.group.getBoundingClientRect().top - y;
+      setHistoryPosition(history.scrollTop + e.group.getBoundingClientRect().top - y);
   }
   function editChip(e) {
     const dialog = el("intent-editor"), form = el("intent-edit-form");
@@ -576,8 +576,9 @@ const intentTimeline = (() => {
         requestAnimationFrame(() => {
           if (!e.group?.isConnected || !parent.pin.isConnected) return;
           const h = el("history");
-          h.scrollTop += e.group.getBoundingClientRect().top - h.getBoundingClientRect().top
-            - parent.pin.offsetHeight - parseFloat(getComputedStyle(h).paddingTop);
+          setHistoryPosition(h.scrollTop + e.group.getBoundingClientRect().top - h.getBoundingClientRect().top
+            - parent.pin.offsetHeight - parseFloat(getComputedStyle(h).paddingTop)
+            - parseFloat(getComputedStyle(h).scrollPaddingTop));
         });
       }
     }

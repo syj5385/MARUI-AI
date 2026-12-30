@@ -6,6 +6,19 @@ namespace MaruiWindowsNative.Tests;
 public class PaneLayoutTests
 {
     [Fact]
+    public void HeaderFollowsTravelAndReversesBeforeReachingTheTop()
+    {
+        double hidden = 0, position = 0;
+        foreach (var (delta, expected) in new[] { (13,13), (13,26), (26,52), (300,52), (-13,39), (-39,0) })
+        {
+            position += delta;
+            hidden = PaneLayout.HiddenHeader(hidden, delta, position, 52);
+            Assert.Equal((double)expected, hidden);
+        }
+        Assert.Equal(0d, PaneLayout.HiddenHeader(52, -10, 0, 52));
+    }
+
+    [Fact]
     public void RestoreUsesAvailableDisplaysAndKeepsCaptionReachable()
     {
         var primary = new RectD(0, 0, 1280, 760);

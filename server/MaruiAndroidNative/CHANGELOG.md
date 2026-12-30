@@ -1,5 +1,9 @@
 # 개발 기록
 
+## 미배포 · 2026-12-31 (KST)
+
+- Slide each pane's top bar with the conversation. Keep the system status bar fixed and align the pinned request chip with the visible header.
+
 ## 미배포 · 2026-12-30 (KST)
 
 - Choose 메신저형 or 타임라인형 when starting a new chat. The selection is stored per conversation on first send. The chat settings page retains card width and text size controls.
