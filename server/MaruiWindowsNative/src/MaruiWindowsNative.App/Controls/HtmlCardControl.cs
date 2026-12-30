@@ -28,7 +28,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private readonly ThemeManager _theme;
     private readonly string _artifactPath;
     private readonly JsonObject _artifactFile;
-    private readonly IReadOnlyList<JsonObject> _attachments;
+    private readonly DownloadList _downloads;
     private readonly bool _interactive;
     private long _revision;
     private readonly Dictionary<string, string> _attempts = new();
@@ -37,14 +37,11 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private readonly TextBlock _statusText;
     private readonly Button _retryBtn;
     private readonly Button _expandBtn;
-    private readonly StackPanel _attachmentListPanel;
-    private readonly Button _attachmentToggleBtn;
     private WebView2CompositionControl? _webView;
     private Window? _expanded;
     private string? _cachedHtml;
     private bool _loaded;
     private bool _disposed;
-    private bool _attachmentsExpanded;
 
     public event Action<string>? NoticeRequested;
 
@@ -58,7 +55,6 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         _theme = theme;
         _artifactFile = artifactFile;
         _artifactPath = Str(artifactFile, "url");
-        _attachments = attachments ?? Array.Empty<JsonObject>();
         _interactive = Bool(artifactFile, "inline") || Bool(artifactFile, "interactive") || Child(artifactFile, "controls").Count > 0;
 
         Orientation = Orientation.Vertical;
@@ -107,44 +103,9 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         _frameBorder.SetGlowing(true);
         Children.Add(_frameBorder);
 
-        // Collapsible attachments section below card (collapsed by default per AGENTS.md)
-        _attachmentToggleBtn = new Button
-        {
-            Content = $"첨부 파일 ({_attachments.Count})",
-            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            FontSize = Math.Max(11.5, _theme.Prefs.FontSize * 0.82),
-            Margin = new Thickness(0, 4, 0, 0),
-            Visibility = _attachments.Count > 0 ? Visibility.Visible : Visibility.Collapsed
-        };
-        _attachmentListPanel = new StackPanel
-        {
-            Orientation = Orientation.Vertical,
-            Visibility = Visibility.Collapsed,
-            Margin = new Thickness(6, 2, 0, 4)
-        };
-        _attachmentToggleBtn.Click += (_, _) =>
-        {
-            _attachmentsExpanded = !_attachmentsExpanded;
-            _attachmentListPanel.Visibility = _attachmentsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        };
-        foreach (var att in _attachments)
-        {
-            var attName = Str(att, "name", "첨부");
-            var attUrl = Str(att, "url");
-            var btn = new Button
-            {
-                Content = attName, ToolTip = Str(att, "purpose", attName),
-                Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                FontSize = Math.Max(11.5, _theme.Prefs.FontSize * 0.82),
-                Padding = new Thickness(4, 2, 4, 2)
-            };
-            btn.Click += async (_, _) => await DownloadAttachmentAsync(attUrl, attName);
-            _attachmentListPanel.Children.Add(btn);
-        }
-        Children.Add(_attachmentToggleBtn);
-        Children.Add(_attachmentListPanel);
+        _downloads = new DownloadList((name,url)=>DownloadAttachmentAsync(url,name));
+        _downloads.Update(attachments ?? Array.Empty<JsonObject>());
+        Children.Add(_downloads);
 
         _theme.ThemeChanged += OnThemeChanged;
         Loaded += (_, _) =>
@@ -152,6 +113,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             if (!_loaded) _ = LoadAsync();
         };
     }
+
+    internal void UpdateFiles(IEnumerable<JsonObject> files) => _downloads.Update(files);
 
     private void OnThemeChanged()
     {
@@ -188,13 +151,13 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
                 Height = 260
             };
             _webView = webView;
-            _webHost.Children.Clear();
-            _webHost.Children.Add(webView);
+            _webHost.Children.Insert(0, webView);
 
             var userData = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "MaruiWindowsNative", "webview2");
             var env = await CoreWebView2Environment.CreateAsync(null, userData);
+            if (_disposed) return;
             await webView.EnsureCoreWebView2Async(env);
             if (_disposed) return;
 
@@ -205,6 +168,13 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         catch (Exception ex)
         {
             _frameBorder.SetGlowing(false);
+            if (_disposed) return;
+            if (_webView != null)
+            {
+                _webHost.Children.Remove(_webView);
+                _webView.Dispose();
+                _webView = null;
+            }
             _statusText.Text = $"카드를 표시할 수 없습니다. ({ex.Message})";
             _retryBtn.Visibility = Visibility.Visible;
         }
@@ -346,11 +316,12 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     {
         if (_expanded is not null) { _expanded.Activate(); return; }
         if (_webView is not { CoreWebView2: { } core } view || _disposed) return;
+        var area = MonitorArea.ForOwner(Window.GetWindow(this));
         var win = new Window
         {
             Title = Str(_artifactFile, "name", "시각화 카드"),
-            Width = Math.Min(960, SystemParameters.WorkArea.Width),
-            Height = Math.Min(720, SystemParameters.WorkArea.Height),
+            Width = Math.Min(960, area.Width),
+            Height = Math.Min(720, area.Height),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = Window.GetWindow(this)
         };

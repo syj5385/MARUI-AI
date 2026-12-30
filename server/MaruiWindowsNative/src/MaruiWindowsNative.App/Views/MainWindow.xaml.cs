@@ -112,21 +112,22 @@ public partial class MainWindow : Window
         ChatShell.SizeChanged += (_, _) => ApplyLayout();
         PreviewKeyDown += (_, e) =>
         {
-            if (SettingsHost.Content is SettingsPanel) return;
-            if (IsConnected && Keyboard.Modifiers == ModifierKeys.Control && !e.IsRepeat)
+            if (SettingsHost.Content is SettingsPanel || e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
+            var shortcut = Shortcut(e.Key, Keyboard.Modifiers, e.IsRepeat, IsConnected);
+            if (shortcut != null)
             {
                 var pane = _secondaryChat is { IsKeyboardFocusWithin: true } ? _secondaryChat : _primaryChat;
-                switch (e.Key)
+                switch (shortcut)
                 {
-                    case Key.N: ChooseNewChat(pane); break;
-                    case Key.L: CloseOverlay(); pane.FocusComposer(); break;
-                    case Key.B: MenuBtn_Click(this, e); break;
-                    case Key.OemComma: CloseOverlay(); OpenSettings(); break;
-                    default: return;
+                    case ShellAction.NewChat: ChooseNewChat(pane); break;
+                    case ShellAction.Focus: CloseOverlay(); pane.FocusComposer(); break;
+                    case ShellAction.Drawer: MenuBtn_Click(this, e); break;
+                    case ShellAction.Settings: CloseOverlay(); OpenSettings(); break;
                 }
                 e.Handled = true;
                 return;
             }
+            if (e.Key==Key.Escape && _calendarOpen && _calendar.DismissEditor()) { e.Handled=true; return; }
             if (e.Key == Key.Escape && Scrim.Visibility == Visibility.Visible)
             {
                 CloseOverlay();
@@ -135,6 +136,20 @@ public partial class MainWindow : Window
         };
         StateChanged += (_, _) => UpdateMaximizeVisual();
         Loaded += (_, _) => StartInitialBoot();
+    }
+
+    internal enum ShellAction { NewChat, Focus, Drawer, Settings }
+    internal static ShellAction? Shortcut(Key key, ModifierKeys modifiers, bool repeat, bool connected)
+    {
+        if (!connected || repeat || modifiers != ModifierKeys.Control) return null;
+        return key switch
+        {
+            Key.N => ShellAction.NewChat,
+            Key.L => ShellAction.Focus,
+            Key.B => ShellAction.Drawer,
+            Key.OemComma => ShellAction.Settings,
+            _ => null
+        };
     }
 
     public void InitializeWithoutShowing()
@@ -153,6 +168,8 @@ public partial class MainWindow : Window
     private void RestoreWindowBounds()
     {
         var bounds = _app.Prefs.WindowBounds;
+        MinHeight = Math.Min(520, SystemParameters.WorkArea.Height);
+        MinWidth = Math.Min(400, SystemParameters.WorkArea.Width);
         if (bounds is null)
         {
             Width = Math.Min(Width, SystemParameters.WorkArea.Width);
@@ -165,6 +182,8 @@ public partial class MainWindow : Window
         var rect = TrayAnchorCalculator.RestoreWindow(saved,
             System.Windows.Forms.Screen.AllScreens.Select(MonitorArea.WorkArea).ToList(),
             new RectD(primary.Left, primary.Top, primary.Width, primary.Height));
+        MinHeight = Math.Min(MinHeight, rect.Height);
+        MinWidth = Math.Min(MinWidth, rect.Width);
         Left = rect.Left;
         Top = rect.Top;
         Width = rect.Width;
@@ -547,12 +566,30 @@ public partial class MainWindow : Window
             if (_calendarOpen) _ = _calendar.LoadMonthAsync();
         };
         win.UnreadCountChanged += UpdateUnreadBadge;
+        win.AttachRequested += file =>
+        {
+            if (_primaryChat.CurrentSessionId != win.ToolSession || SettingsHost.Content != win) return;
+            HidePanel();
+            _primaryChat.AddPreparedAttachment(file);
+        };
         win.ToolStarted += sid =>
         {
             if (_primaryChat.CurrentSessionId == sid) _ = _primaryChat.OpenSessionAsync(sid);
         };
         win.LogoutRequested += async () => await LogoutAsync();
         win.OpenSharedChatRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
+        win.SessionDeleted += async sid =>
+        {
+            if (_primaryChat.CurrentSessionId==sid)await _primaryChat.OpenSessionAsync("");
+            if (_secondaryChat?.CurrentSessionId==sid)await _secondaryChat.OpenSessionAsync("");
+            await RefreshSessionsAndFriendsAsync();
+        };
+        win.ModelsChanged += saved =>
+        {
+            _generalSettings=saved;
+            _primaryChat.SetModelDefaults(saved);
+            _secondaryChat?.SetModelDefaults(saved);
+        };
         win.FriendsChanged += () => _ = RefreshSessionsAndFriendsAsync();
         win.AttachmentLimitChanged += limit =>
         {

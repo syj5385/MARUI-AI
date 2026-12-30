@@ -346,14 +346,15 @@ public sealed class SlotRingControl : FrameworkElement
         _theme = theme;
         _used = Math.Max(0, used);
         _total = Math.Max(1, total);
-        Width = 96;
-        Height = 96;
+        MaxWidth = 180;
+        Height = 156;
     }
 
     public void UpdateSlots(int used, int total)
     {
         _used = Math.Max(0, used);
         _total = Math.Max(1, total);
+        System.Windows.Automation.AutomationProperties.SetName(this, $"공용 슬롯 {_total}개 중 {_used}개 사용 중");
         InvalidateVisual();
     }
 
@@ -363,37 +364,41 @@ public sealed class SlotRingControl : FrameworkElement
         var t = _theme.Current;
         double cx = ActualWidth / 2;
         double cy = ActualHeight / 2;
-        double r = Math.Min(cx, cy) - 8;
-        if (r <= 4) return;
-
-        var bgPen = new Pen(ThemeManager.ToBrush(t.BgSubtle), 10);
-        dc.DrawEllipse(null, bgPen, new Point(cx, cy), r, r);
-
-        double ratio = Math.Clamp((double)_used / _total, 0, 1);
-        if (ratio > 0)
+        double size = Math.Min(ActualWidth, ActualHeight);
+        if (size < 24) return;
+        double stroke = size * .165;
+        double r = (size - stroke) / 2;
+        var track = new Pen(ThemeManager.ToBrush(t.Border), stroke);
+        var fill = new Pen(ThemeManager.ToBrush(t.Primary), stroke);
+        int count = Math.Min(720, _total);
+        double slice = 360d / count, gap = Math.Min(1.5, slice * .2);
+        Point At(double degrees)
         {
-            double angle = ratio >= 0.999 ? 359.5 : ratio * 360.0;
-            double startRad = -Math.PI / 2;
-            double endRad = startRad + angle * Math.PI / 180.0;
-            var startPt = new Point(cx + r * Math.Cos(startRad), cy + r * Math.Sin(startRad));
-            var endPt = new Point(cx + r * Math.Cos(endRad), cy + r * Math.Sin(endRad));
+            double rad = degrees * Math.PI / 180;
+            return new Point(cx + r * Math.Cos(rad), cy + r * Math.Sin(rad));
+        }
+        for (int i = 0; i < count; i++)
+        {
+            double start = -90 + slice * i;
             var geom = new StreamGeometry();
             using (var ctx = geom.Open())
             {
-                ctx.BeginFigure(startPt, false, false);
-                ctx.ArcTo(endPt, new Size(r, r), 0, angle > 180, SweepDirection.Clockwise, true, false);
+                ctx.BeginFigure(At(start + gap), false, false);
+                ctx.ArcTo(At(start + slice), new Size(r, r), 0, slice - gap > 180, SweepDirection.Clockwise, true, false);
             }
-            dc.DrawGeometry(null, new Pen(ThemeManager.ToBrush(t.Primary), 10) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, geom);
+            dc.DrawGeometry(null, (double)i / count < (double)_used / _total ? fill : track, geom);
         }
 
         var ft = new FormattedText(
-            $"{_used}/{_total}",
+            $"{_used} / {_total}\n사용 중",
             System.Globalization.CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight,
             new Typeface(_theme.CurrentFont, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
             16,
             ThemeManager.ToBrush(t.TextMain),
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        dc.DrawText(ft, new Point(cx - ft.Width / 2, cy - ft.Height / 2));
+        ft.TextAlignment = TextAlignment.Center;
+        if (ft.Width > size * .58) ft.SetFontSize(16 * size * .58 / ft.Width);
+        dc.DrawText(ft, new Point(cx, cy - ft.Height / 2));
     }
 }

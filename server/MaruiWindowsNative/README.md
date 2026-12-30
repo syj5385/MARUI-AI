@@ -6,6 +6,27 @@
 
 ## Window and chat controls
 
+- Open 글꼴 → 글꼴 라이선스 to read the bundled font licenses. Tool Runner shows a segmented ring for shared execution slots.
+- Adjust card width in 1% steps and preview card text and chip colors. Choose a theme by keyboard or mouse. Combine SDK category buttons with search. Tool Runner separates slot usage and queue statistics. The attachment limit saves on slider release and rolls back on failure.
+
+- Tray notifications follow the main window monitor. Use arrow keys and Home or End in the tray menu. Dialogs use the owner display for sizing.
+
+- Up to three draft files stay visible. For larger drafts use the +N button to see the rest. A single 첨부 파일 button expands downloads below each visualization. Duplicate names show their order. Chip editing and chat renaming use themed dialogs.
+
+- Settings keep edited notification values available for retry. Saving merges edited fields into the latest settings. Vault search shows compact rows with account-specific edit and delete actions.
+
+- General settings show the reasoning levels offered by each model. Storage separates conversation deletion and attachment cleanup. Open feedback to browse older reports and write a public suggestion inside the app.
+
+- 예약 및 자동 메시지 opens four pages. Use 저장 for execution preferences and shared alert changes. PC reception and test delivery are local. Review the selected Runner file, update permission and any follow-up steps before saving a tool schedule.
+
+- Scroll the seven skill tabs horizontally. Use the plus icon to create or import a skill. Open files for preview, then use the pencil to edit. Search Gateway SDK by namespace and select a function to inspect its contract.
+
+- Secret 및 Key opens 비밀값 목록, 도구 연결 관리 and 사용 현황. Select links to detach or change approval policy. Check the affected schedules before saving. The host window requests capture protection during secret entry.
+
+- Task Runner separates status, file browsing and folder usage. Select files for batch operations. Attach a file to the current general conversation without sending it. Tool Runner shows occupied and free slots and the longest wait.
+
+- Above 640 DIPs, settings show navigation beside the selected page. Shrinking the window keeps the open form. The color picker stays inside the settings panel.
+
 - Ctrl+N opens the conversation format picker in the focused pane. Ctrl+L focuses its editor. Ctrl+B toggles the conversation list. Ctrl+, opens settings. Esc returns one settings level.
 - The app restores the saved window on a connected display and moves an unreachable title bar back to the primary work area after a monitor is disconnected.
 
@@ -37,7 +58,7 @@
 - Expand the original request with the right arrow to see sent files, including photos. Inside the chip, each underlined filename appears on its own line at the same size as the original text. Select a name to save the available file. Messenger mode shows the list below the message.
 - Select a completed answer’s token summary to expand input, cache, output and reasoning counts in place. Cached input and reasoning output are included in their respective totals. Follow-up questions show the author, time and copy action above the bold request.
 
-- In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
+- In 일반 옵션, choose 14–22 px and adjust the per-message attachment limit. Release the slider to save. A failed save restores the previous value. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
 - Open 대화 세션 → 기억문서, select a document and use 편집 to open its source. Saving uses the loaded revision. Reload after a conflict.
 - In 저장공간 관리, review session sizes before clearing attachments. The operator-only 프록시 및 패키지 저장소 page affects all keys. Enter addresses without credentials.
 

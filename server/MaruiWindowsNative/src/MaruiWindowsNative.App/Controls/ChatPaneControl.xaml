@@ -106,7 +106,12 @@
             <StackPanel x:Name="QueueHost" Margin="0,0,0,6" />
 
             <!-- Attached files preview chips -->
-            <WrapPanel x:Name="AttachmentsHost" Margin="0,0,0,6" />
+            <StackPanel x:Name="FileSummary" Visibility="Collapsed" Margin="0,0,0,6">
+                <TextBlock x:Name="FileUsage" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="4,0,4,4"/>
+                <ScrollViewer x:Name="FileScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="160">
+                    <WrapPanel x:Name="AttachmentsHost" />
+                </ScrollViewer>
+            </StackPanel>
 
             <!-- Attachment menu popup (Photo / File) -->
             <Border x:Name="AttachMenuBorder"

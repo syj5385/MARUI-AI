@@ -67,4 +67,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MaruiWindowsNative.Tests" />
+  </ItemGroup>
 </Project>

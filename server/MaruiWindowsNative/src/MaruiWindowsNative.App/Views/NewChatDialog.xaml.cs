@@ -10,8 +10,12 @@ public partial class NewChatDialog : Window
     public NewChatDialog()
     {
         InitializeComponent();
-        MaxWidth = SystemParameters.WorkArea.Width - 24;
-        MaxHeight = SystemParameters.WorkArea.Height - 24;
+        SourceInitialized += (_,_) =>
+        {
+            var area = Platform.MonitorArea.ForOwner(Owner);
+            MaxWidth = Math.Max(1,area.Width - 24);
+            MaxHeight = Math.Max(1,area.Height - 24);
+        };
     }
 
     private void Choose(object sender, RoutedEventArgs e)

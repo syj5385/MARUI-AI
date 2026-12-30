@@ -20,10 +20,22 @@ public partial class TrayPopupWindow : Window
         UpdateToggleText(NotifyStateText, notifyEnabled);
         UpdateToggleText(AutoStartStateText, autoStartEnabled);
 
+        Loaded += (_,_)=>OpenBtn.Focus();
         Deactivated += (_, _) => SafeClose();
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) SafeClose();
+            if (e.Key == Key.Escape) { e.Handled=true; SafeClose(); return; }
+            if (e.Key is not (Key.Down or Key.Up or Key.Home or Key.End)) return;
+            var buttons=new[]{OpenBtn,PinBtn,NotifyBtn,AutoStartBtn,ExitBtn};
+            int i=Array.FindIndex(buttons,b=>b.IsKeyboardFocusWithin);
+            int next=e.Key switch
+            {
+                Key.Home=>0, Key.End=>buttons.Length-1,
+                Key.Up=>(i+buttons.Length-1)%buttons.Length,
+                _=>(i+1)%buttons.Length
+            };
+            buttons[next].Focus();
+            e.Handled=true;
         };
     }
 
