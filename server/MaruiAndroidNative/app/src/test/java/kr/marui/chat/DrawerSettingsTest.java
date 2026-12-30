@@ -929,7 +929,7 @@ public class DrawerSettingsTest {
         assertNotNull(topCat.getColorFilter());
         assertNotNull(homeCat.getColorFilter());
         android.graphics.ColorFilter before = topCat.getColorFilter();
-        a.theme.prefs.edit().putString("marui-chat-theme", "obsidian-cyan").apply();
+        a.theme.prefs.edit().putString("marui-chat-theme", "white-royal-violet").apply();
         a.applyTheme();
         assertNotNull(topCat.getColorFilter());
         assertNotEquals(before, topCat.getColorFilter());

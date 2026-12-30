@@ -12,7 +12,11 @@ import org.json.*;
 
 /** The adapter keeps the chronological turns. Only the presentation groups replies. */
 final class IntentTimeline {
-    static final int AXIS_DP = 13;
+    private static int chipInk(Appearance t) {
+        return "pure-white".equals(t.themeId) ? t.approvalEmphasis : t.secondarySoftReadable;
+    }
+
+    static final int AXIS_DP = 17;
     static final String KEY = "marui-chat-style";
 
     static boolean active(Appearance t) {
@@ -142,7 +146,7 @@ final class IntentTimeline {
         bar.setPadding(theme.dp(nested?0:25),0,0,0);
         parent.addView(bar,-1,-2);
         TextView status = text(c,reason(t),.8f,str(t,"status").equals("cancelled") ? theme.textMuted :
-                str(t,"status").equals("failed") ? theme.red : theme.secondarySoftReadable);
+                str(t,"status").equals("failed") ? theme.red : chipInk(theme));
         bar.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         c.button(bar,"재시도",()->Page.confirm(c.a,
                 "이미 실행된 작업이 있는지 확인하세요. 원래 요청을 다시 보낼까요?",
@@ -380,8 +384,8 @@ final class IntentTimeline {
         pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(5));
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(t.shape(t.secondarySoft, 17, false));
-        card.setPadding(t.dp(AXIS_DP - 11),t.dp(1),t.dp(11),t.dp(2));
+        card.setBackground(t.shape("pure-white".equals(t.themeId) ? t.primarySoft : t.secondarySoft, 17, false));
+        card.setPadding(t.dp(AXIS_DP - 11),t.dp(1),t.dp(15),t.dp(2));
         pin.addView(card,-1,-2);
         LinearLayout line = new LinearLayout(c.a);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -391,7 +395,7 @@ final class IntentTimeline {
         mark.setClickable(true); // consume taps without toggling
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         line.addView(mark,t.dp(22),t.dp(22));
-        TextView title = text(c,"",1.04f,t.secondarySoftReadable);
+        TextView title = text(c,"",1.04f,android.graphics.Color.BLACK);
         title.setPadding(t.dp(7),0,t.dp(5),0);
         title.setMinHeight(t.dp(30));
         title.setMaxLines(2);
@@ -399,7 +403,7 @@ final class IntentTimeline {
         line.addView(title,-2,-2);
         title.setCompoundDrawablePadding(t.dp(4));
         String stamp = Transcript.time(str(turn,"created_at"));
-        TextView time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.78f,t.secondarySoftReadable);
+        TextView time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.78f,chipInk(t));
         time.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         time.setMinHeight(t.dp(30));
         time.setMinWidth(t.dp(46));
@@ -476,7 +480,7 @@ final class IntentTimeline {
             title.setText(symbol(str(chip,"icon"))+"  "+label+(folded?suffix:""));
             android.graphics.drawable.Drawable arrow = c.a.getDrawable(
                     opened ? R.drawable.ic_intent_collapse : R.drawable.ic_intent_expand).mutate();
-            arrow.setTint(t.secondarySoftReadable);
+            arrow.setTint(chipInk(t));
             title.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow,null);
             original.setVisibility(opened?View.VISIBLE:View.GONE);
             title.setContentDescription(label+(opened?" 원문 접기":" 원문 펼치기"));
@@ -544,12 +548,12 @@ final class IntentTimeline {
         Tags(Chat c, JSONArray tags) {
             super(c.a);
             Appearance t = c.a.theme;
-            int[] colors = {t.primary,ColorUtils.blendARGB(0xff4487db,t.primary,.18f)};
+            int[] colors = {t.primary,"pure-white".equals(t.themeId) ? t.primary : t.secondary};
             for(int i=0;i<Math.min(tags.length(),2);i++){
                 int hue=colors[i];
-                int bg=ColorUtils.blendARGB(t.bgSurface,hue,t.dark?.32f:.23f);
+                int bg=ColorUtils.blendARGB(t.bgSurface,hue,i == 0 ? .23f : .15f);
                 TextView tag=text(c,tags.optString(i),.8f,Appearance.readable(hue,bg,t.textMain));
-                tag.setPadding(t.dp(6),t.dp(1),t.dp(6),t.dp(1));
+                tag.setPadding(t.dp(9),t.dp(1),t.dp(9),t.dp(1));
                 tag.setBackground(t.shape(bg,8,false));
                 addView(tag,-2,-2);
             }

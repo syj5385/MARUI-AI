@@ -53,17 +53,11 @@ def test_single_source_of_truth_parity():
 
     assert web_themes == android_themes
     themes = web_themes["themes"]
-    assert len(themes) == 26
-    assert sum(1 for t in themes if not t["isDark"]) == 14
-    assert sum(1 for t in themes if t["isDark"]) == 12
-    assert web_themes["defaultThemeId"] == "linen-sage"
-    light_ids = {t["id"] for t in themes if not t["isDark"]}
-    dark_ids = {t["id"] for t in themes if t["isDark"]}
-    assert dark_ids == {f"{theme_id}-dark" for theme_id in light_ids - {"paper-indigo", "pure-white"}}
-    assert {"paper-indigo", "pure-white"} <= light_ids
-    pure_white = next(t for t in themes if t["id"] == "pure-white")
-    assert pure_white["tokens"]["bgBase"] == "#FFFFFF"
-    assert pure_white["tokens"]["bgSurface"] == "#FFFFFF"
+    assert len(themes) == len({t["id"] for t in themes}) == 11
+    assert web_themes["defaultThemeId"] == themes[0]["id"] == "pure-white"
+    for theme in themes:
+        assert not theme["isDark"]
+        assert theme["tokens"]["bgBase"] == theme["tokens"]["bgSurface"] == "#FFFFFF"
 
     assert len(android_ui["themes"]) == len(themes)
     for src, ui_entry in zip(themes, android_ui["themes"]):
@@ -197,7 +191,7 @@ window.chatTheme.set("auto");
 const autoDark = rootAttrs.get("data-theme");
 window.chatTheme.set("pure-white");
 window.chatTheme.setPureWhiteAccent(savedAccent);
-window.chatTheme.set("linen-sage");
+window.chatTheme.set("white-slate-mint");
 window.chatTheme.set("pure-white");
 const customWhite = {{
   bg: rootStyle.get("--bg-base"), accent: rootStyle.get("--primary"),
@@ -209,10 +203,10 @@ console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoD
     data = json.loads(out)
     assert 'name="theme-color" data-bar="chat"' in (CHAT_WEB / "index.html").read_text()
     assert len(data["results"]) == len(web_themes)
-    assert data["initialChoice"] == "linen-sage"
-    assert data["migrated"] == "sand-rose-dark"
-    assert data["autoLight"] == "linen-sage"
-    assert data["autoDark"] == "linen-sage-dark"
+    assert data["initialChoice"] == "pure-white"
+    assert data["migrated"] == "pure-white"
+    assert data["autoLight"] == "pure-white"
+    assert data["autoDark"] == "pure-white"
     assert data["customWhite"] == {
         "bg": "#FFFFFF",
         "accent": "#265A55",

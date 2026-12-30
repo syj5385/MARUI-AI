@@ -1,13 +1,13 @@
 "use strict";
 
-const CACHE_VERSION = "marui-pwa-v15";
+const CACHE_VERSION = "marui-pwa-v16";
 const PRECACHE_URLS = [
   "/offline.html",
-  "/conversions/themes.css?v=muted-palettes-1",
+  "/conversions/themes.css?v=white-accent-1",
   "/keys/style.css?v=v1.0.0-logo",
   "/conversions/style.css?v=v1.0.0-logo",
-  "/conversions/style.css?v=muted-palettes-1",
-  "/conversions/theme.js?v=muted-palettes-1",
+  "/conversions/style.css?v=white-accent-1",
+  "/conversions/theme.js?v=white-accent-1",
   "/manifest.webmanifest",
   "/favicon.ico?v=ye-ivory-1",
   "/apple-touch-icon.png?v=ye-ivory-1",

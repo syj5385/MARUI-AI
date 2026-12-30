@@ -279,7 +279,7 @@ final class DisplaySettings {
 
     void themes(Page p) {
         p.clear();
-        p.text("시스템 설정은 기기 밝기에 맞춰 린넨 · 더스티 블루 · 세이지의 라이트와 다크를 전환합니다.")
+        p.text("흰 배경의 테마 11종 중 하나를 선택하세요. 퓨어 화이트는 포인트 색을 직접 고를 수 있습니다.")
                 .setTextColor(t.textMuted);
         if (!t.themeDescription.isEmpty()) {
             TextView desc = p.text(t.themeName + " — " + t.themeDescription);
@@ -287,7 +287,7 @@ final class DisplaySettings {
             t.paint(desc);
             desc.setPadding(t.dp(12), t.dp(10), t.dp(12), t.dp(10));
         }
-        String current = Appearance.normalizeThemeId(t.prefs.getString("marui-chat-theme", "auto"));
+        String current = t.themeId;
         if ("pure-white".equals(current)) {
             addPureWhiteAccentCard(p);
         }
@@ -499,64 +499,41 @@ final class DisplaySettings {
 
     private void populate(Page p, LinearLayout grid, int columns) {
         List<JSONObject> all = rows(t.labels, "themes");
-        Map<String, JSONObject> colors = new HashMap<>();
-        for (JSONObject theme : all) colors.put(str(theme, "id"), theme);
-        String current = Appearance.normalizeThemeId(t.prefs.getString("marui-chat-theme", "auto"));
-        for (String group : new String[] {"auto", "light", "dark"}) {
-            if (!group.equals("auto")) {
-                int count = 0;
-                for (JSONObject theme : all) if (group.equals(str(theme, "mode"))) count++;
-                TextView heading =
-                        (TextView) a.getLayoutInflater().inflate(R.layout.item_text, grid, false);
-                grid.addView(heading);
-                heading.setText((group.equals("light") ? "라이트 (" : "다크 (") + count + ")");
-                t.paint(heading);
-                heading.setTypeface(t.face, Typeface.BOLD);
+        String current = t.themeId;
+        LinearLayout row = null;
+        int i = 0;
+        for (JSONObject theme : all) {
+            if (i++ % columns == 0) {
+                row =
+                        (LinearLayout)
+                                a.getLayoutInflater()
+                                        .inflate(R.layout.item_horizontal, grid, false);
+                row.setWeightSum(columns);
+                grid.addView(row);
             }
-            LinearLayout row = null;
-            int i = 0;
-            List<JSONObject> items =
-                    group.equals("auto")
-                            ? Collections.singletonList(
-                                    obj("id", "auto", "name", "시스템 설정", "mode", "auto"))
-                            : all;
-            for (JSONObject theme : items) {
-                if (!group.equals(str(theme, "mode"))) continue;
-                if (i++ % columns == 0) {
-                    row =
-                            (LinearLayout)
-                                    a.getLayoutInflater()
-                                            .inflate(R.layout.item_horizontal, grid, false);
-                    row.setWeightSum(columns);
-                    grid.addView(row);
-                }
-                String id = str(theme, "id"), name = str(theme, "name");
-                View tile = a.getLayoutInflater().inflate(R.layout.item_theme, row, false);
-                row.addView(tile);
-                t.paint(tile);
-                boolean selected = id.equals(current);
-                tile.setBackground(outline(selected));
-                tile.setSelected(selected);
-                tile.setContentDescription(name);
-                ViewCompat.setStateDescription(tile, selected ? "선택됨" : "선택 안 됨");
-                TextView label = tile.findViewById(R.id.label);
-                label.setText(name);
-                label.setTypeface(t.face, selected ? Typeface.BOLD : Typeface.NORMAL);
-                LinearLayout swatch = tile.findViewById(R.id.swatch);
-                swatch.setBackground(t.shape(t.bgBase, 10, false));
-                swatch.setForeground(t.shape(Color.TRANSPARENT, 10, true));
-                swatch.setClipToOutline(true);
-                if (id.equals("auto")) {
-                    sample(swatch, colors.get(Appearance.DEFAULT_LIGHT));
-                    sample(swatch, colors.get(Appearance.DEFAULT_DARK));
-                } else sample(swatch, theme);
-                tile.setOnClickListener(
-                        v -> {
-                            t.prefs.edit().putString("marui-chat-theme", id).apply();
-                            a.applyTheme();
-                            themes(p);
-                        });
-            }
+            String id = str(theme, "id"), name = str(theme, "name");
+            View tile = a.getLayoutInflater().inflate(R.layout.item_theme, row, false);
+            row.addView(tile);
+            t.paint(tile);
+            boolean selected = id.equals(current);
+            tile.setBackground(outline(selected));
+            tile.setSelected(selected);
+            tile.setContentDescription(name);
+            ViewCompat.setStateDescription(tile, selected ? "선택됨" : "선택 안 됨");
+            TextView label = tile.findViewById(R.id.label);
+            label.setText(name);
+            label.setTypeface(t.face, selected ? Typeface.BOLD : Typeface.NORMAL);
+            LinearLayout swatch = tile.findViewById(R.id.swatch);
+            swatch.setBackground(t.shape(t.bgBase, 10, false));
+            swatch.setForeground(t.shape(Color.TRANSPARENT, 10, true));
+            swatch.setClipToOutline(true);
+            sample(swatch, theme);
+            tile.setOnClickListener(
+                    v -> {
+                        t.prefs.edit().putString("marui-chat-theme", id).apply();
+                        a.applyTheme();
+                        themes(p);
+                    });
         }
     }
 

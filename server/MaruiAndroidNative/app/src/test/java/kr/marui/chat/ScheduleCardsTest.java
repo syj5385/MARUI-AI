@@ -66,7 +66,7 @@ public class ScheduleCardsTest {
         a.findViewById(R.id.login).setVisibility(View.GONE);
         a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
         a.primary.current = obj("session_id", SID, "backend", "codex");
-        a.theme.prefs.edit().putString("marui-chat-theme", "lavender-sage")
+        a.theme.prefs.edit().putString("marui-chat-theme", "white-royal-violet")
                 .putString("marui-font-family", "Pretendard").putInt("marui-chat-card-width", 100).apply();
         a.applyTheme();
         JSONObject turn = obj("turn_id", "t", "status", "completed", "schedule", sample("one"),
@@ -134,9 +134,9 @@ public class ScheduleCardsTest {
                 assertTrue(button.isFocusable());
                 assertNotNull(button.getBackground());
             }
-            a.theme.prefs.edit().putString("marui-chat-theme", "midnight-amber").apply();
+            a.theme.prefs.edit().putString("marui-chat-theme", "white-plum-gold").apply();
             a.applyTheme();
-            RenderTest.capture(root, "schedule-dark");
+            RenderTest.capture(root, "schedule-plum");
             JSONObject paused = sample("two").put("notify", false).put("status", "paused")
                     .put("title", "회의 자료 확인 및 회의록을 공유할 사람 목록 정리").put("kind", "ai");
             turn.put("schedules", new JSONArray().put(sample("one")).put(paused));
