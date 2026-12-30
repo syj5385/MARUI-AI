@@ -4,6 +4,13 @@
 
 ## 2026-12-30 (KST)
 
+### Intent timeline margins and Windows focus
+
+- Web, native Android and Windows reserve the same space on the right as the topic marker on the left. Follow-ups reuse the parent column. Original chat layout is unchanged.
+- Windows uses a keyboard focus adorner for icon and text buttons. A mouse press changes opacity without adding a persistent border or shifting content.
+- Verified web geometry at 320, 390, 740 and 1280 CSS pixels with 16 and 22 px base fonts. Checked Android layout and row reuse in Robolectric, built the debug APK, and passed 58 .NET tests with a win-x64 publish. Physical Android screens and Windows mouse and Tab interaction still need visual confirmation.
+- The change affects presentation only. Gateway instructions, agent guidance, tool descriptions and permissions are unchanged.
+
 ### Windows Gateway certificate selection
 
 - New logins use Windows trust by default. The user can select one public CA or the original bundled root. The selection is stored with the successful login under DPAPI. Editing the address resets the selection and logout clears the saved credential.

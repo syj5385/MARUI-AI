@@ -66,6 +66,17 @@ public class IntentTimelineTest {
             assertEquals(android.graphics.Color.BLACK,
                     ((android.graphics.drawable.ColorDrawable) marker.getDrawable(0)).getColor());
             assertEquals(follow.getWidth(), question.getWidth());
+            assertEquals(question.getPaddingLeft(), question.getPaddingRight());
+            int inset = card.getLeft();
+            assertTrue(inset > 0);
+            assertEquals(inset, row.getWidth() - card.getRight());
+            View answer = row.findViewById(R.id.contentBox);
+            assertEquals(inset, answer.getLeft());
+            assertEquals(inset, row.getWidth() - answer.getRight());
+            assertEquals(answer.getWidth(), follow.getWidth());
+            assertEquals(answer.getWidth(), follow.findViewById(R.id.contentBox).getWidth());
+            assertEquals(Math.round(answer.getWidth() * a.theme.percent / 100f),
+                    row.findViewById(R.id.scheduleCards).getLayoutParams().width);
             assertEquals("나", follow.<android.widget.TextView>findViewById(R.id.author).getText().toString());
             android.widget.TextView followText = follow.findViewById(R.id.requestText);
             assertTrue(header.getZ() > row.findViewById(R.id.intentChildren).getZ());
@@ -128,6 +139,9 @@ public class IntentTimelineTest {
             tr.onBindViewHolder(cell,2);
             assertEquals(View.GONE,header.getVisibility());
             assertEquals(View.VISIBLE,row.getVisibility());
+            LinearLayout.LayoutParams restored = (LinearLayout.LayoutParams) answer.getLayoutParams();
+            assertEquals(0, restored.leftMargin);
+            assertEquals(0, restored.rightMargin);
             assertEquals("next",str(tr.items.get(1),"turn_id"));
         }
     }

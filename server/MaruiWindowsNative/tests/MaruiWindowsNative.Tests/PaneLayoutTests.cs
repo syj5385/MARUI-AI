@@ -6,6 +6,17 @@ namespace MaruiWindowsNative.Tests;
 public class PaneLayoutTests
 {
     [Theory]
+    [InlineData(368, true, 100, 296)]
+    [InlineData(368, true, 80, 236.8)]
+    [InlineData(1200, true, 100, 704)]
+    [InlineData(1200, false, 80, 620.8)]
+    [InlineData(0, true, 100, 0)]
+    public void CardWidthUsesTheVisibleColumnAfterBothGutters(double available, bool topic, int percent, double expected)
+    {
+        Assert.Equal(expected, PaneLayout.CardWidth(available, 776, topic, percent), 3);
+    }
+
+    [Theory]
     [InlineData(398, false, false, false)]
     [InlineData(799, false, false, false)]
     [InlineData(800, true, false, false)]

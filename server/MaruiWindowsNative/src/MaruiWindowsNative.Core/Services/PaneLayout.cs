@@ -4,6 +4,14 @@ public readonly record struct PaneLayout(bool Split, bool DockDrawer, bool DockC
 {
     public const double DrawerWidth = 264, CalendarWidth = 340, MinPane = 400;
 
+    public const double TopicInset = 36;
+
+    public static double CardWidth(double available, double maxTranscript, bool topicMode, int percent)
+    {
+        double width = Math.Min(available, maxTranscript) - (topicMode ? 2 * TopicInset : 0);
+        return Math.Max(0, width) * percent / 100.0;
+    }
+
     public static PaneLayout Measure(double width, bool splitRequested, bool drawerRequested)
     {
         bool split = splitRequested && width >= 2 * MinPane;

@@ -340,7 +340,7 @@ final class IntentTimeline {
         rail.setLayerWidth(0, Math.max(1, t.dp(2)));
         rail.setLayerGravity(0, Gravity.START | Gravity.FILL_VERTICAL);
         request.setBackground(rail);
-        request.setPaddingRelative(t.dp(10), 0, 0, t.dp(4));
+        request.setPaddingRelative(t.dp(10), 0, t.dp(10), t.dp(4));
         TextView author = request.findViewById(R.id.author);
         author.setText("나");
         author.setTextColor(t.approvalEmphasis);
@@ -389,7 +389,6 @@ final class IntentTimeline {
         pin.setVisibility(View.VISIBLE);
         pin.setBackgroundColor(t.bgBase);
         pin.setOutlineProvider(null); // z-order above the answer, without an elevation shadow
-        pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(5));
         pin.setOrientation(LinearLayout.HORIZONTAL);
         pin.setGravity(Gravity.TOP);
         ImageButton mark = new ImageButton(c.a);
@@ -398,6 +397,8 @@ final class IntentTimeline {
         LinearLayout.LayoutParams marker = new LinearLayout.LayoutParams(t.dp(24), t.dp(24));
         marker.setMargins(t.dp(AXIS_DP-12),t.dp(12),t.dp(8),0);
         pin.addView(mark, marker);
+        // Mirror the full marker slot, including per-dimension pixel rounding.
+        int inset = marker.leftMargin + marker.width + marker.rightMargin;
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(t.strokeShape(t.chipBackground, 17, Color.BLACK));
@@ -508,12 +509,12 @@ final class IntentTimeline {
             raw.setVisibility(opened ? View.VISIBLE : View.GONE);
             photos.setVisibility(opened && hasPhotos ? View.VISIBLE : View.GONE);
             expandAnswer.setVisibility(folded ? View.VISIBLE : View.GONE);
-            row.showAnswer(!folded,t.dp(AXIS_DP + 20));
+            row.showAnswer(!folded, inset);
             mark.setImageResource(opened ? R.drawable.ic_intent_minus : R.drawable.ic_intent_plus);
             mark.setColorFilter(opened ? t.primaryContrast : t.approvalAction);
             mark.setBackground(opened ? t.shape(t.primary,12,false) : t.strokeShape(t.bgSurface,12,t.primary));
             card.setContentDescription(stamp+(folded?" AI 답변 펼치기":" AI 답변 접기"));
-            pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(folded?15:5));
+            pin.setPadding(0, Math.round(t.dp(5) / 3f), inset, t.dp(folded ? 15 : 5));
         };
         View.OnClickListener toggleOriginal = v -> {
             c.a.account.edit().putBoolean(key+":raw",raw.getVisibility()!=View.VISIBLE).apply();
