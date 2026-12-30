@@ -594,20 +594,27 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
+    private static readonly (Brush Fill, Brush Ink)[] TagColors =
+    [
+        (ThemeManager.ToBrush(RgbColor.Parse("#D6EFE6")), ThemeManager.ToBrush(RgbColor.Parse("#205F50"))),
+        (ThemeManager.ToBrush(RgbColor.Parse("#E9E3FA")), ThemeManager.ToBrush(RgbColor.Parse("#58428C")))
+    ];
+
     private void SetChipTags(WrapPanel panel, IEnumerable<string> keywords)
     {
-        var t = _app.Theme.Current;
         panel.Children.Clear();
         foreach (var kw in keywords)
         {
+            var (fill, ink) = TagColors[panel.Children.Count % TagColors.Length];
             panel.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(20), Background = ThemeManager.ToBrush(t.BgSurface),
+                CornerRadius = new CornerRadius(20), Background = fill,
+                VerticalAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(0, 2, 5, 2),
                 Child = new TextBlock
                 {
                     Text = "#" + kw.TrimStart('#'), TextWrapping = TextWrapping.Wrap,
-                    FontSize = _app.Prefs.FontSize * .82, Foreground = ThemeManager.ToBrush(t.ChipInk),
+                    FontSize = _app.Prefs.FontSize * .82, Foreground = ink,
                     FontWeight = FontWeights.SemiBold
                 }
             });

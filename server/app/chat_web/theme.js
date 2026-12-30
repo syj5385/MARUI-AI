@@ -228,6 +228,13 @@ for (const type of ["gesturestart", "gesturechange"]) {
     return ink;
   }
 
+  // Keep the two tag positions distinct even with a custom theme accent.
+  const tagStyle = document.documentElement.style;
+  tagStyle.setProperty("--tag-bg-1", "#D6EFE6");
+  tagStyle.setProperty("--tag-fg-1", "#205F50");
+  tagStyle.setProperty("--tag-bg-2", "#E9E3FA");
+  tagStyle.setProperty("--tag-fg-2", "#58428C");
+
   const chipKey = "marui-intent-background";
   const defaultChip = "#F4F5F7";
   let chipColor = defaultChip;
@@ -337,13 +344,6 @@ for (const type of ["gesturestart", "gesturechange"]) {
     root.style.setProperty("--secondary-readable", readable(t.secondary, t.bgSurface, t.textMain));
     root.style.setProperty("--secondary-soft-readable", readable(t.secondary, t.secondarySoft, t.textMain));
     paintChip(t);
-    // Tint two keyword colors with the current chat palette.
-    const hues = [t.primary, theme.id === "pure-white" ? t.primary : t.secondary];
-    hues.forEach((hue,i)=>{
-      const bg=blendHex(t.bgSurface, hue, i === 0 ? .23 : .15)
-      root.style.setProperty("--tag-bg-"+(i+1),bg)
-      root.style.setProperty("--tag-fg-"+(i+1),readable(hue,bg,t.textMain))
-    })
     root.dataset.themeChoice = choice;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = meta.dataset.bar === "chat" ? (t.chatChrome || t.bgBase) : t.bgBase;

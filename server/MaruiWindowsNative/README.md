@@ -73,7 +73,7 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
 ## 주요 특징 및 Android 대비 차이점
 
 - **의도 칩**은 테마를 바꿔도 검은색 테두리를 유지합니다. 주제 연결선과 후속 질문 왼쪽 세로선도 검은색으로 표시합니다.
-- The summary, time and arrow share a single line. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. Select the summary to collapse or expand the answer and follow-ups. The left marker indicates the answer state. Use the right arrow to show the request and its copy, resend and edit icons. Both buttons support Enter and Space.
+- The summary, time and arrow share a single line. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to collapse or expand the answer and follow-ups. The left marker indicates the answer state. Use the right arrow to show the request and its copy, resend and edit icons. Both buttons support Enter and Space.
 
 - **상단 바 창 제어**: 우측 상단 달력 아이콘 오른쪽에 **화면 고정(Always-on-Top) · 최소화 · 최대화/복원 · 닫기** 4개 버튼을 배치했습니다.
 - **시스템 트레이 & 커스텀 우클릭 메뉴**:

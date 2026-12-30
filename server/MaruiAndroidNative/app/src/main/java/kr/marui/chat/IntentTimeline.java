@@ -6,7 +6,6 @@ import android.graphics.*;
 import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
-import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 import org.json.*;
 
@@ -587,25 +586,26 @@ final class IntentTimeline {
     }
 
     private static class Tags extends ViewGroup {
+        private final int gap;
+
         Tags(Chat c, JSONArray tags) {
             super(c.a);
+            gap = c.a.theme.dp(3);
             setWords(c,tags);
         }
         void setWords(Chat c, JSONArray tags) {
             removeAllViews();
             setVisibility(tags.length() == 0 ? GONE : VISIBLE);
             Appearance t = c.a.theme;
-            int[] colors = {t.primary,"pure-white".equals(t.themeId) ? t.primary : t.secondary};
             for(int i=0;i<Math.min(tags.length(),2);i++){
-                int hue=colors[i];
-                int bg=ColorUtils.blendARGB(t.bgSurface,hue,i == 0 ? .23f : .15f);
+                int bg = i == 0 ? 0xFFD6EFE6 : 0xFFE9E3FA;
+                int ink = i == 0 ? 0xFF205F50 : 0xFF58428C;
                 String word = tags.optString(i);
-                TextView tag=text(c,word.startsWith("#") ? word : "#"+word,.8f,Appearance.readable(hue,bg,t.textMain));
+                TextView tag=text(c,word.startsWith("#") ? word : "#"+word,.8f,ink);
                 tag.setPadding(t.dp(9),t.dp(3),t.dp(9),t.dp(3));
                 tag.setBackground(t.shape(bg,24,false));
                 addView(tag,-2,-2);
             }
-            setPadding(0,0,0,t.dp(3));
         }
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
@@ -613,7 +613,7 @@ final class IntentTimeline {
             for(int i=0;i<getChildCount();i++) {
                 View child = getChildAt(i);
                 measureChild(child,w,h);
-                natural += child.getMeasuredWidth() + (i == 0 ? 0 : getPaddingBottom());
+                natural += child.getMeasuredWidth() + (i == 0 ? 0 : gap);
             }
             width = resolveSize(natural,w);
             setMeasuredDimension(width,arrange(width,false));
@@ -622,8 +622,9 @@ final class IntentTimeline {
             arrange(r-l,true);
         }
         private int arrange(int width,boolean layout){
-            int y=0,gap=getPaddingBottom();
+            int y=0;
             for(int i=0;i<getChildCount();){
+                if (i > 0) y += gap;
                 int start=i,used=0,height=0;
                 while(i<getChildCount()){
                     View v=getChildAt(i);
@@ -635,10 +636,11 @@ final class IntentTimeline {
                 int x=0;
                 for(int j=start;layout && j<i;j++){
                     View v=getChildAt(j);
-                    v.layout(x,y,x+v.getMeasuredWidth(),y+v.getMeasuredHeight());
+                    int top = y + (height - v.getMeasuredHeight()) / 2;
+                    v.layout(x,top,x+v.getMeasuredWidth(),top+v.getMeasuredHeight());
                     x+=v.getMeasuredWidth()+gap;
                 }
-                y+=height+gap;
+                y+=height;
             }
             return y;
         }

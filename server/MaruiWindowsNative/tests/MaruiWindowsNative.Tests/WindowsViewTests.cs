@@ -58,7 +58,7 @@ public class WindowsViewTests
                     """,
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
-                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
+                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
                 "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
             };
@@ -215,7 +215,15 @@ public class WindowsViewTests
             var title = Assert.IsType<TextBlock>(summary.Content);
             Assert.Equal(TextTrimming.CharacterEllipsis, title.TextTrimming);
             var tag = Find<TextBlock>(chip).Single(t => t.Text == "#오늘");
-            Assert.True(tag.TranslatePoint(new Point(), chip).Y < summary.ActualHeight);
+            var secondTag = Find<TextBlock>(chip).Single(t => t.Text == "#일정");
+            foreach (var item in new[] { tag, secondTag })
+            {
+                var badge = Assert.IsType<Border>(item.Parent);
+                var center = badge.TranslatePoint(new Point(0, badge.ActualHeight / 2), heading).Y;
+                Assert.InRange(Math.Abs(center - summary.ActualHeight / 2), 0, 1);
+                Assert.Equal(item == tag ? "#FFD6EFE6" : "#FFE9E3FA", badge.Background.ToString());
+                Assert.Equal(item == tag ? "#FF205F50" : "#FF58428C", item.Foreground.ToString());
+            }
             Assert.True(tag.TranslatePoint(new Point(), heading).X >= summary.ActualWidth);
             double singleHeight = heading.ActualHeight;
             heading.Width = 145;

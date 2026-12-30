@@ -2924,12 +2924,17 @@ function bindMessageCopy(button, text, label) {
 function appendMessage(role, content, files = [], timestamp, senderLabel = null) {
   const isHuman = role === "user" || role === "peer";
   const article = node("article", "message " + role);
-  const header = node("header", "", role === "peer" ? (senderLabel || "친구") : role === "user" ? "나" : names[selected?.backend] || "응답");
-  if (role === "user") header.replaceChildren(node("span", "message-author", "나"));
+  const header = node("header");
+  if (role === "user") header.append(node("span", "message-author", "나"));
+  if (role === "peer") header.textContent = senderLabel || "친구";
   const timeEl = node("time", "message-time");
   const text = node("div", "content");
   renderMessage(text, content);
   if (role === "assistant") {
+    const logo = node("span", "logo-cat-mark");
+    logo.setAttribute("aria-hidden", "true");
+    header.className = "assistant-brand";
+    header.append(logo, "마루이");
     const footer = node("footer", "message-footer");
     const copy = node("button", "plain-icon message-copy");
     copy.title = "답변 복사";

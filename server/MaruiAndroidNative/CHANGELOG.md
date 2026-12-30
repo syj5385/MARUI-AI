@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-30 (KST)
 
+- Center inline tags on the summary. Keep mint and lavender fills when the theme changes.
+- Show the cat logo and 마루이 above assistant replies. Keep the sender name on messages from friends and the source label on scheduled results.
 - Place all tags between the summary and time when they fit. Recheck the available width in chat and the edit preview after resizing.
 - Keep the summary, time and arrow on one line. Show tags only when present. Tap the summary to toggle replies and the arrow to toggle the smaller original text and plain action icons.
 - Balanced the intent timeline margins. Inline media and schedule cards use the available answer width.

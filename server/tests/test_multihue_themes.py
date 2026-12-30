@@ -174,6 +174,7 @@ for (const preset of window.chatTheme.presets) {{
   results.push({{
     pageColor,
     chip: rootStyle.get("--chip-bg"),
+    tags: [1, 2].map(i => [rootStyle.get("--tag-bg-"+i), rootStyle.get("--tag-fg-"+i)]),
     id: preset.id,
     dataTheme: rootAttrs.get("data-theme"),
     bgBase: rootStyle.get("--bg-base"),
@@ -217,6 +218,9 @@ console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoD
     }
     for expected, actual in zip(web_themes, data["results"]):
         assert actual["chip"] == "#CDE0EF"
+        assert actual["tags"] == [["#D6EFE6", "#205F50"], ["#E9E3FA", "#58428C"]]
+        for fill, ink in actual["tags"]:
+            assert _contrast(ink, fill) >= 4.5
         assert actual["dataTheme"] == expected["id"]
         assert actual["bgBase"] == expected["tokens"]["bgBase"]
         assert actual["primary"] == expected["tokens"]["primary"]
@@ -225,6 +229,14 @@ console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoD
         assert actual["themeColor"] == expected["tokens"].get("chatChrome", expected["tokens"]["bgBase"])
         assert actual.get("chrome") == expected["tokens"].get("chatChrome")
         assert actual.get("send") == expected["tokens"].get("chatSend")
+
+
+def test_assistant_headers_share_the_windows_cat_logo():
+    logo = (ROOT / "MaruiWindowsNative/src/MaruiWindowsNative.App/Assets/marui_logo_cat.png").read_bytes()
+    assert (CHAT_WEB / "marui-logo.png").read_bytes() == logo
+    assert (ANDROID_ASSETS.parent / "res/drawable-nodpi/marui_logo_cat.png").read_bytes() == logo
+    css = (CHAT_WEB / "style.css").read_text(encoding="utf-8")
+    assert "currentColor" in css.split(".assistant-brand .logo-cat-mark {", 1)[1].split("}", 1)[0]
 
 
 def test_prototype_ui_structure_and_home_suggestions():
