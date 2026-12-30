@@ -1,7 +1,6 @@
-using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Interop;
-using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
 using MaruiWindowsNative.App.Controls;
 using MaruiWindowsNative.Core.Services;
 using Drawing = System.Drawing;
@@ -16,22 +15,16 @@ public sealed class TrayIconManager : IDisposable
     private readonly Func<bool> _isAlwaysOnTop;
     private readonly Func<bool> _isNotifyEnabled;
     private TrayPopupWindow? _activePopup;
+    private readonly Dispatcher _dispatcher = Application.Current.Dispatcher;
+    private readonly DispatcherTimer _restoreTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private bool _disposed;
+    private int _request;
 
     public event Action? OpenRequested;
     public event Action? TogglePinRequested;
     public event Action? ToggleNotifyRequested;
     public event Action<bool>? AutoStartChanged;
     public event Action? ExitRequested;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out POINT lpPoint);
 
     public TrayIconManager(
         Func<bool> isOnline,
@@ -49,23 +42,83 @@ public sealed class TrayIconManager : IDisposable
             Icon = LoadAppIcon()
         };
 
-        _notifyIcon.MouseClick += (_, e) =>
-        {
-            if (e.Button == WinForms.MouseButtons.Left)
-            {
-                Application.Current.Dispatcher.InvokeAsync(() => OpenRequested?.Invoke());
-            }
-            else if (e.Button == WinForms.MouseButtons.Right)
-            {
-                Application.Current.Dispatcher.InvokeAsync(ShowCustomTrayMenu);
-            }
-        };
+        // MouseClick can be suppressed after a double-click. The shell still
+        // delivers the button release, including when the app is hidden.
+        _notifyIcon.MouseUp += OnMouseUp;
+        _restoreTimer.Tick += RestoreIcon;
+        SystemEvents.PowerModeChanged += PowerChanged;
+        SystemEvents.SessionSwitch += SessionChanged;
+    }
 
-        _notifyIcon.MouseDoubleClick += (_, e) =>
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume) ScheduleRestore();
+    }
+
+    private void SessionChanged(object sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.RemoteConnect)
+            ScheduleRestore();
+    }
+
+    private void ScheduleRestore() => _dispatcher.InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        _restoreTimer.Stop();
+        _restoreTimer.Start();
+    });
+
+    // NotifyIcon already handles TaskbarCreated. Re-register after the shell
+    // settles on resume/unlock, unless a click already proved the icon works.
+    internal void RestoreIcon(object? sender, EventArgs e)
+    {
+        _restoreTimer.Stop();
+        if (_disposed) return;
+        _notifyIcon.Visible = false;
+        _notifyIcon.Visible = true;
+    }
+
+    internal void OnMouseUp(object? sender, WinForms.MouseEventArgs e)
+    {
+        if (_disposed) return;
+        _restoreTimer.Stop();
+        if (e.Button == WinForms.MouseButtons.Left)
         {
-            if (e.Button == WinForms.MouseButtons.Left)
-                Application.Current.Dispatcher.InvokeAsync(() => OpenRequested?.Invoke());
-        };
+            ++_request;
+            ClosePopup();
+            _dispatcher.InvokeAsync(() => { if (!_disposed) OpenRequested?.Invoke(); });
+            return;
+        }
+        if (e.Button != WinForms.MouseButtons.Right) return;
+
+        // Capture the click now, before queued work can change the cursor or
+        // monitor. Cancel a pending retry when a newer click supersedes it.
+        int request = ++_request;
+        Drawing.Point? point = null;
+        void Open(bool retry)
+        {
+            if (_disposed || request != _request) return;
+            try
+            {
+                point ??= WinForms.Cursor.Position;
+                ShowCustomTrayMenu(point.Value);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("Tray menu: {0}", ex);
+                ClosePopup();
+                if (retry) _dispatcher.InvokeAsync(() => Open(false), DispatcherPriority.ContextIdle);
+            }
+        }
+        Open(true);
+    }
+
+    private void ClosePopup()
+    {
+        var old = _activePopup;
+        _activePopup = null;
+        try { old?.Close(); }
+        catch (InvalidOperationException) { /* already closing on deactivation */ }
     }
 
     private static Drawing.Icon LoadAppIcon()
@@ -76,14 +129,9 @@ public sealed class TrayIconManager : IDisposable
         return Drawing.SystemIcons.Application;
     }
 
-    private void ShowCustomTrayMenu()
+    private void ShowCustomTrayMenu(Drawing.Point pt)
     {
-        try
-        {
-            _activePopup?.Close();
-        }
-        catch { }
-
+        ClosePopup();
         var popup = new TrayPopupWindow(
             online: _isOnline(),
             alwaysOnTop: _isAlwaysOnTop(),
@@ -112,8 +160,7 @@ public sealed class TrayIconManager : IDisposable
         double popupW = popup.DesiredSize.Width > 0 ? popup.DesiredSize.Width : 248;
         double popupH = popup.DesiredSize.Height > 0 ? popup.DesiredSize.Height : 230;
 
-        GetCursorPos(out var pt);
-        var screen = WinForms.Screen.FromPoint(new Drawing.Point(pt.X, pt.Y));
+        var screen = WinForms.Screen.FromPoint(pt);
 
         var scale = MonitorArea.Scale(screen);
         double iconCenterX = pt.X / scale;
@@ -143,7 +190,7 @@ public sealed class TrayIconManager : IDisposable
         // Re-align using actual rendered height so the bottom edge sits right above the tray icon
         popup.Dispatcher.InvokeAsync(() =>
         {
-            if (!popup.IsLoaded) return;
+            if (_activePopup != popup || !popup.IsVisible) return;
             var exact = TrayAnchorCalculator.ComputePopupTopLeft(
                 iconRect,
                 popup.ActualWidth,
@@ -152,12 +199,19 @@ public sealed class TrayIconManager : IDisposable
                 verticalGap: 4.0,
                 edgeMargin: 6.0);
             MonitorArea.Move(popup, exact, scale);
-        }, System.Windows.Threading.DispatcherPriority.Loaded);
+        }, DispatcherPriority.Loaded);
     }
 
     public void Dispose()
     {
-        try { _activePopup?.Close(); } catch { }
+        if (_disposed) return;
+        _disposed = true;
+        SystemEvents.PowerModeChanged -= PowerChanged;
+        SystemEvents.SessionSwitch -= SessionChanged;
+        _restoreTimer.Stop();
+        _restoreTimer.Tick -= RestoreIcon;
+        _notifyIcon.MouseUp -= OnMouseUp;
+        ClosePopup();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
     }

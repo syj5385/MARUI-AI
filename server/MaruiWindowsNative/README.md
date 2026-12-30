@@ -108,6 +108,7 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
   - 닫기(`✕`)를 누르면 앱을 종료하지 않고 시스템 트레이로 최소화해 알림 수신을 유지합니다.
   - 트레이 아이콘을 우클릭하면 현재 테마가 반영된 **둥근 모서리 사각형 메뉴**가 **최하단이 트레이 아이콘 바로 위**에 맞닿도록 열립니다.
   - 트레이 메뉴에서 **마루이 열기 · 화면 고정 · 알림 수신 · Windows 시작 시 자동 실행 · 완전 종료**를 바로 제어합니다.
+  - After waking or unlocking Windows, the tray icon automatically re-registers. Right-click to reopen the menu and press Esc to dismiss it.
 - **마루이 트레이 알림** uses the current app theme and the existing Gateway feed. Choose 설정 → 알림 설정 → 마루이 트레이 알림 → 테스트 알림 보내기 to preview a card. The tray switch controls incoming notifications.
   - Up to three cards appear near the lower-right corner of the primary work area. Each closes after seven seconds. Hover to pause the timer. Click the body to open the conversation or execution result, or use the close icon to dismiss it.
   - The app must be running. These cards do not appear in Windows Notification Center. Turning off notifications, logging out or exiting clears visible and queued cards. The Gateway sound flag controls the notification sound.
