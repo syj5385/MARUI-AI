@@ -4,6 +4,12 @@
 
 ## 2026-12-30 (KST)
 
+### Compact intent chips on web, Android and Windows
+
+- Keep the summary, time and arrow on one line. Show tags only when present. Tap the summary to toggle replies and the arrow to toggle the smaller original text and plain action icons.
+- Checked both toggles and tag placement in Chromium at widths of 320, 390, 844 and 1280 pixels. Ran Android timeline and server update tests under Robolectric, built the debug APK and passed eight server intent tests. Physical Android devices were not tested. Model instructions and tool contracts are unchanged.
+- Windows uses the same layout in chat and the edit preview. The summary and arrow are separate keyboard controls. All 72 cross-platform tests passed. The Windows app and WPF view tests compiled on macOS. Running the view tests requires Windows.
+
 ### Windows conversation, settings and scheduling updates
 
 - Aligned dialog styling, home shortcuts, friend requests, tag editing, font ranges, quota display and keyboard access with the Android workflow. The desktop app restores a reachable window position when a display is removed.

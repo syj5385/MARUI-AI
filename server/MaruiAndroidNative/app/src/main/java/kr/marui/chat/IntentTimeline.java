@@ -16,6 +16,16 @@ final class IntentTimeline {
         if (t.chipForeground == Color.WHITE) title.setBackground(t.shape(0xddffffff, 8, false));
     }
 
+    private static TextView summary(Chat c) {
+        TextView title = text(c,"",1.04f,Color.BLACK);
+        protectTitle(c.a.theme, title);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        title.setMinHeight(c.a.theme.dp(32));
+        return title;
+    }
+
     private static int chipInk(Appearance t) {
         return Appearance.readable("pure-white".equals(t.themeId) ? t.primary : t.secondary,
                 t.chipBackground, t.chipForeground);
@@ -36,6 +46,8 @@ final class IntentTimeline {
             View raw = row.findViewById(R.id.user), photos = row.findViewById(R.id.userPhotos);
             ((ViewGroup) raw.getParent()).removeView(raw);
             ((ViewGroup) photos.getParent()).removeView(photos);
+            row.restoreRequestSpacing.run();
+            row.restoreRequestSpacing = null;
             row.addView(raw,1);
             row.addView(photos,2);
             raw.findViewById(R.id.meta).setVisibility(View.VISIBLE);
@@ -62,7 +74,7 @@ final class IntentTimeline {
                 Appearance t = row.rail;
                 float x = row.getX() + t.dp(AXIS_DP);
                 float top = row.getY() + header.getY();
-                float start = top + header.getPaddingTop() + t.dp(40);
+                float start = top + header.getPaddingTop() + t.dp(35);
                 float end = row.hiddenAnswer ? top + header.getHeight() : row.getY() + row.getHeight();
                 if (end <= start) continue;
                 stroke.setColor(Color.BLACK);
@@ -201,14 +213,13 @@ final class IntentTimeline {
         LinearLayout meta = new LinearLayout(c.a);
         meta.setGravity(Gravity.CENTER_VERTICAL);
         TextView tags = text(c, "", .82f, t.chipAction);
-        meta.addView(tags,new LinearLayout.LayoutParams(0,-2,1));
+        TextView preview = summary(c);
+        preview.setPadding(0,0,t.dp(8),0);
+        meta.addView(preview,new LinearLayout.LayoutParams(0,-2,1));
         String time = Transcript.time(str(turn,"created_at"));
         meta.addView(text(c,time.substring(Math.max(0,time.length()-5)),.8f,chipInk(t)));
         sample.addView(meta,-1,-2);
-        TextView preview = text(c, "", 1f, Color.BLACK);
-        protectTitle(t, preview);
-        preview.setPadding(0,t.dp(6),0,0);
-        sample.addView(preview,-1,-2);
+        sample.addView(tags,-1,-2);
 
         LinearLayout caption = new LinearLayout(c.a);
         page.body.addView(caption,-1,-2);
@@ -241,7 +252,7 @@ final class IntentTimeline {
                 if (!value.isEmpty()) line.append(value.startsWith("#") ? value : "#"+value).append("  ");
             }
             tags.setText(line.toString().trim());
-            tags.setVisibility(line.length()==0 ? View.INVISIBLE : View.VISIBLE);
+            tags.setVisibility(line.length()==0 ? View.GONE : View.VISIBLE);
         };
         for (EditText field : new EditText[]{title,first,second}) VaultLinks.watch(field,refresh);
         refresh.run();
@@ -360,18 +371,17 @@ final class IntentTimeline {
     private static void chipAction(Chat c, LinearLayout tools, int icon, String label, Runnable run) {
         Appearance t = c.a.theme;
         ImageButton action = new ImageButton(c.a);
-        boolean edit = icon == R.drawable.ic_edit;
-        int fill = edit ? ColorUtils.blendARGB(t.bgSurface,t.primary,.23f)
-                : ColorUtils.blendARGB(t.bgSubtle,t.textMain,.05f);
-        action.setBackground(t.shape(fill,18,false));
-        action.setPadding(0,0,0,0);
+        action.setBackground(null);
+        int pad = t.dp(9);
+        action.setPadding(pad,pad,pad,pad);
+        action.setScaleType(ImageView.ScaleType.FIT_CENTER);
         action.setImageResource(icon);
-        action.setColorFilter(edit ? Appearance.readable(t.primary,fill,t.textMain) : t.textMain);
+        action.setColorFilter(t.chipAction);
         action.setContentDescription(label);
         action.setTooltipText(label);
         action.setOnClickListener(v -> run.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(t.dp(36), t.dp(36));
-        if (tools.getChildCount() > 0) lp.setMarginStart(t.dp(7));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(t.dp(32), t.dp(32));
+        if (tools.getChildCount() > 0) lp.setMarginStart(t.dp(3));
         tools.addView(action, lp);
     }
 
@@ -391,43 +401,40 @@ final class IntentTimeline {
         pin.setOutlineProvider(null); // z-order above the answer, without an elevation shadow
         pin.setOrientation(LinearLayout.HORIZONTAL);
         pin.setGravity(Gravity.TOP);
-        ImageButton mark = new ImageButton(c.a);
+        ImageView mark = new ImageView(c.a);
         mark.setScaleType(ImageView.ScaleType.CENTER);
         mark.setPadding(0,0,0,0);
         LinearLayout.LayoutParams marker = new LinearLayout.LayoutParams(t.dp(24), t.dp(24));
-        marker.setMargins(t.dp(AXIS_DP-12),t.dp(12),t.dp(8),0);
+        marker.setMargins(t.dp(AXIS_DP-12),t.dp(8),t.dp(8),0);
         pin.addView(mark, marker);
         // Mirror the full marker slot, including per-dimension pixel rounding.
         int inset = marker.leftMargin + marker.width + marker.rightMargin;
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(t.strokeShape(t.chipBackground, 17, Color.BLACK));
-        card.setPadding(t.dp(14),t.dp(8),t.dp(14),t.dp(12));
+        card.setPadding(t.dp(12),t.dp(4),t.dp(12),t.dp(4));
         pin.addView(card,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout line = new LinearLayout(c.a);
         line.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(line,-1,-2);
-        Tags tags = new Tags(c, arr(chip,"keywords"));
-        line.addView(tags,new LinearLayout.LayoutParams(0,-2,1));
+        TextView title = summary(c);
+        line.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         String stamp = Transcript.time(str(turn,"created_at"));
         TextView time = text(c,stamp.substring(Math.max(0,stamp.length()-5)),.8f,chipInk(t));
         time.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         time.setMinHeight(t.dp(32));
-        time.setPadding(t.dp(4),0,0,0);
+        time.setPadding(t.dp(8),0,0,0);
         line.addView(time,-2,-2);
         ImageButton arrow = new ImageButton(c.a);
         arrow.setBackground(null);
         arrow.setPadding(0,0,0,0);
         arrow.setColorFilter(chipInk(t));
         line.addView(arrow,t.dp(30),t.dp(32));
-        TextView title = text(c,"",1.04f,Color.BLACK);
-        protectTitle(t, title);
-        title.setPadding(0,t.dp(4),0,0);
-        title.setMinHeight(t.dp(30));
-        card.addView(title,-1,-2);
+        Tags tags = new Tags(c, arr(chip,"keywords"));
+        if (tags.getChildCount() == 0) tags.setVisibility(View.GONE);
+        card.addView(tags,-1,-2);
         LinearLayout tools = new LinearLayout(c.a);
         tools.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        tools.setPadding(0,t.dp(8),0,0);
         chipAction(c, tools, R.drawable.ic_copy, "원문 복사", () -> c.a.copy(input));
         chipAction(c, tools, R.drawable.ic_reload, "다시 보내기", () -> {
             Runnable fill = () -> {
@@ -449,7 +456,15 @@ final class IntentTimeline {
         row.removeView(photos);
         raw.setBackground(null);
         raw.findViewById(R.id.meta).setVisibility(View.GONE);
-        ((LinearLayout.LayoutParams)raw.getLayoutParams()).gravity = Gravity.START;
+        LinearLayout.LayoutParams spacing = (LinearLayout.LayoutParams)raw.getLayoutParams();
+        int bottom = spacing.bottomMargin, padding = raw.getPaddingBottom();
+        row.restoreRequestSpacing = () -> {
+            spacing.bottomMargin = bottom;
+            raw.setPadding(raw.getPaddingLeft(), raw.getPaddingTop(), raw.getPaddingRight(), padding);
+        };
+        spacing.gravity = Gravity.START;
+        spacing.bottomMargin = 0;
+        raw.setPadding(raw.getPaddingLeft(), raw.getPaddingTop(), raw.getPaddingRight(), 0);
         LinearLayout body = new LinearLayout(c.a);
         body.setOrientation(LinearLayout.VERTICAL);
         View divider = new View(c.a);
@@ -464,18 +479,14 @@ final class IntentTimeline {
                 super.onMeasure(width, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
             }
         };
-        original.setPadding(0,t.dp(9),0,0);
+        original.setPadding(0,t.dp(3),0,0);
         original.addView(body,-1,-2);
         TextView request = raw.findViewById(R.id.requestText);
         request.setTextColor(Appearance.readable(t.textMuted, t.chipBackground, t.chipForeground));
-        request.setTextSize(t.font * .94f);
+        request.setTextSize(t.font * .94f * 2 / 3);
         request.setTypeface(t.face, Typeface.NORMAL);
         card.addView(original,-1,-2);
         card.addView(tools,-1,-2);
-        TextView expandAnswer = text(c,"답변 펼치기",.84f,t.chipAction);
-        expandAnswer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        expandAnswer.setMinHeight(t.dp(32));
-        card.addView(expandAnswer,-1,-2);
 
         if ("completed".equals(str(turn,"status")) && !RunWatcher.pending(turn)
                 && str(turn,"intent_parent").isEmpty()) c.topics.bindInput(row,id,label);
@@ -496,35 +507,27 @@ final class IntentTimeline {
         Runnable refresh = () -> {
             boolean opened = c.a.account.getBoolean(key+":raw",false);
             boolean folded = c.a.account.getBoolean(key+":fold",failed(turn)) && !RunWatcher.pending(turn);
-            title.setMaxLines(opened ? Integer.MAX_VALUE : 1);
-            title.setEllipsize(opened ? null : TextUtils.TruncateAt.END);
             title.setText(label + (folded ? suffix : ""));
             String description = label + (opened ? " 원문 접기" : " 원문 펼치기");
-            title.setContentDescription(description);
+            title.setContentDescription(label + (folded ? " AI 답변 펼치기" : " AI 답변 접기"));
             arrow.setContentDescription(description);
-            mark.setContentDescription(description);
             arrow.setImageResource(opened ? R.drawable.ic_intent_collapse : R.drawable.ic_intent_expand);
             original.setVisibility(opened ? View.VISIBLE : View.GONE);
             tools.setVisibility(opened ? View.VISIBLE : View.GONE);
             raw.setVisibility(opened ? View.VISIBLE : View.GONE);
             photos.setVisibility(opened && hasPhotos ? View.VISIBLE : View.GONE);
-            expandAnswer.setVisibility(folded ? View.VISIBLE : View.GONE);
             row.showAnswer(!folded, inset);
-            mark.setImageResource(opened ? R.drawable.ic_intent_minus : R.drawable.ic_intent_plus);
-            mark.setColorFilter(opened ? t.primaryContrast : t.approvalAction);
-            mark.setBackground(opened ? t.shape(t.primary,12,false) : t.strokeShape(t.bgSurface,12,t.primary));
-            card.setContentDescription(stamp+(folded?" AI 답변 펼치기":" AI 답변 접기"));
+            mark.setImageResource(!folded ? R.drawable.ic_intent_minus : R.drawable.ic_intent_plus);
+            mark.setColorFilter(!folded ? t.primaryContrast : t.approvalAction);
+            mark.setBackground(!folded ? t.shape(t.primary,12,false) : t.strokeShape(t.bgSurface,12,t.primary));
             pin.setPadding(0, Math.round(t.dp(5) / 3f), inset, t.dp(folded ? 15 : 5));
         };
         View.OnClickListener toggleOriginal = v -> {
             c.a.account.edit().putBoolean(key+":raw",raw.getVisibility()!=View.VISIBLE).apply();
             refresh.run();
         };
-        title.setOnClickListener(toggleOriginal);
         arrow.setOnClickListener(toggleOriginal);
-        mark.setOnClickListener(toggleOriginal);
-        expandAnswer.setOnClickListener(v -> card.performClick());
-        card.setOnClickListener(v->{
+        title.setOnClickListener(v->{
             if (RunWatcher.pending(turn)) return;
             boolean sticky = pin.getTranslationY()>0;
             c.a.account.edit().putBoolean(key+":fold",!row.hiddenAnswer).apply();

@@ -44,7 +44,7 @@ public class WindowsViewTests
                 "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
-                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
+                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
                 "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
             };
@@ -159,6 +159,50 @@ public class WindowsViewTests
                 Assert.Contains("저장된 답변", answers);
                 Assert.Contains("완료된 답변", answers);
             }
+            var summary = Find<Button>(chat).Single(b => b.Content is TextBlock { Text: "저장된 요청" });
+            var heading = Assert.IsType<DockPanel>(summary.Parent);
+            var chip = Assert.IsType<StackPanel>(heading.Parent);
+            var stamp = Assert.Single(heading.Children.OfType<TextBlock>());
+            var arrow = heading.Children.OfType<Button>().Single(b => Equals(b.ToolTip, "원문 펼치기"));
+            Assert.Equal(5, stamp.Text.Length);
+            Assert.True(summary.TranslatePoint(new Point(summary.ActualWidth, 0), heading).X <
+                stamp.TranslatePoint(new Point(), heading).X);
+            var title = Assert.IsType<TextBlock>(summary.Content);
+            Assert.Equal(TextTrimming.CharacterEllipsis, title.TextTrimming);
+            var tag = Find<TextBlock>(chip).Single(t => t.Text == "#오늘");
+            Assert.True(tag.TranslatePoint(new Point(), chip).Y >= heading.ActualHeight);
+            var plain = Find<Button>(chat).Single(b => b != summary && Equals(b.ToolTip, "AI 답변 접기"));
+            var plainRow = Assert.IsType<DockPanel>(plain.Parent);
+            Assert.Equal(plainRow.ActualHeight, Assert.IsType<StackPanel>(plainRow.Parent).ActualHeight);
+            var raw = Find<TextBlock>(chip).Single(t => t.Text == "질문");
+            var saved = Find<RichTextBox>(chat).Single(r =>
+                new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim() == "저장된 답변");
+            void ClickChip(Button button)
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Flush();
+            }
+            Assert.False(raw.IsVisible);
+            ClickChip(summary);
+            Assert.False(saved.IsVisible);
+            Assert.False(raw.IsVisible);
+            ClickChip(arrow);
+            Assert.True(raw.IsVisible);
+            Assert.False(saved.IsVisible);
+            Assert.Equal(TextWrapping.NoWrap, title.TextWrapping);
+            Assert.Equal(prefs.FontSize * .94 * 2 / 3, raw.FontSize, 4);
+            foreach (string label in new[] { "원문 복사", "다시 보내기", "편집" })
+            {
+                var action = Find<Button>(chip).Single(b => Equals(b.ToolTip, label));
+                Assert.True(action.IsVisible);
+                Assert.Equal(12d, Assert.IsType<Viewbox>(action.Content).Width);
+            }
+            ClickChip(summary);
+            Assert.True(saved.IsVisible);
+            Assert.True(raw.IsVisible);
+            ClickChip(arrow);
+            Assert.False(raw.IsVisible);
+            Assert.True(saved.IsVisible);
             var prompt = (TextBox)chat.FindName("PromptBox");
             prompt.Text = "보존할 요청";
             ((Button)chat.FindName("SendBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
