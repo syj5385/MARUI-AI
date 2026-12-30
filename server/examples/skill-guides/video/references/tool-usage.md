@@ -1,5 +1,7 @@
-# 영상 기기
+# Camera
 
-- 상태 조회, 방향 제어, 사진 촬영과 실시간 보기를 구분한다. 실시간 재생 요청에는 실제로 연결된 영상 도구와 확인한 대상만 사용한다. 사설 주소, 포트와 스트림 경로를 추측하지 않는다.
-- 영상 카드에는 공개 입력값과 도구 ID·버전만 전달한다. 인증정보와 접속 URL은 모델이나 카드, 로그로 보내지 않는다. 재생 버튼으로 시작하고 첫 프레임을 받기 전에 성공을 단정하지 않는다. 재생 실패와 계정·접근 권한·디코딩 오류를 구분한다.
-- RTSP 도구를 개발할 때 requests.tool_modules에 av와 PIL이 있으면 도구 내부에서 디코딩과 JPEG 변환을 처리한다. 열기와 읽기에 제한 시간을 둔다. gateway.preview 프레임은 사용자 화면으로만 전송한다. 실제 기기 대신 모의 입력으로 먼저 검증한다.
+Distinguish status, motion, snapshot and live viewing. Resolve the connected device. Never guess network addresses, ports or stream paths. Check privacy before motion or capture.
+
+Pass only public inputs, current tool IDs and versions to the viewer. Keep credentials and stream URLs out of chat, cards and logs. Start playback only from a user gesture. Confirm the first frame before reporting success. Distinguish device, account, access and decoding failures.
+
+For RTSP development, use av and PIL inside the tool only if requests.tool_modules lists them. Bound connection and read times. Send gateway.preview frames only to the user's display. Test synthetic inputs before live devices.

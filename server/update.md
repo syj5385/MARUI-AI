@@ -4,6 +4,10 @@
 
 ## 2026-12-30 (KST)
 
+### English authoring guidance
+
+New skill templates, built-in skill instructions, example guides and default memory headings use English. Existing user documents, exact source values and memory language settings are preserved.
+
 ### 9-9 스킬 개발 및 새 대화 재사용 종합 검증
 
 - [종합 검증](docs/S99_VALIDATION.md)에서 개발 유형과 기존 기능 재사용 판단 10건, 새 대화 20건이 모두 기준을 충족했다. 새 대화의 평균 주 모델 호출은 9-6과 같은 2.2회였다. 운영 동작 변경은 없다.

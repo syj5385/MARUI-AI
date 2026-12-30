@@ -21,6 +21,7 @@ def test_default_packages_and_examples():
     for skill in (skill_runtime.terminal_skill(), skill_runtime.skill_package("web","web-search",root/"web_search")):
         text=skill["content"]
         data=skill_import.metadata(text)
+        assert not re.search("[가-힣]", text)
         assert data["name"]==skill["name"].lower() and data["description"]
         paths={f["path"] for f in skill["files"]}
         assert set(re.findall(r"\]\((scripts/[^)]+)\)",text))==paths
@@ -119,3 +120,11 @@ def test_decision_contract_is_in_full_authoring_guidance_only():
     assert hint not in dev.DIRECT_DESCRIPTION
     for field in ("confirmed", "reason", "next_action"):
         assert field in hint and field in skill_authoring.TEMPLATE
+
+
+def test_authoring_language_preserves_literal_user_data():
+    assert "concise English" in skill_authoring.GUIDE
+    assert not re.search("[가-힣]", skill_authoring.TEMPLATE)
+    text = skill_authoring.executable("sample", dict(ARGS, path="scripts/sample.py"))
+    assert not re.search("[가-힣]", text)
+    assert "그대로" in skill_authoring.executable("sample", dict(ARGS, path="scripts/sample.py", description="그대로"))

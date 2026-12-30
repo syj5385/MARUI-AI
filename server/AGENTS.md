@@ -32,6 +32,8 @@
 
 ## 문서
 
+- Write new Markdown guidance and memory in clear, concise English. Preserve exact names, source values, identifiers, quotations and explicit language preferences. Respond in the user's language.
+
 - 서버 코드 개발을 마칠 때마다 `README.md`와 `update.md`를 갱신한다.
 - `update.md`는 문서 제목과 안내문을 맨 위에 유지하고, 한국 시각(KST) 기준 작업일별로 `## YYYY-MM-DD (KST)` 제목을 한 번씩만 사용한다. 새 날짜는 최신순으로 삽입하고, 같은 날의 변경은 기존 날짜 아래에 추가한다.
 - 변경 항목은 해당 날짜 아래에 `### 항목명` 또는 목록으로 작성한다. 항목명에 날짜를 반복하거나 날짜 밖에 항목을 추가하지 않는다.

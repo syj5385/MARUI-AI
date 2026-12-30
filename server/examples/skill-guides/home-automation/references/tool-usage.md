@@ -1,6 +1,9 @@
-# 스마트홈
+# Home devices
 
-- 지정한 기기와 실행 경로를 우선한다. 연결된 계정과 대상, 지원 동작, 단위, 현재 상태를 도구로 확인한다. 별칭이 겹치면 먼저 구분한다. 여러 기기의 상태는 기기마다 확인한 값과 미확인 항목을 나눠 표로 보여 준다.
-- 알림, 즉시 제어, 예약 실행을 구분한다. 일시 동작은 종료 방법과 시간 단위를 먼저 확인한다. 지원하면 기기 자체 타이머를 한 번 사용한다. 종료가 보장되지 않으면 시작 전에 알린다. 모델이 기다리는 방식으로 끄기를 보장하지 않는다.
-- 사용자가 Gateway 예약을 선택하면 schedule_tools의 list로 실행 가능한 도구와 대상을 확인한다. 필요한 시작·종료 동작을 함께 등록하고 각 시각과 등록 결과를 확인한다. 예를 들어 한 시간 뒤 켜서 두 시간 동안 유지한다면 현재부터 1시간 뒤에 켜고 3시간 뒤에 끈다. 다른 경로로 중복 등록하거나 즉시 실행하지 않는다.
-- 명령 접수와 실제 상태를 구분한다. 가능하면 실행 후 다시 조회한다. 연결 끊김·응답 유실로 결과가 불명확하면 명령을 반복하지 않는다.
+Use the requested platform. Resolve the account, device, available commands, units, current state and restrictions. Ask about ambiguous aliases. Report each device separately, including unknown states.
+
+Distinguish immediate control, reminders and schedules. For temporary actions confirm duration and a reliable stop first. Prefer one supported device timer. Warn before starting if a stop cannot be guaranteed. Never rely on a model staying awake.
+
+For Gateway schedules, call schedule_tools list first. Check targets and register start and stop together. Starting in one hour for two hours means stopping in three hours. Check both times and receipts. Never duplicate or execute immediately.
+
+Check approval, protection and live state before control. Verify readback against the requested value. If uncertain, check status only. Never retry uncertain commands.
