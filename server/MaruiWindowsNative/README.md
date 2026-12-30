@@ -69,7 +69,8 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
 
 ## 주요 특징 및 Android 대비 차이점
 
-- **의도 칩**은 테마를 바꿔도 검은색 테두리를 유지합니다. 주제 연결선과 후속 질문 왼쪽 세로선도 검은색으로 표시합니다. 칩 위쪽에는 해시태그와 시간이, 아래에는 한 줄 제목이 표시됩니다. 왼쪽 ＋·−, 제목 또는 오른쪽 화살표를 누르면 전체 제목과 원문을 펼치거나 접을 수 있습니다. 펼친 칩 오른쪽 아래에 원문 복사, 다시 보내기, 편집 버튼이 나타납니다. 시간·해시태그·여백을 누르면 원문과 별개로 답변과 후속 대화를 접거나 펼칩니다.
+- **의도 칩**은 테마를 바꿔도 검은색 테두리를 유지합니다. 주제 연결선과 후속 질문 왼쪽 세로선도 검은색으로 표시합니다.
+- The summary, time and arrow share a single line. Tags appear below when present. Select the summary to collapse or expand the answer and follow-ups. The left marker indicates the answer state. Use the right arrow to show the request and its copy, resend and edit icons. Both buttons support Enter and Space.
 
 - **상단 바 창 제어**: 우측 상단 달력 아이콘 오른쪽에 **화면 고정(Always-on-Top) · 최소화 · 최대화/복원 · 닫기** 4개 버튼을 배치했습니다.
 - **시스템 트레이 & 커스텀 우클릭 메뉴**:

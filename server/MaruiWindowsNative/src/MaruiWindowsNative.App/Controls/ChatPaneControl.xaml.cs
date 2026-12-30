@@ -30,7 +30,7 @@ public partial class ChatPaneControl : UserControl
     private readonly Dictionary<string, MarkdownView> _liveAnswers = new();
     private readonly Dictionary<(string Turn, string Url, int Index), HtmlCardControl> _htmlCards = new();
     private readonly List<FrameworkElement> _sizedItems = new();
-    private readonly List<(Grid Topic, Border Chip, Button Mark)> _headers = new();
+    private readonly List<(Grid Topic, Border Chip, Border Mark)> _headers = new();
     private bool _topicOpen;
     private bool TopicMode => _app.Prefs.ChatStyle == "intent" && _currentSession["shared"] is not JsonObject;
     private bool AtEnd => ChatScroll.ScrollableHeight - ChatScroll.VerticalOffset < 4;
@@ -523,6 +523,55 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
+    private TextBlock ChipTitle(string text, Brush ink) => new()
+    {
+        Text = text.Replace('\n', ' ').Replace('\r', ' '),
+        TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis,
+        FontWeight = FontWeights.Bold, Foreground = ink, FontSize = _app.Prefs.FontSize * 1.04,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private DockPanel ChipHeading(IntentTopicGroup group, UIElement summary, Brush ink, Button? arrow = null)
+    {
+        var row = new DockPanel { MinHeight = 32 };
+        if (arrow != null)
+        {
+            DockPanel.SetDock(arrow, Dock.Right);
+            row.Children.Add(arrow);
+        }
+        var stamp = new TextBlock
+        {
+            Text = FormatShortTime(Str(group.RootTurn, "created_at")),
+            Foreground = ink, VerticalAlignment = VerticalAlignment.Center,
+            FontSize = _app.Prefs.FontSize * .82, Margin = new Thickness(8, 0, 0, 0)
+        };
+        DockPanel.SetDock(stamp, Dock.Right);
+        row.Children.Add(stamp);
+        row.Children.Add(summary);
+        return row;
+    }
+
+    private void SetChipTags(WrapPanel panel, IEnumerable<string> keywords)
+    {
+        var t = _app.Theme.Current;
+        panel.Children.Clear();
+        foreach (var kw in keywords)
+        {
+            panel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(20), Background = ThemeManager.ToBrush(t.BgSurface),
+                Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(0, 2, 5, 2),
+                Child = new TextBlock
+                {
+                    Text = "#" + kw.TrimStart('#'), TextWrapping = TextWrapping.Wrap,
+                    FontSize = _app.Prefs.FontSize * .82, Foreground = ThemeManager.ToBrush(t.ChipInk),
+                    FontWeight = FontWeights.SemiBold
+                }
+            });
+        }
+        panel.Visibility = panel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void RenderIntentTimeline()
     {
         var t = _app.Theme.Current;
@@ -546,14 +595,15 @@ public partial class ChatPaneControl : UserControl
             {
                 Width = 1.5, Background = Brushes.Black,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(12, 40, 0, 4)
+                Margin = new Thickness(12, 36, 0, 4)
             };
             topicGrid.Children.Add(rail);
-            var mark = new Button
+            var mark = new Border
             {
-                Style = (Style)FindResource("PlainIconButtonStyle"), Width = 26, Height = 26,
+                CornerRadius = new CornerRadius(13), Width = 25, Height = 25,
+                BorderThickness = new Thickness(1), BorderBrush = ThemeManager.ToBrush(t.Primary),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 11, 0, 0)
+                Margin = new Thickness(0, 8, 0, 0), IsHitTestVisible = false
             };
             topicGrid.Children.Add(mark);
 
@@ -564,70 +614,34 @@ public partial class ChatPaneControl : UserControl
                 CornerRadius = new CornerRadius(17),
                 Background = ThemeManager.ToBrush(chipColor),
                 BorderBrush = Brushes.Black, BorderThickness = new Thickness(1),
-                Padding = new Thickness(14, 9, 14, 12), Margin = new Thickness(0, 0, 0, 6),
-                Cursor = Cursors.Hand, Child = chipStack
+                Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 0, 6),
+                Child = chipStack
             };
-            var meta = new DockPanel();
-            var arrow = new Button
-            {
-                Style = (Style)FindResource("PlainIconButtonStyle"),
-                Width = 28, Height = 30, Foreground = ink
-            };
-            DockPanel.SetDock(arrow, Dock.Right);
-            meta.Children.Add(arrow);
-            var stamp = new Button
-            {
-                Style = (Style)FindResource("PlainTextButtonStyle"),
-                Content = FormatShortTime(Str(group.RootTurn, "created_at")),
-                Foreground = ink,
-                FontSize = _app.Prefs.FontSize * .82, Padding = new Thickness(4, 0, 0, 0)
-            };
-            DockPanel.SetDock(stamp, Dock.Right);
-            meta.Children.Add(stamp);
-            var words = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-            foreach (var kw in group.Keywords)
-            {
-                words.Children.Add(new Border
-                {
-                    CornerRadius = new CornerRadius(20), Background = ThemeManager.ToBrush(t.BgSurface),
-                    Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(0, 2, 5, 2),
-                    Child = new TextBlock
-                    {
-                        Text = "#" + kw.TrimStart('#'), TextWrapping = TextWrapping.Wrap,
-                        FontSize = _app.Prefs.FontSize * .82, Foreground = ThemeManager.ToBrush(t.ChipInk),
-                        FontWeight = FontWeights.SemiBold
-                    }
-                });
-            }
-            meta.Children.Add(words);
-            chipStack.Children.Add(meta);
-            var title = new TextBlock
-            {
-                Text = group.Title.Replace('\n', ' ').Replace('\r', ' '),
-                FontWeight = FontWeights.Bold, Foreground = ink,
-                FontSize = _app.Prefs.FontSize * 1.04, Margin = new Thickness(0, 5, 0, 0)
-            };
-            chipStack.Children.Add(title);
+            var chipStyle = (Style)FindResource("ChipButton");
+            var arrow = new Button { Style = chipStyle, Width = 30, Foreground = ink };
+            var summary = new Button { Style = chipStyle, Content = ChipTitle(group.Title, ink) };
+            chipStack.Children.Add(ChipHeading(group, summary, ink, arrow));
+            var words = new WrapPanel();
+            SetChipTags(words, group.Keywords);
+            chipStack.Children.Add(words);
             var rawPrompt = Str(Child(group.RootTurn, "input"), "content");
             var original = new Border
             {
                 BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = ThemeManager.ToBrush(t.Border),
-                Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(0, 10, 0, 0),
-                Cursor = Cursors.Arrow,
+                Margin = new Thickness(0, 3, 0, 0), Padding = new Thickness(0, 4, 0, 0),
                 Child = new TextBlock
                 {
                     Text = rawPrompt, TextWrapping = TextWrapping.Wrap,
-                    Foreground = ink, FontSize = _app.Prefs.FontSize * .94
+                    Foreground = ink, FontSize = _app.Prefs.FontSize * .94 * 2 / 3
                 }
             };
-            original.MouseLeftButtonUp += (_, e) => e.Handled = true;
             chipStack.Children.Add(original);
-            var actionBtns = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 9, 0, 0) };
-            var copyBtn = MakeChipAction("원문 복사", () =>
+            var actionBtns = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            var copyBtn = MakeChipAction(ink, "원문 복사", () =>
             {
                 try { Clipboard.SetText(rawPrompt); NoticeRequested?.Invoke("원문을 복사했습니다."); } catch { }
             });
-            var resendBtn = MakeChipAction("다시 보내기", () =>
+            var resendBtn = MakeChipAction(ink, "다시 보내기", () =>
             {
                 if (PromptBox.Text.Length > 0 && PromptBox.Text != rawPrompt &&
                     MaruiDialog.Show("작성 중인 내용을 이 질문으로 바꿀까요?", "다시 보내기",
@@ -637,17 +651,11 @@ public partial class ChatPaneControl : UserControl
                 PromptBox.Focus();
                 PromptBox.CaretIndex = rawPrompt.Length;
             });
-            var editBtn = MakeChipAction("편집", () => OpenEditChipDialog(group));
+            var editBtn = MakeChipAction(ink, "편집", () => OpenEditChipDialog(group));
             actionBtns.Children.Add(copyBtn);
             actionBtns.Children.Add(resendBtn);
             actionBtns.Children.Add(editBtn);
             chipStack.Children.Add(actionBtns);
-            var expand = new Button
-            {
-                Content = "답변 펼치기", HorizontalAlignment = HorizontalAlignment.Right,
-                Style = (Style)FindResource("PlainTextButtonStyle")
-            };
-            chipStack.Children.Add(expand);
             Panel.SetZIndex(chipCard, 1);
             chipCard.RenderTransform = new TranslateTransform();
             mark.RenderTransform = new TranslateTransform();
@@ -658,26 +666,20 @@ public partial class ChatPaneControl : UserControl
 
             void PaintChip()
             {
-                mark.Content = new Border
-                {
-                    CornerRadius = new CornerRadius(13), Width = 25, Height = 25,
-                    BorderThickness = new Thickness(1), BorderBrush = ThemeManager.ToBrush(t.Primary),
-                    Background = ThemeManager.ToBrush(showOriginal ? t.Primary : t.BgSurface),
-                    Child = AppIcon.Get(showOriginal ? "intent_minus" : "intent_plus", 17)
-                };
-                mark.Foreground = ThemeManager.ToBrush(showOriginal ? t.PrimaryContrast : t.ApprovalAction);
+                mark.Background = ThemeManager.ToBrush(collapsed ? t.BgSurface : t.Primary);
+                mark.Child = AppIcon.Get(collapsed ? "intent_plus" : "intent_minus", 17);
+                System.Windows.Documents.TextElement.SetForeground(mark,
+                    ThemeManager.ToBrush(collapsed ? t.ApprovalAction : t.PrimaryContrast));
                 arrow.Content = AppIcon.Get(showOriginal ? "intent_collapse" : "intent_expand", 18);
                 string disclosure = showOriginal ? "원문 접기" : "원문 펼치기";
-                mark.ToolTip = arrow.ToolTip = title.ToolTip = disclosure;
-                System.Windows.Automation.AutomationProperties.SetName(mark, disclosure);
+                arrow.ToolTip = disclosure;
                 System.Windows.Automation.AutomationProperties.SetName(arrow, disclosure);
-                title.TextWrapping = showOriginal ? TextWrapping.Wrap : TextWrapping.NoWrap;
-                title.TextTrimming = showOriginal ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+                string replyAction = collapsed ? "AI 답변 펼치기" : "AI 답변 접기";
+                summary.ToolTip = replyAction;
+                System.Windows.Automation.AutomationProperties.SetName(summary, $"{replyAction} · {group.Title}");
                 original.Visibility = showOriginal && rawPrompt.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 actionBtns.Visibility = showOriginal ? Visibility.Visible : Visibility.Collapsed;
                 answer.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-                expand.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
-                stamp.ToolTip = collapsed ? "답변 펼치기" : "답변 접기";
             }
             void ToggleOriginal()
             {
@@ -691,12 +693,8 @@ public partial class ChatPaneControl : UserControl
                 if (collapsed) _collapsedTopics.Add(tid); else _collapsedTopics.Remove(tid);
                 PaintChip();
             }
-            title.MouseLeftButtonUp += (_, e) => { e.Handled = true; ToggleOriginal(); };
-            mark.Click += (_, _) => ToggleOriginal();
             arrow.Click += (_, _) => ToggleOriginal();
-            stamp.Click += (_, _) => ToggleAnswer();
-            expand.Click += (_, _) => ToggleAnswer();
-            chipCard.MouseLeftButtonUp += (_, _) => ToggleAnswer();
+            summary.Click += (_, _) => ToggleAnswer();
             PaintChip();
 
             // Root turn failure or answer
@@ -912,16 +910,16 @@ public partial class ChatPaneControl : UserControl
             Background = ThemeManager.ToBrush(t.BgBase)
         };
         var root = new StackPanel { Margin = new Thickness(18) };
-        var previewText = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = Brushes.Black, TextWrapping = TextWrapping.Wrap };
+        var color = RgbColor.Parse(_app.Prefs.ChipColor);
+        var ink = ThemeCatalog.CalculateLuminance(color) > .18 ? Brushes.Black : Brushes.White;
+        var previewText = ChipTitle("", ink);
+        var previewTags = new WrapPanel();
         var previewCard = new Border
         {
-            CornerRadius = new CornerRadius(12),
-            Background = ThemeManager.ToBrush(t.PrimarySoft),
-            Padding = new Thickness(12, 8, 12, 8),
-            Margin = new Thickness(0, 0, 0, 12),
-            BorderBrush = Brushes.Black,
-            BorderThickness = new Thickness(1),
-            Child = previewText
+            CornerRadius = new CornerRadius(12), Background = ThemeManager.ToBrush(color),
+            Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 0, 12),
+            BorderBrush = Brushes.Black, BorderThickness = new Thickness(1),
+            Child = new StackPanel { Children = { ChipHeading(group, previewText, ink), previewTags } }
         };
         var titleBox = new TextBox { Text = group.Title, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
         var keywordBoxes = Enumerable.Range(0, 2).Select(i => new TextBox
@@ -935,7 +933,8 @@ public partial class ChatPaneControl : UserControl
         void UpdatePreview()
         {
             var kws = Keywords();
-            previewText.Text = string.Join("  ", kws.Select(k => "#" + k.TrimStart('#'))) + (kws.Length > 0 ? "\n" : "") + titleBox.Text.Trim();
+            previewText.Text = titleBox.Text.Trim();
+            SetChipTags(previewTags, kws);
             countLabel.Text = $"제목 {titleBox.Text.Trim().EnumerateRunes().Count()}/40 · 키워드 {kws.Length}/2";
         }
         titleBox.TextChanged += (_, _) => UpdatePreview();
@@ -2018,19 +2017,13 @@ public partial class ChatPaneControl : UserControl
         PromptBox.Focus();
     }
 
-    private Button MakeChipAction(string text, Action onClick)
+    private Button MakeChipAction(Brush ink, string text, Action onClick)
     {
-        var t = _app.Theme.Current;
         var btn = new Button
         {
-            ToolTip = text, Style = (Style)FindResource("PlainIconButtonStyle"),
-            Margin = new Thickness(6, 0, 0, 0),
-            Content = new Border
-            {
-                Width = 36, Height = 36, CornerRadius = new CornerRadius(18),
-                Background = ThemeManager.ToBrush(text == "편집" ? t.BgSurface : t.BgSubtle),
-                Child = AppIcon.Get(text switch { "원문 복사" => "copy", "다시 보내기" => "reload", _ => "topic_edit" }, 17)
-            }
+            ToolTip = text, Style = (Style)FindResource("ChipButton"), Foreground = ink,
+            Width = 32, Height = 32, Margin = new Thickness(3, 0, 0, 0),
+            Content = AppIcon.Get(text switch { "원문 복사" => "copy", "다시 보내기" => "reload", _ => "topic_edit" }, 12)
         };
         System.Windows.Automation.AutomationProperties.SetName(btn, text);
         btn.Click += (_, _) => onClick();
