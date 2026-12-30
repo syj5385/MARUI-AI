@@ -142,6 +142,22 @@
                                 <TextBox x:Name="GatewayAddressBox" AutomationProperties.Name="Gateway 서버 주소"
                                          Padding="10,8" Margin="0,0,0,12" ToolTip="https://chat.example.com:5447"
                                          HorizontalScrollBarVisibility="Hidden" />
+                                <StackPanel x:Name="TrustPanel" Margin="0,0,0,12">
+                                    <TextBlock Text="서버 루트 CA (선택)" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"/>
+                                    <Border CornerRadius="10" Padding="10,8" Margin="0,4,0,0" Background="{DynamicResource BgSubtleBrush}">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TrustName" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextMainBrush}"/>
+                                            <TextBlock x:Name="TrustDetails" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"
+                                                       Foreground="{DynamicResource TextMutedBrush}"/>
+                                            <WrapPanel Margin="-6,4,0,0">
+                                                <Button Content="CA 파일 선택" Click="PickCa_Click" Style="{StaticResource PlainTextButtonStyle}"/>
+                                                <Button Content="내장 CA" Click="BuiltInCa_Click" Style="{StaticResource PlainTextButtonStyle}"/>
+                                                <Button x:Name="ResetCaBtn" Content="선택 해제" Click="ResetCa_Click" Style="{StaticResource PlainTextButtonStyle}"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
                                 <TextBlock Text="Gateway 키" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
                                 <PasswordBox x:Name="GatewayKeyBox" AutomationProperties.Name="Gateway 키" Padding="10,8" Margin="0,0,0,12" KeyDown="GatewayKeyBox_KeyDown" />
                                 <Button x:Name="ConnectBtn" Content="연결" Style="{StaticResource PrimaryButtonStyle}" Click="ConnectBtn_Click" />

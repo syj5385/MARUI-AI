@@ -4,6 +4,13 @@
 
 ## 2026-12-30 (KST)
 
+### Windows Gateway certificate selection
+
+- New logins use Windows trust by default. The user can select one public CA or the original bundled root. The selection is stored with the successful login under DPAPI. Editing the address resets the selection and logout clears the saved credential.
+- Replaced the manual chain fallback with .NET TLS chain policy for HTTP and streaming. The Windows trust store is unchanged. Server identity, validity and chain checks remain required.
+- Verified 53 .NET tests including temporary HTTPS servers with direct and intermediate issuers, untrusted roots, expired certificates and hostname mismatches. Published win-x64 locally. A macOS .NET probe of the original deployment reported a name mismatch despite OpenSSL verification. The separate deployment, Windows file picker and automatic login with a real key remain untested.
+- Windows-only login change. Android, Gateway behavior, agent guidance, tools and permissions are unchanged.
+
 ### Windows chat and responsive window
 
 - Reused Android icon paths and theme values in WPF. Added rounded restored windows, overlay scroll indicators, responsive panels, sticky topic headers and a foldable topic editor. The chip background is stored independently of the theme.

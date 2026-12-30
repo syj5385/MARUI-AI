@@ -1,12 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using MaruiWindowsNative.Core.Assets;
 using static MaruiWindowsNative.Core.Json.JsonHelpers;
 
 namespace MaruiWindowsNative.Core.Services;
@@ -51,8 +49,7 @@ public sealed partial class GatewayClient : IDisposable
     public const string FirstSetupPath = "/v1/settings/first-setup";
 
     private readonly string _origin;
-    private readonly string _trustedHost;
-    private readonly X509Certificate2 _caddyRootCa;
+    private readonly X509Certificate2? _selectedRoot;
     private readonly HttpClient _http;
     private readonly HttpClient _streamHttp;
     private volatile string? _cookie;
@@ -92,13 +89,12 @@ public sealed partial class GatewayClient : IDisposable
         return true;
     }
 
-    public GatewayClient(string origin = DefaultOrigin, HttpMessageHandler? customHandler = null)
+    public GatewayClient(string origin = DefaultOrigin, HttpMessageHandler? customHandler = null, GatewayTrust? trust = null)
     {
         if (!TryNormalizeOrigin(origin, out var normalized))
             throw new ArgumentException("올바른 HTTPS 서버 주소를 입력하세요.", nameof(origin));
         _origin = normalized;
-        _trustedHost = new Uri(_origin).Host;
-        _caddyRootCa = X509Certificate2.CreateFromPem(Encoding.ASCII.GetString(EmbeddedAssets.CaddyRootCaPem));
+        _selectedRoot = (trust ?? GatewayTrust.Windows).OpenRoot();
 
         HttpMessageHandler MakeHandler()
         {
@@ -109,10 +105,7 @@ public sealed partial class GatewayClient : IDisposable
                 UseCookies = false,
                 ConnectTimeout = TimeSpan.FromSeconds(10),
                 PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-                SslOptions = new SslClientAuthenticationOptions
-                {
-                    RemoteCertificateValidationCallback = ValidateServerCertificate
-                }
+                SslOptions = GatewayTrust.TlsOptions(_selectedRoot)
             };
             return handler;
         }
@@ -127,31 +120,6 @@ public sealed partial class GatewayClient : IDisposable
         };
     }
 
-    internal bool ValidateServerCertificate(object sender, X509Certificate? cert, X509Chain? chain, SslPolicyErrors errors)
-    {
-        if (errors == SslPolicyErrors.None) return true;
-        if (cert is null || errors != SslPolicyErrors.RemoteCertificateChainErrors) return false;
-
-        // Only allow custom Caddy Root CA for the configured Gateway host (mirrors Android network_security_config.xml)
-        var targetHost = (sender as SslStream)?.TargetHostName ?? "";
-        if (!string.Equals(targetHost, _trustedHost, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        using var cert2 = new X509Certificate2(cert);
-        using var customChain = new X509Chain();
-        customChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-        customChain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
-        customChain.ChainPolicy.ExtraStore.Add(_caddyRootCa);
-        if (!customChain.Build(cert2)) return false;
-
-        foreach (var element in customChain.ChainElements)
-        {
-            if (string.Equals(element.Certificate.Thumbprint, _caddyRootCa.Thumbprint, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
-
     public static bool IsValidKeyFormat(string? key) =>
         !string.IsNullOrEmpty(key) && GatewayKeyPattern().IsMatch(key);
 
@@ -162,6 +130,22 @@ public sealed partial class GatewayClient : IDisposable
         !string.IsNullOrEmpty(path) && DownloadPathPattern().IsMatch(path);
 
     public async Task LoginAsync(string key, CancellationToken ct = default)
+    {
+        try
+        {
+            await LoginCoreAsync(key, ct);
+        }
+        catch (HttpRequestException ex) when (ex.GetBaseException() is GatewayCertificateException certError)
+        {
+            throw new IOException(certError.Message, ex);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.SecureConnectionError)
+        {
+            throw new IOException("TLS 연결에 실패했습니다. 서버의 HTTPS 주소, 포트와 인증서 설정을 확인하세요.", ex);
+        }
+    }
+
+    private async Task LoginCoreAsync(string key, CancellationToken ct)
     {
         if (!IsValidKeyFormat(key))
             throw new IOException("Gateway 키를 확인하세요.");
@@ -508,6 +492,6 @@ public sealed partial class GatewayClient : IDisposable
         _closed = true;
         _http.Dispose();
         _streamHttp.Dispose();
-        _caddyRootCa.Dispose();
+        _selectedRoot?.Dispose();
     }
 }
