@@ -4,6 +4,11 @@
 
 ## 2026-12-30 (KST)
 
+### Automatic AppArmor profile selection
+
+- Setup and repair now select ABI 3.0 or 4.0 from the installed AppArmor parser. No manual edits are required on Ubuntu 22.04. The installer checks the temporary Gateway profile before replacing the installed file.
+- Ubuntu 22.04 (3.0.4) and 24.04 (4.0.1) containers parsed the Gateway and Runner profiles. Host kernel enforcement and live inference were not tested. No changes to agent instructions, bootstrap files or tool permissions were required.
+
 ### Ubuntu deployment, shared workers and operator network settings
 
 - Added optional CA and registry settings for builds, workers and runner jobs. The standalone Antigravity service now builds from the main Dockerfile.

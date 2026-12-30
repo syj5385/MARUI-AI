@@ -533,6 +533,8 @@ Tool Runner는 도구 작업마다 일회성 컨테이너를 생성합니다. CP
 
 ## macOS와 Ubuntu에서 시작하기
 
+On Ubuntu with AppArmor enabled, `./setup.sh` and `python3 scripts/gateway_apparmor.py --apply` detect the installed parser. AppArmor 3.x uses ABI 3.0 and 4.x uses ABI 4.0. No manual profile edits are needed.
+
 [Ubuntu, proxies and backend containers](docs/ubuntu-proxy.md) covers corporate CA trust, mirrors, first installation and upgrades. Operator keys can save public server-wide addresses in **설정 → 일반 설정 → 프록시 및 패키지 저장소**. Apply image and service changes with `python3 -m scripts.network_compose -- up -d --build --wait` while Gateway is running.
 
 With Runner Controller installed, saving **키 관리 → 모델 접근** starts the installed workers needed by any active key. Removing the last grant stops that worker. Login and permission are separate. The Antigravity overlay now selects the shared Dockerfile's `antigravity-worker` target.
