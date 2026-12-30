@@ -75,6 +75,9 @@ public class IntentTimelineTest {
             LinearLayout header = row.findViewById(R.id.intentHeader);
             tr.onBindViewHolder(cell,0);
             assertEquals(View.GONE,header.getVisibility());
+            TextView sent = row.findViewById(R.id.requestText);
+            TextView messengerFile = (TextView) row.<LinearLayout>findViewById(R.id.userFiles).getChildAt(0);
+            assertEquals(sent.getTextSize() * 2, messengerFile.getTextSize(), .1f);
             View brand = row.findViewById(R.id.assistantBrand);
             assertEquals(View.VISIBLE, brand.getVisibility());
             assertNotNull(chipText(brand,"마루이"));
@@ -196,7 +199,7 @@ public class IntentTimelineTest {
             for (int i = 0; i < 2; i++) {
                 android.widget.TextView file = (android.widget.TextView) files.getChildAt(i);
                 assertEquals(i == 0 ? "사진.jpg" : "자료.pdf", file.getText().toString());
-                assertEquals(request.getTextSize() * 2, file.getTextSize(), .1f);
+                assertEquals(request.getTextSize(), file.getTextSize(), .1f);
                 assertTrue(file.getPaint().isUnderlineText());
                 assertTrue(file.hasOnClickListeners());
             }
