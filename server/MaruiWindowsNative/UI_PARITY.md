@@ -1,5 +1,6 @@
 # Android Native → Windows Native · UI/UX 전수 비교
 
+See the [settings follow-up plan](SETTINGS_PARITY.md) for Android and web reference screens, submenu changes and acceptance checks.
 ## Follow-up verification on main 429b0d1
 
 The first nine batches were merged. The later compact chip and inline tag updates are included. Recheck the following independently of successful builds.

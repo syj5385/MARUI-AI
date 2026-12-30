@@ -305,6 +305,7 @@ public partial class ChatPaneControl : UserControl
         DisposeCards(keepHtml: true);
         TranscriptHost.Children.Clear();
         bool intentMode = TopicMode;
+        ChatScroll.Padding = intentMode ? new Thickness(15, 8, 15, 8) : new Thickness(16, 10, 16, 16);
         ShowComposer(_topicOpen);
         RenderTimeline(intentMode);
         RenderQueue();
@@ -637,7 +638,7 @@ public partial class ChatPaneControl : UserControl
             {
                 Width = 1.5, Background = Brushes.Black,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(12, 36, 0, 4)
+                Margin = new Thickness(15, 36, 0, 4)
             };
             topicGrid.Children.Add(rail);
             var mark = new Border
@@ -645,7 +646,7 @@ public partial class ChatPaneControl : UserControl
                 CornerRadius = new CornerRadius(13), Width = 25, Height = 25,
                 BorderThickness = new Thickness(1), BorderBrush = ThemeManager.ToBrush(t.Primary),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 8, 0, 0), IsHitTestVisible = false
+                Margin = new Thickness(4, 8, 0, 0), IsHitTestVisible = false
             };
             topicGrid.Children.Add(mark);
 

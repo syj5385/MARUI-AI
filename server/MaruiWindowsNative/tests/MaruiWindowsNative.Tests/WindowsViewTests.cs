@@ -100,7 +100,13 @@ public class WindowsViewTests
             96, 96, PixelFormats.Pbgra32);
         var drawing = new DrawingVisual();
         using (var dc = drawing.RenderOpen())
-            dc.DrawRectangle(new VisualBrush(fixture), null, new Rect(fixture.RenderSize));
+        {
+            // Offscreen scroll content must not rescale a screenshot after a viewport resize.
+            var bounds = new Rect(fixture.RenderSize);
+            var brush = new VisualBrush(fixture) { ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = bounds, Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
+            dc.DrawRectangle(brush, null, bounds);
+        }
         bitmap.Render(drawing);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -303,6 +309,9 @@ public class WindowsViewTests
             Snapshot(surface, "tokens-390");
             ClickChip(usage);
             Assert.DoesNotContain("총 토큰", line.Text);
+            using var trays = new TrayNotificationPresenter();
+            using var notifications = new BackgroundNotificationService(gateway, new DpapiKeyStore(root.FullName), prefs, trays);
+            typeof(DesktopApp).GetProperty("Notifications")!.SetValue(app, notifications);
             var settings = new SettingsPanel(app, new());
             thread.IsEnabled = false;
             surface.Children.Add(settings);
@@ -334,6 +343,22 @@ public class WindowsViewTests
                 Flush();
                 var visible = Find<TextBlock>(settings).Select(t => t.Text).Concat(Find<Button>(settings).Select(b => b.Content as string)).ToList();
                 foreach (var label in labels) Assert.Contains(label, visible);
+                Assert.Same(window, Window.GetWindow(settings));
+                Assert.Single(app.Windows.OfType<Window>(), w => w.IsVisible);
+                var file = menu switch
+                {
+                    "Task Runner" => "task-runner", "Secret 및 Key" => "vault", "스킬 라이브러리" => "skills",
+                    "예약 및 자동 메시지" => "schedule", "알림 설정" => "notifications", _ => "unknown"
+                };
+                surface.Height = 844;
+                Flush();
+                Snapshot(surface, file + "-390");
+                surface.Width = 900;
+                surface.Height = 600;
+                Flush();
+                Snapshot(surface, file + "-900");
+                surface.Width = 390;
+                Flush();
                 if (menu == "예약 및 자동 메시지")
                 {
                     Find<Button>(settings).Single(b => Equals(b.Content, "예약 관리")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -350,6 +375,7 @@ public class WindowsViewTests
             Visit("Secret 및 Key", "비밀값 목록", "도구 연결 관리", "사용 현황", "연습 계정");
             Visit("Task Runner", "상태 보기", "접속 채널", "워크스페이스", "휴지통");
             Visit("예약 및 자동 메시지", "예약 관리", "실행 설정", "예약 실행 내역", "Gateway 실행 기록");
+            Visit("알림 설정", "마루이 트레이 알림", "알림 조건");
             bool closed = false;
             settings.CloseRequested += () => closed = true;
             settings.Back();
