@@ -48,6 +48,7 @@ public partial class ChatPaneControl : UserControl
     private readonly Dictionary<string, (string Text, LocalAttachment[] Files)> _sessionDrafts = new();
     private readonly List<(string Text, List<LocalAttachment> Files, string? Parent)> _failedDrafts = new();
     private int _attachmentLimitMib = 500;
+    public void SetAttachmentLimit(int mib) => _attachmentLimitMib = mib;
     private string? _lastDismissedTurnId;
     private DispatcherTimer? _undoTimer;
     private int _loadGeneration;

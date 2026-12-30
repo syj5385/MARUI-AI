@@ -456,6 +456,12 @@ public partial class MainWindow : Window
         win.LogoutRequested += async () => await LogoutAsync();
         win.OpenSharedChatRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
         win.FriendsChanged += () => _ = RefreshSessionsAndFriendsAsync();
+        win.AttachmentLimitChanged += limit =>
+        {
+            _generalSettings["attachment_limit_mib"] = limit;
+            _primaryChat.SetAttachmentLimit(limit);
+            _secondaryChat?.SetAttachmentLimit(limit);
+        };
         win.DisplaySettingsChanged += () =>
         {
             ApplyAlwaysOnTop(Topmost);

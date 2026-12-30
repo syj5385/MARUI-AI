@@ -57,7 +57,15 @@ public class PaneLayoutTests
             Assert.Equal(16, prefs.FontSize);
             Assert.Equal("#F4F5F7", prefs.ChipColor);
             prefs.ChipColor = "abcd01";
+            prefs.FontSize = 12;
+            Assert.Equal(14, prefs.FontSize);
+            prefs.CardFontSize = 24;
+            prefs.CardWidthPercent = 40;
+            Assert.Equal(24, prefs.CardFontSize);
+            Assert.Equal(40, prefs.CardWidthPercent);
+            prefs.SetGlobal("marui-chat-card-font", null);
             prefs.FontSize = 15;
+            Assert.Equal(15, prefs.CardFontSize);
             prefs.ThemeId = "white-cobalt-pure";
             var restored = new LocalPreferences(root.FullName);
             Assert.Equal("#ABCD01", restored.ChipColor);

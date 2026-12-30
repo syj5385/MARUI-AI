@@ -70,20 +70,20 @@ public sealed class LocalPreferences
 
     public int FontSize
     {
-        get => Math.Clamp(GetGlobalInt("marui-font", 16), 12, 22);
-        set => SetGlobal("marui-font", Math.Clamp(value, 12, 22));
+        get => Math.Clamp(GetGlobalInt("marui-font", 16), 14, 22);
+        set => SetGlobal("marui-font", Math.Clamp(value, 14, 22));
     }
 
     public int CardFontSize
     {
-        get => Math.Clamp(GetGlobalInt("marui-chat-card-font", FontSize), 12, 22);
-        set => SetGlobal("marui-chat-card-font", Math.Clamp(value, 12, 22));
+        get => Math.Clamp(GetGlobalInt("marui-chat-card-font", FontSize), 12, 24);
+        set => SetGlobal("marui-chat-card-font", Math.Clamp(value, 12, 24));
     }
 
     public int CardWidthPercent
     {
-        get => Math.Clamp(GetGlobalInt("marui-chat-card-width", 80), 55, 100);
-        set => SetGlobal("marui-chat-card-width", Math.Clamp(value, 55, 100));
+        get => Math.Clamp(GetGlobalInt("marui-chat-card-width", 80), 40, 100);
+        set => SetGlobal("marui-chat-card-width", Math.Clamp(value, 40, 100));
     }
 
     public const string DefaultChipColor = "#F4F5F7";

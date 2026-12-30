@@ -25,6 +25,12 @@
 - Choose 설정 → 화면 및 테마 → 채팅창 → 의도 칩. Use the pencil for a new topic and Esc to fold the editor without clearing its draft. Use 설정 → 화면 및 테마 → 테마 → 의도칩 배경색 to save a six-digit HEX color or restore the default. Existing font preferences are preserved.
 - HTML previews use the same WebView when expanded and restored. Changing themes keeps the live HTML form. This does not save a draft to the server.
 
+## Settings and files
+
+- In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
+- Open 대화 세션 → 기억문서, select a document and use 편집 to open its source. Saving uses the loaded revision. Reload after a conflict.
+- In 저장공간 관리, review session sizes before clearing attachments. The operator-only 프록시 및 패키지 저장소 page affects all keys. Enter addresses without credentials.
+
 ## Gateway 연결
 
 로그인 화면에서 Gateway 서버 주소와 해당 서버에서 발급받은 키를 입력합니다. 예를 들어 `https://chat.example.com:8443`처럼 입력하세요. 호스트 이름이나 IP만 입력하면 HTTPS 5447 포트를 사용하고, `https://`로 시작하는 주소에 포트를 생략하면 443을 사용합니다. 경로는 넣지 마세요. 서버를 바꾸려면 설정에서 로그아웃한 뒤 새 주소와 키를 입력하세요. 주소를 수정하면 입력 중인 키가 지워집니다. 로그인 성공 후 주소와 키를 Windows DPAPI로 함께 암호화합니다. 이전 버전에서 저장한 키는 기존 서버에서만 자동 로그인에 사용합니다.

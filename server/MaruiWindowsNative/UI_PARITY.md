@@ -402,3 +402,5 @@ The 116 explicit `new Page(` sites below include repeated entry points and dynam
 - Phase 4 · C01/C08–C10, K04–K08. Matched Android aspect ratio, tag save versus membership apply, sent and received tabs, admin profile link and shared roles. Added overlay tests. Cross-build passed. Two-account verification is pending.
 
 - Phase 5 · D16–D17, F02–F06/F08–F11. Added plan review, job questions and results, expired link review, per-action input validation, revision-aware card state and separate downloads. Cross-build passed. Live card execution, capture exclusion and external writes remain unverified.
+
+- Phase 6 · B06–B12, G02–G05/G08–G09. Added RGB editing, live card settings, attachment limits, operator network controls, storage cleanup and Markdown preview before editing. Added range and inheritance tests. Cross-build passed. Verify physical display scales and saves on a disposable account.
