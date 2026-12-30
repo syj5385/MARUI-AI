@@ -1098,53 +1098,48 @@ public sealed partial class SettingsPanel : UserControl
         var t = _app.Theme.Current;
         var sp = new StackPanel { Margin = new Thickness(18) };
 
+        sp.Children.Add(Note("원하는 글꼴을 누르면 이 기기에 바로 적용됩니다."));
+        var fonts = new StackPanel();
+        sp.Children.Add(new Border { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1),
+            BorderBrush = ThemeManager.ToBrush(t.Border), Child = fonts, Padding = new Thickness(3) });
         foreach (var fontName in ThemeCatalog.FontOptions)
         {
-            var isSelected = _app.Prefs.FontFamily == fontName;
-            var family = ThemeManager.ResolveFontFamily(fontName);
+            if (fonts.Children.Count > 0)
+                fonts.Children.Add(new Border { Height = 1, Background = ThemeManager.ToBrush(t.Border) });
+            bool selected = _app.Prefs.FontFamily == fontName;
             var inner = new StackPanel();
-            inner.Children.Add(new TextBlock
-            {
-                Text = isSelected ? $"✓ {fontName}" : fontName,
-                FontWeight = FontWeights.Bold,
-                FontFamily = family,
-                Foreground = ThemeManager.ToBrush(isSelected ? t.Primary : t.TextMain)
-            });
-            inner.Children.Add(new TextBlock
-            {
-                Text = "가나다라마바사 ABCDEFG 0123456789 · 오늘의 일정과 기록",
-                FontFamily = family,
-                Foreground = ThemeManager.ToBrush(t.TextMuted),
-                Margin = new Thickness(0, 4, 0, 0)
-            });
-            var row = new Border
-            {
-                CornerRadius = new CornerRadius(14),
-                Background = ThemeManager.ToBrush(isSelected ? t.PrimarySoft : t.BgSurface),
-                BorderBrush = ThemeManager.ToBrush(isSelected ? t.Primary : t.Border),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(14, 10, 14, 10),
-                Margin = new Thickness(0, 0, 0, 8),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                Child = inner
-            };
-            row.MouseLeftButtonUp += (_, _) =>
+            inner.Children.Add(new TextBlock { Text = selected ? $"{fontName}   ✓" : fontName,
+                FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(selected ? t.Primary : t.TextMain) });
+            var sample = Note("마루이와 나누는 오늘의 대화 123 ABC");
+            sample.FontFamily = ThemeManager.ResolveFontFamily(fontName);
+            inner.Children.Add(sample);
+            var choice = new Button { Style = (Style)FindResource("TrayMenuItemStyle"), Padding = new Thickness(13),
+                Content = inner, Background = ThemeManager.ToBrush(selected ? t.PrimarySoft : t.BgSurface) };
+            choice.SetResourceReference(FontSizeProperty, "AppFontSize");
+            System.Windows.Automation.AutomationProperties.SetName(choice, fontName);
+            System.Windows.Automation.AutomationProperties.SetItemStatus(choice, selected ? "선택됨" : "");
+            choice.Click += (_, _) =>
             {
                 _app.Theme.SetFontFamily(fontName);
                 DisplaySettingsChanged?.Invoke();
-                PopPage();
-                ShowFontSettings();
+                RefreshPage(ShowFontSettings);
             };
-            sp.Children.Add(row);
-
-            var lic = EmbeddedAssets.FontLicense(fontName);
-            if (!string.IsNullOrEmpty(lic))
-            {
-                var licBtn = new Button { Content = $"{fontName} 라이선스 보기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, -4, 0, 8) };
-                licBtn.Click += (_, _) => Page($"{fontName} SIL OFL 라이선스", panel => { panel.Children.Add(Note(lic)); return Task.CompletedTask; });
-                sp.Children.Add(licBtn);
-            }
+            fonts.Children.Add(choice);
         }
+        sp.Children.Add(MenuRow("글꼴 라이선스", () => Page("글꼴 라이선스", panel =>
+        {
+            foreach (var fontName in ThemeCatalog.FontOptions)
+            {
+                var license = EmbeddedAssets.FontLicense(fontName);
+                if (license.Length == 0) continue;
+                panel.Children.Add(MenuRow(fontName, () => Page(fontName, doc =>
+                {
+                    doc.Children.Add(Note(license));
+                    return Task.CompletedTask;
+                })));
+            }
+            return Task.CompletedTask;
+        })));
 
         PushPage("글꼴", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
     }
@@ -1386,7 +1381,7 @@ public sealed partial class SettingsPanel : UserControl
     {
         var t = _app.Theme.Current;
         var sp = new StackPanel { Margin = new Thickness(18) };
-        var ring = new SlotRingControl(_app.Theme, 0, 1) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8) };
+        var ring = new SlotRingControl(_app.Theme, 0, 1) { HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 8, 0, 8) };
         var desc = new TextBlock { Text = "실행 슬롯 불러오는 중…", HorizontalAlignment = HorizontalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMuted) };
         bool polling = false;
         desc.TextWrapping = TextWrapping.Wrap;

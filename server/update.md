@@ -21,6 +21,8 @@
 
 ### Windows phase 10 · Align display controls, preview tiles and runner status
 
+- Group the three bundled licenses under 글꼴 라이선스. Match the Android font sample and draw one segment per execution slot, up to 720 segments.
+
 - Adjust card width in 1% steps and preview card text and chip colors. Choose a theme by keyboard or mouse. Combine SDK category buttons with search. Tool Runner separates slot usage and queue statistics. The attachment limit saves on slider release and rolls back on failure.
 - Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
 

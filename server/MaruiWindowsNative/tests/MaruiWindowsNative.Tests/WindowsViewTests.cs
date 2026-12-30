@@ -608,6 +608,21 @@ public class WindowsViewTests
                     Assert.Equal(prefs.FontSize,prefs.CardFontSize);
                     width.Value = 80;
                 }
+                if (menu=="글꼴")
+                {
+                    Button NamedRow(string name) => Find<Button>(settings).Single(b =>
+                        System.Windows.Automation.AutomationProperties.GetName(b)==name);
+                    Assert.Equal(4, Find<TextBlock>(settings).Count(b=>b.Text=="마루이와 나누는 오늘의 대화 123 ABC"));
+                    ClickChip(NamedRow("글꼴 라이선스"));
+                    Snapshot(surface, "font-licenses");
+                    foreach (string name in new[]{"Pretendard","Noto Sans KR","나눔고딕"})
+                    {
+                        ClickChip(NamedRow(name));
+                        Assert.Contains(Find<TextBlock>(settings),b=>b.Text.Length>500);
+                        settings.Back(); Flush();
+                    }
+                    settings.Back(); Flush();
+                }
                 if (menu=="테마")
                 {
                     var options = theme.Catalog.Themes;
@@ -625,6 +640,8 @@ public class WindowsViewTests
                 if (menu=="Tool Runner")
                 {
                     ClickChip(Find<Button>(settings).Single(b=>Equals(b.ToolTip,"새로고침")));
+                    Assert.Equal("공용 슬롯 6개 중 3개 사용 중", System.Windows.Automation.AutomationProperties.GetName(
+                        Find<SlotRingControl>(settings).Single()));
                     foreach (var label in new[]{"내 대기 작업","최장 대기","2건","2분 2초"})
                         Assert.Contains(Find<TextBlock>(settings), b=>b.Text==label);
                 }
@@ -735,8 +752,8 @@ public class WindowsViewTests
             // Navigation alone must not rebuild the transcript. A theme change
             // deliberately restyles it, preserving drafts and expansion state.
             Assert.Same(question, Find<TextBox>(thread).Single(b => b.Text == question.Text));
-            var draft = (TextBox)thread.FindName("PromptBox");
-            draft.Text = "작성 중인 질문";
+            var preservedPrompt = (TextBox)thread.FindName("PromptBox");
+            preservedPrompt.Text = "작성 중인 질문";
             ClickChip(usage);
             Visit("테마","의도칩 배경색");
             Visit("채팅창","화면 글자 크기 따르기");
@@ -762,7 +779,7 @@ public class WindowsViewTests
             Assert.True(restyled.IsVisible && restyled.IsReadOnly);
             Assert.Equal(FontWeights.Bold, restyled.FontWeight);
             Assert.Equal((double)prefs.CardFontSize, restyled.FontSize);
-            Assert.Equal("작성 중인 질문", draft.Text);
+            Assert.Equal("작성 중인 질문", preservedPrompt.Text);
             var expandedUsage = Find<Button>(thread).Single(b => Equals(b.ToolTip, "토큰 사용량 접기"));
             Assert.Contains("총 토큰 1,055", Assert.IsType<TextBlock>(expandedUsage.Content).Text);
             ClickChip(expandedUsage);

@@ -6,6 +6,7 @@
 
 ## Window and chat controls
 
+- Open 글꼴 → 글꼴 라이선스 to read the bundled font licenses. Tool Runner shows a segmented ring for shared execution slots.
 - Adjust card width in 1% steps and preview card text and chip colors. Choose a theme by keyboard or mouse. Combine SDK category buttons with search. Tool Runner separates slot usage and queue statistics. The attachment limit saves on slider release and rolls back on failure.
 
 - Tray notifications follow the main window monitor. Use arrow keys and Home or End in the tray menu. Dialogs use the owner display for sizing.
