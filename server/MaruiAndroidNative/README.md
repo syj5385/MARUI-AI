@@ -232,7 +232,7 @@
 
 자동 게시용 릴리스 빌드는 운영 Gateway의 현재 `versionCode`와 `versionName`으로 다음 버전을 정한다. 디버그 빌드와 배포 없이 검증하는 빌드는 Gradle 기본값을 사용한다. 서명과 배포 전 검증은 [GitHub Actions 배포](../README.md#github-actions-배포)를 따른다.
 
-서버 주소는 기존 Android 앱과 같은 `Gateway.ORIGIN`이다. 서버 교체 시 `res/xml/network_security_config.xml`의 허용 호스트 및 `res/raw/caddy_root_ca.crt` 공개 CA도 함께 확인한다. 로그인 화면에서 키 발급과 서버 안내를 누르면 외부 브라우저가 열린다. 로그인 성공 후 Android Keystore로 암호화한 키로 자동 연결한다. 앱 알림은 설정 → 알림 설정에서 별도로 켠다.
+로그인 화면에서 Gateway 서버 주소와 해당 서버에서 발급받은 키를 입력합니다. 예를 들어 `https://chat.example.com:8443`처럼 입력하세요. 호스트 이름이나 IP만 입력하면 HTTPS 5447 포트를 사용하고, `https://`로 시작하는 주소에 포트를 생략하면 443을 사용합니다. 경로는 넣지 마세요. 서버를 바꾸려면 설정에서 로그아웃한 뒤 새 주소와 키를 입력하세요. 주소를 수정하면 입력 중인 키가 지워집니다. 주소와 키는 Android Keystore를 이용해 함께 암호화합니다. 새 주소에는 Android가 신뢰하는 HTTPS 인증서가 필요합니다. 기존 서버의 내장 CA 신뢰 범위와 앱 업데이트 배포 주소는 그대로 유지됩니다. 앱 알림은 설정 → 알림 설정에서 별도로 켠다.
 
 ## 화면 수정 위치
 

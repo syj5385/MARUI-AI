@@ -388,9 +388,9 @@ final class MobileSchedules {
     }
 
     static synchronized void tick(Context c,MobileStore db) throws Exception {
-        String key=new GatewayKeyStore(c).read();
-        if(key==null) return;
-        String scope=hash(key), storage="schedule:"+scope;
+        GatewayKeyStore.Login login=new GatewayKeyStore(c).read();
+        if(login==null) return;
+        String scope=login.scope(), storage="schedule:"+scope;
         JSONObject jobs=db.schedules(scope);
         for(Iterator<String> it=jobs.keys();it.hasNext();) {
             String id=it.next();
@@ -402,9 +402,9 @@ final class MobileSchedules {
             JSONObject result=null,slot=null;
             boolean pause=false,retry=false;
             long[] window=null;
-            Gateway gateway=new Gateway();
+            Gateway gateway=new Gateway(login.origin);
             try {
-                gateway.login(key);
+                gateway.login(login.key);
                 MobileTask task=new MobileTask(c,gateway,scope,str(j,"session"),run);
                 if(j.has("rule")) {
                     slot=task.request("window",null);
@@ -455,7 +455,8 @@ final class MobileSchedules {
                 if (result != null) seq = db.latestRun(scope, id);
             }
             if(!retry && !pause && window[2]>0) wake(c,window[2]);
-            if(result!=null && j.optBoolean("notify") && key.equals(new GatewayKeyStore(c).read()))
+            GatewayKeyStore.Login current = new GatewayKeyStore(c).read();
+            if(result!=null && j.optBoolean("notify") && current != null && scope.equals(current.scope()))
                 Delivery.show(c,Delivery.id(c),"mobile-"+id+":"+seq,null,str(result,"answer"),true);
         }
     }

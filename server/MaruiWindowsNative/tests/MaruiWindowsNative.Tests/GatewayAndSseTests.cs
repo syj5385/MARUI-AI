@@ -17,6 +17,58 @@ public sealed class GatewayAndSseTests
             Task.FromResult(_handler(request));
     }
 
+    [Theory]
+    [InlineData(" Chat.Example.com/ ", "https://chat.example.com:5447")]
+    [InlineData("https://chat.example.com:443/", "https://chat.example.com")]
+    [InlineData("192.168.0.10:8443", "https://192.168.0.10:8443")]
+    [InlineData("[::1]:5447", "https://[::1]:5447")]
+    public void NormalizesGatewayOrigin(string input, string expected)
+    {
+        Assert.True(GatewayClient.TryNormalizeOrigin(input, out var origin));
+        Assert.Equal(expected, origin);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("http://example.com")]
+    [InlineData("https://example.com/keys")]
+    [InlineData("example.com?key=secret")]
+    [InlineData("name@host")]
+    [InlineData("example.com#fragment")]
+    [InlineData("example.com:0")]
+    [InlineData("example.com:65536")]
+    [InlineData("example.com:")]
+    [InlineData("https://example.com/../")]
+    public void RejectsInvalidAddress(string input)
+    {
+        Assert.False(GatewayClient.TryNormalizeOrigin(input, out _));
+    }
+
+    [Fact]
+    public void SavedLoginCannotMoveBetweenHosts()
+    {
+        var original = GatewayLogin.Decode("gw_test");
+        Assert.Equal(GatewayClient.DefaultOrigin, original.Origin);
+        var custom = new GatewayLogin("https://gateway.example.com", "gw_test");
+        var restored = GatewayLogin.Decode(custom.Encode());
+        Assert.Equal("gw_test", restored.KeyFor(custom.Origin));
+        Assert.Null(original.KeyFor(custom.Origin));
+        Assert.Null(restored.KeyFor(original.Origin));
+        Assert.Null(restored.KeyFor(custom.Origin + ":5447"));
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var prefs = new LocalPreferences(root.FullName);
+            prefs.BindAccount(original.Key);
+            prefs.NotificationCursor = 42;
+            prefs.BindAccount(custom.Key, custom.Origin);
+            Assert.Equal(-1, prefs.NotificationCursor);
+            prefs.BindAccount(original.Key, original.Origin);
+            Assert.Equal(42, prefs.NotificationCursor);
+        }
+        finally { root.Delete(true); }
+    }
+
     [Fact]
     public void ValidatesGatewayKeysAndDownloadPaths()
     {
@@ -34,15 +86,19 @@ public sealed class GatewayAndSseTests
     [Fact]
     public async Task LoginExtractsHostCookie()
     {
+        const string origin = "https://gateway.example.com:8443";
         using var handler = new StubHandler(req =>
         {
-            Assert.Equal("/v1/browser/login", req.RequestUri!.AbsolutePath);
+            Assert.Equal(origin + "/v1/browser/login", req.RequestUri!.AbsoluteUri);
+            Assert.Equal(origin, req.Headers.GetValues("Origin").Single());
             Assert.Equal("Bearer gw_test_key", req.Headers.Authorization?.ToString());
             var resp = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
             resp.Headers.Add("Set-Cookie", "__Host-llm-chat=tok123; Path=/; HttpOnly; Secure");
             return resp;
         });
-        using var client = new GatewayClient("https://58.232.206.129:5447", handler);
+        using var client = new GatewayClient(origin, handler);
+        Assert.Equal(origin + "/keys", client.KeysUrl);
+        Assert.Equal(origin + "/guides", client.GuidesUrl);
         await client.LoginAsync("gw_test_key");
         Assert.True(client.HasSessionCookie);
     }

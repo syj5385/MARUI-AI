@@ -2,7 +2,9 @@
 ; Builds a standalone Windows installer (.exe) bundling the self-contained win-x64 release.
 
 #define MyAppName "마루이 AI"
+#ifndef MyAppVersion
 #define MyAppVersion "1.1.0"
+#endif
 #define MyAppPublisher "마루랑 루이"
 #define MyAppExeName "MaruiWindowsNative.exe"
 #define MyAppId "{{E7D9B45A-6E1F-4B18-9F83-7A5B92C41F10}"
@@ -11,6 +13,8 @@
 AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoTextVersion={#MyAppVersion}.0
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\MaruiWindowsNative
 DefaultGroupName={#MyAppName}

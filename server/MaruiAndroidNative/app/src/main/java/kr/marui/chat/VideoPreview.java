@@ -83,7 +83,7 @@ final class VideoPreview extends Previews.Card {
                 new ProgressiveMediaSource.Factory(() -> new Source(api, path, kind))
                         .createMediaSource(
                                 MediaItem.fromUri(
-                                        Uri.parse(Gateway.ORIGIN + path + "?preview=true"))),
+                                        Uri.parse(api.origin + path + "?preview=true"))),
                 position);
         exo.prepare();
         exo.play();
@@ -128,7 +128,7 @@ final class VideoPreview extends Previews.Card {
         }
 
         public long open(DataSpec spec) throws IOException {
-            if (!spec.uri.toString().equals(Gateway.ORIGIN + path + "?preview=true")
+            if (!spec.uri.toString().equals(api.origin + path + "?preview=true")
                     || !Gateway.artifact(path)) throw new IOException("잘못된 영상 주소입니다.");
             transferInitializing(spec);
             request = api.new Preview();

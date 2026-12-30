@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using MaruiWindowsNative.Core.Services;
 
 namespace MaruiWindowsNative.App.Platform;
 
@@ -26,7 +27,7 @@ public sealed class DpapiKeyStore
         }
     }
 
-    public string? Read()
+    public GatewayLogin? Read()
     {
         lock (_lock)
         {
@@ -35,7 +36,7 @@ public sealed class DpapiKeyStore
             {
                 var encrypted = File.ReadAllBytes(_filePath);
                 var plain = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.CurrentUser);
-                return Encoding.UTF8.GetString(plain);
+                return GatewayLogin.Decode(Encoding.UTF8.GetString(plain));
             }
             catch
             {
@@ -44,11 +45,11 @@ public sealed class DpapiKeyStore
         }
     }
 
-    public void Save(string key)
+    public void Save(GatewayLogin login)
     {
         lock (_lock)
         {
-            var plain = Encoding.UTF8.GetBytes(key);
+            var plain = Encoding.UTF8.GetBytes(login.Encode());
             var encrypted = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
             var tmp = _filePath + ".tmp";
             File.WriteAllBytes(tmp, encrypted);

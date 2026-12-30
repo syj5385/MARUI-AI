@@ -1,4 +1,4 @@
-name: Deploy Server, Build APK & Release
+name: Deploy Server, Android & Windows Release
 
 on:
   push:
@@ -12,6 +12,10 @@ on:
         default: true
       deploy_apk:
         description: "Build, sign, verify, and publish MaruiAndroidNative APK"
+        type: boolean
+        default: false
+      deploy_windows:
+        description: "Build Windows installer and SHA-256"
         type: boolean
         default: false
       verify_only:
@@ -32,17 +36,54 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: production-deploy
   queue: max
 
 jobs:
-  deploy:
-    name: Deploy on macmini & Publish Release
-    runs-on: [self-hosted, macOS, X64]
+  plan:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      server: ${{ steps.changes.outputs.server }}
+      apk: ${{ steps.changes.outputs.apk }}
+      windows: ${{ steps.changes.outputs.windows }}
+      release: ${{ steps.changes.outputs.release }}
+      before: ${{ steps.changes.outputs.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          DEPLOY_SERVER: ${{ inputs.deploy_server }}
+          DEPLOY_APK: ${{ inputs.deploy_apk }}
+          DEPLOY_WINDOWS: ${{ inputs.deploy_windows }}
+          CREATE_RELEASE: ${{ inputs.create_release }}
+        run: bash .github/scripts/release-plan.sh
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-build.yml
+
+  deploy:
+    name: Deploy selected components and publish one release
+    needs: [plan, windows]
+    permissions:
+      contents: write
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.windows != 'true' || needs.windows.result == 'success') &&
+      (needs.plan.outputs.server == 'true' || needs.plan.outputs.apk == 'true' || needs.plan.outputs.windows == 'true')
+    runs-on: ${{ fromJSON((needs.plan.outputs.server == 'true' || needs.plan.outputs.apk == 'true') && '["self-hosted","macOS","X64"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 45
     env:
       MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
@@ -53,7 +94,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Download Windows installer and checksum
+        if: needs.plan.outputs.windows == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: MaruiWindowsNative-Setup
+          path: ${{ runner.temp }}/windows-release-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Configure Docker for the runner
+        if: needs.plan.outputs.server == 'true' || needs.plan.outputs.apk == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -63,78 +112,12 @@ jobs:
           printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{}},"cliPluginsExtraDirs":["/Applications/Docker.app/Contents/Resources/cli-plugins"]}' > "$config/config.json"
           printf 'MARUI_CI_DOCKER_CONFIG=%s\nMARUI_CI_DOCKER_HOST=%s\n' "$config" "$endpoint" >> "$GITHUB_ENV"
 
-      - name: Detect changed components
-        id: changes
-        shell: bash
-        run: |
-          set -euo pipefail
-          CHANGED_FILE="$(mktemp "$RUNNER_TEMP/marui-changes.XXXXXX")"
-          : > "$CHANGED_FILE"
-
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            SERVER_CHANGED="${{ inputs.deploy_server }}"
-            APK_CHANGED="${{ inputs.deploy_apk }}"
-            CREATE_RELEASE="${{ inputs.create_release }}"
-          else
-            BEFORE="${{ github.event.before }}"
-            AFTER="${{ github.sha }}"
-            if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-              if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-                BEFORE="$(git rev-parse HEAD~1)"
-              else
-                BEFORE=""
-              fi
-            fi
-
-            if [[ -n "$BEFORE" ]]; then
-              git diff --name-only "$BEFORE" "$AFTER" > "$CHANGED_FILE"
-            else
-              git ls-tree -r --name-only HEAD > "$CHANGED_FILE"
-            fi
-
-            echo "Changed files:"
-            cat "$CHANGED_FILE"
-
-            SERVER_CHANGED="false"
-            APK_CHANGED="false"
-
-            while IFS= read -r file; do
-              [[ -z "$file" ]] && continue
-              case "$file" in
-                server/MaruiAndroidNative/app/src/test/*|server/MaruiAndroidNative/app/src/androidTest/*)
-                  ;;
-                server/MaruiAndroidNative/app/*|server/MaruiAndroidNative/gradle/*|server/MaruiAndroidNative/*.gradle*|server/MaruiAndroidNative/gradle.properties|server/MaruiAndroidNative/gradlew)
-                  APK_CHANGED="true"
-                  ;;
-                server/MaruiAndroidNative/*)
-                  # Docs/screenshots only under MaruiAndroidNative do not require APK rebuild
-                  ;;
-                server/app/*|server/antigravity/*|server/runtime/*|server/ops/*|server/scripts/*|server/docs/guideline/*|server/Dockerfile|server/compose*.yaml|server/requirements*.txt|server/codex.toml|server/update.md)
-                  SERVER_CHANGED="true"
-                  ;;
-              esac
-            done < "$CHANGED_FILE"
-
-            if [[ "$SERVER_CHANGED" == "true" || "$APK_CHANGED" == "true" ]]; then
-              CREATE_RELEASE="true"
-            else
-              CREATE_RELEASE="false"
-            fi
-          fi
-
-          echo "server_changed=$SERVER_CHANGED" >> "$GITHUB_OUTPUT"
-          echo "apk_changed=$APK_CHANGED" >> "$GITHUB_OUTPUT"
-          echo "create_release=$CREATE_RELEASE" >> "$GITHUB_OUTPUT"
-          echo "changed_file=$CHANGED_FILE" >> "$GITHUB_OUTPUT"
-
-          echo "Summary: server_changed=$SERVER_CHANGED, apk_changed=$APK_CHANGED, create_release=$CREATE_RELEASE"
-
       - name: Deploy server services
-        if: steps.changes.outputs.server_changed == 'true'
+        if: needs.plan.outputs.server == 'true'
         shell: bash
         env:
           MARUI_COMPOSE_FILES: ${{ vars.MARUI_COMPOSE_FILES || '' }}
-          CHANGED_FILE: ${{ steps.changes.outputs.changed_file }}
+          BEFORE_SHA: ${{ needs.plan.outputs.before }}
           EXPLICIT_SERVICES: ${{ inputs.services || '' }}
         run: |
           set -euo pipefail
@@ -142,7 +125,9 @@ jobs:
           if [[ "$VERIFY_ONLY" == true ]]; then args+=(--build-only); fi
           if [[ -n "$EXPLICIT_SERVICES" ]]; then
             args+=(--services "$EXPLICIT_SERVICES")
-          elif [[ -s "$CHANGED_FILE" ]]; then
+          elif [[ -n "$BEFORE_SHA" ]]; then
+            CHANGED_FILE="$(mktemp "$RUNNER_TEMP/marui-changes.XXXXXX")"
+            git diff --no-renames --name-only "$BEFORE_SHA" "$GITHUB_SHA" > "$CHANGED_FILE"
             args+=(--changed-files-file "$CHANGED_FILE")
           else
             args+=(--services gateway)
@@ -151,7 +136,7 @@ jobs:
 
       - name: Build, sign, verify, and publish Android APK
         id: apk
-        if: steps.changes.outputs.apk_changed == 'true'
+        if: needs.plan.outputs.apk == 'true'
         shell: bash
         env:
           MARUI_ANDROID_BUILDER_IMAGE: ${{ vars.MARUI_ANDROID_BUILDER_IMAGE || 'household-ledger-android-builder:1' }}
@@ -180,62 +165,18 @@ jobs:
           bash server/scripts/build_and_publish_apk.sh "${args[@]}"
 
       - name: Create GitHub Release
-        if: steps.changes.outputs.create_release == 'true' && env.VERIFY_ONLY != 'true'
-        shell: bash
+        if: needs.plan.outputs.release == 'true' && env.VERIFY_ONLY != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          SERVER_CHANGED: ${{ needs.plan.outputs.server }}
+          APK_CHANGED: ${{ needs.plan.outputs.apk }}
+          WINDOWS_CHANGED: ${{ needs.plan.outputs.windows }}
+          WINDOWS_VERSION: ${{ needs.windows.outputs.version }}
+          VERSION_NAME: ${{ steps.apk.outputs.version_name }}
+          VERSION_CODE: ${{ steps.apk.outputs.version_code }}
         run: |
-          set -euo pipefail
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          command -v gh >/dev/null 2>&1 || { echo "gh CLI is not installed on runner." >&2; exit 1; }
-
-          SERVER_CHANGED="${{ steps.changes.outputs.server_changed }}"
-          APK_CHANGED="${{ steps.changes.outputs.apk_changed }}"
-          VERSION_NAME="${{ steps.apk.outputs.version_name }}"
-          VERSION_CODE="${{ steps.apk.outputs.version_code }}"
-          RUN_NUM="${{ github.run_number }}"
-          KST_DATE="$(TZ=Asia/Seoul date +%Y.%m.%d)"
-
-          ASSETS=()
-          if [[ "$APK_CHANGED" == "true" ]]; then
-            [[ -n "$VERSION_NAME" && -n "$VERSION_CODE" ]] || { echo "Published APK version is missing." >&2; exit 1; }
-            BASE_TAG="v${VERSION_NAME}"
-            if ! git rev-parse -q --verify "refs/tags/${BASE_TAG}" >/dev/null; then
-              TAG="$BASE_TAG"
-            elif ! git rev-parse -q --verify "refs/tags/${BASE_TAG}-b${VERSION_CODE}" >/dev/null; then
-              TAG="${BASE_TAG}-b${VERSION_CODE}"
-            else
-              TAG="${BASE_TAG}-b${VERSION_CODE}-${RUN_NUM}"
-            fi
-
-            if [[ "$SERVER_CHANGED" == "true" ]]; then
-              TITLE="${TAG} (Server + Android)"
-            else
-              TITLE="${TAG} (Android)"
-            fi
-
-            shopt -s nullglob
-            for f in "$RUNNER_TEMP/apk-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/"*.apk "$RUNNER_TEMP/apk-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/"*.sha256; do
-              ASSETS+=("$f")
-            done
-            shopt -u nullglob
-          else
-            TAG="server-${KST_DATE}-${RUN_NUM}"
-            TITLE="Server ${KST_DATE} (#${RUN_NUM})"
-          fi
-
-          echo "Creating GitHub Release: tag=$TAG, title=$TITLE, assets=${#ASSETS[@]}"
-          if [[ ${#ASSETS[@]} -gt 0 ]]; then
-            gh release create "$TAG" "${ASSETS[@]}" \
-              --target "${{ github.sha }}" \
-              --title "$TITLE" \
-              --generate-notes
-          else
-            gh release create "$TAG" \
-              --target "${{ github.sha }}" \
-              --title "$TITLE" \
-              --generate-notes
-          fi
+          bash .github/scripts/publish-release.sh
 
       - name: Clean up Docker configuration
         if: always() && env.MARUI_CI_DOCKER_CONFIG != ''

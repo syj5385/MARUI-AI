@@ -207,7 +207,7 @@ public sealed class SettingsWindow : Window
         };
         var versionText = new TextBlock
         {
-            Text = "v1.1.0",
+            Text = $"v{typeof(SettingsWindow).Assembly.GetName().Version!.ToString(3)}",
             Foreground = ThemeManager.ToBrush(t.TextMuted),
             FontSize = 12.5,
             VerticalAlignment = VerticalAlignment.Center

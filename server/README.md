@@ -96,10 +96,17 @@ python3 scripts/publish_android_apk.py app-release.apk \
   --container llm-gateway-gateway-1
 ```
 
+## Windows 및 Android 네이티브 앱 연결
+
+로그인 화면에서 Gateway 서버 주소와 해당 서버에서 발급받은 키를 입력합니다. 예를 들어 `https://chat.example.com:8443`처럼 입력하세요. 호스트 이름이나 IP만 입력하면 HTTPS 5447 포트를 사용하고, `https://`로 시작하는 주소에 포트를 생략하면 443을 사용합니다. 경로는 넣지 마세요. 서버를 바꾸려면 설정에서 로그아웃한 뒤 새 주소와 키를 입력하세요. 주소를 수정하면 입력 중인 키가 지워집니다. 외부에서 접속하려면 해당 주소로 서버에 접근할 수 있어야 하고 서버 인증서가 입력한 호스트와 일치해야 합니다. 알림과 자동 로그인은 로그인에 성공한 서버를 사용합니다.
+
 ## GitHub Actions 배포
 
 `main`이 갱신되면 Mac의 self-hosted Runner에서 변경된 Gateway 서비스와 `MaruiAndroidNative`를 배포합니다. 병합 전 PR 검사는 GitHub 호스팅 Runner에서 실행합니다. PR 병합으로만 배포하려면 GitHub에서 `main`에 PR을 요구하는 규칙을 설정합니다.
 
+- Windows 앱 소스나 설치 스크립트를 변경하면 Windows 러너가 테스트 후 설치 EXE와 SHA-256 파일을 만듭니다. [GitHub Releases](https://github.com/syj5385/MARUI-AI/releases)의 정식 Windows 설치 파일 중 가장 높은 버전에서 마지막 숫자를 올립니다. 첫 자동 게시 버전은 1.1.1입니다.
+- Windows 단독 게시 태그는 `windows-v1.1.1` 형식입니다. Android와 함께 변경하면 Android 태그의 릴리스 하나에 APK, EXE와 각각의 SHA-256 파일을 첨부합니다. Windows 버전은 Android 버전과 별도로 관리합니다.
+- Windows만 수동으로 게시하려면 **Deploy Server, Android & Windows Release**에서 서버 배포를 해제하고 Windows 빌드를 선택합니다. **Build MaruiWindowsNative Installer**는 검증용 아티팩트만 만듭니다.
 - 개발 작업은 `~/Desktop/LLMServer`에서 진행합니다. GitHub Actions와 수동 운영 배포 스크립트는 `~/Desktop/LLMServer-production`을 기본 운영 체크아웃으로 사용합니다. GitHub Actions에서는 저장소 변수 `MARUI_REPO_DIR`로 운영 경로를 지정할 수 있습니다. 운영 체크아웃의 `main`은 배포 커밋까지 fast-forward할 수 있어야 합니다.
 - 운영 Compose 명령은 운영 체크아웃의 `server/`에서 실행합니다. `.env`, `compose.yaml`, `Caddyfile`, Firebase 설정 등 호스트 전용 파일은 운영 체크아웃에서 관리합니다. 운영 Compose 목록은 `MARUI_COMPOSE_FILES`로 지정할 수 있습니다.
 - Runner는 Docker Desktop의 `desktop-linux` 컨텍스트와 로컬 `household-ledger-android-builder:1` 이미지를 사용합니다. 빌더를 바꾸려면 `MARUI_ANDROID_BUILDER_IMAGE`를 설정합니다. 공개 베이스 이미지는 Runner의 해당 작업에서 키체인 없이 가져옵니다. 서명에는 기본적으로 `~/.android/marui-release/` 아래 기존 키와 암호 파일을 사용합니다.

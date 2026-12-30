@@ -18,7 +18,36 @@ class Gateway {
     }
 
     static final String ORIGIN = "https://58.232.206.129:5447";
-    static final String CHAT_URL = ORIGIN + "/conversions";
+    final String origin;
+
+    Gateway() { this(ORIGIN); }
+
+    Gateway(String address) {
+        origin = normalizeOrigin(address);
+        if (origin == null) throw new IllegalArgumentException("Gateway 주소를 확인하세요.");
+    }
+
+    // Bare hosts use Marui's port. Explicit HTTPS URLs use the normal HTTPS port.
+    static String normalizeOrigin(String value) {
+        String input = value == null ? "" : value.trim();
+        boolean explicit = input.regionMatches(true, 0, "https://", 0, 8);
+        String authority = explicit ? input.substring(8) : input;
+        if (authority.endsWith("/")) authority = authority.substring(0, authority.length() - 1);
+        if (authority.isEmpty() || authority.endsWith(":") || authority.matches(".*[/@?#%].*"))
+            return null;
+        try {
+            URI uri = new URI("https://" + authority).parseServerAuthority();
+            String host = uri.getHost();
+            int port = uri.getPort();
+            if (host == null || port == 0 || port > 65535 || uri.getRawUserInfo() != null
+                    || !uri.getRawPath().isEmpty() || uri.getRawQuery() != null || uri.getRawFragment() != null)
+                return null;
+            if (port < 0) port = explicit ? 443 : 5447;
+            return "https://" + host.toLowerCase(Locale.ROOT) + (port == 443 ? "" : ":" + port);
+        } catch (URISyntaxException invalid) {
+            return null;
+        }
+    }
     static final String S = "/v1/sessions",
             A = S + "/automation",
             G = "/v1/settings/general",
@@ -92,7 +121,7 @@ class Gateway {
     }
 
     void logout() {
-        Gateway logout = new Gateway();
+        Gateway logout = new Gateway(origin);
         logout.cookie = cookie;
         try {
             logout.post("/v1/browser/logout", null);
@@ -166,7 +195,7 @@ class Gateway {
         if (!"/v1/android/update/apk".equals(path))
             throw new IOException("올바른 업데이트 파일 주소가 아닙니다.");
         if (closed) throw new IOException("요청이 만료됐습니다.");
-        URL url = new URL(ORIGIN + path);
+        URL url = new URL(origin + path);
         HttpsURLConnection c = openConnection(url);
         connections.add(c);
         try {
@@ -177,7 +206,7 @@ class Gateway {
             MobileTask.prove(c,"GET");
             c.setReadTimeout(120000);
             c.setRequestMethod("GET");
-            c.setRequestProperty("Origin", ORIGIN);
+            c.setRequestProperty("Origin", origin);
             c.setRequestProperty("X-Chat-Client", "web");
             c.setRequestProperty("Accept", "application/vnd.android.package-archive, */*");
             if (cookie != null) c.setRequestProperty("Cookie", cookie);
@@ -251,7 +280,7 @@ class Gateway {
                 throw new IOException("잘못된 미리보기 주소입니다.");
             boolean live = kind.equals("live"), html = kind.equals("html");
             HttpsURLConnection c =
-                    openConnection(new URL(ORIGIN + path + (live ? "/live" : "?preview=true")));
+                    openConnection(new URL(origin + path + (live ? "/live" : "?preview=true")));
             connections.add(c);
             connection = c;
             if (closed || cancelled) {
@@ -264,7 +293,7 @@ class Gateway {
             MobileTask.prove(c,live ? "POST":"GET");
             c.setReadTimeout(live ? 16000 : 45000);
             c.setRequestMethod(live ? "POST" : "GET");
-            c.setRequestProperty("Origin", ORIGIN);
+            c.setRequestProperty("Origin", origin);
             c.setRequestProperty("X-Chat-Client", "web");
             if (cookie != null) c.setRequestProperty("Cookie", cookie);
             if (html) c.setRequestProperty("Sec-Fetch-Dest", "iframe");
@@ -402,7 +431,7 @@ class Gateway {
                 || path.startsWith("//")
                 || path.contains("..")
                 || path.contains("\\")) throw new IOException("요청이 만료됐습니다.");
-        URL url = new URL(ORIGIN + path);
+        URL url = new URL(origin + path);
         HttpsURLConnection c = openConnection(url);
         connections.add(c);
         try {
@@ -413,7 +442,7 @@ class Gateway {
             c.setReadTimeout((path.endsWith("/runner/maintenance") || path.endsWith("/mobile")) ? 180000 : sink == null ? 30000 : 45000);
             c.setRequestMethod(method);
             MobileTask.prove(c,method);
-            c.setRequestProperty("Origin", ORIGIN);
+            c.setRequestProperty("Origin", origin);
             c.setRequestProperty("X-Chat-Client", "web");
             c.setRequestProperty("X-Marui-Client", "android-native");
             c.setRequestProperty(

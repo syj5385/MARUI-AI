@@ -20,6 +20,51 @@ import java.util.*;
 @Config(sdk = 35, qualifiers = "ko-rKR-w390dp-h844dp")
 public class NativeTest {
     @Test
+    public void gatewayAddressAndLoginScope() {
+        assertEquals("https://chat.example.com:5447", Gateway.normalizeOrigin(" Chat.Example.com/ "));
+        assertEquals("https://chat.example.com", Gateway.normalizeOrigin("https://chat.example.com:443/"));
+        assertEquals("https://192.168.0.10:8443", new Gateway("192.168.0.10:8443").origin);
+        for (String bad : new String[]{"", "http://host", "https://host/keys", "a@host", "host?x",
+                "host#fragment", "host:0", "host:65536", "https://host/../", "https://chat.example.com:"})
+            assertNull(bad, Gateway.normalizeOrigin(bad));
+        GatewayKeyStore.Login old = GatewayKeyStore.Login.decode("gw_test");
+        assertEquals(Gateway.ORIGIN, old.origin);
+        assertEquals(MobilePolicy.hash("gw_test"), old.scope());
+        GatewayKeyStore.Login other = new GatewayKeyStore.Login("https://chat.example.com", old.key);
+        assertEquals(other.origin, GatewayKeyStore.Login.decode(other.encode()).origin);
+        assertNotEquals(old.scope(), other.scope());
+    }
+
+    @Test
+    public void loginAndSessionShareTheEnteredServer() throws Exception {
+        String base = "https://chat.example.com:8443";
+        List<PreviewTest.Connection> requests = new ArrayList<>();
+        Gateway api = new Gateway(base) {
+            @Override javax.net.ssl.HttpsURLConnection openConnection(java.net.URL url) {
+                PreviewTest.Connection conn = new PreviewTest.Connection(url) {
+                    @Override public Map<String, List<String>> getHeaderFields() {
+                        return Collections.singletonMap("Set-Cookie",
+                                Collections.singletonList("__Host-llm-chat=test; Secure"));
+                    }
+                };
+                conn.bytes = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                requests.add(conn);
+                return conn;
+            }
+        };
+        api.login("gw_test");
+        api.get(Gateway.S);
+        assertEquals(base + "/v1/browser/login", requests.get(0).getURL().toString());
+        assertEquals("Bearer gw_test", requests.get(0).getRequestProperty("Authorization"));
+        assertEquals(base + Gateway.S, requests.get(1).getURL().toString());
+        assertEquals("__Host-llm-chat=test", requests.get(1).getRequestProperty("Cookie"));
+        for (PreviewTest.Connection conn : requests) {
+            assertEquals(base, conn.getRequestProperty("Origin"));
+            assertFalse(conn.getInstanceFollowRedirects());
+        }
+    }
+
+    @Test
     public void stream() throws Exception {
         List<String> got = new ArrayList<>();
         String s =
@@ -50,6 +95,15 @@ public class NativeTest {
             assertEquals("마루이", a.getString(R.string.app_name));
             assertEquals(11, arr(a.theme.labels, "themes").length());
             assertTrue(a.findViewById(R.id.login).isShown());
+            EditText address = a.findViewById(R.id.gatewayAddress);
+            EditText key = a.findViewById(R.id.gatewayKey);
+            assertEquals(Gateway.ORIGIN, address.getText().toString());
+            key.setText("gw_test");
+            address.setText("http://example.com");
+            assertEquals("", key.getText().toString());
+            a.findViewById(R.id.connect).performClick();
+            assertNotNull(address.getError());
+            address.setText("chat.example.com:5447");
             a.findViewById(R.id.connect).performClick();
             assertNotNull(((EditText) a.findViewById(R.id.gatewayKey)).getError());
             a.account = a.getSharedPreferences("demo", 0);

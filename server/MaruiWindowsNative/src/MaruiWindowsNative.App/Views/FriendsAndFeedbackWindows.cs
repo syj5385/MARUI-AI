@@ -298,7 +298,8 @@ public sealed class UpdatesWindow : Window
         {
             try
             {
-                var notes = await app.Gateway.UpdateNotesAsync(() => app.KeyStore.Read());
+                var gateway = app.Gateway;
+                var notes = await gateway.UpdateNotesAsync(() => app.KeyStore.Read()?.KeyFor(gateway.Origin));
                 md.Render(notes);
             }
             catch (Exception ex)
