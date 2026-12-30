@@ -2,6 +2,8 @@
 import asyncio
 import ipaddress
 import json
+import os
+from urllib.request import proxy_bypass_environment
 import re
 import socket
 import tempfile
@@ -78,15 +80,30 @@ class Document(HTMLParser):
             (self.title if self.in_title else self.text).append(data.strip())
 
 
+async def connection_target(target, proxy):
+    if not proxy:
+        return target, {}
+    # Pin CONNECT to a checked address on every hop, even for local proxy bypass.
+    # TLS SNI and HTTP Host still identify the original public website.
+    rows = await PublicResolver().resolve(target.raw_host, 443)
+    options = {"server_hostname": target.raw_host, "headers": {"Host": target.raw_host}}
+    if not proxy_bypass_environment(target.raw_host):
+        options["proxy"] = proxy
+    return target.with_host(rows[0]["host"]), options
+
+
 async def download(url):
     timeout = aiohttp.ClientTimeout(total=14, connect=5)
-    connector = aiohttp.TCPConnector(resolver=PublicResolver(), family=socket.AF_INET)
+    proxy = os.getenv("MARUI_OUTBOUND_PROXY")
+    connector = aiohttp.TCPConnector(resolver=None if proxy else PublicResolver(),
+                                     force_close=bool(proxy), family=socket.AF_INET)
     async with aiohttp.ClientSession(connector=connector, timeout=timeout, cookie_jar=aiohttp.DummyCookieJar(),
                                      auto_decompress=False, headers={"Accept-Encoding": "identity",
                                      "User-Agent": "LLMServer-Research/1.0"}) as session:
         for _ in range(5):
             target = public_url(str(url))
-            async with session.get(target, allow_redirects=False) as response:
+            address, options = await connection_target(target, proxy)
+            async with session.get(address, allow_redirects=False, **options) as response:
                 if response.status in {301, 302, 303, 307, 308} and response.headers.get("Location"):
                     url = target.join(URL(response.headers["Location"]))
                     continue
@@ -144,7 +161,8 @@ async def brave_search(params, token):
     # Never pass credentials through the redirect-following public document reader.
     timeout = aiohttp.ClientTimeout(total=14, connect=5)
     headers = {"Accept": "application/json", "X-Subscription-Token": token}
-    async with aiohttp.ClientSession(timeout=timeout, cookie_jar=aiohttp.DummyCookieJar()) as session:
+    async with aiohttp.ClientSession(timeout=timeout, cookie_jar=aiohttp.DummyCookieJar(),
+                                     trust_env=bool(os.getenv("MARUI_OUTBOUND_PROXY"))) as session:
         async with session.get(BRAVE_URL, params=params, headers=headers, allow_redirects=False) as response:
             if response.status != 200:
                 raise ValueError("brave_unavailable")

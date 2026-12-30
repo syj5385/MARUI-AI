@@ -6,7 +6,6 @@ set -euo pipefail
 
 REPO_DIR="${MARUI_REPO_DIR:-$HOME/Desktop/LLMServer-production}"
 SERVER_DIR="${MARUI_SERVER_DIR:-$REPO_DIR/server}"
-COMPOSE_FILES_STR="${MARUI_COMPOSE_FILES:--f compose.yaml -f compose.antigravity.yaml -f compose.fcm.yaml}"
 DEPLOY_BRANCH="${MARUI_DEPLOY_BRANCH:-main}"
 HEALTH_TIMEOUT_SEC="${MARUI_HEALTH_TIMEOUT_SEC:-90}"
 RETAIN_KEEP="${MARUI_RETAIN_KEEP:-2}"
@@ -91,7 +90,7 @@ command -v docker >/dev/null 2>&1 || die "docker command not found in PATH"
 command -v python3 >/dev/null 2>&1 || die "python3 command not found in PATH"
 
 # shellcheck disable=SC2206
-COMPOSE_ARGS=($COMPOSE_FILES_STR)
+COMPOSE_ARGS=(${MARUI_COMPOSE_FILES:--f compose.yaml -f compose.antigravity.yaml -f compose.fcm.yaml})
 
 compose() {
   docker compose "${COMPOSE_ARGS[@]}" "$@"
@@ -134,9 +133,13 @@ for name, service in json.load(sys.stdin)["services"].items():
             pass
         else:
             checkout_context = source / relative
+            if name == "antigravity" and relative == Path("antigravity"):
+                # Verification can still be reading the pre-migration operating overlay.
+                checkout_context = source
+                override["build"] = {"target": "antigravity-worker"}
             if not checkout_context.is_dir():
                 sys.exit(f"Build context missing in checkout: {checkout_context}")
-            override["build"] = {"context": str(checkout_context)}
+            override.setdefault("build", {})["context"] = str(checkout_context)
     if project and service.get("image"):
         override["image"] = f"{project}-{name}"
     if override:
@@ -174,6 +177,29 @@ elif [[ "$SKIP_GIT_PULL" != "1" ]]; then
 fi
 [[ -d "$SERVER_DIR" ]] || die "Server directory not found: $SERVER_DIR"
 
+if [[ -n "$CHANGED_FILES_FILE" && "$CHANGED_FILES_FILE" != /* ]]; then
+  CHANGED_FILES_FILE="$PWD/$CHANGED_FILES_FILE"
+fi
+cd "$SERVER_DIR"
+# The local Mac stack retains its default file list. Other hosts can select their
+# .env overlays with MARUI_COMPOSE_FILES=auto, or supply an explicit -f list.
+if [[ "${MARUI_COMPOSE_FILES:-}" == auto || ( -z "${MARUI_COMPOSE_FILES:-}" && "$(uname -s)" == Linux ) ]]; then
+  files="$(docker compose config --environment | sed -n 's/^COMPOSE_FILE=//p')"
+  IFS=: read -ra selected <<< "${files:-compose.yaml}"
+  COMPOSE_ARGS=()
+  for file in "${selected[@]}"; do COMPOSE_ARGS+=(-f "$file"); done
+  if [[ -z "$files" && -f compose.override.yaml ]]; then COMPOSE_ARGS+=(-f compose.override.yaml); fi
+fi
+services="$(compose config --services)"
+network_override="$(mktemp "${TMPDIR:-/tmp}/marui-network.XXXXXX")"
+trap 'rm -f "$network_override"' EXIT
+if [[ -n "$SOURCE_SERVER" ]]; then
+  PYTHONPATH="$SOURCE_SERVER" python3 "$SOURCE_SERVER/scripts/network_compose.py" "${COMPOSE_ARGS[@]}" > "$network_override"
+else
+  python3 -m scripts.network_compose "${COMPOSE_ARGS[@]}" > "$network_override"
+fi
+COMPOSE_ARGS+=(-f "$network_override")
+
 # Determine which compose services need rebuild/redeploy
 BUILD_SERVICES=()
 UP_SERVICES=()
@@ -182,6 +208,7 @@ RETAIN_SERVICES=()
 add_unique() {
   local arr_name="$1"
   local value="$2"
+  if ! grep -Fxq "$value" <<< "$services"; then return 0; fi
   local count existing i
   eval "count=\${#${arr_name}[@]}"
   i=0
@@ -217,7 +244,7 @@ elif [[ -n "$CHANGED_FILES_FILE" && -f "$CHANGED_FILES_FILE" ]]; then
       server/MaruiAndroidNative/*)
         # Handled by Android APK workflow
         ;;
-      server/antigravity/*|server/compose.antigravity.yaml)
+      server/antigravity/*|server/compose.antigravity*.yaml)
         add_unique BUILD_SERVICES "antigravity"
         add_unique UP_SERVICES "antigravity"
         add_unique RETAIN_SERVICES "antigravity"
@@ -234,7 +261,7 @@ elif [[ -n "$CHANGED_FILES_FILE" && -f "$CHANGED_FILES_FILE" ]]; then
         add_unique UP_SERVICES "runner-controller"
         add_unique RETAIN_SERVICES "runner-controller"
         ;;
-      server/app/runner_controller.py|server/app/*runner*)
+      server/app/backend_lifecycle.py|server/app/network_settings.py|server/app/tool_packages.py|server/app/tool_controller.py|server/app/*runner*)
         add_unique BUILD_SERVICES "runner-controller"
         add_unique UP_SERVICES "runner-controller"
         add_unique RETAIN_SERVICES "runner-controller"
@@ -258,8 +285,8 @@ elif [[ -n "$CHANGED_FILES_FILE" && -f "$CHANGED_FILES_FILE" ]]; then
         add_unique UP_SERVICES "gateway"
         add_unique RETAIN_SERVICES "gateway"
         ;;
-      server/Dockerfile|server/requirements.txt)
-        for svc in gateway runner-controller codex claude; do
+      server/Dockerfile|server/requirements.txt|server/compose.proxy.yaml|server/.dockerignore)
+        for svc in gateway runner-controller codex claude antigravity; do
           add_unique BUILD_SERVICES "$svc"
           add_unique UP_SERVICES "$svc"
           add_unique RETAIN_SERVICES "$svc"
@@ -284,7 +311,6 @@ if [[ ${#BUILD_SERVICES[@]} -eq 0 ]]; then
   exit 0
 fi
 
-cd "$SERVER_DIR"
 log "Target build services: ${BUILD_SERVICES[*]}"
 if [[ "$BUILD_ONLY" == 1 ]]; then
   build_compose "${BUILD_SERVICES[@]}"
@@ -338,7 +364,14 @@ wait_for_container() {
         log "$container is ready ($status)."
         return 0
         ;;
-      "false "*|*" unhealthy")
+      "false "*)
+        if [[ "$svc" =~ ^(codex|claude|antigravity)$ ]] &&
+          compose exec -T gateway python -m app.backend_lifecycle "$svc"; then
+          log "$container is intentionally stopped by key policy."
+          return 0
+        fi
+        ;;
+      *" unhealthy")
         log "Current state of $container: $status"
         ;;
     esac

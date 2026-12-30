@@ -18,6 +18,7 @@ CHAT_GUIDANCE = (
     "Task Runner status offers workspace cleanup and full Ubuntu reset to users with file management access. "
     "Do not simulate a reset with shell commands. A reset erases installed packages and workspace files; "
     "verify required files and dependencies again, never repeat an uncertain action. "
+    "Use the configured proxy and package mirrors. Report connection or certificate failures without bypassing verification. "
     "Respect the requested scope. Check exit_code and output before claiming success. "
     "Do not repeat completed writes. Report connection or execution failures. Service and SDK policies are separate."
 )
@@ -27,7 +28,7 @@ ATTACHMENT_NOTE = (" Check attached_files and any preview_errors. Attachment doe
 NAME = "ubuntu_runner_shell"
 SHELL_SPEC = {
     "name": NAME, "type": "function",
-    "description": ("Run Bash as root inside the connected key’s Ubuntu guest, subject to the channel approval policy. The guest disk persists until the owner confirms a full reset in Task Runner status. Recheck dependencies after a reset. To attach generated or existing files to the user's conversation, "
+    "description": ("Run Bash as root inside the connected key’s Ubuntu guest, subject to the channel approval and network policies. Use configured package mirrors. The guest disk persists until the owner confirms a full reset in Task Runner status. Recheck dependencies after a reset. To attach generated or existing files to the user's conversation, "
                     "provide output_files with their workspace paths. For existing files omit script." + ATTACHMENT_NOTE),
     "inputSchema": {
         "type":"object", "properties":{

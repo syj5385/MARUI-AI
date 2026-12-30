@@ -419,7 +419,43 @@ final class Settings {
 
         LinearLayout storageCard = p.cardList();
         p.cardRow(storageCard, "저장공간 관리", () -> new ResultCenter(c).storage());
+        if (g.optBoolean("manage_network")) {
+            p.cardRow(storageCard, "프록시 및 패키지 저장소", this::network);
+        }
 
+    }
+
+    private void network() {
+        Page p = new Page(a, "프록시 및 패키지 저장소");
+        String path = G + "/network";
+        p.load(() -> api.get(path), data -> {
+            p.text("모든 키에 적용됩니다. 인증 정보 없이 주소만 입력하세요. 비워 두면 배포 기본값을 사용합니다.");
+            String[] names = {"proxy", "pypi", "docker", "npm"};
+            String[] labels = {"프록시 주소", "Python 패키지 저장소", "Docker 레지스트리 경로", "npm 레지스트리"};
+            String[] examples = {"http://proxy.example:8080", "https://mirror.example/pypi/simple/",
+                    "mirror.example/dockerhub/library/", "https://mirror.example/npm/"};
+            EditText[] fields = new EditText[names.length];
+            for (int i = 0; i < names.length; i++) {
+                fields[i] = p.input(labels[i], data.optString(names[i]), 512);
+                fields[i].setSingleLine(true);
+                fields[i].setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                        | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+                fields[i].setHint(examples[i]);
+            }
+            p.text("새 러너 작업과 패키지 설치에 적용됩니다. 서비스 프록시와 이미지 변경은 다음 호스트 빌드·재배포 때 반영됩니다.");
+            p.action("취소", p::close);
+            p.action("저장", () -> {
+                JSONObject body = obj("proxy", fields[0].getText().toString().trim(),
+                        "pypi", fields[1].getText().toString().trim(),
+                        "docker", fields[2].getText().toString().trim(),
+                        "npm", fields[3].getText().toString().trim());
+                p.save(() -> api.put(path, body), saved -> {
+                    p.close();
+                    a.notice(saved.optBoolean("runner_synced") ? "저장했습니다. 러너 설정을 전달했습니다."
+                            : "저장했습니다. 러너 연결을 확인하세요.");
+                });
+            });
+        });
     }
 
     void saveGeneral(Page p, JSONObject changes, Runnable next) {

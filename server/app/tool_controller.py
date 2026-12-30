@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 
 from aiohttp import web
+
+from . import runner_network
 from .private_output import guard
 
 CAP = 5
@@ -101,6 +103,7 @@ def limits(name, namespace, profile=TOOL, *, direct=False, guest_root=False):
         access.append("--read-only")
     temp = "/tmp:rw,nosuid,nodev," + ("exec" if guest_root else "noexec") + ",size=32m,mode=1777"
     return ["--name", name, "--label", LABEL+"="+namespace, "--network", namespace+"-tool-egress" if profile==NETWORK and direct else "none",
+            *(runner_network.arguments("--env") if profile == NETWORK and direct else []),
             *access, "--security-opt", "no-new-privileges",
             "--memory", str(profile.memory), "--memory-swap", str(profile.memory), "--cpus", "1",
             "--pids-limit", "48", "--ulimit", "nofile=128:128", "--ulimit", "core=0",

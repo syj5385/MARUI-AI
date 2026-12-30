@@ -56,6 +56,16 @@ function syncInstructionPreview(textarea) {
   renderMarkdownPreview(el(textarea.id + "-preview"), textarea.value, placeholder);
 }
 
+function workerWarning(result) {
+  const states = result?.worker_states || {};
+  const missing = Object.keys(states).filter(key => states[key] === "missing");
+  if (missing.length) return missing.map(key => backendNames[key]).join(", ") + " 컨테이너가 없습니다. 서버 설치 구성을 확인하세요.";
+  if (Object.values(states).some(state => ["ambiguous", "unknown", "unavailable", "restarting"].includes(state))) {
+    return "백엔드 실행 상태를 확인하지 못했습니다. Runner Controller와 컨테이너 상태를 확인하세요.";
+  }
+  return "";
+}
+
 function selectedAccess(container, name) {
   const checked = [...container.querySelectorAll(`input[name="${name}"]:checked`)].map((input) => input.value);
   if (checked.includes("claude")) return checked;
@@ -363,6 +373,8 @@ issue.addEventListener("submit", (event) => {
     issue.reset();
     syncInstructionPreview(el("default-instructions"));
     showDialog("새 키를 발급했습니다", el("issued"), { replace: true });
+    const warning = workerWarning(created);
+    if (warning) message("dialog-status", warning, true);
     issuedKeyId = created.owner_id;
     claudeLoginHint("issued", created.owner_id, created.backends.includes("claude"));
     el("copy-token").focus();
@@ -390,15 +402,16 @@ edit.addEventListener("submit", (event) => {
       tool_runner_root: el("edit-tool-root").checked,
       runner_external_network: el("edit-runner-network").checked,
     };
-    if (editingKey.protected) await api(path + "/instructions", "PATCH", instructions);
-    else await api(path, "PATCH", {
+    const result = editingKey.protected ? await api(path + "/instructions", "PATCH", instructions)
+      : await api(path, "PATCH", {
       purpose: el("edit-purpose").value,
       access,
       ...instructions,
     });
     await refresh();
     dialog.close();
-    message("workspace-status", "키 설정을 저장했습니다.");
+    const warning = workerWarning(result);
+    message("workspace-status", ("키 설정을 저장했습니다. " + warning).trim(), !!warning);
     el("refresh").focus();
   });
 });
@@ -406,10 +419,11 @@ edit.addEventListener("submit", (event) => {
 revoke.addEventListener("submit", (event) => {
   event.preventDefault();
   void run(event.submitter, "dialog-status", async () => {
-    await api("/keys/" + encodeURIComponent(editingKey.owner_id), "DELETE");
+    const result = await api("/keys/" + encodeURIComponent(editingKey.owner_id), "DELETE");
     await refresh();
     dialog.close();
-    message("workspace-status", "키와 연결된 Gateway 기록을 삭제했습니다.");
+    const warning = workerWarning(result);
+    message("workspace-status", ("키와 연결된 Gateway 기록을 삭제했습니다. " + warning).trim(), !!warning);
     el("refresh").focus();
   });
 });

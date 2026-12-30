@@ -77,7 +77,7 @@ CHAT_PERMISSIONS_PATH = "/v1/settings/workspace-permissions"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
 SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {library_ui.SESSIONS, library_ui.SOURCE, "/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/history", "/v1/tool-library/restore"}
-CHAT_COOKIE_PATHS = {"/v1/settings/first-setup", "/v1/settings/lab", "/v1/friends", CHAT_GENERAL_SETTINGS_PATH+"/storage", *LIBRARY_PATHS, "/v1/improvements", "/v1/skills/export", CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit",
+CHAT_COOKIE_PATHS = {CHAT_GENERAL_SETTINGS_PATH + "/network", "/v1/settings/first-setup", "/v1/settings/lab", "/v1/friends", CHAT_GENERAL_SETTINGS_PATH+"/storage", *LIBRARY_PATHS, "/v1/improvements", "/v1/skills/export", CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit",
                      CHAT_MEMORY_PATH, MEMORY_LANGUAGE_PATH, CHAT_PERMISSIONS_PATH, CHAT_TOOL_APPROVAL_PATH,
                      "/v1/backend-usage", "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/claude/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
@@ -715,6 +715,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     codex = backend or Codex()
     antigravity = antigravity or Antigravity()
     service = Gateway(db, codex, antigravity, sheets_mcp=sheets_mcp)
+    from . import network_settings
+    from .backend_lifecycle import WorkerPolicy
+    workers = WorkerPolicy(service, os.getenv("KEY_RUNNER_CONTROL_SOCKET"))
     web_login = WebLogin(db)
     rates = defaultdict(deque)
 
@@ -739,11 +742,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         db.optimize_wake=asyncio.Event()
         optimizer=asyncio.create_task(tool_optimization.worker(service))
         from . import key_runner
-        runner_socket = os.getenv("KEY_RUNNER_CONTROL_SOCKET")
+        runner_socket = workers.path
+        worker_sync = asyncio.create_task(workers.run()) if runner_socket else None
         controller_sync = asyncio.create_task(key_runner.reconcile(db, runner_socket)) if runner_socket else None
         try:
             yield
         finally:
+            if worker_sync is not None:
+                worker_sync.cancel()
+                await asyncio.gather(worker_sync, return_exceptions=True)
             if controller_sync is not None:
                 controller_sync.cancel()
                 await asyncio.gather(controller_sync, return_exceptions=True)
@@ -1244,6 +1251,13 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("invalid_document_content", 422)
         return text
 
+    async def sync_workers(result):
+        # No Docker I/O inside a key transaction. The saved key remains valid on failure.
+        await workers.apply()
+        if workers.states:
+            result["worker_states"] = workers.states
+        return result
+
     @app.post("/v1/admin/keys", status_code=201)
     async def create_key(request: Request, body: KeySpec, _=ConsoleAdmin):
         async with db.tx():
@@ -1253,7 +1267,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             created = await key_row(owner_id)
         if "authorization" in request.headers:
             created["token"] = token
-        return created
+        return await sync_workers(created)
 
     @app.post("/v1/admin/keys/{owner_id}/runner/restart", status_code=202)
     async def restart_key_runner(owner_id: str, _=ConsoleAdmin):
@@ -1301,7 +1315,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 service.classifiers.discard_owner(owner_id)
             if "default_instructions" in body.model_fields_set:
                 db.general_context.write_instructions(owner_id, resolve_instructions(body.default_instructions, owner_id) or "")
-            return await key_row(owner_id)
+            edited = await key_row(owner_id)
+        return await sync_workers(edited)
 
     @app.patch("/v1/admin/keys/{owner_id}/instructions")
     async def edit_key_instructions(owner_id: str, body: KeyInstructionsEdit, _=ConsoleAdmin):
@@ -2085,12 +2100,32 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 (who["owner_id"], body.attachment_limit_mib))
         return body
 
+    @app.get(CHAT_GENERAL_SETTINGS_PATH + "/network")
+    async def get_network(who=Owner):
+        if who["role"] != "operator":
+            raise ApiError("operator_required", 403)
+        return network_settings.read(db.path)
+
+    @app.put(CHAT_GENERAL_SETTINGS_PATH + "/network")
+    async def set_network(body: dict, who=Owner):
+        if who["role"] != "operator":
+            raise ApiError("operator_required", 403)
+        try:
+            settings = network_settings.save(db.path, body)
+        except ValueError as exc:
+            raise ApiError("invalid_network_address", 422) from exc
+        await workers.apply()
+        return {**settings, "runner_synced": bool(workers.states) and "unknown" not in workers.states.values()}
+
     @app.get(CHAT_GENERAL_SETTINGS_PATH)
     async def get_general_settings(who=Owner):
         async with db.lock:
             if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
                 raise ApiError("invalid_api_key", 401)
-            return await general_settings_view(who["owner_id"])
+            view = await general_settings_view(who["owner_id"])
+            if who["role"] == "operator":
+                view["manage_network"] = True
+            return view
 
     @app.put(CHAT_GENERAL_SETTINGS_PATH)
     async def put_general_settings(body: GeneralSettingsEdit, who=Owner):
@@ -2125,7 +2160,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             )
             if update_aux:
                 service.classifiers.discard_intent(who["owner_id"])
-            return await general_settings_view(who["owner_id"])
+            view = await general_settings_view(who["owner_id"])
+            if who["role"] == "operator":
+                view["manage_network"] = True
+            return view
 
     @app.get(CHAT_TOOL_APPROVAL_PATH)
     async def get_tool_approval_settings(scope: Literal["tool"] | None = None,
@@ -2251,7 +2289,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not await revoke(db, owner_id):
                 raise ApiError("key_sessions_busy", 409)
             service.classifiers.discard_owner(owner_id)
-            return {"owner_id": owner_id, "status": "deleted", "enabled": False}
+        return await sync_workers({"owner_id": owner_id, "status": "deleted", "enabled": False})
 
     async def target_client_row(owner_id: str):
         row = await db.one("""

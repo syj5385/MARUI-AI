@@ -28,6 +28,7 @@ SDK_BOUNDARY = (
     "In general chats choose Python or Node.js JavaScript yourself from requirements, dependencies and runtime. "
     "Set language=python or javascript. JS: export async function run(args) or run(job,operation); await operation(name,args). "
     "General chats need no Ubuntu connection for development. For missing dependencies collect packages={pip:[],npm:[],apt:[]} with pinned versions where possible. "
+    "The controller supplies package mirrors and proxy settings. Report installation failures without changing sources or disabling TLS checks. "
     "Use one installation plan per tool. Direct dependency changes require approval. Never install outside this process. "
     "In live chat and Plan steps, the host shows each approval card for up to 5 minutes. Wait for its result. "
     "The Runner keeps the newest pip/npm/apt image per Gateway key. An evicted combination requires package installation approval again. "

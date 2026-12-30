@@ -4,6 +4,22 @@
 
 ## 2026-12-30 (KST)
 
+### Caddy proxy bypass and LAN binding
+
+- Caddy bypasses forward proxies for Gateway and loopback. HTTPS now uses the same optional host binding as direct HTTP. The example site accepts localhost and the selected IPv4 address.
+- Verified Compose resolution and HTTPS routing to a test upstream over loopback with a deliberately unreachable proxy. Physical LAN access and custom certificates remain untested. Agent permissions and tools are unchanged.
+
+### Automatic AppArmor profile selection
+
+- Setup and repair now select ABI 3.0 or 4.0 from the installed AppArmor parser. No manual edits are required on Ubuntu 22.04. The installer checks the temporary Gateway profile before replacing the installed file.
+- Ubuntu 22.04 (3.0.4) and 24.04 (4.0.1) containers parsed the Gateway and Runner profiles. Host kernel enforcement and live inference were not tested. No changes to agent instructions, bootstrap files or tool permissions were required.
+
+### Ubuntu deployment, shared workers and operator network settings
+
+- Added optional CA and registry settings for builds, workers and runner jobs. The standalone Antigravity service now builds from the main Dockerfile.
+- Key changes start or stop installed workers according to the combined grants of all active keys. Authentication volumes remain intact.
+- Web and Android native operators can save a shared proxy and Python, Docker and npm endpoints. See [deployment instructions](docs/ubuntu-proxy.md) for timing and host requirements.
+
 ### 의도칩 접기와 펼치기
 
 - 칩 위쪽에는 해시태그와 시간이, 아래에는 한 줄 제목이 표시됩니다. 왼쪽 ＋·−, 제목 또는 오른쪽 화살표를 누르면 전체 제목과 원문을 펼치거나 접을 수 있습니다. 펼친 칩 오른쪽 아래에 원문 복사, 다시 보내기, 편집 버튼이 나타납니다. 시간·해시태그·여백을 누르면 원문과 별개로 답변과 후속 대화를 접거나 펼칩니다. 기존 테마와 칩 배경색은 유지됩니다.

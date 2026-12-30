@@ -1,0 +1,28 @@
+# Load after compose.antigravity.yaml and compose.proxy.yaml.
+x-build: &proxy-build
+  secrets: [host_ca]
+  args: &proxy-env
+    HTTP_PROXY: ${GATEWAY_HTTP_PROXY:-}
+    HTTPS_PROXY: ${GATEWAY_HTTPS_PROXY:-}
+    NO_PROXY: ${GATEWAY_NO_PROXY:-localhost,127.0.0.1,::1,gateway,sheets-mcp}
+    http_proxy: ${GATEWAY_HTTP_PROXY:-}
+    https_proxy: ${GATEWAY_HTTPS_PROXY:-}
+    no_proxy: ${GATEWAY_NO_PROXY:-localhost,127.0.0.1,::1,gateway,sheets-mcp}
+
+x-client: &client
+  build: *proxy-build
+  volumes:
+    - type: bind
+      source: ${HOST_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+      target: /etc/ssl/certs/ca-certificates.crt
+      read_only: true
+      bind:
+        create_host_path: false
+  environment: &client-env
+    SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+    REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+    NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+    <<: *proxy-env
+
+services:
+  antigravity: *client

@@ -275,6 +275,17 @@ class Codex:
         self.catalog_until = 0
         self.policy_retry_at = 0
 
+    async def worker_changed(self):
+        """Discard the old socket and backoff after an intentional worker transition."""
+        if not self.socket_path:
+            return
+        async with self.lock:
+            await self.stop()
+            self.connection = None
+            self.restarts = self.retry_at = self.policy_retry_at = 0
+            self.loaded.clear()
+            self.catalog_until = 0
+
     async def verify_isolation(self):
         if self.test:
             return True

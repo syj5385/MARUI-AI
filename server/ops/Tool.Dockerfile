@@ -1,5 +1,6 @@
+ARG IMAGE_PREFIX=
 ARG RUNNER_BASE=llm-gateway-key-runner:bounded
-FROM node:22-bookworm-slim AS node
+FROM ${IMAGE_PREFIX}node:22-bookworm-slim AS node
 FROM ${RUNNER_BASE}
 USER root
 COPY --from=node /usr/local/bin/node /usr/local/bin/node

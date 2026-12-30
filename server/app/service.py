@@ -905,7 +905,7 @@ class Gateway:
         """Read only prior turns. Selected memory and all permissions stay on the main path."""
         from .schedules import recent_notifications
         started = time.monotonic()
-        if self.codex.connection is None and self.codex.live:
+        if turn.get("backend") == "codex" and self.codex.connection is None and self.codex.live:
             try:
                 await self.codex.get()
             except BackendError:

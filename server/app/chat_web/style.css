@@ -3662,3 +3662,8 @@ dialog.preview-viewer.html-preview:not(.is-full) > .preview-body { overflow:visi
  .intent-recovery .intent-delete {opacity:0}
  .intent-card:hover .intent-delete,.intent-recovery:focus-within .intent-delete {opacity:1}
 }
+
+#network-editor:not([hidden]) { display: grid; gap: 14px; min-width: 0; }
+#network-editor label { display: grid; min-width: 0; gap: 6px; }
+#network-editor input { width: 100%; min-width: 0; box-sizing: border-box; }
+#network-open[aria-expanded="true"] .row-chevron { transform: rotate(90deg); }

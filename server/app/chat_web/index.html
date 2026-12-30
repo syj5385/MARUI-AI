@@ -785,7 +785,22 @@
       <section id="common-settings-panel" class="settings-panel" aria-labelledby="common-settings-nav" hidden>
         <div class="card-list">
           <button type="button" class="settings-nav-item list-row" id="account-storage"><span>저장공간 관리</span><span class="row-chevron" aria-hidden="true">›</span></button>
+          <button type="button" class="settings-nav-item list-row" id="network-open" aria-expanded="false" aria-controls="network-editor" hidden><span>프록시 및 패키지 저장소</span><span class="row-chevron" aria-hidden="true">›</span></button>
         </div>
+        <section class="card" id="network-editor" aria-labelledby="network-title" hidden>
+          <h3 id="network-title" class="common-section-title">서버 공통 네트워크 설정</h3>
+          <p class="muted">모든 키에 적용됩니다. 인증 정보 없이 주소만 입력하세요. 비워 두면 배포 기본값을 사용합니다.</p>
+          <label>프록시 주소<input id="network-proxy" placeholder="http://proxy.example:8080" maxlength="512" autocomplete="off" spellcheck="false"></label>
+          <label>Python 패키지 저장소<input id="network-pypi" placeholder="https://mirror.example/pypi/simple/" maxlength="512" autocomplete="off" spellcheck="false"></label>
+          <label>Docker 레지스트리 경로<input id="network-docker" placeholder="mirror.example/dockerhub/library/" maxlength="512" autocomplete="off" spellcheck="false"></label>
+          <label>npm 레지스트리<input id="network-npm" placeholder="https://mirror.example/npm/" maxlength="512" autocomplete="off" spellcheck="false"></label>
+          <p class="muted">새 러너 작업과 패키지 설치에 적용됩니다. 서비스 프록시와 이미지 변경은 다음 호스트 빌드·재배포 때 반영됩니다.</p>
+          <div class="decision-actions">
+            <button type="button" class="plain-button" id="network-cancel">취소</button>
+            <button type="button" class="btn-primary" id="network-save">저장</button>
+          </div>
+          <p id="network-feedback" class="feedback" role="status" hidden></p>
+        </section>
         <section class="card common-settings-section" aria-labelledby="common-default-model-heading">
           <h3 id="common-default-model-heading" class="common-section-title">기본 모델</h3>
           <div class="model-channels">
