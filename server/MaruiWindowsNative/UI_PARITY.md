@@ -400,3 +400,5 @@ The 116 explicit `new Page(` sites below include repeated entry points and dynam
 - Phase 3 · D01–D03/D06–D10/D14, E03/E05. Added three Android shortcuts, per-key labels, quota display, session fork, queue commands, attachment folding and follow-up editing. Previous favorite text remains readable. WPF cross-build passed. Verify live quotas, queued turns and IME input.
 
 - Phase 4 · C01/C08–C10, K04–K08. Matched Android aspect ratio, tag save versus membership apply, sent and received tabs, admin profile link and shared roles. Added overlay tests. Cross-build passed. Two-account verification is pending.
+
+- Phase 5 · D16–D17, F02–F06/F08–F11. Added plan review, job questions and results, expired link review, per-action input validation, revision-aware card state and separate downloads. Cross-build passed. Live card execution, capture exclusion and external writes remain unverified.

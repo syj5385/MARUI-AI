@@ -59,13 +59,15 @@ public sealed class ApprovalCardControl : Border
             var turnId = Str(source, "turn_id", Str(turn, "turn_id"));
             var approvalId = Str(approval, "id", Str(approval, "approval_id"));
             var path = $"{GatewayClient.SessionsPath}/{sid}/turns/{turnId}/approvals/{approvalId}";
-            async Task Decide(string decision)
+            async Task Decide(string decision, JsonObject? fields = null)
             {
                 if (!actions.IsEnabled) return;
                 actions.IsEnabled = false;
                 try
                 {
-                    await gateway.PostAsync(path, Obj("decision", decision));
+                    var request = fields ?? new JsonObject();
+                    request["decision"] = decision;
+                    await gateway.PostAsync(path, request);
                     notify("승인 응답을 전달했습니다.");
                     refreshTurn();
                 }
@@ -76,9 +78,58 @@ public sealed class ApprovalCardControl : Border
             }
             bool time = Str(approval, "scope") == "time_extension";
             bool vault = approval["vault_review"] is JsonObject;
+            var details = new Expander { Header = "기술 정보", Foreground = ThemeManager.ToBrush(t.TextMuted),
+                Content = new TextBlock { Text = approval.ToString(), TextWrapping = TextWrapping.Wrap } };
+            stack.Children.Add(details);
             actions.Children.Add(MakePlainAction(time ? "종료" : "거절", t.Danger, () => _ = Decide("deny")));
-            actions.Children.Add(MakePlainAction(time ? "10분 연장" : vault ? "재승인하고 계속" : "이번만 허용",
-                t.Primary, () => _ = Decide(time ? "extend_time" : vault ? "vault_renew" : "allow")));
+            void Offer(string label, string decision) =>
+                actions.Children.Add(MakePlainAction(label, t.Primary, () => _ = Decide(decision)));
+            if (time) Offer("10분 연장", "extend_time");
+            else if (vault) Offer("재승인하고 계속", "vault_renew");
+            else if (approval["collision"] is JsonObject collision)
+            {
+                var name = new TextBox { MaxLength = 48, ToolTip = "새 도구 이름" };
+                stack.Children.Add(name);
+                actions.Children.Add(MakePlainAction("새 이름으로 설치", t.Primary, () =>
+                {
+                    if (System.Text.RegularExpressions.Regex.IsMatch(name.Text.Trim(), "^[a-z][a-z0-9_]{0,47}$"))
+                        _ = Decide("rename", Obj("name", name.Text.Trim()));
+                    else notify("영문 소문자로 시작하는 소문자·숫자·밑줄 1~48자를 입력하세요.");
+                }));
+                if (Bool(collision, "replace"))
+                    actions.Children.Add(MakePlainAction("기존 스킬 교체 후 설치", t.Danger, () =>
+                    {
+                        if (MaruiDialog.Show("기존 스킬을 교체할까요?", "교체", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                            _ = Decide("replace");
+                    }));
+            }
+            else if (approval["skill_choices"] is JsonArray)
+            {
+                var selected = new HashSet<string>();
+                foreach (var item in Rows(approval, "skill_choices"))
+                {
+                    var id = Str(item, "id");
+                    var check = new CheckBox { Content = Str(item, "name"), Style = (Style)FindResource("ToggleSwitchStyle") };
+                    check.Click += (_, _) => { if (check.IsChecked == true) selected.Add(id); else selected.Remove(id); };
+                    stack.Children.Add(check);
+                }
+                actions.Children.Add(MakePlainAction("선택한 스킬 수정 허용", t.Primary, () =>
+                {
+                    if (selected.Count == 0) notify("수정을 허용할 스킬을 선택하세요.");
+                    else _ = Decide("skill_choices", Obj("skills", selected.ToArray()));
+                }));
+            }
+            else
+            {
+                if (!Bool(approval, "temporary_secret") && approval["temporary_secret"] is not JsonObject)
+                {
+                    if (Bool(approval, "repeat_read")) Offer("이번 요청에서 같은 조회 계속 허용", "read_turn");
+                    if (!Bool(approval, "single_use") && Str(approval, "scope") is not ("general" or "general_other"))
+                        Offer("이번 요청에서 계속 허용", "allow_turn");
+                }
+                Offer(approval["packages"] is not null ? "전체 설치 승인" : approval["skill_edit"] is not null ?
+                    "이 세션에서 수정 허용" : "이번만 허용", "allow");
+            }
             stack.Children.Add(actions);
         }
         else

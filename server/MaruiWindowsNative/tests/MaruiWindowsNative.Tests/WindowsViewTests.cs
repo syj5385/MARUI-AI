@@ -39,6 +39,7 @@ public class WindowsViewTests
             {
                 "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
+                "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
                 "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
                 "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
@@ -150,6 +151,7 @@ public class WindowsViewTests
                 Flush();
                 var answers = Find<RichTextBox>(chat).Where(r => r.IsVisible && r.ActualHeight > 0)
                     .Select(r => new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim()).ToList();
+                Assert.Contains(Find<Button>(chat), b => Equals(b.Content, "결과 보기"));
                 Assert.Contains("저장된 답변", answers);
                 Assert.Contains("완료된 답변", answers);
             }

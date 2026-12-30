@@ -148,6 +148,7 @@ public partial class ChatPaneControl : UserControl
         _collapsedTopics.Clear();
         _turns.Clear();
         _workHistoryByTurn.Clear();
+        _jobs.Clear();
         _currentSession = new JsonObject();
         _sessionDrafts.Clear();
         _homeSetup = new();
@@ -207,6 +208,7 @@ public partial class ChatPaneControl : UserControl
             StopAllStreams();
             DisposeCards();
             _turns.Clear();
+            _jobs.Clear();
             TranscriptHost.Children.Clear();
             _workHistoryByTurn.Clear();
             _queuedMessages.Clear();
@@ -238,6 +240,14 @@ public partial class ChatPaneControl : UserControl
             var history = await ConversationData.HistoryAsync(gateway, sessionId, session);
             if (gen != _loadGeneration) return;
 
+            var jobs = new List<JsonObject>();
+            if (session["shared"] is null)
+            {
+                try { jobs = Rows(await gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}/tool-jobs"), "jobs"); }
+                catch (Exception ex) { if (gen == _loadGeneration) NoticeRequested?.Invoke("작업 조회 실패: " + ex.Message); }
+            }
+            if (gen != _loadGeneration) return;
+            _jobs = jobs;
             SwitchDraft(sessionId);
             _currentSession = session;
             bool isShared = session["shared"] is JsonObject;
@@ -1166,14 +1176,14 @@ public partial class ChatPaneControl : UserControl
         foreach (var art in artifacts)
         {
             var previewKind = Str(art, "preview");
-            if (previewKind == "interactive")
+            if (previewKind == "interactive" && !Bool(art, "inline"))
                 cards.Children.Add(new ArtifactActions(_app.Gateway, _app.Theme, Str(art, "url")));
             if (previewKind is "html" or "ui" || (previewKind == "interactive" && Bool(art, "preview_has_html")))
             {
                 var key = (tid, Str(art, "url"), cardIndex++);
                 if (!_htmlCards.TryGetValue(key, out var htmlCard))
                 {
-                    htmlCard = new HtmlCardControl(_app.Gateway, _app.Theme, art, downloadFiles);
+                    htmlCard = new HtmlCardControl(_app.Gateway, _app.Theme, art, cardIndex == 1 ? downloadFiles : null);
                     htmlCard.NoticeRequested += msg => NoticeRequested?.Invoke(msg);
                     _htmlCards.Add(key, htmlCard);
                 }
@@ -1200,6 +1210,8 @@ public partial class ChatPaneControl : UserControl
         foreach (var img in Rows(output, "images"))
             cards.Children.Add(BuildImageThumbnail(img, maxWidth * 0.65));
 
+        if (cardIndex == 0 && downloadFiles.Count > 0) AddDownloads(cards, downloadFiles);
+        AddTurnActions(cards, turn);
         // Approval cards
         foreach (var appr in Rows(turn, "approvals"))
         {
