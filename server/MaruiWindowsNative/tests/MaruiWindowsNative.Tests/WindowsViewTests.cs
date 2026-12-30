@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MaruiWindowsNative.App.Controls;
 using MaruiWindowsNative.App.Platform;
@@ -42,6 +43,19 @@ public class WindowsViewTests
                 "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
                 "/v1/settings/general/runner/storage" => """{"channels":{"general":true},"enabled":true,"manage":true,"capacity":{"total":2048,"used":1024,"free":1024}}""",
                 "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
+                "/v1/sessions/thread" => """{"session_id":"thread"}""",
+                "/v1/sessions/thread/tool-jobs" => """{"jobs":[]}""",
+                "/v1/sessions/thread/history" => """
+                    {"data":[
+                      {"turn_id":"root","status":"completed","intent_chip":{"title":"일정 확인","keywords":["오늘","오후"]},
+                       "input":{"content":"일정 알려줘"},"message":{"content":"회의는 2시입니다."},
+                       "token_totals":{"input_tokens":1000,"output_tokens":55},
+                       "token_details":{"total":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":55},
+                         "main":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":55,"model_calls":1,"reasoning_output_tokens":5},"models":["Luna"]}},
+                      {"turn_id":"reply","intent_parent":"root","status":"completed","created_at":"2026-12-28T15:15:00Z",
+                       "input":{"content":"회의 장소와 준비물도 알려줘."},"message":{"content":"회의실에서 진행합니다. 노트북을 준비하세요."}}
+                    ]}
+                    """,
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
                 "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
@@ -76,6 +90,31 @@ public class WindowsViewTests
         await result.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
+    // Only render the synthetic fixture subtree, never the desktop or an account window.
+    private static void Snapshot(FrameworkElement fixture, string name)
+    {
+        var directory = Environment.GetEnvironmentVariable("MARUI_UI_SNAPSHOTS");
+        if (string.IsNullOrWhiteSpace(directory)) return;
+        Directory.CreateDirectory(directory);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(fixture.ActualWidth), (int)Math.Ceiling(fixture.ActualHeight),
+            96, 96, PixelFormats.Pbgra32);
+        // The fixture is arranged at the origin inside a Viewbox, independent of the runner desktop.
+        bitmap.Render(fixture);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(Path.Combine(directory, name + ".png"));
+        encoder.Save(stream);
+        if (fixture is Grid or SessionDrawerControl)
+        {
+            var pixel = new byte[4];
+            foreach (var (x, y) in new[] { (1, 1), (bitmap.PixelWidth - 2, bitmap.PixelHeight - 2) })
+            {
+                bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                Assert.True(pixel[3] == 255, $"{name} clipped at {x},{y}");
+            }
+        }
+    }
+
     private static void CheckViews()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -100,8 +139,9 @@ public class WindowsViewTests
         var combo = new ComboBox { Items = { "Original", "의도 칩" }, SelectedIndex = 0, Width = 220 };
         var panel = new DockPanel();
         DockPanel.SetDock(combo, Dock.Top);
-        panel.Children.Add(combo);
+        // Dock the drawer first so its snapshot starts at (0, 0), above the combo's offset.
         panel.Children.Add(drawer);
+        panel.Children.Add(combo);
         panel.Children.Add(chat);
         var window = new Window { Content = panel, Width = 1030, Height = 720, ShowInTaskbar = false };
         try
@@ -124,6 +164,11 @@ public class WindowsViewTests
             foreach (string name in new[] { "대화 세션", "고정된 세션", "고정 대화", "열림", "태그", "여행", "친구", "일반 세션" })
                 Assert.Contains(name, labels);
             Assert.Single(labels, x => x == "고정 대화");
+            var entry = Find<Button>(drawer).Single(b => Equals(b.ToolTip, "설정"));
+            Assert.InRange(entry.ActualWidth, 60d, 159d);
+            Assert.True(entry.ActualHeight >= 44);
+            Assert.True(entry.TranslatePoint(new Point(), drawer).X < 20);
+            Snapshot(drawer, "drawer");
             var folder = Find<Button>(drawer).First(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith("여행 "));
             folder.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Flush();
@@ -243,9 +288,66 @@ public class WindowsViewTests
             Flush();
             Assert.Contains(Find<Border>(menu), b => b.CornerRadius.TopLeft == 14);
             menu.IsOpen = false;
-            var settings = new SettingsWindow(app, new()) { Owner = window, ShowInTaskbar = false };
-            settings.Show();
+            var surface = new Grid { Background = Brushes.White, Width = 390, Height = 844,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+            // A hosted Windows worker can have less than 844 DIPs of vertical space.
+            // Arrange the content at its requested logical size and scale only the outer host.
+            window.Content = new Viewbox { Child = surface, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+            var thread = new ChatPaneControl(app);
+            surface.Children.Add(thread);
             Flush();
+            var loading = thread.OpenSessionAsync("thread");
+            Flush();
+            Assert.True(loading.IsCompletedSuccessfully);
+            var question = Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘.");
+            var request = Assert.IsType<StackPanel>(question.Parent);
+            var rail = Assert.IsType<Border>(request.Parent);
+            Assert.True(question.IsVisible && question.IsReadOnly && question.ActualHeight > 0);
+            Assert.Equal(FontWeights.Bold, question.FontWeight);
+            Assert.Equal((double)prefs.CardFontSize, question.FontSize);
+            Assert.Equal(2d, rail.BorderThickness.Left);
+            Assert.Equal(rail.Padding.Left + rail.BorderThickness.Left, rail.Padding.Right);
+            var author = Find<TextBlock>(request).Single(t => t.Text == "나");
+            Assert.True(question.TranslatePoint(new Point(), request).Y > author.TranslatePoint(new Point(), request).Y);
+            Assert.Contains(Find<TextBlock>(request), t => t.Text == "00:15");
+            Assert.Contains(Find<Button>(request), b => Equals(b.ToolTip, "복사"));
+            var usage = Find<Button>(thread).Single(b => Equals(b.ToolTip, "토큰 사용량 펼치기"));
+            var line = Assert.IsType<TextBlock>(usage.Content);
+            Assert.Equal("✓ 작업 · 완료 [↓ 55 / ↑ 100 / C 900]", line.Text);
+            Snapshot(surface, "thread-390");
+            ClickChip(usage);
+            Assert.Contains("총 토큰 1,055", line.Text);
+            Assert.Same(window, Window.GetWindow(line));
+            Snapshot(surface, "tokens-390");
+            ClickChip(usage);
+            Assert.DoesNotContain("총 토큰", line.Text);
+            using var trays = new TrayNotificationPresenter();
+            using var notifications = new BackgroundNotificationService(gateway, new DpapiKeyStore(root.FullName), prefs, trays);
+            typeof(DesktopApp).GetProperty("Notifications")!.SetValue(app, notifications);
+            var settings = new SettingsPanel(app, new());
+            thread.IsEnabled = false;
+            surface.Children.Add(settings);
+            Flush();
+            Snapshot(surface, "settings-390");
+            surface.Width = 640;
+            Flush();
+            Assert.Equal(640d, settings.Surface.ActualWidth);
+            surface.Width = 641;
+            Flush();
+            Assert.Equal(600d, settings.Surface.ActualWidth);
+            surface.Width = 900;
+            surface.Height = 600;
+            Flush();
+            Assert.Same(window, Window.GetWindow(settings));
+            Assert.Equal(600d, settings.Surface.ActualWidth);
+            Assert.Equal(510d, settings.Surface.ActualHeight);
+            Snapshot(surface, "settings-900");
+            Assert.Equal(20d, settings.Surface.CornerRadius.TopLeft);
+            surface.Width = 390;
+            Flush();
+            Assert.Equal(390d, settings.Surface.ActualWidth);
+            Assert.Equal(600d, settings.Surface.ActualHeight);
+            Assert.Equal(0d, settings.Surface.CornerRadius.TopLeft);
             void Visit(string menu, params string[] labels)
             {
                 var row = Find<Button>(settings).Single(b => b.Content is DockPanel d && d.Children.OfType<TextBlock>().Any(l => l.Text == menu));
@@ -253,6 +355,22 @@ public class WindowsViewTests
                 Flush();
                 var visible = Find<TextBlock>(settings).Select(t => t.Text).Concat(Find<Button>(settings).Select(b => b.Content as string)).ToList();
                 foreach (var label in labels) Assert.Contains(label, visible);
+                Assert.Same(window, Window.GetWindow(settings));
+                Assert.Single(app.Windows.OfType<Window>(), w => w.IsVisible);
+                var file = menu switch
+                {
+                    "Task Runner" => "task-runner", "Secret 및 Key" => "vault", "스킬 라이브러리" => "skills",
+                    "예약 및 자동 메시지" => "schedule", "알림 설정" => "notifications", _ => "unknown"
+                };
+                surface.Height = 844;
+                Flush();
+                Snapshot(surface, file + "-390");
+                surface.Width = 900;
+                surface.Height = 600;
+                Flush();
+                Snapshot(surface, file + "-900");
+                surface.Width = 390;
+                Flush();
                 if (menu == "예약 및 자동 메시지")
                 {
                     Find<Button>(settings).Single(b => Equals(b.Content, "예약 관리")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -269,7 +387,18 @@ public class WindowsViewTests
             Visit("Secret 및 Key", "비밀값 목록", "도구 연결 관리", "사용 현황", "연습 계정");
             Visit("Task Runner", "상태 보기", "접속 채널", "워크스페이스", "휴지통");
             Visit("예약 및 자동 메시지", "예약 관리", "실행 설정", "예약 실행 내역", "Gateway 실행 기록");
-            settings.Close();
+            Visit("알림 설정", "마루이 트레이 알림", "알림 조건");
+            bool closed = false;
+            settings.CloseRequested += () => closed = true;
+            settings.Back();
+            Assert.True(closed);
+            surface.Children.Remove(settings);
+            surface.Width = 900;
+            thread.IsEnabled = true;
+            Flush();
+            Snapshot(surface, "thread-900");
+            Assert.Same(question, Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘."));
+            surface.Children.Clear();
             CheckTrayNotifications(app, theme, Flush);
         }
         finally

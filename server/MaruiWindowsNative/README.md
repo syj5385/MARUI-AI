@@ -30,6 +30,9 @@
 
 ## Settings and files
 
+- Settings opens inside the chat window. Narrow layouts use the entire content area. Larger layouts show a centered card. Esc returns one level and the close icon dismisses settings.
+- Select a completed answer’s token summary to expand input, cache, output and reasoning counts in place. Cached input and reasoning output are included in their respective totals. Follow-up questions show the author, time and copy action above the bold request.
+
 - In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
 - Open 대화 세션 → 기억문서, select a document and use 편집 to open its source. Saving uses the loaded revision. Reload after a conflict.
 - In 저장공간 관리, review session sizes before clearing attachments. The operator-only 프록시 및 패키지 저장소 page affects all keys. Enter addresses without credentials.

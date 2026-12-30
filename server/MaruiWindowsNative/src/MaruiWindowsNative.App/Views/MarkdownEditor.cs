@@ -7,31 +7,15 @@ namespace MaruiWindowsNative.App.Views;
 /// <summary>
 /// Full-screen / large Markdown & long-text editor (per AGENTS.md: 긴 텍스트 편집).
 /// </summary>
-public sealed class MarkdownEditorWindow : Window
+public sealed class MarkdownEditor : UserControl
 {
     public string? SavedContent { get; private set; }
 
-    public MarkdownEditorWindow(ThemeManager theme, string title, string initialContent, Func<string, Task> onSave, bool protectCapture = false)
+    public MarkdownEditor(ThemeManager theme, string initialContent, Func<string, Task> onSave, Action<bool> finish)
     {
-        Title = title;
-        WindowState = WindowState.Maximized;
-        Width = 860;
-        Height = 680;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = ThemeManager.ToBrush(theme.Current.BgBase);
 
         var dock = new DockPanel { Margin = new Thickness(16) };
-
-        var header = new TextBlock
-        {
-            Text = title,
-            FontSize = 16,
-            FontWeight = FontWeights.Bold,
-            Foreground = ThemeManager.ToBrush(theme.Current.TextMain),
-            Margin = new Thickness(0, 0, 0, 10)
-        };
-        DockPanel.SetDock(header, Dock.Top);
-        dock.Children.Add(header);
 
         var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
         var status = new TextBlock
@@ -69,29 +53,39 @@ public sealed class MarkdownEditorWindow : Window
         dock.Children.Add(editor);
         Content = dock;
 
-        cancelBtn.Click += (_, _) => Close();
+        cancelBtn.Click += (_, _) => finish(false);
         saveBtn.Click += async (_, _) =>
         {
-            saveBtn.IsEnabled = false;
+            saveBtn.IsEnabled = cancelBtn.IsEnabled = editor.IsEnabled = false;
             status.Text = "저장 중…";
             try
             {
                 await onSave(editor.Text);
                 SavedContent = editor.Text;
-                DialogResult = true;
-                Close();
+                finish(true);
             }
             catch (Exception ex)
             {
                 status.Text = "저장 실패: " + ex.Message;
-                saveBtn.IsEnabled = true;
+                saveBtn.IsEnabled = cancelBtn.IsEnabled = editor.IsEnabled = true;
             }
         };
 
-        if (protectCapture)
+        Loaded += (_, _) => editor.Focus();
+    }
+}
+
+public sealed partial class SettingsPanel
+{
+    private Task<bool> EditDocument(string title, string initial, Func<string, Task> save)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var editor = new MarkdownEditor(_app.Theme, initial, save, saved =>
         {
-            SourceInitialized += (_, _) => CaptureGuard.Protect(this);
-            Closed += (_, _) => CaptureGuard.Release(this);
-        }
+            if (completion.TrySetResult(saved)) PopPage();
+        });
+        editor.Unloaded += (_, _) => completion.TrySetResult(false);
+        PushPage(title, editor);
+        return completion.Task;
     }
 }

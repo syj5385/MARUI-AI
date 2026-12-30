@@ -153,6 +153,7 @@ public partial class ChatPaneControl : UserControl
         _pendingFiles.Clear();
         _followUpDrafts.Clear();
         _expandedOriginals.Clear();
+        _expandedUsage.Clear();
         _collapsedTopics.Clear();
         _turns.Clear();
         _workHistoryByTurn.Clear();
@@ -304,6 +305,7 @@ public partial class ChatPaneControl : UserControl
         DisposeCards(keepHtml: true);
         TranscriptHost.Children.Clear();
         bool intentMode = TopicMode;
+        ChatScroll.Padding = intentMode ? new Thickness(15, 8, 15, 8) : new Thickness(16, 10, 16, 16);
         ShowComposer(_topicOpen);
         RenderTimeline(intentMode);
         RenderQueue();
@@ -643,7 +645,7 @@ public partial class ChatPaneControl : UserControl
             {
                 Width = 1.5, Background = Brushes.Black,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(12, 36, 0, 4)
+                Margin = new Thickness(15, 36, 0, 4)
             };
             topicGrid.Children.Add(rail);
             var mark = new Border
@@ -651,7 +653,7 @@ public partial class ChatPaneControl : UserControl
                 CornerRadius = new CornerRadius(13), Width = 25, Height = 25,
                 BorderThickness = new Thickness(1), BorderBrush = ThemeManager.ToBrush(t.Primary),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 8, 0, 0), IsHitTestVisible = false
+                Margin = new Thickness(4, 8, 0, 0), IsHitTestVisible = false
             };
             topicGrid.Children.Add(mark);
 
@@ -753,33 +755,7 @@ public partial class ChatPaneControl : UserControl
             // Follow-up turns under this topic
             foreach (var fu in group.FollowUps)
             {
-                var fuText = Str(Child(fu, "input"), "content");
-                var fuHeader = new DockPanel();
-                fuHeader.Children.Add(new Border
-                {
-                    CornerRadius = new CornerRadius(6),
-                    Background = ThemeManager.ToBrush(t.BgSubtle),
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Padding = new Thickness(6, 1, 6, 1),
-                    Margin = new Thickness(0, 0, 6, 0),
-                    Child = new TextBlock { Text = "나", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted) }
-                });
-                fuHeader.Children.Add(new TextBlock
-                {
-                    Text = fuText,
-                    TextWrapping = TextWrapping.Wrap,
-                    Foreground = ThemeManager.ToBrush(t.TextMain),
-                    FontSize = _app.Prefs.FontSize * 0.94
-                });
-                answer.Children.Add(new Border
-                {
-                    BorderBrush = Brushes.Black,
-                    BorderThickness = new Thickness(2, 0, 0, 0),
-                    Padding = new Thickness(8, 0, 10, 0),
-                    Margin = new Thickness(0, 6, 0, 2),
-                    Child = fuHeader
-                });
-
+                answer.Children.Add(BuildFollowUpRequest(fu, maxW));
                 if (IntentTimelineGrouper.IsFailed(fu))
                     answer.Children.Add(BuildFailureBar(fu));
                 else
@@ -794,42 +770,96 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
+    private UIElement BuildFollowUpRequest(JsonObject turn, double maxWidth)
+    {
+        var t = _app.Theme.Current;
+        var input = Child(turn, "input");
+        string text = Str(input, "content");
+        var body = new StackPanel();
+        var meta = new DockPanel { Height = 30 };
+        meta.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center,
+            Background = ThemeManager.ToBrush(t.PrimarySoft), Padding = new Thickness(6, 2, 6, 2),
+            Child = new TextBlock { Text = "나", FontSize = 13, FontWeight = FontWeights.Bold,
+                Foreground = ThemeManager.ToBrush(t.ApprovalEmphasis) }
+        });
+        var copy = new Button
+        {
+            Content = AppIcon.Get("copy", 16), Width = 30, Height = 30, Padding = new Thickness(7),
+            Style = (Style)FindResource("PlainIconButtonStyle"), Foreground = ThemeManager.ToBrush(t.ApprovalAction),
+            ToolTip = "복사", IsEnabled = text.Length > 0
+        };
+        System.Windows.Automation.AutomationProperties.SetName(copy, "복사");
+        copy.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(text); NoticeRequested?.Invoke("원문을 복사했습니다."); }
+            catch { NoticeRequested?.Invoke("복사할 수 없습니다."); }
+        };
+        DockPanel.SetDock(copy, Dock.Right);
+        meta.Children.Add(copy);
+        var stamp = DateTimeOffset.TryParse(Str(turn, "created_at"), out var moment)
+            ? moment.ToOffset(TimeSpan.FromHours(9)).ToString("yyyy. M. d. HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "";
+        meta.Children.Add(new TextBlock { Text = stamp.Length > 0 ? stamp[^5..] : "", ToolTip = stamp, FontSize = 13,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        body.Children.Add(meta);
+        if (text.Length > 0)
+            body.Children.Add(new TextBox
+            {
+                Text = text, IsReadOnly = true, IsReadOnlyCaretVisible = false, TextWrapping = TextWrapping.Wrap,
+                BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0),
+                FontWeight = FontWeights.Bold, FontSize = _app.Prefs.CardFontSize, FontFamily = _app.Theme.CurrentFont,
+                Foreground = ThemeManager.ToBrush(t.TextMain), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            });
+        var files = Rows(input, "attachments");
+        foreach (var image in files.Where(f => Str(f, "kind") == "image"))
+            body.Children.Add(BuildImageThumbnail(image, maxWidth * .5));
+        var downloads = files.Where(f => Str(f, "kind") != "image").ToList();
+        if (downloads.Count > 0) AddDownloads(body, downloads);
+        return new Border
+        {
+            BorderBrush = Brushes.Black, BorderThickness = new Thickness(2, 0, 0, 0),
+            Padding = new Thickness(8, 0, 10, 4), Margin = new Thickness(0, 8, 0, 8), Child = body
+        };
+    }
+
     private UIElement BuildFollowUpComposer(string parentTurnId)
     {
         var t = _app.Theme.Current;
         var border = new Border
         {
-            CornerRadius = new CornerRadius(12),
-            BorderBrush = ThemeManager.ToBrush(t.Border),
-            BorderThickness = new Thickness(1),
-            Background = ThemeManager.ToBrush(t.BgSurface),
-            Padding = new Thickness(8, 4, 6, 4),
-            Margin = new Thickness(0, 8, 0, 2)
+            CornerRadius = new CornerRadius(24), BorderBrush = ThemeManager.ToBrush(t.Border),
+            BorderThickness = new Thickness(1), Background = ThemeManager.ToBrush(t.BgSurface),
+            Padding = new Thickness(12, 3, 3, 3), Margin = new Thickness(0, 8, 0, 2)
         };
         var dock = new DockPanel();
         var sendBtn = new Button
         {
-            Content = "보내기",
-            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
-
-            Padding = new Thickness(6, 2, 6, 2)
+            Content = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20),
+                Background = ThemeManager.ToBrush(t.PrimarySoft), Child = AppIcon.Get("send", 20) },
+            Foreground = ThemeManager.ToBrush(t.ApprovalAction), ToolTip = "후속 질문 보내기",
+            Style = (Style)FindResource("PlainIconButtonStyle"), Padding = new Thickness(0), Width = 40, Height = 40
         };
+        System.Windows.Automation.AutomationProperties.SetName(sendBtn, "후속 질문 보내기");
         DockPanel.SetDock(sendBtn, Dock.Right);
-
         var box = new TextBox
         {
             Text = _followUpDrafts.TryGetValue(parentTurnId, out var draft) ? draft : "",
-            BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
-            Foreground = ThemeManager.ToBrush(t.TextMain),
-            FontFamily = _app.Theme.CurrentFont,
-            FontSize = Math.Max(12.5, _app.Prefs.FontSize * 0.9),
-            TextWrapping = TextWrapping.Wrap,
-            AcceptsReturn = true,
-            MinHeight = 46,
-            MaxHeight = 110,
+            BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+            Foreground = ThemeManager.ToBrush(t.TextMain), FontFamily = _app.Theme.CurrentFont,
+            FontSize = _app.Prefs.CardFontSize, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
+            VerticalContentAlignment = VerticalAlignment.Center, MinHeight = 40, MaxHeight = 110,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        var input = new Grid();
+        var hint = new TextBlock { Text = "이어서 질문하세요...", IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMuted),
+            FontSize = box.FontSize, Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed };
+        input.Children.Add(hint);
+        input.Children.Add(box);
+        box.TextChanged += (_, _) => hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         box.TextChanged += (_, _) =>
         {
             if (string.IsNullOrEmpty(box.Text)) _followUpDrafts.Remove(parentTurnId);
@@ -859,7 +889,7 @@ public partial class ChatPaneControl : UserControl
         };
 
         dock.Children.Add(sendBtn);
-        dock.Children.Add(box);
+        dock.Children.Add(input);
         border.Child = dock;
         return border;
     }
@@ -1107,12 +1137,11 @@ public partial class ChatPaneControl : UserControl
         _sizedItems.Add(cards);
         cards.HorizontalAlignment = HorizontalAlignment.Left;
         cards.Width = cards.MaxWidth = maxWidth;
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 8) };
-        brand.Children.Add(new System.Windows.Shapes.Rectangle { Width = 27, Height = 22,
-            OpacityMask = (Brush)FindResource("CatMask"), Fill = ThemeManager.ToBrush(t.TextMain) });
-        brand.Children.Add(new TextBlock { Text = "마루이", FontSize = 14, FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = ThemeManager.ToBrush(t.TextMain) });
-        stack.Children.Add(brand);
+        var source = turn["schedule_result"] is not null ? "예약 실행" :
+            turn["job"] is not null ? "도구 실행" : Str(turn, "context_event");
+        if (source.Length > 0)
+            stack.Children.Add(new TextBlock { Text = source, FontWeight = FontWeights.Bold,
+                Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 8, 0, 8) });
         bool running = IsRunning(turn);
         var output = ConversationData.Message(turn);
         var assistantText = ConversationData.Answer(turn);
@@ -1120,8 +1149,7 @@ public partial class ChatPaneControl : UserControl
             assistantText = sb.ToString();
 
         // Work summary + expandable Work History + Token Usage pill
-        var usage = Child(turn, "usage");
-        var tokenSummary = FormatTokenSummary(usage);
+        var tokenSummary = running ? "" : TurnUsage.Summary(turn);
         var workItems = _workHistoryByTurn.TryGetValue(tid, out var wh) ? wh : ExtractStoredWorkHistory(turn);
 
         if (running || workItems.Count > 0 || !string.IsNullOrEmpty(tokenSummary))
@@ -1153,7 +1181,7 @@ public partial class ChatPaneControl : UserControl
                 };
                 summaryRow.Children.Add(cancelBtn);
             }
-            else if (workItems.Count > 0)
+            else if (workItems.Count > 0 && tokenSummary.Length == 0)
             {
                 summaryRow.Children.Add(new TextBlock
                 {
@@ -1198,18 +1226,38 @@ public partial class ChatPaneControl : UserControl
                 summaryRow.Children.Add(historyToggle);
             }
 
-            if (!string.IsNullOrEmpty(tokenSummary))
+            if (tokenSummary.Length > 0)
             {
-                var tokBtn = new Button
+                var line = new TextBlock
                 {
-                    Content = tokenSummary,
-                    Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
-                    Foreground = ThemeManager.ToBrush(t.TextMuted),
-                    FontSize = Math.Max(11, _app.Prefs.FontSize * 0.78),
-                    Padding = new Thickness(4, 1, 4, 1)
+                    Foreground = ThemeManager.ToBrush(t.SecondarySoftReadable),
+                    FontSize = Math.Max(12, _app.Prefs.CardFontSize * .86), FontFamily = _app.Theme.CurrentFont,
+                    TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left
                 };
-                tokBtn.Click += (_, _) => ShowTokenDetailsDialog(turn, usage);
-                summaryRow.Children.Add(tokBtn);
+                var button = new Button { Content = line, Style = (Style)FindResource("TrayMenuItemStyle"),
+                    Padding = new Thickness(0, 2, 0, 2), HorizontalContentAlignment = HorizontalAlignment.Left };
+                string status = Str(turn, "status") switch
+                {
+                    "completed" when Child(turn, "message")["clarification"] is not null => "• 작업 · 확인 대기",
+                    "completed" => "✓ 작업 · 완료", "cancelled" => "• 작업 · 취소", "timed_out" => "⚠ 작업 · 시간 초과",
+                    _ => "⚠ 작업 · 처리 실패"
+                };
+                if (DateTimeOffset.TryParse(Str(turn, "created_at"), out var start) &&
+                    DateTimeOffset.TryParse(Str(turn, "completed_at"), out var end) && end > start)
+                {
+                    var seconds = Math.Round((end - start).TotalSeconds, MidpointRounding.AwayFromZero);
+                    if (seconds > 0) status += $" ({seconds}초)";
+                }
+                void Draw()
+                {
+                    bool expanded = _expandedUsage.Contains(tid);
+                    line.Text = status + " " + tokenSummary + (expanded ? "\n\n" + TurnUsage.Details(turn) : "");
+                    button.ToolTip = expanded ? "토큰 사용량 접기" : "토큰 사용량 펼치기";
+                    System.Windows.Automation.AutomationProperties.SetName(button, line.Text);
+                }
+                button.Click += (_, _) => { if (!_expandedUsage.Add(tid)) _expandedUsage.Remove(tid); Draw(); };
+                Draw();
+                stack.Children.Add(button);
             }
 
             stack.Children.Add(summaryRow);
@@ -1301,7 +1349,7 @@ public partial class ChatPaneControl : UserControl
         if (!running && !string.IsNullOrWhiteSpace(assistantText))
         {
             var footer = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-            var created = Str(turn, "created_at", Str(turn, "completed_at"));
+            var created = Str(turn, "completed_at");
             if (!string.IsNullOrEmpty(created))
             {
                 footer.Children.Add(new TextBlock
@@ -1386,17 +1434,7 @@ public partial class ChatPaneControl : UserControl
         return border;
     }
 
-    private void ShowTokenDetailsDialog(JsonObject turn, JsonObject usage)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"모델: {Str(turn, "model", Str(_currentSession, "model", "-"))}");
-        sb.AppendLine($"입력 토큰: {Long(usage, "input_tokens"):N0}");
-        sb.AppendLine($"출력 토큰: {Long(usage, "output_tokens"):N0}");
-        long cached = Long(usage, "cached_input_tokens", -1);
-        sb.AppendLine(cached >= 0 ? $"캐시 입력: {cached:N0}" : "캐시 입력: 미집계");
-        sb.AppendLine($"총 토큰: {Long(usage, "total_tokens", Long(usage, "input_tokens") + Long(usage, "output_tokens")):N0}");
-        MaruiDialog.Show(sb.ToString(), "토큰 사용량 상세", MessageBoxButton.OK, MessageBoxImage.Information);
-    }
+    private readonly HashSet<string> _expandedUsage = new(StringComparer.Ordinal);
 
     public Task SendMessageAsync(string text, string? intentParent, string? replyToClarification = null)
         => SendDraftAsync(text, intentParent, replyToClarification, null);
@@ -1642,7 +1680,7 @@ public partial class ChatPaneControl : UserControl
             Row("모델", Str(s, "model"));
             Row("추론 수준", Str(s, "reasoning_effort", "기본값"));
             Row("세션 ID", sid);
-            Row("사용량", FormatTokenSummary(_turns.LastOrDefault(t => t["usage"] is JsonObject)?["usage"] as JsonObject ?? Child(s, "usage")));
+            Row("사용량", TurnUsage.Session(_turns.LastOrDefault(t => t["usage"] is JsonObject)?["usage"] as JsonObject ?? Child(s, "usage")));
             actions.Children.Add(MaruiDialog.Button("이름 변경", async () =>
             {
                 var next = PromptInputDialog("대화 이름 변경", "이름", name);

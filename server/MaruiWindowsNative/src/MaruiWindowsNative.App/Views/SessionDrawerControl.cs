@@ -56,6 +56,8 @@ public sealed class SessionDrawerControl : Border
         var settingsBtn = new Button
         {
             Content = AppIcon.Label("settings", "설정"),
+            HorizontalAlignment = HorizontalAlignment.Left, MinHeight = 44,
+            Padding = new Thickness(10, 6, 10, 6), ToolTip = "설정",
             Style = (Style)Application.Current.FindResource("TrayMenuItemStyle"),
             FontWeight = FontWeights.Bold
         };

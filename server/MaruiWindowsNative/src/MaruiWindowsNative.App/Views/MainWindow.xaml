@@ -229,6 +229,9 @@
                     <!-- Right Calendar Panel -->
                     <ContentPresenter x:Name="CalendarHost" Grid.ColumnSpan="3" HorizontalAlignment="Right" Visibility="Collapsed" />
                 </Grid>
+                <ContentControl x:Name="SettingsHost" Panel.ZIndex="10" Focusable="False"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                Visibility="Collapsed" />
             </Grid>
         </Grid>
     </Border>

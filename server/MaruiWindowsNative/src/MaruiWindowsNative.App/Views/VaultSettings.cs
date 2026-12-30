@@ -8,7 +8,7 @@ using static MaruiWindowsNative.Core.Json.JsonHelpers;
 
 namespace MaruiWindowsNative.App.Views;
 
-public sealed partial class SettingsWindow
+public sealed partial class SettingsPanel
 {
     private void ShowVaultSettings() => VaultTab(0);
 
@@ -110,7 +110,7 @@ public sealed partial class SettingsWindow
     private void SecretEditor(JsonObject? item, Func<JsonObject, Task> submit)
     {
         var form = new StackPanel();
-        var dialog = MaruiDialog.Create(this, item is null ? "비밀값 신규 등록" : "상세 정보 및 수정", form, out var actions);
+        var dialog = MaruiDialog.Create(Host, item is null ? "비밀값 신규 등록" : "상세 정보 및 수정", form, out var actions);
         dialog.SourceInitialized += (_, _) => CaptureGuard.Protect(dialog);
         var label = Field(form, "계정 별칭", Str(item, "label"), 80);
         var category = Field(form, "카테고리", Str(item, "category", "일반"), 48);
@@ -165,7 +165,7 @@ public sealed partial class SettingsWindow
     {
         if (items.Count == 0) { MaruiDialog.Show("먼저 비밀값을 등록하세요."); return; }
         var form = new StackPanel();
-        var dialog = MaruiDialog.Create(this, old is null ? "신규 연결" : "연결 정보 수정", form, out var actions);
+        var dialog = MaruiDialog.Create(Host, old is null ? "신규 연결" : "연결 정보 수정", form, out var actions);
         form.Children.Add(Note(Str(tool, "name") + " · 일반 대화"));
         var account = Select(form, "보관함 항목", items.Select(i => Str(i, "label")), old is null ? 0 : items.FindIndex(i => Str(i, "id") == Str(old, "item")));
         var target = Field(form, "대상 ID", Str(old, "target"));

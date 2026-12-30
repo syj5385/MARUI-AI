@@ -8,7 +8,7 @@ using static MaruiWindowsNative.Core.Json.JsonHelpers;
 
 namespace MaruiWindowsNative.App.Views;
 
-public sealed class FriendsWindow : Window
+public sealed class FriendsPage : UserControl
 {
     private readonly App _app;
     private readonly StackPanel _body;
@@ -18,13 +18,11 @@ public sealed class FriendsWindow : Window
     public event Action<string>? OpenSharedChatRequested;
     public event Action? FriendsChanged;
 
-    public FriendsWindow(App app)
+    public FriendsPage(App app)
     {
         _app = app;
-        Title = "친구 관리";
-        Width = 560;
-        Height = 620;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
         Background = ThemeManager.ToBrush(app.Theme.Current.BgBase);
 
         var root = new StackPanel { Margin = new Thickness(16) };
@@ -140,7 +138,7 @@ public sealed class FriendsWindow : Window
                             await ChangeAsync(() => _app.Gateway.DeleteAsync($"/v1/friends/{Uri.EscapeDataString(fid)}"));
                         }
                     };
-                    open.Click += (_, _) => { if (!string.IsNullOrEmpty(sid)) { Close(); OpenSharedChatRequested?.Invoke(sid); } };
+                    open.Click += (_, _) => { if (!string.IsNullOrEmpty(sid)) OpenSharedChatRequested?.Invoke(sid); };
                     DockPanel.SetDock(del, Dock.Right);
                     DockPanel.SetDock(open, Dock.Right);
                     dock.Children.Add(del);
@@ -227,18 +225,16 @@ public sealed class FriendsWindow : Window
     }
 }
 
-public sealed class ImprovementsWindow : Window
+public sealed class ImprovementsPage : UserControl
 {
     private readonly App _app;
     private readonly StackPanel _listHost;
 
-    public ImprovementsWindow(App app)
+    public ImprovementsPage(App app)
     {
         _app = app;
-        Title = "개선 요구사항";
-        Width = 560;
-        Height = 600;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
         Background = ThemeManager.ToBrush(app.Theme.Current.BgBase);
 
         var dock = new DockPanel { Margin = new Thickness(16) };
@@ -302,7 +298,7 @@ public sealed class ImprovementsWindow : Window
             Width = 460,
             Height = 320,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = this,
+            Owner = Window.GetWindow(this),
             Background = ThemeManager.ToBrush(_app.Theme.Current.BgBase)
         };
         var dock = new DockPanel { Margin = new Thickness(16) };

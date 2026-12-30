@@ -8,7 +8,7 @@ using static MaruiWindowsNative.Core.Json.JsonHelpers;
 
 namespace MaruiWindowsNative.App.Views;
 
-public sealed partial class SettingsWindow
+public sealed partial class SettingsPanel
 {
     public string ToolSession { get; init; } = "";
     public event Action<string>? ToolStarted;
@@ -191,7 +191,7 @@ public sealed partial class SettingsWindow
                         {
                             var inputs = JsonNode.Parse(arguments.Text)?.AsObject() ?? throw new ArgumentException("JSON 객체를 입력하세요.");
                             if (MaruiDialog.Show(title + "\n" + inputs + "\n현재 대화에서 이 도구를 실행할까요?", "실행", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-                            await MaruiDialog.InvokeAsync(this, _app.Gateway, $"{GatewayClient.SessionsPath}/{ToolSession}/tool-jobs",
+                            await MaruiDialog.InvokeAsync(Host, _app.Gateway, $"{GatewayClient.SessionsPath}/{ToolSession}/tool-jobs",
                                 Obj("tool_id", id, "version", row["version"], "arguments", inputs, "request_id", requestId));
                             Close();
                             ToolStarted?.Invoke(ToolSession);
@@ -286,7 +286,7 @@ public sealed partial class SettingsWindow
         if (zip)
         {
             var picker = new Microsoft.Win32.OpenFileDialog { Filter = "ZIP|*.zip" };
-            if (picker.ShowDialog(this) != true) return;
+            if (picker.ShowDialog(Host) != true) return;
             if (new FileInfo(picker.FileName).Length > 600000) throw new IOException("ZIP 크기를 확인하세요.");
             request = Obj("source", "zip", "name", Path.GetFileName(picker.FileName),
                 "archive", Convert.ToBase64String(await File.ReadAllBytesAsync(picker.FileName)));
@@ -341,8 +341,7 @@ public sealed partial class SettingsWindow
                             catch (Exception ex) { MaruiDialog.Show(ex.Message); }
                         return;
                     }
-                    new MarkdownEditorWindow(_app.Theme, path, Str(entry, "content"),
-                        text => { entry["content"] = text; return Task.CompletedTask; }) { Owner = this }.ShowDialog();
+                    _ = EditDocument(path, Str(entry, "content"), text => { entry["content"] = text; return Task.CompletedTask; });
                 }));
                 tree.Children.Add(row);
             }
@@ -353,7 +352,7 @@ public sealed partial class SettingsWindow
         panel.Children.Add(MaruiDialog.Button("파일 추가", () =>
         {
             var path = new TextBox { MaxLength = 180, ToolTip = "파일 경로" };
-            var dialog = MaruiDialog.Create(this, "파일 추가", path, out var actions);
+            var dialog = MaruiDialog.Create(Host, "파일 추가", path, out var actions);
             actions.Children.Add(MaruiDialog.Button("취소", dialog.Close));
             actions.Children.Add(MaruiDialog.Button("추가", () =>
             {
