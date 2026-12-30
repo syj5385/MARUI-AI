@@ -104,7 +104,7 @@ public class WindowsViewTests
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(Path.Combine(directory, name + ".png"));
         encoder.Save(stream);
-        if (fixture is Grid)
+        if (fixture is Grid or SessionDrawerControl)
         {
             var pixel = new byte[4];
             foreach (var (x, y) in new[] { (1, 1), (bitmap.PixelWidth - 2, bitmap.PixelHeight - 2) })
@@ -139,8 +139,9 @@ public class WindowsViewTests
         var combo = new ComboBox { Items = { "Original", "의도 칩" }, SelectedIndex = 0, Width = 220 };
         var panel = new DockPanel();
         DockPanel.SetDock(combo, Dock.Top);
-        panel.Children.Add(combo);
+        // Dock the drawer first so its snapshot starts at (0, 0), above the combo's offset.
         panel.Children.Add(drawer);
+        panel.Children.Add(combo);
         panel.Children.Add(chat);
         var window = new Window { Content = panel, Width = 1030, Height = 720, ShowInTaskbar = false };
         try
