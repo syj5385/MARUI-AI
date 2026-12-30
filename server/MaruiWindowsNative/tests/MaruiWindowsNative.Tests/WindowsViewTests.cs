@@ -960,6 +960,8 @@ public class WindowsViewTests
             theme.SetFontSize(oldFont);
             Flush();
             CheckTrayNotifications(app, theme, Flush);
+            typeof(DesktopApp).GetProperty("KeyStore")!.SetValue(app, new DpapiKeyStore(root.FullName));
+            CheckSystemFrame(app, Flush);
         }
         finally
         {
@@ -986,6 +988,49 @@ public class WindowsViewTests
         }
         Assert.Null(MainWindow.Shortcut(System.Windows.Input.Key.ImeProcessed,ctrl,false,true));
         Assert.Null(MainWindow.Shortcut(System.Windows.Input.Key.DeadCharProcessed,ctrl,false,true));
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+    private static void CheckSystemFrame(TestApp app, Action flush)
+    {
+        var main = new MainWindow(app) { ShowInTaskbar = false, Width = 820, Height = 600 };
+        main.Show();
+        try
+        {
+            flush();
+            var handle = new System.Windows.Interop.WindowInteropHelper(main).Handle;
+            var title = Assert.IsType<Border>(main.FindName("TitleBar"));
+            var content = Assert.IsType<Grid>(main.FindName("WindowContent"));
+            var maximize = Assert.IsType<Button>(main.FindName("MaximizeBtn"));
+            foreach (var state in new[] { WindowState.Normal, WindowState.Maximized, WindowState.Normal })
+            {
+                if (state != main.WindowState)
+                {
+                    maximize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    flush();
+                }
+                Assert.Equal(state, main.WindowState);
+                Assert.True(title.IsVisible && maximize.IsVisible && main.UseLayoutRounding);
+                Assert.False(main.AllowsTransparency);
+                Assert.Equal(new Thickness(0), main.BorderThickness);
+                Assert.Same(content, main.Content);
+                var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(main);
+                Assert.Equal(new CornerRadius(0), chrome.CornerRadius);
+                Assert.True(chrome.GlassFrameThickness.Top > 0);
+                Assert.False(chrome.UseAeroCaptionButtons);
+                if (state == WindowState.Normal) Assert.Equal(new Thickness(0),content.Margin);
+                if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+                {
+                    var hr = DwmGetWindowAttribute(handle, 33, out var preference, sizeof(int));
+                    Console.WriteLine($"DWM frame {state}: HRESULT={hr:X8}, preference={preference}");
+                    Assert.Equal(0,hr);
+                    Assert.Equal(2,preference);
+                }
+            }
+        }
+        finally { main.Hide(); }
     }
 
     private static void CheckComposition(TextBox editor)

@@ -213,15 +213,31 @@ public partial class MainWindow : Window
         PinBtn.Background = pinned ? ThemeManager.ToBrush(_app.Theme.Current.PrimarySoft) : Brushes.Transparent;
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
+
+        // DWMWCP_ROUND is a preference. DWM owns the border, shadow and
+        // the decision to square corners for maximized or snapped windows.
+        const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        int preference = 2; // DWMWCP_ROUND
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        int result = DwmSetWindowAttribute(handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
+        if (result < 0)
+            System.Diagnostics.Trace.WriteLine($"Window corner preference unavailable (0x{result:X8}).");
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
     private void UpdateMaximizeVisual()
     {
         bool max = WindowState == WindowState.Maximized;
         MaximizeBtn.Content = AppIcon.Get(max ? "restore" : "max", 17);
-        OuterFrame.CornerRadius = new CornerRadius(max ? 0 : 18);
         MaximizeBtn.ToolTip = max ? "이전 크기로 복원" : "최대화";
-        // Avoid outer border clipping when maximized
-        OuterFrame.BorderThickness = max ? new Thickness(0) : new Thickness(1);
-        OuterFrame.Margin = max ? new Thickness(7) : new Thickness(0);
+        // Keep the client area inside the invisible resize frame when maximized.
+        WindowContent.Margin = max ? SystemParameters.WindowResizeBorderThickness : new Thickness(0);
     }
 
     private void DisplayTrust(GatewayTrust trust)

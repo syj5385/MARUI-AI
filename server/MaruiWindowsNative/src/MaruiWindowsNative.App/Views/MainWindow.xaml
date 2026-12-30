@@ -5,23 +5,27 @@
         Title="마루이 AI"
         Width="1220" Height="820"
         MinWidth="400" MinHeight="520"
-        WindowStyle="None"
+        WindowStyle="SingleBorderWindow"
+        BorderThickness="0"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
         AllowsTransparency="False"
         ResizeMode="CanResize"
         Background="{DynamicResource BgBaseBrush}"
         FontFamily="{DynamicResource AppFontFamily}"
         Icon="pack://application:,,,/Assets/app.ico">
 
+    <!-- A nonzero glass inset keeps WPF from installing a window region
+         that would prevent DWM from drawing the system corners. -->
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="52"
                             ResizeBorderThickness="6"
-                            CornerRadius="18"
-                            GlassFrameThickness="0"
+                            CornerRadius="0"
+                            GlassFrameThickness="0,1,0,0"
                             UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
 
-    <Border x:Name="OuterFrame" CornerRadius="18" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource BgBaseBrush}">
-        <Grid>
+        <Grid x:Name="WindowContent" Background="{DynamicResource BgBaseBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -234,5 +238,4 @@
                                 Visibility="Collapsed" />
             </Grid>
         </Grid>
-    </Border>
 </Window>

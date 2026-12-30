@@ -45,7 +45,7 @@
 
 - Tab navigation shows a focus outline on icon and text buttons. Mouse clicks show brief press feedback. Intent chips and answers have equal side margins, and the card width setting applies to cards within the answer column.
 
-- Restored windows have an 18 DIP corner radius. Maximizing uses square corners. The title bar keeps the Windows pin, minimize, restore and close actions.
+- Windows 11 draws the main window border, shadow and rounded corners. Windows can use square corners when maximized, snapped or running in a virtual desktop. The title bar keeps the Windows pin, minimize, restore and close actions.
 - The chat list docks from 900 DIPs when there is space. On smaller windows, open it with the menu button and dismiss it by clicking outside or pressing Esc. The calendar also overlays the chat when space is limited. Split view needs 800 DIPs of content width. Shrinking below that hides the second chat until the window widens.
 - Scroll up to read earlier messages during generation. Return to the bottom to follow the answer again. Scroll indicators fade after movement and widen under the pointer.
 - Choose **대화 목록 → ＋ 새 대화 시작**. **메신저형** shows messages in time order. **타임라인형** groups replies and follow-ups under request chips. Select a tile to start, or choose **취소** to keep the current conversation and draft. The first send saves the format with the session so it follows you across updated clients. Older conversations without a saved format use the previous preference on each device. Friend chats stay in messenger view.

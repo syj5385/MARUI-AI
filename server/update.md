@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Windows 11 main window frame
+
+- Use the Windows 11 desktop compositor for the main window border, corners and shadow. Remove the overlapping WPF frame and custom clipping region. Keep the app title bar, buttons and theme.
+- This Windows-only change preserves all Gateway contracts and agent instructions.
+
 ### Windows input, notifications and settings checks
 
 - Guard the main and follow-up editors during text composition. Reposition visible tray cards when the main window moves or changes DPI.
