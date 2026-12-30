@@ -16,6 +16,8 @@ public sealed class ResultsPage : UserControl
     private readonly App _app;
     private readonly StackPanel _listHost;
     private readonly TextBlock _statusText;
+    public event Action<string,UIElement>? DetailRequested;
+    private readonly HashSet<string> _checked = new();
     private string _filter = "all";
 
     public event Action<int>? UnreadCountChanged;
@@ -28,7 +30,7 @@ public sealed class ResultsPage : UserControl
         Background = ThemeManager.ToBrush(app.Theme.Current.BgBase);
 
         var dock = new DockPanel { Margin = new Thickness(16) };
-        var topTabs = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var topTabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
 
         var filterPanel = new StackPanel { Orientation = Orientation.Horizontal };
         void AddTab(string id, string label)
@@ -62,9 +64,31 @@ public sealed class ResultsPage : UserControl
                 catch (Exception ex) { _statusText.Text = "삭제 실패: " + ex.Message; }
             }
         };
-        DockPanel.SetDock(clearAll, Dock.Right);
-        topTabs.Children.Add(clearAll);
         topTabs.Children.Add(filterPanel);
+        var read=MaruiDialog.Button("모두 읽음",async ()=>
+        {
+            if(_through<=0)return;
+            try
+            {
+                await _app.Gateway.PostAsync(GatewayClient.InboxPath,Obj("action","read","through",_through));
+                await LoadListAsync();
+            }
+            catch(Exception ex){_statusText.Text=ex.Message;}
+        });
+        var remove=MaruiDialog.Button("선택 삭제",async ()=>
+        {
+            if(_checked.Count==0 || MaruiDialog.Show($"{_checked.Count}개 결과를 삭제할까요?","선택 삭제",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+            try
+            {
+                await _app.Gateway.PostAsync(GatewayClient.InboxPath,Obj("action","delete","ids",_checked.ToArray(),"confirm",true));
+                await LoadListAsync();
+            }
+            catch(Exception ex){_statusText.Text=ex.Message;}
+        });
+        var footer=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};
+        footer.Children.Add(read);footer.Children.Add(remove);footer.Children.Add(clearAll);
+        DockPanel.SetDock(footer,Dock.Bottom);
+        dock.Children.Add(footer);
         DockPanel.SetDock(topTabs, Dock.Top);
         dock.Children.Add(topTabs);
 
@@ -78,7 +102,12 @@ public sealed class ResultsPage : UserControl
         Loaded += async (_, _) =>
         {
             if (!string.IsNullOrEmpty(initialResultId))
-                await OpenDetailAsync(initialResultId);
+            {
+                var id=initialResultId;
+                initialResultId=null;
+                await OpenDetailAsync(id);
+                if(!IsLoaded)return;
+            }
             await LoadListAsync();
         };
     }
@@ -89,7 +118,7 @@ public sealed class ResultsPage : UserControl
     {
         _statusText.Text = "불러오는 중…";
         int version = ++_load;
-        if (before == 0) { _through = 0; _listHost.Children.Clear(); }
+        if (before == 0) { _checked.Clear(); _through = 0; _listHost.Children.Clear(); }
         try
         {
             var data = await _app.Gateway.GetAsync($"{GatewayClient.InboxPath}?category={_filter}" + (before > 0 ? "&before=" + before : ""));
@@ -141,8 +170,15 @@ public sealed class ResultsPage : UserControl
                         Margin = new Thickness(0, 4, 0, 6)
                     });
                     var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                    var select=new CheckBox {Content="선택",VerticalAlignment=VerticalAlignment.Center};
+                    select.Click+=(_,_)=>{
+                        if(select.IsChecked!=true)_checked.Remove(id);
+                        else if(_checked.Count>=100){select.IsChecked=false;_statusText.Text="한 번에 100건까지 선택하세요.";}
+                        else _checked.Add(id);
+                    };
+                    row.Children.Add(select);
                     var openBtn = new Button { Content = "상세 보기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-                    openBtn.Click += async (_, _) => { await OpenDetailAsync(id); await LoadListAsync(); };
+                    openBtn.Click += async (_, _) => { await OpenDetailAsync(id); };
                     var delBtn = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger) };
                     delBtn.Click += async (_, _) =>
                     {
@@ -181,15 +217,7 @@ public sealed class ResultsPage : UserControl
         {
             var detail = await _app.Gateway.GetAsync($"{GatewayClient.InboxPath}/{id}");
             await _app.Gateway.PostAsync(GatewayClient.InboxPath, Obj("action", "read", "ids", new[] { id }));
-            var win = new Window
-            {
-                Title = Str(detail, "title", "예약 실행 결과"),
-                Width = 680,
-                Height = 560,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = Window.GetWindow(this),
-                Background = ThemeManager.ToBrush(_app.Theme.Current.BgBase)
-            };
+            if(!IsLoaded)return;
             var sp = new StackPanel { Margin = new Thickness(16) };
             var content = Str(Child(detail, "message"), "content");
             var md = new MarkdownView(_app.Theme);
@@ -204,9 +232,20 @@ public sealed class ResultsPage : UserControl
                     sp.Children.Add(new HtmlCardControl(_app.Gateway, _app.Theme, art));
             }
 
-            win.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
-            win.Closed += (_, _) => { foreach (var card in sp.Children.OfType<HtmlCardControl>()) card.Dispose(); };
-            win.Show();
+            foreach(var file in Rows(Child(detail,"message"),"attachments").Where(a=>Str(a,"url").Length>0 && Str(a,"preview") is not ("html" or "ui" or "interactive")))
+            {
+                var name=Str(file,"name","첨부 파일");
+                sp.Children.Add(MaruiDialog.Button(name,async ()=>
+                {
+                    var target=MediaHelper.PickSaveFile(name);
+                    if(string.IsNullOrEmpty(target))return;
+                    try {await _app.Gateway.DownloadToFileAsync(Str(file,"url"),target);}
+                    catch(Exception ex){MaruiDialog.Show(ex.Message);}
+                }));
+            }
+            var page=new ScrollViewer { VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=sp };
+            page.Unloaded+=(_,_)=>{foreach(var card in sp.Children.OfType<HtmlCardControl>())card.Dispose();};
+            DetailRequested?.Invoke(Str(detail,"title","예약 실행 결과"),page);
         }
         catch (Exception ex)
         {

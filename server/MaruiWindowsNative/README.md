@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- 예약 및 자동 메시지 opens four pages. Use 저장 for execution preferences and shared alert changes. PC reception and test delivery are local. Review the selected Runner file, update permission and any follow-up steps before saving a tool schedule.
+
 - Scroll the seven skill tabs horizontally. Use the plus icon to create or import a skill. Open files for preview, then use the pencil to edit. Search Gateway SDK by namespace and select a function to inspect its contract.
 
 - Secret 및 Key opens 비밀값 목록, 도구 연결 관리 and 사용 현황. Select links to detach or change approval policy. Check the affected schedules before saving. The host window requests capture protection during secret entry.

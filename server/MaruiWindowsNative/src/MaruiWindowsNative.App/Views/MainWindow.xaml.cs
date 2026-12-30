@@ -127,6 +127,7 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 return;
             }
+            if (e.Key==Key.Escape && _calendarOpen && _calendar.DismissEditor()) { e.Handled=true; return; }
             if (e.Key == Key.Escape && Scrim.Visibility == Visibility.Visible)
             {
                 CloseOverlay();

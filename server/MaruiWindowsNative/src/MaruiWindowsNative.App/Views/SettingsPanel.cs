@@ -263,6 +263,7 @@ public sealed partial class SettingsPanel : UserControl
     public void ShowResults(string? id = null)
     {
         var results = new ResultsPage(_app, id);
+        results.DetailRequested += (title, view) => PushPage(title,view);
         results.UnreadCountChanged += count => UnreadCountChanged?.Invoke(count);
         PushPage("예약 실행 내역", results);
     }
@@ -476,11 +477,14 @@ public sealed partial class SettingsPanel : UserControl
 
     private void Page(string title, Func<StackPanel, Task> draw)
     {
-        var panel = new StackPanel { Margin = new Thickness(18) };
-        PushPage(title, new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var panel = new StackPanel();
+        var view = FormHost(panel,out var actions);
+        panel.Tag = actions;
+        PushPage(title, view);
         async Task Load()
         {
             panel.Children.Clear();
+            actions.Children.Clear();
             var status = Note("불러오는 중…");
             panel.Children.Add(status);
             try { await draw(panel); panel.Children.Remove(status); }
@@ -492,6 +496,8 @@ public sealed partial class SettingsPanel : UserControl
         }
         _ = Load();
     }
+
+    private static Panel Footer(StackPanel panel) => panel.Tag as Panel ?? panel;
 
     private Button SaveAction(string label, Func<Task> action)
     {
@@ -732,80 +738,89 @@ public sealed partial class SettingsPanel : UserControl
         };
         testBtn.Click += (_, _) => _app.TrayNotifications.ShowTest();
 
-        sp.Children.Add(MakeCard(t, "마루이 트레이 알림",
-            winToggle, statusText,
-            new TextBlock { Text = "현재 테마로 화면 오른쪽 아래에 표시됩니다. Windows 알림 센터에는 남지 않습니다.",
-                TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted),
-                Margin = new Thickness(0, 0, 0, 6) }, testBtn));
-
-        var serverBox = new StackPanel();
-        sp.Children.Add(MakeCard(t, "서버 알림 종류 · 소리 · 방해 금지", serverBox));
-
-        _ = Dispatcher.InvokeAsync(async () =>
+        var editor=FormHost(sp,out var actions);
+        sp.Margin=new Thickness(0);
+        sp.Children.Add(Note("알림 수신"));
+        var devicePage=new StackPanel { Margin=new Thickness(16) };
+        devicePage.Children.Add(MakeCard(t,"이 PC",winToggle,statusText,
+            Note("현재 테마로 화면 오른쪽 아래에 표시됩니다. Windows 알림 센터에는 남지 않습니다."),testBtn));
+        var viewer=new ScrollViewer { Content=devicePage,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+        sp.Children.Add(MenuRow("마루이 트레이 알림",()=>
+        {
+            PushPage("마루이 트레이 알림",viewer);
+        }));
+        PushPage("알림 설정",editor);
+        var feedback=Note("불러오는 중…");
+        sp.Children.Add(feedback);
+        async Task Load()
         {
             try
             {
-                var ov = await _app.Gateway.GetAsync(GatewayClient.AutomationPath + "/overview");
-                var cfg = Child(ov, "settings");
-                void AddToggle(string key, string label, bool def = true)
+                var cfg=Child(await _app.Gateway.GetAsync(Automation+"/overview"),"settings");
+                sp.Children.Remove(feedback);
+                var values=new Dictionary<string,CheckBox>();
+                StackPanel Group(string title)
                 {
-                    var cb = new CheckBox
-                    {
-                        Content = label,
-                        IsChecked = Bool(cfg, key, def),
-                        Style = (Style)Application.Current.FindResource("ToggleSwitchStyle"),
-                        Margin = new Thickness(0, 4, 0, 4)
-                    };
-                    cb.Click += async (_, _) =>
-                    {
-                        serverBox.IsEnabled = false;
-                        var next = cfg.DeepClone().AsObject();
-                        next[key] = cb.IsChecked == true;
-                        try { cfg = await _app.Gateway.PutAsync(GatewayClient.AutomationPath + "/settings?keep_web_push=true", next); }
-                        catch (Exception ex) { cb.IsChecked = Bool(cfg, key, def); MaruiDialog.Show("저장 실패: " + ex.Message); }
-                        finally { serverBox.IsEnabled = true; }
-                    };
-                    serverBox.Children.Add(cb);
+                    var group=new StackPanel();
+                    sp.Children.Add(MakeCard(t,title,group));
+                    return group;
                 }
-
-                AddToggle("notify_requested", "AI 직접 알림", true);
-                AddToggle("notify_shared", "친구 공유 대화");
-                AddToggle("notify_schedule", "일정 및 예약 메시지");
-                AddToggle("notify_tool", "예약 도구 실행 결과", true);
-                AddToggle("notify_direct", "즉시 실행 도구 결과", false);
-                AddToggle("notify_approval", "승인 요청");
-                serverBox.Children.Add(Note("소리와 미리보기"));
-                AddToggle("sound", "알림 소리", true);
-                AddToggle("preview", "내용 미리보기", false);
-                serverBox.Children.Add(Note("알림 조건"));
-                AddToggle("skip_open", "확인한 메시지 알림 생략");
-                AddToggle("failure", "실패 알림 포함", true);
-                serverBox.Children.Add(Note("방해 금지 · 한국 시간 기준으로 예약 실행과 알림을 제한합니다."));
-                AddToggle("quiet", "방해 금지 사용");
-                var start = Field(serverBox, "시작 시각 (HH:mm)", Str(cfg, "quiet_start"), 5);
-                var end = Field(serverBox, "종료 시각 (HH:mm)", Str(cfg, "quiet_end"), 5);
-                AddToggle("exception", "직접 예약한 작업과 알림 허용");
-                serverBox.Children.Add(SaveAction("시간 저장", async () =>
+                CheckBox Option(StackPanel target,string key,string label,bool fallback=true)
                 {
-                    var next = cfg.DeepClone().AsObject();
-                    next["quiet_start"] = start.Text.Trim();
-                    next["quiet_end"] = end.Text.Trim();
-                    serverBox.IsEnabled = false;
+                    var check=Toggle(target,label,Bool(cfg,key,fallback));
+                    check.Margin=new Thickness(0,7,0,7);
+                    values.Add(key,check);
+                    return check;
+                }
+                var types=Group("알림 종류");
+                Option(types,"notify_requested","AI 직접 알림");
+                Option(types,"notify_shared","친구 공유 대화");
+                Option(types,"notify_schedule","일정 및 예약 메시지");
+                Option(types,"notify_tool","예약 도구 실행 결과");
+                Option(types,"notify_direct","즉시 실행 도구 결과",false);
+                Option(types,"notify_approval","승인 요청");
+                var display=Group("소리와 미리보기");
+                Option(display,"sound","알림 소리");
+                Option(display,"preview","내용 미리보기",false);
+                var condition=Group("알림 조건");
+                Option(condition,"failure","실패 알림 포함");
+                Option(condition,"skip_open","확인한 메시지 알림 생략");
+                var quiet=Group("방해 금지");
+                var enabled=Option(quiet,"quiet","방해 금지 사용");
+                var times=new StackPanel();
+                quiet.Children.Add(times);
+                var start=Field(times,"시작 시간 (한국 시간)",Str(cfg,"quiet_start","23:00"),5);
+                var end=Field(times,"종료 시간 (한국 시간)",Str(cfg,"quiet_end","07:00"),5);
+                Option(times,"exception","직접 예약한 작업과 알림 허용");
+                void TimeState()=>times.Visibility=enabled.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+                TimeState();
+                enabled.Click+=(_,_)=>TimeState();
+                feedback.Text="";
+                actions.Children.Add(feedback);
+                var save=SaveAction("저장",async ()=>
+                {
+                    if(enabled.IsChecked==true && new[]{start,end}.Any(f=>!TimeOnly.TryParseExact(f.Text,"HH:mm",out _)))
+                    { feedback.Text="시간을 HH:mm으로 입력하세요.";return; }
+                    sp.IsEnabled=false;
                     try
                     {
-                        cfg = await _app.Gateway.PutAsync(GatewayClient.AutomationPath + "/settings?keep_web_push=true", next);
-                        MaruiDialog.Show("저장했습니다.");
+                        var current=Child(await _app.Gateway.GetAsync(Automation+"/overview"),"settings");
+                        foreach(var pair in values)current[pair.Key]=pair.Value.IsChecked==true;
+                        if(enabled.IsChecked==true){current["quiet_start"]=start.Text;current["quiet_end"]=end.Text;}
+                        await _app.Gateway.PutAsync(Automation+"/settings?keep_web_push=true",current);
+                        feedback.Text="저장했습니다.";
                     }
-                    finally { serverBox.IsEnabled = true; }
-                }));
+                    catch(Exception ex){ feedback.Text="저장되지 않았습니다. 다시 시도하세요."; MaruiDialog.Show(ex.Message); }
+                    finally {sp.IsEnabled=true;}
+                });
+                actions.Children.Add(save);
+                foreach(var check in values.Values)check.Click+=(_,_)=>feedback.Text="저장 전";
+                start.TextChanged+=(_,_)=>feedback.Text="저장 전";
+                end.TextChanged+=(_,_)=>feedback.Text="저장 전";
             }
-            catch (Exception ex)
-            {
-                serverBox.Children.Add(new TextBlock { Text = "서버 알림 설정 조회 실패: " + ex.Message, Foreground = ThemeManager.ToBrush(t.Danger) });
-            }
-        });
-
-        PushPage("알림 설정", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
+            catch(Exception ex){feedback.Text="알림 설정 조회 실패 · "+ex.Message;actions.Children.Add(MaruiDialog.Button("다시 시도",()=>RefreshPage(ShowNotificationSettings)));}
+        }
+        _=Load();
     }
 
     private void ShowDisplayOptions()

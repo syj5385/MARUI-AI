@@ -478,6 +478,14 @@ public class WindowsViewTests
                 Snapshot(surface, file + "-900");
                 surface.Width = 390;
                 Flush();
+                if (menu=="알림 설정")
+                {
+                    Assert.Contains(Find<TextBlock>(settings),b=>b.Text=="알림 종류");
+                    Assert.Contains(Find<Button>(settings),b=>Equals(b.Content,"저장"));
+                    ClickChip(Find<Button>(settings).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="마루이 트레이 알림"));
+                    Assert.Contains(Find<Button>(settings),b=>Equals(b.Content,"테스트 알림 보내기"));
+                    settings.Back(); Flush();
+                }
                 if (menu=="스킬 라이브러리")
                 {
                     var tabs=Find<Button>(settings).Where(b=>b.Content is string s && labels.Take(7).Contains(s)).ToList();
@@ -490,10 +498,16 @@ public class WindowsViewTests
                 if (menu is "Task Runner" or "Secret 및 Key") { settings.Back(); Flush(); }
                 if (menu == "예약 및 자동 메시지")
                 {
-                    Find<Button>(settings).Single(b => Equals(b.Content, "예약 관리")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Flush();
                     Assert.Contains(Find<TextBlock>(settings), b => b.Text.Contains("아침 일정"));
                     Assert.Contains(Find<Button>(settings), b => Equals(b.Content, "일시정지"));
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.ToolTip,"예약 추가")));
+                    Assert.Contains(Find<ComboBox>(settings), box=>Equals(box.SelectedItem,"받기"));
+                    var repeat=Find<ComboBox>(settings).Single(box=>box.Items.Contains("매월 말일"));
+                    repeat.SelectedItem="요일 지정";Flush();
+                    Assert.Equal(7,Find<CheckBox>(settings).Count(b=>b.IsVisible&&b.Content is string s&&s.Length==1));
+                    Snapshot(surface,"schedule-editor");
+                    settings.Back();Flush();
                     Find<Button>(settings).First(b => Equals(b.ToolTip, "뒤로")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Flush();
                 }
