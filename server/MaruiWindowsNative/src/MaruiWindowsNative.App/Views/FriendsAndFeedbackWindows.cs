@@ -230,6 +230,8 @@ public sealed class ImprovementsPage : UserControl
     private readonly App _app;
     private readonly StackPanel _listHost;
 
+    public event Action? WriteRequested;
+    private int _generation;
     public ImprovementsPage(App app)
     {
         _app = app;
@@ -238,9 +240,9 @@ public sealed class ImprovementsPage : UserControl
         Background = ThemeManager.ToBrush(app.Theme.Current.BgBase);
 
         var dock = new DockPanel { Margin = new Thickness(16) };
-        var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var topBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         var writeBtn = new Button { Content = "개선 요구 작성", Style = (Style)Application.Current.FindResource("PrimaryButtonStyle") };
-        writeBtn.Click += (_, _) => OpenWriteDialog();
+        writeBtn.Click += (_, _) => WriteRequested?.Invoke();
         var refreshBtn = new Button { Content = "새로고침", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Margin = new Thickness(0, 0, 8, 0) };
         refreshBtn.Click += async (_, _) => await LoadAsync();
         DockPanel.SetDock(writeBtn, Dock.Right);
@@ -257,13 +259,15 @@ public sealed class ImprovementsPage : UserControl
         Loaded += async (_, _) => await LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(long before=0)
     {
-        _listHost.Children.Clear();
+        int version=++_generation;
+        if(before==0)_listHost.Children.Clear();
         var t = _app.Theme.Current;
         try
         {
-            var res = await _app.Gateway.GetAsync(GatewayClient.ImprovementsPath);
+            var res = await _app.Gateway.GetAsync(GatewayClient.ImprovementsPath+(before==0?"":"?before="+before));
+            if(version!=_generation)return;
             var items = Rows(res, "items");
             if (items.Count == 0) items = Rows(res, "data");
             foreach (var item in items)
@@ -283,6 +287,13 @@ public sealed class ImprovementsPage : UserControl
                 card.Child = sp;
                 _listHost.Children.Add(card);
             }
+            if(items.Count==0 && before==0)_listHost.Children.Add(new TextBlock {Text="아직 등록된 개선 요구사항이 없습니다."});
+            if(Long(res,"next_before") is >0 and var cursor)
+            {
+                var more=MaruiDialog.Button("더 보기",()=>{});
+                more.Click+=async (_,_)=>{_listHost.Children.Remove(more);await LoadAsync(cursor);};
+                _listHost.Children.Add(more);
+            }
         }
         catch (Exception ex)
         {
@@ -290,43 +301,6 @@ public sealed class ImprovementsPage : UserControl
         }
     }
 
-    private void OpenWriteDialog()
-    {
-        var win = new Window
-        {
-            Title = "개선 요구 작성 (최대 1,000자)",
-            Width = 460,
-            Height = 320,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Window.GetWindow(this),
-            Background = ThemeManager.ToBrush(_app.Theme.Current.BgBase)
-        };
-        var dock = new DockPanel { Margin = new Thickness(16) };
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
-        var cancel = new Button { Content = "취소", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-        var submit = new Button { Content = "등록", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-        var box = new TextBox { MaxLength = 1000, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(10), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        cancel.Click += (_, _) => win.Close();
-        var requestId = Guid.NewGuid().ToString("D");
-        submit.Click += async (_, _) =>
-        {
-            if (string.IsNullOrWhiteSpace(box.Text)) return;
-            try
-            {
-                await _app.Gateway.PostAsync(GatewayClient.ImprovementsPath, Obj("content", box.Text.Trim(), "request_id", requestId));
-                win.Close();
-                await LoadAsync();
-            }
-            catch (Exception ex) { MaruiDialog.Show("등록 실패: " + ex.Message); }
-        };
-        btns.Children.Add(cancel);
-        btns.Children.Add(submit);
-        DockPanel.SetDock(btns, Dock.Bottom);
-        dock.Children.Add(btns);
-        dock.Children.Add(box);
-        win.Content = dock;
-        win.ShowDialog();
-    }
 }
 
 public sealed class UpdatesWindow : Window

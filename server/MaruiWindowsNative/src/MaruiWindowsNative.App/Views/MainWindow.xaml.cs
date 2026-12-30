@@ -560,6 +560,18 @@ public partial class MainWindow : Window
         };
         win.LogoutRequested += async () => await LogoutAsync();
         win.OpenSharedChatRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
+        win.SessionDeleted += async sid =>
+        {
+            if (_primaryChat.CurrentSessionId==sid)await _primaryChat.OpenSessionAsync("");
+            if (_secondaryChat?.CurrentSessionId==sid)await _secondaryChat.OpenSessionAsync("");
+            await RefreshSessionsAndFriendsAsync();
+        };
+        win.ModelsChanged += saved =>
+        {
+            _generalSettings=saved;
+            _primaryChat.SetModelDefaults(saved);
+            _secondaryChat?.SetModelDefaults(saved);
+        };
         win.FriendsChanged += () => _ = RefreshSessionsAndFriendsAsync();
         win.AttachmentLimitChanged += limit =>
         {

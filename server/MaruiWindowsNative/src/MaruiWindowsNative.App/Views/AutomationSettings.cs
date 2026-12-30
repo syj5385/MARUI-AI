@@ -106,7 +106,7 @@ public sealed partial class SettingsPanel
         if (runs.Count == 100) panel.Children.Add(MaruiDialog.Button("더 보기", () => RunHistory(filter, Long(runs.Last(), "id"))));
         panel.Children.Add(SaveAction("실행 기록 삭제", async () =>
         {
-            if (MaruiDialog.Show("모든 Gateway 실행 기록을 삭제할까요?", "실행 기록 삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (await ConfirmAsync("모든 Gateway 실행 기록을 삭제할까요?", "실행 기록 삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             await _app.Gateway.DeleteAsync(Automation + "/runs");
             PopPage(); RunHistory(0);
         }));
@@ -139,7 +139,7 @@ public sealed partial class SettingsPanel
             {
                 if (string.IsNullOrWhiteSpace(command.Text)) return;
                 var sid = Str(sessions[session.SelectedIndex], "session_id");
-                if (MaruiDialog.Show(command.Text, "예약 요청", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (await ConfirmAsync(command.Text, "예약 요청", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 var response = await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{sid}/schedules/command", Obj("text", command.Text.Trim()));
                 MaruiDialog.Show(Str(response, "message"));
                 PopPage(); ShowSchedules();
@@ -404,7 +404,7 @@ public sealed partial class SettingsPanel
                         specReview["follow_after_seconds"]=oldReview["follow_after_seconds"]!.DeepClone();
                     selected["review"]=specReview;
                 }
-                if (MaruiDialog.Show(toolName.Text + "\n" + args.Text + "\n별도 승인 없이 실행하도록 예약할까요?", "도구 실행 예약", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (await ConfirmAsync(toolName.Text + "\n" + args.Text + "\n별도 승인 없이 실행하도록 예약할까요?", "도구 실행 예약", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 spec["tool"] = selected.DeepClone();
             }
             var path = $"{GatewayClient.SessionsPath}/{Sid()}/schedules";

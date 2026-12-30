@@ -65,6 +65,12 @@ public class WindowsViewTests
                 "/v1/tool-library" => """{"tools":[{"id":"example","name":"샘플 도구","kind":"script","configurable":true}],"configuration":{"rules":{}}}""",
                 "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
                 "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
+                "/v1/settings/general/runner/execution" => """{"slots":6,"occupied":3,"waiting":2,"oldest_seconds":122}""",
+                "/v1/settings/general/storage" => """{"chat":42,"sessions":[],"workspace":24}""",
+                "/v1/settings/memory/documents" => """{"paths":["MEMORY.md","notes/example.md"]}""",
+                "/v1/settings/lab" => """{"shared_ai_include_context":true}""",
+                "/v1/improvements" => """{"items":[{"id":"1","content":"예시 의견","created_at":1800000000}]}""",
+                "/v1/friends" => """{"me":{"display_name":"테스트"},"incoming":[],"outgoing":[],"friends":[]}""",
                 "/v1/settings/general" => """{"attachment_limit_mib":500}""",
                 "/v1/settings/general/runner/channels" or "/v1/settings/general/runner/storage" => """{"channels":{"general":true},"enabled":true,"manage":true,"capacity":{"total":2048,"used":1024,"free":1024}}""",
                 "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
@@ -112,7 +118,7 @@ public class WindowsViewTests
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        await result.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await result.Task.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     // Only render the synthetic fixture subtree, never the desktop or an account window.
@@ -408,7 +414,7 @@ public class WindowsViewTests
             using var trays = new TrayNotificationPresenter();
             using var notifications = new BackgroundNotificationService(gateway, new DpapiKeyStore(root.FullName), prefs, trays);
             typeof(DesktopApp).GetProperty("Notifications")!.SetValue(app, notifications);
-            var settings = new SettingsPanel(app, new());
+            var settings = new SettingsPanel(app, new() { Obj("backend","codex","id","demo","reasoning_efforts",new[]{"low","high"}) });
             thread.IsEnabled = false;
             surface.Children.Add(settings);
             Flush();
@@ -448,7 +454,10 @@ public class WindowsViewTests
                 var file = menu switch
                 {
                     "Task Runner" => "task-runner", "Secret 및 Key" => "vault", "스킬 라이브러리" => "skills",
-                    "예약 및 자동 메시지" => "schedule", "알림 설정" => "notifications", _ => "unknown"
+                    "예약 및 자동 메시지" => "schedule", "알림 설정" => "notifications",
+                    "일반 설정"=>"general","대화 세션"=>"memory","일반 옵션"=>"display","글꼴"=>"fonts","테마"=>"themes",
+                    "채팅창"=>"conversation","Gateway SDK"=>"sdk","Tool Runner"=>"slots","친구 관리"=>"friends",
+                    "실험실"=>"lab","개선 요구사항"=>"feedback",_=>throw new InvalidOperationException(menu)
                 };
                 surface.Height = 844;
                 Flush();
@@ -486,6 +495,19 @@ public class WindowsViewTests
                     Assert.Contains(Find<Button>(settings),b=>Equals(b.Content,"테스트 알림 보내기"));
                     settings.Back(); Flush();
                 }
+                if (menu=="개선 요구사항")
+                {
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"개선 요구 작성")));
+                    Assert.Single(app.Windows.OfType<Window>(), w=>w.IsVisible);
+                    Assert.False(Find<Button>(settings).Single(b=>Equals(b.Content,"등록")).IsEnabled);
+                    settings.Back();Flush();
+                }
+                if (menu=="Gateway SDK")
+                {
+                    ClickChip(Find<Button>(settings).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="gateway.demo.read"));
+                    Assert.Contains(Find<TextBlock>(settings),b=>b.Text=="read()");
+                    settings.Back();Flush();
+                }
                 if (menu=="스킬 라이브러리")
                 {
                     var tabs=Find<Button>(settings).Where(b=>b.Content is string s && labels.Take(7).Contains(s)).ToList();
@@ -519,8 +541,23 @@ public class WindowsViewTests
             Visit("Task Runner", "상태 보기", "파일 탐색기", "폴더별 용량");
             Visit("예약 및 자동 메시지", "예약 관리", "실행 설정", "예약 실행 내역", "Gateway 실행 기록");
             Visit("알림 설정", "마루이 트레이 알림", "알림 조건");
+            Visit("일반 설정","저장공간 관리","기본 모델");
+            Visit("대화 세션","새 기억 저장 언어");
+            Visit("일반 옵션","메시지당 첨부 총용량");
+            Visit("글꼴");
+            Visit("테마","의도칩 배경색");
+            Visit("채팅창","화면 글자 크기 따르기");
+            Visit("Gateway SDK","SDK 함수 검색","gateway.demo.read");
+            Visit("Tool Runner","공용 실행 슬롯");
+            Visit("친구 관리","친구 요청");
+            Visit("실험실","공유 대화 AI 맥락 전달");
+            Visit("개선 요구사항","개선 요구 작성");
             bool closed = false;
             settings.CloseRequested += () => closed = true;
+            ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"로그아웃")));
+            Assert.Single(app.Windows.OfType<Window>(),w=>w.IsVisible);
+            ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"취소")));
+            Assert.False(closed);
             settings.Back();
             Assert.True(closed);
             surface.Children.Remove(settings);

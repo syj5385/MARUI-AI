@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- General settings show the reasoning levels offered by each model. Storage separates conversation deletion and attachment cleanup. Open feedback to browse older reports and write a public suggestion inside the app.
+
 - 예약 및 자동 메시지 opens four pages. Use 저장 for execution preferences and shared alert changes. PC reception and test delivery are local. Review the selected Runner file, update permission and any follow-up steps before saving a tool schedule.
 
 - Scroll the seven skill tabs horizontally. Use the plus icon to create or import a skill. Open files for preview, then use the pencil to edit. Search Gateway SDK by namespace and select a function to inspect its contract.

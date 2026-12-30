@@ -188,7 +188,7 @@ public sealed partial class SettingsPanel
         var name=Bool(data,"collision")?Field(panel,"새 스킬 이름","",80):null;
         panel.Children.Add(SaveAction("라이브러리 등록",async ()=>
         {
-            if(MaruiDialog.Show("스킬 전체를 등록하고 원래 세션에서 이동할까요?","세션 스킬",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+            if(await ConfirmAsync("스킬 전체를 등록하고 원래 세션에서 이동할까요?","세션 스킬",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
             request["confirm"]=true;
             request["state"]=data["state"]?.DeepClone();
             if(name!=null)request["name"]=name.Text.Trim();
@@ -216,7 +216,7 @@ public sealed partial class SettingsPanel
                 foreach(var f in Rows(result,"files"))p.Children.Add(MakeCard(_app.Theme.Current,Str(f,"path"),Note(Str(f,"source"))));
                 if(!approved)p.Children.Add(SaveAction("검토한 버전 공개 승인",async ()=>
                 {
-                    if(MaruiDialog.Show("이 버전을 모든 키에 공개할까요?","공개 승인",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+                    if(await ConfirmAsync("이 버전을 모든 키에 공개할까요?","공개 승인",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
                     await _app.Gateway.PutAsync(path+"approve");
                     if(p.IsLoaded){ PopPage();RefreshPage(()=>ShowLibraryTab(3)); }
                 }));
@@ -225,7 +225,7 @@ public sealed partial class SettingsPanel
         }));
         if(admin||Bool(item,"mine"))detail.Children.Add(SaveAction(approved?"공유 중단":"요청 취소·거절",async ()=>
         {
-            if(MaruiDialog.Show("공유 목록에서 제거할까요?","공용 도구",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+            if(await ConfirmAsync("공유 목록에서 제거할까요?","공용 도구",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
             await _app.Gateway.PutAsync(path+"remove");
             if(detail.IsLoaded)RefreshPage(()=>ShowLibraryTab(3));
         }));
@@ -264,7 +264,7 @@ public sealed partial class SettingsPanel
             var mode = Select(config, "키 기본값", new[] { "항상 로드", "필요시 사용", "비활성화" });
             config.Children.Add(SaveAction("선택 적용", async () =>
             {
-                if (selected.Count == 0 || MaruiDialog.Show($"{selected.Count}개 도구의 키 기본값을 변경할까요?", "선택 적용", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (selected.Count == 0 || await ConfirmAsync($"{selected.Count}개 도구의 키 기본값을 변경할까요?", "선택 적용", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 var cfg = Child(data, "configuration");
                 var edits = new JsonObject();
                 foreach (var id in selected)
@@ -282,7 +282,7 @@ public sealed partial class SettingsPanel
                 foreach (var item in items.Where(i => selected.Contains(Str(i, "id")) && Str(i, "kind") == "script"))
                     targets.Add(Obj("tool_id", item["id"], "version", item["version"]));
                 if (targets.Count == 0) throw new ArgumentException("검증할 스크립트를 선택하세요.");
-                if (MaruiDialog.Show($"{targets.Count}개 도구를 검증할까요?", "검증", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (await ConfirmAsync($"{targets.Count}개 도구를 검증할까요?", "검증", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 await _app.Gateway.PostAsync(Library + "/diagnostics", Obj("targets", targets));
                 PopPage(); ShowLibraryTab(5);
             }));
@@ -327,7 +327,7 @@ public sealed partial class SettingsPanel
                             Array.IndexOf(codes, Str(execution, "selected")));
                         detail.Children.Add(SaveAction("승인 방식 변경", async () =>
                         {
-                            if (MaruiDialog.Show("일반 대화의 실행 승인을 변경할까요? 외부·LAN 통신이 가능합니다.", title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                            if (await ConfirmAsync("일반 대화의 실행 승인을 변경할까요? 외부·LAN 통신이 가능합니다.", title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                             var request = Pick(execution, "stamp revision activation default");
                             request["tool_id"] = id;
                             request["mode"] = codes[approval.SelectedIndex];
@@ -344,7 +344,7 @@ public sealed partial class SettingsPanel
                         detail.Children.Add(SaveAction("현재 대화에서 실행", async () =>
                         {
                             var inputs = JsonNode.Parse(arguments.Text)?.AsObject() ?? throw new ArgumentException("JSON 객체를 입력하세요.");
-                            if (MaruiDialog.Show(title + "\n" + inputs + "\n현재 대화에서 이 도구를 실행할까요?", "실행", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                            if (await ConfirmAsync(title + "\n" + inputs + "\n현재 대화에서 이 도구를 실행할까요?", "실행", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                             await MaruiDialog.InvokeAsync(Host, _app.Gateway, $"{GatewayClient.SessionsPath}/{ToolSession}/tool-jobs",
                                 Obj("tool_id", id, "version", row["version"], "arguments", inputs, "request_id", requestId));
                             Close();
@@ -415,7 +415,7 @@ public sealed partial class SettingsPanel
         panel.Children.Add(SaveAction("지금 실행", async () =>
         {
             if (options.Any(p => p.Value.IsChecked != Bool(policy, p.Key))) throw new InvalidOperationException("변경한 설정을 먼저 저장하세요.");
-            if (MaruiDialog.Show("저장된 정리 설정으로 최적화를 실행할까요?", "스킬 최적화", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (await ConfirmAsync("저장된 정리 설정으로 최적화를 실행할까요?", "스킬 최적화", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             await _app.Gateway.PostAsync(path, Obj("request_id", id));
             PopPage(); ShowOptimization();
         }));
@@ -432,7 +432,7 @@ public sealed partial class SettingsPanel
             if(!string.IsNullOrEmpty(Str(row,"blocked"))){panel.Children.Add(Note("복원할 수 없는 버전입니다."));continue;}
             panel.Children.Add(SaveAction("복원", async () =>
             {
-                if (MaruiDialog.Show("선택한 버전으로 복원할까요?", "복원", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (await ConfirmAsync("선택한 버전으로 복원할까요?", "복원", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 await _app.Gateway.PostAsync(Library + "/restore", Obj("tool_id", id, "state", data["state"], "version", version));
                 PopPage(); PopPage(); ShowLibraryTab(1);
             }));
@@ -465,7 +465,7 @@ public sealed partial class SettingsPanel
         var match = Rows(catalog, "skills").FindIndex(s => Str(s, "name") == Str(preview, "name"));
         var files = string.Join("\n", Rows(preview, "files").Select(f => Str(f, "path")));
         var warning = match < 0 ? "설치할까요?" : "같은 이름의 스킬과 실행 설정을 교체하고 수정 승인을 초기화할까요?";
-        if (MaruiDialog.Show(Str(preview, "name") + "\n" + Str(preview, "content") + "\n" + files + "\n" + warning,
+        if (await ConfirmAsync(Str(preview, "name") + "\n" + Str(preview, "content") + "\n" + files + "\n" + warning,
             "스킬 검토", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         var skills = catalog["skills"]!.DeepClone().AsArray();
         if (match < 0) { match = skills.Count; skills.Add(preview); }
@@ -565,7 +565,7 @@ public sealed partial class SettingsPanel
             skill["name"] = name.Text.Trim();
             if (delete)
             {
-                if (MaruiDialog.Show("이 스킬을 삭제할까요?", "스킬 삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (await ConfirmAsync("이 스킬을 삭제할까요?", "스킬 삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 all.RemoveAt(index);
             }
             else if (index < 0) all.Add(skill.DeepClone());

@@ -90,6 +90,12 @@ Compare [schedules.js](../app/chat_web/schedules.js) and the result center with 
 - [ ] 친구 관리 — name editing destination, search, send, received/sent tabs, accept/reject/cancel and shared conversation roles, open and delete. 실험실 — separate shared AI context switch and its explanation. 개선 요구사항 — newest first, refresh, more, public audience warning, counter, cancel and submit once. 로그아웃 clears account-local views and timers.
 - [ ] At 390, 639, 640, 641, 900 and 1220 DIPs check light/dark, 100/125/150/200% scaling, keyboard, IME, long labels, empty, error, denied and loading states. Use synthetic records for automated images. Inspect images for clipping as well as asserting hit areas, focus and post-click requests. Retest sent files in both chat formats after sizing changes.
 
+## Implementation record
+
+Stages 1–3 were verified on [Windows](https://github.com/syj5385/MARUI-AI/actions/runs/52781976379) with 80 passing tests. The 900 DIP screenshot exposed a clipped 예약 및 자동 메시지 label. The next batch increases the rail width, wraps long labels and applies the app scrollbar to the custom menu class.
+
+Stages 4–6 add the library, SDK, scheduling, result and settings flows. The Windows fixture visits each menu at 390 and 900 DIPs and checks the 640/641 boundary. Unchecked items above are acceptance targets, not a claim of physical-device verification. The Runner attachment destination is the active primary conversation. Native file selection, capture protection, privileged operations, live delivery and non-default display scaling need separate validation.
+
 ## Delivery
 
 Commit separately at each stage. After stages 3 and 6 push to the same open PR, verify that each expected job ran, inspect captured screens, fix regressions and continue after passing. Keep manual merge ownership. Record device-only checks separately. No model prompt, tool definition, account data or Gateway change is needed for this plan.

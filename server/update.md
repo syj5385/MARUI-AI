@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Windows settings detail pages
+
+- The skill library now has a single tab strip, file previews, review pages and SDK search. Schedule forms use a fixed save footer. Shared alert settings save together, while PC reception stays local. Calendar, inbox, feedback and most settings confirmations stay in the app.
+- General settings use the available model effort levels. Storage distinguishes file cleanup from deletion. Screen checks use synthetic data on the Windows runner. No server, model prompt or agent tool behavior changed.
+
 ### Windows settings navigation and management
 
 - Settings adapt at 640 DIPs. Task Runner separates status, files and usage. Tool Runner displays slot availability and queue age. Secret 및 Key separates credentials, connections and usage with in-panel editors.

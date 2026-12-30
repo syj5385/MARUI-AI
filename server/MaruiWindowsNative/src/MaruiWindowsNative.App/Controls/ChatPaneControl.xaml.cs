@@ -206,6 +206,15 @@ public partial class ChatPaneControl : UserControl
         RenderHomeOverlay();
     }
 
+    internal void SetModelDefaults(JsonObject settings)
+    {
+        if(CurrentSessionId.Length>0)return;
+        _selectedModel=_availableModels.FirstOrDefault(m=>Str(m,"id")==Str(settings,"default_model")&&Str(m,"backend")==Str(settings,"default_backend"))
+            ?? _availableModels.FirstOrDefault();
+        _selectedReasoning=Str(settings,"default_reasoning_effort");
+        UpdateModelButtonLabel();
+    }
+
     private void SwitchDraft(string sessionId)
     {
         if (sessionId == CurrentSessionId) return;

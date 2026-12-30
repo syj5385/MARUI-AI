@@ -161,7 +161,7 @@ public sealed partial class SettingsPanel
                         details.Children.Add(IconAction("edit","상세 정보 및 수정", () => SecretEditor(item, Submit)));
                         details.Children.Add(SaveAction("삭제", async () =>
                         {
-                            if (MaruiDialog.Show(impact + "\n삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다.",
+                            if (await ConfirmAsync(impact + "\n삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다.",
                                 label + " 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
                                 await Submit(Obj("action", "delete", "item", id, "confirm", true));
                         }));
@@ -339,7 +339,7 @@ public sealed partial class SettingsPanel
                 (Str(s, "target") == target.Text || Str(s, "target") == Str(old, "target"))).Select(s => Str(s, "title")).ToArray();
             var warning = $"{account.SelectedItem} · {target.Text} · {Str(policy,"mode")}\n연결을 저장할까요?";
             if (affected.Length > 0) warning += "\n계정이나 대상 변경으로 보류될 수 있는 예약\n" + string.Join("\n", affected);
-            if (MaruiDialog.Show(warning, "연결 정보 확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (await ConfirmAsync(warning, "연결 정보 확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             await submit(Obj("action", "bind", "tool_id", tool["id"], "version", tool["version"], "scope", scopes[scope.SelectedIndex]["id"],
                 "edit_link", old?["revision"], "item", items[account.SelectedIndex]["id"], "target", target.Text.Trim(),
                 "mapping", map, "mode", policy["mode"], "conditions", policy["conditions"], "schedules", checkedPlans.ToArray(), "confirm", true));
