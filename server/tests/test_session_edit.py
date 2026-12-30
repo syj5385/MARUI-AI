@@ -322,17 +322,33 @@ async def test_blocked_call_continues_once_after_link_renewal(server,monkeypatch
     with monkeypatch.context() as runtime:
         runtime.setattr(db.tool_runtime,"loop",SimpleNamespace(done=lambda:False))
         runtime.setattr(db.tool_runtime,"wait",wait)
-        task=asyncio.create_task(checked(flow,"run",item,arguments={"device":"fixture"}))
+        slots = flow.gateway.approvals.slots
+        tid = flow.turn["turn_id"]
+
+        async def invoke():
+            async with slots.handler(tid):
+                return await checked(flow, "run", item, arguments={"device": "fixture"})
+
+        async def parked():
+            async with asyncio.timeout(3):
+                while tid not in slots.parked:
+                    await asyncio.sleep(.01)
+            return slots.parked[tid]
+
+        task = asyncio.create_task(invoke())
         try:
             card=await wait_card(flow)
+            first_gate = await parked()
             assert card["vault_review"]["target"]=="fixture" and "unrelated" not in str(card)
             assert (await decide(server,flow,card,"vault_renew",web)).is_success
             execution=await wait_card(flow)
+            assert await parked() is not first_gate and first_gate.is_set()
             assert execution["vault_confirmation"] and not execution.get("vault_review")
             assert not await db.one("SELECT 1 FROM tool_jobs")
             assert not (await decide(server,flow,card,"vault_renew",web)).is_success
             assert (await decide(server,flow,execution,"allow",web)).is_success
             assert await asyncio.wait_for(task,3)=={"ok":True}
+            assert tid not in slots.parked and tid not in slots.ready
             job,=await db.all("SELECT * FROM tool_jobs")
             assert job["turn_id"]=="turn_demo" and job["session_id"]==sid
             assert job["version"]==item["version"]
