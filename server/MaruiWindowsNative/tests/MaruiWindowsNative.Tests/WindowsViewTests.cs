@@ -63,6 +63,7 @@ public class WindowsViewTests
                 "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","session_id":"demo","title":"아침 일정","status":"active","content":"알림"}],"settings":{"enabled":true}}""",
                 "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
                 "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
+                "/v1/settings/general" => """{"attachment_limit_mib":500}""",
                 "/v1/settings/general/runner/storage" => """{"channels":{"general":true},"enabled":true,"manage":true,"capacity":{"total":2048,"used":1024,"free":1024}}""",
                 "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
                 "/v1/sessions/thread" => """{"session_id":"thread","chat_style":"intent"}""",
@@ -415,13 +416,15 @@ public class WindowsViewTests
             Assert.Equal(640d, settings.Surface.ActualWidth);
             surface.Width = 641;
             Flush();
-            Assert.Equal(600d, settings.Surface.ActualWidth);
+            Assert.Equal(609d, settings.Surface.ActualWidth);
             surface.Width = 900;
             surface.Height = 600;
             Flush();
             Assert.Same(window, Window.GetWindow(settings));
-            Assert.Equal(600d, settings.Surface.ActualWidth);
+            Assert.Equal(868d, settings.Surface.ActualWidth);
             Assert.Equal(510d, settings.Surface.ActualHeight);
+            Assert.Contains(Find<ComboBox>(settings), c => c.IsVisible);
+            Assert.Contains(Find<TextBlock>(settings), b => b.Text == "일반 설정" && b.IsVisible);
             Snapshot(surface, "settings-900");
             Assert.Equal(20d, settings.Surface.CornerRadius.TopLeft);
             surface.Width = 390;
@@ -429,6 +432,8 @@ public class WindowsViewTests
             Assert.Equal(390d, settings.Surface.ActualWidth);
             Assert.Equal(600d, settings.Surface.ActualHeight);
             Assert.Equal(0d, settings.Surface.CornerRadius.TopLeft);
+            settings.Back();
+            Flush();
             void Visit(string menu, params string[] labels)
             {
                 var row = Find<Button>(settings).Single(b => b.Content is DockPanel d && d.Children.OfType<TextBlock>().Any(l => l.Text == menu));

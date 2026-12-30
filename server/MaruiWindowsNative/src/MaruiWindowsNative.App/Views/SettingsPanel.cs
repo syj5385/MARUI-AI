@@ -82,7 +82,11 @@ public sealed partial class SettingsPanel : UserControl
         dock.Children.Add(headerWrap);
 
         _contentHost = new Grid();
-        dock.Children.Add(_contentHost);
+        var columns = new DockPanel();
+        _rail.BorderBrush = ThemeManager.ToBrush(_app.Theme.Current.Border);
+        columns.Children.Add(_rail);
+        columns.Children.Add(_contentHost);
+        dock.Children.Add(columns);
         Surface.Child = dock;
 
         void ApplyTheme()
@@ -113,25 +117,104 @@ public sealed partial class SettingsPanel : UserControl
         else Close();
     }
 
+    private readonly Border _rail = new() { BorderThickness = new Thickness(0,0,1,0), Visibility = Visibility.Collapsed };
+    private sealed class MenuPage : ScrollViewer
+    {
+        public Action? First;
+        public Button? Selected;
+    }
+
+    private void Choose(MenuPage menu, Button row, Action open)
+    {
+        if (_rail.Child == menu)
+        {
+            if (menu.Selected == row) return;
+            _rail.Child = null;
+            var previous = _navStack.Pop();
+            _contentHost.Children.Clear();
+            _contentHost.Children.Add(previous.Page);
+            _pageTitle.Text = previous.Title;
+        }
+        if (menu.Selected != null) menu.Selected.ClearValue(BackgroundProperty);
+        menu.Selected = row;
+        row.Background = ThemeManager.ToBrush(_app.Theme.Current.PrimarySoft);
+        open();
+    }
+
+    private Button MenuRow(string title, Action action)
+    {
+        var dock = new DockPanel();
+        var arrow = Note("›");
+        DockPanel.SetDock(arrow, Dock.Right);
+        dock.Children.Add(arrow);
+        dock.Children.Add(Note(title));
+        var button = new Button { Content = dock, Style = (Style)FindResource("TrayMenuItemStyle"),
+            Padding = new Thickness(14, 5, 14, 5), MinHeight = 50 };
+        System.Windows.Automation.AutomationProperties.SetName(button, title);
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private void Section(string title, params (string Label, Action Open)[] options)
+    {
+        var list = new StackPanel();
+        var menu = new MenuPage { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new Border { Child = list, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1),
+                BorderBrush = ThemeManager.ToBrush(_app.Theme.Current.Border), Margin = new Thickness(16) } };
+        foreach (var (label, open) in options)
+        {
+            Button row = null!;
+            row = MenuRow(label, () => Choose(menu, row, open));
+            menu.First ??= () => Choose(menu, row, open);
+            if (list.Children.Count > 0) list.Children.Add(new Border { Height = 1, Background = ThemeManager.ToBrush(_app.Theme.Current.Border) });
+            list.Children.Add(row);
+        }
+        PushPage(title, menu);
+    }
+
+    private void RefreshPage(Action rebuild)
+    {
+        _rail.Child = null;
+        _contentHost.Children.Clear();
+        rebuild();
+    }
+
+    private DockPanel FormHost(UIElement body, out WrapPanel actions)
+    {
+        var host = new DockPanel();
+        actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16,6,16,10) };
+        DockPanel.SetDock(actions, Dock.Bottom);
+        host.Children.Add(actions);
+        host.Children.Add(new ScrollViewer { Content = body, Padding = new Thickness(16), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        return host;
+    }
+
     private void ResizeSurface()
     {
         bool full = ActualWidth <= 640 || _contentHost.Children.OfType<MarkdownEditor>().Any();
-        Surface.Width = full ? ActualWidth : Math.Min(600, ActualWidth - 32);
+        Surface.Width = full ? ActualWidth : Math.Min(1152, ActualWidth - 32);
         Surface.Height = full ? ActualHeight : Math.Min(680, Math.Round(ActualHeight * .85));
         Surface.CornerRadius = new CornerRadius(full ? 0 : 20);
         Surface.BorderThickness = new Thickness(full ? 0 : 1);
         Surface.Background = ThemeManager.ToBrush(full ? _app.Theme.Current.BgBase : _app.Theme.Current.BgSurface);
+        var active = _contentHost.Children.OfType<UIElement>().FirstOrDefault();
+        var menu = !full && active is not MenuPage && _navStack.TryPeek(out var prev) ? prev.Page as MenuPage : null;
+        _rail.Width = Math.Clamp(FontSize * 14, 216, Math.Max(216, Surface.Width * .4));
+        if (_rail.Child != menu) _rail.Child = menu;
+        _rail.Visibility = menu == null ? Visibility.Collapsed : Visibility.Visible;
+        if (!full && active is MenuPage landing) landing.First?.Invoke();
     }
 
     private void PushPage(string title, UIElement page)
     {
         _runnerTimer?.Stop();
+        _rail.Child = null;
         if (_contentHost.Children.Count > 0)
             _navStack.Push((_pageTitle.Text, _contentHost.Children[0]));
         _contentHost.Children.Clear();
         _contentHost.Children.Add(page);
-        ResizeSurface();
         _pageTitle.Text = title;
+        ResizeSurface();
         _backBtn.Visibility = _navStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -139,11 +222,18 @@ public sealed partial class SettingsPanel : UserControl
     {
         _runnerTimer?.Stop();
         if (_navStack.Count == 0) return;
+        _rail.Child = null;
         var prev = _navStack.Pop();
+        if (ActualWidth > 640 && prev.Page is MenuPage)
+        {
+            if (_navStack.Count == 0) { Close(); return; }
+            prev = _navStack.Pop();
+        }
         _contentHost.Children.Clear();
         _contentHost.Children.Add(prev.Page);
-        ResizeSurface();
+        if (prev.Page is MenuPage returned) returned.Selected?.Focus();
         _pageTitle.Text = prev.Title;
+        ResizeSurface();
         _backBtn.Visibility = _navStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -176,6 +266,7 @@ public sealed partial class SettingsPanel : UserControl
         _navStack.Clear();
         var t = _app.Theme.Current;
         var body = new StackPanel { Margin = new Thickness(16, 4, 16, 20) };
+        var menu = new MenuPage { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         void AddSection(string label, params (string Title, Action OnClick)[] rows)
         {
@@ -202,7 +293,9 @@ public sealed partial class SettingsPanel : UserControl
                     Style = (Style)Application.Current.FindResource("TrayMenuItemStyle"),
                     Padding = new Thickness(15, 8, 20, 8), MinHeight = 50
                 };
-                btn.Click += (_, _) => action();
+                menu.First ??= () => Choose(menu, btn, action);
+                System.Windows.Automation.AutomationProperties.SetName(btn, title);
+                btn.Click += (_, _) => Choose(menu, btn, action);
                 cardStack.Children.Add(btn);
                 if (i < rows.Length - 1)
                     cardStack.Children.Add(new Border { Height = 1, Background = ThemeManager.ToBrush(t.Border) });
@@ -285,7 +378,7 @@ public sealed partial class SettingsPanel : UserControl
         });
 
         _contentHost.Children.Clear();
-        _contentHost.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body });
+        _contentHost.Children.Add(menu);
         _pageTitle.Text = "설정";
         _backBtn.Visibility = Visibility.Collapsed;
     }
@@ -824,7 +917,7 @@ public sealed partial class SettingsPanel : UserControl
     private void PickColor(TextBox source, string title)
     {
         var panel = new StackPanel();
-        var dialog = MaruiDialog.Create(Host, title, panel, out var buttons);
+        var editor = FormHost(panel, out var buttons);
         var sample = new Border { Height = 64, CornerRadius = new CornerRadius(14) };
         panel.Children.Add(sample);
         var hex = Field(panel, "HEX", source.Text, 7);
@@ -843,7 +936,7 @@ public sealed partial class SettingsPanel : UserControl
                 if (!syncing) hex.Text = "#" + string.Concat(channels.Select(c => ((int)c.Value).ToString("X2")));
             };
         }
-        var apply = MaruiDialog.Button("적용", () => { source.Text = ThemeCatalog.NormalizeHex(hex.Text); dialog.Close(); });
+        var apply = MaruiDialog.Button("적용", () => { source.Text = ThemeCatalog.NormalizeHex(hex.Text); PopPage(); });
         void Sync()
         {
             var norm = ThemeCatalog.NormalizeHex(hex.Text);
@@ -859,9 +952,9 @@ public sealed partial class SettingsPanel : UserControl
         }
         hex.TextChanged += (_, _) => Sync();
         Sync();
-        buttons.Children.Add(MaruiDialog.Button("취소", dialog.Close));
+        buttons.Children.Add(MaruiDialog.Button("취소", PopPage));
         buttons.Children.Add(apply);
-        dialog.ShowDialog();
+        PushPage(title, editor);
     }
 
     private void ShowThemeSettings()
