@@ -1,4 +1,4 @@
-; MaruiWindowsNative Inno Setup Installer Script
+﻿; MaruiWindowsNative Inno Setup Installer Script
 ; Builds a standalone Windows installer (.exe) bundling the self-contained win-x64 release.
 
 #define MyAppName "마루이 AI"
@@ -27,7 +27,6 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
-Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]

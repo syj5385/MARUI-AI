@@ -80,7 +80,7 @@ public sealed class SettingsWindow : Window
         }
 
         ApplyTheme();
-        _app.Theme.ThemeChanged += () => Dispatcher.BeginInvoke(ApplyTheme);
+        _app.Theme.ThemeChanged += () => Dispatcher.InvokeAsync(ApplyTheme);
         Closed += (_, _) => _runnerTimer?.Stop();
 
         ShowHub();

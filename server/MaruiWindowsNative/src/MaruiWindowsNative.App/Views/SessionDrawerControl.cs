@@ -90,7 +90,7 @@ public sealed class SessionDrawerControl : Border
         }
 
         ApplyColors();
-        _app.Theme.ThemeChanged += () => Dispatcher.BeginInvoke(() => { ApplyColors(); Render(); });
+        _app.Theme.ThemeChanged += () => Dispatcher.InvokeAsync(() => { ApplyColors(); Render(); });
     }
 
     public void UpdateData(List<JsonObject> sessions, List<JsonObject> friendSessions, int pendingRequests, string activeSessionId)

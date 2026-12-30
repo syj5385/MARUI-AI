@@ -109,7 +109,7 @@ public sealed class CalendarPanelControl : Border
         };
 
         ApplyTheme();
-        _app.Theme.ThemeChanged += () => Dispatcher.BeginInvoke(() => { ApplyTheme(); RenderCalendar(); });
+        _app.Theme.ThemeChanged += () => Dispatcher.InvokeAsync(() => { ApplyTheme(); RenderCalendar(); });
     }
 
     private void ApplyTheme()

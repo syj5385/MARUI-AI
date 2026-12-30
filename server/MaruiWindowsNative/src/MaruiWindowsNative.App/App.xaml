@@ -1,9 +1,11 @@
 <Application x:Class="MaruiWindowsNative.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sys="clr-namespace:System;assembly=System.Runtime"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <ResourceDictionary>
+            <sys:Double x:Key="AppFontSize">15</sys:Double>
             <!-- Default Pure White tokens (replaced dynamically by ThemeManager on startup) -->
             <SolidColorBrush x:Key="BgBaseBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FFFFFF" />

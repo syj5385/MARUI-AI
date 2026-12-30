@@ -47,7 +47,7 @@ public partial class App : Application
         Toast.RegisterActivationHandler();
         Toast.NotificationActivated += (kind, target) =>
         {
-            Dispatcher.BeginInvoke(() => HandleDeepLink(kind, target));
+            Dispatcher.InvokeAsync(() => HandleDeepLink(kind, target));
         };
 
         Notifications = new BackgroundNotificationService(Gateway, KeyStore, Prefs, Toast);
@@ -67,7 +67,7 @@ public partial class App : Application
 
         SingleInstance.MessageReceived += msg =>
         {
-            Dispatcher.BeginInvoke(() =>
+            Dispatcher.InvokeAsync(() =>
             {
                 if (msg.StartsWith("result:", StringComparison.Ordinal))
                     HandleDeepLink("result", msg["result:".Length..]);

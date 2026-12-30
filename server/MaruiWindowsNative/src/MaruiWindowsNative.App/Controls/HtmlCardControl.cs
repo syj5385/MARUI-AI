@@ -153,7 +153,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private void OnThemeChanged()
     {
         if (_disposed) return;
-        Dispatcher.BeginInvoke(() =>
+        Dispatcher.InvokeAsync(() =>
         {
             _frameBorder.BorderBrush = ThemeManager.ToBrush(_theme.Current.Border);
             if (_webView?.CoreWebView2 is not null)

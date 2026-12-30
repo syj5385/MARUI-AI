@@ -53,18 +53,18 @@ public sealed class TrayIconManager : IDisposable
         {
             if (e.Button == WinForms.MouseButtons.Left)
             {
-                Application.Current.Dispatcher.BeginInvoke(() => OpenRequested?.Invoke());
+                Application.Current.Dispatcher.InvokeAsync(() => OpenRequested?.Invoke());
             }
             else if (e.Button == WinForms.MouseButtons.Right)
             {
-                Application.Current.Dispatcher.BeginInvoke(ShowCustomTrayMenu);
+                Application.Current.Dispatcher.InvokeAsync(ShowCustomTrayMenu);
             }
         };
 
         _notifyIcon.MouseDoubleClick += (_, e) =>
         {
             if (e.Button == WinForms.MouseButtons.Left)
-                Application.Current.Dispatcher.BeginInvoke(() => OpenRequested?.Invoke());
+                Application.Current.Dispatcher.InvokeAsync(() => OpenRequested?.Invoke());
         };
     }
 
@@ -155,7 +155,7 @@ public sealed class TrayIconManager : IDisposable
         popup.Activate();
 
         // Re-align using actual rendered height so the bottom edge sits right above the tray icon
-        popup.Dispatcher.BeginInvoke(() =>
+        popup.Dispatcher.InvokeAsync(() =>
         {
             if (!popup.IsLoaded) return;
             var exact = TrayAnchorCalculator.ComputePopupTopLeft(

@@ -51,7 +51,7 @@ public partial class ChatPaneControl : UserControl
         _app = app;
         InitializeComponent();
 
-        _app.Theme.ThemeChanged += () => Dispatcher.BeginInvoke(RefreshView);
+        _app.Theme.ThemeChanged += () => Dispatcher.InvokeAsync(RefreshView);
         PreviewDragOver += (_, e) =>
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
@@ -1043,7 +1043,7 @@ public partial class ChatPaneControl : UserControl
                         _app.ImageCache.Write(ImageDiskCache.BucketThumbs, thumbUrl, cached, ImageDiskCache.ThumbsLimitBytes);
                     }
                     var bmp = MediaHelper.DecodeWpfBitmap(cached, 640);
-                    await Dispatcher.BeginInvoke(() => img.Source = bmp);
+                    await Dispatcher.InvokeAsync(() => img.Source = bmp);
                 }
                 catch { }
             });
@@ -1195,7 +1195,7 @@ public partial class ChatPaneControl : UserControl
                         if (!string.IsNullOrEmpty(chunk))
                         {
                             partial.Append(chunk);
-                            await Dispatcher.BeginInvoke(() =>
+                            await Dispatcher.InvokeAsync(() =>
                             {
                                 RefreshView();
                                 ScrollToBottom();
@@ -1206,11 +1206,11 @@ public partial class ChatPaneControl : UserControl
                     {
                         var items = Rows(data, "items").Select(r => Str(r, "summary", Str(r, "title", Str(r, "label")))).Where(s => s.Length > 0).ToList();
                         _workHistoryByTurn[turnId] = items;
-                        await Dispatcher.BeginInvoke(RefreshView);
+                        await Dispatcher.InvokeAsync(RefreshView);
                     }
                     else if (type is "completed" or "failed" or "cancelled" or "turn.completed" or "approval.required")
                     {
-                        await Dispatcher.BeginInvoke(async () => await OpenSessionAsync(CurrentSessionId));
+                        await Dispatcher.InvokeAsync(async () => await OpenSessionAsync(CurrentSessionId));
                         if (type != "approval.required") return false;
                     }
                     return true;
@@ -1220,7 +1220,7 @@ public partial class ChatPaneControl : UserControl
             {
                 // Fall back to refreshing turn state once on stream disconnect
                 if (!cts.IsCancellationRequested)
-                    await Dispatcher.BeginInvoke(async () => await OpenSessionAsync(CurrentSessionId));
+                    await Dispatcher.InvokeAsync(async () => await OpenSessionAsync(CurrentSessionId));
             }
             finally
             {
@@ -1538,7 +1538,7 @@ public partial class ChatPaneControl : UserControl
 
     private void ScrollToBottom()
     {
-        Dispatcher.BeginInvoke(() => ChatScroll.ScrollToEnd(), DispatcherPriority.Loaded);
+        Dispatcher.InvokeAsync(() => ChatScroll.ScrollToEnd(), DispatcherPriority.Loaded);
     }
 
     private void StopAllStreams()
