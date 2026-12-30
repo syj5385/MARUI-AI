@@ -2,6 +2,7 @@
 
 ## 미배포 · 2026-12-30 (KST)
 
+- Keep the summary, time and arrow on one line. Show tags only when present. Tap the summary to toggle replies and the arrow to toggle the smaller original text and plain action icons.
 - Balanced the intent timeline margins. Inline media and schedule cards use the available answer width.
 
 - Added operator-only server proxy and package registry settings under General Settings.

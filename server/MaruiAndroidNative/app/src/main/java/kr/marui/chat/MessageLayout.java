@@ -8,6 +8,7 @@ import android.widget.LinearLayout;
 /** Size both sides against the measured row, including the first layout of a split pane. */
 public final class MessageLayout extends LinearLayout {
     Runnable dismissFailure;
+    Runnable restoreRequestSpacing;
     private float swipeX,swipeY;
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {

@@ -338,20 +338,17 @@ const intentTimeline = (() => {
       e.answer.prepend(log);
     }
     renderTags(e.tags, e.chip?.keywords || []);
-    e.mark.replaceChildren(svgIcon([!e.open ? "M5 12h14M12 5v14" : "M5 12h14"],18));
+    e.mark.replaceChildren(svgIcon([e.folded ? "M5 12h14M12 5v14" : "M5 12h14"],18));
     e.arrow.setAttribute("d", e.open ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7");
-    for (const control of [e.mark, e.raw, e.chevron]) {
-      control.setAttribute("aria-expanded", String(e.open));
-      control.setAttribute("aria-label", label + (e.open ? " 원문 접기" : " 원문 펼치기"));
-    }
+    e.chevron.setAttribute("aria-expanded", String(e.open));
+    e.chevron.setAttribute("aria-label", label + (e.open ? " 사용자 원문 접기" : " 사용자 원문 펼치기"));
     e.tools.hidden = !e.open;
-    e.expandAnswer.hidden = !e.folded;
     e.original.hidden = !e.open && !e.group.classList.contains("intent-follow");
     e.answer.hidden = e.folded && !e.group.classList.contains("intent-follow");
     e.group.classList.toggle("is-folded", e.folded);
     e.toggle.setAttribute("aria-expanded",String(!e.folded));
     e.toggle.title = e.folded ? "AI 답변 펼치기" : "AI 답변 접기";
-    e.toggle.setAttribute("aria-label",e.toggle.title + " · " + e.toggle.textContent);
+    e.toggle.setAttribute("aria-label",e.toggle.title + " · " + label);
     e.ask.hidden = !e.done || !!e.parent;
     if (!e.ask.hidden && !e.folded) requestAnimationFrame(e.resize);
   }
@@ -376,7 +373,7 @@ const intentTimeline = (() => {
     const fields = [heading, first, second];
     const original = fields.map(field => field.value);
     const preview = el("intent-preview"), caption = node("b"), tags = node("div","intent-words");
-    preview.replaceChildren(tags, node("time","",e.toggle.textContent), caption);
+    preview.replaceChildren(caption, node("time","",e.time.textContent), tags);
     function refresh() {
       error.hidden = true;
       caption.textContent = heading.value.trim() || "제목";
@@ -455,21 +452,22 @@ const intentTimeline = (() => {
     const pin = e.pin = node("div","intent-pin");
     const card = node("div","intent-card");
     const line = node("div","intent-line");
-    const mark = e.mark = button("intent-mark", "", () => toggle(e,"open"));
-    const raw = e.raw = button("intent-title", "", () => toggle(e,"open"));
+    const mark = e.mark = node("span","intent-mark");
+    mark.setAttribute("aria-hidden","true");
+    e.toggle = button("intent-title", "", () => toggle(e,"folded"));
     e.label = node("b");
     const arrow = svgIcon([""]);
     arrow.classList.add("intent-arrow");
     e.arrow = arrow.firstElementChild;
     e.issue=node("span","intent-issue");
-    raw.append(e.label,e.issue);
+    e.toggle.append(e.label,e.issue);
     e.chevron = button("intent-chevron", "", () => toggle(e,"open"));
     e.chevron.append(arrow);
     const stamp = e.user.querySelector("time")?.dateTime;
     const time = stamp ? new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul",hour:"2-digit",
-      minute:"2-digit",hourCycle:"h23"}).format(new Date(stamp)) : "답변";
-    e.toggle = button("intent-time",time,() => toggle(e,"folded"));
-    if (stamp) e.toggle.setAttribute("data-time",stamp);
+      minute:"2-digit",hourCycle:"h23"}).format(new Date(stamp)) : "";
+    e.time = node("time","intent-time",time);
+    if (stamp) e.time.dateTime = stamp;
     e.tags = node("div","intent-words");
     const actions = node("div","intent-actions");
     const copy = window.actionIcon(node("button"),"copy","원문 복사");
@@ -488,10 +486,9 @@ const intentTimeline = (() => {
     actions.append(copy,resend,edit);
     const tools = e.tools = node("div","intent-tools");
     tools.append(actions);
-    line.append(e.tags,e.toggle,e.chevron);
-    e.expandAnswer = button("intent-show-answer", "답변 펼치기", () => toggle(e,"folded"));
+    line.append(e.toggle,e.time,e.chevron);
     e.original = node("div","intent-original");
-    card.append(line,raw,e.original,tools,e.expandAnswer);
+    card.append(line,e.tags,e.original,tools);
     pin.append(mark,card);
     e.answer = node("div","intent-answer");
     e.ask = replyField(e);
@@ -513,7 +510,7 @@ const intentTimeline = (() => {
         const time = e.user.querySelector(".message-time");
         if (time?.dateTime) {
           time.title = time.textContent;
-          time.textContent = e.toggle.textContent;
+          time.textContent = e.time.textContent;
         }
       }
       e.original.hidden = false;

@@ -168,8 +168,9 @@ dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: 
 #chip-background-hex[aria-invalid] { border-color:var(--danger); }
 .chip-background-sample { flex:1 1 10rem; text-align:center; padding:.65rem; border:1px solid black; border-radius:1rem; background:var(--chip-bg); }
 .chip-background-sample b, #intent-preview b, .intent-title b { color:black; background:var(--chip-title-bg); border-radius:.35rem; }
-#intent-preview { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.55rem; padding:.72rem; background:var(--chip-bg); border:1px solid black; border-radius:12px; }
-#intent-preview b {grid-column:1/-1; justify-self:start; overflow-wrap:anywhere;}
+#intent-preview { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.3rem .55rem; padding:.4rem .72rem; background:var(--chip-bg); border:1px solid black; border-radius:12px; }
+#intent-preview b {min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#intent-preview .intent-words {grid-column:1/-1;}
 #intent-preview time {color:var(--chip-detail); font-size:.78rem;}
 #intent-editor label { display:flex; align-items:baseline; gap:.35rem; font-weight:650; margin-top:.48rem; }
 #intent-title-count { margin-left:auto; }
@@ -3479,7 +3480,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 /* Mirror the rail once. Follow-ups already live inside the inset answer. */
 .intent-group:not(.intent-follow) { padding-inline-end:var(--intent-inset); }
 .intent-group::before, .intent-pin::after {
-  content:""; position:absolute; left:calc(var(--axis) - 1px); top:2.72rem;
+  content:""; position:absolute; left:calc(var(--axis) - 1px); top:2.32rem;
   bottom:0; width:2px; background:black; pointer-events:none;
 }
 .intent-pin { position:sticky; top:0; z-index:2; background:var(--bg-base); padding:.1167rem 0 .35rem; }
@@ -3487,60 +3488,55 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   border:1px solid black; border-radius:1rem; background:var(--chip-bg); overflow-wrap:anywhere;
 }
 .intent-group:not(.intent-follow) > .intent-pin .intent-card {
-  position:relative; margin-inline-start:var(--intent-inset); padding:.58rem var(--intent-end) .78rem;
+  position:relative; margin-inline-start:var(--intent-inset); padding:.25rem var(--intent-end);
   max-height:70dvh; overflow-y:auto;
   --secondary-soft-readable:var(--chip-detail);
   --approval-action:var(--chip-action);
 }
 .intent-line { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:.3rem; }
-.intent-group button:is(.intent-title,.intent-time,.intent-chevron,.intent-show-answer) {
+.intent-group button:is(.intent-title,.intent-chevron) {
   display:flex; align-items:center; background:none; border:0; box-shadow:none;
-  font:inherit; cursor:pointer; padding:0; min-height:1.9rem; color:var(--chip-detail);
+  font:inherit; cursor:pointer; padding:0; min-height:2rem; color:var(--chip-detail);
 }
-.intent-group button:is(.intent-title,.intent-time,.intent-show-answer):hover { text-decoration:underline; }
+.intent-group button.intent-title:hover b { text-decoration:underline; }
 .intent-group button.intent-title {
-  position:relative; z-index:2; margin-top:.22rem; max-width:100%; text-align:left;
-  font-size:1.04rem; line-height:1.45; white-space:normal; gap:.3rem;
+  min-width:0; text-align:left; font-size:1.04rem; line-height:1.45; gap:.3rem;
 }
-.intent-title b { min-width:0; font-weight:700; overflow-wrap:anywhere; }
-.intent-title[aria-expanded=false] b { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.intent-title b { min-width:0; font-weight:700; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .intent-issue { flex:none; }
-.intent-group button.intent-time { grid-column:2; font-size:.82rem; white-space:nowrap; }
-.intent-time::after { content:""; position:absolute; inset:0; z-index:1; border-radius:1rem; }
-.intent-group button.intent-chevron { position:relative; z-index:2; justify-content:center; width:2rem; margin-right:-.48rem; }
+.intent-time { margin-left:.2rem; font-size:.82rem; white-space:nowrap; color:var(--chip-detail); }
+.intent-group button.intent-chevron { justify-content:center; width:2rem; margin-right:-.48rem; }
 .intent-chevron svg { width:1.12rem; height:1.12rem; stroke:currentColor; stroke-width:2.4; fill:none; }
-.intent-group button.intent-show-answer { position:relative; z-index:2; margin-left:auto; font-size:.86rem; }
-.intent-group :is(.intent-tools,.intent-show-answer)[hidden] { display:none; }
-.intent-time:focus-visible::after,.intent-title:focus-visible,.intent-mark:focus-visible,
-.intent-chevron:focus-visible,.intent-show-answer:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
-.intent-group button.intent-mark {
-  position:absolute; left:var(--axis); transform:translateX(-50%); top:.96rem; z-index:3;
-  display:grid; place-items:center; width:1.48rem; height:1.48rem; min-height:0; padding:0; cursor:pointer;
+.intent-group .intent-tools[hidden] { display:none; }
+.intent-title:focus-visible,.intent-chevron:focus-visible { outline:2px solid var(--primary); outline-offset:-1px; }
+.intent-group .intent-mark {
+  position:absolute; left:var(--axis); transform:translateX(-50%); top:.69rem;
+  display:grid; place-items:center; width:1.48rem; height:1.48rem;
   border:0; border-radius:50%; box-shadow:none; background:var(--primary); color:var(--primary-contrast);
 }
-.intent-mark::before {content:"";position:absolute;inset:-.35rem}
 .intent-mark svg { stroke-width:2.5; }
-.intent-group button.intent-mark[aria-expanded=false] {
+.intent-group.is-folded > .intent-pin .intent-mark {
   background:var(--bg-surface); color:var(--approval-action); box-shadow:inset 0 0 0 2px var(--primary);
 }
 #messages > .intent-group:not([hidden]):not(:has(~ :not([hidden]))) { min-height:var(--intent-room,0px); box-sizing:border-box; }
-.intent-tools { display:flex; justify-content:flex-end; margin-top:.55rem; }
-.intent-actions { display:flex; gap:.46rem; flex-wrap:wrap; justify-content:flex-end; }
+.intent-tools { display:flex; justify-content:flex-end; }
+.intent-actions { display:flex; gap:.2rem; flex-wrap:wrap; justify-content:flex-end; }
 .intent-actions button.plain-icon {
-  position:relative; z-index:2; width:36px; min-width:36px; height:36px; min-height:36px; padding:0;
-  background:color-mix(in srgb,var(--text-main) 5%,var(--bg-subtle)); color:var(--text-main); border-radius:50%; border:0; box-shadow:none;
+  width:32px; min-width:32px; height:32px; min-height:32px; padding:0;
+  background:none; color:var(--chip-action); border-radius:0; border:0; box-shadow:none;
 }
-.intent-actions button.intent-edit { background:var(--tag-bg-1); color:var(--tag-fg-1); }
+.intent-actions button.plain-icon svg { width:14px; height:14px; }
 .intent-actions button:hover svg {stroke-width:2.3}
 .intent-actions button:focus-visible {outline:2px solid var(--primary);outline-offset:1px}
 .intent-group .work-job {line-height:1.28; margin:0}
 .intent-group .work-job button {min-height:1.8rem;padding:.1rem .2rem}
-.intent-words { display:flex; min-width:0; max-width:100%; flex-wrap:wrap; gap:.35rem; pointer-events:none; }
+.intent-words:empty,.intent-follow .intent-words { display:none; }
+.intent-words { display:flex; min-width:0; max-width:100%; flex-wrap:wrap; gap:.35rem; }
 .intent-words span { font-size:.82rem; font-weight:600; border-radius:2rem; padding:.2rem .6rem; line-height:1.35; max-width:100%; }
-.intent-original { position:relative; z-index:2; margin-top:.7rem; max-height:28dvh; overflow:auto; border-top:1px solid var(--intent-divider); }
+.intent-original { position:relative; z-index:2; margin-top:.2rem; max-height:28dvh; overflow:auto; border-top:1px solid var(--intent-divider); }
 .intent-group:not(.intent-follow) > .intent-pin .intent-original .message.user header {display:none}
 .intent-group:not(.intent-follow) > .intent-pin .intent-original .content {color:var(--chip-muted)}
-.intent-original .message.user {border:0; border-radius:0; background:none; box-shadow:none; margin:0; width:100%; max-width:none; padding:.65rem 0 0;}
+.intent-original .message.user {border:0; border-radius:0; background:none; box-shadow:none; margin:0; width:100%; max-width:none; padding:.25rem 0 0;}
 /* Follow-up labels, copy controls and recovery buttons stay below the sticky chip. */
 .intent-answer { isolation:isolate; padding:.45rem 0 0 var(--intent-inset); min-width:0; }
 .intent-group.is-folded {padding-bottom:1rem}
@@ -3554,7 +3550,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 @media(max-width:600px){
   .intent-group {--intent-end:.78rem}
   .intent-group button.intent-title {font-size:1rem;gap:.4rem}
-  .intent-group button.intent-time,.intent-words span {font-size:.75rem}
+  .intent-time,.intent-words span {font-size:.75rem}
   .intent-group.is-folded {padding-bottom:.75rem}
 }
 .intent-words span:nth-child(1) { background:var(--tag-bg-1); color:var(--tag-fg-1); }
@@ -3618,8 +3614,11 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-group .intent-original .content,.intent-group .intent-original .content * {
   font-size:.94rem; font-weight:400; line-height:1.6;
 }
+.intent-group:not(.intent-follow) > .intent-pin .intent-original :is(.content,.content *) {
+  font-size:calc(.94rem * 2 / 3);
+}
 .intent-follow .intent-tools {display:none}
-.intent-group.intent-follow > .intent-pin :is(.intent-title,.intent-mark,.intent-show-answer) {display:none}
+.intent-group.intent-follow > .intent-pin :is(.intent-title,.intent-mark) {display:none}
 .intent-follow .intent-original {
   border:0; border-inline-start:2px solid black; margin:0; padding-inline:.6rem calc(.6rem + 2px);
 }

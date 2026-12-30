@@ -4,6 +4,10 @@
 
 ## 2026-12-30 (KST)
 
+### Compact intent chips on web and native Android
+
+- Keep the summary, time and arrow on one line. Show tags only when present. Tap the summary to toggle replies and the arrow to toggle the smaller original text and plain action icons.
+- Checked both toggles and tag placement in Chromium at widths of 320, 390, 844 and 1280 pixels. Ran Android timeline and server update tests under Robolectric, built the debug APK and passed eight server intent tests. Physical Android devices were not tested. Windows controls, model instructions and tool contracts are unchanged.
 ### Windows replies, session list and selection menus
 
 - Read saved answers from message.content, consume message.delta events, and retrieve the final turn after streaming. History loads all pages and merges pending turns by ID. Network recovery reads status without replaying user messages.
