@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Windows input, notifications and settings checks
+
+- Guard the main and follow-up editors during text composition. Reposition visible tray cards when the main window moves or changes DPI.
+- Save notification switches and committed quiet hours automatically. Keep pending edits through errors and preserve the latest shared settings on retry.
+- Exercise split-view navigation, maintenance cancellation, synthetic composition events and available Windows displays. Physical Korean keyboards and mixed-DPI hardware require separate verification. Gateway contracts, model guidance and tools are unchanged.
+
 ### Full-screen attachment previews in intent chips
 
 - Increased chip filenames by 10% and added bold weight to the existing underline on web, native Android and Windows. Selecting a filename opens a viewer. Messenger, follow-up and card downloads are unchanged.

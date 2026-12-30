@@ -82,6 +82,7 @@ public partial class ChatPaneControl : UserControl
         _app = app;
         InitializeComponent();
 
+        TrackComposition(PromptBox);
         PhotoItem.Content = AppIcon.Label("photo", "사진·동영상");
         FileItem.Content = AppIcon.Label("document", "모든 파일");
         _app.Theme.ThemeChanged += () => Dispatcher.InvokeAsync(() =>
@@ -905,9 +906,10 @@ public partial class ChatPaneControl : UserControl
             if (string.IsNullOrEmpty(box.Text)) _followUpDrafts.Remove(parentTurnId);
             else _followUpDrafts[parentTurnId] = box.Text;
         };
-        box.PreviewKeyDown += async (_, e) =>
+        TrackComposition(box);
+        box.PreviewKeyDown += async (sender, e) =>
         {
-            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+            if (ShouldSubmit((TextBox)sender!, e.Key, Keyboard.Modifiers, e.IsRepeat))
             {
                 e.Handled = true;
                 var txt = box.Text.Trim();
@@ -1838,6 +1840,25 @@ public partial class ChatPaneControl : UserControl
         catch (Exception ex) { NoticeRequested?.Invoke("한도 조회 실패: " + ex.Message); }
     }
 
+    // Track composition per editor. A plain Enter may arrive while the IME
+    // still owns the text, before the final TextInput event.
+    private static readonly DependencyProperty ComposingProperty =
+        DependencyProperty.RegisterAttached("Composing", typeof(bool), typeof(ChatPaneControl), new PropertyMetadata(false));
+
+    private static void TrackComposition(TextBox editor)
+    {
+        void Begin(object sender, TextCompositionEventArgs args) => editor.SetValue(ComposingProperty, true);
+        void Finish(object sender, TextCompositionEventArgs args) => editor.ClearValue(ComposingProperty);
+        editor.AddHandler(TextCompositionManager.PreviewTextInputStartEvent, new TextCompositionEventHandler(Begin), true);
+        editor.AddHandler(TextCompositionManager.PreviewTextInputUpdateEvent, new TextCompositionEventHandler(Begin), true);
+        editor.AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler(Finish), true);
+        editor.LostKeyboardFocus += (_, _) => editor.ClearValue(ComposingProperty);
+    }
+
+    internal static bool ShouldSubmit(TextBox editor, Key key, ModifierKeys modifiers, bool repeat) =>
+        key == Key.Enter && !repeat && (modifiers & ModifierKeys.Shift) == 0 &&
+        !(bool)editor.GetValue(ComposingProperty);
+
     private void PromptBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
@@ -1850,7 +1871,7 @@ public partial class ChatPaneControl : UserControl
                 return;
             }
         }
-        if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+        if (ShouldSubmit((TextBox)sender!, e.Key, Keyboard.Modifiers, e.IsRepeat))
         {
             e.Handled = true;
             var text = PromptBox.Text;

@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
+using Input = System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MaruiWindowsNative.App.Controls;
@@ -52,6 +53,21 @@ public class WindowsViewTests
 
         public JsonObject AlertSettings { get; } = Obj("enabled", true, "sound", true, "preview", false, "push", true, "retention", 30);
         public int AlertWrites { get; private set; }
+        public TaskCompletionSource? DelayAlert { get; set; }
+        public int PlanUpdates { get; private set; }
+        public int MaintenancePreviews { get; private set; }
+        public int MaintenanceChanges { get; private set; }
+
+        private async Task<HttpResponseMessage> Maintenance(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = ParseObject(await request.Content!.ReadAsStringAsync(ct));
+            if (body.ContainsKey("ticket") || body.ContainsKey("confirm")) MaintenanceChanges++;
+            else MaintenancePreviews++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"ticket":"fixture","count":4,"bytes":512,"schedules":2}""")
+            };
+        }
         public bool RejectSave { get; set; }
 
         private async Task<HttpResponseMessage> SaveAlerts(HttpRequestMessage request, CancellationToken ct)
@@ -59,6 +75,7 @@ public class WindowsViewTests
             Assert.Equal(HttpMethod.Put, request.Method);
             Assert.Equal("?keep_web_push=true", request.RequestUri!.Query);
             AlertWrites++;
+            if (DelayAlert != null) await DelayAlert.Task;
             if (RejectSave) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 { Content = new StringContent("""{"error":{"message":"일시 장애"}}""") };
             var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
@@ -77,6 +94,13 @@ public class WindowsViewTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/v1/sessions/demo/schedules/plan1/notification")
+            {
+                PlanUpdates++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = request.Content });
+            }
+            if (request.RequestUri!.AbsolutePath == "/v1/settings/general/runner/maintenance")
+                return Maintenance(request, ct);
             if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/v1/settings/general/attachment-limit")
                 return SaveLimit(request, ct);
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/automation/settings") return SaveAlerts(request, ct);
@@ -88,7 +112,7 @@ public class WindowsViewTests
                     { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
             string body = request.RequestUri.AbsolutePath switch
             {
-                "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","session_id":"demo","title":"아침 일정","status":"active","next_run_at":"2030-01-01T00:00:00Z","repeat_label":"매일","content":"알림"}],"settings":{"enabled":true}}""",
+                "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","notify":true,"session_id":"demo","title":"아침 일정","status":"active","next_run_at":"2030-01-01T00:00:00Z","repeat_label":"매일","content":"알림"}],"settings":{"enabled":true}}""",
                 "/v1/tool-library/sessions" or "/v1/tool-library/shares" or "/v1/tool-library/diagnostics" => """{"items":[]}""",
                 "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"},{"kind":"builtin","name":"gateway.files.list","summary":"파일"}]}""",
                 "/v1/tool-library" => """{"tools":[{"id":"example","name":"샘플 도구","kind":"script","configurable":true}],"configuration":{"rules":{}}}""",
@@ -424,6 +448,7 @@ public class WindowsViewTests
             Assert.True(loading.IsCompletedSuccessfully);
             var scroll = (ScrollViewer)thread.FindName("ChatScroll");
             var transcript = (StackPanel)thread.FindName("TranscriptHost");
+            CheckComposition(Find<TextBox>(transcript).First(box => !box.IsReadOnly && box.AcceptsReturn));
             var spacer = new Border { Height = 2000 };
             transcript.Children.Add(spacer);
             Flush();
@@ -492,6 +517,20 @@ public class WindowsViewTests
             Snapshot(surface, "settings-900");
             foreach (var dpi in new[]{120,144,192}) Snapshot(surface,$"settings-900-{dpi}dpi",dpi);
             Assert.Equal(20d, settings.Surface.CornerRadius.TopLeft);
+            Button RailEntry(string title) => Find<Button>(settings).Single(b => b.Content is DockPanel &&
+                System.Windows.Automation.AutomationProperties.GetName(b)==title);
+            var displayEntry = RailEntry("일반 옵션");
+            displayEntry.BringIntoView();
+            ClickChip(displayEntry);
+            var sizeControl = Find<Slider>(settings).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="화면 글자 크기");
+            Assert.True(sizeControl.IsVisible);
+            Assert.True(displayEntry.TranslatePoint(new Point(displayEntry.ActualWidth,0), surface).X <
+                sizeControl.TranslatePoint(new Point(), surface).X);
+            Assert.Single(app.Windows.OfType<Window>(), w=>w.IsVisible);
+            Snapshot(surface,"wide-switch");
+            ClickChip(RailEntry("일반 설정"));
+            Assert.False(sizeControl.IsVisible);
+            Assert.Contains(Find<ComboBox>(settings),c=>c.IsVisible);
             surface.Width = 390;
             Flush();
             Assert.Equal(390d, settings.Surface.ActualWidth);
@@ -653,15 +692,16 @@ public class WindowsViewTests
                 if (menu=="알림 설정")
                 {
                     Assert.Contains(Find<TextBlock>(settings),b=>b.Text=="알림 종류");
-                    var submit = Find<Button>(settings).Single(b=>Equals(b.Content,"저장"));
+                    Assert.DoesNotContain(Find<Button>(settings),b=>Equals(b.Content,"저장"));
                     var sound = Find<CheckBox>(settings).Single(c=>Equals(c.Content,"알림 소리"));
-                    sound.IsChecked = false;
-                    sound.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     Assert.Equal(0, handler.AlertWrites);
                     handler.AlertSettings["preview"] = true;
                     handler.AlertSettings["retention"] = 7;
                     handler.RejectSave = true;
-                    ClickChip(submit);
+                    sound.IsChecked = false;
+                    sound.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Flush();
+                    var submit = Find<Button>(settings).Single(b=>b.IsVisible && Equals(b.Content,"다시 시도"));
                     Assert.Equal(1,handler.AlertWrites);
                     Assert.True(submit.IsEnabled && sound.IsChecked == false);
                     Assert.Contains(Find<TextBlock>(settings), x=>x.Text.Contains("저장되지 않았습니다"));
@@ -673,8 +713,37 @@ public class WindowsViewTests
                     Assert.True(Bool(handler.AlertSettings,"preview"));
                     Assert.True(Bool(handler.AlertSettings,"push"));
                     Assert.Equal(7,Int(handler.AlertSettings,"retention"));
+                    Assert.False(submit.IsVisible);
+                    var startField = Find<TextBox>(settings).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="시작 시간");
+                    void EnterTime(string text)
+                    {
+                        startField.Text = text;
+                        startField.RaiseEvent(new Input.KeyEventArgs(Input.Keyboard.PrimaryDevice,
+                            PresentationSource.FromVisual(startField)!, 0, Input.Key.Enter)
+                            { RoutedEvent = Input.Keyboard.PreviewKeyDownEvent });
+                        Flush();
+                    }
+                    EnterTime("25:01");
+                    Assert.Equal("23:00",startField.Text);
+                    Assert.Equal(2,handler.AlertWrites);
+                    EnterTime("21:35");
+                    Assert.Equal("21:35",Str(handler.AlertSettings,"quiet_start"));
+                    handler.DelayAlert = new TaskCompletionSource();
+                    foreach (bool value in new[]{true,false})
+                    {
+                        sound.IsChecked = value;
+                        sound.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    }
+                    Assert.Equal(4,handler.AlertWrites);
+                    handler.DelayAlert.SetResult();
+                    Flush();
+                    Assert.Equal(5,handler.AlertWrites);
+                    Assert.False(Bool(handler.AlertSettings,"sound"));
+                    startField.BringIntoView(); Flush();
+                    Snapshot(surface,"quiet-hours");
                     ClickChip(Find<Button>(settings).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="마루이 트레이 알림"));
                     Assert.Contains(Find<Button>(settings),b=>Equals(b.Content,"테스트 알림 보내기"));
+                    Snapshot(surface,"device-alerts");
                     settings.Back(); Flush();
                 }
                 if (menu=="실험실")
@@ -719,12 +788,37 @@ public class WindowsViewTests
                         Assert.DoesNotContain(Find<TextBlock>(settings),b=>b.Text.StartsWith("조회 실패"));
                     }
                 }
+                if (menu=="Task Runner")
+                {
+                    foreach (var title in new[]{"워크스페이스 비우기", "러너 완전 초기화"})
+                    {
+                        ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,title)));
+                        Assert.Contains(Find<TextBlock>(settings),b=>b.Text.Contains("파일 4개"));
+                        Snapshot(surface,title=="워크스페이스 비우기"?"runner-empty":"runner-reset");
+                        ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"취소")));
+                    }
+                    Assert.Equal(2,handler.MaintenancePreviews);
+                    Assert.Equal(0,handler.MaintenanceChanges);
+                }
                 if (menu is "Task Runner" or "Secret 및 Key") { settings.Back(); Flush(); }
                 if (menu == "예약 및 자동 메시지")
                 {
                     Flush();
                     Assert.Contains(Find<TextBlock>(settings), b => b.Text.Contains("아침 일정"));
                     Assert.Contains(Find<Button>(settings), b => Equals(b.Content, "일시정지"));
+                    var details = Find<Expander>(settings).Single(b=>b.Header is string s && s.Contains("한국 시간"));
+                    details.IsExpanded = true;
+                    Flush();
+                    var planToggle = Find<CheckBox>(details).Single(c=>Equals(c.Content,"실행 결과 알림"));
+                    Assert.True(planToggle.IsChecked);
+                    planToggle.IsChecked = false;
+                    planToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Flush();
+                    Assert.Equal(1,handler.PlanUpdates);
+                    Assert.Equal(0,handler.AlertWrites);
+                    Assert.False(planToggle.IsChecked);
+                    planToggle.BringIntoView(); Flush();
+                    Snapshot(surface,"schedule-delivery");
                     ClickChip(Find<Button>(settings).Single(b=>Equals(b.ToolTip,"예약 추가")));
                     Assert.Contains(Find<ComboBox>(settings), box=>Equals(box.SelectedItem,"받기"));
                     var repeat=Find<ComboBox>(settings).Single(box=>box.Items.Contains("매월 말일"));
@@ -795,6 +889,7 @@ public class WindowsViewTests
             surface.Children.Add(composer);
             Flush();
             var draftField = (TextBox)composer.FindName("PromptBox");
+            CheckComposition(draftField);
             draftField.Text = "첨부 확인";
             for (int i=1;i<=3;i++)composer.AddPreparedAttachment(new LocalAttachment { Name=$"자료{i}.txt", Kind="file", SizeBytes=1, Bytes=new byte[]{65} });
             Flush();
@@ -893,6 +988,30 @@ public class WindowsViewTests
         Assert.Null(MainWindow.Shortcut(System.Windows.Input.Key.DeadCharProcessed,ctrl,false,true));
     }
 
+    private static void CheckComposition(TextBox editor)
+    {
+        var original = editor.Text;
+        editor.Text = "초안 한글";
+        var source = PresentationSource.FromVisual(editor)!;
+        var composition = new Input.TextComposition(Input.InputManager.Current, editor, "글");
+        void InputEvent(RoutedEvent routed) =>
+            editor.RaiseEvent(new Input.TextCompositionEventArgs(Input.Keyboard.PrimaryDevice, composition) { RoutedEvent = routed });
+        bool Enter() => ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.None, false);
+        Assert.True(Enter());
+        InputEvent(Input.TextCompositionManager.PreviewTextInputStartEvent);
+        InputEvent(Input.TextCompositionManager.PreviewTextInputUpdateEvent);
+        Assert.False(Enter());
+        editor.RaiseEvent(new Input.KeyEventArgs(Input.Keyboard.PrimaryDevice, source, 0, Input.Key.Enter)
+            { RoutedEvent = Input.Keyboard.PreviewKeyDownEvent });
+        Assert.Equal("초안 한글",editor.Text);
+        InputEvent(Input.TextCompositionManager.PreviewTextInputEvent);
+        Assert.True(Enter());
+        Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.ImeProcessed, Input.ModifierKeys.None, false));
+        Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.Shift, false));
+        Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.None, true));
+        editor.Text = original;
+    }
+
     private static void CheckTrayNotifications(TestApp app, ThemeManager theme, Action flush)
     {
         using var presenter = new TrayNotificationPresenter();
@@ -913,7 +1032,30 @@ public class WindowsViewTests
         Assert.False(card.ShowActivated);
         Assert.False(card.ShowInTaskbar);
         Assert.True(card.Topmost);
-        Assert.True(card.Top + card.Height <= SystemParameters.WorkArea.Bottom + 1);
+        var owner = app.MainWindow;
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        Console.WriteLine($"WPF display count = {screens.Length}");
+        var initialPosition = new Point(owner.Left,owner.Top);
+        var initialSize = new Size(owner.Width,owner.Height);
+        owner.Width = 400;
+        owner.Height = 420;
+        foreach (var screen in screens)
+        {
+            var area = MonitorArea.WorkArea(screen);
+            var scale = MonitorArea.Scale(screen);
+            MonitorArea.Move(owner,new PointD(area.Left+10,area.Top+10),scale);
+            flush();
+            Assert.Equal(screen.DeviceName,MonitorArea.ForWindow(owner).DeviceName);
+            Assert.Equal(screen.DeviceName,MonitorArea.ForWindow(card).DeviceName);
+            var bottomRight = card.PointToScreen(new Point(card.ActualWidth,card.ActualHeight));
+            Assert.InRange(bottomRight.X,screen.WorkingArea.Right-6*scale-3,screen.WorkingArea.Right+1d);
+            Assert.InRange(bottomRight.Y,screen.WorkingArea.Bottom-6*scale-3,screen.WorkingArea.Bottom+1d);
+        }
+        owner.Width = initialSize.Width;
+        owner.Height = initialSize.Height;
+        owner.Left = initialPosition.X;
+        owner.Top = initialPosition.Y;
+        flush();
         Assert.True(Assert.IsType<Border>(card.FindName("Card")).CornerRadius.TopLeft > 0);
         Assert.Contains(Find<TextBlock>(card), b => b.Text == "대화 알림");
         var tile = Assert.IsType<Border>(card.FindName("IconTile"));

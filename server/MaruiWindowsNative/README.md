@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- Both message editors wait for IME composition to finish before accepting Enter to send. Shift+Enter inserts a line break. Active tray cards follow the main window when it moves across displays.
+
 - Open 글꼴 → 글꼴 라이선스 to read the bundled font licenses. Tool Runner shows a segmented ring for shared execution slots.
 - Adjust card width in 1% steps and preview card text and chip colors. Choose a theme by keyboard or mouse. Combine SDK category buttons with search. Tool Runner separates slot usage and queue statistics. The attachment limit saves on slider release and rolls back on failure.
 
@@ -17,7 +19,7 @@
 
 - General settings show the reasoning levels offered by each model. Storage separates conversation deletion and attachment cleanup. Open feedback to browse older reports and write a public suggestion inside the app.
 
-- 예약 및 자동 메시지 opens four pages. Use 저장 for execution preferences and shared alert changes. PC reception and test delivery are local. Review the selected Runner file, update permission and any follow-up steps before saving a tool schedule.
+- 예약 및 자동 메시지 opens four pages. Use 저장 for execution preferences. Alert switches save immediately. Enter quiet hours in Korean time (HH:mm) and press Enter or leave the field. If saving fails, select 다시 시도. Expand an active or paused schedule with a notification preference to change 실행 결과 알림 for that schedule. PC reception and test delivery are local. Review the selected Runner file, update permission and any follow-up steps before saving a tool schedule.
 
 - Scroll the seven skill tabs horizontally. Use the plus icon to create or import a skill. Open files for preview, then use the pencil to edit. Search Gateway SDK by namespace and select a function to inspect its contract.
 
@@ -106,7 +108,7 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
   - 닫기(`✕`)를 누르면 앱을 종료하지 않고 시스템 트레이로 최소화해 알림 수신을 유지합니다.
   - 트레이 아이콘을 우클릭하면 현재 테마가 반영된 **둥근 모서리 사각형 메뉴**가 **최하단이 트레이 아이콘 바로 위**에 맞닿도록 열립니다.
   - 트레이 메뉴에서 **마루이 열기 · 화면 고정 · 알림 수신 · Windows 시작 시 자동 실행 · 완전 종료**를 바로 제어합니다.
-- **마루이 트레이 알림** uses the current app theme and the existing Gateway feed. Choose 설정 → 알림 설정 → 테스트 알림 보내기 to preview a card. The tray switch controls incoming notifications.
+- **마루이 트레이 알림** uses the current app theme and the existing Gateway feed. Choose 설정 → 알림 설정 → 마루이 트레이 알림 → 테스트 알림 보내기 to preview a card. The tray switch controls incoming notifications.
   - Up to three cards appear near the lower-right corner of the primary work area. Each closes after seven seconds. Hover to pause the timer. Click the body to open the conversation or execution result, or use the close icon to dismiss it.
   - The app must be running. These cards do not appear in Windows Notification Center. Turning off notifications, logging out or exiting clears visible and queued cards. The Gateway sound flag controls the notification sound.
 - **보안 저장 & 캡처 차단**:

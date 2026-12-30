@@ -246,7 +246,7 @@ public sealed class ScheduleCardControl : Border
         string sessionId,
         JsonObject schedule,
         Action<string> notify,
-        Action refresh)
+        Action refresh, bool showNotificationAction = true)
     {
         var t = theme.Current;
         CornerRadius = new CornerRadius(14);
@@ -303,7 +303,7 @@ public sealed class ScheduleCardControl : Border
             actions.Children.Add(b);
         }
 
-        AddAction(notifyOn ? "알림: 받기" : "알림: 끄기", t.TextMuted, async () =>
+        if (showNotificationAction) AddAction(notifyOn ? "알림: 받기" : "알림: 끄기", t.TextMuted, async () =>
         {
             await gateway.PutAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}/notification", Obj("notify", !notifyOn));
             notify(!notifyOn ? "예약 결과 알림을 켰습니다." : "예약 결과 알림을 껐습니다.");
