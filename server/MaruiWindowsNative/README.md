@@ -1,0 +1,44 @@
+# 마루이 · Windows 네이티브 채팅 (`MaruiWindowsNative`)
+
+> © 2026 마루랑 루이. All rights reserved. · Developed by 송영준 (Yeongjun Song)
+
+`server/MaruiAndroidNative` (`v1.1.0`)의 UI/UX, 화이트 테마 11종, 의도 칩, 시각화 카드 및 Gateway API 계약을 Windows 데스크톱 환경에 맞춰 독립 구현한 C# · .NET 8 · WPF 네이티브 애플리케이션입니다.
+
+## 주요 특징 및 Android 대비 차이점
+
+- **의도 칩**은 테마를 바꿔도 검은색 테두리를 유지합니다. 주제 연결선과 후속 질문 왼쪽 세로선도 검은색으로 표시합니다.
+
+- **상단 바 창 제어**: 우측 상단 달력 아이콘 오른쪽에 **화면 고정(Always-on-Top) · 최소화 · 최대화/복원 · 닫기** 4개 버튼을 배치했습니다.
+- **시스템 트레이 & 커스텀 우클릭 메뉴**:
+  - 닫기(`✕`)를 누르면 앱을 종료하지 않고 시스템 트레이로 최소화해 알림 수신을 유지합니다.
+  - 트레이 아이콘을 우클릭하면 현재 테마가 반영된 **둥근 모서리 사각형 메뉴**가 **최하단이 트레이 아이콘 바로 위**에 맞닿도록 열립니다.
+  - 트레이 메뉴에서 **마루이 열기 · 화면 고정 · 알림 수신 · Windows 시작 시 자동 실행 · 완전 종료**를 바로 제어합니다.
+- **Windows Toast 알림**: Google FCM 대신 기존 서버 알림 피드(`/v1/sessions/automation/android/notifications`)를 백그라운드 폴링해 Windows 기본 토스트 알림을 표시하며, 알림 클릭 시 해당 대화나 예약 결과를 바로 엽니다.
+- **보안 저장 & 캡처 차단**:
+  - Gateway 키는 Windows **DPAPI**(`CurrentUser`)로 암호화 보관하고, 서버 자체 **Caddy Root CA**(`caddy_root_ca.crt`)를 앱 내부 TLS 검증으로 신뢰합니다.
+  - 보안 입력(Vault) 편집 및 Secret 설정 화면에서는 Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`로 화면 캡처를 자동 차단합니다.
+- **미디어 & 첨부**: 사진 뷰어에서 **저장** 및 **클립보드 복사**를 지원하며, 입력창 드래그 앤 드롭과 `Ctrl+V` 이미지 붙여넣기를 지원합니다.
+- **앱 아이콘**: 흰색 배경 마루이 아이콘 단일 고정입니다.
+- **Windows 제외 항목**: Android 스마트폰 전용 기능(앱 알림·문자 SMS 수집 `스마트폰 데이터`, Android 홈 화면 위젯, 앱 아이콘 전환, 자체 강제 업데이트)은 제외했습니다.
+
+## 프로젝트 구조
+
+| 경로 | 역할 |
+| --- | --- |
+| `src/MaruiWindowsNative.Core/` | 플랫폼 독립 코어 (`GatewayClient`, `EventStreamParser`, `AttachmentPacker`, `ThemeCatalog`, `IntentTimelineGrouper`, `MarkdownDocumentParser`, `NotificationPoller`, `ImageDiskCache`, `LocalPreferences`, `TrayAnchorCalculator`) |
+| `src/MaruiWindowsNative.App/` | WPF 네이티브 UI, WebView2 격리 시각화 카드, DPAPI/CaptureGuard/StartupRegistry/SingleInstance/Tray/Toast 플랫폼 계층 |
+| `tests/MaruiWindowsNative.Tests/` | xUnit 단위 테스트 (테마 11종, Gateway/SSE/알림 폴링/첨부 프레이밍, 의도 칩/Markdown, 트레이 좌표 계산, 이미지 캐시) |
+| `installer/MaruiWindowsNative.iss` | Inno Setup 설치형 `.exe` 스크립트 (`MaruiWindowsNative-Setup-1.1.0.exe`) |
+
+## 빌드 및 설치 파일 생성 (Windows / GitHub Actions)
+
+Windows 10/11 환경(.NET 8 SDK + Inno Setup 6)에서 다음 명령으로 테스트·빌드·설치 `.exe`를 생성합니다.
+
+```powershell
+cd server/MaruiWindowsNative
+dotnet test tests/MaruiWindowsNative.Tests/MaruiWindowsNative.Tests.csproj -c Release
+dotnet publish src/MaruiWindowsNative.App/MaruiWindowsNative.App.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
+iscc installer/MaruiWindowsNative.iss
+```
+
+GitHub Actions(`.github/workflows/pr-check.yml`, `.github/workflows/windows-build.yml`)의 `windows-latest` 러너에서도 동일한 테스트·빌드·설치 `.exe` 아티팩트 생성을 자동으로 검증합니다.

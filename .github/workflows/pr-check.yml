@@ -12,6 +12,7 @@ jobs:
     outputs:
       server: ${{ steps.filter.outputs.server }}
       android: ${{ steps.filter.outputs.android }}
+      windows: ${{ steps.filter.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,10 +24,14 @@ jobs:
           FILES="$(git diff --name-only origin/${{ github.base_ref }}...HEAD)"
           SERVER="false"
           ANDROID="false"
+          WINDOWS="false"
           while IFS= read -r f; do
             case "$f" in
               server/MaruiAndroidNative/app/*|server/MaruiAndroidNative/gradle/*|server/MaruiAndroidNative/*.gradle*)
                 ANDROID="true"
+                ;;
+              server/MaruiWindowsNative/*)
+                WINDOWS="true"
                 ;;
               server/app/*|server/scripts/*|server/ops/*|server/tests/*)
                 SERVER="true"
@@ -35,6 +40,7 @@ jobs:
           done <<< "$FILES"
           echo "server=$SERVER" >> "$GITHUB_OUTPUT"
           echo "android=$ANDROID" >> "$GITHUB_OUTPUT"
+          echo "windows=$WINDOWS" >> "$GITHUB_OUTPUT"
 
   server-check:
     name: Server syntax & script check
@@ -70,3 +76,34 @@ jobs:
         working-directory: server/MaruiAndroidNative
         run: |
           ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+
+  windows-check:
+    name: Windows native tests, build & installer
+    needs: detect
+    if: needs.detect.outputs.windows == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Restore & run unit tests
+        working-directory: server/MaruiWindowsNative
+        run: |
+          dotnet test tests/MaruiWindowsNative.Tests/MaruiWindowsNative.Tests.csproj -c Release --verbosity normal
+      - name: Build & publish Windows native app (win-x64)
+        working-directory: server/MaruiWindowsNative
+        run: |
+          dotnet publish src/MaruiWindowsNative.App/MaruiWindowsNative.App.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
+      - name: Build Inno Setup installer (.exe)
+        working-directory: server/MaruiWindowsNative/installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "iscc" }
+          & $iscc MaruiWindowsNative.iss
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaruiWindowsNative-Setup
+          path: server/MaruiWindowsNative/installer/output/*.exe

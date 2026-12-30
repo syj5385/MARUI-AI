@@ -8,6 +8,7 @@
 | [marui](marui/ARCHITECTURE.md) | 스마트홈 기기와 루틴을 관리한다. 앱 내 AI 비서에서 기기 도구를 실행한다. 앱 개발 및 빌드·배포 규칙은 아키텍처 문서를 따른다. |
 | [MaruiAndroid](MaruiAndroid/README.md) | 서버의 채팅 웹 화면을 WebView에 표시한다. 로그인, 파일 선택·저장·공유 등 네이티브 연동은 앱에서 담당한다. |
 | [MaruiAndroidNative](server/MaruiAndroidNative/README.md) | 서버 채팅 UI에 대응하는 Android 네이티브 앱이다. |
+| [MaruiWindowsNative](server/MaruiWindowsNative/README.md) | 서버 채팅 UI에 대응하는 Windows 네이티브 앱이다. |
 
 ## 구현 전에 연동 범위를 합의한다
 

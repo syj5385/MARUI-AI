@@ -65,7 +65,7 @@ final class IntentTimeline {
                 float start = top + header.getPaddingTop() + t.dp(27);
                 float end = row.hiddenAnswer ? top + header.getHeight() : row.getY() + row.getHeight();
                 if (end <= start) continue;
-                stroke.setColor(ColorUtils.blendARGB(t.bgBase,t.primary,.32f));
+                stroke.setColor(Color.BLACK);
                 stroke.setStrokeWidth(t.dp(1.5f));
                 canvas.drawLine(x,start,x,end,stroke);
             }
@@ -207,7 +207,7 @@ final class IntentTimeline {
         LinearLayout sample = new LinearLayout(c.a);
         sample.setGravity(Gravity.CENTER_VERTICAL);
         sample.setPadding(t.dp(12), t.dp(12), t.dp(12), t.dp(12));
-        sample.setBackground(t.shape(t.chipBackground, 14, true));
+        sample.setBackground(t.strokeShape(t.chipBackground, 14, Color.BLACK));
         LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(-1, -2);
         space.setMargins(0, t.dp(8), 0, t.dp(14));
         page.body.addView(sample, space);
@@ -353,7 +353,7 @@ final class IntentTimeline {
         lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
         lp.gravity = Gravity.START;
         android.graphics.drawable.LayerDrawable rail = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(t.primary)});
+                new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(Color.BLACK)});
         rail.setLayerWidth(0, Math.max(1, t.dp(2)));
         rail.setLayerGravity(0, Gravity.START | Gravity.FILL_VERTICAL);
         request.setBackground(rail);
@@ -400,7 +400,7 @@ final class IntentTimeline {
         pin.setPadding(0,Math.round(t.dp(5) / 3f),0,t.dp(5));
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(t.shape(t.chipBackground, 17, true));
+        card.setBackground(t.strokeShape(t.chipBackground, 17, Color.BLACK));
         card.setPadding(t.dp(AXIS_DP - 11),t.dp(1),t.dp(15),t.dp(2));
         pin.addView(card,-1,-2);
         LinearLayout line = new LinearLayout(c.a);

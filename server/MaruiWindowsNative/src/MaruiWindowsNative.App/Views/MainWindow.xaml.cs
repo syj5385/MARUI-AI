@@ -1,0 +1,421 @@
+using System.ComponentModel;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using MaruiWindowsNative.App.Controls;
+using MaruiWindowsNative.App.Platform;
+using MaruiWindowsNative.Core.Services;
+using static MaruiWindowsNative.Core.Json.JsonHelpers;
+
+namespace MaruiWindowsNative.App.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly App _app;
+    private readonly SessionDrawerControl _drawer;
+    private readonly CalendarPanelControl _calendar;
+    private readonly ChatPaneControl _primaryChat;
+    private ChatPaneControl? _secondaryChat;
+    private readonly List<JsonObject> _models = new();
+    private List<JsonObject> _sessions = new();
+    private List<JsonObject> _friendSessions = new();
+    private JsonObject _generalSettings = new();
+    private int _pendingFriendRequests;
+    private bool _usageAllowed;
+    private bool _needsFirstSetup;
+    private bool _initialized;
+    private DispatcherTimer? _noticeTimer;
+
+    public bool IsConnected { get; private set; }
+
+    public MainWindow(App app)
+    {
+        _app = app;
+        InitializeComponent();
+
+        _drawer = new SessionDrawerControl(_app);
+        _calendar = new CalendarPanelControl(_app);
+        _primaryChat = new ChatPaneControl(_app);
+
+        DrawerHost.Content = _drawer;
+        CalendarHost.Content = _calendar;
+        PrimaryPaneHost.Content = _primaryChat;
+
+        _primaryChat.NoticeRequested += ShowNotice;
+        _primaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
+        _primaryChat.SessionChanged += sid => _drawer.SetActiveSession(sid);
+
+        _drawer.SessionSelected += sid => _ = _primaryChat.OpenSessionAsync(sid);
+        _drawer.NewChatRequested += () => _ = _primaryChat.OpenSessionAsync("");
+        _drawer.SplitSessionRequested += sid => OpenSplitSession(sid);
+        _drawer.SettingsRequested += OpenSettings;
+        _drawer.UpdatesRequested += () => new UpdatesWindow(_app) { Owner = this }.Show();
+        _drawer.FriendsManageRequested += OpenFriends;
+        _drawer.RefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
+
+        _calendar.CloseRequested += () => CalendarHost.Visibility = Visibility.Collapsed;
+        _calendar.OpenSessionRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
+
+        RestoreWindowBounds();
+        ApplyAlwaysOnTop(_app.Prefs.AlwaysOnTop);
+
+        StateChanged += (_, _) => UpdateMaximizeVisual();
+        Loaded += (_, _) => StartInitialBoot();
+    }
+
+    public void InitializeWithoutShowing()
+    {
+        StartInitialBoot();
+    }
+
+    private void StartInitialBoot()
+    {
+        if (_initialized) return;
+        _initialized = true;
+        if (_app.KeyStore.HasKey)
+            _ = ConnectAsync(auto: true);
+    }
+
+    private void RestoreWindowBounds()
+    {
+        var bounds = _app.Prefs.WindowBounds;
+        if (bounds is null) return;
+        Left = bounds.Value.Left;
+        Top = bounds.Value.Top;
+        Width = Math.Max(MinWidth, bounds.Value.Width);
+        Height = Math.Max(MinHeight, bounds.Value.Height);
+        if (bounds.Value.Maximized) WindowState = WindowState.Maximized;
+        UpdateMaximizeVisual();
+    }
+
+    public void SaveWindowBounds()
+    {
+        var rect = WindowState == WindowState.Maximized ? RestoreBounds : new Rect(Left, Top, Width, Height);
+        _app.Prefs.WindowBounds = (rect.Left, rect.Top, rect.Width, rect.Height, WindowState == WindowState.Maximized);
+    }
+
+    public void ToggleAlwaysOnTop()
+    {
+        ApplyAlwaysOnTop(!Topmost);
+        ShowNotice(Topmost ? "화면 고정을 켰습니다." : "화면 고정을 껐습니다.");
+    }
+
+    private void ApplyAlwaysOnTop(bool pinned)
+    {
+        Topmost = pinned;
+        _app.Prefs.AlwaysOnTop = pinned;
+        PinIconText.Opacity = pinned ? 1.0 : 0.45;
+        PinBtn.Background = pinned ? ThemeManager.ToBrush(_app.Theme.Current.PrimarySoft) : Brushes.Transparent;
+    }
+
+    private void UpdateMaximizeVisual()
+    {
+        bool max = WindowState == WindowState.Maximized;
+        MaxIconText.Text = max ? "❐" : "□";
+        MaximizeBtn.ToolTip = max ? "이전 크기로 복원" : "최대화";
+        // Avoid outer border clipping when maximized
+        OuterFrame.BorderThickness = max ? new Thickness(0) : new Thickness(1);
+        OuterFrame.Margin = max ? new Thickness(7) : new Thickness(0);
+    }
+
+    private async Task ConnectAsync(bool auto)
+    {
+        var entered = GatewayKeyBox.Password.Trim();
+        if (!auto && !GatewayClient.IsValidKeyFormat(entered))
+        {
+            LoginStatusText.Text = "올바른 Gateway 키를 입력하세요.";
+            return;
+        }
+
+        ConnectBtn.IsEnabled = false;
+        RetryLoginBtn.Visibility = Visibility.Collapsed;
+        LoginFormPanel.Visibility = auto ? Visibility.Collapsed : Visibility.Visible;
+        LoginInfoText.Text = auto ? "자동 로그인 확인 중…" : "Gateway에 연결 중입니다…";
+        LoginStatusText.Text = "";
+
+        try
+        {
+            var key = auto ? _app.KeyStore.Read() : entered;
+            if (string.IsNullOrEmpty(key))
+                throw new IOException("저장된 키를 읽을 수 없습니다. 키를 다시 입력하세요.");
+
+            await _app.Gateway.LoginAsync(key);
+            if (!auto) _app.KeyStore.Save(key);
+            _app.Prefs.BindAccount(key);
+
+            IsConnected = true;
+            OnlineBadge.Text = "온라인";
+            LoginOverlay.Visibility = Visibility.Collapsed;
+            ChatShell.Visibility = Visibility.Visible;
+            ResultInboxWrap.Visibility = Visibility.Visible;
+            CalendarBtn.Visibility = Visibility.Visible;
+            DrawerHost.Visibility = ActualWidth >= 900 ? Visibility.Visible : Visibility.Collapsed;
+
+            await BootstrapWorkspaceAsync();
+            _app.Notifications.Start();
+        }
+        catch (Exception ex)
+        {
+            IsConnected = false;
+            OnlineBadge.Text = "오프라인";
+            LoginFormPanel.Visibility = Visibility.Visible;
+            RetryLoginBtn.Visibility = auto ? Visibility.Visible : Visibility.Collapsed;
+            LoginInfoText.Text = "Gateway 키를 입력해 연결하세요.";
+            LoginStatusText.Text = "연결 실패: " + ex.Message;
+        }
+        finally
+        {
+            ConnectBtn.IsEnabled = true;
+        }
+    }
+
+    private async Task BootstrapWorkspaceAsync()
+    {
+        try
+        {
+            var caps = await _app.Gateway.GetAsync("/v1/capabilities");
+            _models.Clear();
+            var backends = Strings(caps, "agent_backends");
+            _usageAllowed = backends.Count > 0;
+
+            foreach (var b in backends)
+            {
+                string route = b switch
+                {
+                    "codex" => "/v1/models?details=true",
+                    "claude" => "/v1/claude/models",
+                    "antigravity" => "/v1/antigravity/models?details=true",
+                    _ => ""
+                };
+                if (string.IsNullOrEmpty(route)) continue;
+                try
+                {
+                    var res = await _app.Gateway.GetAsync(route);
+                    foreach (var m in Rows(res, "data"))
+                    {
+                        m["backend"] = b;
+                        _models.Add(m);
+                    }
+                }
+                catch { }
+            }
+
+            try { _generalSettings = await _app.Gateway.GetAsync(GatewayClient.GeneralSettingsPath); } catch { }
+            try
+            {
+                var setup = await _app.Gateway.GetAsync(GatewayClient.FirstSetupPath);
+                _needsFirstSetup = Bool(setup, "required") || Bool(setup, "needs_setup");
+            }
+            catch { _needsFirstSetup = false; }
+
+            _primaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, _needsFirstSetup);
+            await RefreshSessionsAndFriendsAsync();
+
+            // Open most recently active general conversation (matching 0.8.33 behavior)
+            var latest = _sessions.FirstOrDefault(s => Str(s, "status") is not ("deleted" or "archived"));
+            await _primaryChat.OpenSessionAsync(latest is not null ? SessionId(latest) : "");
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("초기 정보 로드 중 일부 오류: " + ex.Message);
+        }
+    }
+
+    private async Task RefreshSessionsAndFriendsAsync()
+    {
+        try
+        {
+            var sRes = await _app.Gateway.GetAsync(GatewayClient.SessionsPath + "?limit=100");
+            _sessions = Rows(sRes, "sessions");
+            if (_sessions.Count == 0) _sessions = Rows(sRes, "data");
+        }
+        catch { }
+
+        try
+        {
+            var fRes = await _app.Gateway.GetAsync("/v1/friends");
+            _friendSessions = Rows(fRes, "friends");
+            _pendingFriendRequests = Rows(fRes, "incoming_requests").Count;
+        }
+        catch { }
+
+        try
+        {
+            var inbox = await _app.Gateway.GetAsync(GatewayClient.InboxPath + "?filter=unread&limit=1");
+            UpdateUnreadBadge(Int(inbox, "unread"));
+        }
+        catch { }
+
+        _drawer.UpdateData(_sessions, _friendSessions, _pendingFriendRequests, _primaryChat.CurrentSessionId);
+    }
+
+    private void UpdateUnreadBadge(int unread)
+    {
+        ResultUnreadBadge.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ResultUnreadText.Text = unread > 99 ? "99+" : unread.ToString();
+    }
+
+    private void OpenSplitSession(string sessionId)
+    {
+        if (_secondaryChat is null)
+        {
+            _secondaryChat = new ChatPaneControl(_app);
+            _secondaryChat.NoticeRequested += ShowNotice;
+            _secondaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, false);
+            SecondaryPaneHost.Content = _secondaryChat;
+        }
+        SplitCol.Width = new GridLength(1, GridUnitType.Star);
+        SecondaryPaneWrap.Visibility = Visibility.Visible;
+        _ = _secondaryChat.OpenSessionAsync(sessionId);
+    }
+
+    private void OpenSettings()
+    {
+        var win = new SettingsWindow(_app, _models) { Owner = this };
+        win.LogoutRequested += async () => await LogoutAsync();
+        win.OpenSharedChatRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
+        win.FriendsChanged += () => _ = RefreshSessionsAndFriendsAsync();
+        win.DisplaySettingsChanged += () =>
+        {
+            ApplyAlwaysOnTop(Topmost);
+            _primaryChat.RefreshView();
+            _secondaryChat?.RefreshView();
+        };
+        win.ShowDialog();
+    }
+
+    private void OpenFriends()
+    {
+        var fw = new FriendsWindow(_app) { Owner = this };
+        fw.OpenSharedChatRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
+        fw.FriendsChanged += () => _ = RefreshSessionsAndFriendsAsync();
+        fw.ShowDialog();
+    }
+
+    public void OpenSessionFromNotification(string sessionId)
+    {
+        if (!IsConnected) return;
+        _ = _primaryChat.OpenSessionAsync(sessionId);
+    }
+
+    public void OpenResultFromNotification(string resultId)
+    {
+        if (!IsConnected) return;
+        var win = new ResultCenterWindow(_app, resultId) { Owner = this };
+        win.UnreadCountChanged += UpdateUnreadBadge;
+        win.Show();
+    }
+
+    private async Task LogoutAsync()
+    {
+        _app.Notifications.Stop();
+        await _app.Gateway.LogoutAsync();
+        _app.KeyStore.Clear();
+        _app.Prefs.ClearAccountBinding();
+        _app.Toast.ClearAll();
+        IsConnected = false;
+        OnlineBadge.Text = "오프라인";
+        GatewayKeyBox.Clear();
+        ChatShell.Visibility = Visibility.Collapsed;
+        ResultInboxWrap.Visibility = Visibility.Collapsed;
+        CalendarBtn.Visibility = Visibility.Collapsed;
+        LoginOverlay.Visibility = Visibility.Visible;
+        LoginFormPanel.Visibility = Visibility.Visible;
+        LoginStatusText.Text = "로그아웃되었습니다.";
+    }
+
+    private void ShowNotice(string text)
+    {
+        NoticeToastText.Text = text;
+        NoticeToast.Visibility = Visibility.Visible;
+        _noticeTimer?.Stop();
+        _noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
+        _noticeTimer.Tick += (_, _) =>
+        {
+            _noticeTimer.Stop();
+            NoticeToast.Visibility = Visibility.Collapsed;
+        };
+        _noticeTimer.Start();
+    }
+
+    // Window & Topbar button handlers
+    private void MenuBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsConnected) return;
+        DrawerHost.Visibility = DrawerHost.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void BrandArea_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!IsConnected) return;
+        new ImprovementsWindow(_app) { Owner = this }.ShowDialog();
+    }
+
+    private void ResultInboxBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new ResultCenterWindow(_app) { Owner = this };
+        win.UnreadCountChanged += UpdateUnreadBadge;
+        win.Show();
+    }
+
+    private void CalendarBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CalendarHost.Visibility = CalendarHost.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void PinBtn_Click(object sender, RoutedEventArgs e) => ToggleAlwaysOnTop();
+    private void MinimizeBtn_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void MaximizeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
+    private void CloseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        // Close minimizes to system tray to keep Windows Toast notifications active
+        SaveWindowBounds();
+        Hide();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_app.IsExiting)
+        {
+            e.Cancel = true;
+            SaveWindowBounds();
+            Hide();
+            return;
+        }
+        SaveWindowBounds();
+        base.OnClosing(e);
+    }
+
+    private void ConnectBtn_Click(object sender, RoutedEventArgs e) => _ = ConnectAsync(auto: false);
+    private void RetryLoginBtn_Click(object sender, RoutedEventArgs e) => _ = ConnectAsync(auto: true);
+    private void IssueKeyBtn_Click(object sender, RoutedEventArgs e) => MarkdownView.OpenExternalUrl(_app.Gateway.KeysUrl);
+    private void GuideBtn_Click(object sender, RoutedEventArgs e) => MarkdownView.OpenExternalUrl(_app.Gateway.GuidesUrl);
+
+    private void GatewayKeyBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && ConnectBtn.IsEnabled)
+            _ = ConnectAsync(auto: false);
+    }
+
+    private void CloseSplitBtn_Click(object sender, RoutedEventArgs e)
+    {
+        SecondaryPaneWrap.Visibility = Visibility.Collapsed;
+        SplitCol.Width = new GridLength(0);
+    }
+
+    private void SwapSplitBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_secondaryChat is null) return;
+        var aSid = _primaryChat.CurrentSessionId;
+        var bSid = _secondaryChat.CurrentSessionId;
+        _ = _primaryChat.OpenSessionAsync(bSid);
+        _ = _secondaryChat.OpenSessionAsync(aSid);
+    }
+}

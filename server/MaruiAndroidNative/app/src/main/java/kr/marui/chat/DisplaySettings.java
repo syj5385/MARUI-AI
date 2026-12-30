@@ -321,7 +321,7 @@ final class DisplaySettings {
         sample.setText("오늘의 일정 확인");
         sample.setGravity(Gravity.CENTER);
         sample.setPadding(t.dp(12), t.dp(10), t.dp(12), t.dp(10));
-        sample.setBackground(t.shape(t.chipBackground, 16, true));
+        sample.setBackground(t.strokeShape(t.chipBackground, 16, Color.BLACK));
         card.addView(sample);
         p.action(card, "기본색으로 복원", () -> {
             t.prefs.edit().remove(Appearance.CHIP_BACKGROUND_KEY).apply();

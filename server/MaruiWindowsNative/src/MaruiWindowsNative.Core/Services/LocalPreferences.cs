@@ -1,0 +1,294 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MaruiWindowsNative.Core.Theme;
+using static MaruiWindowsNative.Core.Json.JsonHelpers;
+
+namespace MaruiWindowsNative.Core.Services;
+
+public sealed class LocalPreferences
+{
+    private readonly object _lock = new();
+    private readonly string _rootDir;
+    private readonly string _globalPath;
+    private JsonObject _global;
+    private string? _accountPath;
+    private JsonObject _account = new();
+
+    public string RootDirectory => _rootDir;
+
+    public LocalPreferences(string? customRoot = null)
+    {
+        _rootDir = customRoot ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MaruiWindowsNative");
+        Directory.CreateDirectory(_rootDir);
+        _globalPath = Path.Combine(_rootDir, "prefs.json");
+        _global = LoadFile(_globalPath);
+    }
+
+    public void BindAccount(string gatewayKey)
+    {
+        lock (_lock)
+        {
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(gatewayKey)))[..24].ToLowerInvariant();
+            _accountPath = Path.Combine(_rootDir, $"account_{hash}.json");
+            _account = LoadFile(_accountPath);
+        }
+    }
+
+    public void ClearAccountBinding()
+    {
+        lock (_lock)
+        {
+            _accountPath = null;
+            _account = new JsonObject();
+        }
+    }
+
+    // Display settings
+    public string ThemeId
+    {
+        get => GetGlobalString("marui-chat-theme", ThemeCatalog.DefaultThemeId);
+        set => SetGlobal("marui-chat-theme", value);
+    }
+
+    public string PureWhiteAccent
+    {
+        get => GetGlobalString("marui-pure-white-accent", ThemeCatalog.PureWhiteDefaultAccent);
+        set => SetGlobal("marui-pure-white-accent", ThemeCatalog.NormalizeHex(value));
+    }
+
+    public string FontFamily
+    {
+        get => GetGlobalString("marui-font-family", ThemeCatalog.FontOptions[0]);
+        set => SetGlobal("marui-font-family", value);
+    }
+
+    public int FontSize
+    {
+        get => Math.Clamp(GetGlobalInt("marui-font", 15), 12, 22);
+        set => SetGlobal("marui-font", Math.Clamp(value, 12, 22));
+    }
+
+    public int CardFontSize
+    {
+        get => Math.Clamp(GetGlobalInt("marui-chat-card-font", FontSize), 12, 22);
+        set => SetGlobal("marui-chat-card-font", Math.Clamp(value, 12, 22));
+    }
+
+    public int CardWidthPercent
+    {
+        get => Math.Clamp(GetGlobalInt("marui-chat-card-width", 80), 55, 100);
+        set => SetGlobal("marui-chat-card-width", Math.Clamp(value, 55, 100));
+    }
+
+    public string ChatStyle
+    {
+        get => GetGlobalString("marui-chat-style", "original");
+        set => SetGlobal("marui-chat-style", value == "intent" ? "intent" : "original");
+    }
+
+    public bool AlwaysOnTop
+    {
+        get => GetGlobalBool("window-always-on-top", false);
+        set => SetGlobal("window-always-on-top", value);
+    }
+
+    public bool NotificationsEnabled
+    {
+        get => GetGlobalBool("notifications-enabled", true);
+        set => SetGlobal("notifications-enabled", value);
+    }
+
+    public long NotificationCursor
+    {
+        get => GetAccountLong("notification-cursor", -1);
+        set => SetAccount("notification-cursor", value);
+    }
+
+    public (double Left, double Top, double Width, double Height, bool Maximized)? WindowBounds
+    {
+        get
+        {
+            lock (_lock)
+            {
+                var w = Double(_global, "win-w", 0);
+                var h = Double(_global, "win-h", 0);
+                if (w < 360 || h < 420) return null;
+                return (
+                    Double(_global, "win-x", 100),
+                    Double(_global, "win-y", 80),
+                    w,
+                    h,
+                    Bool(_global, "win-max", false));
+            }
+        }
+        set
+        {
+            if (value is null) return;
+            lock (_lock)
+            {
+                _global["win-x"] = value.Value.Left;
+                _global["win-y"] = value.Value.Top;
+                _global["win-w"] = value.Value.Width;
+                _global["win-h"] = value.Value.Height;
+                _global["win-max"] = value.Value.Maximized;
+                SaveFile(_globalPath, _global);
+            }
+        }
+    }
+
+    // Per-account helpers (tags, favorites, dismissed failed turns, plan mode)
+    public Dictionary<string, List<string>> GetSessionTags()
+    {
+        lock (_lock)
+        {
+            var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var obj = Child(_account, "session-tags");
+            foreach (var kv in obj)
+            {
+                var list = new List<string>();
+                if (kv.Value is JsonArray arr)
+                {
+                    foreach (var item in arr)
+                    {
+                        var s = item?.ToString()?.Trim();
+                        if (!string.IsNullOrEmpty(s)) list.Add(s);
+                    }
+                }
+                if (list.Count > 0) result[kv.Key] = list;
+            }
+            return result;
+        }
+    }
+
+    public void SetSessionTags(string sessionId, IEnumerable<string> tags)
+    {
+        lock (_lock)
+        {
+            if (_account["session-tags"] is not JsonObject map)
+            {
+                map = new JsonObject();
+                _account["session-tags"] = map;
+            }
+            var clean = tags.Select(t => t.Trim()).Where(t => t.Length > 0).Distinct().ToList();
+            if (clean.Count == 0) map.Remove(sessionId);
+            else map[sessionId] = ToNode(clean);
+            SaveAccount();
+        }
+    }
+
+    public List<string> GetFavoritePrompts()
+    {
+        lock (_lock)
+        {
+            if (!_account.ContainsKey("favorites"))
+                return new List<string> { "이번 주 할 일 정리해 줘" };
+            return Strings(_account, "favorites").Take(3).ToList();
+        }
+    }
+
+    public void SetFavoritePrompts(IEnumerable<string> prompts)
+    {
+        lock (_lock)
+        {
+            var clean = prompts.Select(p => p.Trim()).Where(p => p.Length > 0).Take(3).ToList();
+            _account["favorites"] = ToNode(clean);
+            SaveAccount();
+        }
+    }
+
+    public HashSet<string> GetDismissedTurns()
+    {
+        lock (_lock)
+        {
+            return new HashSet<string>(Strings(_account, "dismissed-turns"), StringComparer.Ordinal);
+        }
+    }
+
+    public void SetDismissedTurn(string turnId, bool dismissed)
+    {
+        lock (_lock)
+        {
+            var set = new HashSet<string>(Strings(_account, "dismissed-turns"), StringComparer.Ordinal);
+            if (dismissed) set.Add(turnId);
+            else set.Remove(turnId);
+            _account["dismissed-turns"] = ToNode(set);
+            SaveAccount();
+        }
+    }
+
+    public string GetGlobalString(string key, string fallback = "")
+    {
+        lock (_lock) return Str(_global, key, fallback);
+    }
+
+    public int GetGlobalInt(string key, int fallback = 0)
+    {
+        lock (_lock) return Int(_global, key, fallback);
+    }
+
+    public bool GetGlobalBool(string key, bool fallback = false)
+    {
+        lock (_lock) return Bool(_global, key, fallback);
+    }
+
+    public void SetGlobal(string key, object? value)
+    {
+        lock (_lock)
+        {
+            _global[key] = ToNode(value);
+            SaveFile(_globalPath, _global);
+        }
+    }
+
+    public long GetAccountLong(string key, long fallback = 0)
+    {
+        lock (_lock) return Long(_account, key, fallback);
+    }
+
+    public void SetAccount(string key, object? value)
+    {
+        lock (_lock)
+        {
+            _account[key] = ToNode(value);
+            SaveAccount();
+        }
+    }
+
+    private void SaveAccount()
+    {
+        if (!string.IsNullOrEmpty(_accountPath))
+            SaveFile(_accountPath, _account);
+    }
+
+    private static JsonObject LoadFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                return ParseObject(File.ReadAllText(path, Encoding.UTF8));
+        }
+        catch
+        {
+            // Ignore corrupted file
+        }
+        return new JsonObject();
+    }
+
+    private static void SaveFile(string path, JsonObject obj)
+    {
+        try
+        {
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), Encoding.UTF8);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            // Best-effort local persistence
+        }
+    }
+}
