@@ -341,7 +341,7 @@ public partial class ChatPaneControl : UserControl
                 var rail = new Border
                 {
                     Width = 1.5,
-                    Background = ThemeManager.ToBrush(Core.Theme.ThemeCatalog.Blend(t.BgBase, t.Primary, 0.32)),
+                    Background = Brushes.Black,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     Margin = new Thickness(0, 26, 0, 4)
                 };
@@ -377,7 +377,7 @@ public partial class ChatPaneControl : UserControl
             {
                 CornerRadius = new CornerRadius(14),
                 Background = ThemeManager.ToBrush(t.PrimarySoft),
-                BorderBrush = ThemeManager.ToBrush(t.Border),
+                BorderBrush = Brushes.Black,
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(12, 8, 12, 8),
                 Margin = new Thickness(0, 0, 0, 6)
@@ -479,11 +479,12 @@ public partial class ChatPaneControl : UserControl
                 foreach (var fu in group.FollowUps)
                 {
                     var fuText = Str(Child(fu, "input"), "content");
-                    var fuHeader = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 2) };
+                    var fuHeader = new DockPanel();
                     fuHeader.Children.Add(new Border
                     {
                         CornerRadius = new CornerRadius(6),
                         Background = ThemeManager.ToBrush(t.BgSubtle),
+                        VerticalAlignment = VerticalAlignment.Top,
                         Padding = new Thickness(6, 1, 6, 1),
                         Margin = new Thickness(0, 0, 6, 0),
                         Child = new TextBlock { Text = "나", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted) }
@@ -495,7 +496,14 @@ public partial class ChatPaneControl : UserControl
                         Foreground = ThemeManager.ToBrush(t.TextMain),
                         FontSize = _app.Prefs.FontSize * 0.94
                     });
-                    bodyStack.Children.Add(fuHeader);
+                    bodyStack.Children.Add(new Border
+                    {
+                        BorderBrush = Brushes.Black,
+                        BorderThickness = new Thickness(2, 0, 0, 0),
+                        Padding = new Thickness(8, 0, 0, 0),
+                        Margin = new Thickness(0, 6, 0, 2),
+                        Child = fuHeader
+                    });
 
                     if (IntentTimelineGrouper.IsFailed(fu))
                         bodyStack.Children.Add(BuildFailureBar(fu));
@@ -679,6 +687,8 @@ public partial class ChatPaneControl : UserControl
             Background = ThemeManager.ToBrush(t.PrimarySoft),
             Padding = new Thickness(12, 8, 12, 8),
             Margin = new Thickness(0, 0, 0, 12),
+            BorderBrush = Brushes.Black,
+            BorderThickness = new Thickness(1),
             Child = previewText
         };
         var titleBox = new TextBox { Text = group.Title, MaxLength = 60, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
