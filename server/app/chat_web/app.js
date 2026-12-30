@@ -2923,6 +2923,55 @@ function bindMessageCopy(button, text, label) {
   });
 }
 
+async function openRequestFile(file) {
+  if (file.kind === "image") return openImage({ file, controller: new AbortController() });
+  const viewer = el("request-viewer");
+  const body = el("request-file-body");
+  const controller = new AbortController();
+  let src;
+  el("request-file-title").textContent = file.name;
+  body.textContent = "불러오는 중…";
+  viewer.addEventListener("close", () => {
+    controller.abort();
+    body.replaceChildren();
+    if (src) URL.revokeObjectURL(src);
+    if (embeddedChat) popModalHistoryFor(["request-viewer"]);
+  }, { once: true });
+  viewer.showModal();
+  if (embeddedChat) pushModalHistory("request-viewer");
+  try {
+    const headers = navigator.pdfViewerEnabled === false && /\.pdf$/i.test(file.name) ? { Accept: "text/plain" } : {};
+    const response = await request(appendUrlQuery(file.url, "preview=true"), { headers, signal: controller.signal });
+    const blob = await response.blob();
+    if (!viewer.open || controller.signal.aborted) return;
+    if (blob.type.startsWith("text/plain")) {
+      const text = await blob.text();
+      if (!controller.signal.aborted) body.textContent = text;
+      return;
+    }
+    let media;
+    if (blob.type === "application/pdf" && navigator.pdfViewerEnabled !== false) {
+      media = node("iframe");
+      media.title = file.name;
+    } else if (blob.type.startsWith("audio/")) {
+      media = node("audio");
+      media.controls = true;
+    } else if (blob.type === "image/jpeg") {
+      media = node("img");
+      media.alt = "동영상 첫 프레임";
+    } else {
+      body.textContent = "이 파일은 미리볼 수 없습니다.";
+      return;
+    }
+    src = URL.createObjectURL(blob);
+    media.src = src;
+    body.replaceChildren(media);
+  } catch (error) {
+    if (!controller.signal.aborted) body.textContent = error.code === "preview_unavailable"
+      ? "이 파일은 미리볼 수 없습니다." : describe(error);
+  }
+}
+
 function appendMessage(role, content, files = [], timestamp, senderLabel = null) {
   const isHuman = role === "user" || role === "peer";
   const article = node("article", "message " + role);
@@ -2967,6 +3016,7 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
         const btn = node("button", "attachment-file-btn", name);
         btn.type = "button";
         btn.addEventListener("click", async () => {
+          if (btn.closest(".intent-group:not(.intent-follow) > .intent-pin")) return openRequestFile(file);
           if (!confirm(`"${name}" 파일을 저장할까요?`)) return;
           try {
             const res = await request(file.url);
@@ -3503,6 +3553,7 @@ function followHistoryGestures() {
 function clearTranscript() {
   chatBar.show();
   followLatest = true;
+  if (el("request-viewer").open) el("request-viewer").close();
   if (el("image-viewer").open) el("image-viewer").close();
   for (const [button, item] of previews) {
     lazyImages.unobserve(button);
@@ -6722,8 +6773,8 @@ function handleChatBack(state) {
     vaultSettings.dismiss(true);
     return;
   }
-  if (modal === "image-viewer") {
-    el("image-viewer").close();
+  if (modal === "image-viewer" || modal === "request-viewer") {
+    el(modal).close();
     return;
   }
   if (modal === "card-preview") {
@@ -9696,6 +9747,7 @@ dismissOnSwipe(el("sidebar"), -1);
 followHistoryGestures();
 bindSettingsPicker();
 bindAttachments();
+el("request-file-close").addEventListener("click", () => el("request-viewer").close());
 el("image-close").addEventListener("click", () => el("image-viewer").close());
 for (const action of ["save", "share"]) {
   el("image-" + action).addEventListener("click", () => void imageAction(action));

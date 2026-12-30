@@ -47,6 +47,30 @@ def document():
 
 
 @pytest.mark.asyncio
+async def test_pdf_viewer(server):
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=200, height=100)
+    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+                             NameObject("/BaseFont"): NameObject("/Helvetica")})
+    page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
+    body = DecodedStreamObject()
+    body.set_data(b"BT /F1 12 Tf 10 50 Td (Hello) Tj ET")
+    page[NameObject("/Contents")] = body
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    path = await session(server)
+    result = await server.post(path + "/chat", headers=KEY, json={
+        "message": "hello", "attachments": [file("document", "file.pdf", buffer.getvalue())]})
+    url = f"{path}/turns/{result.json()['turn_id']}/uploads/0?preview=true"
+    pdf = await server.get(url, headers=KEY)
+    assert pdf.content == buffer.getvalue() and pdf.headers["content-type"] == "application/pdf"
+    assert (await server.get(url, headers=KEY | {"Accept": "text/plain"})).text == "Hello"
+
+
+@pytest.mark.asyncio
 async def test_upload_recall(server):
     path = (await session(server))
     items = [document(), audio(), archive(), dict(name="test.js", kind="text", text="const 확인 = 1;")]
@@ -55,6 +79,12 @@ async def test_upload_recall(server):
     assert result.is_success, result.text[:200]
     assert json.loads(result.json()["message"]["content"])["text"] == "a"*1000+"끝"
     tid = result.json()["turn_id"]
+    async def preview(i):
+        return await server.get(f"{path}/turns/{tid}/uploads/{i}?preview=true", headers=KEY)
+    assert (await preview(0)).text == "a"*13000+"끝"
+    assert (await preview(1)).headers["content-type"] == "audio/wav"
+    assert (await preview(2)).text == "한글/main.kt"
+    assert (await preview(3)).headers["content-type"].startswith("text/plain")
     db = server.gateway.db
     turn = dict(session_id=path.split("/")[-1], owner_id="first", turn_id=tid)
     listed = (await uploads.read(db, turn, {"role":"user"}, "list"))["files"]

@@ -20,7 +20,7 @@ if __name__ == "__main__":
         resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.chat_uploads import (UNPACKED_LIMIT, ENTRY_LIMIT, UploadError, archive_files,
+from app.chat_uploads import (UNPACKED_LIMIT, ENTRY_LIMIT, VIEW_LIMIT, UploadError, archive_files,
                               check_path, read_text, text_page)
 
 
@@ -60,7 +60,7 @@ def archive_page(ext, raw, preview, offset, member, query):
         return read_text(selected, offset, query)
     if query:
         return {"error": "select_archive_member"}
-    stop = offset + (8 if preview else 16)
+    stop = len(files) if preview == "viewer" else offset + (8 if preview else 16)
     return {"entries": files[offset:stop], "count": len(files),
             "next_offset": stop if stop < len(files) else None}
 
@@ -272,6 +272,8 @@ def inspect(raw, kind, ext, preview=False, offset=0, member=None, query=None):
         return {"encrypted": True, "notice": "password_required"}
     if not text:
         return {"characters": 0, "notice": "no_extractable_text"} if preview else {"error": "no_extractable_text"}
+    if preview == "viewer":
+        return {"text": text[:VIEW_LIMIT + 1]}
     if preview:
         return {"characters": len(text), "start": text[:2048], "next_offset": 2048 if len(text)>2048 else None}
     return text_page(text, offset, query)

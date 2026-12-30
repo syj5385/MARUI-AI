@@ -199,10 +199,16 @@ public class IntentTimelineTest {
             for (int i = 0; i < 2; i++) {
                 android.widget.TextView file = (android.widget.TextView) files.getChildAt(i);
                 assertEquals(i == 0 ? "사진.jpg" : "자료.pdf", file.getText().toString());
-                assertEquals(request.getTextSize(), file.getTextSize(), .1f);
+                assertEquals(request.getTextSize() * 1.1f, file.getTextSize(), .1f);
+                assertTrue(file.getTypeface().isBold() || file.getPaint().isFakeBoldText());
                 assertTrue(file.getPaint().isUnderlineText());
                 assertTrue(file.hasOnClickListeners());
             }
+            files.getChildAt(0).performClick();
+            android.app.Dialog viewer = a.dialogs.get(a.dialogs.size() - 1);
+            assertEquals("사진.jpg", ((TextView)viewer.findViewById(R.id.pageTitle)).getText().toString());
+            assertTrue(((Page)viewer.findViewById(R.id.page).getTag(R.id.page)).isFullscreen(1000));
+            viewer.dismiss();
             assertFalse(request.getTypeface().isBold());
             assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.94f*2/3, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
             assertNull(raw.getBackground());

@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Full-screen attachment previews in intent chips
+
+- Increased chip filenames by 10% and added bold weight to the existing underline on web, native Android and Windows. Selecting a filename opens a viewer. Messenger, follow-up and card downloads are unchanged.
+- Added an opt-in preview response to the existing session upload route. It checks membership, serves PDF and audio, shows the first stored video frame and uses the restricted reader for document text and archive listings. Text is limited to 250,000 characters. Opaque files do not trigger downloads.
+- Checked access isolation, original downloads, PDF and text responses, document and archive previews, Chromium at four widths, Android tests, lint and debug assembly, and Windows cross-compilation. Physical devices and built-in browser PDF rendering were not tested. Reviewed agent guidance and tools. No model, prompt, key or session instruction changes were needed.
+
 ### Windows phase 7 · Verify settings flows and protect concurrent changes
 
 - Settings keep edited notification values available for retry. Saving merges edited fields into the latest settings. Vault search shows compact rows with account-specific edit and delete actions.
