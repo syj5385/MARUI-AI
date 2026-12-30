@@ -165,6 +165,10 @@ async function check(browser, width) {
     for(const {id} of chatTheme.presets) {
       chatTheme.set(id);
       if(getComputedStyle(title).color!=="rgb(0, 0, 0)") return false;
+      const black="rgb(0, 0, 0)";
+      if(getComputedStyle(card).borderColor!==black || getComputedStyle(card).borderWidth!=="1px" ||
+         getComputedStyle(card.closest(".intent-group"),"::before").backgroundColor!==black ||
+         getComputedStyle(card.closest(".intent-pin"),"::after").backgroundColor!==black) return false;
       colors.add(getComputedStyle(card).backgroundColor);
     }
     chatTheme.set("pure-white");
@@ -366,6 +370,7 @@ async function check(browser, width) {
     const question=e.querySelector(".intent-original");
     const user=question.querySelector(".message.user");
     return getComputedStyle(question).borderLeftWidth==="2px" &&
+      getComputedStyle(question).borderLeftColor==="rgb(0, 0, 0)" &&
       getComputedStyle(e).borderLeftWidth==="0px" &&
       getComputedStyle(user).backgroundColor==="rgba(0, 0, 0, 0)" &&
       parseFloat(getComputedStyle(user.querySelector(".content")).fontWeight)>=600 &&

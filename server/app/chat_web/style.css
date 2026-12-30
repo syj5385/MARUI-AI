@@ -166,9 +166,9 @@ dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: 
 #chip-background-color { width:3rem; height:2.6rem; padding:.2rem; cursor:pointer; }
 #chip-background-hex { width:7.5rem; font:1rem ui-monospace, monospace; }
 #chip-background-hex[aria-invalid] { border-color:var(--danger); }
-.chip-background-sample { flex:1 1 10rem; text-align:center; padding:.65rem; border:1px solid var(--border); border-radius:1rem; background:var(--chip-bg); }
+.chip-background-sample { flex:1 1 10rem; text-align:center; padding:.65rem; border:1px solid black; border-radius:1rem; background:var(--chip-bg); }
 .chip-background-sample b, #intent-preview b, .intent-title b { color:black; background:var(--chip-title-bg); border-radius:.35rem; }
-#intent-preview { display:flex; align-items:center; gap:.55rem; padding:.72rem; background:var(--chip-bg); border:1px solid var(--border); border-radius:12px; }
+#intent-preview { display:flex; align-items:center; gap:.55rem; padding:.72rem; background:var(--chip-bg); border:1px solid black; border-radius:12px; }
 #intent-preview svg { flex:none; width:1.55rem; height:1.55rem; padding:4px; background:var(--primary-soft); stroke:var(--approval-action); stroke-width:2; fill:none; border-radius:6px; }
 #intent-preview div { flex:1; min-width:0; overflow-wrap:anywhere; }
 #intent-preview time { color:var(--chip-detail); font-size:.78rem; }
@@ -3474,15 +3474,15 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   --axis: 1.05rem;
   --intent-end: 1.1rem;
   --intent-inset: calc(var(--axis) + .85rem);
-  --rail: color-mix(in srgb, var(--primary) 32%, var(--bg-base));
+  --intent-divider: color-mix(in srgb, var(--primary) 32%, var(--bg-base));
   position: relative; padding-bottom: 1.5rem; min-width: 0;
 }
 .intent-group::before, .intent-pin::after {
   content:""; position:absolute; left:calc(var(--axis) - 1px); top:1.47rem;
-  bottom:0; width:2px; background:var(--rail); pointer-events:none;
+  bottom:0; width:2px; background:black; pointer-events:none;
 }
 .intent-pin { position:sticky; top:0; z-index:2; background:var(--bg-base); padding:.1167rem 0 .35rem; }
-.intent-card { border:1px solid color-mix(in srgb,black 10%,var(--chip-bg));
+.intent-card { border:1px solid black;
   border-radius:1.2rem; background:var(--chip-bg); overflow-wrap:anywhere; }
 .intent-group:not(.intent-follow) > .intent-pin .intent-card {
   --secondary-soft-readable:var(--chip-detail);
@@ -3522,7 +3522,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-words { display:flex; min-width:0; max-width:100%; flex-wrap:wrap; gap:.25rem; pointer-events:none; }
 .intent-words:empty { display:none; }
 .intent-words span { font-size:.82rem; font-weight:600; border-radius:.45rem; padding:.1rem .45rem; line-height:1.35; max-width:100%; }
-.intent-original { margin:0 .8rem .7rem var(--intent-inset); max-height:28dvh; overflow:auto; border-top:1px solid var(--rail); }
+.intent-original { margin:0 .8rem .7rem var(--intent-inset); max-height:28dvh; overflow:auto; border-top:1px solid var(--intent-divider); }
 .intent-group:not(.intent-follow) > .intent-pin .intent-original .message.user header {display:none}
 .intent-original .message.user { border:0; border-radius:0; background:none; box-shadow:none; margin:0; width:100%; max-width:none; padding:.5rem 0; }
 /* Follow-up labels, copy controls and recovery buttons stay below the sticky chip. */
@@ -3602,7 +3602,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-group .intent-original .content,.intent-group .intent-original .content * {
   font-size:.8rem; font-weight:400; line-height:1.5;
 }
-.intent-group .intent-original {margin:0 var(--intent-end) .18rem var(--intent-inset);border-block:1px solid var(--rail)}
+.intent-group .intent-original {margin:0 var(--intent-end) .18rem var(--intent-inset);border-block:1px solid var(--intent-divider)}
 .intent-group .intent-original .message.user {padding:.3rem 0}
 .intent-line {padding-block:.16rem .24rem}
 .intent-tools {padding:0 var(--intent-end) .24rem var(--intent-inset);position:relative;z-index:1}
@@ -3615,7 +3615,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-original {position:relative;z-index:2}
 .intent-follow .intent-tools {display:none}
 .intent-follow .intent-original {
-  border:0; border-inline-start:2px solid var(--primary); margin:0; padding-inline-start:.6rem;
+  border:0; border-inline-start:2px solid black; margin:0; padding-inline-start:.6rem;
 }
 .intent-follow .intent-original .message.user {padding:.1rem 0 .25rem; box-sizing:border-box}
 .intent-follow .message.user header {gap:.4rem; margin:0; min-height:2rem}

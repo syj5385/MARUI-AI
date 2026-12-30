@@ -52,10 +52,18 @@ public class IntentTimelineTest {
             assertEquals(android.graphics.Color.BLACK, ((android.widget.TextView)title).getCurrentTextColor());
             assertEquals(android.graphics.Color.parseColor("#234567"), ((android.graphics.drawable.GradientDrawable)
                     card.getBackground()).getColor().getDefaultColor());
+            android.graphics.Bitmap chipBitmap = android.graphics.Bitmap.createBitmap(
+                    card.getWidth(), card.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+            card.draw(new android.graphics.Canvas(chipBitmap));
+            assertEquals(android.graphics.Color.BLACK, chipBitmap.getPixel(card.getWidth()/2, 0));
             assertEquals(1,row.<LinearLayout>findViewById(R.id.intentChildren).getChildCount());
             View follow = Transcript.childRow(row, "reply");
             View question = follow.findViewById(R.id.user);
             assertTrue(question.getBackground() instanceof android.graphics.drawable.LayerDrawable);
+            android.graphics.drawable.LayerDrawable marker =
+                    (android.graphics.drawable.LayerDrawable) question.getBackground();
+            assertEquals(android.graphics.Color.BLACK,
+                    ((android.graphics.drawable.ColorDrawable) marker.getDrawable(0)).getColor());
             assertEquals(follow.getWidth(), question.getWidth());
             assertEquals("나", follow.<android.widget.TextView>findViewById(R.id.author).getText().toString());
             android.widget.TextView followText = follow.findViewById(R.id.requestText);
@@ -154,7 +162,7 @@ public class IntentTimelineTest {
             first.<LinearLayout>findViewById(R.id.intentHeader).getChildAt(0).performClick();
             c.history.keepPosition(0,0);
             layout.run();
-            int color=androidx.core.graphics.ColorUtils.blendARGB(a.theme.bgBase,a.theme.primary,.32f);
+            int color=android.graphics.Color.BLACK;
             android.graphics.Bitmap screen=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);
             android.graphics.Canvas canvas=new android.graphics.Canvas(screen);
             for (int scroll : new int[]{0,height,10*height,-height,-10*height}) {
