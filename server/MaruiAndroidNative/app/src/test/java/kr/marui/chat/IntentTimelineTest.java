@@ -38,6 +38,7 @@ public class IntentTimelineTest {
             tr.onBindViewHolder(cell,0);
             assertEquals(View.GONE,header.getVisibility());
             a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
+            a.theme.prefs.edit().putString(Appearance.CHIP_BACKGROUND_KEY, "#234567").apply();
             a.theme.setPureWhiteAccent("#265A55");
             a.theme.load();
             tr.onBindViewHolder(cell,0);
@@ -49,7 +50,7 @@ public class IntentTimelineTest {
             LinearLayout line = (LinearLayout)card.getChildAt(0);
             View title = line.getChildAt(1), raw = row.findViewById(R.id.user);
             assertEquals(android.graphics.Color.BLACK, ((android.widget.TextView)title).getCurrentTextColor());
-            assertEquals(a.theme.primarySoft, ((android.graphics.drawable.GradientDrawable)
+            assertEquals(android.graphics.Color.parseColor("#234567"), ((android.graphics.drawable.GradientDrawable)
                     card.getBackground()).getColor().getDefaultColor());
             assertEquals(1,row.<LinearLayout>findViewById(R.id.intentChildren).getChildCount());
             View follow = Transcript.childRow(row, "reply");

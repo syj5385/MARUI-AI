@@ -160,11 +160,19 @@ dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: 
 #intent-editor .fields { padding:.6rem 1.1rem; gap:.5rem; }
 #intent-editor .muted, #intent-editor small { font-size:.8rem; color:var(--text-muted); }
 .intent-sample { padding:.65rem; border:1px dashed var(--border); background:var(--bg-base); border-radius:16px; }
-#intent-preview { display:flex; align-items:center; gap:.55rem; padding:.72rem; background:var(--bg-surface); border:1px solid var(--border); border-radius:12px; }
+.chip-background-settings { display:grid; gap:.6rem; padding:.85rem; margin-block:.8rem; border:1px solid var(--border); border-radius:14px; }
+.chip-background-row { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; }
+#chip-background-reset { margin-inline-start:auto; color:var(--approval-action); font-size:.87rem; }
+#chip-background-color { width:3rem; height:2.6rem; padding:.2rem; cursor:pointer; }
+#chip-background-hex { width:7.5rem; font:1rem ui-monospace, monospace; }
+#chip-background-hex[aria-invalid] { border-color:var(--danger); }
+.chip-background-sample { flex:1 1 10rem; text-align:center; padding:.65rem; border:1px solid var(--border); border-radius:1rem; background:var(--chip-bg); }
+.chip-background-sample b, #intent-preview b, .intent-title b { color:black; background:var(--chip-title-bg); border-radius:.35rem; }
+#intent-preview { display:flex; align-items:center; gap:.55rem; padding:.72rem; background:var(--chip-bg); border:1px solid var(--border); border-radius:12px; }
 #intent-preview svg { flex:none; width:1.55rem; height:1.55rem; padding:4px; background:var(--primary-soft); stroke:var(--approval-action); stroke-width:2; fill:none; border-radius:6px; }
 #intent-preview div { flex:1; min-width:0; overflow-wrap:anywhere; }
-#intent-preview time { color:var(--text-muted); font-size:.78rem; }
-#intent-preview small { display:block; color:var(--approval-action); }
+#intent-preview time { color:var(--chip-detail); font-size:.78rem; }
+#intent-editor #intent-preview small { display:block; color:var(--chip-action); }
 #intent-editor label { display:flex; align-items:baseline; gap:.35rem; font-weight:650; margin-top:.48rem; }
 #intent-title-count { margin-left:auto; }
 .intent-edit-field { display:flex; align-items:center; background:var(--bg-subtle); border:1px solid var(--border); padding:0 .5rem; border-radius:12px; }
@@ -3474,14 +3482,13 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   bottom:0; width:2px; background:var(--rail); pointer-events:none;
 }
 .intent-pin { position:sticky; top:0; z-index:2; background:var(--bg-base); padding:.1167rem 0 .35rem; }
-[data-theme="pure-white"] .intent-card {
-  --secondary: var(--primary);
-  --secondary-soft: var(--primary-soft);
-  --secondary-soft-readable: var(--approval-emphasis);
-  --secondary-readable: var(--approval-action);
+.intent-card { border:1px solid color-mix(in srgb,black 10%,var(--chip-bg));
+  border-radius:1.2rem; background:var(--chip-bg); overflow-wrap:anywhere; }
+.intent-group:not(.intent-follow) > .intent-pin .intent-card {
+  --secondary-soft-readable:var(--chip-detail);
+  --approval-action:var(--chip-action);
 }
-.intent-card { border:1px solid color-mix(in srgb,var(--secondary) 25%,var(--secondary-soft));
-  border-radius:1.2rem; background:var(--secondary-soft); overflow-wrap:anywhere; }
+.intent-group:not(.intent-follow) > .intent-pin .intent-original .content { color:var(--chip-text); }
 .intent-line { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto;
   align-items:center; gap:0 .5rem; padding:.22rem var(--intent-end) .28rem var(--intent-inset); }
 .intent-group button:is(.intent-title,.intent-time) {
@@ -3492,7 +3499,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-group button.intent-title { position:relative; z-index:2; gap:.5rem; justify-self:start;
   min-width:0; max-width:100%; text-align:left; font-size:1.08rem; }
 .intent-title svg { flex:none; width:1.22em; height:1.22em; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linejoin:round; stroke-linecap:round; }
-.intent-title b { color:black; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.intent-title b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .intent-title svg.intent-arrow { width:1em; height:1em; stroke-width:2.2; }
 .intent-group button.intent-time { font-size:.8rem; white-space:nowrap; }
 .intent-time::after { content:""; position:absolute; inset:0; z-index:1; border-radius:1rem; }
@@ -3640,6 +3647,9 @@ dialog.preview-viewer.html-preview:not(.is-full) > .preview-body { overflow:visi
 .intent-recovery.cancelled {color:var(--text-muted)}
 .intent-recovery.failed,.intent-issue {color:var(--danger)}
 .intent-recovery button {font:inherit;cursor:pointer;color:var(--primary);background:none;border:none;box-shadow:none;padding:.4rem 0}
+.intent-group:not(.intent-follow) > .intent-pin .intent-recovery button {color:var(--chip-action)}
+.intent-group:not(.intent-follow) > .intent-pin .intent-recovery.cancelled {color:var(--chip-muted)}
+.intent-group:not(.intent-follow) > .intent-pin :is(.intent-recovery.failed,.intent-issue) {color:var(--chip-danger)}
 .intent-recovery button:hover {text-decoration:underline}
 .intent-follow .intent-recovery {padding-left:0}
 .attempt-log {font-size:.85rem;color:var(--text-muted)}

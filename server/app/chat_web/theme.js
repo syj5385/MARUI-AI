@@ -228,6 +228,39 @@ for (const type of ["gesturestart", "gesturechange"]) {
     return ink;
   }
 
+  const chipKey = "marui-intent-background";
+  const defaultChip = "#F4F5F7";
+  let chipColor = defaultChip;
+  try { chipColor = normalizeHex(localStorage.getItem(chipKey)) || defaultChip; } catch {}
+
+  function paintChip(t) {
+    const root = document.documentElement;
+    const dark = luminance(chipColor) < .179;
+    const ink = dark ? "#FFFFFF" : "#000000";
+    root.style.setProperty("--chip-bg", chipColor);
+    root.style.setProperty("--chip-title-bg", dark ? "rgb(255 255 255 / 87%)" : "transparent");
+    root.style.setProperty("--chip-text", readable(t.textMain, chipColor, ink));
+    root.style.setProperty("--chip-danger", readable(t.danger, chipColor, ink));
+    root.style.setProperty("--chip-muted", readable(t.textMuted, chipColor, ink));
+    root.style.setProperty("--chip-action", readable(t.primary, chipColor, ink));
+    root.style.setProperty("--chip-detail", readable(choice === "pure-white" ? t.primary : t.secondary, chipColor, ink));
+  }
+
+  function setChipBackground(value, persist = true) {
+    const color = value === null ? defaultChip : normalizeHex(value);
+    if (!color) return false;
+    if (persist) {
+      try {
+        if (value === null) localStorage.removeItem(chipKey);
+        else localStorage.setItem(chipKey, color);
+      } catch { return false; }
+    }
+    chipColor = color;
+    paintChip(effectiveTokens(byId.get(choice)));
+    window.dispatchEvent(new Event("marui-chip-background-change"));
+    return true;
+  }
+
   const pureWhiteAccentKey = "marui-pure-white-accent";
   const pureWhiteDefaultAccent = "#1F2937";
   const pureWhitePresets = [
@@ -303,6 +336,7 @@ for (const type of ["gesturestart", "gesturechange"]) {
     root.style.setProperty("--approval-secondary", readable(t.textMuted, t.bgSurface, t.textMain));
     root.style.setProperty("--secondary-readable", readable(t.secondary, t.bgSurface, t.textMain));
     root.style.setProperty("--secondary-soft-readable", readable(t.secondary, t.secondarySoft, t.textMain));
+    paintChip(t);
     // Tint two keyword colors with the current chat palette.
     const hues = [t.primary, theme.id === "pure-white" ? t.primary : t.secondary];
     hues.forEach((hue,i)=>{
@@ -328,6 +362,7 @@ for (const type of ["gesturestart", "gesturechange"]) {
   try { saved = localStorage.getItem(storageKey); } catch { /* Use Pure White. */ }
   apply(saved, saved !== null && resolve(saved) !== saved);
   window.addEventListener("storage", event => {
+    if (event.key === chipKey || event.key === null) setChipBackground(event.newValue ?? null, false);
     if (event.key === storageKey || event.key === pureWhiteAccentKey || event.key === null) {
       apply(event.key === storageKey ? event.newValue : choice, false);
     }
@@ -341,6 +376,8 @@ for (const type of ["gesturestart", "gesturechange"]) {
     getTheme: id => byId.get(resolve(id)) || byId.get(defaultThemeId),
     current: () => choice,
     set: id => apply(id, true),
+    chipBackground: () => chipColor,
+    setChipBackground,
     pureWhiteAccent: getPureWhiteAccent,
     setPureWhiteAccent,
   };
