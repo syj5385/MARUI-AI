@@ -44,7 +44,7 @@ public final class MessageLayout extends LinearLayout {
         for (int i = indexOfChild(findViewById(R.id.sender)); i < getChildCount(); i++) {
             View child = getChildAt(i);
             LayoutParams params = (LayoutParams) child.getLayoutParams();
-            original.put(child, new int[]{child.getVisibility(), params.leftMargin});
+            original.put(child, new int[]{child.getVisibility(), params.leftMargin, params.rightMargin});
         }
     }
 
@@ -52,7 +52,9 @@ public final class MessageLayout extends LinearLayout {
         hiddenAnswer = !visible;
         original.forEach((view, state) -> {
             view.setVisibility(visible ? state[0] : GONE);
-            ((LayoutParams) view.getLayoutParams()).leftMargin = state[1] + inset;
+            LayoutParams params = (LayoutParams) view.getLayoutParams();
+            params.leftMargin = state[1] + inset;
+            params.rightMargin = state[2] + inset;
         });
         requestLayout();
     }
@@ -126,6 +128,9 @@ public final class MessageLayout extends LinearLayout {
         }
         answer.getLayoutParams().width = LayoutParams.MATCH_PARENT;
         footer.getLayoutParams().width = LayoutParams.MATCH_PARENT;
+        // Inline cards are measured inside the answer, including in split panes.
+        LayoutParams body = (LayoutParams) answer.getLayoutParams();
+        if (rail != null) cardWidth = Math.round(Math.max(0, available - body.leftMargin - body.rightMargin) * percent / 100f);
         if (cards != null) cards.getLayoutParams().width = cardWidth;
         if (media != null) media.getLayoutParams().width = cardWidth;
         super.onMeasure(widthSpec, heightSpec);

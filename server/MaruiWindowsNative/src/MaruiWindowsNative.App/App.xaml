@@ -35,8 +35,21 @@
             <SolidColorBrush x:Key="ApprovalEmphasisBrush" Color="#1F2937" />
             <FontFamily x:Key="AppFontFamily">Malgun Gothic, Segoe UI</FontFamily>
 
+            <!-- WPF shows this adorner for keyboard navigation without changing the button's layout. -->
+            <Style x:Key="KeyboardButtonFocus" TargetType="Control">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Control">
+                            <Border BorderBrush="{DynamicResource PrimaryBrush}" BorderThickness="1.5"
+                                    CornerRadius="8" IsHitTestVisible="False"/>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- Borderless text button (per AGENTS.md: no border/fill/shadow, underline on hover, visible focus) -->
             <Style x:Key="PlainTextButtonStyle" TargetType="Button">
+                <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardButtonFocus}"/>
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
@@ -59,9 +72,8 @@
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Txt" Property="TextDecorations" Value="Underline" />
                                 </Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
-                                    <Setter TargetName="Bd" Property="BorderThickness" Value="1.5" />
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Bd" Property="Opacity" Value="0.72" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Opacity" Value="0.45" />
@@ -74,6 +86,7 @@
 
             <!-- Plain icon button for topbar / action icons -->
             <Style x:Key="PlainIconButtonStyle" TargetType="Button">
+                <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardButtonFocus}"/>
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Foreground" Value="{DynamicResource TextMainBrush}" />
@@ -90,9 +103,8 @@
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgSubtleBrush}" />
                                 </Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
-                                    <Setter TargetName="Bd" Property="BorderThickness" Value="1.5" />
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Bd" Property="Opacity" Value="0.72" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>

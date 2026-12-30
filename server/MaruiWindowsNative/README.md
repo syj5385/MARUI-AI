@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- Tab navigation shows a focus outline on icon and text buttons. Mouse clicks show brief press feedback. Intent chips and answers have equal side margins, and the card width setting applies to cards within the answer column.
+
 - Restored windows have an 18 DIP corner radius. Maximizing uses square corners. The title bar keeps the Windows pin, minimize, restore and close actions.
 - The chat list docks from 900 DIPs when there is space. On smaller windows, open it with the menu button and dismiss it by clicking outside or pressing Esc. The calendar also overlays the chat when space is limited. Split view needs 800 DIPs of content width. Shrinking below that hides the second chat until the window widens.
 - Scroll up to read earlier messages during generation. Return to the bottom to follow the answer again. Scroll indicators fade after movement and widen under the pointer.

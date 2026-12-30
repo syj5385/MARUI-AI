@@ -95,8 +95,9 @@ public partial class ChatPaneControl : UserControl
         };
     }
 
-    private double ContentLimit => Math.Min(776, Math.Max(0, ActualWidth - (TopicMode ? 68 : 32)))
-        * _app.Prefs.CardWidthPercent / 100.0;
+    private double ContentLimit => PaneLayout.CardWidth(
+        ActualWidth - ChatScroll.Padding.Left - ChatScroll.Padding.Right,
+        TranscriptHost.MaxWidth, TopicMode, _app.Prefs.CardWidthPercent);
 
     private void UpdateWidths()
     {
@@ -439,8 +440,9 @@ public partial class ChatPaneControl : UserControl
             bool showOriginal = _expandedOriginals.Contains(tid);
 
             var topicGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-            topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+            topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PaneLayout.TopicInset) });
             topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PaneLayout.TopicInset) });
             var rail = new Border
             {
                 Width = 1.5, Background = Brushes.Black,
@@ -626,7 +628,7 @@ public partial class ChatPaneControl : UserControl
                 {
                     BorderBrush = Brushes.Black,
                     BorderThickness = new Thickness(2, 0, 0, 0),
-                    Padding = new Thickness(8, 0, 0, 0),
+                    Padding = new Thickness(8, 0, 10, 0),
                     Margin = new Thickness(0, 6, 0, 2),
                     Child = fuHeader
                 });
@@ -933,14 +935,14 @@ public partial class ChatPaneControl : UserControl
         var stack = new StackPanel
         {
             Orientation = Orientation.Vertical,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            MaxWidth = maxWidth,
             Margin = new Thickness(0, 2, 0, 4)
         };
 
-        _sizedItems.Add(stack);
-        stack.HorizontalAlignment = HorizontalAlignment.Left;
-        stack.Width = maxWidth;
+        // In topic mode, let text fill the centered column. Only cards use the configured percentage.
+        var cards = TopicMode ? new StackPanel() : stack;
+        _sizedItems.Add(cards);
+        cards.HorizontalAlignment = HorizontalAlignment.Left;
+        cards.Width = cards.MaxWidth = maxWidth;
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 8) };
         brand.Children.Add(new System.Windows.Shapes.Rectangle { Width = 27, Height = 22,
             OpacityMask = (Brush)FindResource("CatMask"), Fill = ThemeManager.ToBrush(t.TextMain) });
@@ -1075,33 +1077,33 @@ public partial class ChatPaneControl : UserControl
                     htmlCard.NoticeRequested += msg => NoticeRequested?.Invoke(msg);
                     _htmlCards.Add(key, htmlCard);
                 }
-                stack.Children.Add(htmlCard);
+                cards.Children.Add(htmlCard);
             }
             else if (previewKind is "video" or "audio")
             {
                 var player = new VideoPlayerControl(_app.Gateway, _app.Theme, art);
                 _disposableCards.Add(player);
-                stack.Children.Add(player);
+                cards.Children.Add(player);
             }
             else if (previewKind == "live")
             {
                 var live = new LiveFrameControl(_app.Gateway, _app.Theme, Str(art, "url"), Str(art, "name", "실시간 화면"));
                 _disposableCards.Add(live);
-                stack.Children.Add(live);
+                cards.Children.Add(live);
             }
             else if (previewKind == "image")
             {
-                stack.Children.Add(BuildImageThumbnail(art, maxWidth * 0.65));
+                cards.Children.Add(BuildImageThumbnail(art, maxWidth * 0.65));
             }
         }
 
         foreach (var img in Rows(output, "images"))
-            stack.Children.Add(BuildImageThumbnail(img, maxWidth * 0.65));
+            cards.Children.Add(BuildImageThumbnail(img, maxWidth * 0.65));
 
         // Approval cards
         foreach (var appr in Rows(turn, "approvals"))
         {
-            stack.Children.Add(new ApprovalCardControl(
+            cards.Children.Add(new ApprovalCardControl(
                 _app.Gateway, _app.Theme, CurrentSessionId, turn, appr,
                 msg => NoticeRequested?.Invoke(msg),
                 () => _ = OpenSessionAsync(CurrentSessionId)));
@@ -1111,7 +1113,7 @@ public partial class ChatPaneControl : UserControl
         var sec = Child(turn, "secure_input");
         if (sec.Count > 0 && Str(sec, "status", "pending") == "pending")
         {
-            stack.Children.Add(new SecureInputControl(
+            cards.Children.Add(new SecureInputControl(
                 _app.Gateway, _app.Theme, CurrentSessionId, tid, sec,
                 msg => NoticeRequested?.Invoke(msg),
                 () => _ = OpenSessionAsync(CurrentSessionId)));
@@ -1121,7 +1123,7 @@ public partial class ChatPaneControl : UserControl
         var clar = Child(turn, "clarification");
         if (clar.Count > 0 && Str(clar, "status", "pending") == "pending")
         {
-            stack.Children.Add(new ClarificationControl(
+            cards.Children.Add(new ClarificationControl(
                 _app.Theme, clar,
                 reply => _ = SendMessageAsync(reply, intentParent: null, replyToClarification: tid)));
         }
@@ -1129,11 +1131,13 @@ public partial class ChatPaneControl : UserControl
         // Schedule cards
         foreach (var sched in Rows(turn, "schedules"))
         {
-            stack.Children.Add(new ScheduleCardControl(
+            cards.Children.Add(new ScheduleCardControl(
                 _app.Gateway, _app.Theme, CurrentSessionId, sched,
                 msg => NoticeRequested?.Invoke(msg),
                 () => _ = OpenSessionAsync(CurrentSessionId)));
         }
+
+        if (cards != stack && cards.Children.Count > 0) stack.Children.Add(cards);
 
         // Footer: timestamp + Copy button (clean, no border)
         if (!running && !string.IsNullOrWhiteSpace(assistantText))
