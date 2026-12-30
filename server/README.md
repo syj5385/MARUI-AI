@@ -102,6 +102,8 @@ See [Windows window and chat controls](MaruiWindowsNative/README.md#window-and-c
 
 로그인 화면에서 Gateway 서버 주소와 해당 서버에서 발급받은 키를 입력합니다. 예를 들어 `https://chat.example.com:8443`처럼 입력하세요. 호스트 이름이나 IP만 입력하면 HTTPS 5447 포트를 사용하고, `https://`로 시작하는 주소에 포트를 생략하면 443을 사용합니다. 경로는 넣지 마세요. 서버를 바꾸려면 설정에서 로그아웃한 뒤 새 주소와 키를 입력하세요. 주소를 수정하면 입력 중인 키가 지워집니다. 외부에서 접속하려면 해당 주소로 서버에 접근할 수 있어야 하고 서버 인증서가 입력한 호스트와 일치해야 합니다. 알림과 자동 로그인은 로그인에 성공한 서버를 사용합니다.
 
+The Windows client defaults to Windows certificate trust. For a private CA, follow [Windows certificate selection](MaruiWindowsNative/README.md#windows-certificate-selection) to export the public root and verify its fingerprint.
+
 ## GitHub Actions 배포
 
 `main`이 갱신되면 Mac의 self-hosted Runner에서 변경된 Gateway 서비스와 `MaruiAndroidNative`를 배포합니다. 병합 전 PR 검사는 GitHub 호스팅 Runner에서 실행합니다. PR 병합으로만 배포하려면 GitHub에서 `main`에 PR을 요구하는 규칙을 설정합니다.

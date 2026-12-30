@@ -16,6 +16,21 @@
 
 로그인 화면에서 Gateway 서버 주소와 해당 서버에서 발급받은 키를 입력합니다. 예를 들어 `https://chat.example.com:8443`처럼 입력하세요. 호스트 이름이나 IP만 입력하면 HTTPS 5447 포트를 사용하고, `https://`로 시작하는 주소에 포트를 생략하면 443을 사용합니다. 경로는 넣지 마세요. 서버를 바꾸려면 설정에서 로그아웃한 뒤 새 주소와 키를 입력하세요. 주소를 수정하면 입력 중인 키가 지워집니다. 로그인 성공 후 주소와 키를 Windows DPAPI로 함께 암호화합니다. 이전 버전에서 저장한 키는 기존 서버에서만 자동 로그인에 사용합니다.
 
+### Windows certificate selection
+
+- Leave **서버 루트 CA** empty to use the current Windows trust settings, including trusted enterprise CAs. **선택 해제** restores this default.
+- For a private Caddy deployment, obtain a single public root certificate from its administrator. On the server, run the following in the Compose directory.
+
+```sh
+docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > gateway-root.crt
+openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
+```
+
+- Enter the HTTPS address first. Choose **CA 파일 선택** and open the public root file (.crt, .cer or .pem, PEM or DER, up to 64 KiB). Compare the displayed SHA-256 fingerprint with the administrator's value before connecting. Never transfer a private key. **내장 CA** selects the original deployment's bundled Caddy root.
+- A selected root is the only trust anchor for this connection. The server certificate must cover the entered hostname or IP and be valid. The server must provide its intermediate certificates. The app does not change the Windows certificate store or browser settings.
+- Editing the address clears the pending key and CA. Successful login stores the address, key and trust choice together under Windows DPAPI for automatic login and notifications. The app stores the public certificate itself, so the file can be moved. Logout removes the saved login. To replace a rotated root, log out or choose a new file after failed automatic login and re-enter the key.
+- Old credentials for the original default server use the bundled CA. Other legacy addresses start with Windows trust.
+
 ## 설치 파일과 자동 버전
 
 [GitHub Releases](https://github.com/syj5385/MARUI-AI/releases)에서 제목에 Windows가 포함된 최신 릴리스의 `MaruiWindowsNative-Setup-X.Y.Z.exe`를 받습니다. 같은 이름의 `.exe.sha256` 파일로 무결성을 확인할 수 있습니다.
@@ -33,7 +48,7 @@
   - 트레이 메뉴에서 **마루이 열기 · 화면 고정 · 알림 수신 · Windows 시작 시 자동 실행 · 완전 종료**를 바로 제어합니다.
 - **Windows Toast 알림**: Google FCM 대신 기존 서버 알림 피드(`/v1/sessions/automation/android/notifications`)를 백그라운드 폴링해 Windows 기본 토스트 알림을 표시하며, 알림 클릭 시 해당 대화나 예약 결과를 바로 엽니다.
 - **보안 저장 & 캡처 차단**:
-  - Gateway 키는 Windows **DPAPI**(`CurrentUser`)로 암호화 보관하고, 서버 자체 **Caddy Root CA**(`caddy_root_ca.crt`)를 앱 내부 TLS 검증으로 신뢰합니다.
+  - Gateway 키는 Windows **DPAPI**(`CurrentUser`)로 암호화 보관하고, 기본적으로 Windows 신뢰 저장소를 사용합니다. 별도 CA는 로그인한 서버에만 적용합니다.
   - 보안 입력(Vault) 편집 및 Secret 설정 화면에서는 Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`로 화면 캡처를 자동 차단합니다.
 - **미디어 & 첨부**: 사진 뷰어에서 **저장** 및 **클립보드 복사**를 지원하며, 입력창 드래그 앤 드롭과 `Ctrl+V` 이미지 붙여넣기를 지원합니다.
 - **앱 아이콘**: 흰색 배경 마루이 아이콘 단일 고정입니다.

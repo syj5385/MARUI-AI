@@ -115,7 +115,7 @@ public partial class App : Application
 
     public async Task ConnectGatewayAsync(GatewayLogin login, bool remember)
     {
-        var candidate = new GatewayClient(login.Origin);
+        var candidate = new GatewayClient(login.Origin, trust: login.Trust);
         try
         {
             await candidate.LoginAsync(login.Key);

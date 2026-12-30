@@ -30,6 +30,8 @@ public partial class MainWindow : Window
     private bool _initialized;
     private DispatcherTimer? _noticeTimer;
 
+    private GatewayTrust _trust = GatewayTrust.Windows;
+
     public bool IsConnected { get; private set; }
 
     public MainWindow(App app)
@@ -37,12 +39,13 @@ public partial class MainWindow : Window
         _app = app;
         InitializeComponent();
 
-        GatewayAddressBox.Text = app.KeyStore.Read()?.Origin ?? GatewayClient.DefaultOrigin;
+        var saved = app.KeyStore.Read();
+        GatewayAddressBox.Text = saved?.Origin ?? GatewayClient.DefaultOrigin;
+        DisplayTrust(saved?.Trust ?? GatewayTrust.Windows);
         GatewayAddressBox.TextChanged += (_, _) =>
         {
+            DisplayTrust(GatewayTrust.Windows);
             GatewayKeyBox.Clear();
-            RetryLoginBtn.Visibility = Visibility.Collapsed;
-            LoginStatusText.Text = "";
         };
         GatewayAddressBox.GotKeyboardFocus += (_, _) => GatewayAddressBox.SelectAll();
         GatewayAddressBox.KeyDown += (_, e) =>
@@ -158,6 +161,51 @@ public partial class MainWindow : Window
         OuterFrame.Margin = max ? new Thickness(7) : new Thickness(0);
     }
 
+    private void DisplayTrust(GatewayTrust trust)
+    {
+        _trust = trust;
+        TrustName.Text = trust.Label;
+        TrustDetails.Text = trust.Fingerprint is string fingerprint
+            ? $"이 서버에만 적용됩니다. 관리자에게 받은 지문과 비교하세요.\nSHA-256\n{fingerprint}"
+            : "파일을 선택하지 않으면 Windows가 신뢰하는 인증서를 사용합니다.";
+        ResetCaBtn.Visibility = trust == GatewayTrust.Windows ? Visibility.Collapsed : Visibility.Visible;
+        RetryLoginBtn.Visibility = Visibility.Collapsed;
+        LoginStatusText.Text = "";
+    }
+
+    private void PickCa_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryLoginOrigin(out _)) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "서버 관리자가 제공한 공개 루트 CA 선택",
+            Filter = "공개 루트 CA (*.crt;*.cer;*.pem)|*.crt;*.cer;*.pem",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            using var file = File.OpenRead(dialog.FileName);
+            if (file.Length > GatewayTrust.MaxFileBytes)
+                throw new InvalidDataException("64 KB 이하의 공개 루트 CA 파일을 선택하세요.");
+            var bytes = new byte[(int)file.Length];
+            file.ReadExactly(bytes);
+            DisplayTrust(GatewayTrust.FromFileBytes(bytes));
+        }
+        catch (InvalidDataException ex) { LoginStatusText.Text = ex.Message; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LoginStatusText.Text = "인증서 파일을 읽지 못했습니다. 파일과 접근 권한을 확인하세요.";
+        }
+    }
+
+    private void BuiltInCa_Click(object sender, RoutedEventArgs e)
+    {
+        if (TryLoginOrigin(out _)) DisplayTrust(GatewayTrust.BuiltIn);
+    }
+
+    private void ResetCa_Click(object sender, RoutedEventArgs e) => DisplayTrust(GatewayTrust.Windows);
+
     private bool TryLoginOrigin(out string origin)
     {
         if (GatewayClient.TryNormalizeOrigin(GatewayAddressBox.Text, out origin)) return true;
@@ -179,12 +227,12 @@ public partial class MainWindow : Window
         ConnectBtn.IsEnabled = false;
         RetryLoginBtn.Visibility = Visibility.Collapsed;
         LoginFormPanel.Visibility = auto ? Visibility.Collapsed : Visibility.Visible;
-        GatewayAddressBox.IsEnabled = GatewayKeyBox.IsEnabled = false;
+        TrustPanel.IsEnabled = GatewayAddressBox.IsEnabled = GatewayKeyBox.IsEnabled = false;
         LoginStatusText.Text = auto ? "자동 로그인 확인 중…" : "Gateway에 연결 중입니다…";
 
         try
         {
-            var login = auto ? _app.KeyStore.Read() : new GatewayLogin(origin, entered);
+            var login = auto ? _app.KeyStore.Read() : new GatewayLogin(origin, entered, _trust);
             if (login is null || login.Origin != origin)
                 throw new IOException("저장된 주소와 키를 확인할 수 없습니다. 다시 입력하세요.");
 
@@ -213,7 +261,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            GatewayAddressBox.IsEnabled = GatewayKeyBox.IsEnabled = ConnectBtn.IsEnabled = true;
+            TrustPanel.IsEnabled = GatewayAddressBox.IsEnabled = GatewayKeyBox.IsEnabled = ConnectBtn.IsEnabled = true;
         }
     }
 
@@ -425,6 +473,7 @@ public partial class MainWindow : Window
         CalendarBtn.Visibility = Visibility.Collapsed;
         LoginOverlay.Visibility = Visibility.Visible;
         LoginFormPanel.Visibility = Visibility.Visible;
+        DisplayTrust(GatewayTrust.Windows);
         LoginStatusText.Text = "로그아웃되었습니다.";
     }
 
