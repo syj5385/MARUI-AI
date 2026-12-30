@@ -104,10 +104,20 @@ public class WindowsViewTests
             // Offscreen scroll content must not rescale a screenshot after a viewport resize.
             var bounds = new Rect(fixture.RenderSize);
             var brush = new VisualBrush(fixture) { ViewboxUnits = BrushMappingMode.Absolute,
-                Viewbox = bounds, Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
+                Viewbox = new Rect((Point)VisualTreeHelper.GetOffset(fixture), fixture.RenderSize),
+                Stretch = Stretch.Fill };
             dc.DrawRectangle(brush, null, bounds);
         }
         bitmap.Render(drawing);
+        if (fixture is Grid)
+        {
+            var pixel = new byte[4];
+            foreach (var (x, y) in new[] { (1, 1), (bitmap.PixelWidth - 2, bitmap.PixelHeight - 2) })
+            {
+                bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                Assert.True(pixel[3] == 255, $"{name} clipped at {x},{y}");
+            }
+        }
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(Path.Combine(directory, name + ".png"));
@@ -278,7 +288,8 @@ public class WindowsViewTests
             Flush();
             Assert.Contains(Find<Border>(menu), b => b.CornerRadius.TopLeft == 14);
             menu.IsOpen = false;
-            var surface = new Grid { Background = Brushes.White, Width = 390, Height = 844 };
+            var surface = new Grid { Background = Brushes.White, Width = 390, Height = 844,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
             window.Height = 910;
             window.Content = surface;
             var thread = new ChatPaneControl(app);
@@ -381,6 +392,7 @@ public class WindowsViewTests
             settings.Back();
             Assert.True(closed);
             surface.Children.Remove(settings);
+            surface.Width = 900;
             thread.IsEnabled = true;
             Flush();
             Snapshot(surface, "thread-900");
