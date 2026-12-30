@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Windows phase 7 · Verify settings flows and protect concurrent changes
+
+- Settings keep edited notification values available for retry. Saving merges edited fields into the latest settings. Vault search shows compact rows with account-specific edit and delete actions.
+- Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
+
 ### Windows settings detail pages
 
 - The skill library now has a single tab strip, file previews, review pages and SDK search. Schedule forms use a fixed save footer. Shared alert settings save together, while PC reception stays local. Calendar, inbox, feedback and most settings confirmations stay in the app.

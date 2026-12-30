@@ -50,8 +50,25 @@ public class WindowsViewTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(result.ToJsonString()) };
         }
 
+        public JsonObject AlertSettings { get; } = Obj("enabled", true, "sound", true, "preview", false, "push", true, "retention", 30);
+        public int AlertWrites { get; private set; }
+        public bool RejectSave { get; set; }
+
+        private async Task<HttpResponseMessage> SaveAlerts(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal(HttpMethod.Put, request.Method);
+            Assert.Equal("?keep_web_push=true", request.RequestUri!.Query);
+            AlertWrites++;
+            if (RejectSave) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                { Content = new StringContent("""{"error":{"message":"일시 장애"}}""") };
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
+            foreach (var pair in body) AlertSettings[pair.Key] = pair.Value?.DeepClone();
+            return new HttpResponseMessage(HttpStatusCode.OK) {Content = new StringContent(AlertSettings.ToJsonString())};
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.RequestUri!.AbsolutePath == "/v1/sessions/automation/settings") return SaveAlerts(request, ct);
             if (request.RequestUri!.AbsolutePath is "/v1/sessions" or "/v1/sessions/created/chat")
                 return NewChat(request, ct);
             if (request.RequestUri.AbsolutePath == "/v1/sessions/demo/turns/live") return Final.Task;
@@ -61,6 +78,7 @@ public class WindowsViewTests
             string body = request.RequestUri.AbsolutePath switch
             {
                 "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","session_id":"demo","title":"아침 일정","status":"active","next_run_at":"2030-01-01T00:00:00Z","repeat_label":"매일","content":"알림"}],"settings":{"enabled":true}}""",
+                "/v1/tool-library/sessions" or "/v1/tool-library/shares" or "/v1/tool-library/diagnostics" => """{"items":[]}""",
                 "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"}]}""",
                 "/v1/tool-library" => """{"tools":[{"id":"example","name":"샘플 도구","kind":"script","configurable":true}],"configuration":{"rules":{}}}""",
                 "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
@@ -93,6 +111,12 @@ public class WindowsViewTests
                 "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
             };
+            if (request.RequestUri.AbsolutePath == "/v1/sessions/automation/overview")
+            {
+                var overview = JsonNode.Parse(body)!.AsObject();
+                overview["settings"] = AlertSettings.DeepClone();
+                body = overview.ToJsonString();
+            }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }
     }
@@ -423,6 +447,10 @@ public class WindowsViewTests
             thread.IsEnabled = false;
             surface.Children.Add(settings);
             Flush();
+            var entries = Find<Button>(settings).Where(b => b.Content is DockPanel)
+                .Select(System.Windows.Automation.AutomationProperties.GetName).Where(s=>s.Length>0).ToList();
+            Assert.Equal(new[] { "일반 설정","대화 세션","예약 및 자동 메시지","알림 설정","일반 옵션","글꼴","테마","채팅창",
+                "스킬 라이브러리","Secret 및 Key","Gateway SDK","Task Runner","Tool Runner","친구 관리","실험실","개선 요구사항" }, entries);
             Snapshot(surface, "settings-390");
             surface.Width = 640;
             Flush();
@@ -474,7 +502,12 @@ public class WindowsViewTests
                 {
                     Assert.Contains(Find<TextBlock>(settings), x=>x.Text=="연습 계정");
                     var search = Find<TextBox>(settings).Single(b=>b.IsVisible);
-                    search.Text="연습";
+                    search.Text="일치하지 않음"; Flush();
+                    Assert.Contains(Find<TextBlock>(settings), b=>b.Text=="표시할 비밀값이 없습니다.");
+                    search.Text="연습"; Flush();
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.ToolTip,"연습 계정 삭제")));
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"취소")));
+                    Assert.True(search.IsVisible);
                     surface.Width=640;
                     Flush();
                     Assert.True(search.IsVisible);
@@ -484,6 +517,10 @@ public class WindowsViewTests
                     Find<Button>(settings).Single(b=>Equals(b.ToolTip,"비밀값 신규 등록")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Flush();
                     Assert.Equal(2,Find<PasswordBox>(settings).Count());
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"필드 추가")));
+                    Assert.Equal(3, Find<PasswordBox>(settings).Count());
+                    ClickChip(Find<Button>(settings).Last(b=>Equals(b.ToolTip,"필드 삭제")));
+                    Assert.Equal(2, Find<PasswordBox>(settings).Count());
                     Assert.Single(app.Windows.OfType<Window>(), w => w.IsVisible);
                     settings.Back();
                     Flush();
@@ -495,7 +532,26 @@ public class WindowsViewTests
                 if (menu=="알림 설정")
                 {
                     Assert.Contains(Find<TextBlock>(settings),b=>b.Text=="알림 종류");
-                    Assert.Contains(Find<Button>(settings),b=>Equals(b.Content,"저장"));
+                    var submit = Find<Button>(settings).Single(b=>Equals(b.Content,"저장"));
+                    var sound = Find<CheckBox>(settings).Single(c=>Equals(c.Content,"알림 소리"));
+                    sound.IsChecked = false;
+                    sound.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Assert.Equal(0, handler.AlertWrites);
+                    handler.AlertSettings["preview"] = true;
+                    handler.AlertSettings["retention"] = 7;
+                    handler.RejectSave = true;
+                    ClickChip(submit);
+                    Assert.Equal(1,handler.AlertWrites);
+                    Assert.True(submit.IsEnabled && sound.IsChecked == false);
+                    Assert.Contains(Find<TextBlock>(settings), x=>x.Text.Contains("저장되지 않았습니다"));
+                    Snapshot(surface,"notifications-retry");
+                    handler.RejectSave = false;
+                    ClickChip(submit);
+                    Assert.Equal(2,handler.AlertWrites);
+                    Assert.False(Bool(handler.AlertSettings,"sound"));
+                    Assert.True(Bool(handler.AlertSettings,"preview"));
+                    Assert.True(Bool(handler.AlertSettings,"push"));
+                    Assert.Equal(7,Int(handler.AlertSettings,"retention"));
                     ClickChip(Find<Button>(settings).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="마루이 트레이 알림"));
                     Assert.Contains(Find<Button>(settings),b=>Equals(b.Content,"테스트 알림 보내기"));
                     settings.Back(); Flush();
@@ -527,6 +583,11 @@ public class WindowsViewTests
                     ClickChip(tabs[1]);
                     Assert.Contains(Find<Expander>(settings), b=>Equals(b.Header,"샘플 도구"));
                     Snapshot(surface,"library-tools");
+                    foreach (string tab in new[]{"세션 스킬","공용 도구","설치 관리","검증 및 최적화","기본 설정","내 스킬"})
+                    {
+                        ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,tab)));
+                        Assert.DoesNotContain(Find<TextBlock>(settings),b=>b.Text.StartsWith("조회 실패"));
+                    }
                 }
                 if (menu is "Task Runner" or "Secret 및 Key") { settings.Back(); Flush(); }
                 if (menu == "예약 및 자동 메시지")
@@ -538,7 +599,14 @@ public class WindowsViewTests
                     Assert.Contains(Find<ComboBox>(settings), box=>Equals(box.SelectedItem,"받기"));
                     var repeat=Find<ComboBox>(settings).Single(box=>box.Items.Contains("매월 말일"));
                     repeat.SelectedItem="요일 지정";Flush();
+                    foreach (var width in new[]{390,640,641,1220,390})
+                    {
+                        surface.Width=width; Flush();
+                        Assert.True(repeat.IsVisible);
+                        Assert.Equal("요일 지정",repeat.SelectedItem);
+                    }
                     Assert.Equal(7,Find<CheckBox>(settings).Count(b=>b.IsVisible&&b.Content is string s&&s.Length==1));
+                    repeat.BringIntoView(); Flush();
                     Snapshot(surface,"schedule-editor");
                     settings.Back();Flush();
                     Find<Button>(settings).First(b => Equals(b.ToolTip, "뒤로")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

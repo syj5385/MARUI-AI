@@ -132,7 +132,8 @@ public sealed partial class SettingsPanel
             }
             bar.Children.Add(Note(VaultNames[index]));
             if (index == 2) panel.Children.Add(Note("마지막 사용은 도구에 값을 전달한 시각입니다. 인증 성공 여부는 도구의 실행 결과에서 확인하세요."));
-            var query = Field(panel, "검색", "", 80);
+            if (index == 0) panel.Children.Add(Note("저장한 원문은 다시 표시하지 않습니다."));
+            var query = Field(panel, "계정 검색 · 별칭 또는 카테고리", "", 128);
             var results = new StackPanel();
             panel.Children.Add(results);
             void Render()
@@ -147,26 +148,53 @@ public sealed partial class SettingsPanel
                     var related = links.Where(l => Str(l, "item") == id).ToList();
                     var affected = schedules.Where(s => Str(s, "item") == id).ToList();
                     var impact = $"연결 {related.Count}개 · 예약 {affected.Count}개";
-                    var details = new StackPanel();
-                    details.Children.Add(Note(category + " · " + impact));
-                    foreach (var link in related) details.Children.Add(Note(ToolName(Str(link, "tool_id")) + " · " + Str(link, "target")));
-                    foreach (var plan in affected) details.Children.Add(Note(Str(plan, "title") + " · " + Str(plan, "status")));
+                    var row = new DockPanel { Margin = new Thickness(0,6,0,6) };
+                    var text = new StackPanel();
+                    var name = Note(label);
+                    name.FontWeight = FontWeights.SemiBold;
+                    text.Children.Add(name);
                     if (index == 2)
                     {
-                        var last = Long(item, "last_use");
-                        details.Children.Add(Note(last > 0 ? $"최근 사용 · {DateTimeOffset.FromUnixTimeSeconds(last).LocalDateTime:g}" : "사용 기록 없음"));
+                        var last = Long(item,"last_use");
+                        text.Children.Add(Note(last>0 ? $"최근 사용 · {DateTimeOffset.FromUnixTimeSeconds(last).LocalDateTime:g}" : "사용 기록 없음"));
+                        foreach (var plan in affected)
+                            text.Children.Add(Note(Str(plan,"title")+" · "+(Bool(plan,"blocked") ? "계정 연결 필요" : Str(plan,"status")=="paused" ? "일시정지" : "예약됨")));
                     }
                     else
                     {
-                        details.Children.Add(IconAction("edit", "상세 정보 및 수정", () => SecretEditor(item, Submit)));
-                        details.Children.Add(SaveAction("삭제", async () =>
+                        var kinds = Rows(item,"fields").Select(f=>Str(f,"kind") switch
                         {
-                            if (await ConfirmAsync(impact + "\n삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다.",
-                                label + " 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-                                await Submit(Obj("action", "delete", "item", id, "confirm", true));
-                        }));
+                            "username"=>"사용자 이름","password"=>"비밀번호","api_key"=>"API 키",
+                            "access_token"=>"액세스 토큰","ssh_key"=>"SSH 키","certificate"=>"인증서",_=>"사용자 지정"
+                        });
+                        var sub = Note(category+" · "+(kinds.Any()?string.Join(", ",kinds):impact));
+                        sub.FontSize = _app.Prefs.FontSize * .89;
+                        sub.SetResourceReference(ForegroundProperty,"TextMutedBrush");
+                        text.Children.Add(sub);
+                        var edit=IconAction("edit",label+" 편집",()=>SecretEditor(item,Submit));
+                        var delete=IconAction("remove_item",label+" 삭제",()=>{});
+                        delete.SetResourceReference(ForegroundProperty,"DangerBrush");
+                        delete.Click+=async (_,_) =>
+                        {
+                            delete.IsEnabled=false;
+                            try
+                            {
+                                var affectedNames = related.Select(l=>ToolName(Str(l,"tool_id"))).Concat(affected.Select(s=>Str(s,"title")));
+                                var warning = string.Join("\n",new[]{impact}.Concat(affectedNames))+"\n삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다.";
+                                if(await ConfirmAsync(warning,label+" 삭제",MessageBoxButton.YesNo,MessageBoxImage.Warning)==MessageBoxResult.Yes)
+                                    await Submit(Obj("action","delete","item",id,"confirm",true));
+                            }
+                            catch(Exception ex){MaruiDialog.Show(ex.Message);}
+                            finally{delete.IsEnabled=true;}
+                        };
+                        DockPanel.SetDock(delete,Dock.Right);
+                        DockPanel.SetDock(edit,Dock.Right);
+                        row.Children.Add(delete);
+                        row.Children.Add(edit);
                     }
-                    results.Children.Add(MakeCard(_app.Theme.Current, label, details));
+                    row.Children.Add(text);
+                    results.Children.Add(row);
+                    results.Children.Add(new Border { Height=1,Background=ThemeManager.ToBrush(_app.Theme.Current.Border) });
                 }
                 if (results.Children.Count == 0) results.Children.Add(Note("표시할 비밀값이 없습니다."));
             }

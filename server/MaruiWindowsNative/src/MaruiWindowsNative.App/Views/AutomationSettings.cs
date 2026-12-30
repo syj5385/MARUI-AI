@@ -65,18 +65,20 @@ public sealed partial class SettingsPanel
         string[] modes = { "hour", "latest", "skip" };
         var missed = Select(panel, "놓친 예약 처리", new[] { "1시간 이내 한 번 실행", "복구 시 한 번 실행", "건너뛰기" }, Array.IndexOf(modes, Str(cfg, "missed", "hour")));
         var retries = Select(panel, "실행 전 오류 재시도 횟수", Enumerable.Range(0, 6).Select(n => n + "회"), Int(cfg, "retries"));
-        var retention = Field(panel, "실행 기록 보관 기간 (일)", Str(cfg, "retention"), 3);
+        var retention = Field(panel, "실행 기록 보관 기간 (일)", Str(cfg, "retention", "30"), 3);
         Footer(panel).Children.Add(SaveAction("저장", async () =>
         {
             if (!int.TryParse(retention.Text, out int days) || days is < 1 or > 365) throw new ArgumentException("1~365일을 입력하세요.");
             var current = Child(await _app.Gateway.GetAsync(Automation + "/overview"), "settings");
-            current["enabled"] = enabled.IsChecked == true;
-            current["chat"] = chat.IsChecked == true;
-            current["missed"] = modes[missed.SelectedIndex];
-            current["retries"] = retries.SelectedIndex;
-            current["retention"] = days;
+            if (current.Count == 0 || !panel.IsLoaded) return;
+            if (enabled.IsChecked != Bool(cfg,"enabled")) current["enabled"] = enabled.IsChecked == true;
+            if (chat.IsChecked != Bool(cfg,"chat")) current["chat"] = chat.IsChecked == true;
+            if (missed.SelectedIndex >= 0 && modes[missed.SelectedIndex] != Str(cfg,"missed","hour"))
+                current["missed"] = modes[missed.SelectedIndex];
+            if (retries.SelectedIndex != Int(cfg,"retries")) current["retries"] = retries.SelectedIndex;
+            if (days != Int(cfg,"retention",30)) current["retention"] = days;
             await _app.Gateway.PutAsync(Automation + "/settings?keep_web_push=true", current);
-            Back();
+            if (panel.IsLoaded) Back();
         }));
     });
 

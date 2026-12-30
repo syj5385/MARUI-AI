@@ -305,7 +305,11 @@ public sealed partial class SettingsPanel : UserControl
         var prev = _navStack.Pop();
         _contentHost.Children.Clear();
         _contentHost.Children.Add(prev.Page);
-        if (prev.Page is MenuPage returned) returned.Selected?.Focus();
+        if (prev.Page is MenuPage returned && returned.Selected is Button selected)
+        {
+            selected.Focus();
+            selected.BringIntoView();
+        }
         _pageTitle.Text = prev.Title;
         ResizeSurface(false);
         _backBtn.Visibility = _navStack.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -533,7 +537,7 @@ public sealed partial class SettingsPanel : UserControl
             async Task Save()
             {
                 pending.Stop();
-                if (rebuilding || !body.IsLoaded) return;
+                if (rebuilding || !body.IsLoaded || !body.IsEnabled) return;
                 body.IsEnabled = false;
                 info.Text = "저장 중…";
                 var model = Current();
@@ -557,6 +561,8 @@ public sealed partial class SettingsPanel : UserControl
             pending.Tick += async (_, _) => await Save();
             choice.SelectionChanged += async (_, _) => { if (rebuilding) return; Reset(""); await Save(); };
             slider.ValueChanged += (_, _) => { if (rebuilding) return; Caption(); pending.Stop(); pending.Start(); };
+            slider.PreviewMouseLeftButtonUp += async (_, _) => { if (pending.IsEnabled) await Save(); };
+            slider.LostKeyboardFocus += async (_, _) => { if (pending.IsEnabled) await Save(); };
             body.Unloaded += (_, _) => pending.Stop();
         }
         Model("default", "일반 대화", "자동 기본값");
@@ -929,7 +935,10 @@ public sealed partial class SettingsPanel : UserControl
                 void TimeState() => times.Visibility = enabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
                 TimeState();
                 enabled.Click += (_, _) => TimeState();
+                var originals = values.ToDictionary(pair => pair.Key, pair => pair.Value.IsChecked == true);
+                string savedStart = start.Text, savedEnd = end.Text;
                 feedback.Text = "";
+                feedback.MaxWidth = 212;
                 actions.Children.Add(feedback);
                 var save = SaveAction("저장", async () =>
                 {
@@ -939,12 +948,33 @@ public sealed partial class SettingsPanel : UserControl
                     try
                     {
                         var current = Child(await _app.Gateway.GetAsync(Automation + "/overview"), "settings");
-                        foreach (var pair in values) current[pair.Key] = pair.Value.IsChecked == true;
-                        if (enabled.IsChecked == true) { current["quiet_start"] = start.Text; current["quiet_end"] = end.Text; }
-                        await _app.Gateway.PutAsync(Automation + "/settings?keep_web_push=true", current);
+                        if (current.Count == 0) throw new InvalidOperationException("알림 설정 응답이 비어 있습니다.");
+                        feedback.ToolTip = null;
+                        // Do not revert changes made on another device while this page was open.
+                        foreach (var (key, check) in values)
+                            if (originals[key] != (check.IsChecked == true))
+                                current[key] = check.IsChecked == true;
+                        if (enabled.IsChecked == true)
+                        {
+                            if (start.Text != savedStart) current["quiet_start"] = start.Text;
+                            if (end.Text != savedEnd) current["quiet_end"] = end.Text;
+                        }
+                        var saved = await _app.Gateway.PutAsync(Automation + "/settings?keep_web_push=true", current);
+                        foreach (var (key, check) in values)
+                        {
+                            var value = Bool(saved, key, Bool(current, key, originals[key]));
+                            check.IsChecked = originals[key] = value;
+                        }
+                        start.Text = savedStart = Str(saved, "quiet_start", Str(current, "quiet_start", savedStart));
+                        end.Text = savedEnd = Str(saved, "quiet_end", Str(current, "quiet_end", savedEnd));
+                        TimeState();
                         feedback.Text = "저장했습니다.";
                     }
-                    catch (Exception ex) { feedback.Text = "저장되지 않았습니다. 다시 시도하세요."; MaruiDialog.Show(ex.Message); }
+                    catch (Exception ex)
+                    {
+                        feedback.Text = "저장되지 않았습니다. 다시 시도하세요.";
+                        feedback.ToolTip = ex.Message;
+                    }
                     finally { sp.IsEnabled = true; }
                 });
                 actions.Children.Add(save);

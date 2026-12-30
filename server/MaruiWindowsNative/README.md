@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- Settings keep edited notification values available for retry. Saving merges edited fields into the latest settings. Vault search shows compact rows with account-specific edit and delete actions.
+
 - General settings show the reasoning levels offered by each model. Storage separates conversation deletion and attachment cleanup. Open feedback to browse older reports and write a public suggestion inside the app.
 
 - 예약 및 자동 메시지 opens four pages. Use 저장 for execution preferences and shared alert changes. PC reception and test delivery are local. Review the selected Runner file, update permission and any follow-up steps before saving a tool schedule.
