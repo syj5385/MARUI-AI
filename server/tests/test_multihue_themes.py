@@ -174,6 +174,7 @@ for (const preset of window.chatTheme.presets) {{
   results.push({{
     pageColor,
     chip: rootStyle.get("--chip-bg"),
+    tags: [1, 2].map(i => [rootStyle.get("--tag-bg-"+i), rootStyle.get("--tag-fg-"+i)]),
     id: preset.id,
     dataTheme: rootAttrs.get("data-theme"),
     bgBase: rootStyle.get("--bg-base"),
@@ -217,6 +218,9 @@ console.log(JSON.stringify({{ initialChoice, results, migrated, autoLight, autoD
     }
     for expected, actual in zip(web_themes, data["results"]):
         assert actual["chip"] == "#CDE0EF"
+        assert actual["tags"] == [["#D6EFE6", "#205F50"], ["#E9E3FA", "#58428C"]]
+        for fill, ink in actual["tags"]:
+            assert _contrast(ink, fill) >= 4.5
         assert actual["dataTheme"] == expected["id"]
         assert actual["bgBase"] == expected["tokens"]["bgBase"]
         assert actual["primary"] == expected["tokens"]["primary"]

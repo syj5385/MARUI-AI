@@ -4,6 +4,12 @@
 
 ## 2026-12-30 (KST)
 
+### Intent tag alignment and colors
+
+- Center inline tags on the summary in chat and the edit preview. Android now counts vertical spacing only between tag rows.
+- Web, Android and Windows use mint (#D6EFE6 with #205F50 text) and lavender (#E9E3FA with #58428C text) regardless of the chat theme. Session folder colors and custom chip backgrounds are unchanged.
+- Checked the inline centers and colors in Chromium across 11 themes, two chip backgrounds and four viewport widths. Android unit tests, debug build and lint passed. Windows app and view tests compiled on macOS. Physical devices were not checked. No model, tool or Gateway changes.
+
 ### Marui reply headers
 
 - Web and native Android show the Windows cat logo and 마루이 above live and saved replies. The header follows the answer when a topic is collapsed. Sender labels and copy actions remain separate from the header.

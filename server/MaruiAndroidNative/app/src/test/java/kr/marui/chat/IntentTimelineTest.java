@@ -133,6 +133,13 @@ public class IntentTimelineTest {
             assertEquals(1, ((TextView) title).getMaxLines());
             ViewGroup tags = (ViewGroup)line.getChildAt(3);
             assertEquals("#오늘", ((TextView) tags.getChildAt(0)).getText().toString());
+            assertEquals(2,tags.getChildCount());
+            for (int i = 0; i < tags.getChildCount(); i++) {
+                TextView tag = (TextView)tags.getChildAt(i);
+                assertEquals(i == 0 ? 0xFF205F50 : 0xFF58428C,tag.getCurrentTextColor());
+                var fill = (android.graphics.drawable.GradientDrawable)tag.getBackground();
+                assertEquals(i == 0 ? 0xFFD6EFE6 : 0xFFE9E3FA,fill.getColor().getDefaultColor());
+            }
             for (int width : new int[]{900, 150, 900}) {
                 line.measure(View.MeasureSpec.makeMeasureSpec(a.theme.dp(width),View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
@@ -140,7 +147,11 @@ public class IntentTimelineTest {
                 if (width == 150) {
                     assertTrue(tags.getTop() >= title.getBottom());
                 } else {
-                    assertTrue(tags.getTop() < title.getBottom());
+                    for (int i = 0; i < tags.getChildCount(); i++) {
+                        View tag = tags.getChildAt(i);
+                        assertEquals((title.getTop()+title.getBottom())/2f,
+                                tags.getTop()+(tag.getTop()+tag.getBottom())/2f, .5f);
+                    }
                     assertTrue(title.getRight() < tags.getLeft());
                     assertTrue(tags.getRight() <= line.getChildAt(1).getLeft());
                     assertEquals(0, ((TextView)title).getLayout().getEllipsisCount(0));
