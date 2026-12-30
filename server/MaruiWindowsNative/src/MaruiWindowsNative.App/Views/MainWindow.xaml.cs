@@ -25,6 +25,8 @@ public partial class MainWindow : Window
     private List<JsonObject> _friendSessions = new();
     private JsonObject _generalSettings = new();
     private int _pendingFriendRequests;
+    private int _listGeneration, _nextOffset = -1;
+    private HashSet<string> _unread = new();
     private bool _usageAllowed;
     private bool _needsFirstSetup;
     private bool _initialized;
@@ -62,7 +64,19 @@ public partial class MainWindow : Window
 
         _primaryChat.NoticeRequested += ShowNotice;
         _primaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
-        _primaryChat.SessionChanged += sid => _drawer.SetActiveSession(sid);
+        _primaryChat.SessionChanged += _ => _drawer.SetActiveSession(_primaryChat.CurrentSession, _primaryChat.HasPendingTurn);
+        _drawer.MoreRequested += () => _ = RefreshSessionsAndFriendsAsync(more: true);
+        _drawer.Notice += ShowNotice;
+        _drawer.Removed += sid =>
+        {
+            if (_primaryChat.CurrentSessionId == sid) _ = _primaryChat.OpenSessionAsync("");
+            if (_secondaryChat?.CurrentSessionId == sid) _ = _secondaryChat.OpenSessionAsync("");
+        };
+        _drawer.SharedReset += sid =>
+        {
+            if (_primaryChat.CurrentSessionId == sid) _ = _primaryChat.OpenSessionAsync(sid);
+            if (_secondaryChat?.CurrentSessionId == sid) _ = _secondaryChat.OpenSessionAsync(sid);
+        };
 
         _drawer.SessionSelected += sid => { CloseOverlay(); _ = _primaryChat.OpenSessionAsync(sid); };
         _drawer.NewChatRequested += () => { CloseOverlay(); _ = _primaryChat.OpenSessionAsync(""); };
@@ -308,7 +322,8 @@ public partial class MainWindow : Window
             await RefreshSessionsAndFriendsAsync();
 
             // Open most recently active general conversation (matching 0.8.33 behavior)
-            var latest = _sessions.FirstOrDefault(s => Str(s, "status") is not ("deleted" or "archived"));
+            var latest = _sessions.Where(s => s["shared"] is null && Str(s, "status") is not ("deleted" or "archived"))
+                .OrderByDescending(s => Str(s, "last_message_at", Str(s, "created_at")), StringComparer.Ordinal).FirstOrDefault();
             await _primaryChat.OpenSessionAsync(latest is not null ? SessionId(latest) : "");
         }
         catch (Exception ex)
@@ -317,32 +332,53 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task RefreshSessionsAndFriendsAsync()
+    private async Task RefreshSessionsAndFriendsAsync(bool more = false)
     {
+        if (!IsConnected || (more && _nextOffset < 0)) return;
+        int generation = ++_listGeneration;
+        var gateway = _app.Gateway;
+        bool Current() => generation == _listGeneration && IsConnected && _app.Gateway == gateway;
+        void Draw() => _drawer.UpdateData(_sessions, _friendSessions, _pendingFriendRequests,
+            _nextOffset >= 0, _unread, _primaryChat.CurrentSession, _primaryChat.HasPendingTurn);
         try
         {
-            var sRes = await _app.Gateway.GetAsync(GatewayClient.SessionsPath + "?limit=100");
-            _sessions = Rows(sRes, "sessions");
-            if (_sessions.Count == 0) _sessions = Rows(sRes, "data");
+            int offset = more ? _nextOffset : 0;
+            int target = more ? offset + 50 : Math.Max(50, _sessions.Count);
+            var rows = more ? new List<JsonObject>(_sessions) : new List<JsonObject>();
+            do
+            {
+                var page = await gateway.GetAsync($"{GatewayClient.SessionsPath}?limit=50&offset={offset}");
+                if (!Current()) return;
+                rows.AddRange(Rows(page, page["data"] is JsonArray ? "data" : "sessions"));
+                int next = Int(page, "next_offset", -1);
+                offset = next > offset ? next : -1;
+            } while (offset >= 0 && offset < target);
+            _sessions = rows.DistinctBy(SessionId).ToList();
+            _nextOffset = offset;
+            Draw();
         }
-        catch { }
-
+        catch (Exception ex) { if (Current()) ShowNotice("대화 목록 조회 실패: " + ex.Message); }
+        if (!Current() || more) return;
         try
         {
-            var fRes = await _app.Gateway.GetAsync("/v1/friends");
-            _friendSessions = Rows(fRes, "friends");
-            _pendingFriendRequests = Rows(fRes, "incoming_requests").Count;
+            var friends = await gateway.GetAsync("/v1/friends");
+            if (!Current()) return;
+            _friendSessions = Rows(friends, "friends");
+            _pendingFriendRequests = Rows(friends, "incoming").Count;
+            Draw();
         }
-        catch { }
-
+        catch (Exception ex) { if (Current()) ShowNotice("친구 목록 조회 실패: " + ex.Message); }
+        if (!Current()) return;
         try
         {
-            var inbox = await _app.Gateway.GetAsync(GatewayClient.InboxPath + "?filter=unread&limit=1");
-            UpdateUnreadBadge(Int(inbox, "unread"));
+            var messages = await gateway.GetAsync(GatewayClient.AutomationPath + "/messages");
+            if (!Current()) return;
+            UpdateUnreadBadge(Int(messages, "inbox_unread"));
+            _unread = Strings(messages, "unread").ToHashSet(StringComparer.Ordinal);
+            Draw();
         }
-        catch { }
-
-        _drawer.UpdateData(_sessions, _friendSessions, _pendingFriendRequests, _primaryChat.CurrentSessionId);
+        catch (GatewayFailureException) { /* Optional automation permission. */ }
+        catch (Exception ex) { if (Current()) ShowNotice("알림 조회 실패: " + ex.Message); }
     }
 
     private void UpdateUnreadBadge(int unread)
@@ -369,11 +405,13 @@ public partial class MainWindow : Window
         if (_layout.DockDrawer) _drawerOverlay = false;
         bool left = _layout.DockDrawer && _drawerPinned;
         bool right = _layout.DockCalendar && _calendarOpen;
-        LeftColumn.Width = new GridLength(left ? PaneLayout.DrawerWidth : 0);
+        _drawer.CanSplit = !_splitRequested && ChatShell.ActualWidth >= 2 * PaneLayout.MinPane;
+        _drawer.Width = !left && ChatShell.ActualWidth < 600 ? ChatShell.ActualWidth : PaneLayout.DrawerWidth(ChatShell.ActualWidth);
+        LeftColumn.Width = new GridLength(left ? _drawer.Width : 0);
         RightColumn.Width = new GridLength(right ? PaneLayout.CalendarWidth : 0);
         Panel.SetZIndex(DrawerHost, left ? 1 : 3);
         Panel.SetZIndex(CalendarHost, right ? 1 : 3);
-        SetPanel(DrawerHost, left || _drawerOverlay, left ? 0 : -PaneLayout.DrawerWidth);
+        SetPanel(DrawerHost, left || _drawerOverlay, left ? 0 : -_drawer.Width);
         SetPanel(CalendarHost, _calendarOpen, right ? 0 : PaneLayout.CalendarWidth);
         Scrim.Visibility = _drawerOverlay || (_calendarOpen && !right) ? Visibility.Visible : Visibility.Collapsed;
         SplitCol.Width = _layout.Split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
@@ -405,6 +443,7 @@ public partial class MainWindow : Window
         {
             _secondaryChat = new ChatPaneControl(_app);
             _secondaryChat.NoticeRequested += ShowNotice;
+            _secondaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
             _secondaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, false);
             SecondaryPaneHost.Content = _secondaryChat;
         }
@@ -458,6 +497,9 @@ public partial class MainWindow : Window
         _splitRequested = _calendarOpen = _drawerOverlay = false;
         _drawerPinned = true;
         ApplyLayout();
+        _listGeneration++;
+        _nextOffset = -1;
+        _drawer.Clear();
         _sessions.Clear();
         _friendSessions.Clear();
         _generalSettings = new JsonObject();
@@ -499,6 +541,7 @@ public partial class MainWindow : Window
         else _drawerOverlay = !_drawerOverlay;
         if (_drawerOverlay) _calendarOpen = false;
         ApplyLayout();
+        if (DrawerHost.IsVisible) _ = RefreshSessionsAndFriendsAsync();
     }
 
     private void BrandArea_MouseRightButtonUp(object sender, MouseButtonEventArgs e)

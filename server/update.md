@@ -4,6 +4,14 @@
 
 ## 2026-12-30 (KST)
 
+### Windows replies, session list and selection menus
+
+- Read saved answers from message.content, consume message.delta events, and retrieve the final turn after streaming. History loads all pages and merges pending turns by ID. Network recovery reads status without replaying user messages.
+- Match Android session grouping, active rows, pinned timestamps, tag folders, friend conversations, action icons and pagination. Preserve legacy local memberships and save tag colors and names by server and key.
+- Use rounded WPF templates for app dropdowns and action menus, with theme resources for selections and hover states.
+- Verified 64 local tests and a self-contained win-x64 publish. Added Windows-only WPF checks with simulated Gateway responses. Live Windows account testing and device-by-device visual comparison remain unverified.
+- The Android reference and Gateway protocol are unchanged. Agent instructions, tools and permissions require no changes.
+
 ### Intent timeline margins and Windows focus
 
 - Web, native Android and Windows reserve the same space on the right as the topic marker on the left. Follow-ups reuse the parent column. Original chat layout is unchanged.

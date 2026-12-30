@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <TestWindowsViews Condition="'$(TestWindowsViews)' == '' and '$(OS)' == 'Windows_NT'">true</TestWindowsViews>
+    <TargetFramework Condition="'$(TestWindowsViews)' == 'true'">net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF Condition="'$(TestWindowsViews)' == 'true'">true</UseWPF>
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -8,6 +11,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Condition="'$(TestWindowsViews)' == 'true'" Include="..\..\src\MaruiWindowsNative.App\MaruiWindowsNative.App.csproj" />
+    <Using Include="System.Net.Http" Condition="'$(TestWindowsViews)' == 'true'"/>
+    <Using Include="System.IO" Condition="'$(TestWindowsViews)' == 'true'"/>
     <ProjectReference Include="..\..\src\MaruiWindowsNative.Core\MaruiWindowsNative.Core.csproj" />
   </ItemGroup>
 

@@ -1,0 +1,158 @@
+#if WINDOWS
+using System.Net;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Threading;
+using MaruiWindowsNative.App.Controls;
+using MaruiWindowsNative.App.Platform;
+using MaruiWindowsNative.App.Views;
+using MaruiWindowsNative.Core.Services;
+using static MaruiWindowsNative.Core.Json.JsonHelpers;
+using Xunit;
+using DesktopApp = MaruiWindowsNative.App.App;
+
+namespace MaruiWindowsNative.Tests;
+
+public class WindowsViewTests
+{
+    // Avoid startup services, real credentials and network access in the WPF test host.
+    private sealed class TestApp : DesktopApp
+    {
+        protected override void OnStartup(StartupEventArgs e) { }
+    }
+
+    private sealed class TestServer : HttpMessageHandler
+    {
+        public TaskCompletionSource<HttpResponseMessage> Final { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/turns/live") return Final.Task;
+            string body = request.RequestUri.AbsolutePath switch
+            {
+                "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
+                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문"}}]}""",
+                "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
+                _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    private static IEnumerable<T> Find<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); ++i)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (var other in Find<T>(child)) yield return other;
+        }
+    }
+
+    [Fact]
+    public async Task RendersAnswersDrawerAndRoundedMenus()
+    {
+        var result = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { CheckViews(); result.TrySetResult(); }
+            catch (Exception ex) { result.TrySetException(ex); }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await result.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private static void CheckViews()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        var app = new TestApp();
+        app.InitializeComponent();
+        var prefs = new LocalPreferences(root.FullName);
+        prefs.BindAccount("test");
+        prefs.SaveTags(new[] { new SessionTag("여행", "#356789", new() { "demo" }) });
+        var theme = new ThemeManager(prefs);
+        using var handler = new TestServer();
+        using var gateway = new GatewayClient("https://gateway.test", handler);
+        typeof(DesktopApp).GetProperty("Prefs")!.SetValue(app, prefs);
+        typeof(DesktopApp).GetProperty("Gateway")!.SetValue(app, gateway);
+        typeof(DesktopApp).GetProperty("Theme")!.SetValue(app, theme);
+        theme.ReloadAndApply();
+        var chat = new ChatPaneControl(app);
+        var drawer = new SessionDrawerControl(app);
+        var combo = new ComboBox { Items = { "Original", "의도 칩" }, SelectedIndex = 0, Width = 220 };
+        var panel = new DockPanel();
+        DockPanel.SetDock(combo, Dock.Top);
+        panel.Children.Add(combo);
+        panel.Children.Add(drawer);
+        panel.Children.Add(chat);
+        var window = new Window { Content = panel, Width = 1030, Height = 720, ShowInTaskbar = false };
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+            window.Show();
+            void Flush()
+            {
+                app.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                window.UpdateLayout();
+            }
+            var active = Obj("session_id", "demo", "name", "고정 대화", "pinned_at", "2026-01-01T00:00:00Z");
+            drawer.UpdateData(new() { active }, new() { Obj("shared_session_id", "shared", "friend_name", "친구") },
+                1, true, new(), active, false);
+            Flush();
+            var labels = Find<TextBlock>(drawer).Select(t => t.Text).ToList();
+            foreach (string name in new[] { "대화 세션", "고정된 세션", "고정 대화", "열림", "태그", "여행", "친구", "일반 세션" })
+                Assert.Contains(name, labels);
+            Assert.Single(labels, x => x == "고정 대화");
+            var folder = Find<Button>(drawer).First(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith("여행 "));
+            folder.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Flush();
+            Assert.Equal(2, Find<TextBlock>(drawer).Count(t => t.Text == "고정 대화"));
+            var load = chat.OpenSessionAsync("demo");
+            Flush();
+            Assert.True(load.IsCompletedSuccessfully);
+            Assert.Contains(Find<RichTextBox>(chat), r =>
+                new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim() == "생성 중");
+            handler.Final.SetResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"turn_id":"live","status":"completed","message":{"content":"완료된 답변"}}""")
+            });
+            Flush();
+            foreach (string mode in new[] { "original", "intent" })
+            {
+                prefs.ChatStyle = mode;
+                chat.RefreshView();
+                Flush();
+                var answers = Find<RichTextBox>(chat).Where(r => r.IsVisible && r.ActualHeight > 0)
+                    .Select(r => new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim()).ToList();
+                Assert.Contains("저장된 답변", answers);
+                Assert.Contains("완료된 답변", answers);
+            }
+            combo.IsDropDownOpen = true;
+            Flush();
+            var popup = Assert.IsType<Popup>(combo.Template.FindName("PART_Popup", combo));
+            Assert.True(popup.IsOpen);
+            Assert.True(Assert.IsType<Border>(popup.Child).CornerRadius.TopLeft > 0);
+            Assert.NotNull(combo.ItemContainerGenerator.ContainerFromIndex(1));
+            Assert.Contains(Find<TextBlock>(popup.Child), t => t.Text == "의도 칩");
+            combo.SelectedIndex = 1;
+            combo.IsDropDownOpen = false;
+            var menu = new ContextMenu { PlacementTarget = combo, Items = { new MenuItem { Header = "수정" } } };
+            menu.IsOpen = true;
+            Flush();
+            Assert.Contains(Find<Border>(menu), b => b.CornerRadius.TopLeft == 14);
+            menu.IsOpen = false;
+        }
+        finally
+        {
+            window.Close();
+            app.Shutdown();
+            root.Delete(true);
+        }
+    }
+}
+#endif
