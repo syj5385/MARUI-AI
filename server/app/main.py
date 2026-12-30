@@ -383,6 +383,15 @@ class Create(Strict):
     reasoning_effort: Effort | None = None
     ttl_seconds: TTL = DEFAULT_TTL
 
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_legacy_reasoning(cls, data):
+        if (isinstance(data, dict) and "reasoning" in data and "reasoning_effort" not in data:
+            value = data.pop("reasoning")
+            if value not in ("", None):
+                data["reasoning_effort"] = value
+        return data
+
 
 class GeneralMemoryPutBody(Strict):
     content: str

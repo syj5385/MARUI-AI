@@ -1287,8 +1287,9 @@ public partial class ChatPaneControl : UserControl
             {
                 var createBody = Obj(
                     "backend", Str(_selectedModel, "backend", "codex"),
-                    "model", Str(_selectedModel, "id"),
-                    "reasoning", _selectedReasoning);
+                    "model", Str(_selectedModel, "id"));
+                if (!string.IsNullOrEmpty(_selectedReasoning))
+                    createBody["reasoning_effort"] = _selectedReasoning;
                 session = await gateway.PostAsync(GatewayClient.SessionsPath, createBody, Uid());
                 _currentSession = session;
                 SessionsListRefreshRequested?.Invoke();
