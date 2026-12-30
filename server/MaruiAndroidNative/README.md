@@ -16,11 +16,13 @@ Operator keys can open **설정 → 일반 설정 → 프록시 및 패키지 �
 
 ## 의도 칩으로 대화 읽기
 
+In both Original and intent chip views, the cat logo and 마루이 identify assistant replies, including follow-ups. Copying a reply copies only its content.
+
 The chip, answer and follow-up editor share the same side margins. Nested replies use the parent column, including in split view.
 
 설정 → 화면 → 채팅창 → 채팅창 스타일에서 Original(기본값) 또는 의도 칩을 선택합니다. 선택은 이 기기에 저장됩니다. 개인 일반 대화에 적용되며 공유 대화는 기존 화면을 유지합니다.
 
-- On the web and in the native Android app, the request preview or summary shares one line with the send time and arrow. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. Select the summary to toggle the AI reply and follow-ups. Only the right arrow toggles the original request and its copy, resend and edit actions. The left marker shows the reply state. Resend puts the original text in the composer without attachments. Select Send to submit it.
+- On the web and in the native Android app, the request preview or summary shares one line with the send time and arrow. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to toggle the AI reply and follow-ups. Only the right arrow toggles the original request and its copy, resend and edit actions. The left marker shows the reply state. Resend puts the original text in the composer without attachments. Select Send to submit it.
 - 긴 답변을 스크롤할 때 왼쪽 세로선은 고정된 요청 칩에서 해당 답변 끝까지 이어집니다. 맨 아래에서는 마지막 질문이 상단에 고정됩니다. 위로 스크롤하면 이전 질문과 답변을 읽을 수 있습니다. Original에서는 전체 대화가 전송 순서대로 보입니다.
 - 답변 아래에서 같은 주제로 계속 질문합니다. 입력란을 누르기 전에도 일반 높이와 전송 버튼이 유지됩니다. 긴 초안은 입력란 오른쪽에 세로 스크롤바가 나타나며 입력란 안에서 위아래로 스크롤할 수 있습니다. 후속 질문은 왼쪽 세로선과 ‘나’ 표시로 구분합니다. 뒤로 가기로 키보드를 닫아도 각 입력창의 초안은 화면에 남습니다. 새 주제의 첨부 파일과 Plan 설정은 후속 질문에 포함되지 않습니다.
 - 실패하거나 중단한 질문은 같은 위치에서 확인하고 재시도합니다. 실행 결과가 불분명하면 실행 대상의 상태를 먼저 확인하세요. 왼쪽으로 밀거나 삭제를 누르면 이 기기의 의도 칩 화면에서 숨깁니다. 5초 동안 실행 취소할 수 있고 서버의 작업 기록은 유지됩니다.
@@ -39,7 +41,7 @@ The chip, answer and follow-up editor share the same side margins. Nested replie
 
 웹과 Android 네이티브 앱에서 시각화 카드를 준비할 때 카드 안에 ‘카드 생성 중…’이 표시됩니다. 비밀값 입력은 ‘보안 입력 준비 중…’으로 표시됩니다. 현재 테마의 기본색과 보조색이 배경에서 움직이고 테두리를 따라 빛이 흐릅니다. 기기에서 애니메이션을 끄거나 웹에서 동작 줄이기를 사용하면 정지된 상태로 표시됩니다. 준비가 끝나면 같은 자리에서 결과나 보안 입력 폼을 확인할 수 있습니다. 보안 입력 준비 표시는 비밀값 저장이나 전달을 의미하지 않습니다.
 
-설정 → 화면 및 테마 → 테마에서 퓨어 화이트와 새 화이트 테마 10종을 선택할 수 있습니다. 퓨어 화이트에서는 8가지 추천색 중 하나를 고르거나 포인트 색을 직접 지정할 수 있습니다. 같은 화면의 ‘의도칩 배경색’에서 색을 고르거나 6자리 HEX 코드를 입력하세요. 선택한 배경색은 브라우저나 기기에 저장되며 테마를 바꿔도 유지됩니다. ‘기본색으로 복원’을 누르면 연회색으로 돌아갑니다. 키워드는 테마 색을 따릅니다. 제목과 칩 테두리, 답변과 후속 질문 왼쪽의 세로선은 항상 검은색입니다. 기존 시스템 설정이나 삭제된 테마를 쓰던 기기에는 퓨어 화이트가 적용됩니다. 테마를 바꾸면 상태 표시줄과 내비게이션 바의 색상과 아이콘 밝기도 바뀝니다.
+설정 → 화면 및 테마 → 테마에서 퓨어 화이트와 새 화이트 테마 10종을 선택할 수 있습니다. 퓨어 화이트에서는 8가지 추천색 중 하나를 고르거나 포인트 색을 직접 지정할 수 있습니다. 같은 화면의 ‘의도칩 배경색’에서 색을 고르거나 6자리 HEX 코드를 입력하세요. 선택한 배경색은 브라우저나 기기에 저장되며 테마를 바꿔도 유지됩니다. ‘기본색으로 복원’을 누르면 연회색으로 돌아갑니다. 첫 번째 키워드는 민트색, 두 번째는 라벤더색으로 표시되며 테마를 바꿔도 유지됩니다. 제목과 칩 테두리, 답변과 후속 질문 왼쪽의 세로선은 항상 검은색입니다. 기존 시스템 설정이나 삭제된 테마를 쓰던 기기에는 퓨어 화이트가 적용됩니다. 테마를 바꾸면 상태 표시줄과 내비게이션 바의 색상과 아이콘 밝기도 바뀝니다.
 
 - **홈 화면 및 대화창**: 72dp 고양이 마스코트 카드와 클릭 즉시 실행되는 즐겨찾기 명령어 3개(항목이 있을 때는 길게 눌러 버튼 위 수정·삭제 아이콘 바로 편집, 비어 있을 때는 별도 `+` 없이 `＋ 자주 쓰는 요청 추가` 버튼 표시, 키보드 표시 시 자동 숨김), 비대칭 사용자 말풍선, 전체 가로 폭 AI 답변, 둥근(`16dp`) 시각화·비밀값(간소화)·사진·비디오/실시간 스트리밍 카드, 둥근 모서리(`20dp`)와 하단 버튼 여백이 적용된 모든 팝업 다이얼로그, 상자·테두리 없는 `✓ 작업 · 완료` 요약·`작업 내역 N건 ›`(Primary 색) 및 펼침 목록·연한 도구 저장 알림, 테마형 대기 요청(큐) 카드, 둥근 입력창·Pill 버튼(`+` 세로 `사진 첨부`/`파일 첨부` 메뉴, `✦ Plan`, 2줄 세로 배치 `모델명 / 추론 수준 ▾`)·원형 전송 버튼, 모델 및 추론 수준 Bottom Sheet를 제공합니다. 상단 고양이 아이콘 탭은 동작하지 않으며, 신규 키 로그인과 부트스트랩은 일반 대화 채널에서 진행됩니다. 종료·만료된 세션도 별도 재개 버튼 없이 입력 후 전송하면 자동으로 재개해 요청을 처리합니다.
 - **그룹화된 카드 UI**: 설정 허브와 하위 설정(일반 설정, 대화 세션, 기본 접힘 폴더형 기억문서 카드 트리, 일반 옵션, 글꼴, 테마, 앱 아이콘, 채팅창, 알림, 스킬 라이브러리, Gateway SDK, Task/Tool Runner, 캘린더, 예약 실행 내역)을 `bgBase` 바탕 위 `bgSurface` 카드 리스트로 구성했습니다.

@@ -22,6 +22,36 @@ public class IntentTimelineTest {
         return (ViewGroup)((LinearLayout)header.getChildAt(1)).getChildAt(0);
     }
 
+    @Test public void recycledReplyKeepsHumanAndEventLabelsSeparate() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a = controller.get();
+            Chat c = a.primary;
+            Transcript tr = c.transcript;
+            tr.clear();
+            tr.upsert(obj("turn_id","live","status","running","input",obj("content","질문")),false);
+            tr.upsert(obj("turn_id","peer","status","completed","human_only",true,
+                    "sender_name","친구","sender_owner_id","other","is_self",false,
+                    "input",obj("content","안녕")),false);
+            tr.upsert(obj("turn_id","event","status","completed","context_event","대화 변경"),false);
+            tr.upsert(obj("turn_id","answer","status","completed","context_event","대화 변경",
+                    "message",obj("content","답변")),false);
+            Transcript.Cell cell = tr.onCreateViewHolder(c.list,0);
+            View brand = cell.itemView.findViewById(R.id.assistantBrand);
+            tr.onBindViewHolder(cell,0);
+            assertEquals(View.VISIBLE,brand.getVisibility());
+            tr.onBindViewHolder(cell,1);
+            assertEquals(View.GONE,brand.getVisibility());
+            assertEquals("친구",cell.itemView.<TextView>findViewById(R.id.author).getText().toString());
+            tr.onBindViewHolder(cell,2);
+            assertEquals(View.GONE,brand.getVisibility());
+            assertEquals("대화 변경",cell.itemView.<TextView>findViewById(R.id.sender).getText().toString());
+            tr.onBindViewHolder(cell,3);
+            assertEquals(View.VISIBLE,brand.getVisibility());
+            tr.onBindViewHolder(cell,0);
+            assertEquals(View.VISIBLE,brand.getVisibility());
+        }
+    }
+
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test public void independentTogglesAndGroupedHistory() {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
@@ -43,6 +73,10 @@ public class IntentTimelineTest {
             LinearLayout header = row.findViewById(R.id.intentHeader);
             tr.onBindViewHolder(cell,0);
             assertEquals(View.GONE,header.getVisibility());
+            View brand = row.findViewById(R.id.assistantBrand);
+            assertEquals(View.VISIBLE, brand.getVisibility());
+            assertNotNull(chipText(brand,"마루이"));
+            assertNotNull(brand.<android.widget.ImageView>findViewById(R.id.assistantLogo).getDrawable());
             a.theme.prefs.edit().putString(IntentTimeline.KEY,"intent").apply();
             a.theme.prefs.edit().putString(Appearance.CHIP_BACKGROUND_KEY, "#234567").apply();
             a.theme.setPureWhiteAccent("#265A55");
@@ -64,6 +98,7 @@ public class IntentTimelineTest {
             assertEquals(android.graphics.Color.BLACK, chipBitmap.getPixel(card.getWidth()/2, 0));
             assertEquals(1,row.<LinearLayout>findViewById(R.id.intentChildren).getChildCount());
             View follow = Transcript.childRow(row, "reply");
+            assertEquals(View.VISIBLE, follow.findViewById(R.id.assistantBrand).getVisibility());
             View question = follow.findViewById(R.id.user);
             assertTrue(question.getBackground() instanceof android.graphics.drawable.LayerDrawable);
             android.graphics.drawable.LayerDrawable marker =
@@ -76,6 +111,7 @@ public class IntentTimelineTest {
             assertTrue(inset > 0);
             assertEquals(inset, row.getWidth() - card.getRight());
             View answer = row.findViewById(R.id.contentBox);
+            assertEquals(inset, brand.getLeft());
             assertEquals(inset, answer.getLeft());
             assertEquals(inset, row.getWidth() - answer.getRight());
             assertEquals(answer.getWidth(), follow.getWidth());
@@ -97,6 +133,13 @@ public class IntentTimelineTest {
             assertEquals(1, ((TextView) title).getMaxLines());
             ViewGroup tags = (ViewGroup)line.getChildAt(3);
             assertEquals("#오늘", ((TextView) tags.getChildAt(0)).getText().toString());
+            assertEquals(2,tags.getChildCount());
+            for (int i = 0; i < tags.getChildCount(); i++) {
+                TextView tag = (TextView)tags.getChildAt(i);
+                assertEquals(i == 0 ? 0xFF205F50 : 0xFF58428C,tag.getCurrentTextColor());
+                var fill = (android.graphics.drawable.GradientDrawable)tag.getBackground();
+                assertEquals(i == 0 ? 0xFFD6EFE6 : 0xFFE9E3FA,fill.getColor().getDefaultColor());
+            }
             for (int width : new int[]{900, 150, 900}) {
                 line.measure(View.MeasureSpec.makeMeasureSpec(a.theme.dp(width),View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
@@ -104,7 +147,11 @@ public class IntentTimelineTest {
                 if (width == 150) {
                     assertTrue(tags.getTop() >= title.getBottom());
                 } else {
-                    assertTrue(tags.getTop() < title.getBottom());
+                    for (int i = 0; i < tags.getChildCount(); i++) {
+                        View tag = tags.getChildAt(i);
+                        assertEquals((title.getTop()+title.getBottom())/2f,
+                                tags.getTop()+(tag.getTop()+tag.getBottom())/2f, .5f);
+                    }
                     assertTrue(title.getRight() < tags.getLeft());
                     assertTrue(tags.getRight() <= line.getChildAt(1).getLeft());
                     assertEquals(0, ((TextView)title).getLayout().getEllipsisCount(0));
@@ -149,10 +196,12 @@ public class IntentTimelineTest {
             title.performClick();
             assertEquals(View.VISIBLE,raw.getVisibility());
             assertTrue(row.hiddenAnswer);
+            assertEquals(View.GONE,brand.getVisibility());
             tr.onBindViewHolder(cell,0);
             assertTrue(row.hiddenAnswer);
             chipLine(header).getChildAt(0).performClick();
             assertFalse(row.hiddenAnswer);
+            assertEquals(View.VISIBLE,brand.getVisibility());
             tr.upsert(obj("turn_id","reply","status","running"),false);
             assertEquals(0,tr.owner(2));
             tr.onBindViewHolder(cell,0);

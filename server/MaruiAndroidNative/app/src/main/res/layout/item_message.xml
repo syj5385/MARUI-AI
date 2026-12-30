@@ -70,6 +70,17 @@
     <TextView android:id="@+id/sender" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:tag="small"
         android:textStyle="bold" android:paddingVertical="8dp"/>
+    <LinearLayout android:id="@+id/assistantBrand"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingTop="3dp" android:paddingBottom="8dp" android:visibility="gone">
+        <ImageView android:id="@+id/assistantLogo"
+            android:layout_width="27dp" android:layout_height="22dp"
+            android:layout_marginEnd="8dp" android:importantForAccessibility="no"
+            android:src="@drawable/marui_logo_cat" android:scaleType="fitCenter" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:tag="assistant-name" android:text="@string/app_name" android:textStyle="bold" />
+    </LinearLayout>
     <include layout="@layout/view_work_progress" />
     <Button android:id="@+id/historyToggle" style="@style/Action"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
