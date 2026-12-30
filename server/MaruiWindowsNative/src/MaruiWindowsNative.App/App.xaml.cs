@@ -91,6 +91,29 @@ public partial class App : Application
         }
     }
 
+    public async Task ConnectGatewayAsync(GatewayLogin login, bool remember)
+    {
+        var candidate = new GatewayClient(login.Origin);
+        try
+        {
+            await candidate.LoginAsync(login.Key);
+            string account = Prefs.BindAccount(login.Key, login.Origin);
+            var cache = new ImageDiskCache(Path.Combine(Prefs.RootDirectory, "cache", account));
+            if (remember) KeyStore.Save(login);
+            Notifications.Dispose();
+            Gateway.Dispose();
+            Gateway = candidate;
+            ImageCache = cache;
+            Notifications = new BackgroundNotificationService(Gateway, KeyStore, Prefs, Toast);
+            _ = Task.Run(() => cache.SweepExpired());
+        }
+        catch
+        {
+            candidate.Dispose();
+            throw;
+        }
+    }
+
     public void RestoreMainWindow()
     {
         if (_mainWindow is null) return;

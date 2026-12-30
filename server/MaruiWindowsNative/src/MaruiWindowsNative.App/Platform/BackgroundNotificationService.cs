@@ -27,14 +27,14 @@ public sealed class BackgroundNotificationService : IDisposable
         _toast = toast;
         _poller = new NotificationPoller(
             gateway,
-            () => _keyStore.Read(),
+            () => _keyStore.Read()?.KeyFor(gateway.Origin),
             () => _prefs.NotificationCursor,
             c => _prefs.NotificationCursor = c);
     }
 
     public void Start()
     {
-        if (_running || !_prefs.NotificationsEnabled) return;
+        if (_running || !_prefs.NotificationsEnabled || !_gateway.HasSessionCookie) return;
         _running = true;
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
@@ -48,6 +48,7 @@ public sealed class BackgroundNotificationService : IDisposable
                 try
                 {
                     var items = await _poller.PollOnceAsync(token);
+                    token.ThrowIfCancellationRequested();
                     StatusText = "Windows 알림 수신 중";
                     retrySec = 18;
                     foreach (var item in items)

@@ -49,7 +49,7 @@ final class Sessions {
                 R.id.drawerKeys,
                 () -> {
                     p.close();
-                    a.browse(ORIGIN + "/keys");
+                    a.browse(api.origin + "/keys");
                 });
         click(
                 p.page,
@@ -67,7 +67,10 @@ final class Sessions {
     void updates(Page notes) {
         notes.load(
                 () -> {
-                    String raw = api.updateNotes(a.keys::read);
+                    String raw = api.updateNotes(() -> {
+                        GatewayKeyStore.Login login = a.keys.read();
+                        return login != null && api.origin.equals(login.origin) ? login.key : null;
+                    });
                     List<CharSequence> sections = new ArrayList<>();
                     // Avoid one very tall selectable TextView for the entire history.
                     StringBuilder part = new StringBuilder();

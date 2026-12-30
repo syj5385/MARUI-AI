@@ -65,8 +65,8 @@ final class MobileTask {
     }
 
     void current() throws Exception {
-        String key=new GatewayKeyStore(context).read();
-        if (key==null || !MobilePolicy.hash(key).equals(scope)) throw new IOException("로그인한 키가 변경됐습니다.");
+        GatewayKeyStore.Login login=new GatewayKeyStore(context).read();
+        if (login==null || !login.origin.equals(api.origin) || !login.scope().equals(scope)) throw new IOException("로그인한 키가 변경됐습니다.");
     }
 
     JSONObject request(String action,JSONArray results) throws Exception {

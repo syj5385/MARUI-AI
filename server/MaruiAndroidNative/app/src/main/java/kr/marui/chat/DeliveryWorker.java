@@ -37,11 +37,11 @@ public final class DeliveryWorker extends Worker {
         try {
             if (!c.getSystemService(NotificationManager.class).areNotificationsEnabled())
                 throw new SecurityException();
-            String key = new GatewayKeyStore(c).read();
-            Delivery.sync(c,id,key);
+            GatewayKeyStore.Login credential = new GatewayKeyStore(c).read();
+            Delivery.sync(c,id,credential);
             if (getInputData().getBoolean("refresh",false) && Delivery.current(c,id)) {
-                Delivery.register(c,id,key);
-                Delivery.sync(c,id,key);
+                Delivery.register(c,id,credential);
+                Delivery.sync(c,id,credential);
             }
             return Result.success();
         } catch (SecurityException unauthorized) {

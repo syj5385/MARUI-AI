@@ -35,6 +35,18 @@ public partial class MainWindow : Window
         _app = app;
         InitializeComponent();
 
+        GatewayAddressBox.Text = app.KeyStore.Read()?.Origin ?? GatewayClient.DefaultOrigin;
+        GatewayAddressBox.TextChanged += (_, _) =>
+        {
+            GatewayKeyBox.Clear();
+            RetryLoginBtn.Visibility = Visibility.Collapsed;
+            LoginStatusText.Text = "";
+        };
+        GatewayAddressBox.GotKeyboardFocus += (_, _) => GatewayAddressBox.SelectAll();
+        GatewayAddressBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; GatewayKeyBox.Focus(); }
+        };
         _drawer = new SessionDrawerControl(_app);
         _calendar = new CalendarPanelControl(_app);
         _primaryChat = new ChatPaneControl(_app);
@@ -120,8 +132,17 @@ public partial class MainWindow : Window
         OuterFrame.Margin = max ? new Thickness(7) : new Thickness(0);
     }
 
+    private bool TryLoginOrigin(out string origin)
+    {
+        if (GatewayClient.TryNormalizeOrigin(GatewayAddressBox.Text, out origin)) return true;
+        LoginStatusText.Text = "HTTPS 서버 주소를 입력하세요. 예: https://chat.example.com:5447";
+        GatewayAddressBox.Focus();
+        return false;
+    }
+
     private async Task ConnectAsync(bool auto)
     {
+        if (!ConnectBtn.IsEnabled || !TryLoginOrigin(out var origin)) return;
         var entered = GatewayKeyBox.Password.Trim();
         if (!auto && !GatewayClient.IsValidKeyFormat(entered))
         {
@@ -132,19 +153,19 @@ public partial class MainWindow : Window
         ConnectBtn.IsEnabled = false;
         RetryLoginBtn.Visibility = Visibility.Collapsed;
         LoginFormPanel.Visibility = auto ? Visibility.Collapsed : Visibility.Visible;
-        LoginInfoText.Text = auto ? "자동 로그인 확인 중…" : "Gateway에 연결 중입니다…";
-        LoginStatusText.Text = "";
+        GatewayAddressBox.IsEnabled = GatewayKeyBox.IsEnabled = false;
+        LoginStatusText.Text = auto ? "자동 로그인 확인 중…" : "Gateway에 연결 중입니다…";
 
         try
         {
-            var key = auto ? _app.KeyStore.Read() : entered;
-            if (string.IsNullOrEmpty(key))
-                throw new IOException("저장된 키를 읽을 수 없습니다. 키를 다시 입력하세요.");
+            var login = auto ? _app.KeyStore.Read() : new GatewayLogin(origin, entered);
+            if (login is null || login.Origin != origin)
+                throw new IOException("저장된 주소와 키를 확인할 수 없습니다. 다시 입력하세요.");
 
-            await _app.Gateway.LoginAsync(key);
-            if (!auto) _app.KeyStore.Save(key);
-            _app.Prefs.BindAccount(key);
-
+            await _app.ConnectGatewayAsync(login, remember: !auto);
+            GatewayAddressBox.Text = origin;
+            GatewayKeyBox.Clear();
+            LoginStatusText.Text = "";
             IsConnected = true;
             OnlineBadge.Text = "온라인";
             LoginOverlay.Visibility = Visibility.Collapsed;
@@ -162,12 +183,11 @@ public partial class MainWindow : Window
             OnlineBadge.Text = "오프라인";
             LoginFormPanel.Visibility = Visibility.Visible;
             RetryLoginBtn.Visibility = auto ? Visibility.Visible : Visibility.Collapsed;
-            LoginInfoText.Text = "Gateway 키를 입력해 연결하세요.";
             LoginStatusText.Text = "연결 실패: " + ex.Message;
         }
         finally
         {
-            ConnectBtn.IsEnabled = true;
+            GatewayAddressBox.IsEnabled = GatewayKeyBox.IsEnabled = ConnectBtn.IsEnabled = true;
         }
     }
 
@@ -310,12 +330,21 @@ public partial class MainWindow : Window
 
     private async Task LogoutAsync()
     {
+        IsConnected = false;
         _app.Notifications.Stop();
+        foreach (Window window in OwnedWindows.Cast<Window>().ToArray()) window.Close();
+        _primaryChat.ResetLogin();
+        _secondaryChat?.ResetLogin();
+        SecondaryPaneWrap.Visibility = CalendarHost.Visibility = Visibility.Collapsed;
+        SplitCol.Width = new GridLength(0);
+        _sessions.Clear();
+        _friendSessions.Clear();
+        _generalSettings = new JsonObject();
+        _pendingFriendRequests = 0;
         await _app.Gateway.LogoutAsync();
         _app.KeyStore.Clear();
         _app.Prefs.ClearAccountBinding();
         _app.Toast.ClearAll();
-        IsConnected = false;
         OnlineBadge.Text = "오프라인";
         GatewayKeyBox.Clear();
         ChatShell.Visibility = Visibility.Collapsed;
@@ -395,8 +424,14 @@ public partial class MainWindow : Window
 
     private void ConnectBtn_Click(object sender, RoutedEventArgs e) => _ = ConnectAsync(auto: false);
     private void RetryLoginBtn_Click(object sender, RoutedEventArgs e) => _ = ConnectAsync(auto: true);
-    private void IssueKeyBtn_Click(object sender, RoutedEventArgs e) => MarkdownView.OpenExternalUrl(_app.Gateway.KeysUrl);
-    private void GuideBtn_Click(object sender, RoutedEventArgs e) => MarkdownView.OpenExternalUrl(_app.Gateway.GuidesUrl);
+    private void IssueKeyBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (TryLoginOrigin(out var origin)) MarkdownView.OpenExternalUrl(origin + "/keys");
+    }
+    private void GuideBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (TryLoginOrigin(out var origin)) MarkdownView.OpenExternalUrl(origin + "/guides");
+    }
 
     private void GatewayKeyBox_KeyDown(object sender, KeyEventArgs e)
     {

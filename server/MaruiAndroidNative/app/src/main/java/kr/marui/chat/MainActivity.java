@@ -17,8 +17,6 @@ import androidx.core.view.*;
 import org.json.*;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
@@ -107,12 +105,22 @@ public final class MainActivity extends Activity {
         login.findViewById(R.id.menu).setVisibility(View.INVISIBLE);
         login.findViewById(R.id.guide).setVisibility(View.VISIBLE);
         login.findViewById(R.id.keys).setVisibility(View.VISIBLE);
-        click(login, R.id.guide, () -> browse(ORIGIN + "/guides"));
-        click(login, R.id.keys, () -> browse(ORIGIN + "/keys"));
-        click(login, R.id.issue, () -> browse(ORIGIN + "/keys"));
+        click(login, R.id.guide, () -> browseLogin("/guides"));
+        click(login, R.id.keys, () -> browseLogin("/keys"));
+        click(login, R.id.issue, () -> browseLogin("/keys"));
         click(login, R.id.connect, () -> connect(false));
         click(login, R.id.retryLogin, () -> connect(true));
         EditText field = login.findViewById(R.id.gatewayKey);
+        EditText address = login.findViewById(R.id.gatewayAddress);
+        address.setText(keys.lastOrigin());
+        address.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(android.text.Editable s) {
+                field.setText("");
+                login.findViewById(R.id.retryLogin).setVisibility(View.GONE);
+            }
+        });
         field.setOnEditorActionListener(
                 (v, id, e) -> {
                     if (id == 2 || id == 6) {
@@ -214,46 +222,62 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private String loginOrigin() {
+        EditText field = login.findViewById(R.id.gatewayAddress);
+        String origin = normalizeOrigin(field.getText().toString());
+        if (origin == null) {
+            field.setError("HTTPS 서버 주소를 입력하세요. 예: https://chat.example.com:5447");
+            field.requestFocus();
+        }
+        return origin;
+    }
+
+    private void browseLogin(String path) {
+        String origin = loginOrigin();
+        if (origin != null) browse(origin + path);
+    }
+
     void connect(boolean auto) {
         Button button = login.findViewById(R.id.connect);
         if (!button.isEnabled()) return;
         EditText field = login.findViewById(R.id.gatewayKey);
+        EditText address = login.findViewById(R.id.gatewayAddress);
+        String origin = loginOrigin();
+        if (origin == null) return;
         String entered = field.getText().toString().trim();
-        if (!auto && entered.isEmpty()) {
-            field.setError("Gateway 키를 입력하세요.");
+        if (!auto && !entered.matches("[A-Za-z0-9._~-]{1,256}")) {
+            field.setError("Gateway 키를 확인하세요.");
             return;
         }
         TextView status = login.findViewById(R.id.loginStatus);
         login.findViewById(R.id.retryLogin).setVisibility(View.GONE);
         login.findViewById(R.id.loginCard).setVisibility(auto ? View.GONE : View.VISIBLE);
-        TextView info = login.findViewById(R.id.signinInfo);
-        info.setText(auto ? "자동 로그인 확인 중…" : getString(R.string.signin_info_text));
-        status.setText(auto ? "" : "연결 중…");
+        status.setText(auto ? "자동 로그인 확인 중…" : "연결 중…");
+        address.setEnabled(false);
         button.setEnabled(false);
         field.setEnabled(false);
         keyboard(false);
-        Gateway client = new Gateway();
+        Gateway client = new Gateway(origin);
         api = client;
         int ticket = ++epoch;
         pool.execute(
                 () -> {
                     try {
-                        String key = auto ? keys.read() : entered;
-                        if (key == null) throw new IOException("키를 다시 입력하세요.");
-                        client.login(key);
+                        GatewayKeyStore.Login credential = auto ? keys.read() : new GatewayKeyStore.Login(origin, entered);
+                        if (credential == null || !origin.equals(credential.origin))
+                            throw new IOException("주소와 키를 다시 입력하세요.");
+                        client.login(credential.key);
                         if (!auto) {
                             MessageService.disable(this);
-                            keys.save(key);
+                            keys.save(credential);
                         }
-                        String scope =
-                                android.util.Base64.encodeToString(
-                                        MessageDigest.getInstance("SHA-256")
-                                                .digest(key.getBytes(StandardCharsets.UTF_8)),
-                                        android.util.Base64.NO_WRAP | android.util.Base64.URL_SAFE);
+                        String scope = credential.scope();
                         onUi(
                                 ticket,
                                 () -> {
+                                    address.setText(origin);
                                     field.setText("");
+                                    address.setEnabled(true);
                                     field.setEnabled(true);
                                     button.setEnabled(true);
                                     status.setText("");
@@ -264,14 +288,14 @@ public final class MainActivity extends Activity {
                         onUi(
                                 ticket,
                                 () -> {
-                                    if (e instanceof Failure f && f.status == 401) {
+                                    if (auto && e instanceof Failure f && f.status == 401) {
                                         keys.clear();
                                         MessageService.disable(this);
                                     }
+                                    address.setEnabled(true);
                                     field.setEnabled(true);
                                     button.setEnabled(true);
                                     login.findViewById(R.id.loginCard).setVisibility(View.VISIBLE);
-                                    info.setText(R.string.signin_info_text);
                                     login.findViewById(R.id.retryLogin)
                                             .setVisibility(
                                                     auto && keys.hasKey()
@@ -460,7 +484,6 @@ public final class MainActivity extends Activity {
         login.setVisibility(View.VISIBLE);
         login.findViewById(R.id.loginCard).setVisibility(View.VISIBLE);
         login.findViewById(R.id.retryLogin).setVisibility(View.GONE);
-        ((TextView) login.findViewById(R.id.signinInfo)).setText(R.string.signin_info_text);
         ((TextView) login.findViewById(R.id.loginStatus)).setText("");
     }
 

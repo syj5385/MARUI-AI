@@ -18,7 +18,6 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Only the authenticated inbox supplies notification content or navigation. */
 final class Delivery {
-    private static final String BASE = Gateway.ORIGIN + "/v1/sessions/automation/";
     static final String MESSAGES = "marui.messages", SILENT = "marui.silent";
     private static final ExecutorService network = Executors.newSingleThreadExecutor();
 
@@ -63,27 +62,27 @@ final class Delivery {
         if (id.isEmpty()) return;
         WorkManager.getInstance(c).cancelAllWorkByTag(id);
         try {
-            String key = new GatewayKeyStore(c).read();
-            if (key != null) network.execute(() -> {
-                try { post(key, "disable", id); } catch (Exception ignored) {}
+            GatewayKeyStore.Login credential = new GatewayKeyStore(c).read();
+            if (credential != null) network.execute(() -> {
+                try { post(credential, "disable", id); } catch (Exception ignored) {}
             });
         } catch (Exception ignored) {}
     }
 
-    private static JSONObject post(String key, String path, String id) throws Exception {
-        return request(key, "android/" + path, "POST", new JSONObject().put("installation", id));
+    private static JSONObject post(GatewayKeyStore.Login credential, String path, String id) throws Exception {
+        return request(credential, "android/" + path, "POST", new JSONObject().put("installation", id));
     }
 
-    private static JSONObject request(String key, String path, String method, JSONObject body) throws Exception {
-        if (key == null) throw new SecurityException();
-        HttpsURLConnection conn = (HttpsURLConnection) new URL(BASE + path).openConnection();
+    private static JSONObject request(GatewayKeyStore.Login credential, String path, String method, JSONObject body) throws Exception {
+        if (credential == null) throw new SecurityException();
+        HttpsURLConnection conn = (HttpsURLConnection) new URL(credential.origin + Gateway.A + "/" + path).openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
             conn.setUseCaches(false);
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(20000);
             conn.setRequestMethod(method);
-            conn.setRequestProperty("Authorization", "Bearer " + key);
+            conn.setRequestProperty("Authorization", "Bearer " + credential.key);
             if (body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json");
@@ -105,15 +104,15 @@ final class Delivery {
         } finally { conn.disconnect(); }
     }
 
-    static void register(Context c, String id, String key) throws Exception {
+    static void register(Context c, String id, GatewayKeyStore.Login credential) throws Exception {
         String token = Tasks.await(FirebaseMessaging.getInstance().getToken(), 20, TimeUnit.SECONDS);
         if (!current(c, id)) return;
         JSONObject device = new JSONObject().put("installation", id).put("token", token)
                 .put("project", FirebaseApp.getInstance().getOptions().getProjectId())
                 .put("package", c.getPackageName());
-        JSONObject response = request(key, "android/device", "PUT", device);
+        JSONObject response = request(credential, "android/device", "PUT", device);
         if (!current(c, id)) {
-            post(key, "disable", id);
+            post(credential, "disable", id);
             return;
         }
         if (!"registered".equals(response.optString("status"))) {
@@ -134,8 +133,8 @@ final class Delivery {
         JSONObject read(String path) throws Exception;
     }
 
-    static void sync(Context c, String id, String key) throws Exception {
-        drain(c, id, path -> request(key, path, "GET", null));
+    static void sync(Context c, String id, GatewayKeyStore.Login credential) throws Exception {
+        drain(c, id, path -> request(credential, path, "GET", null));
     }
 
     static synchronized void drain(Context c, String id, Inbox inbox) throws Exception {
@@ -175,13 +174,14 @@ final class Delivery {
     private static PendingIntent open(Context c, String session, String task) {
         Intent intent = new Intent(c, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        String chatUrl = new GatewayKeyStore(c).lastOrigin() + "/conversions";
         if (session != null) {
             String field = session.matches("turn_[a-f0-9]{32}") ? "result" : "session";
-            intent.setData(Uri.parse(Gateway.CHAT_URL + "?" + field + "=" + session));
+            intent.setData(Uri.parse(chatUrl + "?" + field + "=" + session));
             intent.putExtra(field, session);
         }
         if (task!=null) {
-            intent.setData(Uri.parse(Gateway.CHAT_URL).buildUpon().appendQueryParameter("mobile",task).build());
+            intent.setData(Uri.parse(chatUrl).buildUpon().appendQueryParameter("mobile",task).build());
             intent.putExtra("mobile",task);
         }
         return PendingIntent.getActivity(c, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

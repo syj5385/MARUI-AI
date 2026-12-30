@@ -4,6 +4,10 @@
 
 ## 2026-12-30 (KST)
 
+### 네이티브 앱의 Gateway 서버 선택
+
+- Windows와 Android 로그인 화면에 서버 주소 입력란을 추가하고 자동 로그인 설명 문구를 제거했습니다. 연결에 성공한 서버 주소와 키를 한 쌍으로 저장합니다. 이전 버전의 키는 기존 서버에서만 사용합니다.
+
 ### Windows 설치 파일 자동 게시
 
 - Windows 앱을 변경해 main에 병합하면 GitHub Actions가 Windows 버전을 올리고 설치 EXE와 SHA-256 파일을 GitHub Releases에 게시합니다. Android도 함께 변경하면 같은 릴리스에서 두 앱을 받을 수 있습니다.

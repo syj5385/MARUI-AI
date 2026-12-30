@@ -142,7 +142,9 @@
             <Grid Grid.Row="1">
                 <!-- Login View -->
                 <Grid x:Name="LoginOverlay" Background="{DynamicResource BgBaseBrush}" Visibility="Visible">
-                    <Border MaxWidth="420" VerticalAlignment="Center" HorizontalAlignment="Center"
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalContentAlignment="Center" Padding="12">
+                    <Border MaxWidth="420" VerticalAlignment="Center" HorizontalAlignment="Stretch"
                             CornerRadius="20" Padding="28"
                             Background="{DynamicResource BgSurfaceBrush}"
                             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
@@ -152,14 +154,14 @@
                                    RenderOptions.BitmapScalingMode="HighQuality" />
                             <TextBlock Text="마루이 인공지능" FontSize="20" FontWeight="Bold"
                                        HorizontalAlignment="Center" Foreground="{DynamicResource TextMainBrush}" Margin="0,0,0,6" />
-                            <TextBlock x:Name="LoginInfoText"
-                                       Text="Gateway 키를 한 번 연결하면 이 PC에 암호화(DPAPI)하여 자동 로그인합니다."
-                                       TextWrapping="Wrap" TextAlignment="Center" FontSize="12.5"
-                                       Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,18" />
 
-                            <StackPanel x:Name="LoginFormPanel">
+                            <StackPanel x:Name="LoginFormPanel" Margin="0,12,0,0">
+                                <TextBlock Text="Gateway 서버 주소" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
+                                <TextBox x:Name="GatewayAddressBox" AutomationProperties.Name="Gateway 서버 주소"
+                                         Padding="10,8" Margin="0,0,0,12" ToolTip="https://chat.example.com:5447"
+                                         HorizontalScrollBarVisibility="Hidden" />
                                 <TextBlock Text="Gateway 키" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
-                                <PasswordBox x:Name="GatewayKeyBox" Padding="10,8" Margin="0,0,0,12" KeyDown="GatewayKeyBox_KeyDown" />
+                                <PasswordBox x:Name="GatewayKeyBox" AutomationProperties.Name="Gateway 키" Padding="10,8" Margin="0,0,0,12" KeyDown="GatewayKeyBox_KeyDown" />
                                 <Button x:Name="ConnectBtn" Content="연결" Style="{StaticResource PrimaryButtonStyle}" Click="ConnectBtn_Click" />
                             </StackPanel>
 
@@ -175,6 +177,7 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
+                    </ScrollViewer>
                 </Grid>
 
                 <!-- Connected Main Chat Shell -->

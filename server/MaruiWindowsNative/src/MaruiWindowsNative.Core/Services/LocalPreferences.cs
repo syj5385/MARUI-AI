@@ -28,13 +28,15 @@ public sealed class LocalPreferences
         _global = LoadFile(_globalPath);
     }
 
-    public void BindAccount(string gatewayKey)
+    public string BindAccount(string gatewayKey, string origin = GatewayClient.DefaultOrigin)
     {
         lock (_lock)
         {
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(gatewayKey)))[..24].ToLowerInvariant();
+            string identity = origin == GatewayClient.DefaultOrigin ? gatewayKey : origin + "\n" + gatewayKey;
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24].ToLowerInvariant();
             _accountPath = Path.Combine(_rootDir, $"account_{hash}.json");
             _account = LoadFile(_accountPath);
+            return hash;
         }
     }
 

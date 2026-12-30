@@ -31,7 +31,36 @@ final class GatewayKeyStore {
         return preferences.contains(ENTRY);
     }
 
-    synchronized String read() throws GeneralSecurityException, IOException {
+    static final class Login {
+        final String origin, key;
+
+        Login(String origin, String key) {
+            if (!origin.equals(Gateway.normalizeOrigin(origin)) || !key.matches("[A-Za-z0-9._~-]{1,256}"))
+                throw new IllegalArgumentException("Invalid Gateway login");
+            this.origin = origin;
+            this.key = key;
+        }
+
+        String encode() { return origin + "\n" + key; }
+
+        static Login decode(String value) {
+            int split = value.indexOf('\n');
+            return split < 0 ? new Login(Gateway.ORIGIN, value)
+                    : new Login(value.substring(0, split), value.substring(split + 1));
+        }
+
+        String scope() {
+            return MobilePolicy.hash(origin.equals(Gateway.ORIGIN) ? key : encode());
+        }
+    }
+
+    // Display hint only. Authenticated requests always read the encrypted pair.
+    String lastOrigin() {
+        String hint = Gateway.normalizeOrigin(preferences.getString("last_origin", ""));
+        return hint == null ? Gateway.ORIGIN : hint;
+    }
+
+    synchronized Login read() throws GeneralSecurityException, IOException {
         String stored = preferences.getString(ENTRY, null);
         if (stored == null) return null;
         String[] fields = stored.split(":", -1);
@@ -42,23 +71,23 @@ final class GatewayKeyStore {
                     Cipher.DECRYPT_MODE,
                     key(false),
                     new GCMParameterSpec(128, Base64.decode(fields[0], Base64.NO_WRAP)));
-            return new String(
+            return Login.decode(new String(
                     cipher.doFinal(Base64.decode(fields[1], Base64.NO_WRAP)),
-                    StandardCharsets.UTF_8);
+                    StandardCharsets.UTF_8));
         } catch (IllegalArgumentException e) {
             throw new GeneralSecurityException("Invalid encrypted credential", e);
         }
     }
 
-    synchronized void save(String value) throws GeneralSecurityException, IOException {
+    synchronized void save(Login value) throws GeneralSecurityException, IOException {
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
         cipher.init(Cipher.ENCRYPT_MODE, key(true));
-        byte[] ciphertext = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        byte[] ciphertext = cipher.doFinal(value.encode().getBytes(StandardCharsets.UTF_8));
         String record =
                 Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP)
                         + ":"
                         + Base64.encodeToString(ciphertext, Base64.NO_WRAP);
-        if (!preferences.edit().putString(ENTRY, record).commit())
+        if (!preferences.edit().putString(ENTRY, record).putString("last_origin", value.origin).commit())
             throw new IOException("Could not save credential");
     }
 

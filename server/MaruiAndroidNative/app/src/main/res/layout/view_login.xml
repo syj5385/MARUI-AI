@@ -27,13 +27,6 @@
                 android:id="@+id/welcome"
                 android:tag="title"
                 android:text="@string/welcome_text" />
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:id="@+id/signinInfo"
-                android:tag="muted"
-                android:text="@string/signin_info_text"
-                android:layout_marginVertical="14dp" />
             <Button
                 android:id="@+id/retryLogin"
                 style="@style/Action"
@@ -46,9 +39,30 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:id="@+id/loginCard"
+                android:layout_marginTop="14dp"
                 android:tag="card"
                 android:orientation="vertical"
                 android:padding="16dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:labelFor="@id/gatewayAddress"
+                    android:text="@string/gateway_address_label"
+                    android:textStyle="bold" />
+                <EditText
+                    android:id="@+id/gatewayAddress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:tag="field"
+                    android:hint="@string/gateway_address_hint"
+                    android:padding="12dp"
+                    android:minHeight="48dp"
+                    android:inputType="textUri"
+                    android:singleLine="true"
+                    android:imeOptions="actionNext"
+                    android:selectAllOnFocus="true"
+                    android:importantForAutofill="no"
+                    android:layout_marginVertical="12dp" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -83,13 +97,13 @@
                     android:id="@+id/issue"
                     android:tag="action" style="@style/Action"
                     android:text="@string/issue_text" />
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:id="@+id/loginStatus"
-                    android:tag="muted"
-                    android:text="" />
             </LinearLayout>
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/loginStatus"
+                android:tag="muted"
+                android:text="" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

@@ -67,6 +67,29 @@ public partial class ChatPaneControl : UserControl
         };
     }
 
+    public void ResetLogin()
+    {
+        ++_loadGeneration;
+        StopAllStreams();
+        DisposeCards();
+        _queuedMessages.Clear();
+        _pendingFiles.Clear();
+        _followUpDrafts.Clear();
+        _expandedOriginals.Clear();
+        _collapsedTopics.Clear();
+        _turns.Clear();
+        _workHistoryByTurn.Clear();
+        _currentSession = new JsonObject();
+        _selectedModel = null;
+        _selectedReasoning = "";
+        _undoTimer?.Stop();
+        _lastDismissedTurnId = null;
+        PromptBox.Clear();
+        TranscriptHost.Children.Clear();
+        RenderPendingFiles();
+        RenderQueue();
+    }
+
     public void ConfigureEnvironment(List<JsonObject> models, JsonObject generalSettings, bool usageAllowed, bool needsFirstSetup)
     {
         _availableModels = models;
@@ -1109,6 +1132,7 @@ public partial class ChatPaneControl : UserControl
             return;
         }
 
+        var gateway = _app.Gateway;
         _sending = true;
         var filesToSend = new List<LocalAttachment>(_pendingFiles);
         _pendingFiles.Clear();
@@ -1125,14 +1149,14 @@ public partial class ChatPaneControl : UserControl
                     "backend", Str(_selectedModel, "backend", "codex"),
                     "model", Str(_selectedModel, "id"),
                     "reasoning", _selectedReasoning);
-                session = await _app.Gateway.PostAsync(GatewayClient.SessionsPath, createBody, Uid());
+                session = await gateway.PostAsync(GatewayClient.SessionsPath, createBody, Uid());
                 _currentSession = session;
                 SessionsListRefreshRequested?.Invoke();
                 SessionChanged?.Invoke(CurrentSessionId);
             }
             else if (Str(session, "status") is "expired" or "closed")
             {
-                session = await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/resume");
+                session = await gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/resume");
                 _currentSession = session;
             }
 
@@ -1149,7 +1173,7 @@ public partial class ChatPaneControl : UserControl
             if (isNew) payload["auto_title"] = true;
             if (!string.IsNullOrEmpty(replyToClarification)) payload["reply_to_clarification"] = replyToClarification;
 
-            var turn = await _app.Gateway.PostChatAsync(sessionPath, payload, filesToSend, Uid());
+            var turn = await gateway.PostChatAsync(sessionPath, payload, filesToSend, Uid());
             if (turn["input"] is not JsonObject)
                 turn["input"] = Obj("content", text);
 

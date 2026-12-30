@@ -73,9 +73,30 @@ public sealed partial class GatewayClient : IDisposable
     [GeneratedRegex(@"^(/v1/sessions/sess_[a-f0-9]{32}/turns/turn_[a-f0-9]{32}/(artifacts/[0-9]+(\?save_theme=(light|dark))?|images/(assistant|user)/[0-9]+|uploads/[0-9]+)(\?(preview=true(&thumb=true)?|original_image=true|thumb=true))?|/v1/settings/general/runner/download/[a-f0-9]{32}|/v1/skills/export\?skill_id=[a-zA-Z0-9_-]+&revision=[0-9]+&backup=(true|false)|/conversions/update\.md)$")]
     private static partial Regex DownloadPathPattern();
 
+    public static bool TryNormalizeOrigin(string? value, out string origin)
+    {
+        origin = "";
+        string input = value?.Trim() ?? "";
+        bool explicitScheme = input.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        string authority = explicitScheme ? input[8..] : input;
+        if (authority.EndsWith('/')) authority = authority[..^1];
+        if (authority.Length == 0 || authority.EndsWith(':') ||
+            authority.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch) || "/\\@?#%".Contains(ch)) ||
+            !Uri.TryCreate("https://" + authority, UriKind.Absolute, out var uri) ||
+            uri.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6) ||
+            uri.Port == 0 || uri.UserInfo.Length != 0 || uri.AbsolutePath != "/")
+            return false;
+        bool hasPort = authority.LastIndexOf(':') > authority.LastIndexOf(']');
+        int port = explicitScheme || hasPort ? uri.Port : 5447;
+        origin = new UriBuilder("https", uri.IdnHost, port).Uri.GetLeftPart(UriPartial.Authority);
+        return true;
+    }
+
     public GatewayClient(string origin = DefaultOrigin, HttpMessageHandler? customHandler = null)
     {
-        _origin = origin.TrimEnd('/');
+        if (!TryNormalizeOrigin(origin, out var normalized))
+            throw new ArgumentException("올바른 HTTPS 서버 주소를 입력하세요.", nameof(origin));
+        _origin = normalized;
         _trustedHost = new Uri(_origin).Host;
         _caddyRootCa = X509Certificate2.CreateFromPem(Encoding.ASCII.GetString(EmbeddedAssets.CaddyRootCaPem));
 
@@ -109,14 +130,14 @@ public sealed partial class GatewayClient : IDisposable
     internal bool ValidateServerCertificate(object sender, X509Certificate? cert, X509Chain? chain, SslPolicyErrors errors)
     {
         if (errors == SslPolicyErrors.None) return true;
-        if (cert is null) return false;
+        if (cert is null || errors != SslPolicyErrors.RemoteCertificateChainErrors) return false;
 
         // Only allow custom Caddy Root CA for the configured Gateway host (mirrors Android network_security_config.xml)
         var targetHost = (sender as SslStream)?.TargetHostName ?? "";
         if (!string.Equals(targetHost, _trustedHost, StringComparison.OrdinalIgnoreCase))
             return false;
 
-        using var cert2 = cert as X509Certificate2 ?? new X509Certificate2(cert);
+        using var cert2 = new X509Certificate2(cert);
         using var customChain = new X509Chain();
         customChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         customChain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
