@@ -61,7 +61,9 @@ jobs:
           & $iscc "/DMyAppVersion=$env:VERSION" MaruiWindowsNative.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $file = Get-Item "output/MaruiWindowsNative-Setup-$env:VERSION.exe"
-          if ($file.VersionInfo.FileVersion -ne "$env:VERSION.0") { throw "Installer version mismatch" }
+          $info = $file.VersionInfo
+          $actual = @($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart) -join '.'
+          if ($actual -ne "$env:VERSION.0") { throw "Installer version mismatch: $actual, expected $env:VERSION.0" }
           $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($file.Name)`n" | Set-Content -NoNewline -Encoding ascii "$($file.FullName).sha256"
       - name: Upload installer and checksum
