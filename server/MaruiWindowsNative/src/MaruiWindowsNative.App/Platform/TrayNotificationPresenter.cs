@@ -12,6 +12,26 @@ public sealed class TrayNotificationPresenter : IDisposable
     private readonly Queue<NotificationItem> _pending = new();
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
     private bool _disposed;
+    private Window? _owner;
+
+    private void Observe(Window? owner)
+    {
+        if (_owner == owner) return;
+        if (_owner != null)
+        {
+            _owner.LocationChanged -= OnOwnerMoved;
+            _owner.DpiChanged -= OnDpiChanged;
+        }
+        _owner = owner;
+        if (_owner != null)
+        {
+            _owner.LocationChanged += OnOwnerMoved;
+            _owner.DpiChanged += OnDpiChanged;
+        }
+    }
+
+    private void OnOwnerMoved(object? sender, EventArgs e) => Arrange();
+    private void OnDpiChanged(object sender, DpiChangedEventArgs e) => Arrange();
 
     public event Action<string, string>? NotificationActivated;
 
@@ -46,7 +66,9 @@ public sealed class TrayNotificationPresenter : IDisposable
     private void Arrange()
     {
         if (_disposed) return;
-        var screen = MonitorArea.ForWindow(Application.Current.MainWindow);
+        Observe(_pending.Count + _visible.Count > 0 ? Application.Current.MainWindow : null);
+        if (_owner == null && _pending.Count + _visible.Count == 0) return;
+        var screen = MonitorArea.ForWindow(_owner);
         var area = MonitorArea.WorkArea(screen);
         var scale = MonitorArea.Scale(screen);
         int slots = Math.Clamp((int)((area.Height-12)/TrayNotificationWindow.CardHeight),1,3);
@@ -89,6 +111,7 @@ public sealed class TrayNotificationPresenter : IDisposable
 
     public void ClearAll()
     {
+        Observe(null);
         _pending.Clear();
         _ids.Clear();
         foreach (var card in _visible)

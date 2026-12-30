@@ -925,62 +925,106 @@ public sealed partial class SettingsPanel : UserControl
                 var condition = Group("알림 조건");
                 Option(condition, "failure", "실패 알림 포함");
                 Option(condition, "skip_open", "확인한 메시지 알림 생략");
+                condition.Children.Add(Note("켜면 열어 둔 대화에 표시된 예약 결과와 자동 메시지는 읽음으로 처리돼 알림이 생략될 수 있습니다."));
                 var quiet = Group("방해 금지");
                 var enabled = Option(quiet, "quiet", "방해 금지 사용");
                 var times = new StackPanel();
                 quiet.Children.Add(times);
-                var start = Field(times, "시작 시간 (한국 시간)", Str(cfg, "quiet_start", "23:00"), 5);
-                var end = Field(times, "종료 시간 (한국 시간)", Str(cfg, "quiet_end", "07:00"), 5);
+                times.Children.Add(Note("한국 시간 기준으로 예약 실행과 알림을 제한합니다."));
+                var start = Field(times, "시작 시간", Str(cfg, "quiet_start", "23:00"), 5);
+                var end = Field(times, "종료 시간", Str(cfg, "quiet_end", "07:00"), 5);
                 Option(times, "exception", "직접 예약한 작업과 알림 허용");
                 void TimeState() => times.Visibility = enabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
                 TimeState();
                 enabled.Click += (_, _) => TimeState();
-                var originals = values.ToDictionary(pair => pair.Key, pair => pair.Value.IsChecked == true);
+                times.Children.Add(Note("켜면 이 시간에도 직접 예약한 작업을 실행합니다. ‘확인한 메시지 알림 생략’은 그대로 적용됩니다."));
+                var pending = new Dictionary<string, JsonNode?>();
+                var gateway = _app.Gateway;
+                bool saving = false;
                 string savedStart = start.Text, savedEnd = end.Text;
                 feedback.Text = "";
-                feedback.MaxWidth = 212;
+                feedback.MaxWidth = 210;
                 actions.Children.Add(feedback);
-                var save = SaveAction("저장", async () =>
+                var retry = MaruiDialog.Button("다시 시도", () => { });
+                retry.Click += async (_, _) => await Save();
+                retry.Visibility = Visibility.Collapsed;
+                actions.Children.Add(retry);
+
+                async Task Save()
                 {
-                    if (enabled.IsChecked == true && new[] { start, end }.Any(f => !TimeOnly.TryParseExact(f.Text, "HH:mm", out _)))
-                    { feedback.Text = "시간을 HH:mm으로 입력하세요."; return; }
-                    sp.IsEnabled = false;
+                    if (saving || pending.Count == 0) return;
+                    saving = true;
+                    retry.Visibility = Visibility.Collapsed;
+                    feedback.Text = "저장 중…";
+                    feedback.ToolTip = null;
                     try
                     {
-                        var current = Child(await _app.Gateway.GetAsync(Automation + "/overview"), "settings");
-                        if (current.Count == 0) throw new InvalidOperationException("알림 설정 응답이 비어 있습니다.");
-                        feedback.ToolTip = null;
-                        // Do not revert changes made on another device while this page was open.
-                        foreach (var (key, check) in values)
-                            if (originals[key] != (check.IsChecked == true))
-                                current[key] = check.IsChecked == true;
-                        if (enabled.IsChecked == true)
+                        // Re-read shared settings for each batch. A second edit made during
+                        // a request stays pending even if the first response arrives later.
+                        while (pending.Count > 0 && ReferenceEquals(gateway, _app.Gateway))
                         {
-                            if (start.Text != savedStart) current["quiet_start"] = start.Text;
-                            if (end.Text != savedEnd) current["quiet_end"] = end.Text;
+                            var current = Child(await gateway.GetAsync(Automation + "/overview"), "settings");
+                            if (current.Count == 0) throw new InvalidOperationException("알림 설정 응답이 비어 있습니다.");
+                            if (!ReferenceEquals(gateway, _app.Gateway)) return;
+                            var batch = pending.ToArray();
+                            foreach (var (key, value) in batch) current[key] = value?.DeepClone();
+                            var saved = await gateway.PutAsync(Automation + "/settings?keep_web_push=true", current);
+                            foreach (var (key, value) in batch)
+                                if (ReferenceEquals(pending[key], value)) pending.Remove(key);
+                            foreach (var (key, check) in values)
+                                if (!pending.ContainsKey(key) && saved[key] != null)
+                                    check.IsChecked = Bool(saved, key);
+                            void SyncTime(TextBox field, string key, ref string previous)
+                            {
+                                var latest = Str(saved, key, Str(current, key, previous));
+                                if (!pending.ContainsKey(key) && field.Text == previous) field.Text = latest;
+                                previous = latest;
+                            }
+                            SyncTime(start, "quiet_start", ref savedStart);
+                            SyncTime(end, "quiet_end", ref savedEnd);
+                            TimeState();
                         }
-                        var saved = await _app.Gateway.PutAsync(Automation + "/settings?keep_web_push=true", current);
-                        foreach (var (key, check) in values)
-                        {
-                            var value = Bool(saved, key, Bool(current, key, originals[key]));
-                            check.IsChecked = originals[key] = value;
-                        }
-                        start.Text = savedStart = Str(saved, "quiet_start", Str(current, "quiet_start", savedStart));
-                        end.Text = savedEnd = Str(saved, "quiet_end", Str(current, "quiet_end", savedEnd));
-                        TimeState();
-                        feedback.Text = "저장했습니다.";
+                        feedback.Text = pending.Count == 0 ? "저장했습니다." : "저장되지 않았습니다.";
                     }
                     catch (Exception ex)
                     {
                         feedback.Text = "저장되지 않았습니다. 다시 시도하세요.";
                         feedback.ToolTip = ex.Message;
+                        retry.Visibility = Visibility.Visible;
                     }
-                    finally { sp.IsEnabled = true; }
-                });
-                actions.Children.Add(save);
-                foreach (var check in values.Values) check.Click += (_, _) => feedback.Text = "저장 전";
-                start.TextChanged += (_, _) => feedback.Text = "저장 전";
-                end.TextChanged += (_, _) => feedback.Text = "저장 전";
+                    finally { saving = false; }
+                }
+                foreach (var (key, check) in values)
+                    check.Click += (_, _) =>
+                    {
+                        pending[key] = JsonValue.Create(check.IsChecked == true);
+                        _ = Save();
+                    };
+                void BindTime(TextBox field, string key, Func<string> previous)
+                {
+                    void Commit()
+                    {
+                        if (!TimeOnly.TryParseExact(field.Text, "HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.None, out _))
+                        {
+                            field.Text = pending.TryGetValue(key, out var value) ? value!.ToString() : previous();
+                            feedback.Text = "시간을 HH:mm으로 입력하세요.";
+                            return;
+                        }
+                        if (pending.TryGetValue(key, out var queued) ? field.Text == queued!.ToString() : field.Text == previous()) return;
+                        pending[key] = JsonValue.Create(field.Text);
+                        _ = Save();
+                    }
+                    field.LostKeyboardFocus += (_, _) => Commit();
+                    field.PreviewKeyDown += (_, e) =>
+                    {
+                        if (e.Key != System.Windows.Input.Key.Enter) return;
+                        e.Handled = true;
+                        Commit();
+                    };
+                }
+                BindTime(start, "quiet_start", () => savedStart);
+                BindTime(end, "quiet_end", () => savedEnd);
             }
             catch (Exception ex) { feedback.Text = "알림 설정 조회 실패 · " + ex.Message; actions.Children.Add(MaruiDialog.Button("다시 시도", () => RefreshPage(ShowNotificationSettings))); }
         }

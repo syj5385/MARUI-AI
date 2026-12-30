@@ -160,11 +160,37 @@ public sealed partial class SettingsPanel
                 if (selectedSession.Length > 0 && sid != selectedSession) continue;
                 if (statusIndex > 0 && Str(item, "status") != (statusIndex == 1 ? "active" : "paused")) continue;
                 var card = new ScheduleCardControl(_app.Gateway, _app.Theme, sid, item, message => MaruiDialog.Show(message),
-                    () => { if (panel.IsLoaded) RefreshPage(() => ShowSchedules(selectedSession, statusIndex)); });
+                    () => { if (panel.IsLoaded) RefreshPage(() => ShowSchedules(selectedSession, statusIndex)); },
+                    showNotificationAction: false);
                 var body = (StackPanel)card.Child;
                 var detail = new StackPanel();
                 var time = Str(item, "next_run_at", Str(item, "at"));
                 if (DateTimeOffset.TryParse(time, out var instant)) time = instant.ToOffset(TimeSpan.FromHours(9)).ToString("yyyy-MM-dd HH:mm");
+                if (item["notify"] != null && Str(item, "status") is "active" or "paused")
+                {
+                    var toggle = Toggle(detail, "실행 결과 알림", Bool(item, "notify"));
+                    var result = Note("");
+                    detail.Children.Add(result);
+                    toggle.Click += async (_, _) =>
+                    {
+                        var enabled = toggle.IsChecked == true;
+                        card.IsEnabled = false;
+                        try
+                        {
+                            var saved = await _app.Gateway.PutAsync(
+                                $"{GatewayClient.SessionsPath}/{sid}/schedules/{Str(item, "schedule_id")}/notification",
+                                Obj("notify", enabled));
+                            item["notify"] = Bool(saved, "notify", enabled);
+                            result.Text = "저장했습니다.";
+                        }
+                        catch (Exception ex) { result.Text = "저장 실패 · " + ex.Message; }
+                        finally
+                        {
+                            toggle.IsChecked = Bool(item, "notify");
+                            card.IsEnabled = true;
+                        }
+                    };
+                }
                 detail.Children.Add(SaveAction("예약 ID 복사", () =>
                 {
                     Clipboard.SetText(Str(item, "schedule_id"));
