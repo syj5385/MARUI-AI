@@ -1282,11 +1282,11 @@ el("silent-toggle")?.addEventListener("click", () => {
 });
 
 function updateControls() {
-  const showSilent = Boolean(selected?.shared);
-  const silentOn = showSilent && silentEnabled();
+  const sharedChat = Boolean(selected?.shared);
+  const silentOn = sharedChat && silentEnabled();
   const silentBtn = el("silent-toggle");
   if (silentBtn) {
-    silentBtn.hidden = !showSilent;
+    silentBtn.hidden = !sharedChat;
     silentBtn.setAttribute("aria-pressed", String(silentOn));
     silentBtn.classList.toggle("sec-on", silentOn);
     silentBtn.textContent = "Silent";
@@ -1311,7 +1311,6 @@ function updateControls() {
     modeBadge.textContent = "일반";
   }
   el("attachments").hidden = !attachments.length;
-  el("model-note").hidden = intentTimeline.enabled(selected);
   const locked = selected?.backend === "codex" || selected?.backend === "claude";
   const closed = ["closed", "expired"].includes(selected?.status);
   const sharedCanChangeModel = Boolean(selected?.shared?.can_change_model);
@@ -1344,8 +1343,10 @@ function updateControls() {
   el("rename").disabled = false;
   el("fork").disabled = busy || closed || !provider;
   const modelLocked = locked && !sharedCanChangeModel;
-  el("model-note").textContent = selected?.shared
-    ? (sharedCanChangeModel ? "" : "대화 초기화 후 모델과 추론 수준을 변경할 수 있습니다.")
+  const note = el("model-note");
+  note.hidden = sharedChat || intentTimeline.enabled(selected);
+  note.textContent = note.hidden
+    ? ""
     : claudeSelected()
       ? (errors[selectedModel()?.unavailable] || (modelLocked ? "Claude 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : ""))
       : modelLocked ? "Codex 모델과 추론 수준은 새 대화에서 선택할 수 있습니다." : "";
@@ -3452,7 +3453,10 @@ function followHistoryGestures() {
   }
   history.addEventListener("scroll", () => {
     const current = history.scrollTop;
-    chatBar.follow(current, lastScrollTop, !programmaticScroll && lastHeight === history.clientHeight);
+    // The messenger composer collapses while scrolling up. Its height can
+    // change on every frame of the same touch, wheel or PageUp gesture.
+    const reading = !programmaticScroll && (!followLatest || lastHeight === history.clientHeight);
+    chatBar.follow(current, lastScrollTop, reading);
     if (atBottom()) followLatest = true;
     else if (lastHeight === history.clientHeight && current < lastScrollTop) followLatest = false;
     history.classList.toggle("follow-latest", followLatest);

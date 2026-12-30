@@ -83,6 +83,24 @@ public class ChatCommandsTest {
                 .contains("3 / 50"));
     }
 
+    @Test public void sharedChatOmitsModelNoteWithoutChangingModelAccess() {
+        TextView note = chat.view.findViewById(R.id.note);
+        View model = chat.view.findViewById(R.id.model);
+        for (boolean editable : new boolean[]{false, true}) {
+            chat.current = obj("session_id", first, "backend", "codex",
+                    "shared", obj("can_change_model", editable));
+            chat.controls();
+            assertEquals(View.GONE, note.getVisibility());
+            assertEquals(0, note.length());
+            assertEquals(editable, model.isEnabled());
+            assertEquals(View.VISIBLE, chat.view.findViewById(R.id.silent).getVisibility());
+        }
+        chat.current = obj("session_id", second, "backend", "codex", "chat_style", "original");
+        chat.controls();
+        assertEquals(View.VISIBLE, note.getVisibility());
+        assertTrue(note.length() > 0);
+    }
+
     @Test public void mobileCommandStaysLocalAndRejectsSharedSessions() {
         chat.current=obj("session_id",first,"shared",obj("can_change_model",true));
         chat.prompt.setText("/mobile");

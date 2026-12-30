@@ -849,7 +849,7 @@ public partial class ChatPaneControl : UserControl
                 Foreground = ThemeManager.ToBrush(t.TextMain), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
             });
-        var links = AddRequestFiles(body, input, _app.Prefs.CardFontSize, ThemeManager.ToBrush(t.TextMain));
+        var links = AddRequestFiles(body, input, _app.Prefs.CardFontSize * 2, ThemeManager.ToBrush(t.TextMain));
         if (links != null) followUpFiles.Add(links);
         return new Border
         {
@@ -1107,7 +1107,7 @@ public partial class ChatPaneControl : UserControl
             var label = new TextBlock
             {
                 Text = name, TextDecorations = TextDecorations.Underline, TextWrapping = TextWrapping.Wrap,
-                FontSize = size * 2, Foreground = ink, Margin = new Thickness(0, 4, 0, 0)
+                FontSize = size, Foreground = ink, Margin = new Thickness(0, 4, 0, 0)
             };
             var url = Str(file, "url");
             if (string.IsNullOrWhiteSpace(url)) list.Children.Add(label);
@@ -1180,7 +1180,7 @@ public partial class ChatPaneControl : UserControl
         bubble.Child = content;
         wrap.Children.Add(bubble);
 
-        AddRequestFiles(content, input, body.FontSize, body.Foreground);
+        AddRequestFiles(content, input, body.FontSize * 2, body.Foreground);
         return wrap;
     }
 
