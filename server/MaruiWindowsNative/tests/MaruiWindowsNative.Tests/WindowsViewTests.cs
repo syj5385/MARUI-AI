@@ -37,6 +37,9 @@ public class WindowsViewTests
                     { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
             string body = request.RequestUri.AbsolutePath switch
             {
+                "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
+                "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
+                "/v1/settings/general/runner/storage" => """{"channels":{"general":true},"enabled":true,"manage":true,"capacity":{"total":2048,"used":1024,"free":1024}}""",
                 "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
@@ -178,6 +181,23 @@ public class WindowsViewTests
             Flush();
             Assert.Contains(Find<Border>(menu), b => b.CornerRadius.TopLeft == 14);
             menu.IsOpen = false;
+            var settings = new SettingsWindow(app, new()) { Owner = window, ShowInTaskbar = false };
+            settings.Show();
+            Flush();
+            void Visit(string menu, params string[] labels)
+            {
+                var row = Find<Button>(settings).Single(b => b.Content is DockPanel d && d.Children.OfType<TextBlock>().Any(l => l.Text == menu));
+                row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Flush();
+                var visible = Find<TextBlock>(settings).Select(t => t.Text).Concat(Find<Button>(settings).Select(b => b.Content as string)).ToList();
+                foreach (var label in labels) Assert.Contains(label, visible);
+                Find<Button>(settings).First(b => Equals(b.ToolTip, "뒤로")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Flush();
+            }
+            Visit("스킬 라이브러리", "내 스킬", "실행 도구", "세션 스킬", "공용 도구", "설치 관리", "검증 및 최적화", "기본 설정", "분석 스킬");
+            Visit("Secret 및 Key", "비밀값 목록", "도구 연결 관리", "사용 현황", "연습 계정");
+            Visit("Task Runner", "상태 보기", "접속 채널", "워크스페이스", "휴지통");
+            settings.Close();
             CheckTrayNotifications(app, theme, Flush);
         }
         finally

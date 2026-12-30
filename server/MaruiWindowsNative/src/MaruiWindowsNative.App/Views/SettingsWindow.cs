@@ -15,7 +15,7 @@ namespace MaruiWindowsNative.App.Views;
 /// <summary>
 /// Grouped-card Settings Hub mirroring Android Settings.java (without smartphone data, app icon switcher, or self-updater).
 /// </summary>
-public sealed class SettingsWindow : Window
+public sealed partial class SettingsWindow : Window
 {
     private readonly App _app;
     private readonly List<JsonObject> _models;
@@ -996,171 +996,6 @@ public sealed class SettingsWindow : Window
         PushPage("채팅창", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
     }
 
-    private void ShowSkillLibrary()
-    {
-        var t = _app.Theme.Current;
-        var sp = new StackPanel { Margin = new Thickness(18) };
-        var importFolderBtn = new Button { Content = "📁 폴더에서 스킬 가져오기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), HorizontalAlignment = HorizontalAlignment.Left };
-        importFolderBtn.Click += async (_, _) =>
-        {
-            var folder = MediaHelper.PickFolder("가져올 스킬 폴더 선택");
-            if (string.IsNullOrEmpty(folder)) return;
-            try
-            {
-                var files = MediaHelper.ReadSkillFolderFiles(folder);
-                var gateway = _app.Gateway;
-                var catalog = await gateway.GetAsync(GatewayClient.SkillsPath);
-                var preview = await gateway.PostAsync(GatewayClient.SkillsPath,
-                    Obj("source", "folder", "name", Path.GetFileName(folder), "files", files));
-                var name = Str(preview, "name");
-                var skills = catalog["skills"]!.AsArray();
-                var existing = skills.FirstOrDefault(s => Str(s, "name") == name);
-                int index = existing is null ? skills.Count : skills.IndexOf(existing);
-                var warning = existing is null ? "설치할까요?" : "같은 이름의 스킬과 실행 설정을 교체하고 수정 승인을 초기화할까요?";
-                if (MaruiDialog.Show(this, name + "\n" + Str(preview, "content") + "\n" + warning,
-                    "스킬 검토", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                if (existing is null) skills.Add(preview);
-                else
-                {
-                    preview["id"] = existing["id"]?.DeepClone();
-                    skills[index] = preview;
-                }
-                await gateway.PutAsync(GatewayClient.SkillsPath, Obj("revision", catalog["revision"],
-                    "install_request", Guid.NewGuid().ToString("D"), "imported_index", index, "skills", skills));
-                MaruiDialog.Show("스킬을 가져왔습니다.");
-                PopPage();
-                ShowSkillLibrary();
-            }
-            catch (Exception ex) { MaruiDialog.Show("스킬 가져오기 실패: " + ex.Message); }
-        };
-        sp.Children.Add(importFolderBtn);
-
-        var listHost = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-        sp.Children.Add(listHost);
-
-        _ = Dispatcher.InvokeAsync(async () =>
-        {
-            try
-            {
-                var res = await _app.Gateway.GetAsync(GatewayClient.SkillsPath);
-                var items = Rows(res, "skills");
-                if (items.Count == 0) items = Rows(res, "items");
-                foreach (var sk in items)
-                {
-                    listHost.Children.Add(MakeCard(t, Str(sk, "name", Str(sk, "id", "스킬")),
-                        new TextBlock { Text = Str(sk, "description"), TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMuted) }));
-                }
-            }
-            catch (Exception ex) { listHost.Children.Add(new TextBlock { Text = "스킬 목록 조회 실패: " + ex.Message }); }
-        });
-
-        PushPage("스킬 라이브러리", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
-    }
-
-    private void ShowVaultSettings()
-    {
-        var t = _app.Theme.Current;
-        var sp = new StackPanel { Margin = new Thickness(18) };
-        CaptureGuard.Protect(this);
-        var host = new StackPanel();
-        sp.Children.Add(new TextBlock { Text = "🔒 Secret 및 Key 화면에서는 화면 캡처가 자동으로 차단됩니다.", Foreground = ThemeManager.ToBrush(t.TextMuted), FontSize = 12, Margin = new Thickness(0, 0, 0, 10) });
-        sp.Children.Add(host);
-
-        _ = Dispatcher.InvokeAsync(async () =>
-        {
-            try
-            {
-                var data = await _app.Gateway.GetAsync(GatewayClient.VaultPath);
-                var items = Rows(data, "items");
-                if (items.Count == 0)
-                    host.Children.Add(new TextBlock { Text = "저장된 비밀값이 없습니다.", Foreground = ThemeManager.ToBrush(t.TextMuted) });
-                else
-                {
-                    foreach (var v in items)
-                    {
-                        var vid = Str(v, "id");
-                        var del = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger), HorizontalAlignment = HorizontalAlignment.Right };
-                        del.Click += async (_, _) =>
-                        {
-                            if (MaruiDialog.Show("삭제하면 연결이 해제되고 관련 예약이 보류됩니다. 삭제한 값은 복구할 수 없습니다. 삭제할까요?", "삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
-                            {
-                                await _app.Gateway.PostAsync(GatewayClient.VaultPath, Obj("action", "delete", "item", vid, "revision", data["revision"], "confirm", true));
-                                PopPage();
-                                ShowVaultSettings();
-                            }
-                        };
-                        host.Children.Add(MakeCard(t, $"{Str(v, "label", "항목")} ({Str(v, "category", "-")})", del));
-                    }
-                }
-            }
-            catch (Exception ex) { host.Children.Add(new TextBlock { Text = "조회 실패: " + ex.Message }); }
-        });
-
-        var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
-        sv.Unloaded += (_, _) => CaptureGuard.Release(this);
-        PushPage("Secret 및 Key", sv);
-    }
-
-    private void ShowGatewaySdk()
-    {
-        var t = _app.Theme.Current;
-        var sp = new StackPanel { Margin = new Thickness(18) };
-        var searchBox = new TextBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 10) };
-        var host = new StackPanel();
-        sp.Children.Add(new TextBlock { Text = "SDK 실시간 검색", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
-        sp.Children.Add(searchBox);
-        sp.Children.Add(host);
-
-        List<JsonObject> all = new();
-        void RenderFiltered()
-        {
-            host.Children.Clear();
-            var q = searchBox.Text.Trim();
-            foreach (var item in all.Where(x => string.IsNullOrEmpty(q) || x.ToJsonString().Contains(q, StringComparison.OrdinalIgnoreCase)))
-            {
-                host.Children.Add(MakeCard(t, Str(item, "name", Str(item, "namespace", "SDK")),
-                    new TextBlock { Text = Str(item, "description", Str(item, "signature")), TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) }));
-            }
-        }
-        searchBox.TextChanged += (_, _) => RenderFiltered();
-
-        _ = Dispatcher.InvokeAsync(async () =>
-        {
-            try
-            {
-                var res = await _app.Gateway.GetAsync(GatewayClient.ToolLibraryPath + "/sdk");
-                all = Rows(res, "items");
-                if (all.Count == 0) all = Rows(res, "namespaces");
-                RenderFiltered();
-            }
-            catch (Exception ex) { host.Children.Add(new TextBlock { Text = "SDK 조회 실패: " + ex.Message }); }
-        });
-
-        PushPage("Gateway SDK", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
-    }
-
-    private void ShowTaskRunner()
-    {
-        var t = _app.Theme.Current;
-        var sp = new StackPanel { Margin = new Thickness(18) };
-        var info = new TextBlock { Text = "Task Runner 상태 불러오는 중…", TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), FontSize = 12 };
-        sp.Children.Add(MakeCard(t, "Task Runner 상태", info));
-
-        _ = Dispatcher.InvokeAsync(async () =>
-        {
-            try
-            {
-                var ch = await _app.Gateway.GetAsync(GatewayClient.RunnerPath + "channels");
-                var st = await _app.Gateway.GetAsync(GatewayClient.RunnerPath + "storage");
-                info.Text = ch.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })
-                    + "\n\n" + st.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-            }
-            catch (Exception ex) { info.Text = "조회 실패: " + ex.Message; }
-        });
-
-        PushPage("Task Runner", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
-    }
-
     private void ShowToolRunner()
     {
         var t = _app.Theme.Current;
@@ -1182,12 +1017,11 @@ public sealed class SettingsWindow : Window
             catch (Exception e) { desc.Text = "조회 실패: " + e.Message; }
         }
 
+        PushPage("Tool Runner", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
         _ = Poll();
         _runnerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         _runnerTimer.Tick += (_, _) => _ = Poll();
         _runnerTimer.Start();
-
-        PushPage("Tool Runner", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
     }
 
     private void ShowLabSettings()
