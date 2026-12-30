@@ -1,3 +1,4 @@
+using System.Windows.Documents;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,7 +30,7 @@ public sealed class SessionDrawerControl : Border
     public SessionDrawerControl(App app)
     {
         _app = app;
-        Width = 286;
+        Width = PaneLayout.DrawerWidth;
         BorderThickness = new Thickness(0, 0, 1, 0);
 
         var dock = new DockPanel();
@@ -38,8 +39,8 @@ public sealed class SessionDrawerControl : Border
         var bottomBar = new DockPanel { Margin = new Thickness(10, 8, 10, 8) };
         var settingsBtn = new Button
         {
-            Content = "⚙  설정",
-            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+            Content = AppIcon.Label("settings", "설정"),
+            Style = (Style)Application.Current.FindResource("TrayMenuItemStyle"),
             FontWeight = FontWeights.Bold
         };
         settingsBtn.Click += (_, _) => SettingsRequested?.Invoke();
@@ -47,14 +48,14 @@ public sealed class SessionDrawerControl : Border
         var rightIcons = new StackPanel { Orientation = Orientation.Horizontal };
         var updatesBtn = new Button
         {
-            Content = "★",
+            Content = AppIcon.Get("updates"),
             ToolTip = "업데이트 내역",
             Style = (Style)Application.Current.FindResource("PlainIconButtonStyle")
         };
         updatesBtn.Click += (_, _) => UpdatesRequested?.Invoke();
         var keysBtn = new Button
         {
-            Content = "🔑",
+            Content = AppIcon.Get("key"),
             ToolTip = "키 관리 (브라우저)",
             Style = (Style)Application.Current.FindResource("PlainIconButtonStyle")
         };
@@ -113,11 +114,13 @@ public sealed class SessionDrawerControl : Border
         _listHost.Children.Clear();
         var t = _app.Theme.Current;
 
-        // "+ 새 대화 시작" transparent outline button with primary border
+
         var newBtn = new Button
         {
-            Content = "＋ 새 대화 시작",
-            Style = (Style)Application.Current.FindResource("OutlineButtonStyle"),
+            Content = AppIcon.Label("edit", "새 대화"),
+            Background = ThemeManager.ToBrush(t.PrimarySoft),
+            FontSize = 15,
+            Style = (Style)Application.Current.FindResource("TrayMenuItemStyle"),
             BorderBrush = ThemeManager.ToBrush(t.Primary),
             Foreground = ThemeManager.ToBrush(t.Primary),
             FontWeight = FontWeights.SemiBold,
@@ -132,7 +135,7 @@ public sealed class SessionDrawerControl : Border
         var pinned = normalSessions.Where(s => Bool(s, "pinned")).ToList();
         var unpinned = normalSessions.Where(s => !Bool(s, "pinned")).ToList();
 
-        // Put currently active normal session at the top of 일반 세션 with accent left bar & "열림" badge
+        // Keep the current conversation first in the general list.
         var activeNormal = normalSessions.FirstOrDefault(s => SessionId(s) == _activeSessionId);
         var generalOrder = new List<JsonObject>();
         if (activeNormal is not null) generalOrder.Add(activeNormal);
@@ -169,7 +172,7 @@ public sealed class SessionDrawerControl : Border
             {
                 var exp = new Expander
                 {
-                    Header = $"🏷 {kv.Key} ({kv.Value.Count})",
+                    Header = AppIcon.Label("tag", $"{kv.Key} ({kv.Value.Count})"),
                     Foreground = ThemeManager.ToBrush(t.TextMain),
                     Margin = new Thickness(0, 0, 0, 4)
                 };
@@ -266,23 +269,16 @@ public sealed class SessionDrawerControl : Border
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var labelRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        if (isActive)
-        {
-            labelRow.Children.Add(new Border
-            {
-                CornerRadius = new CornerRadius(999),
-                Background = ThemeManager.ToBrush(t.PrimarySoft),
-                Padding = new Thickness(6, 1, 6, 1),
-                Margin = new Thickness(0, 0, 6, 0),
-                Child = new TextBlock { Text = "열림", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.Primary) }
-            });
-        }
+        var labelRow = new DockPanel();
+        var glyph = AppIcon.Get(pinned ? "pinned" : "chat", 17);
+        glyph.Margin = new Thickness(0, 0, 10, 0);
+        TextElement.SetForeground(glyph, ThemeManager.ToBrush(isActive ? t.Primary : t.TextMuted));
+        labelRow.Children.Add(glyph);
         labelRow.Children.Add(new TextBlock
         {
             Text = title,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = isActive ? 148 : 190,
+            FontSize = 14,
             Foreground = ThemeManager.ToBrush(t.TextMain),
             FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
             VerticalAlignment = VerticalAlignment.Center
@@ -300,7 +296,7 @@ public sealed class SessionDrawerControl : Border
 
         var moreBtn = new Button
         {
-            Content = "⋯",
+            Content = AppIcon.Get("more"), ToolTip = "대화 메뉴",
             Width = 30,
             Height = 30,
             Style = (Style)Application.Current.FindResource("PlainIconButtonStyle"),

@@ -37,7 +37,13 @@ public sealed class SettingsWindow : Window
         Title = "설정 · 마루이 AI";
         Width = 680;
         Height = 720;
-        MinWidth = 460;
+        MinWidth = 380;
+        SourceInitialized += (_, _) =>
+        {
+            if (Owner is null) return;
+            Width = Math.Min(Width, Owner.ActualWidth);
+            Height = Math.Min(Height, Owner.ActualHeight);
+        };
         MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
@@ -47,14 +53,14 @@ public sealed class SettingsWindow : Window
         var header = new DockPanel { Margin = new Thickness(14, 12, 14, 10) };
         _backBtn = new Button
         {
-            Content = "←",
+            Content = AppIcon.Get("back"), ToolTip = "뒤로",
             Style = (Style)Application.Current.FindResource("PlainIconButtonStyle"),
             Visibility = Visibility.Collapsed,
             Margin = new Thickness(0, 0, 6, 0)
         };
         _backBtn.Click += (_, _) => PopPage();
         _pageTitle = new TextBlock { Text = "설정", FontSize = 18, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-        var closeBtn = new Button { Content = "✕", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle") };
+        var closeBtn = new Button { Content = AppIcon.Get("close"), ToolTip = "닫기", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle") };
         closeBtn.Click += (_, _) => Close();
 
         DockPanel.SetDock(_backBtn, Dock.Left);
@@ -80,7 +86,9 @@ public sealed class SettingsWindow : Window
         }
 
         ApplyTheme();
-        _app.Theme.ThemeChanged += () => Dispatcher.InvokeAsync(ApplyTheme);
+        void RefreshColors() => Dispatcher.InvokeAsync(ApplyTheme);
+        _app.Theme.ThemeChanged += RefreshColors;
+        Closed += (_, _) => _app.Theme.ThemeChanged -= RefreshColors;
         Closed += (_, _) => _runnerTimer?.Stop();
 
         ShowHub();
@@ -681,6 +689,28 @@ public sealed class SettingsWindow : Window
         hexRow.Children.Add(applyHex);
 
         sp.Children.Add(MakeCard(t, "퓨어 화이트 포인트 색", swatchWrap, hexRow));
+
+        var chipHex = new TextBox { Text = _app.Prefs.ChipColor, Width = 108, MaxLength = 7, Padding = new Thickness(8, 5, 8, 5) };
+        var sample = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(10),
+            BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 8, 0),
+            Background = ThemeManager.ToBrush(RgbColor.Parse(_app.Prefs.ChipColor)) };
+        var chipRow = new WrapPanel();
+        chipRow.Children.Add(sample);
+        chipRow.Children.Add(chipHex);
+        foreach (string label in new[] { "적용", "기본색으로 복원" })
+        {
+            var action = new Button { Content = label, Style = (Style)FindResource("PlainTextButtonStyle") };
+            action.Click += (_, _) =>
+            {
+                var hex = label == "적용" ? ThemeCatalog.NormalizeHex(chipHex.Text) : LocalPreferences.DefaultChipColor;
+                if (hex.Length == 0) { MessageBox.Show("6자리 HEX 색상 코드를 입력하세요."); return; }
+                chipHex.Text = _app.Prefs.ChipColor = hex;
+                sample.Background = ThemeManager.ToBrush(RgbColor.Parse(hex));
+                _app.Theme.ReloadAndApply();
+            };
+            chipRow.Children.Add(action);
+        }
+        sp.Children.Add(MakeCard(t, "의도칩 배경색", chipRow));
 
         foreach (var themeDef in _app.Theme.Catalog.Themes)
         {

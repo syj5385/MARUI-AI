@@ -1,3 +1,4 @@
+using MaruiWindowsNative.App.Controls;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,16 +32,16 @@ public sealed class CalendarPanelControl : Border
     public CalendarPanelControl(App app)
     {
         _app = app;
-        Width = 340;
+        Width = PaneLayout.CalendarWidth;
         BorderThickness = new Thickness(1, 0, 0, 0);
 
         var dock = new DockPanel { Margin = new Thickness(14) };
 
         // Header
         var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-        var closeBtn = new Button { Content = "✕", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle") };
+        var closeBtn = new Button { Content = AppIcon.Get("close"), ToolTip = "닫기", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle") };
         closeBtn.Click += (_, _) => CloseRequested?.Invoke();
-        var addBtn = new Button { Content = "＋", ToolTip = "개인 일정 추가", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle") };
+        var addBtn = new Button { Content = AppIcon.Get("add"), ToolTip = "개인 일정 추가", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle") };
         addBtn.Click += (_, _) => OpenAddEventDialog();
         DockPanel.SetDock(closeBtn, Dock.Right);
         DockPanel.SetDock(addBtn, Dock.Right);

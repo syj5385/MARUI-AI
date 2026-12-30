@@ -1,8 +1,10 @@
+using System.Windows.Controls;
 using System.ComponentModel;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using MaruiWindowsNative.App.Controls;
 using MaruiWindowsNative.App.Platform;
@@ -59,20 +61,37 @@ public partial class MainWindow : Window
         _primaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
         _primaryChat.SessionChanged += sid => _drawer.SetActiveSession(sid);
 
-        _drawer.SessionSelected += sid => _ = _primaryChat.OpenSessionAsync(sid);
-        _drawer.NewChatRequested += () => _ = _primaryChat.OpenSessionAsync("");
+        _drawer.SessionSelected += sid => { CloseOverlay(); _ = _primaryChat.OpenSessionAsync(sid); };
+        _drawer.NewChatRequested += () => { CloseOverlay(); _ = _primaryChat.OpenSessionAsync(""); };
         _drawer.SplitSessionRequested += sid => OpenSplitSession(sid);
         _drawer.SettingsRequested += OpenSettings;
         _drawer.UpdatesRequested += () => new UpdatesWindow(_app) { Owner = this }.Show();
         _drawer.FriendsManageRequested += OpenFriends;
         _drawer.RefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
 
-        _calendar.CloseRequested += () => CalendarHost.Visibility = Visibility.Collapsed;
-        _calendar.OpenSessionRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
+        _calendar.CloseRequested += () => { _calendarOpen = false; ApplyLayout(); };
+        _calendar.OpenSessionRequested += sid => { CloseOverlay(); _ = _primaryChat.OpenSessionAsync(sid); };
 
         RestoreWindowBounds();
         ApplyAlwaysOnTop(_app.Prefs.AlwaysOnTop);
 
+        UpdateMaximizeVisual();
+        SizeChanged += (_, _) =>
+        {
+            bool wide = ActualWidth >= 640;
+            Grid.SetColumn(BrandSlot, wide ? 0 : 1);
+            Grid.SetColumnSpan(BrandSlot, wide ? 3 : 1);
+            ApplyLayout();
+        };
+        ChatShell.SizeChanged += (_, _) => ApplyLayout();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && Scrim.Visibility == Visibility.Visible)
+            {
+                CloseOverlay();
+                e.Handled = true;
+            }
+        };
         StateChanged += (_, _) => UpdateMaximizeVisual();
         Loaded += (_, _) => StartInitialBoot();
     }
@@ -93,7 +112,13 @@ public partial class MainWindow : Window
     private void RestoreWindowBounds()
     {
         var bounds = _app.Prefs.WindowBounds;
-        if (bounds is null) return;
+        if (bounds is null)
+        {
+            Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+            Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            return;
+        }
         Left = bounds.Value.Left;
         Top = bounds.Value.Top;
         Width = Math.Max(MinWidth, bounds.Value.Width);
@@ -118,14 +143,15 @@ public partial class MainWindow : Window
     {
         Topmost = pinned;
         _app.Prefs.AlwaysOnTop = pinned;
-        PinIconText.Opacity = pinned ? 1.0 : 0.45;
+        PinBtn.Content = AppIcon.Get(pinned ? "pinned" : "pin", 17);
         PinBtn.Background = pinned ? ThemeManager.ToBrush(_app.Theme.Current.PrimarySoft) : Brushes.Transparent;
     }
 
     private void UpdateMaximizeVisual()
     {
         bool max = WindowState == WindowState.Maximized;
-        MaxIconText.Text = max ? "❐" : "□";
+        MaximizeBtn.Content = AppIcon.Get(max ? "restore" : "max", 17);
+        OuterFrame.CornerRadius = new CornerRadius(max ? 0 : 18);
         MaximizeBtn.ToolTip = max ? "이전 크기로 복원" : "최대화";
         // Avoid outer border clipping when maximized
         OuterFrame.BorderThickness = max ? new Thickness(0) : new Thickness(1);
@@ -172,7 +198,7 @@ public partial class MainWindow : Window
             ChatShell.Visibility = Visibility.Visible;
             ResultInboxWrap.Visibility = Visibility.Visible;
             CalendarBtn.Visibility = Visibility.Visible;
-            DrawerHost.Visibility = ActualWidth >= 900 ? Visibility.Visible : Visibility.Collapsed;
+            ApplyLayout();
 
             await BootstrapWorkspaceAsync();
             _app.Notifications.Start();
@@ -277,8 +303,56 @@ public partial class MainWindow : Window
         ResultUnreadText.Text = unread > 99 ? "99+" : unread.ToString();
     }
 
+    private PaneLayout _layout;
+    private bool _drawerPinned = true, _drawerOverlay, _calendarOpen, _splitRequested;
+
+    private void DismissOverlay(object sender, MouseButtonEventArgs e) => CloseOverlay();
+
+    private void CloseOverlay()
+    {
+        _drawerOverlay = false;
+        if (!_layout.DockCalendar) _calendarOpen = false;
+        ApplyLayout();
+    }
+
+    private void ApplyLayout()
+    {
+        _layout = PaneLayout.Measure(ChatShell.ActualWidth, _splitRequested, _drawerPinned);
+        if (_layout.DockDrawer) _drawerOverlay = false;
+        bool left = _layout.DockDrawer && _drawerPinned;
+        bool right = _layout.DockCalendar && _calendarOpen;
+        LeftColumn.Width = new GridLength(left ? PaneLayout.DrawerWidth : 0);
+        RightColumn.Width = new GridLength(right ? PaneLayout.CalendarWidth : 0);
+        Panel.SetZIndex(DrawerHost, left ? 1 : 3);
+        Panel.SetZIndex(CalendarHost, right ? 1 : 3);
+        SetPanel(DrawerHost, left || _drawerOverlay, left ? 0 : -PaneLayout.DrawerWidth);
+        SetPanel(CalendarHost, _calendarOpen, right ? 0 : PaneLayout.CalendarWidth);
+        Scrim.Visibility = _drawerOverlay || (_calendarOpen && !right) ? Visibility.Visible : Visibility.Collapsed;
+        SplitCol.Width = _layout.Split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        SecondaryPaneWrap.Visibility = _layout.Split ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static void SetPanel(ContentPresenter host, bool visible, double offset)
+    {
+        bool opening = visible && host.Visibility != Visibility.Visible;
+        host.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!opening || offset == 0 || !SystemParameters.ClientAreaAnimation) return;
+        var slide = new TranslateTransform();
+        host.RenderTransform = slide;
+        slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offset, 0, TimeSpan.FromMilliseconds(175))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        });
+    }
+
     private void OpenSplitSession(string sessionId)
     {
+        if (ChatShell.ActualWidth < 2 * PaneLayout.MinPane)
+        {
+            CloseOverlay();
+            ShowNotice("창을 넓힌 뒤 분할 화면을 열어 주세요.");
+            return;
+        }
         if (_secondaryChat is null)
         {
             _secondaryChat = new ChatPaneControl(_app);
@@ -286,8 +360,8 @@ public partial class MainWindow : Window
             _secondaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, false);
             SecondaryPaneHost.Content = _secondaryChat;
         }
-        SplitCol.Width = new GridLength(1, GridUnitType.Star);
-        SecondaryPaneWrap.Visibility = Visibility.Visible;
+        _splitRequested = true;
+        CloseOverlay();
         _ = _secondaryChat.OpenSessionAsync(sessionId);
     }
 
@@ -300,8 +374,6 @@ public partial class MainWindow : Window
         win.DisplaySettingsChanged += () =>
         {
             ApplyAlwaysOnTop(Topmost);
-            _primaryChat.RefreshView();
-            _secondaryChat?.RefreshView();
         };
         win.ShowDialog();
     }
@@ -335,8 +407,9 @@ public partial class MainWindow : Window
         foreach (Window window in OwnedWindows.Cast<Window>().ToArray()) window.Close();
         _primaryChat.ResetLogin();
         _secondaryChat?.ResetLogin();
-        SecondaryPaneWrap.Visibility = CalendarHost.Visibility = Visibility.Collapsed;
-        SplitCol.Width = new GridLength(0);
+        _splitRequested = _calendarOpen = _drawerOverlay = false;
+        _drawerPinned = true;
+        ApplyLayout();
         _sessions.Clear();
         _friendSessions.Clear();
         _generalSettings = new JsonObject();
@@ -373,7 +446,10 @@ public partial class MainWindow : Window
     private void MenuBtn_Click(object sender, RoutedEventArgs e)
     {
         if (!IsConnected) return;
-        DrawerHost.Visibility = DrawerHost.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        if (_layout.DockDrawer) _drawerPinned = !_drawerPinned;
+        else _drawerOverlay = !_drawerOverlay;
+        if (_drawerOverlay) _calendarOpen = false;
+        ApplyLayout();
     }
 
     private void BrandArea_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
@@ -391,7 +467,9 @@ public partial class MainWindow : Window
 
     private void CalendarBtn_Click(object sender, RoutedEventArgs e)
     {
-        CalendarHost.Visibility = CalendarHost.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        _drawerOverlay = false;
+        _calendarOpen = !_calendarOpen;
+        ApplyLayout();
     }
 
     private void PinBtn_Click(object sender, RoutedEventArgs e) => ToggleAlwaysOnTop();
@@ -441,8 +519,8 @@ public partial class MainWindow : Window
 
     private void CloseSplitBtn_Click(object sender, RoutedEventArgs e)
     {
-        SecondaryPaneWrap.Visibility = Visibility.Collapsed;
-        SplitCol.Width = new GridLength(0);
+        _splitRequested = false;
+        ApplyLayout();
     }
 
     private void SwapSplitBtn_Click(object sender, RoutedEventArgs e)

@@ -5,7 +5,12 @@
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <ResourceDictionary>
-            <sys:Double x:Key="AppFontSize">15</sys:Double>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Controls/Icons.xaml"/>
+                <ResourceDictionary Source="Controls/Scrolling.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <ImageBrush x:Key="CatMask" ImageSource="pack://application:,,,/Assets/marui_logo_cat.png" Stretch="Uniform"/>
+            <sys:Double x:Key="AppFontSize">16</sys:Double>
             <!-- Default Pure White tokens (replaced dynamically by ThemeManager on startup) -->
             <SolidColorBrush x:Key="BgBaseBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FFFFFF" />

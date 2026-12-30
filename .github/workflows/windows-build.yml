@@ -50,6 +50,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = Get-Item "publish/win-x64/MaruiWindowsNative.exe"
           if ($exe.VersionInfo.FileVersion -ne "$v.0") { throw "Windows app version mismatch" }
+      - name: Smoke-test WPF startup and resizing
+        if: github.event_name == 'pull_request'
+        working-directory: server/MaruiWindowsNative/publish/win-x64
+        shell: pwsh
+        run: |
+          Add-Type -Name Window -Namespace Marui -MemberDefinition @'
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern bool MoveWindow(System.IntPtr handle, int x, int y, int width, int height, bool repaint);
+          '@
+          $app = Start-Process -FilePath ".\MaruiWindowsNative.exe" -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            do {
+              Start-Sleep -Milliseconds 300
+              $app.Refresh()
+              if ($app.HasExited) { throw "App exited on startup ($($app.ExitCode))" }
+            } until ($app.MainWindowTitle -eq "마루이 AI" -or [DateTime]::UtcNow -gt $deadline)
+            if ($app.MainWindowTitle -ne "마루이 AI") { throw "Main window did not open" }
+            foreach ($width in 410, 800, 1220) {
+              if (-not [Marui.Window]::MoveWindow($app.MainWindowHandle, 0, 0, $width, 700, $true)) {
+                throw "Cannot resize main window to $width"
+              }
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited -or -not $app.Responding) { throw "App stopped responding at $width" }
+            }
+          } finally {
+            if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+          }
       - name: Build and verify Inno Setup installer
         working-directory: server/MaruiWindowsNative/installer
         shell: pwsh

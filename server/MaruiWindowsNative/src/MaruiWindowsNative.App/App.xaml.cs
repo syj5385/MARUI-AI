@@ -1,3 +1,6 @@
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media.Animation;
 using System.Windows;
 using MaruiWindowsNative.App.Platform;
 using MaruiWindowsNative.App.Views;
@@ -23,9 +26,28 @@ public partial class App : Application
     public bool IsExiting => _exiting;
     public static new App Current => (App)Application.Current;
 
+    private static void RevealScrollThumb(object sender, ScrollChangedEventArgs e)
+    {
+        if (sender is not ScrollViewer view || e.OriginalSource != view) return;
+        void Show(string part)
+        {
+            if (view.Template?.FindName(part, view) is not ScrollBar bar || bar.IsMouseOver ||
+                bar.Template?.FindName("Grip", bar) is not Thumb thumb) return;
+            var fade = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+            fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(.48, TimeSpan.Zero));
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(.48, TimeSpan.FromMilliseconds(650)));
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, TimeSpan.FromMilliseconds(950)));
+            thumb.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+        if (e.VerticalChange != 0) Show("PART_VerticalScrollBar");
+        if (e.HorizontalChange != 0) Show("PART_HorizontalScrollBar");
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        EventManager.RegisterClassHandler(typeof(ScrollViewer), ScrollViewer.ScrollChangedEvent,
+            new ScrollChangedEventHandler(RevealScrollThumb));
 
         SingleInstance = new SingleInstanceManager();
         if (!SingleInstance.IsPrimary)

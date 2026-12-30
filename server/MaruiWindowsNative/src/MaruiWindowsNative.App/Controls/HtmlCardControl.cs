@@ -37,7 +37,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private readonly Button _expandBtn;
     private readonly StackPanel _attachmentListPanel;
     private readonly Button _attachmentToggleBtn;
-    private WebView2? _webView;
+    private WebView2CompositionControl? _webView;
+    private Window? _expanded;
     private string? _cachedHtml;
     private bool _loaded;
     private bool _disposed;
@@ -155,6 +156,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         if (_disposed) return;
         Dispatcher.InvokeAsync(() =>
         {
+            if (_disposed) return;
+            _statusText.Foreground = ThemeManager.ToBrush(_theme.Current.TextMuted);
             _frameBorder.BorderBrush = ThemeManager.ToBrush(_theme.Current.Border);
             if (_webView?.CoreWebView2 is not null)
             {
@@ -177,7 +180,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             _cachedHtml ??= await _gateway.FetchHtmlPreviewAsync(_artifactPath);
             if (_disposed) return;
 
-            var webView = new WebView2
+            var webView = new WebView2CompositionControl
             {
                 DefaultBackgroundColor = System.Drawing.Color.Transparent,
                 Height = 260
@@ -205,7 +208,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         }
     }
 
-    private void ConfigureSandbox(CoreWebView2 core, WebView2 control)
+    private void ConfigureSandbox(CoreWebView2 core, WebView2CompositionControl control)
     {
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
@@ -257,7 +260,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             else if (method == "height")
             {
                 int h = Math.Clamp(Int(msg, "height", 220), 120, 680);
-                control.Height = h;
+                if (_expanded is null) control.Height = h;
             }
             else if (method == "expand")
             {
@@ -323,27 +326,39 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
 
     private void OpenExpandedWindow()
     {
-        if (string.IsNullOrEmpty(_cachedHtml)) return;
+        if (_expanded is not null) { _expanded.Activate(); return; }
+        if (_webView is not { CoreWebView2: { } core } view || _disposed) return;
         var win = new Window
         {
             Title = Str(_artifactFile, "name", "시각화 카드"),
-            Width = 960,
-            Height = 720,
+            Width = Math.Min(960, SystemParameters.WorkArea.Width),
+            Height = Math.Min(720, SystemParameters.WorkArea.Height),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Window.GetWindow(this),
-            Background = ThemeManager.ToBrush(_theme.Current.BgBase)
+            Owner = Window.GetWindow(this)
         };
-        var fullWeb = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.Transparent };
-        win.Content = fullWeb;
-        win.Loaded += async (_, _) =>
+        win.SetResourceReference(BackgroundProperty, "BgBaseBrush");
+        // Move the existing document. Opening a second document would repeat its initialization.
+        double height = view.Height;
+        _expanded = win;
+        _webHost.Children.Remove(view);
+        view.Height = double.NaN;
+        win.Content = view;
+        try
         {
-            var userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaruiWindowsNative", "webview2");
-            var env = await CoreWebView2Environment.CreateAsync(null, userData);
-            await fullWeb.EnsureCoreWebView2Async(env);
-            ConfigureSandbox(fullWeb.CoreWebView2, fullWeb);
-            fullWeb.NavigateToString(BuildHostHtml(_cachedHtml, _interactive));
-        };
-        win.Show();
+            core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", 1, "inline", false).ToJsonString());
+            win.ShowDialog();
+        }
+        finally
+        {
+            win.Content = null;
+            _expanded = null;
+            if (!_disposed)
+            {
+                view.Height = height;
+                _webHost.Children.Add(view);
+                core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", .5, "inline", true).ToJsonString());
+            }
+        }
     }
 
     private async Task DownloadAttachmentAsync(string url, string name)
@@ -364,6 +379,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _expanded?.Close();
         _theme.ThemeChanged -= OnThemeChanged;
         _webView?.Dispose();
     }

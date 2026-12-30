@@ -15,7 +15,7 @@
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           Padding="16,10,16,16">
-                <StackPanel x:Name="TranscriptHost" Orientation="Vertical" />
+                <StackPanel x:Name="TranscriptHost" MaxWidth="776" Orientation="Vertical" />
             </ScrollViewer>
 
             <!-- Empty Home Screen (72dp cat mascot + 3 favorite quick prompts) -->
@@ -27,8 +27,7 @@
                             Background="{DynamicResource PrimarySoftBrush}"
                             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1.5"
                             HorizontalAlignment="Center" Margin="0,0,0,16">
-                        <Image Source="pack://application:,,,/Assets/marui_logo_cat.png"
-                               Width="46" Height="34" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Rectangle Width="46" Height="34" OpacityMask="{StaticResource CatMask}" Fill="{DynamicResource TextMainBrush}"/>
                     </Border>
                     <TextBlock Text="무엇을 도와드릴까요?"
                                FontFamily="{DynamicResource AppFontFamily}"
@@ -66,13 +65,11 @@
                     ToolTip="새 주제 작성"
                     Click="NewTopicFab_Click"
                     Style="{StaticResource PrimaryButtonStyle}"
-                    Padding="0">
-                <TextBlock Text="✎" FontSize="17" />
-            </Button>
+                    Padding="0" Content="{StaticResource Icon_pencil}"/>
         </Grid>
 
         <!-- Composer & Slash Command Popup & Queue -->
-        <StackPanel Grid.Row="1" Margin="12,4,12,12">
+        <StackPanel x:Name="ComposerDock" Grid.Row="1" MaxWidth="776" Margin="14,4,14,14">
             <!-- Slash command menu (/status, /usage) -->
             <Border x:Name="SlashCommandMenu"
                     Visibility="Collapsed"
@@ -96,8 +93,8 @@
                     Background="{DynamicResource BgSurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                 <StackPanel>
-                    <Button Content="🖼 사진·동영상 첨부" Click="AttachPhoto_Click" Style="{StaticResource TrayMenuItemStyle}" />
-                    <Button Content="📄 파일 첨부" Click="AttachFile_Click" Style="{StaticResource TrayMenuItemStyle}" />
+                    <Button x:Name="PhotoItem" Click="AttachPhoto_Click" Style="{StaticResource TrayMenuItemStyle}" />
+                    <Button x:Name="FileItem" Click="AttachFile_Click" Style="{StaticResource TrayMenuItemStyle}" />
                 </StackPanel>
             </Border>
 
@@ -107,6 +104,19 @@
                     Background="{DynamicResource BgSurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                 <StackPanel>
+                    <Grid>
+                    <TextBlock Text="마루이에게 물어보세요" IsHitTestVisible="False" Margin="8,5" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=PromptBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBox x:Name="PromptBox"
                              AcceptsReturn="True"
                              TextWrapping="Wrap"
@@ -121,10 +131,11 @@
                              Padding="6,4"
                              PreviewKeyDown="PromptBox_PreviewKeyDown"
                              TextChanged="PromptBox_TextChanged" />
+                    </Grid>
 
                     <DockPanel LastChildFill="False" Margin="2,4,2,0">
                         <Button x:Name="AttachBtn" DockPanel.Dock="Left"
-                                Content="＋" FontSize="17" Width="34" Height="34"
+                                Content="{StaticResource Icon_add}" FontSize="17" Width="34" Height="34"
                                 ToolTip="첨부 (드래그 앤 드롭 또는 Ctrl+V 지원)"
                                 Style="{StaticResource PlainIconButtonStyle}"
                                 Click="AttachBtn_Click" />
@@ -137,30 +148,28 @@
                                 Click="SilentBtn_Click" />
 
                         <Button x:Name="PlanBtn" DockPanel.Dock="Left"
-                                Content="✦ Plan"
+                                Content="Plan"
                                 Margin="6,0,0,0" Padding="10,4"
                                 Style="{StaticResource PlainTextButtonStyle}"
                                 Foreground="{DynamicResource TextMutedBrush}"
                                 Click="PlanBtn_Click" />
 
-                        <Button x:Name="SendBtn" DockPanel.Dock="Right"
-                                Width="36" Height="36" Padding="0"
+                        <Button x:Name="SendBtn" Content="{StaticResource Icon_send}" Foreground="{DynamicResource ChatSendContrastBrush}" DockPanel.Dock="Right"
+                                Width="38" Height="38" Padding="0"
                                 ToolTip="전송 (Enter · 줄바꿈 Shift+Enter)"
                                 Click="SendBtn_Click">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border x:Name="Bd" CornerRadius="18" Background="{DynamicResource ChatSendBrush}">
-                                        <TextBlock x:Name="Icon" Text="↑" FontSize="16" FontWeight="Bold"
-                                                   Foreground="{DynamicResource ChatSendContrastBrush}"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Border x:Name="Bd" CornerRadius="19" Background="{DynamicResource ChatSendBrush}">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
 
-                        <Button x:Name="ModelBtn" DockPanel.Dock="Right"
+                        <Button x:Name="ModelBtn" MaxWidth="202" DockPanel.Dock="Right"
                                 Margin="0,0,8,0" Padding="10,4"
-                                Style="{StaticResource PlainTextButtonStyle}"
+                                Style="{StaticResource TrayMenuItemStyle}"
                                 Foreground="{DynamicResource TextMainBrush}"
                                 Click="ModelBtn_Click"
                                 Content="모델 선택 ▾" />
