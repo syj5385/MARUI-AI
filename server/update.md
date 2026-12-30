@@ -4,6 +4,11 @@
 
 ## 2026-12-30 (KST)
 
+### Responsive intent tags on web, Android and Windows
+
+- Keep all tags between the untrimmed summary and the timestamp when they fit. Move the entire group below the summary when space runs out. The edit preview follows the same rule.
+- Checked short and long summaries in Chromium at 320, 390, 844 and 1280 pixels, including card width and font changes. Added Android and Windows tests for wide, narrow and restored widths. Physical device testing remains outstanding. No model instructions, tool definitions or Gateway data changed.
+
 ### Compact intent chips on web, Android and Windows
 
 - Keep the summary, time and arrow on one line. Show tags only when present. Tap the summary to toggle replies and the arrow to toggle the smaller original text and plain action icons.
