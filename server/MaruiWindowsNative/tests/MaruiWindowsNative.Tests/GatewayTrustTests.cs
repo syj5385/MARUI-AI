@@ -81,7 +81,9 @@ public class GatewayTrustTests
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, false));
         using var leaf = request.Create(mode == "intermediate" ? intermediate : root, now.AddDays(-2), now.AddDays(mode == "expired" ? -1 : 3), new byte[] { 1 });
         Assert.Throws<InvalidDataException>(() => GatewayTrust.FromFileBytes(leaf.RawData));
-        using var server = leaf.CopyWithPrivateKey(key);
+        // Schannel needs a key container for the test server, not an ephemeral CopyWithPrivateKey handle.
+        using var ephemeral = leaf.CopyWithPrivateKey(key);
+        using var server = new X509Certificate2(ephemeral.Export(X509ContentType.Pfx));
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -115,12 +117,21 @@ public class GatewayTrustTests
         };
         using var client = new GatewayClient($"https://{listener.LocalEndpoint}", trust: trust);
         if (shouldLogin)
-            await client.LoginAsync("test_key", token);
+        {
+            await Task.WhenAll(serving, client.LoginAsync("test_key", token));
+        }
         else
         {
             var error = await Assert.ThrowsAsync<IOException>(() => client.LoginAsync("test_key", token));
             Assert.DoesNotContain("test_key", error.Message);
-            Assert.Contains("인증서", error.Message);
+            string expected = mode switch
+            {
+                "wrongHost" => "서버 주소",
+                "expired" => "만료",
+                "system" => "Windows에서",
+                _ => "선택한 CA"
+            };
+            Assert.Contains(expected, error.Message);
         }
         await serving;
         Assert.Equal(shouldLogin, client.HasSessionCookie);
