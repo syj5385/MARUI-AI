@@ -1,0 +1,1592 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using MaruiWindowsNative.App.Platform;
+using MaruiWindowsNative.Core.Services;
+using static MaruiWindowsNative.Core.Json.JsonHelpers;
+
+namespace MaruiWindowsNative.App.Controls;
+
+public partial class ChatPaneControl : UserControl
+{
+    private readonly App _app;
+    private readonly List<JsonObject> _turns = new();
+    private readonly List<LocalAttachment> _pendingFiles = new();
+    private readonly Queue<(string Text, List<LocalAttachment> Files, string? IntentParent)> _queuedMessages = new();
+    private readonly Dictionary<string, CancellationTokenSource> _activeStreams = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, StringBuilder> _streamPartials = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<string>> _workHistoryByTurn = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _followUpDrafts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _collapsedTopics = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _expandedOriginals = new(StringComparer.Ordinal);
+    private readonly List<IDisposable> _disposableCards = new();
+
+    private JsonObject _currentSession = new();
+    private List<JsonObject> _availableModels = new();
+    private JsonObject? _selectedModel;
+    private string _selectedReasoning = "";
+    private bool _planMode;
+    private bool _silentMode;
+    private bool _sending;
+    private bool _usageAllowed;
+    private bool _needsFirstSetup;
+    private int _attachmentLimitMib = 500;
+    private string? _lastDismissedTurnId;
+    private DispatcherTimer? _undoTimer;
+    private int _loadGeneration;
+
+    public string CurrentSessionId => SessionId(_currentSession);
+    public JsonObject CurrentSession => _currentSession;
+
+    public event Action<string>? NoticeRequested;
+    public event Action? SessionsListRefreshRequested;
+    public event Action<string>? SessionChanged;
+
+    public ChatPaneControl(App app)
+    {
+        _app = app;
+        InitializeComponent();
+
+        _app.Theme.ThemeChanged += () => Dispatcher.BeginInvoke(RefreshView);
+        PreviewDragOver += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effects = DragDropEffects.Copy;
+                e.Handled = true;
+            }
+        };
+        Drop += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+                AddLocalFiles(files, asPhoto: false);
+        };
+    }
+
+    public void ConfigureEnvironment(List<JsonObject> models, JsonObject generalSettings, bool usageAllowed, bool needsFirstSetup)
+    {
+        _availableModels = models;
+        _usageAllowed = usageAllowed;
+        _needsFirstSetup = needsFirstSetup;
+        _attachmentLimitMib = Int(generalSettings, "attachment_limit_mib", 500);
+
+        if (_selectedModel is null && models.Count > 0)
+        {
+            var defaultId = Str(generalSettings, "default_model", Str(generalSettings, "model"));
+            _selectedModel = models.FirstOrDefault(m => Str(m, "id") == defaultId) ?? models[0];
+            _selectedReasoning = Str(generalSettings, "default_reasoning", Str(generalSettings, "reasoning_effort"));
+        }
+        UpdateModelButtonLabel();
+        RenderHomeOverlay();
+    }
+
+    public async Task OpenSessionAsync(string sessionId)
+    {
+        int gen = ++_loadGeneration;
+        StopAllStreams();
+        DisposeCards();
+        _turns.Clear();
+        _workHistoryByTurn.Clear();
+        _queuedMessages.Clear();
+        RenderQueue();
+
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            _currentSession = new JsonObject();
+            SilentBtn.Visibility = Visibility.Collapsed;
+            _silentMode = false;
+            HomeOverlay.Visibility = Visibility.Visible;
+            NewTopicFab.Visibility = Visibility.Collapsed;
+            ComposerBorder.Visibility = Visibility.Visible;
+            RenderHomeOverlay();
+            SessionChanged?.Invoke("");
+            return;
+        }
+
+        SetComposerStatus("대화를 불러오는 중…");
+        try
+        {
+            var session = await _app.Gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}");
+            var history = await _app.Gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}/history?include_incomplete=true");
+            if (gen != _loadGeneration) return;
+
+            _currentSession = session;
+            bool isShared = session["shared"] is JsonObject;
+            SilentBtn.Visibility = isShared ? Visibility.Visible : Visibility.Collapsed;
+            if (!isShared) _silentMode = false;
+            UpdateSilentStyle();
+
+            var sModel = Str(session, "model");
+            if (!string.IsNullOrEmpty(sModel))
+            {
+                var found = _availableModels.FirstOrDefault(m => Str(m, "id") == sModel);
+                if (found is not null) _selectedModel = found;
+            }
+            var sReason = Str(session, "reasoning_effort");
+            if (!string.IsNullOrEmpty(sReason)) _selectedReasoning = sReason;
+            UpdateModelButtonLabel();
+
+            _turns.AddRange(Rows(history, "turns"));
+            if (_turns.Count == 0) _turns.AddRange(Rows(history, "data"));
+
+            HomeOverlay.Visibility = _turns.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            RenderHomeOverlay();
+            RefreshView();
+            ScrollToBottom();
+            SetComposerStatus("");
+            SessionChanged?.Invoke(sessionId);
+
+            // Resume SSE watchers for any running turns
+            foreach (var turn in _turns.Where(IsRunning))
+                StartTurnWatcher(Str(turn, "turn_id"));
+        }
+        catch (Exception ex)
+        {
+            if (gen != _loadGeneration) return;
+            SetComposerStatus("대화 불러오기 실패: " + ex.Message);
+        }
+    }
+
+    public void RefreshView()
+    {
+        DisposeCards();
+        TranscriptHost.Children.Clear();
+        bool intentMode = _app.Prefs.ChatStyle == "intent" && _currentSession["shared"] is not JsonObject;
+        NewTopicFab.Visibility = intentMode && _turns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_turns.Count == 0)
+        {
+            HomeOverlay.Visibility = Visibility.Visible;
+            RenderHomeOverlay();
+            return;
+        }
+        HomeOverlay.Visibility = Visibility.Collapsed;
+
+        if (intentMode)
+            RenderIntentTimeline();
+        else
+            RenderOriginalTimeline();
+    }
+
+    private void RenderHomeOverlay()
+    {
+        FavoritesHost.Children.Clear();
+        FirstSetupHost.Children.Clear();
+
+        var t = _app.Theme.Current;
+        var favs = _app.Prefs.GetFavoritePrompts();
+        if (favs.Count == 0)
+        {
+            var addBtn = new Button
+            {
+                Content = "＋ 자주 쓰는 요청 추가",
+                Style = (Style)Application.Current.FindResource("OutlineButtonStyle"),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            addBtn.Click += (_, _) => EditFavoritePrompt(-1);
+            FavoritesHost.Children.Add(addBtn);
+        }
+        else
+        {
+            for (int i = 0; i < favs.Count; i++)
+            {
+                int idx = i;
+                var prompt = favs[i];
+                var btn = new Button
+                {
+                    Content = prompt,
+                    Style = (Style)Application.Current.FindResource("OutlineButtonStyle"),
+                    Margin = new Thickness(0, 0, 0, 8),
+                    HorizontalContentAlignment = HorizontalAlignment.Left
+                };
+                btn.Click += async (_, _) => await SendMessageAsync(prompt, null);
+                var ctx = new ContextMenu();
+                var editItem = new MenuItem { Header = "수정" };
+                editItem.Click += (_, _) => EditFavoritePrompt(idx);
+                var delItem = new MenuItem { Header = "삭제" };
+                delItem.Click += (_, _) =>
+                {
+                    var list = _app.Prefs.GetFavoritePrompts();
+                    if (idx < list.Count) list.RemoveAt(idx);
+                    _app.Prefs.SetFavoritePrompts(list);
+                    RenderHomeOverlay();
+                };
+                var addItem = new MenuItem { Header = "새 요청 추가" };
+                addItem.Click += (_, _) => EditFavoritePrompt(-1);
+                ctx.Items.Add(editItem);
+                ctx.Items.Add(delItem);
+                if (favs.Count < 3) ctx.Items.Add(addItem);
+                btn.ContextMenu = ctx;
+                FavoritesHost.Children.Add(btn);
+            }
+        }
+
+        if (_needsFirstSetup)
+            FirstSetupHost.Children.Add(BuildFirstSetupCard());
+    }
+
+    private UIElement BuildFirstSetupCard()
+    {
+        var t = _app.Theme.Current;
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(16),
+            Background = ThemeManager.ToBrush(t.BgSurface),
+            BorderBrush = ThemeManager.ToBrush(t.Border),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(16)
+        };
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock { Text = "처음 설정", FontWeight = FontWeights.Bold, FontSize = 15, Foreground = ThemeManager.ToBrush(t.TextMain), Margin = new Thickness(0, 0, 0, 6) });
+        stack.Children.Add(new TextBlock { Text = "AI 이름, 호칭, 말투를 정할 수 있습니다. 비워두면 기본값(마루이 · 사용자 · 친절하고 상냥하게)이 적용됩니다.", TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 0, 0, 10) });
+
+        var aiBox = new TextBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8), Text = "마루이" };
+        var userBox = new TextBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8), Text = "사용자" };
+        var toneBox = new TextBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 10), Text = "친절하고 상냥하게" };
+
+        stack.Children.Add(new TextBlock { Text = "AI 이름", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        stack.Children.Add(aiBox);
+        stack.Children.Add(new TextBlock { Text = "사용자 호칭", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        stack.Children.Add(userBox);
+        stack.Children.Add(new TextBlock { Text = "말투", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        stack.Children.Add(toneBox);
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var skipBtn = new Button { Content = "다음에 하기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        var saveBtn = new Button { Content = "저장", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+
+        async Task SubmitSetup(bool skip)
+        {
+            try
+            {
+                var body = skip
+                    ? Obj("skip", true)
+                    : Obj(
+                        "assistant_name", string.IsNullOrWhiteSpace(aiBox.Text) ? "마루이" : aiBox.Text.Trim(),
+                        "user_name", string.IsNullOrWhiteSpace(userBox.Text) ? "사용자" : userBox.Text.Trim(),
+                        "tone", string.IsNullOrWhiteSpace(toneBox.Text) ? "친절하고 상냥하게" : toneBox.Text.Trim());
+                await _app.Gateway.PostAsync(GatewayClient.FirstSetupPath, body);
+                _needsFirstSetup = false;
+                NoticeRequested?.Invoke("초기 설정을 저장했습니다.");
+                RenderHomeOverlay();
+            }
+            catch (Exception ex)
+            {
+                NoticeRequested?.Invoke("저장 실패: " + ex.Message);
+            }
+        }
+
+        skipBtn.Click += (_, _) => _ = SubmitSetup(true);
+        saveBtn.Click += (_, _) => _ = SubmitSetup(false);
+        row.Children.Add(skipBtn);
+        row.Children.Add(saveBtn);
+        stack.Children.Add(row);
+        card.Child = stack;
+        return card;
+    }
+
+    private void EditFavoritePrompt(int index)
+    {
+        var list = _app.Prefs.GetFavoritePrompts();
+        string initial = index >= 0 && index < list.Count ? list[index] : "";
+        var edited = PromptInputDialog("자주 쓰는 요청", "클릭 시 바로 전송할 문장을 입력하세요.", initial);
+        if (edited is null) return;
+        edited = edited.Trim();
+        if (string.IsNullOrEmpty(edited)) return;
+
+        if (index >= 0 && index < list.Count) list[index] = edited;
+        else if (list.Count < 3) list.Add(edited);
+        _app.Prefs.SetFavoritePrompts(list);
+        RenderHomeOverlay();
+    }
+
+    private void RenderOriginalTimeline()
+    {
+        double widthRatio = _app.Prefs.CardWidthPercent / 100.0;
+        double maxBubbleW = Math.Max(340, (ActualWidth > 100 ? ActualWidth - 48 : 720) * widthRatio);
+
+        foreach (var turn in _turns)
+        {
+            var container = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 14) };
+            container.Children.Add(BuildUserBubble(turn, maxBubbleW));
+            container.Children.Add(BuildAssistantArea(turn, maxBubbleW, isFollowUp: false));
+            TranscriptHost.Children.Add(container);
+        }
+    }
+
+    private void RenderIntentTimeline()
+    {
+        var t = _app.Theme.Current;
+        var dismissed = _app.Prefs.GetDismissedTurns();
+        var groups = IntentTimelineGrouper.GroupTurns(_turns, dismissed);
+        double maxW = Math.Max(340, (ActualWidth > 100 ? ActualWidth - 64 : 720) * (_app.Prefs.CardWidthPercent / 100.0));
+
+        foreach (var group in groups)
+        {
+            var tid = group.TurnId;
+            bool collapsed = _collapsedTopics.Contains(tid);
+            bool showOriginal = _expandedOriginals.Contains(tid);
+
+            var topicGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // Vertical topic rail
+            if (!collapsed)
+            {
+                var rail = new Border
+                {
+                    Width = 1.5,
+                    Background = ThemeManager.ToBrush(Core.Theme.ThemeCatalog.Blend(t.BgBase, t.Primary, 0.32)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 26, 0, 4)
+                };
+                Grid.SetColumn(rail, 0);
+                topicGrid.Children.Add(rail);
+            }
+
+            // Expand/Collapse indicator (+ / -)
+            var toggleDot = new TextBlock
+            {
+                Text = collapsed ? "＋" : "－",
+                Foreground = ThemeManager.ToBrush(t.ChipInk),
+                FontWeight = FontWeights.Bold,
+                FontSize = 13,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 8, 0, 0),
+                Cursor = Cursors.Hand
+            };
+            toggleDot.MouseLeftButtonUp += (_, _) =>
+            {
+                if (_collapsedTopics.Contains(tid)) _collapsedTopics.Remove(tid);
+                else _collapsedTopics.Add(tid);
+                RefreshView();
+            };
+            Grid.SetColumn(toggleDot, 0);
+            topicGrid.Children.Add(toggleDot);
+
+            var bodyStack = new StackPanel { Orientation = Orientation.Vertical };
+
+            // Topic Chip Card
+            var chipCard = new Border
+            {
+                CornerRadius = new CornerRadius(14),
+                Background = ThemeManager.ToBrush(t.PrimarySoft),
+                BorderBrush = ThemeManager.ToBrush(t.Border),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            var chipStack = new StackPanel();
+
+            var titleRow = new DockPanel { Cursor = Cursors.Hand };
+            var arrowText = new TextBlock
+            {
+                Text = showOriginal ? "▴" : "▾",
+                Foreground = ThemeManager.ToBrush(t.TextMuted),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 0, 0)
+            };
+            DockPanel.SetDock(arrowText, Dock.Right);
+            titleRow.Children.Add(arrowText);
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = $"{group.IconSymbol}  {group.Title}",
+                FontWeight = FontWeights.SemiBold,
+                Foreground = ThemeManager.ToBrush(t.TextMain),
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = _app.Prefs.FontSize * 0.96
+            });
+            titleRow.MouseLeftButtonUp += (_, _) =>
+            {
+                if (_expandedOriginals.Contains(tid)) _expandedOriginals.Remove(tid);
+                else _expandedOriginals.Add(tid);
+                RefreshView();
+            };
+            chipStack.Children.Add(titleRow);
+
+            var rawPrompt = Str(Child(group.RootTurn, "input"), "content");
+            if (showOriginal && !string.IsNullOrEmpty(rawPrompt))
+            {
+                chipStack.Children.Add(new TextBlock
+                {
+                    Text = rawPrompt,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = ThemeManager.ToBrush(t.TextMain),
+                    FontSize = _app.Prefs.FontSize * 0.9,
+                    Margin = new Thickness(0, 6, 0, 4)
+                });
+            }
+
+            // Bottom row: keywords on left, Copy / Resend / Edit on right
+            var metaRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+            var actionBtns = new StackPanel { Orientation = Orientation.Horizontal };
+            DockPanel.SetDock(actionBtns, Dock.Right);
+
+            var copyBtn = MakeChipAction("복사", () =>
+            {
+                try { Clipboard.SetText(rawPrompt); NoticeRequested?.Invoke("원문을 복사했습니다."); } catch { }
+            });
+            var resendBtn = MakeChipAction("다시 보내기", () =>
+            {
+                PromptBox.Text = rawPrompt;
+                PromptBox.Focus();
+                PromptBox.CaretIndex = rawPrompt.Length;
+            });
+            var editBtn = MakeChipAction("편집", () => OpenEditChipDialog(group));
+            actionBtns.Children.Add(copyBtn);
+            actionBtns.Children.Add(resendBtn);
+            actionBtns.Children.Add(editBtn);
+            metaRow.Children.Add(actionBtns);
+
+            var kwPanel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            foreach (var kw in group.Keywords)
+            {
+                kwPanel.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(999),
+                    Background = ThemeManager.ToBrush(t.BgSurface),
+                    Padding = new Thickness(7, 1, 7, 1),
+                    Margin = new Thickness(0, 0, 5, 0),
+                    Child = new TextBlock
+                    {
+                        Text = "#" + kw,
+                        FontSize = 11,
+                        Foreground = ThemeManager.ToBrush(t.ChipInk),
+                        FontWeight = FontWeights.SemiBold
+                    }
+                });
+            }
+            metaRow.Children.Add(kwPanel);
+            chipStack.Children.Add(metaRow);
+            chipCard.Child = chipStack;
+            bodyStack.Children.Add(chipCard);
+
+            if (!collapsed)
+            {
+                // Root turn failure or answer
+                if (IntentTimelineGrouper.IsFailed(group.RootTurn))
+                    bodyStack.Children.Add(BuildFailureBar(group.RootTurn));
+                else
+                    bodyStack.Children.Add(BuildAssistantArea(group.RootTurn, maxW, isFollowUp: false));
+
+                // Follow-up turns under this topic
+                foreach (var fu in group.FollowUps)
+                {
+                    var fuText = Str(Child(fu, "input"), "content");
+                    var fuHeader = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 2) };
+                    fuHeader.Children.Add(new Border
+                    {
+                        CornerRadius = new CornerRadius(6),
+                        Background = ThemeManager.ToBrush(t.BgSubtle),
+                        Padding = new Thickness(6, 1, 6, 1),
+                        Margin = new Thickness(0, 0, 6, 0),
+                        Child = new TextBlock { Text = "나", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted) }
+                    });
+                    fuHeader.Children.Add(new TextBlock
+                    {
+                        Text = fuText,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = ThemeManager.ToBrush(t.TextMain),
+                        FontSize = _app.Prefs.FontSize * 0.94
+                    });
+                    bodyStack.Children.Add(fuHeader);
+
+                    if (IntentTimelineGrouper.IsFailed(fu))
+                        bodyStack.Children.Add(BuildFailureBar(fu));
+                    else
+                        bodyStack.Children.Add(BuildAssistantArea(fu, maxW, isFollowUp: true));
+                }
+
+                // Thin 1-line follow-up composer that expands on focus
+                bodyStack.Children.Add(BuildFollowUpComposer(tid));
+            }
+
+            Grid.SetColumn(bodyStack, 1);
+            topicGrid.Children.Add(bodyStack);
+            TranscriptHost.Children.Add(topicGrid);
+        }
+    }
+
+    private UIElement BuildFollowUpComposer(string parentTurnId)
+    {
+        var t = _app.Theme.Current;
+        var border = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            BorderBrush = ThemeManager.ToBrush(t.Border),
+            BorderThickness = new Thickness(1),
+            Background = ThemeManager.ToBrush(t.BgSurface),
+            Padding = new Thickness(8, 4, 6, 4),
+            Margin = new Thickness(0, 8, 0, 2)
+        };
+        var dock = new DockPanel();
+        var sendBtn = new Button
+        {
+            Content = "보내기",
+            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+            Visibility = _followUpDrafts.ContainsKey(parentTurnId) ? Visibility.Visible : Visibility.Collapsed,
+            Padding = new Thickness(6, 2, 6, 2)
+        };
+        DockPanel.SetDock(sendBtn, Dock.Right);
+
+        var box = new TextBox
+        {
+            Text = _followUpDrafts.TryGetValue(parentTurnId, out var draft) ? draft : "",
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            Foreground = ThemeManager.ToBrush(t.TextMain),
+            FontFamily = _app.Theme.CurrentFont,
+            FontSize = Math.Max(12.5, _app.Prefs.FontSize * 0.9),
+            TextWrapping = TextWrapping.Wrap,
+            AcceptsReturn = true,
+            MinHeight = 24,
+            MaxHeight = 110,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        box.GotFocus += (_, _) =>
+        {
+            box.MinHeight = 46;
+            sendBtn.Visibility = Visibility.Visible;
+        };
+        box.TextChanged += (_, _) =>
+        {
+            if (string.IsNullOrEmpty(box.Text)) _followUpDrafts.Remove(parentTurnId);
+            else _followUpDrafts[parentTurnId] = box.Text;
+        };
+        box.PreviewKeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+            {
+                e.Handled = true;
+                var txt = box.Text.Trim();
+                if (!string.IsNullOrEmpty(txt))
+                {
+                    _followUpDrafts.Remove(parentTurnId);
+                    box.Clear();
+                    await SendMessageAsync(txt, parentTurnId);
+                }
+            }
+        };
+        sendBtn.Click += async (_, _) =>
+        {
+            var txt = box.Text.Trim();
+            if (string.IsNullOrEmpty(txt)) return;
+            _followUpDrafts.Remove(parentTurnId);
+            box.Clear();
+            await SendMessageAsync(txt, parentTurnId);
+        };
+
+        dock.Children.Add(sendBtn);
+        dock.Children.Add(box);
+        border.Child = dock;
+        return border;
+    }
+
+    private UIElement BuildFailureBar(JsonObject turn)
+    {
+        var t = _app.Theme.Current;
+        var tid = Str(turn, "turn_id");
+        var dock = new DockPanel { Margin = new Thickness(0, 4, 0, 6) };
+        var btns = new StackPanel { Orientation = Orientation.Horizontal };
+        DockPanel.SetDock(btns, Dock.Right);
+
+        var retry = new Button { Content = "재시도", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        retry.Click += async (_, _) =>
+        {
+            if (MessageBox.Show("이미 실행된 작업이 있는지 확인하세요. 원래 요청을 다시 보낼까요?", "재시도", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{tid}/retry");
+                    await OpenSessionAsync(CurrentSessionId);
+                }
+                catch (Exception ex) { NoticeRequested?.Invoke("재시도 실패: " + ex.Message); }
+            }
+        };
+        var del = new Button
+        {
+            Content = "삭제",
+            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+            Foreground = ThemeManager.ToBrush(t.Danger)
+        };
+        del.Click += (_, _) => DismissFailedTurn(tid);
+        btns.Children.Add(retry);
+        btns.Children.Add(del);
+        dock.Children.Add(btns);
+        dock.Children.Add(new TextBlock
+        {
+            Text = IntentTimelineGrouper.FailureReason(turn),
+            Foreground = ThemeManager.ToBrush(Str(turn, "status") == "failed" ? t.Danger : t.TextMuted),
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return dock;
+    }
+
+    private void DismissFailedTurn(string turnId)
+    {
+        _lastDismissedTurnId = turnId;
+        _app.Prefs.SetDismissedTurn(turnId, true);
+        RefreshView();
+
+        UndoBanner.Visibility = Visibility.Visible;
+        _undoTimer?.Stop();
+        _undoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _undoTimer.Tick += (_, _) =>
+        {
+            _undoTimer.Stop();
+            UndoBanner.Visibility = Visibility.Collapsed;
+            _lastDismissedTurnId = null;
+        };
+        _undoTimer.Start();
+    }
+
+    private void UndoBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _undoTimer?.Stop();
+        UndoBanner.Visibility = Visibility.Collapsed;
+        if (!string.IsNullOrEmpty(_lastDismissedTurnId))
+        {
+            _app.Prefs.SetDismissedTurn(_lastDismissedTurnId, false);
+            _lastDismissedTurnId = null;
+            RefreshView();
+        }
+    }
+
+    private void OpenEditChipDialog(IntentTopicGroup group)
+    {
+        var t = _app.Theme.Current;
+        var win = new Window
+        {
+            Title = "요청 칩 편집",
+            Width = 440,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this),
+            Background = ThemeManager.ToBrush(t.BgBase)
+        };
+        var root = new StackPanel { Margin = new Thickness(18) };
+        var previewText = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = ThemeManager.ToBrush(t.TextMain), TextWrapping = TextWrapping.Wrap };
+        var previewCard = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Background = ThemeManager.ToBrush(t.PrimarySoft),
+            Padding = new Thickness(12, 8, 12, 8),
+            Margin = new Thickness(0, 0, 0, 12),
+            Child = previewText
+        };
+        var titleBox = new TextBox { Text = group.Title, MaxLength = 60, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
+        var kwBox = new TextBox { Text = string.Join(", ", group.Keywords), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 2, 0, 8) };
+        var countLabel = new TextBlock { FontSize = 11.5, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 0, 0, 12) };
+
+        void UpdatePreview()
+        {
+            var kws = kwBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).Take(2).ToList();
+            previewText.Text = $"{group.IconSymbol}  {titleBox.Text.Trim()}  " + string.Join(" ", kws.Select(k => "#" + k));
+            countLabel.Text = $"제목 {titleBox.Text.Trim().Length}/60 · 키워드 {kws.Count}/2";
+        }
+        titleBox.TextChanged += (_, _) => UpdatePreview();
+        kwBox.TextChanged += (_, _) => UpdatePreview();
+        UpdatePreview();
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var restoreBtn = new Button { Content = "원문 복원", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        var cancelBtn = new Button { Content = "취소", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        var saveBtn = new Button { Content = "저장", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+
+        restoreBtn.Click += (_, _) =>
+        {
+            titleBox.Text = group.Title;
+            kwBox.Text = string.Join(", ", group.Keywords);
+        };
+        cancelBtn.Click += (_, _) => win.Close();
+        saveBtn.Click += async (_, _) =>
+        {
+            var kws = kwBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
+            var payload = IntentTimelineGrouper.BuildEditChipPayload(titleBox.Text, kws);
+            try
+            {
+                await _app.Gateway.PatchAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{group.TurnId}/intent-chip", payload);
+                win.Close();
+                await OpenSessionAsync(CurrentSessionId);
+            }
+            catch (Exception ex)
+            {
+                NoticeRequested?.Invoke("칩 편집 저장 실패: " + ex.Message);
+            }
+        };
+
+        actions.Children.Add(restoreBtn);
+        actions.Children.Add(cancelBtn);
+        actions.Children.Add(saveBtn);
+
+        root.Children.Add(previewCard);
+        root.Children.Add(new TextBlock { Text = "제목", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        root.Children.Add(titleBox);
+        root.Children.Add(new TextBlock { Text = "키워드 (쉼표로 구분, 최대 2개)", FontSize = 12, Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        root.Children.Add(kwBox);
+        root.Children.Add(countLabel);
+        root.Children.Add(actions);
+        win.Content = root;
+        win.ShowDialog();
+    }
+
+    private UIElement BuildUserBubble(JsonObject turn, double maxWidth)
+    {
+        var t = _app.Theme.Current;
+        var input = Child(turn, "input");
+        var text = Str(input, "content");
+        bool isPeer = Bool(input, "is_peer") || Bool(turn, "from_peer");
+
+        var wrap = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = isPeer ? HorizontalAlignment.Left : HorizontalAlignment.Right,
+            MaxWidth = maxWidth,
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+
+        var bubble = new Border
+        {
+            CornerRadius = isPeer ? new CornerRadius(16, 16, 16, 4) : new CornerRadius(16, 16, 4, 16),
+            Background = ThemeManager.ToBrush(isPeer ? t.BgSubtle : t.PrimarySoft),
+            BorderBrush = ThemeManager.ToBrush(t.Border),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(13, 9, 13, 9),
+            Child = new TextBlock
+            {
+                Text = text,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = ThemeManager.ToBrush(t.TextMain),
+                FontFamily = _app.Theme.CurrentFont,
+                FontSize = _app.Prefs.FontSize
+            }
+        };
+        wrap.Children.Add(bubble);
+
+        // Render attached user images below bubble at half max width
+        var userImages = Rows(input, "images");
+        foreach (var img in userImages)
+            wrap.Children.Add(BuildImageThumbnail(img, maxWidth * 0.5));
+
+        return wrap;
+    }
+
+    private UIElement BuildAssistantArea(JsonObject turn, double maxWidth, bool isFollowUp)
+    {
+        var t = _app.Theme.Current;
+        var tid = Str(turn, "turn_id");
+        var stack = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxWidth = maxWidth,
+            Margin = new Thickness(0, 2, 0, 4)
+        };
+
+        bool running = IsRunning(turn);
+        var output = Child(turn, "output");
+        var assistantText = Str(output, "content");
+        if (string.IsNullOrEmpty(assistantText) && _streamPartials.TryGetValue(tid, out var sb))
+            assistantText = sb.ToString();
+
+        // Work summary + expandable Work History + Token Usage pill
+        var usage = Child(turn, "usage");
+        var tokenSummary = FormatTokenSummary(usage);
+        var workItems = _workHistoryByTurn.TryGetValue(tid, out var wh) ? wh : ExtractStoredWorkHistory(turn);
+
+        if (running || workItems.Count > 0 || !string.IsNullOrEmpty(tokenSummary))
+        {
+            var summaryRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            if (running)
+            {
+                summaryRow.Children.Add(new TextBlock
+                {
+                    Text = "⏳ 작업 진행 중…",
+                    Foreground = ThemeManager.ToBrush(t.Primary),
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = Math.Max(11.5, _app.Prefs.FontSize * 0.84),
+                    Margin = new Thickness(0, 0, 10, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                var cancelBtn = new Button
+                {
+                    Content = "중지",
+                    Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+                    Foreground = ThemeManager.ToBrush(t.Danger),
+                    FontSize = Math.Max(11.5, _app.Prefs.FontSize * 0.82),
+                    Padding = new Thickness(4, 1, 4, 1)
+                };
+                cancelBtn.Click += async (_, _) =>
+                {
+                    try { await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{tid}/cancel"); }
+                    catch { }
+                };
+                summaryRow.Children.Add(cancelBtn);
+            }
+            else if (workItems.Count > 0)
+            {
+                summaryRow.Children.Add(new TextBlock
+                {
+                    Text = "✓ 작업 · 완료",
+                    Foreground = ThemeManager.ToBrush(t.TextMuted),
+                    FontSize = Math.Max(11.5, _app.Prefs.FontSize * 0.84),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+
+            StackPanel? historyBox = null;
+            if (workItems.Count > 0)
+            {
+                historyBox = new StackPanel
+                {
+                    Visibility = Visibility.Collapsed,
+                    Margin = new Thickness(6, 2, 0, 6)
+                };
+                foreach (var entry in workItems)
+                {
+                    historyBox.Children.Add(new TextBlock
+                    {
+                        Text = "• " + entry,
+                        Foreground = ThemeManager.ToBrush(t.TextMuted),
+                        FontSize = Math.Max(11.5, _app.Prefs.FontSize * 0.82),
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 1, 0, 1)
+                    });
+                }
+                var historyToggle = new Button
+                {
+                    Content = $"작업 내역 {workItems.Count}건 ›",
+                    Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+                    FontSize = Math.Max(11.5, _app.Prefs.FontSize * 0.82),
+                    Padding = new Thickness(4, 1, 6, 1)
+                };
+                historyToggle.Click += (_, _) =>
+                {
+                    historyBox.Visibility = historyBox.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                };
+                summaryRow.Children.Add(historyToggle);
+            }
+
+            if (!string.IsNullOrEmpty(tokenSummary))
+            {
+                var tokBtn = new Button
+                {
+                    Content = tokenSummary,
+                    Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+                    Foreground = ThemeManager.ToBrush(t.TextMuted),
+                    FontSize = Math.Max(11, _app.Prefs.FontSize * 0.78),
+                    Padding = new Thickness(4, 1, 4, 1)
+                };
+                tokBtn.Click += (_, _) => ShowTokenDetailsDialog(turn, usage);
+                summaryRow.Children.Add(tokBtn);
+            }
+
+            stack.Children.Add(summaryRow);
+            if (historyBox is not null) stack.Children.Add(historyBox);
+        }
+
+        // Markdown answer body
+        if (!string.IsNullOrWhiteSpace(assistantText))
+        {
+            var md = new MarkdownView(_app.Theme);
+            md.Render(assistantText);
+            stack.Children.Add(md);
+        }
+
+        // Artifacts (HTML Visualization Cards, Videos, Audios, Images, Files)
+        var artifacts = Rows(output, "artifacts");
+        var downloadFiles = artifacts.Where(a => Str(a, "preview") != "html").ToList();
+        foreach (var art in artifacts)
+        {
+            var previewKind = Str(art, "preview");
+            if (previewKind == "html")
+            {
+                var htmlCard = new HtmlCardControl(_app.Gateway, _app.Theme, art, downloadFiles);
+                htmlCard.NoticeRequested += msg => NoticeRequested?.Invoke(msg);
+                _disposableCards.Add(htmlCard);
+                stack.Children.Add(htmlCard);
+            }
+            else if (previewKind is "video" or "audio")
+            {
+                var player = new VideoPlayerControl(_app.Gateway, _app.Theme, art);
+                _disposableCards.Add(player);
+                stack.Children.Add(player);
+            }
+            else if (previewKind == "live")
+            {
+                var live = new LiveFrameControl(_app.Gateway, _app.Theme, Str(art, "url"), Str(art, "name", "실시간 화면"));
+                _disposableCards.Add(live);
+                stack.Children.Add(live);
+            }
+            else if (previewKind == "image")
+            {
+                stack.Children.Add(BuildImageThumbnail(art, maxWidth * 0.65));
+            }
+        }
+
+        foreach (var img in Rows(output, "images"))
+            stack.Children.Add(BuildImageThumbnail(img, maxWidth * 0.65));
+
+        // Approval cards
+        foreach (var appr in Rows(turn, "approvals"))
+        {
+            stack.Children.Add(new ApprovalCardControl(
+                _app.Gateway, _app.Theme, CurrentSessionId, turn, appr,
+                msg => NoticeRequested?.Invoke(msg),
+                () => _ = OpenSessionAsync(CurrentSessionId)));
+        }
+
+        // Secure Input cards (with CaptureGuard!)
+        var sec = Child(turn, "secure_input");
+        if (sec.Count > 0 && Str(sec, "status", "pending") == "pending")
+        {
+            stack.Children.Add(new SecureInputControl(
+                _app.Gateway, _app.Theme, CurrentSessionId, tid, sec,
+                msg => NoticeRequested?.Invoke(msg),
+                () => _ = OpenSessionAsync(CurrentSessionId)));
+        }
+
+        // Clarification inline form
+        var clar = Child(turn, "clarification");
+        if (clar.Count > 0 && Str(clar, "status", "pending") == "pending")
+        {
+            stack.Children.Add(new ClarificationControl(
+                _app.Theme, clar,
+                reply => _ = SendMessageAsync(reply, intentParent: null, replyToClarification: tid)));
+        }
+
+        // Schedule cards
+        foreach (var sched in Rows(turn, "schedules"))
+        {
+            stack.Children.Add(new ScheduleCardControl(
+                _app.Gateway, _app.Theme, CurrentSessionId, sched,
+                msg => NoticeRequested?.Invoke(msg),
+                () => _ = OpenSessionAsync(CurrentSessionId)));
+        }
+
+        // Footer: timestamp + Copy button (clean, no border)
+        if (!running && !string.IsNullOrWhiteSpace(assistantText))
+        {
+            var footer = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            var created = Str(turn, "created_at", Str(turn, "completed_at"));
+            if (!string.IsNullOrEmpty(created))
+            {
+                footer.Children.Add(new TextBlock
+                {
+                    Text = FormatShortTime(created),
+                    Foreground = ThemeManager.ToBrush(t.TextMuted),
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 8, 0)
+                });
+            }
+            var copyAns = new Button
+            {
+                Content = "복사",
+                Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+                Foreground = ThemeManager.ToBrush(t.TextMuted),
+                FontSize = 11.5,
+                Padding = new Thickness(4, 1, 4, 1)
+            };
+            copyAns.Click += (_, _) =>
+            {
+                try { Clipboard.SetText(assistantText); NoticeRequested?.Invoke("답변을 복사했습니다."); } catch { }
+            };
+            footer.Children.Add(copyAns);
+            stack.Children.Add(footer);
+        }
+
+        return stack;
+    }
+
+    private UIElement BuildImageThumbnail(JsonObject file, double maxWidth)
+    {
+        var t = _app.Theme.Current;
+        var path = Str(file, "url");
+        var name = Str(file, "name", "사진");
+        bool isArtifact = path.Contains("/artifacts/", StringComparison.Ordinal);
+        string thumbUrl = path + (isArtifact ? "?preview=true&thumb=true" : "?thumb=true");
+        string fullUrl = path + (isArtifact ? "?preview=true" : "");
+        string origUrl = path + (isArtifact ? "?original_image=true" : "");
+
+        var img = new Image { MaxWidth = Math.Max(140, maxWidth), MaxHeight = 280, Stretch = Stretch.Uniform, Cursor = Cursors.Hand };
+        var border = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            BorderBrush = ThemeManager.ToBrush(t.Border),
+            BorderThickness = new Thickness(1),
+            Background = ThemeManager.ToBrush(t.BgSubtle),
+            Padding = new Thickness(4),
+            Margin = new Thickness(0, 6, 0, 4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = img
+        };
+
+        if (!string.IsNullOrEmpty(path))
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var cached = _app.ImageCache.Read(ImageDiskCache.BucketThumbs, thumbUrl);
+                    if (cached is null)
+                    {
+                        cached = await _app.Gateway.DownloadBytesAsync(thumbUrl);
+                        _app.ImageCache.Write(ImageDiskCache.BucketThumbs, thumbUrl, cached, ImageDiskCache.ThumbsLimitBytes);
+                    }
+                    var bmp = MediaHelper.DecodeWpfBitmap(cached, 640);
+                    await Dispatcher.BeginInvoke(() => img.Source = bmp);
+                }
+                catch { }
+            });
+
+            img.MouseLeftButtonUp += (_, _) =>
+            {
+                var viewer = new MediaViewerWindow(_app.Gateway, _app.ImageCache, _app.Theme, fullUrl, origUrl, name)
+                {
+                    Owner = Window.GetWindow(this)
+                };
+                viewer.Show();
+            };
+        }
+
+        return border;
+    }
+
+    private void ShowTokenDetailsDialog(JsonObject turn, JsonObject usage)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"모델: {Str(turn, "model", Str(_currentSession, "model", "-"))}");
+        sb.AppendLine($"입력 토큰: {Long(usage, "input_tokens"):N0}");
+        sb.AppendLine($"출력 토큰: {Long(usage, "output_tokens"):N0}");
+        long cached = Long(usage, "cached_input_tokens", -1);
+        sb.AppendLine(cached >= 0 ? $"캐시 입력: {cached:N0}" : "캐시 입력: 미집계");
+        sb.AppendLine($"총 토큰: {Long(usage, "total_tokens", Long(usage, "input_tokens") + Long(usage, "output_tokens")):N0}");
+        MessageBox.Show(sb.ToString(), "토큰 사용량 상세", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    public async Task SendMessageAsync(string text, string? intentParent, string? replyToClarification = null)
+    {
+        text = text.Trim();
+        if (string.IsNullOrEmpty(text) && _pendingFiles.Count == 0) return;
+
+        // Handle slash commands (/status, /usage)
+        if (text == "/status")
+        {
+            await ExecuteStatusCommandAsync();
+            return;
+        }
+        if (text == "/usage")
+        {
+            await ExecuteUsageCommandAsync();
+            return;
+        }
+
+        if (_sending)
+        {
+            _queuedMessages.Enqueue((text, new List<LocalAttachment>(_pendingFiles), intentParent));
+            _pendingFiles.Clear();
+            RenderPendingFiles();
+            RenderQueue();
+            return;
+        }
+
+        _sending = true;
+        var filesToSend = new List<LocalAttachment>(_pendingFiles);
+        _pendingFiles.Clear();
+        RenderPendingFiles();
+        SetComposerStatus("전송 중…");
+
+        try
+        {
+            JsonObject session = _currentSession;
+            bool isNew = string.IsNullOrEmpty(CurrentSessionId);
+            if (isNew)
+            {
+                var createBody = Obj(
+                    "backend", Str(_selectedModel, "backend", "codex"),
+                    "model", Str(_selectedModel, "id"),
+                    "reasoning", _selectedReasoning);
+                session = await _app.Gateway.PostAsync(GatewayClient.SessionsPath, createBody, Uid());
+                _currentSession = session;
+                SessionsListRefreshRequested?.Invoke();
+                SessionChanged?.Invoke(CurrentSessionId);
+            }
+            else if (Str(session, "status") is "expired" or "closed")
+            {
+                session = await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/resume");
+                _currentSession = session;
+            }
+
+            string sessionPath = $"{GatewayClient.SessionsPath}/{CurrentSessionId}";
+            bool isShared = session["shared"] is JsonObject;
+            bool useSilent = isShared && _silentMode && replyToClarification is null;
+            var payload = Obj(
+                "message", text,
+                "async", true,
+                "plan_mode", !useSilent && _planMode);
+            if (useSilent) payload["silent"] = true;
+            if (_app.Prefs.ChatStyle == "intent") payload["show_intent"] = true;
+            if (!string.IsNullOrEmpty(intentParent)) payload["intent_parent"] = intentParent;
+            if (isNew) payload["auto_title"] = true;
+            if (!string.IsNullOrEmpty(replyToClarification)) payload["reply_to_clarification"] = replyToClarification;
+
+            var turn = await _app.Gateway.PostChatAsync(sessionPath, payload, filesToSend, Uid());
+            if (turn["input"] is not JsonObject)
+                turn["input"] = Obj("content", text);
+
+            _turns.Add(turn);
+            RefreshView();
+            ScrollToBottom();
+            SetComposerStatus("");
+            SessionsListRefreshRequested?.Invoke();
+
+            var tid = Str(turn, "turn_id");
+            if (!string.IsNullOrEmpty(tid) && IsRunning(turn))
+                StartTurnWatcher(tid);
+        }
+        catch (Exception ex)
+        {
+            SetComposerStatus("전송 실패: " + ex.Message);
+            NoticeRequested?.Invoke("전송 실패: " + ex.Message);
+        }
+        finally
+        {
+            _sending = false;
+            if (_queuedMessages.Count > 0)
+            {
+                var next = _queuedMessages.Dequeue();
+                _pendingFiles.AddRange(next.Files);
+                RenderQueue();
+                _ = SendMessageAsync(next.Text, next.IntentParent);
+            }
+        }
+    }
+
+    private void StartTurnWatcher(string turnId)
+    {
+        if (string.IsNullOrEmpty(turnId) || _activeStreams.ContainsKey(turnId)) return;
+        var cts = new CancellationTokenSource();
+        _activeStreams[turnId] = cts;
+        var partial = new StringBuilder();
+        _streamPartials[turnId] = partial;
+        string turnPath = $"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{turnId}";
+
+        _ = Task.Run(async () =>
+        {
+            long cursor = 0;
+            try
+            {
+                cursor = await _app.Gateway.StreamEventsAsync(turnPath, cursor, async (_, type, raw) =>
+                {
+                    if (cts.IsCancellationRequested) return false;
+                    var data = ParseObject(raw);
+                    if (type is "delta" or "output.delta" or "text.delta")
+                    {
+                        var chunk = Str(data, "delta", Str(data, "text", Str(data, "content")));
+                        if (!string.IsNullOrEmpty(chunk))
+                        {
+                            partial.Append(chunk);
+                            await Dispatcher.BeginInvoke(() =>
+                            {
+                                RefreshView();
+                                ScrollToBottom();
+                            });
+                        }
+                    }
+                    else if (type == "work.history")
+                    {
+                        var items = Rows(data, "items").Select(r => Str(r, "summary", Str(r, "title", Str(r, "label")))).Where(s => s.Length > 0).ToList();
+                        _workHistoryByTurn[turnId] = items;
+                        await Dispatcher.BeginInvoke(RefreshView);
+                    }
+                    else if (type is "completed" or "failed" or "cancelled" or "turn.completed" or "approval.required")
+                    {
+                        await Dispatcher.BeginInvoke(async () => await OpenSessionAsync(CurrentSessionId));
+                        if (type != "approval.required") return false;
+                    }
+                    return true;
+                }, cts.Token);
+            }
+            catch
+            {
+                // Fall back to refreshing turn state once on stream disconnect
+                if (!cts.IsCancellationRequested)
+                    await Dispatcher.BeginInvoke(async () => await OpenSessionAsync(CurrentSessionId));
+            }
+            finally
+            {
+                _activeStreams.Remove(turnId);
+                _streamPartials.Remove(turnId);
+            }
+        });
+    }
+
+    private async Task ExecuteStatusCommandAsync()
+    {
+        if (string.IsNullOrEmpty(CurrentSessionId))
+        {
+            NoticeRequested?.Invoke("열려 있는 세션이 없습니다.");
+            return;
+        }
+        try
+        {
+            var s = await _app.Gateway.GetAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}");
+            var usage = Child(s, "usage");
+            var msg = $"세션 ID: {CurrentSessionId}\n상태: {Str(s, "status", "active")}\n모델: {Str(s, "model", "-")}\n추론 수준: {Str(s, "reasoning_effort", "-")}\n토큰: {FormatTokenSummary(usage)}";
+            MessageBox.Show(msg, "/status · 세션 정보", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { NoticeRequested?.Invoke("상태 조회 실패: " + ex.Message); }
+    }
+
+    private async Task ExecuteUsageCommandAsync()
+    {
+        if (!_usageAllowed)
+        {
+            NoticeRequested?.Invoke("현재 키에서는 /usage 한도 조회를 지원하지 않습니다.");
+            return;
+        }
+        try
+        {
+            var data = await _app.Gateway.GetAsync("/v1/backend-usage");
+            MessageBox.Show(data.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), "/usage · 모델 한도", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { NoticeRequested?.Invoke("한도 조회 실패: " + ex.Message); }
+    }
+
+    private void PromptBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            var clipImg = MediaHelper.TryPrepareClipboardImage();
+            if (clipImg is not null)
+            {
+                e.Handled = true;
+                AddPreparedAttachment(clipImg);
+                return;
+            }
+        }
+        if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+        {
+            e.Handled = true;
+            var text = PromptBox.Text;
+            PromptBox.Clear();
+            SlashCommandMenu.Visibility = Visibility.Collapsed;
+            _ = SendMessageAsync(text, intentParent: null);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            SlashCommandMenu.Visibility = Visibility.Collapsed;
+            AttachMenuBorder.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void PromptBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var txt = PromptBox.Text.TrimStart();
+        if (txt.StartsWith('/') && !txt.Contains(' '))
+        {
+            SlashCommandList.Children.Clear();
+            var cmds = new List<(string Cmd, string Desc)> { ("/status", "현재 세션 상태와 토큰 사용량 확인") };
+            if (_usageAllowed) cmds.Add(("/usage", "모델 사용량 및 한도 확인"));
+            foreach (var c in cmds.Where(x => x.Cmd.StartsWith(txt, StringComparison.OrdinalIgnoreCase)))
+            {
+                var btn = new Button
+                {
+                    Content = $"{c.Cmd}  —  {c.Desc}",
+                    Style = (Style)Application.Current.FindResource("TrayMenuItemStyle")
+                };
+                btn.Click += async (_, _) =>
+                {
+                    PromptBox.Clear();
+                    SlashCommandMenu.Visibility = Visibility.Collapsed;
+                    await SendMessageAsync(c.Cmd, null);
+                };
+                SlashCommandList.Children.Add(btn);
+            }
+            SlashCommandMenu.Visibility = SlashCommandList.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else
+        {
+            SlashCommandMenu.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void SendBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var text = PromptBox.Text;
+        PromptBox.Clear();
+        SlashCommandMenu.Visibility = Visibility.Collapsed;
+        _ = SendMessageAsync(text, intentParent: null);
+    }
+
+    private void AttachBtn_Click(object sender, RoutedEventArgs e)
+    {
+        AttachMenuBorder.Visibility = AttachMenuBorder.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void AttachPhoto_Click(object sender, RoutedEventArgs e)
+    {
+        AttachMenuBorder.Visibility = Visibility.Collapsed;
+        AddLocalFiles(MediaHelper.PickFiles(photosOnly: true), asPhoto: true);
+    }
+
+    private void AttachFile_Click(object sender, RoutedEventArgs e)
+    {
+        AttachMenuBorder.Visibility = Visibility.Collapsed;
+        AddLocalFiles(MediaHelper.PickFiles(photosOnly: false), asPhoto: false);
+    }
+
+    private void AddLocalFiles(string[] paths, bool asPhoto)
+    {
+        foreach (var path in paths)
+        {
+            try
+            {
+                var att = MediaHelper.PrepareAttachment(path, asPhoto);
+                AddPreparedAttachment(att);
+            }
+            catch (Exception ex)
+            {
+                NoticeRequested?.Invoke("첨부 실패: " + ex.Message);
+            }
+        }
+    }
+
+    private void AddPreparedAttachment(LocalAttachment att)
+    {
+        long total = _pendingFiles.Sum(f => f.EffectiveBytes) + att.EffectiveBytes;
+        if (total > ((long)_attachmentLimitMib << 20))
+        {
+            NoticeRequested?.Invoke($"메시지당 첨부 총용량은 {_attachmentLimitMib} MB입니다.");
+            return;
+        }
+        _pendingFiles.Add(att);
+        RenderPendingFiles();
+    }
+
+    private void RenderPendingFiles()
+    {
+        AttachmentsHost.Children.Clear();
+        var t = _app.Theme.Current;
+        for (int i = 0; i < _pendingFiles.Count; i++)
+        {
+            int idx = i;
+            var f = _pendingFiles[i];
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock
+            {
+                Text = $"{f.Name} ({FormatBytes(f.EffectiveBytes)})",
+                Foreground = ThemeManager.ToBrush(t.TextMain),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var rm = new Button
+            {
+                Content = "✕",
+                Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+                FontSize = 11,
+                Padding = new Thickness(6, 0, 2, 0)
+            };
+            rm.Click += (_, _) => { _pendingFiles.RemoveAt(idx); RenderPendingFiles(); };
+            row.Children.Add(rm);
+            AttachmentsHost.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(999),
+                Background = ThemeManager.ToBrush(t.BgSubtle),
+                BorderBrush = ThemeManager.ToBrush(t.Border),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 4, 8, 4),
+                Margin = new Thickness(0, 0, 6, 4),
+                Child = row
+            });
+        }
+    }
+
+    private void RenderQueue()
+    {
+        QueueHost.Children.Clear();
+        var t = _app.Theme.Current;
+        int n = 1;
+        foreach (var q in _queuedMessages)
+        {
+            QueueHost.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(12),
+                Background = ThemeManager.ToBrush(t.BgSurface),
+                BorderBrush = ThemeManager.ToBrush(t.Border),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 0, 0, 4),
+                Child = new TextBlock
+                {
+                    Text = $"대기 {n++} · {q.Text}",
+                    Foreground = ThemeManager.ToBrush(t.TextMuted),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                }
+            });
+        }
+    }
+
+    private void PlanBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _planMode = !_planMode;
+        var t = _app.Theme.Current;
+        PlanBtn.Foreground = ThemeManager.ToBrush(_planMode ? t.Primary : t.TextMuted);
+    }
+
+    private void SilentBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _silentMode = !_silentMode;
+        UpdateSilentStyle();
+    }
+
+    private void UpdateSilentStyle()
+    {
+        var t = _app.Theme.Current;
+        SilentBtn.Background = ThemeManager.ToBrush(_silentMode ? t.SecondarySoft : Core.Theme.RgbColor.Parse("#FFFFFF").WithAlpha(0));
+        SilentBtn.Foreground = ThemeManager.ToBrush(_silentMode ? t.SecondarySoftReadable : t.TextMuted);
+    }
+
+    private void ModelBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_availableModels.Count == 0) return;
+        var menu = new ContextMenu();
+        foreach (var m in _availableModels)
+        {
+            var id = Str(m, "id");
+            var label = Str(m, "label", id);
+            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = Str(_selectedModel, "id") == id };
+            item.Click += (_, _) =>
+            {
+                _selectedModel = m;
+                UpdateModelButtonLabel();
+            };
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        foreach (var effort in new[] { "low", "medium", "high", "xhigh" })
+        {
+            var effItem = new MenuItem { Header = $"추론 수준: {effort}", IsCheckable = true, IsChecked = _selectedReasoning == effort };
+            effItem.Click += (_, _) =>
+            {
+                _selectedReasoning = effort;
+                UpdateModelButtonLabel();
+            };
+            menu.Items.Add(effItem);
+        }
+        menu.PlacementTarget = ModelBtn;
+        menu.IsOpen = true;
+    }
+
+    private void UpdateModelButtonLabel()
+    {
+        var name = Str(_selectedModel, "label", Str(_selectedModel, "id", "모델 선택"));
+        var eff = string.IsNullOrEmpty(_selectedReasoning) ? "" : $" · {_selectedReasoning}";
+        ModelBtn.Content = $"{name}{eff} ▾";
+    }
+
+    private void NewTopicFab_Click(object sender, RoutedEventArgs e)
+    {
+        PromptBox.Focus();
+    }
+
+    private Button MakeChipAction(string text, Action onClick)
+    {
+        var btn = new Button
+        {
+            Content = text,
+            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
+            FontSize = 11.5,
+            Padding = new Thickness(6, 2, 6, 2)
+        };
+        btn.Click += (_, _) => onClick();
+        return btn;
+    }
+
+    private static List<string> ExtractStoredWorkHistory(JsonObject turn)
+    {
+        var list = new List<string>();
+        foreach (var item in Rows(turn, "work_history"))
+        {
+            var summary = Str(item, "summary", Str(item, "title", Str(item, "label")));
+            if (!string.IsNullOrEmpty(summary)) list.Add(summary);
+        }
+        return list;
+    }
+
+    private static string FormatShortTime(string iso)
+    {
+        if (DateTimeOffset.TryParse(iso, out var dto))
+            return dto.ToLocalTime().ToString("HH:mm");
+        return iso;
+    }
+
+    private void SetComposerStatus(string text)
+    {
+        ComposerStatus.Text = text;
+        ComposerStatus.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ScrollToBottom()
+    {
+        Dispatcher.BeginInvoke(() => ChatScroll.ScrollToEnd(), DispatcherPriority.Loaded);
+    }
+
+    private void StopAllStreams()
+    {
+        foreach (var cts in _activeStreams.Values)
+        {
+            try { cts.Cancel(); cts.Dispose(); } catch { }
+        }
+        _activeStreams.Clear();
+        _streamPartials.Clear();
+    }
+
+    private void DisposeCards()
+    {
+        foreach (var d in _disposableCards)
+        {
+            try { d.Dispose(); } catch { }
+        }
+        _disposableCards.Clear();
+    }
+
+    private string? PromptInputDialog(string title, string description, string initial)
+    {
+        var t = _app.Theme.Current;
+        string? result = null;
+        var win = new Window
+        {
+            Title = title,
+            Width = 400,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this),
+            Background = ThemeManager.ToBrush(t.BgBase)
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = description, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap });
+        var tb = new TextBox { Text = initial, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 12) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = new Button { Content = "취소", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        var ok = new Button { Content = "저장", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        cancel.Click += (_, _) => win.Close();
+        ok.Click += (_, _) => { result = tb.Text; win.Close(); };
+        row.Children.Add(cancel);
+        row.Children.Add(ok);
+        panel.Children.Add(tb);
+        panel.Children.Add(row);
+        win.Content = panel;
+        win.ShowDialog();
+        return result;
+    }
+}

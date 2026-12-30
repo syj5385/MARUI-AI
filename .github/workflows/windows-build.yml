@@ -1,0 +1,41 @@
+name: Build MaruiWindowsNative Installer
+
+on:
+  push:
+    branches:
+      - main
+      - feat/marui-windows-native
+    paths:
+      - "server/MaruiWindowsNative/**"
+      - ".github/workflows/windows-build.yml"
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Test, Build & Package MaruiWindowsNative (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Run unit tests
+        working-directory: server/MaruiWindowsNative
+        run: |
+          dotnet test tests/MaruiWindowsNative.Tests/MaruiWindowsNative.Tests.csproj -c Release --verbosity normal
+      - name: Publish self-contained win-x64 app
+        working-directory: server/MaruiWindowsNative
+        run: |
+          dotnet publish src/MaruiWindowsNative.App/MaruiWindowsNative.App.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
+      - name: Build Inno Setup installer (.exe)
+        working-directory: server/MaruiWindowsNative/installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "iscc" }
+          & $iscc MaruiWindowsNative.iss
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaruiWindowsNative-Setup
+          path: server/MaruiWindowsNative/installer/output/*.exe

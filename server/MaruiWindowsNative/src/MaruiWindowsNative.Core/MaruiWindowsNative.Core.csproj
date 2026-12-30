@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12</LangVersion>
+    <AssemblyName>MaruiWindowsNative.Core</AssemblyName>
+    <RootNamespace>MaruiWindowsNative.Core</RootNamespace>
+    <Version>1.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" Version="0.38.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\themes.json" LogicalName="MaruiWindowsNative.Core.Assets.themes.json" />
+    <EmbeddedResource Include="Assets\ui.json" LogicalName="MaruiWindowsNative.Core.Assets.ui.json" />
+    <EmbeddedResource Include="Assets\caddy_root_ca.crt" LogicalName="MaruiWindowsNative.Core.Assets.caddy_root_ca.crt" />
+    <EmbeddedResource Include="Assets\preview.html" LogicalName="MaruiWindowsNative.Core.Assets.preview.html" />
+    <EmbeddedResource Include="Assets\licenses\pretendard.txt" LogicalName="MaruiWindowsNative.Core.Assets.licenses.pretendard.txt" />
+    <EmbeddedResource Include="Assets\licenses\noto_sans_kr.txt" LogicalName="MaruiWindowsNative.Core.Assets.licenses.noto_sans_kr.txt" />
+    <EmbeddedResource Include="Assets\licenses\nanum_gothic.txt" LogicalName="MaruiWindowsNative.Core.Assets.licenses.nanum_gothic.txt" />
+  </ItemGroup>
+</Project>

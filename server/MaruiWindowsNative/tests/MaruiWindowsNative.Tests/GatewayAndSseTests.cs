@@ -1,0 +1,131 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using MaruiWindowsNative.Core.Services;
+using Xunit;
+using static MaruiWindowsNative.Core.Json.JsonHelpers;
+
+namespace MaruiWindowsNative.Tests;
+
+public sealed class GatewayAndSseTests
+{
+    private sealed class StubHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;
+        public StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) => _handler = handler;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(_handler(request));
+    }
+
+    [Fact]
+    public void ValidatesGatewayKeysAndDownloadPaths()
+    {
+        Assert.True(GatewayClient.IsValidKeyFormat("gw_abc123._~-"));
+        Assert.False(GatewayClient.IsValidKeyFormat(""));
+        Assert.False(GatewayClient.IsValidKeyFormat("bad key with spaces"));
+
+        Assert.True(GatewayClient.IsArtifactPath("/v1/sessions/sess_0123456789abcdef0123456789abcdef/turns/turn_0123456789abcdef0123456789abcdef/artifacts/0"));
+        Assert.False(GatewayClient.IsArtifactPath("/v1/sessions/bad/artifacts/0"));
+
+        Assert.True(GatewayClient.IsAllowedDownloadPath("/conversions/update.md"));
+        Assert.False(GatewayClient.IsAllowedDownloadPath("/etc/passwd"));
+    }
+
+    [Fact]
+    public async Task LoginExtractsHostCookie()
+    {
+        using var handler = new StubHandler(req =>
+        {
+            Assert.Equal("/v1/browser/login", req.RequestUri!.AbsolutePath);
+            Assert.Equal("Bearer gw_test_key", req.Headers.Authorization?.ToString());
+            var resp = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            resp.Headers.Add("Set-Cookie", "__Host-llm-chat=tok123; Path=/; HttpOnly; Secure");
+            return resp;
+        });
+        using var client = new GatewayClient("https://58.232.206.129:5447", handler);
+        await client.LoginAsync("gw_test_key");
+        Assert.True(client.HasSessionCookie);
+    }
+
+    [Fact]
+    public async Task EventStreamParserHandlesLiveSnapshotsAndCursorDedup()
+    {
+        var sse = string.Join("\n", new[]
+        {
+            "event: work.history",
+            "data: {\"items\":[{\"title\":\"Step 1\"}]}",
+            "",
+            "id: 1",
+            "event: delta",
+            "data: {\"delta\":\"안녕\"}",
+            "",
+            "id: 1",
+            "event: delta",
+            "data: {\"delta\":\"중복\"}",
+            "",
+            "id: 2",
+            "event: delta",
+            "data: {\"delta\":\"하세요\"}",
+            "",
+            ""
+        });
+
+        var received = new List<(long Id, string Type, string Data)>();
+        using var reader = new StringReader(sse);
+        long last = await EventStreamParser.ReadAsync(reader, 0, (id, type, data) =>
+        {
+            received.Add((id, type, data));
+            return Task.FromResult(true);
+        });
+
+        Assert.Equal(2, last);
+        Assert.Equal(3, received.Count);
+        Assert.Equal((0L, "work.history"), (received[0].Id, received[0].Type));
+        Assert.Equal(1L, received[1].Id);
+        Assert.Equal(2L, received[2].Id);
+    }
+
+    [Fact]
+    public async Task NotificationPollerAdvancesCursorAndParsesResultTarget()
+    {
+        long cursor = -1;
+        using var handler = new StubHandler(req =>
+        {
+            Assert.Contains("/v1/sessions/automation/android/notifications", req.RequestUri!.AbsolutePath);
+            var body = Obj(
+                "cursor", 42,
+                "more", false,
+                "data", new JsonArray(
+                    Obj("id", "n1", "session", "sess_0123456789abcdef0123456789abcdef", "result", "turn_0123456789abcdef0123456789abcdef", "body", "예약 완료", "sound", true)));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
+            };
+        });
+        using var client = new GatewayClient("https://58.232.206.129:5447", handler);
+        var poller = new NotificationPoller(client, () => "gw_test", () => cursor, c => cursor = c);
+
+        var items = await poller.PollOnceAsync();
+        Assert.Single(items);
+        Assert.Equal(42, cursor);
+        Assert.True(items[0].IsResultTarget);
+        Assert.Equal("turn_0123456789abcdef0123456789abcdef", items[0].NavigationTarget);
+    }
+
+    [Fact]
+    public async Task AttachmentPackerBuildsMaruiChatFraming()
+    {
+        var frame = new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 };
+        var att = new LocalAttachment { Name = "photo.jpg", Kind = "image", SizeBytes = 4, JpegFrames = new List<byte[]> { frame } };
+        var (header, parts) = AttachmentPacker.PrepareUpload(Obj("message", "hi"), new[] { att });
+
+        Assert.Single(parts);
+        Assert.True(Bool(header, "keep_original"));
+        var content = AttachmentPacker.BuildMaruiChatContent(header, parts, new long[] { frame.Length });
+        Assert.Equal("application/vnd.marui.chat", content.Headers.ContentType?.MediaType);
+        var raw = await content.ReadAsByteArrayAsync();
+        var nl = Array.IndexOf(raw, (byte)'\n');
+        Assert.True(nl > 0);
+        Assert.Equal(frame, raw[(nl + 1)..]);
+    }
+}

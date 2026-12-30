@@ -1,0 +1,48 @@
+; MaruiWindowsNative Inno Setup Installer Script
+; Builds a standalone Windows installer (.exe) bundling the self-contained win-x64 release.
+
+#define MyAppName "마루이 AI"
+#define MyAppVersion "1.1.0"
+#define MyAppPublisher "마루랑 루이"
+#define MyAppExeName "MaruiWindowsNative.exe"
+#define MyAppId "{{E7D9B45A-6E1F-4B18-9F83-7A5B92C41F10}"
+
+[Setup]
+AppId={#MyAppId}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={localappdata}\Programs\MaruiWindowsNative
+DefaultGroupName={#MyAppName}
+AllowNoIcons=yes
+OutputDir=output
+OutputBaseFilename=MaruiWindowsNative-Setup-{#MyAppVersion}
+SetupIconFile=..\src\MaruiWindowsNative.App\Assets\app.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+
+[Languages]
+Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "바탕 화면에 바로 가기 만들기"; GroupDescription: "추가 아이콘:"
+Name: "autostart"; Description: "Windows 시작 시 자동 실행 (시스템 트레이)"; GroupDescription: "시작 설정:"; Flags: unchecked
+
+[Files]
+Source: "..\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "kr.marui.chat.windows"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; AppUserModelID: "kr.marui.chat.windows"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "MaruiWindowsNative"; ValueData: """{app}\{#MyAppExeName}"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} 실행"; Flags: nowait postinstall skipifsilent
