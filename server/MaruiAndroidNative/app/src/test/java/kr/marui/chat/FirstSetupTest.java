@@ -3,6 +3,8 @@ package kr.marui.chat;
 import static kr.marui.chat.ConversationTest.*;
 import static kr.marui.chat.Json.*;
 import static org.junit.Assert.*;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import org.json.*;
 import org.junit.*;
@@ -47,6 +49,18 @@ public class FirstSetupTest {
             EditText name = (EditText) card.getChildAt(3);
             assertEquals("마루이",name.getHint().toString());
             assertEquals("",name.getText().toString());
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, card.getLayoutParams().width);
+            for (int widthDp : new int[]{320, 390, 740}) {
+                int width = a.theme.dp(widthDp);
+                card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                card.layout(0, 0, width, card.getMeasuredHeight());
+                for (int i : new int[]{3, 5, 7}) {
+                    View input = card.getChildAt(i);
+                    assertEquals(card.getPaddingLeft(), input.getLeft());
+                    assertEquals(width - card.getPaddingRight(), input.getRight());
+                }
+            }
             name.setText("모아");
             t.onBindViewHolder(cell,0);
             assertEquals("모아", ((EditText)card.getChildAt(3)).getText().toString());

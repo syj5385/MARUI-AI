@@ -1997,6 +1997,7 @@ dialog.improvement-page[open] { width: min(38rem, calc(100% - 2rem)); }
 
 #messages .first-setup {
   container-type: inline-size;
+  width: 100%;
   margin: .8rem auto;
   max-width: 42rem;
   padding: 1em;
