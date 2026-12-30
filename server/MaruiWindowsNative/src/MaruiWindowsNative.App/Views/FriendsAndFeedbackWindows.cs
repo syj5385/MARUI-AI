@@ -62,14 +62,14 @@ public sealed class FriendsWindow : Window
                 Margin = new Thickness(0, 0, 0, 10)
             });
 
-            var incoming = Rows(data, "incoming_requests");
+            var incoming = Rows(data, "incoming");
             if (incoming.Count > 0)
             {
                 _body.Children.Add(new TextBlock { Text = "받은 친구 요청", FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 6, 0, 6) });
                 foreach (var req in incoming)
                 {
                     var fid = Str(req, "friendship_id", Str(req, "id"));
-                    var name = Str(req, "display_name", Str(req, "sender_name"));
+                    var name = Str(req, "requester_name", Str(req, "display_name", Str(req, "sender_name")));
                     var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
                     var reject = new Button { Content = "거절", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger) };
                     var accept = new Button { Content = "수락", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
@@ -96,7 +96,7 @@ public sealed class FriendsWindow : Window
                 {
                     var fid = Str(f, "friendship_id", Str(f, "id"));
                     var name = Str(f, "friend_name", Str(f, "display_name"));
-                    var sid = Str(f, "session_id");
+                    var sid = SessionId(ConversationData.SharedSession(f));
                     var role = Str(f, "role") == "master" ? "마스터" : "게스트";
 
                     var card = new Border

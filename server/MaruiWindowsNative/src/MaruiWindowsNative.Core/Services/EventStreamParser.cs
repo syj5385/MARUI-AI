@@ -21,7 +21,7 @@ public static class EventStreamParser
 
             if (line.Length == 0)
             {
-                if (data.Length > 0 && id == 0 && type is "work.jobs" or "work.reports" or "work.history")
+                if (data.Length > 0 && id == 0 && type is "work.jobs" or "work.reports" or "work.history" or "done")
                 {
                     if (!await onEvent(0, type, data.ToString())) break;
                 }

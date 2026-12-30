@@ -20,9 +20,10 @@ public class PaneLayoutTests
     [InlineData(398, false, false, false)]
     [InlineData(799, false, false, false)]
     [InlineData(800, true, false, false)]
-    [InlineData(1063, true, false, false)]
-    [InlineData(1064, true, true, false)]
-    [InlineData(1404, true, true, true)]
+    [InlineData(1139, true, false, false)]
+    [InlineData(1183, true, false, true)]
+    [InlineData(1184, true, true, false)]
+    [InlineData(1524, true, true, true)]
     public void ShrinkingAndRestoringSplitKeepsSpaceForEachChat(int width, bool split, bool left, bool right)
     {
         Assert.Equal(new PaneLayout(split, left, right), PaneLayout.Measure(width, true, true));
@@ -32,7 +33,7 @@ public class PaneLayoutTests
     [InlineData(899, true, false, false)]
     [InlineData(900, true, true, false)]
     [InlineData(900, false, true, true)]
-    [InlineData(1004, true, true, true)]
+    [InlineData(1139, true, true, true)]
     public void CalendarOverlaysOnlyWhenNeeded(int width, bool drawer, bool left, bool right)
     {
         Assert.Equal(new PaneLayout(false, left, right), PaneLayout.Measure(width, false, drawer));

@@ -151,42 +151,20 @@ public sealed class LocalPreferences
     }
 
     // Per-account helpers (tags, favorites, dismissed failed turns, plan mode)
-    public Dictionary<string, List<string>> GetSessionTags()
+    public List<SessionTag> ReadTags()
     {
-        lock (_lock)
-        {
-            var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var obj = Child(_account, "session-tags");
-            foreach (var kv in obj)
-            {
-                var list = new List<string>();
-                if (kv.Value is JsonArray arr)
-                {
-                    foreach (var item in arr)
-                    {
-                        var s = item?.ToString()?.Trim();
-                        if (!string.IsNullOrEmpty(s)) list.Add(s);
-                    }
-                }
-                if (list.Count > 0) result[kv.Key] = list;
-            }
-            return result;
-        }
+        lock (_lock) return SessionTag.Read(_account);
     }
 
-    public void SetSessionTags(string sessionId, IEnumerable<string> tags)
+    public void SaveTags(IEnumerable<SessionTag> tags)
     {
         lock (_lock)
         {
-            if (_account["session-tags"] is not JsonObject map)
-            {
-                map = new JsonObject();
-                _account["session-tags"] = map;
-            }
-            var clean = tags.Select(t => t.Trim()).Where(t => t.Length > 0).Distinct().ToList();
-            if (clean.Count == 0) map.Remove(sessionId);
-            else map[sessionId] = ToNode(clean);
-            SaveAccount();
+            if (_accountPath is null) throw new IOException("로그인한 계정이 없습니다.");
+            var updated = (JsonObject)_account.DeepClone();
+            SessionTag.Write(updated, tags);
+            WriteFile(_accountPath, updated);
+            _account = updated;
         }
     }
 
@@ -290,15 +268,15 @@ public sealed class LocalPreferences
 
     private static void SaveFile(string path, JsonObject obj)
     {
-        try
-        {
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), Encoding.UTF8);
-            File.Move(tmp, path, overwrite: true);
-        }
-        catch
-        {
-            // Best-effort local persistence
-        }
+        try { WriteFile(path, obj); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void WriteFile(string path, JsonObject obj)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions(JsonSerializerOptions.Default)
+            { WriteIndented = true }), Encoding.UTF8);
+        File.Move(tmp, path, overwrite: true);
     }
 }

@@ -1,3 +1,4 @@
+using System.Net.Http;
 using MaruiWindowsNative.Core.Theme;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -50,6 +51,7 @@ public partial class ChatPaneControl : UserControl
 
     public string CurrentSessionId => SessionId(_currentSession);
     public JsonObject CurrentSession => _currentSession;
+    public bool HasPendingTurn => _turns.Any(IsRunning);
 
     public event Action<string>? NoticeRequested;
     public event Action? SessionsListRefreshRequested;
@@ -202,8 +204,10 @@ public partial class ChatPaneControl : UserControl
         SetComposerStatus("대화를 불러오는 중…");
         try
         {
-            var session = await _app.Gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}");
-            var history = await _app.Gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}/history?include_incomplete=true");
+            var gateway = _app.Gateway;
+            var session = await gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}");
+            if (gen != _loadGeneration) return;
+            var history = await ConversationData.HistoryAsync(gateway, sessionId, session);
             if (gen != _loadGeneration) return;
 
             _currentSession = session;
@@ -223,8 +227,7 @@ public partial class ChatPaneControl : UserControl
             UpdateModelButtonLabel();
 
             _turns.Clear();
-            _turns.AddRange(Rows(history, "turns"));
-            if (_turns.Count == 0) _turns.AddRange(Rows(history, "data"));
+            _turns.AddRange(history);
 
             HomeOverlay.Visibility = _turns.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             RenderHomeOverlay();
@@ -234,7 +237,7 @@ public partial class ChatPaneControl : UserControl
             SessionChanged?.Invoke(sessionId);
 
             // Resume SSE watchers for any running turns
-            foreach (var turn in _turns.Where(IsRunning))
+            foreach (var turn in _turns.Where(IsRunning).ToArray())
                 StartTurnWatcher(Str(turn, "turn_id"));
         }
         catch (Exception ex)
@@ -418,8 +421,10 @@ public partial class ChatPaneControl : UserControl
         foreach (var turn in _turns)
         {
             var container = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 14) };
-            container.Children.Add(BuildUserBubble(turn, maxBubbleW));
-            container.Children.Add(BuildAssistantArea(turn, maxBubbleW, isFollowUp: false));
+            if (turn["input"] is JsonObject) container.Children.Add(BuildUserBubble(turn, maxBubbleW));
+            if (!Bool(turn, "human_only"))
+                container.Children.Add(IntentTimelineGrouper.IsFailed(turn)
+                    ? BuildFailureBar(turn) : BuildAssistantArea(turn, maxBubbleW, isFollowUp: false));
             TranscriptHost.Children.Add(container);
         }
     }
@@ -746,7 +751,7 @@ public partial class ChatPaneControl : UserControl
         };
         del.Click += (_, _) => DismissFailedTurn(tid);
         btns.Children.Add(retry);
-        btns.Children.Add(del);
+        if (TopicMode) btns.Children.Add(del);
         dock.Children.Add(btns);
         dock.Children.Add(new TextBlock
         {
@@ -873,7 +878,7 @@ public partial class ChatPaneControl : UserControl
         var t = _app.Theme.Current;
         var input = Child(turn, "input");
         var text = Str(input, "content");
-        bool isPeer = Bool(input, "is_peer") || Bool(turn, "from_peer");
+        bool isPeer = Bool(input, "is_peer") || Bool(turn, "from_peer") || !Bool(turn, "is_self", true);
 
         var wrap = new StackPanel
         {
@@ -913,7 +918,7 @@ public partial class ChatPaneControl : UserControl
         };
         DockPanel.SetDock(copy, Dock.Right);
         meta.Children.Add(copy);
-        meta.Children.Add(new TextBlock { Text = isPeer ? "상대방" : "나", FontSize = 13,
+        meta.Children.Add(new TextBlock { Text = isPeer ? Str(turn, "sender_name", "상대방") : "나", FontSize = 13,
             VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMuted) });
         content.Children.Add(meta);
         content.Children.Add(body);
@@ -950,8 +955,8 @@ public partial class ChatPaneControl : UserControl
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = ThemeManager.ToBrush(t.TextMain) });
         stack.Children.Add(brand);
         bool running = IsRunning(turn);
-        var output = Child(turn, "output");
-        var assistantText = Str(output, "content");
+        var output = ConversationData.Message(turn);
+        var assistantText = ConversationData.Answer(turn);
         if (running && _streamPartials.TryGetValue(tid, out var sb) && sb.Length > 0)
             assistantText = sb.ToString();
 
@@ -1062,13 +1067,13 @@ public partial class ChatPaneControl : UserControl
         }
 
         // Artifacts (HTML Visualization Cards, Videos, Audios, Images, Files)
-        var artifacts = Rows(output, "artifacts");
-        var downloadFiles = artifacts.Where(a => Str(a, "preview") != "html").ToList();
+        var artifacts = Rows(output, output["attachments"] is JsonArray ? "attachments" : "artifacts");
+        var downloadFiles = artifacts.Where(a => Str(a, "preview") is not ("html" or "ui")).ToList();
         int cardIndex = 0;
         foreach (var art in artifacts)
         {
             var previewKind = Str(art, "preview");
-            if (previewKind == "html")
+            if (previewKind is "html" or "ui")
             {
                 var key = (tid, Str(art, "url"), cardIndex++);
                 if (!_htmlCards.TryGetValue(key, out var htmlCard))
@@ -1120,7 +1125,7 @@ public partial class ChatPaneControl : UserControl
         }
 
         // Clarification inline form
-        var clar = Child(turn, "clarification");
+        var clar = output["clarification"] as JsonObject ?? Child(turn, "clarification");
         if (clar.Count > 0 && Str(clar, "status", "pending") == "pending")
         {
             cards.Children.Add(new ClarificationControl(
@@ -1276,6 +1281,7 @@ public partial class ChatPaneControl : UserControl
         }
 
         var gateway = _app.Gateway;
+        int generation = _loadGeneration;
         _sending = true;
         SetComposerStatus("전송 중…");
 
@@ -1291,6 +1297,7 @@ public partial class ChatPaneControl : UserControl
                 if (!string.IsNullOrEmpty(_selectedReasoning))
                     createBody["reasoning_effort"] = _selectedReasoning;
                 session = await gateway.PostAsync(GatewayClient.SessionsPath, createBody, Uid());
+                if (generation != _loadGeneration || gateway != _app.Gateway) return;
                 _currentSession = session;
                 SessionsListRefreshRequested?.Invoke();
                 SessionChanged?.Invoke(CurrentSessionId);
@@ -1298,6 +1305,7 @@ public partial class ChatPaneControl : UserControl
             else if (Str(session, "status") is "expired" or "closed")
             {
                 session = await gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/resume");
+                if (generation != _loadGeneration || gateway != _app.Gateway) return;
                 _currentSession = session;
             }
 
@@ -1318,6 +1326,7 @@ public partial class ChatPaneControl : UserControl
             if (turn["input"] is not JsonObject)
                 turn["input"] = Obj("content", text);
 
+            if (sessionPath != $"{GatewayClient.SessionsPath}/{CurrentSessionId}" || gateway != _app.Gateway) return;
             _turns.Add(turn);
             if (mainDraft && PromptBox.Text.Length == 0 && _pendingFiles.Count == 0) _topicOpen = false;
             RefreshView();
@@ -1331,6 +1340,7 @@ public partial class ChatPaneControl : UserControl
         }
         catch (Exception ex)
         {
+            if (gateway != _app.Gateway || generation != _loadGeneration) return;
             SetComposerStatus("전송 실패: " + ex.Message);
             NoticeRequested?.Invoke("전송 실패: " + ex.Message);
         }
@@ -1348,72 +1358,95 @@ public partial class ChatPaneControl : UserControl
 
     private void StartTurnWatcher(string turnId)
     {
-        if (string.IsNullOrEmpty(turnId) || _activeStreams.ContainsKey(turnId)) return;
+        if (turnId.Length == 0 || _activeStreams.ContainsKey(turnId)) return;
         var cts = new CancellationTokenSource();
-        _activeStreams[turnId] = cts;
-        var partial = new StringBuilder();
-        _streamPartials[turnId] = partial;
-        string turnPath = $"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{turnId}";
+        _activeStreams.Add(turnId, cts);
+        _ = WatchTurnAsync(turnId, cts);
+    }
 
-        _ = Task.Run(async () =>
+    // All updates resume on the owning pane's dispatcher. A lost stream only triggers reads.
+    private async Task WatchTurnAsync(string turnId, CancellationTokenSource cts)
+    {
+        var token = cts.Token;
+        var gateway = _app.Gateway;
+        string path = $"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{turnId}";
+        var partial = _streamPartials[turnId] = new StringBuilder();
+        long cursor = 0;
+        int Index() => _turns.FindIndex(t => Str(t, "turn_id") == turnId);
+
+        async Task<bool> RefreshTurn()
         {
-            long cursor = 0;
-            try
+            var latest = await gateway.GetAsync(path, token);
+            int i = Index();
+            if (token.IsCancellationRequested || i < 0 || gateway != _app.Gateway) return false;
+            if (Str(latest, "turn_id") != turnId) throw new IOException("응답 ID가 일치하지 않습니다.");
+            latest["input"] ??= _turns[i]["input"]?.DeepClone();
+            bool follow = AtEnd;
+            _turns[i] = latest;
+            RefreshView();
+            if (follow) ScrollToBottom();
+            if (!IsRunning(latest)) SessionsListRefreshRequested?.Invoke();
+            return IsRunning(latest);
+        }
+
+        async Task<bool> OnEvent(long sequence, string type, string raw)
+        {
+            if (token.IsCancellationRequested || Index() < 0) return false;
+            cursor = Math.Max(cursor, sequence);
+            if (ConversationData.Terminal(type)) return false;
+            var data = ParseObject(raw);
+            var chunk = ConversationData.Delta(type, data);
+            if (chunk.Length > 0)
             {
-                cursor = await _app.Gateway.StreamEventsAsync(turnPath, cursor, async (_, type, raw) =>
+                partial.Append(chunk);
+                bool follow = AtEnd;
+                if (_liveAnswers.TryGetValue(turnId, out var view)) view.Render(partial.ToString());
+                if (follow) ScrollToBottom();
+            }
+            else if (type == "work.history")
+            {
+                _workHistoryByTurn[turnId] = Rows(data, "items")
+                    .Select(r => Str(r, "summary", Str(r, "title", Str(r, "label")))).Where(s => s.Length > 0).ToList();
+                RefreshView();
+            }
+            else if (type == "turn.intent" && data["intent_chip"] is JsonObject chip)
+            {
+                var turn = _turns[Index()];
+                if (!Bool(Child(turn, "intent_chip"), "edited")) turn["intent_chip"] = chip.DeepClone();
+                if (TopicMode) RefreshView();
+            }
+            else if (type.StartsWith("approval.", StringComparison.Ordinal)) return await RefreshTurn();
+            return true;
+        }
+
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try { await gateway.StreamEventsAsync(path, cursor, OnEvent, token); }
+                catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
                 {
-                    if (cts.IsCancellationRequested) return false;
-                    var data = ParseObject(raw);
-                    if (type is "delta" or "output.delta" or "text.delta")
-                    {
-                        var chunk = Str(data, "delta", Str(data, "text", Str(data, "content")));
-                        if (!string.IsNullOrEmpty(chunk))
-                        {
-                            await Dispatcher.InvokeAsync(() =>
-                            {
-                                if (cts.IsCancellationRequested) return;
-                                partial.Append(chunk);
-                                bool follow = AtEnd;
-                                if (_liveAnswers.TryGetValue(turnId, out var view)) view.Render(partial.ToString());
-                                if (follow) ScrollToBottom();
-                            });
-                        }
-                    }
-                    else if (type == "work.history")
-                    {
-                        var items = Rows(data, "items").Select(r => Str(r, "summary", Str(r, "title", Str(r, "label")))).Where(s => s.Length > 0).ToList();
-                        await Dispatcher.InvokeAsync(() =>
-                        {
-                            if (cts.IsCancellationRequested) return;
-                            _workHistoryByTurn[turnId] = items;
-                            RefreshView();
-                        });
-                    }
-                    else if (type is "completed" or "failed" or "cancelled" or "turn.completed" or "approval.required")
-                    {
-                        await Dispatcher.InvokeAsync(() => cts.IsCancellationRequested ? Task.CompletedTask : OpenSessionAsync(CurrentSessionId)).Task.Unwrap();
-                        if (type != "approval.required") return false;
-                    }
-                    return true;
-                }, cts.Token);
+                    token.ThrowIfCancellationRequested();
+                }
+                if (!await RefreshTurn()) break;
+                await Task.Delay(2000, token);
             }
-            catch
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                NoticeRequested?.Invoke("응답 확인 실패. 대화를 다시 열어 확인하세요. " + ex.Message);
+        }
+        finally
+        {
+            if (_activeStreams.GetValueOrDefault(turnId) == cts)
             {
-                // Fall back to refreshing turn state once on stream disconnect
-                if (!cts.IsCancellationRequested)
-                    await Dispatcher.InvokeAsync(() => cts.IsCancellationRequested ? Task.CompletedTask : OpenSessionAsync(CurrentSessionId)).Task.Unwrap();
+                _activeStreams.Remove(turnId);
+                _streamPartials.Remove(turnId);
             }
-            finally
-            {
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (_activeStreams.GetValueOrDefault(turnId) != cts) return;
-                    _activeStreams.Remove(turnId);
-                    _streamPartials.Remove(turnId);
-                    cts.Dispose();
-                });
-            }
-        });
+            cts.Dispose();
+        }
     }
 
     private async Task ExecuteStatusCommandAsync()
@@ -1728,7 +1761,7 @@ public partial class ChatPaneControl : UserControl
     private static List<string> ExtractStoredWorkHistory(JsonObject turn)
     {
         var list = new List<string>();
-        foreach (var item in Rows(turn, "work_history"))
+        foreach (var item in turn["work_history"] is JsonObject history ? Rows(history, "items") : Rows(turn, "work_history"))
         {
             var summary = Str(item, "summary", Str(item, "title", Str(item, "label")));
             if (!string.IsNullOrEmpty(summary)) list.Add(summary);
@@ -1756,9 +1789,9 @@ public partial class ChatPaneControl : UserControl
 
     private void StopAllStreams()
     {
-        foreach (var cts in _activeStreams.Values)
+        foreach (var cts in _activeStreams.Values.ToArray())
         {
-            try { cts.Cancel(); cts.Dispose(); } catch { }
+            try { cts.Cancel(); } catch { }
         }
         _activeStreams.Clear();
         _streamPartials.Clear();

@@ -8,8 +8,9 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Controls/Icons.xaml"/>
                 <ResourceDictionary Source="Controls/Scrolling.xaml"/>
+                <ResourceDictionary Source="Controls/Dropdowns.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <ImageBrush x:Key="CatMask" ImageSource="pack://application:,,,/Assets/marui_logo_cat.png" Stretch="Uniform"/>
+            <ImageBrush x:Key="CatMask" ImageSource="pack://application:,,,/MaruiWindowsNative;component/Assets/marui_logo_cat.png" Stretch="Uniform"/>
             <sys:Double x:Key="AppFontSize">16</sys:Double>
             <!-- Default Pure White tokens (replaced dynamically by ThemeManager on startup) -->
             <SolidColorBrush x:Key="BgBaseBrush" Color="#FFFFFF" />
