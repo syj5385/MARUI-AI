@@ -66,8 +66,19 @@ public class WindowsViewTests
             return new HttpResponseMessage(HttpStatusCode.OK) {Content = new StringContent(AlertSettings.ToJsonString())};
         }
 
+        public List<int> LimitWrites { get; } = new();
+        private async Task<HttpResponseMessage> SaveLimit(HttpRequestMessage request, CancellationToken ct)
+        {
+            var json = await request.Content!.ReadAsStringAsync(ct);
+            LimitWrites.Add(Int(JsonNode.Parse(json), "attachment_limit_mib"));
+            return new HttpResponseMessage(RejectSave ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+                { Content = new StringContent(json) };
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/v1/settings/general/attachment-limit")
+                return SaveLimit(request, ct);
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/automation/settings") return SaveAlerts(request, ct);
             if (request.RequestUri!.AbsolutePath is "/v1/sessions" or "/v1/sessions/created/chat")
                 return NewChat(request, ct);
@@ -79,7 +90,7 @@ public class WindowsViewTests
             {
                 "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","session_id":"demo","title":"아침 일정","status":"active","next_run_at":"2030-01-01T00:00:00Z","repeat_label":"매일","content":"알림"}],"settings":{"enabled":true}}""",
                 "/v1/tool-library/sessions" or "/v1/tool-library/shares" or "/v1/tool-library/diagnostics" => """{"items":[]}""",
-                "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"}]}""",
+                "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"},{"kind":"builtin","name":"gateway.files.list","summary":"파일"}]}""",
                 "/v1/tool-library" => """{"tools":[{"id":"example","name":"샘플 도구","kind":"script","configurable":true}],"configuration":{"rules":{}}}""",
                 "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
                 "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
@@ -501,7 +512,15 @@ public class WindowsViewTests
                     "실험실"=>"lab","개선 요구사항"=>"feedback",_=>throw new InvalidOperationException(menu)
                 };
                 surface.Height = 844;
-                Flush();
+                foreach (int w in new[] { 639, 640, 641, 1220, 390 })
+                {
+                    surface.Width = w;
+                    Flush();
+                    Assert.True(settings.Surface.ActualWidth <= w);
+                    Assert.Equal(w<=640 ? 0d : 20d,settings.Surface.CornerRadius.TopLeft);
+                    Assert.Contains(Find<TextBlock>(settings), b=>b.IsVisible && b.Text==menu);
+                    Assert.Single(app.Windows.OfType<Window>(), win=>win.IsVisible);
+                }
                 Snapshot(surface, file + "-390");
                 if (menu is "알림 설정" or "스킬 라이브러리" or "실험실")
                     foreach (var dpi in new[]{120,144,192}) Snapshot(surface,$"{file}-390-{dpi}dpi",dpi);
@@ -539,6 +558,73 @@ public class WindowsViewTests
                 Snapshot(surface, file + "-900");
                 surface.Width = 390;
                 Flush();
+                Slider MetricSlider(string label) => Find<Slider>(settings).Single(s =>
+                    System.Windows.Automation.AutomationProperties.GetName(s) == label);
+                if (menu=="일반 옵션")
+                {
+                    var limit = MetricSlider("메시지당 첨부 총용량");
+                    int applied = 0;
+                    settings.AttachmentLimitChanged += value => applied = value;
+                    void Release()
+                    {
+                        limit.RaiseEvent(new System.Windows.Input.MouseEventArgs(
+                            System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.LostMouseCaptureEvent });
+                        Flush();
+                    }
+                    Assert.Empty(handler.LimitWrites);
+                    limit.Value = 172;
+                    limit.Value = 137;
+                    Release();
+                    Assert.Equal(137, applied);
+                    handler.RejectSave = true;
+                    limit.Value = 200;
+                    Release();
+                    Assert.Equal(137d, limit.Value);
+                    Assert.Equal(137, applied);
+                    Assert.True(limit.IsEnabled);
+                    Assert.Contains(Find<TextBlock>(settings), b=>b.Text.StartsWith("저장하지 못했습니다"));
+                    Snapshot(surface, "limit-error");
+                    handler.RejectSave = false;
+                    limit.Value = 199;
+                    Release();
+                    Assert.Equal(199, applied);
+                    Assert.Equal(new[]{137,200,199},handler.LimitWrites);
+                }
+                if (menu=="채팅창")
+                {
+                    var width = MetricSlider("대화창 카드 가로 최대 크기 비율");
+                    var size = MetricSlider("카드 글자 크기");
+                    width.Value = 63;
+                    size.Value = 23;
+                    Flush();
+                    Assert.Equal(63, prefs.CardWidthPercent);
+                    Assert.Equal(23, prefs.CardFontSize);
+                    Assert.Equal(23d, Find<TextBlock>(settings).Single(x=>x.Text=="펼친 카드의 글자 크기입니다.").FontSize);
+                    Snapshot(surface, "card-custom");
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"화면 글자 크기 따르기")));
+                    Assert.Equal(prefs.FontSize,prefs.CardFontSize);
+                    width.Value = 80;
+                }
+                if (menu=="테마")
+                {
+                    var options = theme.Catalog.Themes;
+                    var original = prefs.ThemeId;
+                    Button Tile(string id) => Find<Button>(settings).Single(b =>
+                        System.Windows.Automation.AutomationProperties.GetName(b)==options.Single(x=>x.Id==id).NameKo);
+                    var other = options.First(x=>x.Id!=original);
+                    Assert.All(options, item => Assert.True(Tile(item.Id).Focusable));
+                    ClickChip(Tile(other.Id));
+                    Assert.Equal(other.Id, prefs.ThemeId);
+                    Assert.Equal("선택됨", System.Windows.Automation.AutomationProperties.GetItemStatus(Tile(other.Id)));
+                    ClickChip(Tile(original));
+                    Assert.Equal(original, prefs.ThemeId);
+                }
+                if (menu=="Tool Runner")
+                {
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.ToolTip,"새로고침")));
+                    foreach (var label in new[]{"내 대기 작업","최장 대기","2건","2분 2초"})
+                        Assert.Contains(Find<TextBlock>(settings), b=>b.Text==label);
+                }
                 if (menu=="알림 설정")
                 {
                     Assert.Contains(Find<TextBlock>(settings),b=>b.Text=="알림 종류");
@@ -581,6 +667,15 @@ public class WindowsViewTests
                 }
                 if (menu=="Gateway SDK")
                 {
+                    var query = Find<TextBox>(settings).Single(b=>b.IsVisible);
+                    query.Text = "파일";
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"demo")));
+                    Assert.Contains(Find<TextBlock>(settings), b=>b.Text=="일치하는 함수가 없습니다.");
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"전체")));
+                    Assert.Contains(Find<TextBlock>(settings), b=>b.Text=="gateway.files.list");
+                    query.Text = "";
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"demo")));
+                    Assert.DoesNotContain(Find<TextBlock>(settings), b=>b.Text=="gateway.files.list");
                     ClickChip(Find<Button>(settings).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="gateway.demo.read"));
                     Assert.Contains(Find<TextBlock>(settings),b=>b.Text=="read()");
                     settings.Back();Flush();

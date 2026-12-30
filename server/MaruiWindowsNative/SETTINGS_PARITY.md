@@ -101,3 +101,7 @@ Stages 4–6 add the library, SDK, scheduling, result and settings flows. The Wi
 ## Delivery
 
 Commit separately at each stage. After stages 3 and 6 push to the same open PR, verify that each expected job ran, inspect captured screens, fix regressions and continue after passing. Keep manual merge ownership. Record device-only checks separately. No model prompt, tool definition, account data or Gateway change is needed for this plan.
+
+### Phase 10 regression scope
+
+Compare 일반 옵션, 채팅창, 테마, Gateway SDK and Tool Runner against Android settings and the web reference. Check all 16 settings destinations at 390, 639, 640, 641, 900 and 1220 DIPs in the Windows fixture. Verify that a drag sends one attachment-limit update, a rejected update restores the last acknowledged value and a subsequent edit succeeds. Check 63% card width, font reset, theme switching, combined SDK filters and queue duration. Web-only browser installation and push controls stay platform-specific. Use synthetic data. Physical mixed-DPI movement, Korean IME and live service writes require separate verification.

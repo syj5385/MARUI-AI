@@ -150,13 +150,30 @@ public sealed partial class SettingsPanel
         var entries = Rows(await _app.Gateway.GetAsync(Library + "/sdk"), "items").Where(e => Str(e, "kind") == "builtin").ToList();
         string Group(JsonObject row) => Str(row, "name").Split('.') is { Length: >= 3 } parts ? parts[1] : "core";
         var query = Field(panel, "SDK 함수 검색", "");
-        var group = Select(panel, "네임스페이스", new[] { "전체" }.Concat(entries.Select(Group).Distinct().Order()));
+        string? selected = null;
+        var filters = new WrapPanel { Margin = new Thickness(0, 8, 0, 8) };
+        panel.Children.Add(filters);
         var list = new StackPanel();
+        var choices = new List<(string? Key, Border Pill, Button Button)>();
+        foreach (string? key in entries.Select(Group).Distinct().Order().Cast<string?>().Prepend(null))
+        {
+            var button = MaruiDialog.Button(key ?? "전체", () => { selected = key; Draw(); });
+            button.MinHeight = 36;
+            var pill = new Border { Child = button, CornerRadius = new CornerRadius(18), Margin = new Thickness(0,0,6,4) };
+            choices.Add((key, pill, button));
+            filters.Children.Add(pill);
+        }
         panel.Children.Add(list);
         void Draw()
         {
+            foreach (var (key, pill, button) in choices)
+            {
+                pill.SetResourceReference(Border.BackgroundProperty, selected == key ? "PrimaryBrush" : "BgSubtleBrush");
+                button.SetResourceReference(ForegroundProperty, selected == key ? "PrimaryContrastBrush" : "TextMainBrush");
+                System.Windows.Automation.AutomationProperties.SetItemStatus(button, selected == key ? "선택됨" : "");
+            }
             list.Children.Clear();
-            foreach (var item in entries.Where(e => (group.SelectedIndex == 0 || Group(e) == group.SelectedItem?.ToString()) &&
+            foreach (var item in entries.Where(e => (selected == null || Group(e) == selected) &&
                 (Str(e, "name") + " " + Str(e, "description") + " " + Str(e, "summary")).Contains(query.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
                 list.Children.Add(MenuRow(Str(item, "name"), () => Page(Str(item, "name"), detail =>
                 {
@@ -170,7 +187,6 @@ public sealed partial class SettingsPanel
             if (list.Children.Count == 0) list.Children.Add(Note("일치하는 함수가 없습니다."));
         }
         query.TextChanged += (_, _) => Draw();
-        group.SelectionChanged += (_, _) => Draw();
         Draw();
     });
 

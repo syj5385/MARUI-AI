@@ -987,61 +987,110 @@ public sealed partial class SettingsPanel : UserControl
         _ = Load();
     }
 
+    private Border Metric(string title, Slider slider, TextBlock badge, string unit, params UIElement[] below)
+    {
+        System.Windows.Automation.AutomationProperties.SetName(slider, title);
+        var card = MakeCard(_app.Theme.Current, title);
+        var stack = (StackPanel)card.Child;
+        var caption = (TextBlock)stack.Children[0];
+        stack.Children.Clear();
+        var header = new DockPanel();
+        badge.FontWeight = FontWeights.SemiBold;
+        badge.FontSize = 13;
+        badge.Margin = new Thickness(8, 0, 0, 0);
+        badge.Padding = new Thickness(8, 3, 8, 3);
+        badge.Background = ThemeManager.ToBrush(_app.Theme.Current.BgSubtle);
+        DockPanel.SetDock(badge, Dock.Right);
+        header.Children.Add(badge);
+        header.Children.Add(caption);
+        stack.Children.Add(header);
+        stack.Children.Add(slider);
+        var range = new DockPanel();
+        var max = Note($"{slider.Maximum}{unit}");
+        DockPanel.SetDock(max, Dock.Right);
+        range.Children.Add(max);
+        range.Children.Add(Note($"{slider.Minimum}{unit}"));
+        stack.Children.Add(range);
+        foreach (var child in below) stack.Children.Add(child);
+        void Update() => badge.Text = $"{slider.Value:0}{unit}";
+        slider.ValueChanged += (_, _) => Update();
+        Update();
+        return card;
+    }
+
+    // Coalesce keyboard changes and commit drags only on release.
+    private static void OnSliderCommit(Slider slider, Func<Task> commit)
+    {
+        var delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        async void Finish(object? sender, EventArgs e)
+        {
+            if (!delay.IsEnabled) return;
+            delay.Stop();
+            await commit();
+        }
+        delay.Tick += (s,e) => { if (!slider.IsMouseCaptureWithin) Finish(s,e); };
+        slider.ValueChanged += (_, _) => { delay.Stop(); delay.Start(); };
+        slider.LostMouseCapture += Finish;
+        slider.LostKeyboardFocus += Finish;
+        slider.Unloaded += Finish;
+    }
+
     private void ShowDisplayOptions()
     {
         var t = _app.Theme.Current;
         var sp = new StackPanel { Margin = new Thickness(18) };
-
-        var sizeLabel = new TextBlock { Text = $"화면 글자 크기: {_app.Prefs.FontSize} px", FontWeight = FontWeights.SemiBold };
-        var preview = new TextBlock
+        var preview = Note("미리보기: 집사야, 오늘 일정과 할 일을 깔끔하게 정리해 뒀어요!");
+        preview.FontSize = _app.Prefs.FontSize;
+        preview.Padding = new Thickness(10);
+        preview.Background = ThemeManager.ToBrush(t.BgSubtle);
+        var slider = new Slider { Minimum = 14, Maximum = 22, Value = _app.Prefs.FontSize, IsSnapToTickEnabled = true };
+        slider.ValueChanged += (_, _) => preview.FontSize = slider.Value;
+        OnSliderCommit(slider, () =>
         {
-            Text = "미리보기: 집사야, 오늘 일정과 할 일을 깔끔하게 정리해 뒀어요!",
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = _app.Prefs.FontSize,
-            Padding = new Thickness(10),
-            Background = ThemeManager.ToBrush(t.BgSubtle),
-            Margin = new Thickness(0, 8, 0, 8)
-        };
-        var slider = new Slider { Minimum = 14, Maximum = 22, Value = _app.Prefs.FontSize, IsSnapToTickEnabled = true, TickFrequency = 1 };
-        slider.ValueChanged += (_, _) =>
-        {
-            int sz = (int)Math.Round(slider.Value);
-            sizeLabel.Text = $"화면 글자 크기: {sz} px";
-            preview.FontSize = sz;
-            _app.Theme.SetFontSize(sz);
+            _app.Theme.SetFontSize((int)slider.Value);
             DisplaySettingsChanged?.Invoke();
-        };
-
-        sp.Children.Add(MakeCard(t, "글자 크기", sizeLabel, slider, preview));
-        var limit = new Slider { Minimum = 1, Maximum = 500, IsSnapToTickEnabled = true, TickFrequency = 1 };
-        var badge = Note("");
-        limit.ValueChanged += (_, _) => badge.Text = $"{(int)limit.Value} MiB";
-        var save = SaveAction("저장", async () =>
-        {
-            limit.IsEnabled = false;
-            try
-            {
-                int value = (int)limit.Value;
-                await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath + "/attachment-limit", Obj("attachment_limit_mib", value));
-                AttachmentLimitChanged?.Invoke(value);
-                badge.Text = $"{value} MiB · 저장했습니다.";
-            }
-            finally { limit.IsEnabled = true; }
+            return Task.CompletedTask;
         });
-        limit.IsEnabled = save.IsEnabled = false;
-        sp.Children.Add(MakeCard(t, "메시지당 첨부 총용량", badge, limit, save));
-        _ = Dispatcher.InvokeAsync(async () =>
+        sp.Children.Add(Metric("화면 글자 크기", slider, Note(""), " px", preview,
+            Note("슬라이더를 움직이면 미리보기와 숫자가 바로 바뀝니다. 손을 떼면 전체 화면에 적용됩니다.")));
+        var limit = new Slider { Minimum = 1, Maximum = 500, IsSnapToTickEnabled = true, IsEnabled = false };
+        var status = Note("불러오는 중…");
+        sp.Children.Add(Metric("메시지당 첨부 총용량", limit, Note(""), " MB",
+            Note("사진과 동영상을 포함한 한 메시지의 파일 크기 합계이며, 같은 키를 사용하는 기기에 자동 저장됩니다."), status));
+        async Task LoadLimit()
         {
             try
             {
                 var cfg = await _app.Gateway.GetAsync(GatewayClient.GeneralSettingsPath);
                 limit.Value = Int(cfg, "attachment_limit_mib", 500);
-                badge.Text = $"{(int)limit.Value} MiB";
-                limit.IsEnabled = save.IsEnabled = true;
+                int saved = (int)limit.Value;
+                limit.IsEnabled = true;
+                status.Text = "";
+                OnSliderCommit(limit, async () =>
+                {
+                    int value = (int)limit.Value;
+                    if (value == saved) return;
+                    limit.IsEnabled = false;
+                    status.Text = "저장 중…";
+                    try
+                    {
+                        await _app.Gateway.PutAsync(GatewayClient.GeneralSettingsPath + "/attachment-limit", Obj("attachment_limit_mib", value));
+                        saved = value;
+                        AttachmentLimitChanged?.Invoke(value);
+                        status.Text = "저장했습니다.";
+                    }
+                    catch (Exception ex)
+                    {
+                        limit.Value = saved;
+                        status.Text = "저장하지 못했습니다. 다시 조절해 주세요. " + ex.Message;
+                    }
+                    finally { limit.IsEnabled = true; }
+                });
             }
-            catch (Exception ex) { badge.Text = ex.Message; }
-        });
+            catch (Exception ex) { status.Text = ex.Message; }
+        }
         PushPage("일반 옵션", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
+        _ = LoadLimit();
     }
 
     private void ShowFontSettings()
@@ -1219,42 +1268,65 @@ public sealed partial class SettingsPanel : UserControl
             };
             chipRow.Children.Add(action);
         }
-        sp.Children.Add(MakeCard(t, "의도칩 배경색", chipRow));
+        var chipPreview = new Border
+        {
+            BorderBrush = ThemeManager.ToBrush(t.TextMain), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 6, 10, 6),
+            Margin = new Thickness(0, 8, 0, 0),
+            Child = new TextBlock { Text = "오늘의 일정 확인", TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap }
+        };
+        void PreviewChip()
+        {
+            var hex = ThemeCatalog.NormalizeHex(chipHex.Text);
+            if (hex.Length != 7) return;
+            var brush = ThemeManager.ToBrush(RgbColor.Parse(hex));
+            chipPreview.Background = sample.Background = brush;
+            var color = brush.Color;
+            ((TextBlock)chipPreview.Child).Foreground =
+                (299 * color.R + 587 * color.G + 114 * color.B) >= 128000 ? Brushes.Black : Brushes.White;
+        }
+        chipHex.TextChanged += (_,_) => PreviewChip();
+        PreviewChip();
+        sp.Children.Add(MakeCard(t, "의도칩 배경색", chipRow, chipPreview));
 
+        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+        sp.SizeChanged += (_,_) => tiles.Columns = Math.Clamp((int)(sp.ActualWidth / 156), 1, 4);
+        sp.Children.Add(tiles);
         foreach (var themeDef in _app.Theme.Catalog.Themes)
         {
             bool active = _app.Prefs.ThemeId == themeDef.Id;
-            var dock = new DockPanel();
-            var dots = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            dots.Children.Add(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = ThemeManager.ToBrush(themeDef.Primary), Margin = new Thickness(0, 0, 4, 0) });
-            dots.Children.Add(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = ThemeManager.ToBrush(themeDef.Secondary) });
-            DockPanel.SetDock(dots, Dock.Right);
-            dock.Children.Add(dots);
-
-            var info = new StackPanel();
-            info.Children.Add(new TextBlock { Text = (active ? "✓ " : "") + themeDef.NameKo, FontWeight = FontWeights.Bold, Foreground = ThemeManager.ToBrush(t.TextMain) });
-            info.Children.Add(new TextBlock { Text = themeDef.Description, TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = ThemeManager.ToBrush(t.TextMuted) });
-            dock.Children.Add(info);
-
-            var card = new Border
+            var tile = new StackPanel();
+            var preview = new DockPanel { Height = 48, Background = ThemeManager.ToBrush(themeDef.BgBase) };
+            var rail = new Border { Width = 26, Background = ThemeManager.ToBrush(themeDef.BgSubtle) };
+            preview.Children.Add(rail);
+            var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom };
+            foreach (var color in new[] { themeDef.Primary, themeDef.Secondary })
+                dots.Children.Add(new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8),
+                    Margin = new Thickness(3), Background = ThemeManager.ToBrush(color) });
+            preview.Children.Add(dots);
+            tile.Children.Add(preview);
+            tile.Children.Add(new TextBlock { Text = (active ? "✓ " : "") + themeDef.NameKo, TextWrapping = TextWrapping.Wrap,
+                FontWeight = FontWeights.Bold, Margin = new Thickness(0,6,0,0), Foreground = ThemeManager.ToBrush(t.TextMain) });
+            var button = new Button
             {
-                CornerRadius = new CornerRadius(14),
-                Background = ThemeManager.ToBrush(active ? t.PrimarySoft : t.BgSurface),
-                BorderBrush = ThemeManager.ToBrush(active ? t.Primary : t.Border),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(14, 10, 14, 10),
-                Margin = new Thickness(0, 0, 0, 8),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                Child = dock
+                Style = (Style)FindResource("TrayMenuItemStyle"), ToolTip = themeDef.Description,
+                Padding = new Thickness(8), Content = tile, HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
-            card.MouseLeftButtonUp += (_, _) =>
+            System.Windows.Automation.AutomationProperties.SetName(button, themeDef.NameKo);
+            System.Windows.Automation.AutomationProperties.SetItemStatus(button, active ? "선택됨" : "");
+            button.Click += (_, _) =>
             {
                 _app.Theme.SetTheme(themeDef.Id);
                 DisplaySettingsChanged?.Invoke();
-                PopPage();
-                ShowThemeSettings();
+                RefreshPage(ShowThemeSettings);
             };
-            sp.Children.Add(card);
+            tiles.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(14), Background = ThemeManager.ToBrush(active ? t.PrimarySoft : t.BgSurface),
+                BorderBrush = ThemeManager.ToBrush(active ? t.Primary : t.Border), BorderThickness = new Thickness(1),
+                Margin = new Thickness(3), Child = button
+            });
         }
 
         PushPage("테마", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
@@ -1265,28 +1337,25 @@ public sealed partial class SettingsPanel : UserControl
         var t = _app.Theme.Current;
         var sp = new StackPanel { Margin = new Thickness(18) };
 
-        var widthLabel = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"대화창 카드 가로 최대 크기 비율: {_app.Prefs.CardWidthPercent}%" };
-        var widthSlider = new Slider { Minimum = 40, Maximum = 100, Value = _app.Prefs.CardWidthPercent, IsSnapToTickEnabled = true, TickFrequency = 5, Margin = new Thickness(0, 4, 0, 10) };
-        widthSlider.ValueChanged += (_, _) => widthLabel.Text = $"대화창 카드 가로 최대 크기 비율: {(int)widthSlider.Value}%";
-
-        var cardFontLabel = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"카드 글자 크기: {_app.Prefs.CardFontSize} px" };
-        var cardFontSlider = new Slider { Minimum = 12, Maximum = 24, Value = _app.Prefs.CardFontSize, IsSnapToTickEnabled = true, TickFrequency = 1, Margin = new Thickness(0, 4, 0, 12) };
-        cardFontSlider.ValueChanged += (_, _) => cardFontLabel.Text = $"카드 글자 크기: {(int)cardFontSlider.Value} px";
-
-        var sample = new TextBlock
+        var widthSlider = new Slider { Minimum = 40, Maximum = 100, Value = _app.Prefs.CardWidthPercent, IsSnapToTickEnabled = true };
+        var cardFontSlider = new Slider { Minimum = 12, Maximum = 24, Value = _app.Prefs.CardFontSize, IsSnapToTickEnabled = true };
+        var text = Note("펼친 카드의 글자 크기입니다.");
+        var graph = new System.Windows.Shapes.Path
         {
-            Text = "미리보기 · 시각화 카드",
-            TextWrapping = TextWrapping.Wrap,
-            Background = ThemeManager.ToBrush(t.BgSubtle),
-            Padding = new Thickness(12),
-            HorizontalAlignment = HorizontalAlignment.Left
+            Data = Geometry.Parse("M0,20 L18,10 35,16 52,5 69,12 83,9 100,0"),
+            Stroke = ThemeManager.ToBrush(t.Primary), StrokeThickness = 2, Height = 34, Stretch = Stretch.Fill
         };
+        var sample = MakeCard(t, "미리보기", text, graph);
+        sample.HorizontalAlignment = HorizontalAlignment.Left;
+        var host = new Grid();
+        host.Children.Add(sample);
         void Preview()
         {
-            sample.Width = Math.Max(0, sp.ActualWidth - 48) * widthSlider.Value / 100;
-            sample.FontSize = cardFontSlider.Value;
+            sample.Width = host.ActualWidth * widthSlider.Value / 100;
+            text.FontSize = cardFontSlider.Value;
+            ((TextBlock)((StackPanel)sample.Child).Children[0]).FontSize = cardFontSlider.Value * 1.1;
         }
-        sp.SizeChanged += (_, _) => Preview();
+        host.SizeChanged += (_, _) => Preview();
         bool following = false;
         void Apply()
         {
@@ -1305,10 +1374,10 @@ public sealed partial class SettingsPanel : UserControl
             Apply();
         });
 
-        sp.Children.Add(MakeCard(t, "시각화 카드 크기",
-            widthLabel, widthSlider,
-            cardFontLabel, cardFontSlider, sample,
-            applyBtn));
+        sp.Children.Add(Metric("대화창 카드 가로 최대 크기 비율", widthSlider, Note(""), "%",
+            Note("HTML 카드의 최대 너비를 정합니다. 본문과 차트는 채팅창에서 50%로 줄어들며 펼치면 원래 크기로 보입니다. 입력칸과 버튼은 축소하지 않습니다.")));
+        sp.Children.Add(Metric("카드 글자 크기", cardFontSlider, Note(""), " px", host,
+            applyBtn, Note("변경한 너비와 글자 크기는 이 기기에 바로 저장됩니다.")));
 
         PushPage("채팅창", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
     }
@@ -1321,7 +1390,41 @@ public sealed partial class SettingsPanel : UserControl
         var desc = new TextBlock { Text = "실행 슬롯 불러오는 중…", HorizontalAlignment = HorizontalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMuted) };
         bool polling = false;
         desc.TextWrapping = TextWrapping.Wrap;
-        sp.Children.Add(MakeCard(t, "공용 실행 슬롯", ring, desc, SaveAction("새로고침", Poll)));
+        var occupied = Note("");
+        var free = Note("");
+        var waiting = Note("");
+        var oldest = Note("");
+        var legend = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        legend.Children.Add(Note("● 사용 중"));
+        legend.Children.Add(occupied);
+        legend.Children.Add(Note("○ 빈 슬롯"));
+        legend.Children.Add(free);
+        var chart = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+        chart.Children.Add(ring);
+        chart.Children.Add(legend);
+        var stats = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+        foreach (var (name, value) in new[] { ("내 대기 작업", waiting), ("최장 대기", oldest) })
+        {
+            var column = new StackPanel();
+            column.Children.Add(Note(name));
+            column.Children.Add(value);
+            stats.Children.Add(column);
+        }
+        foreach (var value in new[] { occupied, free, waiting, oldest })
+            value.FontWeight = FontWeights.Bold;
+        var details = new Border { Child = stats, Padding = new Thickness(12), CornerRadius = new CornerRadius(12),
+            BorderBrush = ThemeManager.ToBrush(t.Border), BorderThickness = new Thickness(1), Margin = new Thickness(0,12,0,12) };
+        var card = MakeCard(t, "공용 실행 슬롯", chart, details, desc);
+        var stack = (StackPanel)card.Child;
+        var heading = stack.Children[0];
+        stack.Children.RemoveAt(0);
+        var header = new DockPanel();
+        var refresh = IconAction("reload", "새로고침", () => _ = Poll());
+        DockPanel.SetDock(refresh, Dock.Right);
+        header.Children.Add(refresh);
+        header.Children.Add(heading);
+        stack.Children.Insert(0,header);
+        sp.Children.Add(card);
         async Task Poll()
         {
             if (polling || !sp.IsLoaded) return;
@@ -1334,7 +1437,11 @@ public sealed partial class SettingsPanel : UserControl
                 if (!sp.IsLoaded) return;
                 ring.UpdateSlots(used, total);
                 var age = TimeSpan.FromSeconds(Math.Max(0, Long(ex, "oldest_seconds")));
-                desc.Text = $"사용 중 {used}개     빈 슬롯 {Math.Max(0, total - used)}개\n내 대기 작업 {Int(ex, "waiting")}건     최장 대기 {(int)age.TotalMinutes}분 {age.Seconds}초\n{DateTime.Now:T} 기준 · 10초마다 갱신";
+                occupied.Text = $"{used}개";
+                free.Text = $"{Math.Max(0, total - used)}개";
+                waiting.Text = $"{Int(ex, "waiting")}건";
+                oldest.Text = $"{(int)age.TotalMinutes}분 {age.Seconds}초";
+                desc.Text = $"{DateTime.Now:T} 기준 · 10초마다 갱신";
             }
             catch (Exception e) { desc.Text = "조회 실패: " + e.Message; }
             finally { polling = false; }

@@ -6,6 +6,8 @@
 
 ## Window and chat controls
 
+- Adjust card width in 1% steps and preview card text and chip colors. Choose a theme by keyboard or mouse. Combine SDK category buttons with search. Tool Runner separates slot usage and queue statistics. The attachment limit saves on slider release and rolls back on failure.
+
 - Tray notifications follow the main window monitor. Use arrow keys and Home or End in the tray menu. Dialogs use the owner display for sizing.
 
 - Up to three draft files stay visible. For larger drafts use the +N button to see the rest. A single 첨부 파일 button expands downloads below each visualization. Duplicate names show their order. Chip editing and chat renaming use themed dialogs.
@@ -55,7 +57,7 @@
 - Expand the original request with the right arrow to see sent files, including photos. Inside the chip, each underlined filename appears on its own line at the same size as the original text. Select a name to save the available file. Messenger mode shows the list below the message.
 - Select a completed answer’s token summary to expand input, cache, output and reasoning counts in place. Cached input and reasoning output are included in their respective totals. Follow-up questions show the author, time and copy action above the bold request.
 
-- In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
+- In 일반 옵션, choose 14–22 px and adjust the per-message attachment limit. Release the slider to save. A failed save restores the previous value. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
 - Open 대화 세션 → 기억문서, select a document and use 편집 to open its source. Saving uses the loaded revision. Reload after a conflict.
 - In 저장공간 관리, review session sizes before clearing attachments. The operator-only 프록시 및 패키지 저장소 page affects all keys. Enter addresses without credentials.
 

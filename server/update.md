@@ -19,6 +19,11 @@
 - Tray notifications follow the main window monitor. Use arrow keys and Home or End in the tray menu. Dialogs use the owner display for sizing.
 - Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
 
+### Windows phase 10 · Align display controls, preview tiles and runner status
+
+- Adjust card width in 1% steps and preview card text and chip colors. Choose a theme by keyboard or mouse. Combine SDK category buttons with search. Tool Runner separates slot usage and queue statistics. The attachment limit saves on slider release and rolls back on failure.
+- Windows-only changes. Existing model instructions, tools and Gateway contracts are unchanged.
+
 ### Windows settings detail pages
 
 - The skill library now has a single tab strip, file previews, review pages and SDK search. Schedule forms use a fixed save footer. Shared alert settings save together, while PC reception stays local. Calendar, inbox, feedback and most settings confirmations stay in the app.
