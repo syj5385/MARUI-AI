@@ -24,8 +24,7 @@ SDK_BOUNDARY = (
     "tool_call when deferred. Do not reinstall for the other chat. Respect disabled links, "
     "runner access and execution approvals. Temporary and session scopes stay local. "
     "For scope=session, linked_channels=[] is normal. Reuse across turns via execution search and tool_call in the same session. "
-    "Keep domain actions and workflows in skills. Put short shared instructions for a skill's tools in references/tool-usage.md "
-    "(up to 1000 characters, no secrets). Keep detailed exceptions in separate references. "
+    "Keep domain actions and workflows in skills. "
     "In general chats choose Python or Node.js JavaScript yourself from requirements, dependencies and runtime. "
     "Set language=python or javascript. JS: export async function run(args) or run(job,operation); await operation(name,args). "
     "General chats need no Ubuntu connection for development. For missing dependencies collect packages={pip:[],npm:[],apt:[]} with pinned versions where possible. "
@@ -54,7 +53,14 @@ SDK_BOUNDARY = (
 )
 
 
-TEST_GUIDANCE = skill_outcomes.GUIDE + "\n" + """For build/submit missing fields, schemas, package declaration shapes, SDK mocks and secret descriptors can be corrected before validation. Use the original package manager and pins. Never infer new SDKs or widen credentials. Inspect changes and verify the corrected version before use. For build/submit read development or detail.development. attempts includes definition, fixtures and source corrections for this submission only. Check changes and status; review means correct detail.path using detail.hint within existing permissions. Do not add network, change secret scope or resubmit unchanged input to bypass limits. Verified is offline only. For build, submit and repair, read the source and @tool settings of each existing affected tool. Each synthetic test needs input and either expected (exact JSON, including all fields, {} means empty only) or assertions for dynamic/partial results. Never use placeholders. For secret_fields require exact expected without steps.
+TEST_GUIDANCE = (
+    "Before implementation read requests.test_contract for offline test and repair details. "
+    "Use synthetic success and rejection cases. Each test needs input and exact expected or assertions. "
+    "For secret_fields use exact expected without steps. Preserve baseline tests, permissions and credential scope. "
+    "On tool_test_failed inspect detail and development changes. Separate the original failure from recovery. "
+    "On repeated_candidate stop identical attempts. Never weaken tests or repeat live effects."
+)
+TEST_CONTRACT = skill_outcomes.GUIDE + "\n" + """For build/submit missing fields, schemas, package declaration shapes, SDK mocks and secret descriptors can be corrected before validation. Use the original package manager and pins. Never infer new SDKs or widen credentials. Inspect changes and verify the corrected version before use. For build/submit read development or detail.development. attempts includes definition, fixtures and source corrections for this submission only. Check changes and status; review means correct detail.path using detail.hint within existing permissions. Do not add network, change secret scope or resubmit unchanged input to bypass limits. Verified is offline only. For build, submit and repair, read the source and @tool settings of each existing affected tool. Each synthetic test needs input and either expected (exact JSON, including all fields, {} means empty only) or assertions for dynamic/partial results. Never use placeholders. For secret_fields require exact expected without steps.
 Example: {"input":{},"assertions":{"status":{"const":"ready"},"items.0.id":{"type":"string","minLength":1}}}. Use 1-32 dot paths with required fields or zero-based indices and const or type with appropriate minLength/minItems/minimum etc. Assert business invariants as well as generated fields. Schema and top-level error checks always apply.
 For Python only, optional tests[i].steps=[{"operation":"state.get","arguments":{"key":"demo"},"result":null}] consumes listed operations in order, checking specified argument fields exactly. Include every call of each listed operation, including writes and readback. Unlisted operations use mocks. No gateway.network or gateway.secret steps.
 For repair, top-level mocks (up to 16 KiB per tool) override existing operations for extra tests only. Never mock gateway.secret or enable live networking.
@@ -103,11 +109,9 @@ SKILL_GUIDE = skill_authoring.CHAT + " " + (
     "arguments={changes:[{path,content}|{path,delete:true}|{path,move:newPath}]}. Include encoding and sha256 for binary assets. "
     "For several packages use arguments={edits:[{skill_id,version,purpose,transfer,changes}]}. "
     "Use restore for one compatible tool's sources only. Use skill_restore with purpose and arguments={revision} for the whole package. If the package changed, read it again before editing. Preserve entry IDs and keys. "
-    "Choose whether to develop or extend a skill after checking existing skills. Tell the user in plain chat text BEFORE development, expansion, repair, restore or registration. Gateway also posts a status line. "
-    "For instructions only, use skill_create with name and instructions, then skill_promote with skill_id and version. On duplicate_skill_tool obtain a distinct display name and add name. Reuse the same request on lost receipt and check already_saved. "
-    "Start executable skills with build scope=session. The legacy reusable flag alone does not publish. "
-    "After checking reuse value decide whether to promote the existing skill as a whole using proposals, search, promote. "
-    "For an explicit permanent install submit directly. Respect session-only requests. Only library entries can be directly scheduled. "
+    "A change notice is not an approval. On duplicate_skill_tool use a distinct user-selected name. "
+    "Reuse the same request on lost receipt and check already_saved. The reusable flag alone does not publish. "
+    "Respect session-only requests. Only library entries can be directly scheduled. "
     "Read relevant instructions before use. Use SKILL.md (YAML name and description), optional scripts/, references/, assets/. Inspect imported scripts, never execute on install. For skill_apply send arguments.tools as the full name-to-entry mapping (path, input_schema, operations, tests etc.) from skill_read alongside source changes. Omit to preserve, {} to remove all. Keep ambiguous scripts unbound. Reinstallation resets session edit consent. Existing cards and schedules keep their version and recheck current access. Never substitute or retry a missing version. Preserve unchanged names. Check affected_versions. "
     "Only imported and built-in skills need source consent, once per skill for this session including later requests. Never request separate file permission. "
     "Never retry denied or expired edits. Check saved/unchanged, results and affected_versions. "
@@ -141,10 +145,10 @@ def guidance(specs, *, registered=False):
                      "when detail.stage=request_validation and detail.executed=false. Check missing and invalid "
                      "fields before diagnosing a target or credential failure. Preserve all approvals.")
     if "tool_develop" in names:
-        rules.extend((SDK_BOUNDARY, SOURCE_GUIDANCE, secret_contract.GUIDE, skill_authoring.GUIDE))
+        rules.extend((skill_authoring.CHOICE, skill_authoring.GUIDE, SDK_BOUNDARY, SOURCE_GUIDANCE, secret_contract.GUIDE))
         if any(SKILL_GUIDE in s.get("description","") for s in specs):
-            rules.append(SKILL_GUIDE)
-        rules.append("For missing reusable logic use tool_develop search before build or repair. Test with synthetic data. For a NEW installation check proposals, search, then submit structured build fields. SKILL.md edits alone do not install tools. "
+            rules.extend((skill_authoring.REGISTRATION, SKILL_GUIDE))
+        rules.append("Use tool_develop search before build or repair. SKILL.md edits alone do not install tools. "
                      "Run only a returned executable handle in this turn. Check returned scope before claiming registration. "
                      "For general management use history or usage before modifying a library tool. Never report an optimization as a successful diagnostic. "
                      "Use gateway.state.* for JSON state and gateway.sqlite.* for named key-shared databases. "
@@ -170,9 +174,7 @@ Group synthetic tests in one build. General chats check tool consent on first us
 Session management in all channels uses the current ID and version from search. Use history, usage, restore, configure, archive or export locally. For archived tools use configure mode=on_demand to enable. Mode always exposes direct_name next turn. Never resubmit denied operations.
 General library management uses the current linked tool_id and version. Use history, usage, configure with mode, archive to disable in this channel, restore with target_version, or export to attach a ZIP. Import with action import and name of a package in the owner's imports folder. No automatic linking. Optimize uses the current key policy. Import and optimization require one-time approval. Library configuration, archive and export need no source approval. For general repairs and restores follow package consent. Announce library source edits before changing them.
 Use both tool_id and version at the top level for diagnose (offline test), diagnosis (latest result), history and usage. For detail.stage=request_validation check detail.missing and detail.invalid before requesting a diagnosis. A declared tool or missing fixture is not a successful test.
-For a NEW installation check proposals in this session first, search existing tools, then submit the same
-structured fields as build for one tool. Gateway stores these settings separately. Never send
-filesystem paths as source. submit returns a receipt. Check linked_channels.
+Submit takes structured build fields for one tool and returns a receipt. Never send filesystem paths as source.
 """ + SDK_BOUNDARY + """
 Use requests for SDK contracts. Include mocks for every declared operation. Never retry uncertain effects.
 Use gateway.ai.infer for up to five non-secret text calls in general. Gateway selects the configured auxiliary model. Bash is available with subprocess.run inside the isolated worker.
@@ -182,7 +184,6 @@ object input_schema, output_schema, and synthetic tests with input and expected 
 When creating files, return _attachments entries with name, content, optional encoding and purpose.
 Classify each file by user intent: temporary, cache, delivery, reusable, permanent, or unknown if uncertain.
 Purpose is advisory only. Never claim that an attachment is permanently stored based on a label.
-General chats default to scope=session. Use promote after validation for reusable skills, submit for explicit new installations.
 Use run with the returned tool_id, version and arguments in this same turn. Use repair with tool_id, version,
 source and a new regression test for code defects. SDK execution errors may trigger offline source repair. On tool_sdk_repair_ready stop; never retry the original job, inspect actual effects and recheck version and approval on a new request. Never repeat external effects. Use offline mocks for build and the separate verify_live action only for safe synthetic probes.""",
     {"type":"object","required":["action"],"additionalProperties":False,"properties":{
@@ -201,11 +202,13 @@ source and a new regression test for code defects. SDK execution errors may trig
         "scope":{"type":"string","enum":["turn","session","library"]},
         "tool_id":{"type":"string"},"version":{"type":"string"},"arguments":{"type":"object"}}})
 
-SPEC["description"]+="\n"+skill_authoring.GUIDE
 SPEC["inputSchema"]["properties"]["instructions"]={
     "type":"string","minLength":1,"maxLength":12000,"description":skill_authoring.FIELD}
 TURN_SPEC=copy.deepcopy(SPEC)
-SPEC["description"]+="\n"+SKILL_GUIDE
+# Present the decision and channel-specific actions before long SDK contracts.
+TURN_SPEC["description"] = "\n".join((skill_authoring.CHOICE, skill_authoring.GUIDE, SPEC["description"]))
+SPEC["description"] = "\n".join((skill_authoring.CHOICE, skill_authoring.REGISTRATION,
+                                  skill_authoring.GUIDE, SKILL_GUIDE, SPEC["description"]))
 _fields=SPEC["inputSchema"]["properties"]
 _fields["action"]["enum"].extend(skill_edits.ACTIONS)
 _fields["scope"]["enum"]=["session","library"]
@@ -796,7 +799,7 @@ class Development:
                 _,channel=await access(db,self.turn)
             from . import sdk_packages
             allowed=tool_capabilities.GENERAL
-            return {"languages":["python","javascript"],"skill_template":skill_authoring.TEMPLATE,"test_contract":TEST_GUIDANCE,"credential_contract":secret_contract.CONTRACT,"attachment_contract":secret_contract.ATTACHMENT, **await sdk_packages.tool_inventory(db.tool_runtime),
+            return {"languages":["python","javascript"],"skill_template":skill_authoring.TEMPLATE,"test_contract":TEST_CONTRACT,"credential_contract":secret_contract.CONTRACT,"attachment_contract":secret_contract.ATTACHMENT, **await sdk_packages.tool_inventory(db.tool_runtime),
                     "sdk":{k:tool_capabilities.SDK[k] for k in sorted(allowed)}}
         candidate=None
         if action=="build":
@@ -1287,7 +1290,9 @@ async def fix_fixtures(flow,args,retries,check,*,allow_fixtures):
 
 
 DIRECT_DESCRIPTION = (
-    "Search, build, test, repair and manage tools and skills. Search by purpose before authoring. "
+    "Search, build, test, repair and manage tools and skills. Reuse first. "
+    "Separate behavior from storage. Prefer code for reproducible calculations and validation, "
+    "instructions for judgment and style. Honor the user's explicit choice. "
     "For new logic, SDKs or edits first get tool_describe(tool_id='gateway.tool_develop') for full "
     "channel-specific procedures and action contracts. Use requests for live SDK capabilities. "
     "Preserve existing approval, account, link, session and runner restrictions. Never send secrets. "

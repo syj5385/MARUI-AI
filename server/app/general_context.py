@@ -220,12 +220,29 @@ _AUTHORING_LINES = {
         " missing results and safe recovery without repeating writes."),
 }
 
+# Upgrade only unchanged shipped lines. User-edited text must remain byte-for-byte intact.
+SKILL_CHOICE_REVISION = "skill-choice-v1"
+_SKILL_CHOICE_UPDATES = []
+for _document, _digest, _prefix in (
+    ("skill-development.md",
+     "1bed4536df011089c009fcaf778455231381c504587af2ac795fe6e2e01c4947",
+     "- In General, honor explicit choices and reuse matching tools first"),
+    ("skill-management.md",
+     "0bd152be6dcd2b42e395d11c5ef9288e7a9a6eab7181d3d31bed282491c52554",
+     "- Choose session or library separately from instruction-only or executable behavior"),
+):
+    _replacement, = (line for line in (KEY_DEFAULTS / "instructions" / _document).read_text(
+        encoding="utf-8").splitlines() if line.startswith(_prefix))
+    _SKILL_CHOICE_UPDATES.append((f"{SKILL_CHOICE_REVISION}:{_document}", (f"instructions/{_document}",),
+                                  {_digest: (None, _replacement)}))
+
 GUIDE_UPDATES = (
     (AUTHORING_REVISION, ("instructions/skill-development.md",), _AUTHORING_LINES),
     ("execution-search-guides-v1", (AGENTS, "instructions/skill-management.md"), _EXECUTION_SEARCH_LINES),
     (AUXILIARY_GUIDE_REVISION, (AGENTS, SCHEDULE_DOCUMENT, "instructions/skill-development.md"), _AUXILIARY_LINES),
     (CARD_LAYOUT_REVISION, (AGENTS, "instructions/visualization.md"), _CARD_LAYOUT_LINES),
     (CARD_SCALE_REVISION, ("instructions/visualization.md",), _CARD_SCALE_LINES),
+    *_SKILL_CHOICE_UPDATES,
     (CARD_TRANSPARENCY_REVISION, ("instructions/visualization.md",), _CARD_TRANSPARENCY_LINES),
 )
 
@@ -235,7 +252,8 @@ def upgrade_guide_lines(text, replacements):
     for line in text.splitlines(keepends=True):
         key = hashlib.sha256(line.rstrip("\r\n").encode()).hexdigest()
         if key in replacements:
-            line = line.replace(*replacements[key], 1)
+            old, new = replacements[key]
+            line = line.replace(line.rstrip("\r\n") if old is None else old, new, 1)
         lines.append(line)
     return "".join(lines)
 

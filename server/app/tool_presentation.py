@@ -207,6 +207,6 @@ def execution_help(dispatch):
         parts.append("On demand via tool_search(detail=execution) by exact name: " + ", ".join(deferred) + ".")
     if "gateway.tool_develop" in dispatch.discover:
         parts.append("For development or edits get tool_describe gateway.tool_develop first. "
-                     "Use its version via tool_call. Announce changes, search before build, test offline, "
+                     "Choose behavior and scope separately. Announce changes, search before build, test offline, "
                      "preserve user edits and verify saved scope. Never send secrets.")
     return " ".join(parts)

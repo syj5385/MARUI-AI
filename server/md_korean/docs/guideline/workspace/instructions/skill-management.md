@@ -11,7 +11,7 @@ description: "스킬 탐색·등록·설치와 버전 복원, 세션 스킬의 �
 
 ## 세션 검증과 라이브러리 등록
 
-- 신규 스킬은 tool_develop search 후 build(scope=session, instructions에 사용법·검증 방법 작성)로 세션에서 먼저 검증한다. 재사용 필요성은 모델이 판단하고 세션 한정 요청은 지킨다. 등록은 proposals·search 확인 후 기존 세션 스킬은 promote로 전체 이동하고 명시적인 신규 영구 설치에는 submit을 쓴다. 같은 이름은 사용자 선택을 기다린다.
+- 지침형·실행형 선택과 별개로 세션 전용인지 라이브러리 등록인지 정한다. 다른 대화에서도 재사용하면 라이브러리에 등록하고 세션 한정 요청은 지킨다. 실행형은 세션 검증에 build(scope=session), 기존 세션 도구 등록에 promote, 명시적으로 요청한 신규 영구 설치에 submit을 쓴다. 등록 전 proposals와 search를 확인한다. 유형·범위·연결·실제 검증 결과를 확인하고 이름 충돌은 사용자에게 묻는다.
 - 실행 도구가 있는 세션 스킬은 원래 대화에서 tool_develop의 search 후 tool_id와 version으로 source를 확인한다. 등록에는 promote를 사용한다. 보관함 재확인과 실행 승인을 지키고 등록만으로 실행하지 않는다.
 - 지침만 작성할 때는 tool_develop의 skill_create에 name과 instructions를 보낸다. 저장 결과에서 세션 범위를 확인한 뒤 등록하려면 skill_promote에 skill_id와 version을 보낸다. 실행 기능이 있으면 promote를 쓴다. 등록 후 설치 상태와 범위를 확인하고 충돌하면 다시 조회한다.
 - 지침 전용 등록에서 이름이 충돌하면 기존 항목을 유지하고 사용자가 선택한 표시 이름을 skill_promote의 name으로 보낸다. 응답이 유실되면 동일한 요청으로 등록 결과와 already_saved를 확인한다. 설정 → Tool 및 Secret → 스킬 라이브러리 → 세션 스킬에서도 지침을 확인하고 등록할 수 있다.
