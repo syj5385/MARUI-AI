@@ -406,3 +406,5 @@ The 116 explicit `new Page(` sites below include repeated entry points and dynam
 - Phase 6 · B06–B12, G02–G05/G08–G09. Added RGB editing, live card settings, attachment limits, operator network controls, storage cleanup and Markdown preview before editing. Added range and inheritance tests. Cross-build passed. Verify physical display scales and saves on a disposable account.
 
 - Phase 7 · J01–J16, K01–K03. Added skill catalog, imports, source edits, defaults, version restore, vault fields, links, usage and runner files. Added WPF navigation fixtures. Cross-build and 88 library, runner and schedule server tests passed. Batch policy edits, manual tool execution and full diagnostic workflows still need coverage.
+
+- Phase 8 · H01–H09, I01–I10. Implemented schedule editing, manual commands, execution records, preferences, calendar scope and overlap confirmation, inbox paging and logout cleanup. Added a WPF overview fixture. Cross-build passed. Direct tool execution, redelivery and real notifications still require controlled testing.

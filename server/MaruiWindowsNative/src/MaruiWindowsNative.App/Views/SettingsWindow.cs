@@ -556,37 +556,6 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private void ShowAutomationSettings()
-    {
-        var t = _app.Theme.Current;
-        var sp = new StackPanel { Margin = new Thickness(18) };
-        var status = new TextBlock { Text = "예약 목록 불러오는 중…", Foreground = ThemeManager.ToBrush(t.TextMuted) };
-        sp.Children.Add(status);
-
-        _ = Dispatcher.InvokeAsync(async () =>
-        {
-            try
-            {
-                var ov = await _app.Gateway.GetAsync(GatewayClient.AutomationPath + "/overview");
-                sp.Children.Clear();
-                var schedules = Rows(ov, "data");
-                if (schedules.Count == 0)
-                    sp.Children.Add(new TextBlock { Text = "등록된 예약이 없습니다.", Foreground = ThemeManager.ToBrush(t.TextMuted) });
-                else
-                {
-                    foreach (var s in schedules)
-                    {
-                        sp.Children.Add(MakeCard(t, Str(s, "name", Str(s, "title", "예약")),
-                            new TextBlock { Text = Str(s, "repeat_label") + " · " + Str(s, "content"), TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.ToBrush(t.TextMuted) }));
-                    }
-                }
-            }
-            catch (Exception ex) { status.Text = "불러오기 실패: " + ex.Message; }
-        });
-
-        PushPage("예약 및 자동 메시지", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
-    }
-
     private void ShowNotificationSettings()
     {
         var t = _app.Theme.Current;
@@ -656,12 +625,35 @@ public sealed partial class SettingsWindow : Window
                 }
 
                 AddToggle("notify_requested", "AI 직접 알림", true);
-                AddToggle("notify_schedule", "일정 및 예약 알림", true);
+                AddToggle("notify_shared", "친구 공유 대화");
+                AddToggle("notify_schedule", "일정 및 예약 메시지");
                 AddToggle("notify_tool", "예약 도구 실행 결과", true);
+                AddToggle("notify_direct", "즉시 실행 도구 결과", false);
+                AddToggle("notify_approval", "승인 요청");
+                serverBox.Children.Add(Note("소리와 미리보기"));
                 AddToggle("sound", "알림 소리", true);
-                AddToggle("preview", "알림 미리보기 표시", true);
-                AddToggle("failure", "실패 알림 받기", true);
-                AddToggle("quiet", "방해 금지 사용", false);
+                AddToggle("preview", "내용 미리보기", false);
+                serverBox.Children.Add(Note("알림 조건"));
+                AddToggle("skip_open", "확인한 메시지 알림 생략");
+                AddToggle("failure", "실패 알림 포함", true);
+                serverBox.Children.Add(Note("방해 금지 · 한국 시간 기준으로 예약 실행과 알림을 제한합니다."));
+                AddToggle("quiet", "방해 금지 사용");
+                var start = Field(serverBox, "시작 시각 (HH:mm)", Str(cfg, "quiet_start"), 5);
+                var end = Field(serverBox, "종료 시각 (HH:mm)", Str(cfg, "quiet_end"), 5);
+                AddToggle("exception", "직접 예약한 작업과 알림 허용");
+                serverBox.Children.Add(SaveAction("시간 저장", async () =>
+                {
+                    var next = cfg.DeepClone().AsObject();
+                    next["quiet_start"] = start.Text.Trim();
+                    next["quiet_end"] = end.Text.Trim();
+                    serverBox.IsEnabled = false;
+                    try
+                    {
+                        cfg = await _app.Gateway.PutAsync(GatewayClient.AutomationPath + "/settings?keep_web_push=true", next);
+                        MaruiDialog.Show("저장했습니다.");
+                    }
+                    finally { serverBox.IsEnabled = true; }
+                }));
             }
             catch (Exception ex)
             {

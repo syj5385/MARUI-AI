@@ -87,17 +87,16 @@ public sealed class ResultCenterWindow : Window
 
     private long _through;
     private int _load;
-    private async Task LoadListAsync()
+    private async Task LoadListAsync(long before = 0)
     {
         _statusText.Text = "불러오는 중…";
         int version = ++_load;
-        _through = 0;
-        _listHost.Children.Clear();
+        if (before == 0) { _through = 0; _listHost.Children.Clear(); }
         try
         {
-            var data = await _app.Gateway.GetAsync($"{GatewayClient.InboxPath}?category={_filter}");
+            var data = await _app.Gateway.GetAsync($"{GatewayClient.InboxPath}?category={_filter}" + (before > 0 ? "&before=" + before : ""));
             if (version != _load) return;
-            _through = Long(data, "through");
+            if (before == 0) _through = Long(data, "through");
             int unread = Int(data, "unread");
             UnreadCountChanged?.Invoke(unread);
             var items = Rows(data, "items");
@@ -145,7 +144,7 @@ public sealed class ResultCenterWindow : Window
                     });
                     var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
                     var openBtn = new Button { Content = "상세 보기", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
-                    openBtn.Click += async (_, _) => await OpenDetailAsync(id);
+                    openBtn.Click += async (_, _) => { await OpenDetailAsync(id); await LoadListAsync(); };
                     var delBtn = new Button { Content = "삭제", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"), Foreground = ThemeManager.ToBrush(t.Danger) };
                     delBtn.Click += async (_, _) =>
                     {
@@ -163,6 +162,12 @@ public sealed class ResultCenterWindow : Window
                     card.Child = sp;
                     _listHost.Children.Add(card);
                 }
+            }
+            if (Long(data, "before") is > 0 and var cursor)
+            {
+                var more = new Button { Content = "더 보기", Style = (Style)FindResource("PlainTextButtonStyle") };
+                more.Click += async (_, _) => { _listHost.Children.Remove(more); await LoadListAsync(cursor); };
+                _listHost.Children.Add(more);
             }
             _statusText.Text = "";
         }
@@ -195,11 +200,14 @@ public sealed class ResultCenterWindow : Window
 
             foreach (var art in Rows(Child(detail, "message"), "attachments"))
             {
-                if (Str(art, "preview") is "html" or "ui")
+                if (Str(art, "preview") == "interactive" && !Bool(art, "inline"))
+                    sp.Children.Add(new ArtifactActions(_app.Gateway, _app.Theme, Str(art, "url")));
+                if (Str(art, "preview") is "html" or "ui" || Bool(art, "preview_has_html"))
                     sp.Children.Add(new HtmlCardControl(_app.Gateway, _app.Theme, art));
             }
 
             win.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
+            win.Closed += (_, _) => { foreach (var card in sp.Children.OfType<HtmlCardControl>()) card.Dispose(); };
             win.Show();
         }
         catch (Exception ex)

@@ -258,7 +258,7 @@ public sealed class ScheduleCardControl : Border
 
         var id = Str(schedule, "id", Str(schedule, "schedule_id"));
         var name = Str(schedule, "name", Str(schedule, "title", "예약 작업"));
-        var summary = Str(schedule, "summary", Str(schedule, "prompt", Str(schedule, "schedule_text")));
+        var summary = Str(schedule, "repeat_label") + " · " + Str(schedule, "content", Str(schedule, "summary"));
         var paused = Bool(schedule, "paused") || Str(schedule, "status") == "paused";
         var notifyOn = Bool(schedule, "notify", true);
 
@@ -293,8 +293,12 @@ public sealed class ScheduleCardControl : Border
             };
             b.Click += async (_, _) =>
             {
+                if (label is "지금 실행" or "재개" or "일시정지" &&
+                    MaruiDialog.Show(name + " · " + label + "할까요?", "확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                actions.IsEnabled = false;
                 try { await op(); refresh(); }
                 catch (Exception ex) { notify("요청 실패: " + ex.Message); }
+                finally { actions.IsEnabled = true; }
             };
             actions.Children.Add(b);
         }
@@ -311,14 +315,14 @@ public sealed class ScheduleCardControl : Border
         });
         AddAction("지금 실행", t.Primary, async () =>
         {
-            await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}/run");
+            await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}/run", null, Uid());
             notify("실행을 요청했습니다. 자명종에서 결과를 확인하세요.");
         });
         AddAction("삭제", t.Danger, async () =>
         {
             if (MaruiDialog.Show("이 예약을 삭제할까요?", "예약 삭제", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             {
-                await gateway.DeleteAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}");
+                await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sessionId}/schedules/{id}/delete");
                 notify("예약을 삭제했습니다.");
             }
         });

@@ -505,6 +505,7 @@ public partial class MainWindow : Window
         _listGeneration++;
         _nextOffset = -1;
         _drawer.Clear();
+        _calendar.ResetAccount();
         _sessions.Clear();
         _friendSessions.Clear();
         _generalSettings = new JsonObject();
