@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="마루이 AI"
-        Width="1040" Height="760"
+        Width="1220" Height="820"
         MinWidth="400" MinHeight="520"
         WindowStyle="None"
         AllowsTransparency="False"
@@ -15,12 +15,12 @@
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="52"
                             ResizeBorderThickness="6"
-                            CornerRadius="0"
+                            CornerRadius="18"
                             GlassFrameThickness="0"
                             UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
 
-    <Border x:Name="OuterFrame" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource BgBaseBrush}">
+    <Border x:Name="OuterFrame" CornerRadius="18" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource BgBaseBrush}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="52" />
@@ -45,22 +45,18 @@
                         <Button x:Name="MenuBtn"
                                 ToolTip="대화 목록"
                                 Style="{StaticResource PlainIconButtonStyle}"
-                                Click="MenuBtn_Click">
-                            <TextBlock Text="☰" FontSize="17" />
-                        </Button>
+                                Click="MenuBtn_Click" Content="{StaticResource Icon_menu}"/>
                     </StackPanel>
 
                     <!-- Center: Cat Mascot + Status Badge (draggable empty space around it) -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel x:Name="BrandSlot" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <StackPanel x:Name="BrandArea"
                                     Orientation="Horizontal" VerticalAlignment="Center"
                                     ToolTip="우클릭으로 개선 요구사항 열기"
                                     shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                     MouseRightButtonUp="BrandArea_MouseRightButtonUp"
                                     Cursor="Hand">
-                            <Image Source="pack://application:,,,/Assets/marui_logo_cat.png"
-                                   Width="32" Height="22" Stretch="Uniform"
-                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                            <Rectangle Width="32" Height="22" Fill="{DynamicResource TextMainBrush}" OpacityMask="{StaticResource CatMask}"/>
                             <Border CornerRadius="999"
                                     Background="{DynamicResource SecondarySoftBrush}"
                                     Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center">
@@ -78,9 +74,7 @@
                             <Button x:Name="ResultInboxBtn"
                                     ToolTip="예약 실행 내역"
                                     Style="{StaticResource PlainIconButtonStyle}"
-                                    Click="ResultInboxBtn_Click">
-                                <TextBlock Text="⏰" FontSize="16" />
-                            </Button>
+                                    Click="ResultInboxBtn_Click" Content="{StaticResource Icon_alarm}"/>
                             <Border x:Name="ResultUnreadBadge"
                                     Visibility="Collapsed"
                                     CornerRadius="8" MinWidth="16" Height="16"
@@ -96,9 +90,7 @@
                                 Visibility="Collapsed"
                                 ToolTip="캘린더"
                                 Style="{StaticResource PlainIconButtonStyle}"
-                                Click="CalendarBtn_Click">
-                            <TextBlock Text="📅" FontSize="15.5" />
-                        </Button>
+                                Click="CalendarBtn_Click" Content="{StaticResource Icon_calendar}"/>
 
                         <!-- Visual divider separating chat icons from Windows window controls -->
                         <Border Width="1" Height="20" Background="{DynamicResource BorderBrush}" Margin="6,0,6,0" />
@@ -107,33 +99,25 @@
                         <Button x:Name="PinBtn"
                                 ToolTip="화면 고정 (항상 위)"
                                 Style="{StaticResource PlainIconButtonStyle}"
-                                Click="PinBtn_Click">
-                            <TextBlock x:Name="PinIconText" Text="📌" FontSize="14.5" Opacity="0.55" />
-                        </Button>
+                                Click="PinBtn_Click" Content="{StaticResource Icon_pin}"/>
 
                         <!-- 2. Minimize -->
                         <Button x:Name="MinimizeBtn"
                                 ToolTip="최소화"
                                 Style="{StaticResource PlainIconButtonStyle}"
-                                Click="MinimizeBtn_Click">
-                            <TextBlock Text="─" FontSize="14" FontWeight="SemiBold" />
-                        </Button>
+                                Click="MinimizeBtn_Click" Content="{StaticResource Icon_min}"/>
 
                         <!-- 3. Maximize / Restore -->
                         <Button x:Name="MaximizeBtn"
                                 ToolTip="최대화"
                                 Style="{StaticResource PlainIconButtonStyle}"
-                                Click="MaximizeBtn_Click">
-                            <TextBlock x:Name="MaxIconText" Text="□" FontSize="15" />
-                        </Button>
+                                Click="MaximizeBtn_Click" Content="{StaticResource Icon_max}"/>
 
                         <!-- 4. Close (Minimizes to System Tray) -->
                         <Button x:Name="CloseBtn"
                                 ToolTip="닫기 (시스템 트레이로 최소화)"
                                 Style="{StaticResource WindowCloseButtonStyle}"
-                                Click="CloseBtn_Click">
-                            <TextBlock Text="✕" FontSize="14" />
-                        </Button>
+                                Click="CloseBtn_Click" Content="{StaticResource Icon_close}"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -149,9 +133,7 @@
                             Background="{DynamicResource BgSurfaceBrush}"
                             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                         <StackPanel>
-                            <Image Source="pack://application:,,,/Assets/marui_logo_cat.png"
-                                   Width="56" Height="40" HorizontalAlignment="Center" Margin="0,0,0,14"
-                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                            <Rectangle Width="56" Height="40" Fill="{DynamicResource TextMainBrush}" OpacityMask="{StaticResource CatMask}"/>
                             <TextBlock Text="마루이 인공지능" FontSize="20" FontWeight="Bold"
                                        HorizontalAlignment="Center" Foreground="{DynamicResource TextMainBrush}" Margin="0,0,0,6" />
 
@@ -183,13 +165,15 @@
                 <!-- Connected Main Chat Shell -->
                 <Grid x:Name="ChatShell" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition x:Name="LeftColumn" Width="0" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition x:Name="RightColumn" Width="0" />
                     </Grid.ColumnDefinitions>
 
                     <!-- Left Session Drawer -->
-                    <ContentPresenter x:Name="DrawerHost" Grid.Column="0" Visibility="Collapsed" />
+                    <Border x:Name="Scrim" Grid.ColumnSpan="3" Panel.ZIndex="2" Visibility="Collapsed"
+                            Background="{DynamicResource TextMainBrush}" Opacity=".28" MouseDown="DismissOverlay"/>
+                    <ContentPresenter x:Name="DrawerHost" Grid.ColumnSpan="3" HorizontalAlignment="Left" Visibility="Collapsed" />
 
                     <!-- Center Split / Single Chat Panes -->
                     <Grid Grid.Column="1">
@@ -204,10 +188,10 @@
                                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
                             <DockPanel>
                                 <DockPanel DockPanel.Dock="Top" Margin="8,4,8,2">
-                                    <Button x:Name="CloseSplitBtn" Content="✕" ToolTip="분할 창 닫기"
+                                    <Button x:Name="CloseSplitBtn" Content="{StaticResource Icon_close}" ToolTip="분할 창 닫기"
                                             DockPanel.Dock="Right" Width="28" Height="28"
                                             Style="{StaticResource PlainIconButtonStyle}" Click="CloseSplitBtn_Click" />
-                                    <Button x:Name="SwapSplitBtn" Content="⇄" ToolTip="좌우 대화창 바꾸기"
+                                    <Button x:Name="SwapSplitBtn" Content="{StaticResource Icon_swap}" ToolTip="좌우 대화창 바꾸기"
                                             DockPanel.Dock="Right" Width="28" Height="28"
                                             Style="{StaticResource PlainIconButtonStyle}" Click="SwapSplitBtn_Click" />
                                     <TextBlock Text="분할 대화" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
@@ -227,7 +211,7 @@
                     </Grid>
 
                     <!-- Right Calendar Panel -->
-                    <ContentPresenter x:Name="CalendarHost" Grid.Column="2" Visibility="Collapsed" />
+                    <ContentPresenter x:Name="CalendarHost" Grid.ColumnSpan="3" HorizontalAlignment="Right" Visibility="Collapsed" />
                 </Grid>
             </Grid>
         </Grid>

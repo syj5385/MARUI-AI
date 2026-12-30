@@ -4,6 +4,13 @@
 
 ## 2026-12-30 (KST)
 
+### Windows chat and responsive window
+
+- Reused Android icon paths and theme values in WPF. Added rounded restored windows, overlay scroll indicators, responsive panels, sticky topic headers and a foldable topic editor. The chip background is stored independently of the theme.
+- Streaming text updates only the current Markdown answer and follows the end while the reader is there. WebView2 composition allows overlays above cards and reuses the live document for theme changes and expansion.
+- Verified 44 .NET tests, 11 server guide and theme tests and self-contained win-x64 publishing on macOS. The build reports WFAC010 for the existing per-monitor DPI manifest. A Windows PR check is configured for startup and resizing. Sign-in, interactive card state, physical DPI changes and visual comparison still require Windows testing.
+- The Android reference UI, Gateway, agent instructions, permissions and tool contracts are unchanged.
+
 ### Caddy proxy bypass and LAN binding
 
 - Caddy bypasses forward proxies for Gateway and loopback. HTTPS now uses the same optional host binding as direct HTTP. The example site accepts localhost and the selected IPv4 address.

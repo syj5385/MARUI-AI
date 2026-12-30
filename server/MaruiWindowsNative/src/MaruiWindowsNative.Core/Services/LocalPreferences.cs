@@ -70,7 +70,7 @@ public sealed class LocalPreferences
 
     public int FontSize
     {
-        get => Math.Clamp(GetGlobalInt("marui-font", 15), 12, 22);
+        get => Math.Clamp(GetGlobalInt("marui-font", 16), 12, 22);
         set => SetGlobal("marui-font", Math.Clamp(value, 12, 22));
     }
 
@@ -84,6 +84,14 @@ public sealed class LocalPreferences
     {
         get => Math.Clamp(GetGlobalInt("marui-chat-card-width", 80), 55, 100);
         set => SetGlobal("marui-chat-card-width", Math.Clamp(value, 55, 100));
+    }
+
+    public const string DefaultChipColor = "#F4F5F7";
+    public string ChipColor
+    {
+        get => ThemeCatalog.NormalizeHex(GetGlobalString("marui-intent-chip-bg", "")) is { Length: 7 } hex
+            ? hex : DefaultChipColor;
+        set => SetGlobal("marui-intent-chip-bg", ThemeCatalog.NormalizeHex(value));
     }
 
     public string ChatStyle

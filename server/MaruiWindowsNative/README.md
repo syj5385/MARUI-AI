@@ -4,6 +4,14 @@
 
 `server/MaruiAndroidNative` (`v1.1.0`)의 UI/UX, 화이트 테마 11종, 의도 칩, 시각화 카드 및 Gateway API 계약을 Windows 데스크톱 환경에 맞춰 독립 구현한 C# · .NET 8 · WPF 네이티브 애플리케이션입니다.
 
+## Window and chat controls
+
+- Restored windows have an 18 DIP corner radius. Maximizing uses square corners. The title bar keeps the Windows pin, minimize, restore and close actions.
+- The chat list docks from 900 DIPs when there is space. On smaller windows, open it with the menu button and dismiss it by clicking outside or pressing Esc. The calendar also overlays the chat when space is limited. Split view needs 800 DIPs of content width. Shrinking below that hides the second chat until the window widens.
+- Scroll up to read earlier messages during generation. Return to the bottom to follow the answer again. Scroll indicators fade after movement and widen under the pointer.
+- Choose 설정 → 화면 및 테마 → 채팅창 → 의도 칩. Use the pencil for a new topic and Esc to fold the editor without clearing its draft. Use 설정 → 화면 및 테마 → 테마 → 의도칩 배경색 to save a six-digit HEX color or restore the default. Existing font preferences are preserved.
+- HTML previews use the same WebView when expanded and restored. Changing themes keeps the live HTML form. This does not save a draft to the server.
+
 ## Gateway 연결
 
 로그인 화면에서 Gateway 서버 주소와 해당 서버에서 발급받은 키를 입력합니다. 예를 들어 `https://chat.example.com:8443`처럼 입력하세요. 호스트 이름이나 IP만 입력하면 HTTPS 5447 포트를 사용하고, `https://`로 시작하는 주소에 포트를 생략하면 443을 사용합니다. 경로는 넣지 마세요. 서버를 바꾸려면 설정에서 로그아웃한 뒤 새 주소와 키를 입력하세요. 주소를 수정하면 입력 중인 키가 지워집니다. 로그인 성공 후 주소와 키를 Windows DPAPI로 함께 암호화합니다. 이전 버전에서 저장한 키는 기존 서버에서만 자동 로그인에 사용합니다.

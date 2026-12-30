@@ -43,6 +43,7 @@ public sealed class ResultCenterWindow : Window
         AddTab("unread", "읽지 않음");
         AddTab("failed", "실패");
 
+        _statusText = new TextBlock { Foreground = ThemeManager.ToBrush(app.Theme.Current.TextMuted), FontSize = 12, Margin = new Thickness(0, 6, 0, 0) };
         var clearAll = new Button
         {
             Content = "전체 삭제",
@@ -67,7 +68,6 @@ public sealed class ResultCenterWindow : Window
         DockPanel.SetDock(topTabs, Dock.Top);
         dock.Children.Add(topTabs);
 
-        _statusText = new TextBlock { Foreground = ThemeManager.ToBrush(app.Theme.Current.TextMuted), FontSize = 12, Margin = new Thickness(0, 6, 0, 0) };
         DockPanel.SetDock(_statusText, Dock.Bottom);
         dock.Children.Add(_statusText);
 
