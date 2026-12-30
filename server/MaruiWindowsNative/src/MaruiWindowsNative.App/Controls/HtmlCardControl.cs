@@ -30,6 +30,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private readonly JsonObject _artifactFile;
     private readonly IReadOnlyList<JsonObject> _attachments;
     private readonly bool _interactive;
+    private long _revision;
+    private readonly Dictionary<string, string> _attempts = new();
     private readonly CardGlowBorder _frameBorder;
     private readonly Grid _webHost;
     private readonly TextBlock _statusText;
@@ -57,7 +59,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         _artifactFile = artifactFile;
         _artifactPath = Str(artifactFile, "url");
         _attachments = attachments ?? Array.Empty<JsonObject>();
-        _interactive = Bool(artifactFile, "interactive") || Child(artifactFile, "controls").Count > 0;
+        _interactive = Bool(artifactFile, "inline") || Bool(artifactFile, "interactive") || Child(artifactFile, "controls").Count > 0;
 
         Orientation = Orientation.Vertical;
         Margin = new Thickness(0, 6, 0, 8);
@@ -132,7 +134,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             var attUrl = Str(att, "url");
             var btn = new Button
             {
-                Content = "📎 " + attName,
+                Content = attName, ToolTip = Str(att, "purpose", attName),
                 Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 FontSize = Math.Max(11.5, _theme.Prefs.FontSize * 0.82),
@@ -280,29 +282,44 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         JsonObject result;
         try
         {
+            if (!_interactive) throw new InvalidOperationException("invalid_preview_action");
             if (method == "load")
             {
-                result = await _gateway.GetAsync(_artifactPath + "/state");
+                var state = await _gateway.GetAsync(_artifactPath + "/state");
+                _revision = Long(state, "revision");
+                result = Obj("value", Child(state, "state"));
             }
+            else if (_disposed || !IsVisible || msg["payload"] is not JsonObject)
+                result = Obj("error", "cancelled");
             else if (method == "save")
             {
-                result = await _gateway.PutAsync(_artifactPath + "/state", payload);
+                var saved = await _gateway.PutAsync(_artifactPath + "/state", Obj("state", payload, "revision", _revision));
+                _revision = Long(saved, "revision");
+                result = Obj("value", true);
             }
             else
             {
-                var action = Str(payload, "action", "run");
-                var confirm = MessageBox.Show(
-                    $"시각화 카드에서 '{action}' 작업을 실행할까요?",
-                    "작업 실행 확인",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-                if (confirm != MessageBoxResult.Yes)
-                {
+                var id = Str(payload, "id");
+                var controls = await _gateway.GetAsync(_artifactPath + "/controls");
+                var action = Rows(controls, "actions").SingleOrDefault(a => Str(a, "id") == id);
+                if (action is null || controls["secure"] is not null || action["connection"] is not null ||
+                    payload["inputs"] is not JsonObject inputs || inputs.Count > 12 ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-z][a-z0-9_]{0,47}$"))
+                    throw new InvalidOperationException("invalid_preview_action");
+                var fields = Rows(action, "inputs");
+                if (fields.Count != inputs.Count || fields.Any(f => inputs[Str(f, "id")] is not JsonValue value ||
+                    !value.TryGetValue<string>(out var text) || text.Length > 4096))
+                    throw new InvalidOperationException("invalid_preview_action");
+                var summary = Str(action, "label") + "\n" + string.Join("\n", fields.Select(f => Str(f, "label") + " · " + Str(inputs, Str(f, "id"))));
+                if (_disposed || !IsVisible || MaruiDialog.Show(summary, "시각화 카드 실행 확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes || _disposed)
                     result = Obj("error", "cancelled");
-                }
                 else
                 {
-                    result = await _gateway.PostAsync(_artifactPath + "/action", payload);
+                    var key = id + "\n" + inputs.ToJsonString();
+                    if (!_attempts.TryGetValue(key, out var requestId)) _attempts[key] = requestId = Guid.NewGuid().ToString("D");
+                    var response = await MaruiDialog.InvokeAsync(Window.GetWindow(this), _gateway, _artifactPath + "/actions/" + id, Obj("inputs", inputs, "request_id", requestId));
+                    _attempts.Remove(key);
+                    result = Obj("value", response);
                 }
             }
         }
@@ -311,6 +328,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             result = Obj("error", ex.Message);
         }
 
+        if (_disposed) return;
         core.PostWebMessageAsJson(Obj("sequence", seq, "result", result).ToJsonString());
     }
 

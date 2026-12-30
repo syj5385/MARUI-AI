@@ -377,28 +377,13 @@ public sealed class SessionDrawerControl : Border
     private void Report(Exception ex) => Notice?.Invoke("대화 목록 변경 실패: " + ex.Message);
 
     private bool Confirm(string message, string action) =>
-        MessageBox.Show(Window.GetWindow(this), message, action, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        MaruiDialog.Show(Window.GetWindow(this), message, action, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
     private Window Dialog(Window owner, string title, StackPanel body, WrapPanel actions)
     {
-        var panel = new DockPanel { Margin = new Thickness(18) };
-        var heading = Label(title, 18, true);
-        heading.Margin = new Thickness(0, 0, 0, 12);
-        DockPanel.SetDock(heading, Dock.Top);
-        panel.Children.Add(heading);
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
-        actions.Margin = new Thickness(0, 12, 0, 0);
-        DockPanel.SetDock(actions, Dock.Bottom);
-        panel.Children.Add(actions);
-        panel.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        return new Window
-        {
-            Title = title, Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Width = Math.Min(390, owner.ActualWidth), MaxHeight = Math.Min(600, SystemParameters.WorkArea.Height * .85),
-            SizeToContent = SizeToContent.Height, Background = ThemeManager.ToBrush(_app.Theme.Current.BgBase),
-            Foreground = MainInk, FontFamily = _app.Theme.CurrentFont, FontSize = _app.Prefs.FontSize, Content = panel
-        };
+        var dialog = MaruiDialog.Create(owner, title, body, out var footer, Math.Min(390, owner.ActualWidth));
+        footer.Children.Add(actions);
+        return dialog;
     }
 
     private void EditTags(string sid)
@@ -407,19 +392,20 @@ public sealed class SessionDrawerControl : Border
         var body = new StackPanel();
         var actions = new WrapPanel();
         var win = Dialog(Window.GetWindow(this), "태그 설정", body, actions);
+        var selected = tags.Where(tag => tag.Members.Contains(sid)).Select(tag => tag.Name).ToHashSet();
         void Draw()
         {
             body.Children.Clear();
             foreach (var tag in tags)
             {
                 var row = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
-                var edit = ActionButton("편집", () => { EditTag(win, tags, tag, sid); Draw(); });
+                var edit = ActionButton("편집", () => { EditTag(win, tags, tag, sid); });
                 DockPanel.SetDock(edit, Dock.Right);
                 row.Children.Add(edit);
-                var toggle = new CheckBox { Style = StyleFor("ToggleSwitchStyle"), IsChecked = tag.Members.Contains(sid) };
+                var toggle = new CheckBox { Style = StyleFor("ToggleSwitchStyle"), IsChecked = selected.Contains(tag.Name) };
                 AutomationProperties.SetName(toggle, tag.Name);
-                toggle.Checked += (_, _) => tag.Members.Add(sid);
-                toggle.Unchecked += (_, _) => tag.Members.Remove(sid);
+                toggle.Checked += (_, _) => selected.Add(tag.Name);
+                toggle.Unchecked += (_, _) => selected.Remove(tag.Name);
                 DockPanel.SetDock(toggle, Dock.Right);
                 row.Children.Add(toggle);
                 var name = new Button { Content = TagLabel(tag), Style = StyleFor("TrayMenuItemStyle") };
@@ -427,16 +413,21 @@ public sealed class SessionDrawerControl : Border
                 row.Children.Add(name);
                 body.Children.Add(row);
             }
-            body.Children.Add(ActionButton("＋ 새 태그 만들기", () => { EditTag(win, tags, null, sid); Draw(); }));
+            body.Children.Add(ActionButton("＋ 새 태그 만들기", () => { EditTag(win, tags, null, sid); }));
         }
         Draw();
         actions.Children.Add(ActionButton("취소", win.Close));
         actions.Children.Add(ActionButton("적용", () =>
         {
+            foreach (var tag in tags)
+            {
+                if (selected.Contains(tag.Name)) tag.Members.Add(sid);
+                else tag.Members.Remove(sid);
+            }
             try { _app.Prefs.SaveTags(tags); }
             catch (Exception ex)
             {
-                MessageBox.Show(win, "태그를 저장하지 못했습니다. " + ex.Message, "태그 설정");
+                MaruiDialog.Show(win, "태그를 저장하지 못했습니다. " + ex.Message, "태그 설정");
                 return;
             }
             win.Close();
@@ -450,6 +441,21 @@ public sealed class SessionDrawerControl : Border
         var body = new StackPanel();
         var actions = new WrapPanel();
         var win = Dialog(owner, "태그 편집", body, actions);
+        void Persist()
+        {
+            try { _app.Prefs.SaveTags(tags); }
+            catch (Exception ex)
+            {
+                tags.Clear();
+                tags.AddRange(_app.Prefs.ReadTags());
+                MaruiDialog.Show(ex.Message);
+                win.Close();
+                owner.Close();
+                return;
+            }
+            Render();
+            win.DialogResult = true;
+        }
         var field = new TextBox { Text = old?.Name ?? "", MaxLength = 30, Padding = new Thickness(8),
             Margin = new Thickness(0, 6, 0, 14) };
         var colors = new ComboBox { Margin = new Thickness(0, 6, 0, 8) };
@@ -473,9 +479,9 @@ public sealed class SessionDrawerControl : Border
         {
             var remove = ActionButton("삭제", () =>
             {
-                if (MessageBox.Show(win, "모든 대화에서 이 태그를 삭제할까요?", "삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                if (MaruiDialog.Show(win, "모든 대화에서 이 태그를 삭제할까요?", "삭제", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                 tags.Remove(old);
-                win.Close();
+                Persist();
             });
             remove.Foreground = error.Foreground;
             actions.Children.Add(remove);
@@ -489,12 +495,16 @@ public sealed class SessionDrawerControl : Border
                 error.Text = "비어 있지 않은 새 이름을 입력하세요.";
                 return;
             }
-            var tag = new SessionTag(name, SessionTag.Palette[colors.SelectedIndex].Hex, old?.Members ?? new() { sid });
+            var tag = new SessionTag(name, SessionTag.Palette[colors.SelectedIndex].Hex, old?.Members ?? new());
             if (old is null) tags.Add(tag);
             else tags[tags.IndexOf(old)] = tag;
-            win.Close();
+            Persist();
         }));
-        win.ShowDialog();
+        if (win.ShowDialog() == true)
+        {
+            owner.Close();
+            EditTags(sid);
+        }
     }
 
     private async Task RenameSessionAsync(string sid, string currentName)

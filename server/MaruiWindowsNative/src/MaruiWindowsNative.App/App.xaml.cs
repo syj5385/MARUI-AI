@@ -15,7 +15,7 @@ public partial class App : Application
     public ThemeManager Theme { get; private set; } = null!;
     public GatewayClient Gateway { get; private set; } = null!;
     public ImageDiskCache ImageCache { get; private set; } = null!;
-    public ToastNotifier Toast { get; private set; } = null!;
+    public TrayNotificationPresenter TrayNotifications { get; private set; } = null!;
     public BackgroundNotificationService Notifications { get; private set; } = null!;
     public TrayIconManager Tray { get; private set; } = null!;
     public SingleInstanceManager SingleInstance { get; private set; } = null!;
@@ -65,14 +65,10 @@ public partial class App : Application
         ImageCache = new ImageDiskCache();
         _ = Task.Run(() => ImageCache.SweepExpired());
 
-        Toast = new ToastNotifier();
-        Toast.RegisterActivationHandler();
-        Toast.NotificationActivated += (kind, target) =>
-        {
-            Dispatcher.InvokeAsync(() => HandleDeepLink(kind, target));
-        };
+        TrayNotifications = new TrayNotificationPresenter();
+        TrayNotifications.NotificationActivated += HandleDeepLink;
 
-        Notifications = new BackgroundNotificationService(Gateway, KeyStore, Prefs, Toast);
+        Notifications = new BackgroundNotificationService(Gateway, KeyStore, Prefs, TrayNotifications);
 
         _mainWindow = new MainWindow(this);
         MainWindow = _mainWindow;
@@ -126,7 +122,7 @@ public partial class App : Application
             Gateway.Dispose();
             Gateway = candidate;
             ImageCache = cache;
-            Notifications = new BackgroundNotificationService(Gateway, KeyStore, Prefs, Toast);
+            Notifications = new BackgroundNotificationService(Gateway, KeyStore, Prefs, TrayNotifications);
             _ = Task.Run(() => cache.SweepExpired());
         }
         catch
@@ -162,6 +158,7 @@ public partial class App : Application
         _exiting = true;
         try { _mainWindow?.SaveWindowBounds(); } catch { }
         try { Notifications.Dispose(); } catch { }
+        try { TrayNotifications.Dispose(); } catch { }
         try { Tray.Dispose(); } catch { }
         try { Gateway.Dispose(); } catch { }
         try { SingleInstance.Dispose(); } catch { }

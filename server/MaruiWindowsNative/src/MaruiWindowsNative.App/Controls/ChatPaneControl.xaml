@@ -29,12 +29,12 @@
                             HorizontalAlignment="Center" Margin="0,0,0,16">
                         <Rectangle Width="46" Height="34" OpacityMask="{StaticResource CatMask}" Fill="{DynamicResource TextMainBrush}"/>
                     </Border>
-                    <TextBlock Text="무엇을 도와드릴까요?"
+                    <TextBlock Text="오늘도 함께해 볼까요?"
                                FontFamily="{DynamicResource AppFontFamily}"
                                FontSize="19" FontWeight="Bold"
                                Foreground="{DynamicResource TextMainBrush}"
                                HorizontalAlignment="Center" Margin="0,0,0,6" />
-                    <TextBlock Text="자주 쓰는 요청을 클릭해 바로 시작하거나 우클릭으로 수정하세요."
+                    <TextBlock Text="궁금한 점이나 정리할 일을 편하게 물어보세요."
                                FontFamily="{DynamicResource AppFontFamily}"
                                FontSize="12.5"
                                Foreground="{DynamicResource TextMutedBrush}"
@@ -136,7 +136,7 @@
                     <DockPanel LastChildFill="False" Margin="2,4,2,0">
                         <Button x:Name="AttachBtn" DockPanel.Dock="Left"
                                 Content="{StaticResource Icon_add}" FontSize="17" Width="34" Height="34"
-                                ToolTip="첨부 (드래그 앤 드롭 또는 Ctrl+V 지원)"
+                                ToolTip="첨부 추가 (드래그 앤 드롭 또는 Ctrl+V 지원)"
                                 Style="{StaticResource PlainIconButtonStyle}"
                                 Click="AttachBtn_Click" />
 
@@ -148,7 +148,7 @@
                                 Click="SilentBtn_Click" />
 
                         <Button x:Name="PlanBtn" DockPanel.Dock="Left"
-                                Content="Plan"
+                                Content="✦ Plan"
                                 Margin="6,0,0,0" Padding="10,4"
                                 Style="{StaticResource PlainTextButtonStyle}"
                                 Foreground="{DynamicResource TextMutedBrush}"
@@ -156,7 +156,7 @@
 
                         <Button x:Name="SendBtn" Content="{StaticResource Icon_send}" Foreground="{DynamicResource ChatSendContrastBrush}" DockPanel.Dock="Right"
                                 Width="38" Height="38" Padding="0"
-                                ToolTip="전송 (Enter · 줄바꿈 Shift+Enter)"
+                                ToolTip="보내기 (Enter · 줄바꿈 Shift+Enter)"
                                 Click="SendBtn_Click">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">

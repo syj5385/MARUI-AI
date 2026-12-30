@@ -85,6 +85,8 @@ public class ConversationDataTests
         {
             var prefs = new LocalPreferences(dir.FullName);
             prefs.BindAccount("test");
+            Assert.Equal(3, prefs.GetFavorites().Count);
+            prefs.SetFavorites(new[] { new LocalPreferences.Favorite("요약", "오늘 일정을 요약해 줘") });
             prefs.SetAccount("session-tags", ParseObject("""{"a":["일상"],"b":["일상"]}"""));
             var old = Assert.Single(prefs.ReadTags());
             Assert.Equal(2, old.Members.Count);
@@ -93,6 +95,9 @@ public class ConversationDataTests
             restored.BindAccount("test", "https://other.test");
             Assert.Empty(restored.ReadTags());
             restored.BindAccount("test");
+            var shortcut = Assert.Single(restored.GetFavorites());
+            Assert.Equal("요약", shortcut.Label);
+            Assert.Equal("오늘 일정을 요약해 줘", shortcut.Prompt);
             var tags = restored.ReadTags();
             Assert.Equal(2, tags.Count);
             Assert.Equal("#123456", tags[0].Color);

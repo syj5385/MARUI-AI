@@ -70,20 +70,20 @@ public sealed class LocalPreferences
 
     public int FontSize
     {
-        get => Math.Clamp(GetGlobalInt("marui-font", 16), 12, 22);
-        set => SetGlobal("marui-font", Math.Clamp(value, 12, 22));
+        get => Math.Clamp(GetGlobalInt("marui-font", 16), 14, 22);
+        set => SetGlobal("marui-font", Math.Clamp(value, 14, 22));
     }
 
     public int CardFontSize
     {
-        get => Math.Clamp(GetGlobalInt("marui-chat-card-font", FontSize), 12, 22);
-        set => SetGlobal("marui-chat-card-font", Math.Clamp(value, 12, 22));
+        get => Math.Clamp(GetGlobalInt("marui-chat-card-font", FontSize), 12, 24);
+        set => SetGlobal("marui-chat-card-font", Math.Clamp(value, 12, 24));
     }
 
     public int CardWidthPercent
     {
-        get => Math.Clamp(GetGlobalInt("marui-chat-card-width", 80), 55, 100);
-        set => SetGlobal("marui-chat-card-width", Math.Clamp(value, 55, 100));
+        get => Math.Clamp(GetGlobalInt("marui-chat-card-width", 80), 40, 100);
+        set => SetGlobal("marui-chat-card-width", Math.Clamp(value, 40, 100));
     }
 
     public const string DefaultChipColor = "#F4F5F7";
@@ -168,22 +168,34 @@ public sealed class LocalPreferences
         }
     }
 
-    public List<string> GetFavoritePrompts()
+    public record Favorite(string Label, string Prompt);
+
+    public List<Favorite> GetFavorites()
     {
         lock (_lock)
         {
-            if (!_account.ContainsKey("favorites"))
-                return new List<string> { "이번 주 할 일 정리해 줘" };
-            return Strings(_account, "favorites").Take(3).ToList();
+            if (_account["suggestions"] is JsonArray)
+                return Rows(_account, "suggestions").Select(r => new Favorite(Str(r, "label"), Str(r, "prompt"))).Take(3).ToList();
+            if (_account.ContainsKey("favorites"))
+                return Strings(_account, "favorites").Take(3).Select(p => new Favorite(p, p)).ToList();
+            return new()
+            {
+                new("📝 이번 주 할 일 정리", "이번 주 할 일을 우선순위별로 정리해 줘."),
+                new("📅 오늘 일정 · 예약 확인", "오늘 예정된 일정과 예약 내역을 알려줘."),
+                new("🖥️ Ubuntu Runner 상태", "현재 Ubuntu Runner 저장공간과 실행 상태를 확인해 줘.")
+            };
         }
     }
 
-    public void SetFavoritePrompts(IEnumerable<string> prompts)
+    public void SetFavorites(IEnumerable<Favorite> favorites)
     {
         lock (_lock)
         {
-            var clean = prompts.Select(p => p.Trim()).Where(p => p.Length > 0).Take(3).ToList();
-            _account["favorites"] = ToNode(clean);
+            var rows = new JsonArray();
+            foreach (var entry in favorites.Where(f => !string.IsNullOrWhiteSpace(f.Prompt)).Take(3))
+                rows.Add(Obj("label", string.IsNullOrWhiteSpace(entry.Label) ? entry.Prompt : entry.Label.Trim(), "prompt", entry.Prompt.Trim()));
+            _account["suggestions"] = rows;
+            _account.Remove("favorites");
             SaveAccount();
         }
     }

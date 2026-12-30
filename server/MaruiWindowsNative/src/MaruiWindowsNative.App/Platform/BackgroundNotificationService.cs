@@ -7,7 +7,7 @@ public sealed class BackgroundNotificationService : IDisposable
     private readonly GatewayClient _gateway;
     private readonly DpapiKeyStore _keyStore;
     private readonly LocalPreferences _prefs;
-    private readonly ToastNotifier _toast;
+    private readonly TrayNotificationPresenter _presenter;
     private readonly NotificationPoller _poller;
     private CancellationTokenSource? _cts;
     private volatile bool _running;
@@ -19,12 +19,12 @@ public sealed class BackgroundNotificationService : IDisposable
         GatewayClient gateway,
         DpapiKeyStore keyStore,
         LocalPreferences prefs,
-        ToastNotifier toast)
+        TrayNotificationPresenter presenter)
     {
         _gateway = gateway;
         _keyStore = keyStore;
         _prefs = prefs;
-        _toast = toast;
+        _presenter = presenter;
         _poller = new NotificationPoller(
             gateway,
             () => _keyStore.Read()?.KeyFor(gateway.Origin),
@@ -38,7 +38,7 @@ public sealed class BackgroundNotificationService : IDisposable
         _running = true;
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
-        StatusText = "Windows 알림 수신 중 (주기 조회)";
+        StatusText = "마루이 알림 수신 중 (주기 조회)";
 
         _ = Task.Run(async () =>
         {
@@ -49,12 +49,19 @@ public sealed class BackgroundNotificationService : IDisposable
                 {
                     var items = await _poller.PollOnceAsync(token);
                     token.ThrowIfCancellationRequested();
-                    StatusText = "Windows 알림 수신 중";
+                    StatusText = "마루이 알림 수신 중";
                     retrySec = 18;
-                    foreach (var item in items)
+                    if (items.Count > 0)
                     {
-                        _toast.Show(item);
-                        NotificationArrived?.Invoke(item);
+                        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+                        {
+                            if (token.IsCancellationRequested || !_prefs.NotificationsEnabled) return;
+                            foreach (var item in items)
+                            {
+                                _presenter.Show(item);
+                                NotificationArrived?.Invoke(item);
+                            }
+                        }, System.Windows.Threading.DispatcherPriority.Normal, token);
                     }
                     await Task.Delay(TimeSpan.FromSeconds(18), token);
                 }
@@ -74,7 +81,7 @@ public sealed class BackgroundNotificationService : IDisposable
                     retrySec = Math.Min(300, retrySec * 2);
                 }
             }
-            _running = false;
+            if (!token.IsCancellationRequested) _running = false;
         }, token);
     }
 
@@ -84,6 +91,7 @@ public sealed class BackgroundNotificationService : IDisposable
         try { _cts?.Cancel(); } catch { }
         _cts?.Dispose();
         _cts = null;
+        _presenter.ClearAll();
         StatusText = "꺼짐";
     }
 

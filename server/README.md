@@ -100,6 +100,10 @@ python3 scripts/publish_android_apk.py app-release.apk \
 
 ## Windows 및 Android 네이티브 앱 연결
 
+Windows uses the Gateway first setup card and intent chip editor. For draft recovery and the current comparison checklist, see [Windows chat controls](MaruiWindowsNative/README.md#window-and-chat-controls) and [Android parity](MaruiWindowsNative/UI_PARITY.md).
+
+The Windows app shows themed tray notifications while running. Use 설정 → 알림 설정 → 테스트 알림 보내기 to preview a card. Click a card to open its conversation or result. Windows Notification Center does not retain these cards.
+
 Windows displays server pins and shared chats in the session list. Tags and their colors are stored locally for each server and key. Use the session menu to manage them.
 
 See [Windows window and chat controls](MaruiWindowsNative/README.md#window-and-chat-controls) for responsive panels, split view, scrolling and intent chip preferences.

@@ -6,8 +6,18 @@
 
 ## Window and chat controls
 
+- Ctrl+N opens a new conversation in the focused pane. Ctrl+L focuses its editor. Ctrl+B toggles the conversation list. Ctrl+, opens settings. Esc returns one settings level.
+- The app restores the saved window on a connected display and moves an unreachable title bar back to the primary work area after a monitor is disconnected.
+
+- Right-click a home shortcut to change its optional label and request. Up to three shortcuts are stored for each account.
+- Use /status for session information, rename and branching. Use /usage for remaining or used quota. Queued server turns offer 즉시 보내기 and 대기 취소.
+- The calendar, reservation inbox and notification preferences use the current Gateway contracts. Check a failed or uncertain action before repeating it.
+
+- If the first setup card appears, choose 제출 to save the three profile fields or 다음에 하기 to accept the defaults. Shared conversations hide the card.
+- In 의도 칩, choose 편집 to change the title (1–40 characters) and up to two distinct keywords (1–16 characters each). 다시 보내기 asks before replacing a different draft.
+- A rejected message returns to its editor. If a newer draft occupies the editor, clear it before selecting 초안 복원 in the same conversation. Verify uncertain delivery in the conversation before manually retrying. Drafts are held in memory and cleared on logout.
 - Open 대화 세션 to see pinned chats, tags, friend chats and general chats. Use 더 보기 to load more sessions. Open a row’s ⋯ menu to pin, tag, rename or split a chat. Deleting a private chat or resetting a shared chat requires confirmation.
-- Choose 태그 → 새 태그 만들기, enter a name, choose a color, then select 저장 and 적용. A new tag starts selected for the current chat. Use the switches to change membership or 편집 to rename, recolor or delete a tag. Cancel discards pending changes. Tags remain local to this PC, Gateway address and key. Pins come from the server.
+- Choose 태그 → 새 태그 만들기, enter a name, choose a color, then select 저장 and 적용. Tag creation, edits and deletion take effect immediately. Select the new tag and press 적용 to add the current chat. 취소 discards pending membership changes. Use 친구 관리 to review 받은 요청 or cancel 보낸 요청. Tags remain local to this PC, Gateway address and key. Pins come from the server.
 - Dropdowns use the current theme. Live answers and saved history are displayed in Original and intent chip mode. If a stream is interrupted, the app checks the turn status without resending the request.
 
 - Tab navigation shows a focus outline on icon and text buttons. Mouse clicks show brief press feedback. Intent chips and answers have equal side margins, and the card width setting applies to cards within the answer column.
@@ -17,6 +27,20 @@
 - Scroll up to read earlier messages during generation. Return to the bottom to follow the answer again. Scroll indicators fade after movement and widen under the pointer.
 - Choose 설정 → 화면 및 테마 → 채팅창 → 의도 칩. Use the pencil for a new topic and Esc to fold the editor without clearing its draft. Use 설정 → 화면 및 테마 → 테마 → 의도칩 배경색 to save a six-digit HEX color or restore the default. Existing font preferences are preserved.
 - HTML previews use the same WebView when expanded and restored. Changing themes keeps the live HTML form. This does not save a draft to the server.
+
+## Settings and files
+
+- In 일반 옵션, choose 14–22 px and save the per-message attachment limit. 채팅창 applies changes immediately and supports 40–100% card width, 12–24 px card text and 화면 글자 크기 따르기.
+- Open 대화 세션 → 기억문서, select a document and use 편집 to open its source. Saving uses the loaded revision. Reload after a conflict.
+- In 저장공간 관리, review session sizes before clearing attachments. The operator-only 프록시 및 패키지 저장소 page affects all keys. Enter addresses without credentials.
+
+## Skills, credentials and schedules
+
+- In 스킬 라이브러리, select a tab to find skills, tools, installation records and verification settings. Review a folder or ZIP before installation. Save file edits in the editor and then save the skill. Manual tool runs use the current private conversation. Review permissions before granting access.
+- In Secret 및 Key, use 비밀값 목록 for protected fields, 도구 연결 관리 for scope and account mapping, and 사용 현황 to inspect affected tools and schedules. Existing secret values stay hidden. Review schedule impact before changing a link.
+- In Task Runner, review workspace files and capacity. Workspace cleanup and reset require the exact confirmation phrase and a current server ticket.
+- In 예약 및 자동 메시지, choose 예약 관리, 실행 설정, 예약 실행 내역 or Gateway 실행 기록. Schedule times and quiet hours use Korean time. Calendar edits distinguish one occurrence, future occurrences and the whole series. Confirm overlaps before saving.
+- The [comparison checklist](UI_PARITY.md) records the original differences, implementation notes and remaining device checks.
 
 ## Gateway 연결
 
@@ -52,7 +76,9 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
   - 닫기(`✕`)를 누르면 앱을 종료하지 않고 시스템 트레이로 최소화해 알림 수신을 유지합니다.
   - 트레이 아이콘을 우클릭하면 현재 테마가 반영된 **둥근 모서리 사각형 메뉴**가 **최하단이 트레이 아이콘 바로 위**에 맞닿도록 열립니다.
   - 트레이 메뉴에서 **마루이 열기 · 화면 고정 · 알림 수신 · Windows 시작 시 자동 실행 · 완전 종료**를 바로 제어합니다.
-- **Windows Toast 알림**: Google FCM 대신 기존 서버 알림 피드(`/v1/sessions/automation/android/notifications`)를 백그라운드 폴링해 Windows 기본 토스트 알림을 표시하며, 알림 클릭 시 해당 대화나 예약 결과를 바로 엽니다.
+- **마루이 트레이 알림** uses the current app theme and the existing Gateway feed. Choose 설정 → 알림 설정 → 테스트 알림 보내기 to preview a card. The tray switch controls incoming notifications.
+  - Up to three cards appear near the lower-right corner of the primary work area. Each closes after seven seconds. Hover to pause the timer. Click the body to open the conversation or execution result, or use the close icon to dismiss it.
+  - The app must be running. These cards do not appear in Windows Notification Center. Turning off notifications, logging out or exiting clears visible and queued cards. The Gateway sound flag controls the notification sound.
 - **보안 저장 & 캡처 차단**:
   - Gateway 키는 Windows **DPAPI**(`CurrentUser`)로 암호화 보관하고, 기본적으로 Windows 신뢰 저장소를 사용합니다. 별도 CA는 로그인한 서버에만 적용합니다.
   - 보안 입력(Vault) 편집 및 Secret 설정 화면에서는 Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`로 화면 캡처를 자동 차단합니다.
@@ -65,7 +91,7 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
 | 경로 | 역할 |
 | --- | --- |
 | `src/MaruiWindowsNative.Core/` | 플랫폼 독립 코어 (`GatewayClient`, `EventStreamParser`, `AttachmentPacker`, `ThemeCatalog`, `IntentTimelineGrouper`, `MarkdownDocumentParser`, `NotificationPoller`, `ImageDiskCache`, `LocalPreferences`, `TrayAnchorCalculator`) |
-| `src/MaruiWindowsNative.App/` | WPF 네이티브 UI, WebView2 격리 시각화 카드, DPAPI/CaptureGuard/StartupRegistry/SingleInstance/Tray/Toast 플랫폼 계층 |
+| `src/MaruiWindowsNative.App/` | WPF 네이티브 UI, WebView2 격리 시각화 카드, DPAPI/CaptureGuard/StartupRegistry/SingleInstance/Tray/Notification 플랫폼 계층 |
 | `tests/MaruiWindowsNative.Tests/` | xUnit 단위 테스트 (테마 11종, Gateway/SSE/알림 폴링/첨부 프레이밍, 의도 칩/Markdown, 트레이 좌표 계산, 이미지 캐시) |
 | `installer/MaruiWindowsNative.iss` | Inno Setup 설치형 `.exe` 스크립트 (`MaruiWindowsNative-Setup-X.Y.Z.exe`) |
 

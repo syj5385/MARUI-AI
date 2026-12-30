@@ -310,6 +310,7 @@
     "자, 다음 이야기는 무엇으로 시작할까요?"
   ],
   "errors": {
+    "invalid_network_address": "주소 형식을 확인하세요. 계정, 비밀번호, 쿼리는 입력할 수 없습니다.",
     "preview_generation_failed": "시각화 카드 생성 실패",
     "invalid_output_files": "첨부파일을 만들지 못했습니다. 파일명과 인코딩을 확인하세요.",
     "invalid_tool_rule": "현재 연결에 적용할 수 없는 설정입니다.",

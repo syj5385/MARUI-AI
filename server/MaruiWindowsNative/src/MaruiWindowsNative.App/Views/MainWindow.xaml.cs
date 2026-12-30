@@ -28,7 +28,6 @@ public partial class MainWindow : Window
     private int _listGeneration, _nextOffset = -1;
     private HashSet<string> _unread = new();
     private bool _usageAllowed;
-    private bool _needsFirstSetup;
     private bool _initialized;
     private DispatcherTimer? _noticeTimer;
 
@@ -62,6 +61,7 @@ public partial class MainWindow : Window
         CalendarHost.Content = _calendar;
         PrimaryPaneHost.Content = _primaryChat;
 
+        _primaryChat.FirstSetupCompleted += () => _secondaryChat?.ClearPendingSetup();
         _primaryChat.NoticeRequested += ShowNotice;
         _primaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
         _primaryChat.SessionChanged += _ => _drawer.SetActiveSession(_primaryChat.CurrentSession, _primaryChat.HasPendingTurn);
@@ -103,6 +103,20 @@ public partial class MainWindow : Window
         ChatShell.SizeChanged += (_, _) => ApplyLayout();
         PreviewKeyDown += (_, e) =>
         {
+            if (IsConnected && Keyboard.Modifiers == ModifierKeys.Control && !e.IsRepeat)
+            {
+                var pane = _secondaryChat is { IsKeyboardFocusWithin: true } ? _secondaryChat : _primaryChat;
+                switch (e.Key)
+                {
+                    case Key.N: CloseOverlay(); _ = pane.OpenSessionAsync(""); pane.FocusComposer(); break;
+                    case Key.L: CloseOverlay(); pane.FocusComposer(); break;
+                    case Key.B: MenuBtn_Click(this, e); break;
+                    case Key.OemComma: CloseOverlay(); OpenSettings(); break;
+                    default: return;
+                }
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape && Scrim.Visibility == Visibility.Visible)
             {
                 CloseOverlay();
@@ -136,17 +150,23 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             return;
         }
-        Left = bounds.Value.Left;
-        Top = bounds.Value.Top;
-        Width = Math.Max(MinWidth, bounds.Value.Width);
-        Height = Math.Max(MinHeight, bounds.Value.Height);
+        var saved = new RectD(bounds.Value.Left, bounds.Value.Top, Math.Max(MinWidth, bounds.Value.Width), Math.Max(MinHeight, bounds.Value.Height));
+        var primary = SystemParameters.WorkArea;
+        var rect = TrayAnchorCalculator.RestoreWindow(saved,
+            System.Windows.Forms.Screen.AllScreens.Select(MonitorArea.WorkArea).ToList(),
+            new RectD(primary.Left, primary.Top, primary.Width, primary.Height));
+        Left = rect.Left;
+        Top = rect.Top;
+        Width = rect.Width;
+        Height = rect.Height;
         if (bounds.Value.Maximized) WindowState = WindowState.Maximized;
         UpdateMaximizeVisual();
     }
 
     public void SaveWindowBounds()
     {
-        var rect = WindowState == WindowState.Maximized ? RestoreBounds : new Rect(Left, Top, Width, Height);
+        var rect = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        if (rect.IsEmpty || rect.Width < MinWidth || rect.Height < MinHeight) return;
         _app.Prefs.WindowBounds = (rect.Left, rect.Top, rect.Width, rect.Height, WindowState == WindowState.Maximized);
     }
 
@@ -311,14 +331,11 @@ public partial class MainWindow : Window
             }
 
             try { _generalSettings = await _app.Gateway.GetAsync(GatewayClient.GeneralSettingsPath); } catch { }
-            try
-            {
-                var setup = await _app.Gateway.GetAsync(GatewayClient.FirstSetupPath);
-                _needsFirstSetup = Bool(setup, "required") || Bool(setup, "needs_setup");
-            }
-            catch { _needsFirstSetup = false; }
+            var setup = Child(_generalSettings, "first_setup");
+            try { setup = await _app.Gateway.GetAsync(GatewayClient.FirstSetupPath); }
+            catch (Exception ex) { ShowNotice("첫 설정 조회 실패: " + ex.Message); }
 
-            _primaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, _needsFirstSetup);
+            _primaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, setup);
             await RefreshSessionsAndFriendsAsync();
 
             // Open most recently active general conversation (matching 0.8.33 behavior)
@@ -406,7 +423,7 @@ public partial class MainWindow : Window
         bool left = _layout.DockDrawer && _drawerPinned;
         bool right = _layout.DockCalendar && _calendarOpen;
         _drawer.CanSplit = !_splitRequested && ChatShell.ActualWidth >= 2 * PaneLayout.MinPane;
-        _drawer.Width = !left && ChatShell.ActualWidth < 600 ? ChatShell.ActualWidth : PaneLayout.DrawerWidth(ChatShell.ActualWidth);
+        _drawer.Width = left ? PaneLayout.DrawerWidth(ChatShell.ActualWidth) : PaneLayout.OverlayWidth(ChatShell.ActualWidth, ChatShell.ActualHeight);
         LeftColumn.Width = new GridLength(left ? _drawer.Width : 0);
         RightColumn.Width = new GridLength(right ? PaneLayout.CalendarWidth : 0);
         Panel.SetZIndex(DrawerHost, left ? 1 : 3);
@@ -442,9 +459,10 @@ public partial class MainWindow : Window
         if (_secondaryChat is null)
         {
             _secondaryChat = new ChatPaneControl(_app);
+            _secondaryChat.FirstSetupCompleted += _primaryChat.ClearPendingSetup;
             _secondaryChat.NoticeRequested += ShowNotice;
             _secondaryChat.SessionsListRefreshRequested += () => _ = RefreshSessionsAndFriendsAsync();
-            _secondaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, false);
+            _secondaryChat.ConfigureEnvironment(_models, _generalSettings, _usageAllowed, new JsonObject());
             SecondaryPaneHost.Content = _secondaryChat;
         }
         _splitRequested = true;
@@ -454,10 +472,21 @@ public partial class MainWindow : Window
 
     private void OpenSettings()
     {
-        var win = new SettingsWindow(_app, _models) { Owner = this };
+        var win = new SettingsWindow(_app, _models) { Owner = this,
+            ToolSession = _primaryChat.CurrentSession["shared"] is null ? _primaryChat.CurrentSessionId : "" };
+        win.ToolStarted += sid =>
+        {
+            if (_primaryChat.CurrentSessionId == sid) _ = _primaryChat.OpenSessionAsync(sid);
+        };
         win.LogoutRequested += async () => await LogoutAsync();
         win.OpenSharedChatRequested += sid => _ = _primaryChat.OpenSessionAsync(sid);
         win.FriendsChanged += () => _ = RefreshSessionsAndFriendsAsync();
+        win.AttachmentLimitChanged += limit =>
+        {
+            _generalSettings["attachment_limit_mib"] = limit;
+            _primaryChat.SetAttachmentLimit(limit);
+            _secondaryChat?.SetAttachmentLimit(limit);
+        };
         win.DisplaySettingsChanged += () =>
         {
             ApplyAlwaysOnTop(Topmost);
@@ -476,6 +505,7 @@ public partial class MainWindow : Window
     public void OpenSessionFromNotification(string sessionId)
     {
         if (!IsConnected) return;
+        CloseOverlay();
         _ = _primaryChat.OpenSessionAsync(sessionId);
     }
 
@@ -492,6 +522,8 @@ public partial class MainWindow : Window
         IsConnected = false;
         _app.Notifications.Stop();
         foreach (Window window in OwnedWindows.Cast<Window>().ToArray()) window.Close();
+        _noticeTimer?.Stop();
+        NoticeToast.Visibility = Visibility.Collapsed;
         _primaryChat.ResetLogin();
         _secondaryChat?.ResetLogin();
         _splitRequested = _calendarOpen = _drawerOverlay = false;
@@ -500,14 +532,16 @@ public partial class MainWindow : Window
         _listGeneration++;
         _nextOffset = -1;
         _drawer.Clear();
+        _calendar.ResetAccount();
         _sessions.Clear();
         _friendSessions.Clear();
         _generalSettings = new JsonObject();
+        _models.Clear();
+        _usageAllowed = false;
         _pendingFriendRequests = 0;
         await _app.Gateway.LogoutAsync();
         _app.KeyStore.Clear();
         _app.Prefs.ClearAccountBinding();
-        _app.Toast.ClearAll();
         OnlineBadge.Text = "오프라인";
         GatewayKeyBox.Clear();
         ChatShell.Visibility = Visibility.Collapsed;
@@ -574,7 +608,7 @@ public partial class MainWindow : Window
 
     private void CloseBtn_Click(object sender, RoutedEventArgs e)
     {
-        // Close minimizes to system tray to keep Windows Toast notifications active
+        // Close minimizes to system tray to keep Marui tray notifications active
         SaveWindowBounds();
         Hide();
     }

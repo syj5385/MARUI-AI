@@ -115,26 +115,10 @@ public sealed class TrayIconManager : IDisposable
         GetCursorPos(out var pt);
         var screen = WinForms.Screen.FromPoint(new Drawing.Point(pt.X, pt.Y));
 
-        // Convert physical pixels to WPF DIPs
-        double dpiScaleX = 1.0, dpiScaleY = 1.0;
-        var main = Application.Current.MainWindow;
-        if (main is not null)
-        {
-            var src = PresentationSource.FromVisual(main);
-            if (src?.CompositionTarget is not null)
-            {
-                dpiScaleX = src.CompositionTarget.TransformToDevice.M11;
-                dpiScaleY = src.CompositionTarget.TransformToDevice.M22;
-            }
-        }
-
-        double iconCenterX = pt.X / dpiScaleX;
-        double iconCenterY = pt.Y / dpiScaleY;
-        var workArea = new RectD(
-            screen.WorkingArea.Left / dpiScaleX,
-            screen.WorkingArea.Top / dpiScaleY,
-            screen.WorkingArea.Width / dpiScaleX,
-            screen.WorkingArea.Height / dpiScaleY);
+        var scale = MonitorArea.Scale(screen);
+        double iconCenterX = pt.X / scale;
+        double iconCenterY = pt.Y / scale;
+        var workArea = MonitorArea.WorkArea(screen);
 
         // Approximate tray icon bounding box centered on right-click point (24x24 DIP)
         // If click is on bottom taskbar, anchor top of icon right around taskbar top edge.

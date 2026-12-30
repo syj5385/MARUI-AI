@@ -264,6 +264,18 @@ public sealed partial class GatewayClient : IDisposable
         throw new IOException("문서 저장 결과를 확인하지 못했습니다.");
     }
 
+    public Task<JsonObject> SubmitFirstSetupAsync(string sessionId, bool later, string name, string address, string personality)
+    {
+        var body = later ? Obj("later", true)
+            : Obj("name", name.Trim(), "address", address.Trim(), "personality", personality.Trim());
+        if (sessionId.Length > 0) body["session_id"] = sessionId;
+        return PostAsync(FirstSetupPath, body);
+    }
+
+    public Task<JsonObject> EditIntentChipAsync(string sessionId, string turnId, string title, IEnumerable<string> keywords) =>
+        PutAsync($"{SessionsPath}/{sessionId}/turns/{turnId}/intent-chip",
+            IntentTimelineGrouper.BuildEditChipPayload(title, keywords));
+
     public async Task<JsonObject> PostChatAsync(
         string sessionPath,
         JsonObject payload,
