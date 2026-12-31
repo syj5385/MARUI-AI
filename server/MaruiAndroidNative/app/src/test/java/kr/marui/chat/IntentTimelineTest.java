@@ -30,7 +30,7 @@ public class IntentTimelineTest {
     }
 
     private static ViewGroup chipLine(LinearLayout header) {
-        return (ViewGroup)((LinearLayout)header.getChildAt(0)).getChildAt(0);
+        return (ViewGroup)((LinearLayout)header.getChildAt(1)).getChildAt(0);
     }
 
     @Test public void recycledReplyKeepsHumanAndEventLabelsSeparate() {
@@ -102,7 +102,7 @@ public class IntentTimelineTest {
                     View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
             row.layout(0,-100,390,row.getMeasuredHeight()-100);
             assertEquals(100f,header.getTranslationY(),.5f);
-            LinearLayout card = (LinearLayout)header.getChildAt(0);
+            LinearLayout card = (LinearLayout)header.getChildAt(1);
             ViewGroup line = chipLine(header);
             View title = line.getChildAt(0), raw = row.findViewById(R.id.user);
             assertEquals(android.graphics.Color.BLACK, ((android.widget.TextView)title).getCurrentTextColor());
@@ -116,17 +116,22 @@ public class IntentTimelineTest {
             View follow = Transcript.childRow(row, "reply");
             assertEquals(View.VISIBLE, follow.findViewById(R.id.assistantBrand).getVisibility());
             View question = follow.findViewById(R.id.user);
-            assertNull(question.getBackground());
-            assertEquals(0, question.getPaddingLeft());
+            assertTrue(question.getBackground() instanceof android.graphics.drawable.LayerDrawable);
+            android.graphics.drawable.LayerDrawable marker =
+                    (android.graphics.drawable.LayerDrawable) question.getBackground();
+            assertEquals(a.theme.primary,
+                    ((android.graphics.drawable.ColorDrawable) marker.getDrawable(0)).getColor());
+            assertEquals(a.theme.dp(3),marker.getLayerWidth(0));
             assertEquals(follow.getWidth(), question.getWidth());
-            assertEquals(question.getPaddingLeft(), question.getPaddingRight());
+            assertEquals(a.theme.dp(10), question.getPaddingLeft());
+            assertEquals(0, question.getPaddingRight());
             int inset = card.getLeft();
             assertTrue(inset > 0);
-            assertEquals(inset, row.getWidth() - card.getRight());
+            assertEquals(a.theme.dp(17), row.getWidth() - card.getRight());
             View answer = row.findViewById(R.id.contentBox);
             assertEquals(inset, brand.getLeft());
             assertEquals(inset, answer.getLeft());
-            assertEquals(inset, row.getWidth() - answer.getRight());
+            assertEquals(a.theme.dp(17), row.getWidth() - answer.getRight());
             assertEquals(answer.getWidth(), follow.getWidth());
             assertEquals(answer.getWidth(), follow.findViewById(R.id.contentBox).getWidth());
             assertEquals(Math.round(answer.getWidth() * a.theme.percent / 100f),
@@ -141,8 +146,8 @@ public class IntentTimelineTest {
             assertTrue(follow.<android.widget.TextView>findViewById(R.id.time).getText().length() == 5);
             assertTrue(follow.findViewById(R.id.copy).hasOnClickListeners());
             assertEquals(View.GONE,raw.getVisibility());
-            View arrow = line.getChildAt(2);
-            assertEquals(1, header.getChildCount());
+            View mark = header.getChildAt(0), arrow = line.getChildAt(2);
+            assertTrue(mark.getRight() < card.getLeft());
             assertEquals(1, ((TextView) title).getMaxLines());
             ViewGroup tags = (ViewGroup)line.getChildAt(3);
             assertEquals("#오늘", ((TextView) tags.getChildAt(0)).getText().toString());
@@ -174,6 +179,7 @@ public class IntentTimelineTest {
             assertEquals(android.text.TextUtils.TruncateAt.END, ((TextView)title).getEllipsize());
             LinearLayout tools = (LinearLayout)card.getChildAt(2);
             assertEquals(View.GONE, tools.getVisibility());
+            assertFalse(mark.performClick());
             assertFalse(card.performClick());
             assertFalse(line.getChildAt(1).performClick());
             assertFalse(tags.performClick());
@@ -248,7 +254,7 @@ public class IntentTimelineTest {
     }
 
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    @Test public void chipStaysAlignedAfterExpandedWeatherTableLeavesViewport() {
+    @Test public void railReturnsAfterExpandedWeatherTableLeavesViewport() {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a = controller.get();
             a.account = a.getSharedPreferences("scroll-rail",0);
@@ -275,7 +281,7 @@ public class IntentTimelineTest {
             MessageLayout first=(MessageLayout)c.history.findViewByPosition(0);
             assertTrue(first.hiddenAnswer);
             LinearLayout header = first.findViewById(R.id.intentHeader);
-            LinearLayout card = (LinearLayout)header.getChildAt(0);
+            LinearLayout card = (LinearLayout)header.getChildAt(1);
             assertEquals(View.GONE,chipLine(header).getChildAt(3).getVisibility());
             assertEquals(card.getPaddingTop() + chipLine(header).getHeight() + card.getPaddingBottom(),
                     card.getHeight());
@@ -290,8 +296,13 @@ public class IntentTimelineTest {
             assertTrue(originalTop - first.getTop() >= a.theme.dp(64));
             wheel(c.list, 2f);
             assertEquals(originalTop, first.getTop());
+            int color=android.graphics.Color.BLACK;
+            android.graphics.Bitmap screen=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas=new android.graphics.Canvas(screen);
             for (int scroll : new int[]{0,height,10*height,-height,-10*height}) {
                 c.list.scrollBy(0,scroll);
+                screen.eraseColor(a.theme.bgBase);
+                c.list.draw(canvas);
                 MessageLayout row=(MessageLayout)c.history.findViewByPosition(0);
                 if (scroll==10*height) {
                     assertTrue(row==null || row.getBottom()<=c.list.getPaddingTop());
@@ -299,8 +310,20 @@ public class IntentTimelineTest {
                 }
                 assertNotNull(row);
                 View pin=row.findViewById(R.id.intentHeader);
-                assertEquals(a.theme.dp(17),pin.getPaddingLeft());
-                assertEquals(pin.getPaddingLeft(),pin.getPaddingRight());
+                int x=row.getLeft()+a.theme.dp(IntentTimeline.AXIS_DP);
+                int y=Math.round(row.getY()+pin.getY())+pin.getHeight()+a.theme.dp(4);
+                assertEquals("rail below chip after scroll "+scroll,color,screen.getPixel(x,y));
+                assertEquals(color,screen.getPixel(x,height/2));
+                if (scroll < 0) {
+                    // Replay only the viewport pass. A cached row need not run dispatchDraw again.
+                    screen.eraseColor(a.theme.bgBase);
+                    var state = new androidx.recyclerview.widget.RecyclerView.State();
+                    for (int i = 0; i < c.list.getItemDecorationCount(); i++)
+                        c.list.getItemDecorationAt(i).onDrawOver(canvas,c.list,state);
+                    assertEquals("rail on cached return",color,screen.getPixel(x,y));
+                    assertEquals(color,screen.getPixel(x,height/2));
+                    assertEquals(a.theme.bgBase,screen.getPixel(x, Math.round(row.getY()+pin.getY())+1));
+                }
             }
             android.widget.TextView text=c.history.findViewByPosition(0).findViewById(R.id.content);
             assertTrue(text.getText().toString().startsWith("주말에는"));
@@ -341,8 +364,8 @@ public class IntentTimelineTest {
             assertNotNull(resumed);
             assertEquals(View.GONE,resumed.findViewById(R.id.user).getVisibility());
             assertTrue(tr.lastVisible(0));
-            assertTrue(row.timeline);
-            assertEquals(a.theme.dp(20), c.list.getPaddingLeft()+a.theme.dp(IntentTimeline.INSET_DP));
+            assertNotNull(row.rail);
+            assertEquals(a.theme.dp(20), c.list.getPaddingLeft()+a.theme.dp(IntentTimeline.AXIS_DP));
             a.account.edit().remove("dismissed:middle").apply();
             assertFalse(tr.lastVisible(0));
         }
@@ -381,7 +404,7 @@ public class IntentTimelineTest {
             draft.setText("후속 초안");
             LinearLayout header = cell.itemView.findViewById(R.id.intentHeader);
             chipLine(header).getChildAt(2).performClick();
-            LinearLayout tools = (LinearLayout)((LinearLayout)header.getChildAt(0)).getChildAt(2);
+            LinearLayout tools = (LinearLayout)((LinearLayout)header.getChildAt(1)).getChildAt(2);
             View edit = tools.getChildAt(2);
             assertEquals("편집",edit.getContentDescription());
             edit.performClick();

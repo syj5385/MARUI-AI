@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Restore the left timeline and ＋/− indicators while keeping the narrow right margin.
+
 - Align timeline chips, requests and answers at the former line position. Remove the vertical lines and plus/minus indicators.
 
 - Start visualization cards folded with the generation colors. Open inline or expand directly, and reset the inline state when leaving the chat.

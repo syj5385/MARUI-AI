@@ -133,7 +133,7 @@ Right-click the Windows tray icon and choose **업데이트** to check now. The 
 ## 주요 특징 및 Android 대비 차이점
 
 - **의도 칩**은 테마를 바꿔도 검은색 테두리를 유지합니다.
-- The summary, time and arrow share a single line. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to collapse or expand the answer and follow-ups. The chip, follow-up questions and replies share the same horizontal margins. Use the right arrow to show the request and its copy, resend and edit icons. Both buttons support Enter and Space.
+- The summary, time and arrow share a single line. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to collapse or expand the answer and follow-ups. The line on the left connects each chip to its replies. The marker shows ＋ for collapsed replies and − for expanded replies. Follow-up questions have a short line beside ‘나’. The right margin stays narrow. Use the right arrow to show the request and its copy, resend and edit icons. Both buttons support Enter and Space.
 
 - **상단 바 창 제어**: 우측 상단 달력 아이콘 오른쪽에 **화면 고정(Always-on-Top) · 최소화 · 최대화/복원 · 닫기** 4개 버튼을 배치했습니다.
 - **시스템 트레이 & 커스텀 우클릭 메뉴**:

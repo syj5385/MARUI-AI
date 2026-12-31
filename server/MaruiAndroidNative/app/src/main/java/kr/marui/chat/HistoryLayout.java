@@ -75,7 +75,7 @@ final class HistoryLayout extends LinearLayoutManager {
         if (child instanceof MessageLayout row) {
             RecyclerView.LayoutParams lp = (RecyclerView.LayoutParams) child.getLayoutParams();
             int room = getHeight() - getPaddingTop() - getPaddingBottom() - lp.topMargin - lp.bottomMargin;
-            int min = row.timeline && child.getParent() instanceof RecyclerView list
+            int min = row.rail != null && child.getParent() instanceof RecyclerView list
                     && list.getAdapter() instanceof Transcript transcript && transcript.lastVisible(getPosition(row))
                     ? Math.max(0, room) : 0;
             if (row.getMinimumHeight() != min) row.setMinimumHeight(min);

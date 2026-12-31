@@ -9,14 +9,14 @@ public readonly record struct PaneLayout(bool Split, bool DockDrawer, bool DockC
 
     public static double DrawerWidth(double width) => Math.Min(width * .8, Math.Clamp(width * .35, 320, 384));
 
-    public const double TopicInset = 16;
+    public const double TopicLeftInset = 36, TopicRightInset = 16;
 
     public static double HiddenHeader(double previous, double delta, double position, double height) =>
         Math.Clamp(previous + delta, 0, Math.Min(height, Math.Max(0, position)));
 
     public static double CardWidth(double available, double maxTranscript, bool topicMode, int percent)
     {
-        double width = Math.Min(available, maxTranscript) - (topicMode ? 2 * TopicInset : 0);
+        double width = Math.Min(available, maxTranscript) - (topicMode ? TopicLeftInset + TopicRightInset : 0);
         return Math.Max(0, width) * percent / 100.0;
     }
 

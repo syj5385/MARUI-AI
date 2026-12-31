@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Restore the left timeline
+
+Web, Android and Windows show the left timeline and the follow-up line again. Select the summary to collapse (＋) or expand (−) replies. Chips and messages keep the narrower right margin.
+
+Chromium verified the marker transitions and asymmetric spacing across five viewport sizes and all theme presets. Native UI tests now check the left line and right margin. Physical devices were not tested. Agent instructions and tools are unchanged.
+
 ### Timeline spacing
 
 Web, Android and Windows now align request chips, follow-ups and replies at the former line position. The vertical lines and plus/minus indicators are gone. Select the summary to toggle replies or the arrow to read the original request.

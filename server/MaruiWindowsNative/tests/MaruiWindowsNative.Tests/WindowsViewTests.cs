@@ -651,14 +651,19 @@ public class WindowsViewTests
             Assert.True(question.IsVisible && question.IsReadOnly && question.ActualHeight > 0);
             Assert.Equal(FontWeights.Bold, question.FontWeight);
             Assert.Equal((double)prefs.CardFontSize, question.FontSize);
-            Assert.Equal(new Thickness(0), requestBox.BorderThickness);
-            Assert.Equal(0d, requestBox.Padding.Left);
+            Assert.Equal(new Thickness(3, 0, 0, 0), requestBox.BorderThickness);
+            Assert.Equal(8d, requestBox.Padding.Left);
             Assert.Equal(0d, requestBox.Padding.Right);
             var threadBody = Assert.IsType<StackPanel>(threadAnswers.Parent);
             var threadChip = Assert.IsType<Border>(threadBody.Children[0]);
+            var topicGrid = Assert.IsAssignableFrom<Grid>(threadBody.Parent);
+            Assert.Equal(36d, topicGrid.ColumnDefinitions[0].Width.Value);
+            Assert.Equal(16d, topicGrid.ColumnDefinitions[2].Width.Value);
             Assert.Equal(threadChip.TranslatePoint(new Point(), transcript).X,
-                request.TranslatePoint(new Point(), transcript).X, 3);
-            Assert.Equal(threadChip.ActualWidth, request.ActualWidth, 3);
+                requestBox.TranslatePoint(new Point(), transcript).X, 3);
+            Assert.Equal(threadChip.ActualWidth, requestBox.ActualWidth, 3);
+            Assert.Equal(threadChip.TranslatePoint(new Point(threadChip.ActualWidth, 0), transcript).X,
+                request.TranslatePoint(new Point(request.ActualWidth, 0), transcript).X, 3);
             var author = Find<TextBlock>(request).Single(t => t.Text == "나");
             Assert.True(question.TranslatePoint(new Point(), request).Y > author.TranslatePoint(new Point(), request).Y);
             Assert.Contains(Find<TextBlock>(request), t => t.Text == "2026. 12.29 00:15");
