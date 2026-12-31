@@ -911,7 +911,7 @@
         renderHistoryPage([turn],sid,fragment);
         old.replaceWith(fragment);
       }
-      const fresh=result.data.filter(t=>!el("messages").querySelector('[data-turn-id="'+CSS.escape(t.turn_id)+'"]'));
+      const fresh=result.data.filter(t=>!t.external_report_for&&!el("messages").querySelector('[data-turn-id="'+CSS.escape(t.turn_id)+'"]'));
       if(fresh.length){
         const pane=el("history");
         const nearEnd=pane.scrollHeight-pane.scrollTop-pane.clientHeight<120;

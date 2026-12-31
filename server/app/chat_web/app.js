@@ -2438,7 +2438,15 @@ async function runCardMessage(card, method, payload) {
   if (method === "load") {
     const response = await api(file.url + "/state");
     card.revision = response.revision;
-    if (file.external_card) card.pr = response.state.result?.url;
+    if (file.external_card) {
+      card.pr = response.state.result?.url;
+      const source = response.state.report || "";
+      if (card.report && source !== card.source) {
+        card.source = source;
+        card.report.hidden = !source;
+        renderMarkdownPreview(card.report, source, "");
+      }
+    }
     return response.state;
   }
   if (method === "save" && file.external_card && payload?.action === "open_pr") {
@@ -2833,7 +2841,14 @@ function appendDownloads(article, files = [], eager = true, fold = true, created
       addPreviewViewer(entry, label, file.preview === "image" || file.preview === "video",
                        file.name === "secure-input.marui.json", file, eager, fold, created);
     }
-    if (!file.external_card) links.push(link);
+    if (file.external_card) {
+      const card = cardFrames.get(entry.querySelector("iframe"));
+      if (card) {
+        card.report = node("section", "external-job-report content");
+        card.report.hidden = true;
+        entry.append(card.report);
+      }
+    } else links.push(link);
     if (entry.childElementCount) list.append(entry);
   }
   // Only the links collapse. Keep the card mounted so input and media state survive.

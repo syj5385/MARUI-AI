@@ -4,6 +4,7 @@ from cryptography.fernet import InvalidToken
 
 ELIGIBLE = """
     t.session_id=? AND t.archived=0 AND t.superseded_by_turn_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM external_reports WHERE turn_id=t.turn_id)
     AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=t.turn_id)
     AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=t.turn_id)
 """

@@ -33,6 +33,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private readonly DownloadList _downloads;
     private readonly bool _interactive;
     private long _revision;
+    private readonly AnswerView? _report;
+    private string _reportText = "";
     private string _verifiedPr = "";
     private readonly Dictionary<string, string> _attempts = new();
     private readonly CardGlowBorder _frameBorder;
@@ -133,6 +135,11 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         _frameBorder.Child = _inlineOpen ? _content : _cover;
         _frameBorder.SetGlowing(false, !_inlineOpen);
         Children.Add(_frameBorder);
+        if (Bool(artifactFile, "external_card"))
+        {
+            _report = new AnswerView(_theme) { Visibility = Visibility.Collapsed };
+            Children.Add(_report);
+        }
 
         _downloads = new DownloadList((name,url)=>DownloadAttachmentAsync(url,name));
         _downloads.Update(attachments ?? Array.Empty<JsonObject>());
@@ -205,6 +212,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         {
             if (_disposed) return;
             _statusText.Foreground = ThemeManager.ToBrush(_theme.Current.TextMuted);
+            if (_reportText.Length > 0) _report?.Render(_reportText);
             if (!_inlineOpen) _frameBorder.SetGlowing(false, true);
             else _frameBorder.BorderBrush = ThemeManager.ToBrush(_theme.Current.Border);
             if (_webView?.CoreWebView2 is not null)
@@ -358,6 +366,13 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             {
                 var state = await _gateway.GetAsync(_artifactPath + "/state");
                 _revision = Long(state, "revision");
+                var reportText = Str(Child(state, "state"), "report");
+                if (_report != null && _reportText != reportText)
+                {
+                    _reportText = reportText;
+                    _report.Visibility = reportText.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                    _report.Render(reportText);
+                }
                 _verifiedPr = Str(Child(Child(state, "state"), "result"), "url");
                 result = Obj("value", Child(state, "state"));
             }

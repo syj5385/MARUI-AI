@@ -987,7 +987,7 @@ curl -sS --cacert "$GATEWAY_CA" \
 
 ### External jobs
 
-Marui Developer jobs open a live card in their original private conversation. Expand **작업 기록** for reported stages. Select **작업 취소** and confirm the current attempt before publication. Wait for the worker's acknowledgement. Ask to resume in the same conversation. A summary and any verified PR link appear on the card. The original conversation receives one detailed report per finished attempt.
+Marui Developer jobs open a live card in their original private conversation. Expand **작업 기록** for reported stages. Select **작업 취소** and confirm the current attempt before publication. Wait for the worker's acknowledgement. Ask to resume in the same conversation. A summary and any verified PR link appear on the card. Each attempt has a detailed report directly below the card in the originating question, including follow-ups. **수정 완료 · 검증 필요** means edits exist but required checks could not run. Read the Korean reason before requesting a resume. This status does not publish a PR.
 
 Use **설정 → 일반 설정 → 개발 작업 모델** after local-mac reports its catalog. Select a model and reasoning effort for analysis, local editing, implementation for a PR, and independent review. Tests run with the implementation profile. Changes apply on the next claim, including explicit resumes. Select **추천값 복원** to restore the worker recommendations.
 

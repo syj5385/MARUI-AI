@@ -108,8 +108,11 @@ internal class DevelopmentCard(
                         val state = reply.getJSONObject("state")
                         verifiedPr = state.optJSONObject("result")?.optString("url").orEmpty()
                         val result = state.optJSONObject("result")
-                        if (!released && result?.optBoolean("reported_in_chat") == true) {
-                            lastReport = result.optString("summary")
+                        val report = state.optString("report").ifBlank {
+                            result?.takeIf { it.optBoolean("reported_in_chat") }?.optString("summary").orEmpty()
+                        }
+                        if (!released && lastReport != report) {
+                            lastReport = report
                             showReport?.invoke(lastReport)
                         }
                         state.toString()

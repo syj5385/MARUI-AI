@@ -353,6 +353,13 @@ async def test_development_card_lifecycle(server, monkeypatch):
     assert "Stopped" in notes[0]["message"]["content"]
     assert "Done" in notes[1]["message"]["content"] and LINK + "321" in notes[1]["message"]["content"]
     assert restored["result"]["reported_in_chat"]
+    async with db.tx():
+        await db.run("DELETE FROM external_reports WHERE job=?", (jid,))
+        await db.run("DELETE FROM migration_markers WHERE name='external-reports-v1'")
+        await ext.restore_reports(db)
+    restored = (await server.get(path + "/state", headers=KEY)).json()["state"]
+    assert restored["report"].index("Stopped") < restored["report"].index("Done")
+    assert restored["report"].count(LINK + "321") == 1
 
 
 DM = "/v1/settings/development-models"
@@ -436,3 +443,68 @@ async def test_settings_chat_approval(server, monkeypatch):
     assert result["profiles"][0]["effort"] == "medium"
     assert result["profiles"][1]["effort"] == "high"
     assert (await server.post(W + "/claim", headers=auth, json=AD)).json()["development"] == result
+
+
+async def test_followup_verification_report(server):
+    sid, _, data = await setup(server)
+    db = server.gateway.db
+    auth, _ = await paired(server)
+    async with db.tx():
+        await db.run(
+            """INSERT INTO turns(turn_id,session_id,request_id,status,input,output,created_at,intent_parent)
+                 VALUES('follow',?,'next','completed','"edit"','ok',?,'user_turn')""",
+            (sid, time.time()),
+        )
+    jid = await submit(
+        server, dict(data, turn_id="follow", worker="local-mac", kind="marui-edit", title="버튼 수정")
+    )
+    job = await claim(server, auth)
+    assert job["supports_verification_required"]
+    body = dict(lease=job["lease"], attempt=1, status="verification_required", summary="버튼을 옮겼습니다.")
+    endpoint = W + "/jobs/" + jid + "/complete"
+    for reason in (None, "missing tests"):
+        assert (
+            await server.post(endpoint, headers=auth, json=dict(body, verification_reason=reason))
+        ).status_code == 422
+    body["verification_reason"] = "Java 실행 환경이 없어 빌드를 확인하지 못했습니다."
+    for _ in range(2):
+        assert (await server.post(endpoint, headers=auth, json=body)).is_success
+    async with db.tx():
+        # Simulate a legacy failure with independently verified edit metadata.
+        legacy = await db.one(
+            "SELECT j.*,c.title FROM external_jobs j JOIN external_cards c ON c.job=j.id WHERE j.id=?",
+            (jid,),
+        )
+        await db.run("UPDATE external_jobs SET status='failed' WHERE id=?", (jid,))
+        await db.run(
+            "UPDATE external_events SET event='failed' WHERE job=? AND event='verification_required'",
+            (jid,),
+        )
+        await db.run(
+            "UPDATE turns SET output=?,intent_parent=NULL WHERE turn_id IN (SELECT turn_id FROM external_reports WHERE job=?)",
+            (ext.report_text(legacy, legacy, "failed", json.loads(legacy["result"])), jid),
+        )
+        await db.run("DELETE FROM external_reports WHERE job=?", (jid,))
+        await db.run("DELETE FROM migration_markers WHERE name='external-reports-v1'")
+        await ext.restore_reports(db)
+        await ext.restore_reports(db)
+    notes = (await server.get("/v1/sessions/automation/messages", headers=KEY, params={"sid": sid})).json()[
+        "data"
+    ]
+    (note,) = notes
+    assert note["external_report_for"] == "follow" and note["intent_parent"] == "user_turn"
+    path = "/v1/sessions/" + sid
+    for suffix in ("", "?recent=topics", "?recent=turns"):
+        history = (await server.get(path + "/history" + suffix, headers=KEY)).json()["data"]
+        assert [t["turn_id"] for t in history] == ["user_turn", "follow"]
+    state = (await server.get(path + "/turns/follow/artifacts/1000000000/state", headers=KEY)).json()[
+        "state"
+    ]
+    assert state["status"] == "verification_required"
+    assert "수정 완료 · 검증 필요" in state["report"] and body["verification_reason"] in state["report"]
+    assert state["report"].count(body["summary"]) == 1
+    assert (
+        await server.post(
+            J + "/" + jid + "/resume", headers=KEY, json={"session_id": sid, "expected_attempt": 1}
+        )
+    ).is_success

@@ -23,6 +23,30 @@ final class HtmlPreview extends Previews.Card {
     boolean loading, failed, busy;
     long revision, sequence;
     private String verifiedPr = "";
+    private LinearLayout report;
+    private String reportText = "";
+
+    @Override
+    void mount(LinearLayout parent) {
+        super.mount(parent);
+        if (!file.optBoolean("external_card")) return;
+        if (report == null) {
+            report = new LinearLayout(a);
+            report.setOrientation(LinearLayout.VERTICAL);
+            report.addView(new TextView(a));
+            report.setVisibility(View.GONE);
+        }
+        if (report.getParent() instanceof ViewGroup old) old.removeView(report);
+        parent.addView(report, new LinearLayout.LayoutParams(-1, -2));
+        bindReport();
+    }
+
+    private void bindReport() {
+        if (report == null) return;
+        report.setVisibility(reportText.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!reportText.isEmpty()) MarkdownBlocks.bind(a, report, reportText, a.theme.cardFont);
+    }
+
     Page confirm;
     final Map<String, String> retries = new HashMap<>();
 
@@ -495,6 +519,11 @@ final class HtmlPreview extends Previews.Card {
                             r -> {
                                 revision = r.optLong("revision");
                                 verifiedPr = str(child(child(r,"state"),"result"),"url");
+                                String text = str(child(r, "state"), "report");
+                                if (file.optBoolean("external_card") && !text.equals(reportText)) {
+                                    reportText = text;
+                                    bindReport();
+                                }
                                 reply(obj("value", child(r, "state")));
                             },
                             this::error);

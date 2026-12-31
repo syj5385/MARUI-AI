@@ -2442,11 +2442,14 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def current_turn(result, viewer_owner=None):
         metric = await db.one("""SELECT EXISTS(SELECT 1 FROM vault_resumes WHERE turn_id=?) AS resumed,
+            (SELECT j.origin FROM external_reports r JOIN external_jobs j ON j.id=r.job WHERE r.turn_id=? AND j.sid=?) AS report_for,
             (SELECT timings FROM metrics WHERE turn_id=?) AS timings,
             (SELECT answer_start FROM reply_boundaries WHERE turn_id=?) AS answer_start,
             (SELECT model FROM sessions WHERE session_id=?) AS model""",
-            (result["turn_id"], result["turn_id"], result["turn_id"], result["session_id"]))
+            (result["turn_id"], result["turn_id"], result["session_id"], result["turn_id"], result["turn_id"], result["session_id"]))
         item = view_turn(result, json.loads(metric["timings"]) if metric["timings"] else None)
+        if metric["report_for"]:
+            item["external_report_for"] = metric["report_for"]
         if (item["message"] or {}).get("clarification") and await db.one("""
                 SELECT 1 FROM turns WHERE session_id=? AND ordinal>? AND archived=0
                 AND superseded_by_turn_id IS NULL
@@ -3610,6 +3613,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             status='completed' OR (? AND status IN ('failed','cancelled','timed_out','unknown')))
                           AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
                           AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id)
+                          AND NOT EXISTS (SELECT 1 FROM external_reports WHERE turn_id=turns.turn_id)
                 ORDER BY created_at,turn_id LIMIT ? OFFSET ?""", (session_id, include_incomplete, limit + 1, offset))
             else:
                 rows = await db.all("""
