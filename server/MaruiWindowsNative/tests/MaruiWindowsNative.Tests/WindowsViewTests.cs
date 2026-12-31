@@ -117,13 +117,13 @@ public class WindowsViewTests
                 "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"},{"kind":"builtin","name":"gateway.files.list","summary":"파일"}]}""",
                 "/v1/tool-library" => """{"tools":[{"id":"example","name":"샘플 도구","kind":"script","configurable":true}],"configuration":{"rules":{}}}""",
                 "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
-                "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"revision":"fixture"}""",
+                "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"links":[{"tool_id":"link","target":"보관함 항목","item":"one","mode":"ask","scope":"general"}],"tools":[{"id":"link","name":"예시 도구","scopes":[{"id":"general"}]}],"revision":"fixture"}""",
                 "/v1/settings/general/runner/execution" => """{"slots":6,"occupied":3,"waiting":2,"oldest_seconds":122}""",
                 "/v1/settings/general/storage" => """{"chat":42,"sessions":[],"workspace":24}""",
-                "/v1/settings/memory/documents" => """{"paths":["MEMORY.md","notes/example.md"]}""",
+                "/v1/settings/memory/documents" => """{"paths":["AGENTS.md","IDENTITY.md","SOUL.md","USER.md","preferences/user.md","instructions/doc.md","knowledge/history.md"]}""",
                 "/v1/settings/lab" => """{"shared_ai_include_context":true}""",
-                "/v1/improvements" => """{"items":[{"id":"1","content":"예시 의견","created_at":1800000000}]}""",
-                "/v1/friends" => """{"me":{"display_name":"테스트"},"incoming":[],"outgoing":[],"friends":[]}""",
+                "/v1/improvements" => """{"items":[{"id":1,"title":"예시 제목","content":"예시 의견","created_at":1800000000}]}""",
+                "/v1/friends" => """{"me":{"display_name":"테스트"},"incoming":[],"outgoing":[],"friends":[{"friend_name":"연습 친구","friendship_id":"example","is_master":true,"shared_session_id":"peer"}]}""",
                 "/v1/settings/general" => """{"attachment_limit_mib":500}""",
                 "/v1/settings/general/runner/channels" or "/v1/settings/general/runner/storage" => """{"channels":{"general":true},"enabled":true,"manage":true,"capacity":{"total":2048,"used":1024,"free":1024}}""",
                 "/v1/settings/first-setup" => """{"reply":"첫 설정을 저장했어요."}""",
@@ -142,7 +142,7 @@ public class WindowsViewTests
                     """,
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
-                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문","attachments":[{"name":"사진.jpg","kind":"image","url":"/photo"},{"name":"문서.pdf","kind":"file","url":"/pdf"}]}}]}""",
+                "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","completed_at":"2026-01-01T00:01:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문","attachments":[{"name":"사진.jpg","kind":"image","url":"/photo"},{"name":"문서.pdf","kind":"file","url":"/pdf"}]}}]}""",
                 "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
             };
@@ -327,6 +327,8 @@ public class WindowsViewTests
                 Assert.Contains(Find<Button>(chat), b => Equals(b.Content, "결과 보기"));
                 if (mode == "original")
                 {
+                    Assert.Contains(Find<TextBlock>(chat), t=>t.Text=="2026. 01.01 09:00");
+                    Assert.Contains(Find<TextBlock>(chat), t=>t.Text=="2026. 01.01 09:01");
                     var sentFile = Find<TextBlock>(chat).Single(t => t.Text == "문서.pdf");
                     Assert.Equal(prefs.FontSize * 2d, sentFile.FontSize, 4);
                 }
@@ -454,9 +456,16 @@ public class WindowsViewTests
             Flush();
             var positions = new List<double>();
             thread.ReadingScrolled += (dy, y) => positions.Add(y);
+            var wheel = new Input.MouseWheelEventArgs(Input.Mouse.PrimaryDevice, 0, -120)
+                { RoutedEvent=Input.Mouse.PreviewMouseWheelEvent };
+            Find<RichTextBox>(transcript).First().RaiseEvent(wheel);
+            Flush();
+            Assert.True(wheel.Handled);
+            if (SystemParameters.WheelScrollLines != 0) Assert.True(scroll.VerticalOffset > 0);
             scroll.ScrollToVerticalOffset(26);
             Flush();
-            Assert.Contains(26d, positions);
+            Assert.Equal(26d, scroll.VerticalOffset);
+            Assert.NotEmpty(positions);
             thread.SetHeaderOffset(26);
             Flush();
             Assert.Equal(26d, transcript.Margin.Top);
@@ -475,7 +484,7 @@ public class WindowsViewTests
             Assert.Equal(rail.Padding.Left + rail.BorderThickness.Left, rail.Padding.Right);
             var author = Find<TextBlock>(request).Single(t => t.Text == "나");
             Assert.True(question.TranslatePoint(new Point(), request).Y > author.TranslatePoint(new Point(), request).Y);
-            Assert.Contains(Find<TextBlock>(request), t => t.Text == "00:15");
+            Assert.Contains(Find<TextBlock>(request), t => t.Text == "2026. 12.29 00:15");
             Assert.Contains(Find<Button>(request), b => Equals(b.ToolTip, "복사"));
             var usage = Find<Button>(thread).Single(b => Equals(b.ToolTip, "토큰 사용량 펼치기"));
             var line = Assert.IsType<TextBlock>(usage.Content);
@@ -528,6 +537,32 @@ public class WindowsViewTests
                 sizeControl.TranslatePoint(new Point(), surface).X);
             Assert.Single(app.Windows.OfType<Window>(), w=>w.IsVisible);
             Snapshot(surface,"wide-switch");
+            void MouseNavigate(Input.MouseButton button)
+            {
+                var mouse = new Input.MouseButtonEventArgs(Input.Mouse.PrimaryDevice, 0, button) { RoutedEvent=Input.Mouse.PreviewMouseDownEvent };
+                settings.RaiseEvent(mouse);
+                Flush();
+                Assert.True(mouse.Handled);
+            }
+            foreach (var category in new[]{"Secret 및 Key", "Task Runner"})
+            {
+                ClickChip(RailEntry(category));
+                MouseNavigate(Input.MouseButton.XButton1);
+                Assert.True(sizeControl.IsVisible && RailEntry("일반 옵션").IsVisible);
+                MouseNavigate(Input.MouseButton.XButton2);
+                Assert.True(RailEntry(category=="Task Runner" ? "상태 보기" : "비밀값 목록").IsVisible);
+                if (category=="Secret 및 Key")
+                {
+                    ClickChip(RailEntry("도구 연결 관리"));
+                    Snapshot(surface, "vault-links");
+                    ClickChip(RailEntry("사용 현황"));
+                    Snapshot(surface, "vault-usage");
+                    settings.Back(); Flush();
+                    settings.Back(); Flush();
+                }
+                settings.Back(); Flush();
+                Assert.True(sizeControl.IsVisible);
+            }
             ClickChip(RailEntry("일반 설정"));
             Assert.False(sizeControl.IsVisible);
             Assert.Contains(Find<ComboBox>(settings),c=>c.IsVisible);
@@ -558,6 +593,12 @@ public class WindowsViewTests
                 surface.Height = 844;
                 Flush();
                 Snapshot(surface, file + "-390");
+                if (menu=="대화 세션")
+                {
+                    Assert.DoesNotContain(Find<Expander>(settings), item=>item.Header?.ToString()?.Contains("루트")==true);
+                    foreach (var doc in new[]{"AGENTS.md","IDENTITY.md","SOUL.md","USER.md"})
+                        Assert.True(RailEntry(doc).IsVisible);
+                }
                 if (menu is "알림 설정" or "스킬 라이브러리" or "실험실")
                     foreach (var dpi in new[]{120,144,192}) Snapshot(surface,$"{file}-390-{dpi}dpi",dpi);
                 var expected = menu;
@@ -767,9 +808,21 @@ public class WindowsViewTests
                 }
                 if (menu=="개선 요구사항")
                 {
-                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"개선 요구 작성")));
+                    Assert.DoesNotContain(Find<TextBlock>(settings), t=>t.Text=="예시 의견");
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.ToolTip,"예시 제목 편집")));
+                    Assert.Contains(Find<TextBox>(settings), t=>t.Text=="예시 의견" && t.MaxLength==1000);
+                    Assert.Contains(Find<TextBox>(settings), t=>t.Text=="예시 제목" && t.MaxLength==50);
+                    Snapshot(surface,"feedback-edit");
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"취소")));
+                    ClickChip(Find<Button>(settings).Single(b=>Equals(b.ToolTip,"개선 요구 작성")));
                     Assert.Single(app.Windows.OfType<Window>(), w=>w.IsVisible);
-                    Assert.False(Find<Button>(settings).Single(b=>Equals(b.Content,"등록")).IsEnabled);
+                    var post = Find<Button>(settings).Single(b=>Equals(b.Content,"등록"));
+                    Assert.False(post.IsEnabled);
+                    var fields = Find<TextBox>(settings).ToList();
+                    fields.Single(b=>b.MaxLength==50).Text="제목만";
+                    Assert.False(post.IsEnabled);
+                    fields.Single(b=>b.MaxLength==1000).Text="내용";
+                    Assert.True(post.IsEnabled);
                     settings.Back();Flush();
                 }
                 if (menu=="Gateway SDK")
@@ -803,11 +856,11 @@ public class WindowsViewTests
                 }
                 if (menu=="Task Runner")
                 {
-                    foreach (var title in new[]{"워크스페이스 비우기", "러너 완전 초기화"})
+                    foreach (var title in new[]{"비우기", "완전 초기화"})
                     {
                         ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,title)));
                         Assert.Contains(Find<TextBlock>(settings),b=>b.Text.Contains("파일 4개"));
-                        Snapshot(surface,title=="워크스페이스 비우기"?"runner-empty":"runner-reset");
+                        Snapshot(surface,title=="비우기"?"runner-empty":"runner-reset");
                         ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"취소")));
                     }
                     Assert.Equal(2,handler.MaintenancePreviews);
@@ -817,6 +870,10 @@ public class WindowsViewTests
                 if (menu == "예약 및 자동 메시지")
                 {
                     Flush();
+                    var filters = Find<ComboBox>(settings).Where(c=>c.SelectedItem is "모든 상태" or "모든 세션").ToList();
+                    Assert.Equal(2,filters.Count);
+                    Assert.All(filters,box=>Assert.InRange(box.ActualWidth,140,300));
+                    Assert.DoesNotContain(Find<Expander>(settings),x=>Equals(x.Header,"말로 예약하기"));
                     Assert.Contains(Find<TextBlock>(settings), b => b.Text.Contains("아침 일정"));
                     Assert.Contains(Find<Button>(settings), b => Equals(b.Content, "일시정지"));
                     var details = Find<Expander>(settings).Single(b=>b.Header is string s && s.Contains("한국 시간"));
@@ -858,7 +915,7 @@ public class WindowsViewTests
             Visit("예약 및 자동 메시지", "예약 관리", "실행 설정", "예약 실행 내역", "Gateway 실행 기록");
             Visit("알림 설정", "마루이 트레이 알림", "알림 조건");
             Visit("일반 설정","저장공간 관리","기본 모델");
-            Visit("대화 세션","새 기억 저장 언어");
+            Visit("대화 세션","새 기억 저장 언어","개인화 Rule");
             Visit("일반 옵션","메시지당 첨부 총용량");
             Visit("글꼴");
             // Navigation alone must not rebuild the transcript. A theme change
@@ -873,7 +930,7 @@ public class WindowsViewTests
             Visit("Tool Runner","공용 실행 슬롯");
             Visit("친구 관리","친구 요청");
             Visit("실험실","공유 대화 AI 맥락 전달");
-            Visit("개선 요구사항","개선 요구 작성");
+            Visit("개선 요구사항","예시 제목");
             bool closed = false;
             settings.CloseRequested += () => closed = true;
             ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,"로그아웃")));
@@ -887,6 +944,8 @@ public class WindowsViewTests
             thread.IsEnabled = true;
             Flush();
             Snapshot(surface, "thread-900");
+            Assert.True(transcript.ActualWidth>776);
+            Assert.True(double.IsPositiveInfinity(((StackPanel)thread.FindName("ComposerDock")).MaxWidth));
             var restyled = Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘.");
             Assert.True(restyled.IsVisible && restyled.IsReadOnly);
             Assert.Equal(FontWeights.Bold, restyled.FontWeight);
@@ -901,6 +960,16 @@ public class WindowsViewTests
             var composer = new ChatPaneControl(app);
             surface.Children.Add(composer);
             Flush();
+            _ = composer.OpenSessionAsync("thread");
+            Flush();
+            _ = composer.OpenSessionAsync("");
+            Flush();
+            Assert.True(composer.Traverse(false));
+            Flush();
+            Assert.Equal("thread", composer.CurrentSessionId);
+            Assert.True(composer.Traverse(true));
+            Flush();
+            Assert.Equal("", composer.CurrentSessionId);
             var draftField = (TextBox)composer.FindName("PromptBox");
             CheckComposition(draftField);
             draftField.Text = "첨부 확인";

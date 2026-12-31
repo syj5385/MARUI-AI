@@ -80,6 +80,8 @@ public sealed partial class SettingsPanel
                 DockPanel.SetDock(add, Dock.Right);
                 toolsBar.Children.Add(add);
                 toolsBar.Children.Add(heading);
+                var skillGroup = new StackPanel();
+                if (Rows(data, "skills").Count > 0) panel.Children.Add(ListCard(skillGroup, true));
                 foreach (var skill in Rows(data, "skills"))
                 {
                     var info = Child(Child(data, "skill_info"), Str(skill, "id"));
@@ -96,7 +98,7 @@ public sealed partial class SettingsPanel
                     meta.SetResourceReference(ForegroundProperty, "TextMutedBrush");
                     lines.Children.Add(meta);
                     dock.Children.Add(lines);
-                    panel.Children.Add(row);
+                    AddListRow(skillGroup, row);
                 }
                 if (Rows(data, "skills").Count == 0) panel.Children.Add(Note("등록된 스킬이 없습니다."));
             }
@@ -163,7 +165,7 @@ public sealed partial class SettingsPanel
             choices.Add((key, pill, button));
             filters.Children.Add(pill);
         }
-        panel.Children.Add(list);
+        panel.Children.Add(ListCard(list, true));
         void Draw()
         {
             foreach (var (key, pill, button) in choices)
@@ -175,7 +177,7 @@ public sealed partial class SettingsPanel
             list.Children.Clear();
             foreach (var item in entries.Where(e => (selected == null || Group(e) == selected) &&
                 (Str(e, "name") + " " + Str(e, "description") + " " + Str(e, "summary")).Contains(query.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
-                list.Children.Add(MenuRow(Str(item, "name"), () => Page(Str(item, "name"), detail =>
+                AddListRow(list, MenuRow(Str(item, "name"), () => Page(Str(item, "name"), detail =>
                 {
                     detail.Children.Add(MakeCard(_app.Theme.Current, "설명", Note(Str(item, "description", Str(item, "summary")))));
                     detail.Children.Add(MakeCard(_app.Theme.Current, "지원 채널", Note(string.Join(" · ", Strings(item, "channels")))));

@@ -38,7 +38,7 @@
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           Padding="16,10,16,16">
-                <StackPanel x:Name="TranscriptHost" MaxWidth="776" Orientation="Vertical" />
+                <StackPanel x:Name="TranscriptHost" Orientation="Vertical" />
             </ScrollViewer>
 
             <!-- Empty Home Screen (72dp cat mascot + 3 favorite quick prompts) -->
@@ -92,7 +92,7 @@
         </Grid>
 
         <!-- Composer & Slash Command Popup & Queue -->
-        <StackPanel x:Name="ComposerDock" Grid.Row="1" MaxWidth="776" Margin="14,4,14,14">
+        <StackPanel x:Name="ComposerDock" Grid.Row="1" Margin="14,4,14,14">
             <!-- Slash command menu (/status, /usage) -->
             <Border x:Name="SlashCommandMenu"
                     Visibility="Collapsed"

@@ -98,6 +98,7 @@ public partial class ChatPaneControl : UserControl
             ModelBtn.MaxWidth = Math.Clamp(ActualWidth - (SilentBtn.IsVisible ? 300 : 224), 84, 230);
             UpdateWidths();
         };
+        ChatScroll.PreviewMouseWheel += RouteTranscriptWheel;
         ChatScroll.ScrollChanged += (_, e) =>
         {
             if (e.OriginalSource != ChatScroll) return;
@@ -120,6 +121,25 @@ public partial class ChatPaneControl : UserControl
             if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
                 AddLocalFiles(files, asPhoto: false);
         };
+    }
+
+    // Read-only RichTextBoxes and horizontal table viewers otherwise consume
+    // wheel events even when there is no vertical range for them to scroll.
+    private void RouteTranscriptWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Handled || e.Delta == 0 || ChatScroll.ScrollableHeight <= 0 || Keyboard.Modifiers != ModifierKeys.None) return;
+        var node = e.OriginalSource as DependencyObject;
+        while (node != null && node != ChatScroll)
+        {
+            if (node is ScrollViewer nested && nested.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled &&
+                (e.Delta > 0 ? nested.VerticalOffset > 0 : nested.VerticalOffset < nested.ScrollableHeight)) return;
+            node = node is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+        }
+        var lines = SystemParameters.WheelScrollLines;
+        var step = lines < 0 ? ChatScroll.ViewportHeight : lines * 16d;
+        ChatScroll.ScrollToVerticalOffset(ChatScroll.VerticalOffset - step * e.Delta / 120d);
+        e.Handled = true;
     }
 
     private double ContentLimit => PaneLayout.CardWidth(
@@ -183,6 +203,8 @@ public partial class ChatPaneControl : UserControl
         _currentSession = new JsonObject();
         _sending = false;
         _sessionDrafts.Clear();
+        _history.Clear();
+        _historyIndex = -1;
         _homeSetup = new();
         FirstSetupHost.Children.Clear();
         _savingSetup = false;
@@ -240,7 +262,33 @@ public partial class ChatPaneControl : UserControl
         RenderPendingFiles();
     }
 
-    public async Task OpenSessionAsync(string sessionId, string newChatStyle = "original")
+    private readonly List<(string Id, string Style)> _history = new();
+    private int _historyIndex = -1;
+
+    private void RememberSession(int? destination = null)
+    {
+        if (destination is int index) { _historyIndex = index; return; }
+        var next = (CurrentSessionId, TopicMode ? "intent" : "original");
+        if (_historyIndex >= 0 && _history[_historyIndex] == next) return;
+        _history.RemoveRange(_historyIndex+1, _history.Count-_historyIndex-1);
+        _history.Add(next);
+        if (_history.Count > 64) _history.RemoveAt(0);
+        _historyIndex = _history.Count-1;
+    }
+
+    internal bool Traverse(bool forward)
+    {
+        int index = _historyIndex + (forward ? 1 : -1);
+        if (_sending || index < 0 || index >= _history.Count) return false;
+        var entry = _history[index];
+        _ = OpenSessionAsync(entry.Id, entry.Style, index);
+        return true;
+    }
+
+    public Task OpenSessionAsync(string sessionId, string newChatStyle = "original") =>
+        OpenSessionAsync(sessionId, newChatStyle, null);
+
+    private async Task OpenSessionAsync(string sessionId, string newChatStyle, int? destination)
     {
         int gen = ++_loadGeneration;
         bool same = !string.IsNullOrWhiteSpace(sessionId) && sessionId == CurrentSessionId;
@@ -270,6 +318,7 @@ public partial class ChatPaneControl : UserControl
             ComposerBorder.Visibility = Visibility.Visible;
             ShowComposer(true);
             RenderHomeOverlay();
+            RememberSession(destination);
             SessionChanged?.Invoke("");
             return;
         }
@@ -316,6 +365,7 @@ public partial class ChatPaneControl : UserControl
             RefreshView();
             if (follow && (!same || AtEnd)) ScrollToBottom();
             SetComposerStatus("");
+            RememberSession(destination);
             SessionChanged?.Invoke(sessionId);
 
             // Resume SSE watchers for any running turns
@@ -549,7 +599,7 @@ public partial class ChatPaneControl : UserControl
         foreach (var turn in _turns)
         {
             var container = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 14) };
-            if (turn["input"] is JsonObject) container.Children.Add(BuildUserBubble(turn, maxBubbleW));
+            if (turn["input"] is JsonObject) container.Children.Add(BuildUserBubble(turn));
             if (!Bool(turn, "human_only"))
                 container.Children.Add(IntentTimelineGrouper.IsFailed(turn)
                     ? BuildFailureBar(turn) : BuildAssistantArea(turn, maxBubbleW, isFollowUp: false));
@@ -842,11 +892,9 @@ public partial class ChatPaneControl : UserControl
         };
         DockPanel.SetDock(copy, Dock.Right);
         meta.Children.Add(copy);
-        var stamp = DateTimeOffset.TryParse(Str(turn, "created_at"), out var moment)
-            ? moment.ToOffset(TimeSpan.FromHours(9)).ToString("yyyy. M. d. HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "";
-        meta.Children.Add(new TextBlock { Text = stamp.Length > 0 ? stamp[^5..] : "", ToolTip = stamp, FontSize = 13,
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = ThemeManager.ToBrush(t.TextMuted) });
+        var stamp = MessageDate(Str(turn, "created_at"));
+        meta.Children.Add(new TextBlock { Text = stamp, FontSize = 13, TextWrapping = TextWrapping.Wrap,
+            Foreground = ThemeManager.ToBrush(t.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8,0,0,0) });
         body.Children.Add(meta);
         if (text.Length > 0)
             body.Children.Add(new TextBox
@@ -1135,7 +1183,7 @@ public partial class ChatPaneControl : UserControl
         return list;
     }
 
-    private UIElement BuildUserBubble(JsonObject turn, double maxWidth)
+    private UIElement BuildUserBubble(JsonObject turn)
     {
         var t = _app.Theme.Current;
         var input = Child(turn, "input");
@@ -1146,11 +1194,9 @@ public partial class ChatPaneControl : UserControl
         {
             Orientation = Orientation.Vertical,
             HorizontalAlignment = isPeer ? HorizontalAlignment.Left : HorizontalAlignment.Right,
-            MaxWidth = maxWidth,
             Margin = new Thickness(0, 0, 0, 6)
         };
 
-        _sizedItems.Add(wrap);
         var bubble = new Border
         {
             CornerRadius = isPeer ? new CornerRadius(16, 16, 16, 4) : new CornerRadius(16, 16, 4, 16),
@@ -1180,6 +1226,11 @@ public partial class ChatPaneControl : UserControl
         };
         DockPanel.SetDock(copy, Dock.Right);
         meta.Children.Add(copy);
+        var sentAt = new TextBlock { Text = MessageDate(Str(turn, "created_at")), FontSize = 13,
+            Margin = new Thickness(8,0,4,0), VerticalAlignment = VerticalAlignment.Center,
+            Foreground = ThemeManager.ToBrush(t.TextMuted), TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(sentAt,Dock.Right);
+        meta.Children.Add(sentAt);
         meta.Children.Add(new TextBlock { Text = isPeer ? Str(turn, "sender_name", "상대방") : "나", FontSize = 13,
             VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.ToBrush(t.TextMuted) });
         content.Children.Add(meta);
@@ -1201,8 +1252,8 @@ public partial class ChatPaneControl : UserControl
             Margin = new Thickness(0, 2, 0, 4)
         };
 
-        // In topic mode, let text fill the centered column. Only cards use the configured percentage.
-        var cards = TopicMode ? new StackPanel() : stack;
+        // Only embedded cards use the configurable width percentage.
+        var cards = new StackPanel();
         _sizedItems.Add(cards);
         cards.HorizontalAlignment = HorizontalAlignment.Left;
         cards.Width = cards.MaxWidth = maxWidth;
@@ -1413,18 +1464,18 @@ public partial class ChatPaneControl : UserControl
                 () => _ = OpenSessionAsync(CurrentSessionId)));
         }
 
-        if (cards != stack && cards.Children.Count > 0) stack.Children.Add(cards);
+        if (cards.Children.Count > 0) stack.Children.Add(cards);
 
         // Footer: timestamp + Copy button (clean, no border)
         if (!running && !string.IsNullOrWhiteSpace(assistantText))
         {
             var footer = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-            var created = Str(turn, "completed_at");
+            var created = Str(turn, "completed_at", Str(turn,"created_at"));
             if (!string.IsNullOrEmpty(created))
             {
                 footer.Children.Add(new TextBlock
                 {
-                    Text = FormatShortTime(created),
+                    Text = MessageDate(created),
                     Foreground = ThemeManager.ToBrush(t.TextMuted),
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -1562,6 +1613,7 @@ public partial class ChatPaneControl : UserControl
                 session = await gateway.PostAsync(GatewayClient.SessionsPath, createBody, Uid());
                 if (generation != _loadGeneration || gateway != _app.Gateway) return;
                 _currentSession = session;
+                RememberSession();
                 SessionsListRefreshRequested?.Invoke();
                 SessionChanged?.Invoke(CurrentSessionId);
             }
@@ -2226,6 +2278,9 @@ public partial class ChatPaneControl : UserControl
         }
         return list;
     }
+
+    internal static string MessageDate(string iso) => DateTimeOffset.TryParse(iso, out var dto)
+        ? dto.ToOffset(TimeSpan.FromHours(9)).ToString("yyyy. MM.dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "";
 
     private static string FormatShortTime(string iso)
     {

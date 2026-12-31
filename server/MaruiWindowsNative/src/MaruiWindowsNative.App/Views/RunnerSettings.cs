@@ -48,7 +48,8 @@ public sealed partial class SettingsPanel
         var toggle = new CheckBox
         {
             Style = (Style)FindResource("SettingsSwitch"),
-            Content = "일반 대화 연결",
+            Content = connected ? "● 연결 켜짐" : "○ 연결 꺼짐",
+            Foreground = ThemeManager.ToBrush(connected ? _app.Theme.Current.Primary : _app.Theme.Current.TextMuted),
             IsChecked = connected,
             IsEnabled = Bool(cfg, "enabled")
         };
@@ -63,8 +64,15 @@ public sealed partial class SettingsPanel
             catch (Exception e) { toggle.IsChecked = connected; MaruiDialog.Show(e.Message); }
             finally { toggle.IsEnabled = true; }
         };
-        panel.Children.Add(MakeCard(_app.Theme.Current, "접속 채널", toggle,
-            Note("연결하면 Plan 승인 전에도 셸 명령과 파일 변경을 별도 확인 없이 실행할 수 있습니다.")));
+        var theme = _app.Theme.Current;
+        System.Windows.Automation.AutomationProperties.SetName(toggle, "일반 대화 연결");
+        var connection = new StackPanel();
+        connection.Children.Add(Note("일반 대화"));
+        connection.Children.Add(toggle);
+        panel.Children.Add(ListCard(connection));
+        var warning = Note("연결하면 Plan 승인 전에도 셸 명령과 파일 변경을 별도 확인 없이 실행할 수 있습니다.");
+        warning.FontSize = 13;
+        panel.Children.Add(warning);
         if (!Bool(cfg, "enabled") || !connected)
         {
             panel.Children.Add(Note(Bool(cfg, "enabled") ? "연결하면 저장공간이 표시됩니다." : "키 설정에서 Ubuntu Runner 사용을 허용해 주세요."));
@@ -73,25 +81,66 @@ public sealed partial class SettingsPanel
         var data = await _app.Gateway.GetAsync(Runner + "storage");
         var capacity = Child(data, "capacity");
         long total = Long(capacity, "total"), used = Long(capacity, "used"), free = Long(capacity, "free");
-        var meter = new ProgressBar
+        static string DiskSize(long bytes) => FormatBytes(bytes).Replace(" KB"," KiB").Replace(" MB"," MiB").Replace(" GB"," GiB");
+        double ratio = total > 0 ? Math.Clamp((double)used / total, 0, 1) : 0;
+        var disk = new StackPanel { Margin = new Thickness(2,6,2,6) };
+        var header = new DockPanel();
+        var totalLabel = Note("총 " + DiskSize(total));
+        totalLabel.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(totalLabel,Dock.Right);
+        header.Children.Add(totalLabel);
+        var percent = Note(total > 0 ? $"{100 * ratio:0.#}%" : "사용량 미확인");
+        percent.FontSize = 30;
+        header.Children.Add(percent);
+        disk.Children.Add(header);
+        var fill = new Border { Height=13, CornerRadius=new CornerRadius(7), Background=ThemeManager.ToBrush(theme.Primary),
+            Width=0, HorizontalAlignment=HorizontalAlignment.Left };
+        var track = new Border { Child=fill, Background=ThemeManager.ToBrush(theme.BgSubtle),
+            CornerRadius=new CornerRadius(7), Margin=new Thickness(0,10,0,14) };
+        track.SizeChanged += (_,_) => fill.Width = track.ActualWidth * ratio;
+        disk.Children.Add(track);
+        var stats = new System.Windows.Controls.Primitives.UniformGrid { Columns=2 };
+        foreach (var (name, bytes, color) in new[]{("사용 중",used,theme.Primary),("사용 가능",free,theme.Border)})
         {
-            Maximum = Math.Max(1, total),
-            Value = used,
-            Height = 7,
-            Foreground = ThemeManager.ToBrush(_app.Theme.Current.Primary)
-        };
-        var tools = new WrapPanel();
-        tools.Children.Add(MaruiDialog.Button("새로고침", () => RefreshPage(RunnerStatus)));
-        tools.Children.Add(MaruiDialog.Button("파일 관리", () => RunnerFiles("", false)));
-        panel.Children.Insert(0, MakeCard(_app.Theme.Current, "Ubuntu Runner 저장공간",
-            Note(total > 0 ? $"{100d * used / total:0.#}% · 총 {FormatBytes(total)}" : "사용량 미확인"),
-            meter, Note($"사용 중 {FormatBytes(used)} · 사용 가능 {FormatBytes(free)}"),
-            Note($"시스템 예약 공간 {FormatBytes(Math.Max(0, total - used - free))} · {DateTime.Now:T} 기준"), tools));
-        if (!Bool(data, "manage")) return;
+            var column = new StackPanel();
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            line.Children.Add(new Border { Width=10,Height=10,CornerRadius=new CornerRadius(5),
+                Background=ThemeManager.ToBrush(color), Margin=new Thickness(0,0,5,0) });
+            line.Children.Add(Note(name));
+            column.Children.Add(line);
+            column.Children.Add(Note(DiskSize(bytes)));
+            stats.Children.Add(column);
+        }
+        disk.Children.Add(stats);
+        var reserved = Note($"시스템 예약 공간 {DiskSize(Math.Max(0, total-used-free))} 제외");
+        reserved.FontSize = 13;
+        disk.Children.Add(reserved);
+        panel.Children.Insert(0,ListCard(disk));
+        var time = new DockPanel();
+        var reload = IconAction("reload","새로고침",()=>RefreshPage(RunnerStatus));
+        DockPanel.SetDock(reload,Dock.Right);
+        time.Children.Add(reload);
+        time.Children.Add(Note($"{DateTime.Now:HH:mm:ss} 기준"));
+        panel.Children.Add(time);
+        var tools = new System.Windows.Controls.Primitives.UniformGrid { Columns=3 };
+        var footer = (WrapPanel)Footer(panel);
+        footer.HorizontalAlignment = HorizontalAlignment.Stretch;
+        footer.SizeChanged += (_,_) => tools.Width = footer.ActualWidth;
+        footer.Children.Add(tools);
+        void AddTool(Button button, bool danger)
+        {
+            var color = ThemeManager.ToBrush(danger ? theme.Danger : theme.Border);
+            if (danger) button.Foreground = color;
+            button.MinHeight = 42;
+            tools.Children.Add(new Border { BorderBrush=color,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),
+                Child=button,Margin=new Thickness(3) });
+        }
+        AddTool(MaruiDialog.Button("파일 관리", () => RunnerFiles("", false)),false);
+        if (!Bool(data, "manage")) { tools.Columns=1; return; }
         foreach (var mode in new[] { "empty", "reset" })
         {
             var title = mode == "empty" ? "워크스페이스 비우기" : "러너 완전 초기화";
-            tools.Children.Add(SaveAction(title, async () =>
+            AddTool(SaveAction(mode == "empty" ? "비우기" : "완전 초기화", async () =>
             {
                 var request = Obj("channel", "general", "mode", mode);
                 var snapshot = await _app.Gateway.PostAsync(Runner + "maintenance", request);
@@ -111,7 +160,7 @@ public sealed partial class SettingsPanel
                     if (editor.IsLoaded) { PopPage(); RefreshPage(RunnerStatus); }
                 }));
                 if (panel.IsLoaded) PushPage(title, editor);
-            }));
+            }),true);
         }
     });
 
