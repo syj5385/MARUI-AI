@@ -34,7 +34,7 @@ public final class MessageLayout extends LinearLayout {
         return super.dispatchTouchEvent(event);
     }
 
-    Appearance rail;
+    boolean timeline;
     android.text.TextWatcher draftWatcher;
     String topicId;
     boolean hiddenAnswer;
@@ -68,7 +68,7 @@ public final class MessageLayout extends LinearLayout {
     }
 
     void pinHeader() {
-        if (rail == null) return;
+        if (!timeline) return;
         View header = findViewById(R.id.intentHeader);
         // A tall expanded question must scroll away so the answer remains reachable.
         if (getParent() instanceof androidx.recyclerview.widget.RecyclerView host
@@ -117,7 +117,7 @@ public final class MessageLayout extends LinearLayout {
         // User bubble stays right-aligned within cardWidth; peer bubble stays flush-left.
         LayoutParams bubble = (LayoutParams) sent.getLayoutParams();
         int horizontalGravity = bubble.gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
-        int gutter = rail == null && bubble.width != LayoutParams.MATCH_PARENT
+        int gutter = !timeline && bubble.width != LayoutParams.MATCH_PARENT
                 ? Math.max(0, available - Math.max(0, cardWidth)) : 0;
         if (horizontalGravity == android.view.Gravity.START
                 || horizontalGravity == android.view.Gravity.LEFT) {
@@ -131,7 +131,7 @@ public final class MessageLayout extends LinearLayout {
         footer.getLayoutParams().width = LayoutParams.MATCH_PARENT;
         // Inline cards are measured inside the answer, including in split panes.
         LayoutParams body = (LayoutParams) answer.getLayoutParams();
-        if (rail != null) cardWidth = Math.round(Math.max(0, available - body.leftMargin - body.rightMargin) * percent / 100f);
+        if (timeline) cardWidth = Math.round(Math.max(0, available - body.leftMargin - body.rightMargin) * percent / 100f);
         if (cards != null) cards.getLayoutParams().width = cardWidth;
         if (media != null) media.getLayoutParams().width = cardWidth;
         super.onMeasure(widthSpec, heightSpec);

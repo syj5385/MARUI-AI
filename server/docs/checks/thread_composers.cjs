@@ -34,7 +34,9 @@ async function check(browser, width) {
   });
   await page.goto("http://localhost/conversions");
   // Wait for the mocked 401 before replacing the sign-in screen.
-  await page.waitForSelector("#signin:visible");  await page.evaluate(() => {
+  await page.waitForSelector("#signin:visible");
+  const layoutOnly = process.argv.includes("--layout");
+  await page.evaluate(layoutOnly => {
     el("signin").hidden = el("signin-loading").hidden = true;
     el("app").hidden = false;
     el("signed-out-nav").hidden = true;
@@ -46,12 +48,53 @@ async function check(browser, width) {
       turn_id:id, input:{content:title+"해 줘"}, intent_chip:{title,icon:"home",keywords:["거실","오늘"]},
       status:"completed", created_at:new Date().toISOString(), message:{content:answer}
     });
+    if (layoutOnly) {
+      selected.chat_style="intent";
+      intentTimeline.enter();
+      renderHistoryPage([make("a","거실 공기질 확인","확인했습니다."),
+        {...make("b","다시 확인","자동 모드입니다."),intent_parent:"a"}],"s");
+      updateControls();
+      return;
+    }
     renderHistoryPage([make("a","거실 공기질 확인","공기청정기가 자동 모드로 작동 중이에요."),
       make("b","거실 실내 온도 확인","현재 온도는 18°C입니다.")],"s");
     updateControls();
     el("chat-settings").showModal();
     setSettingsView("conversation");
-  });
+  }, layoutOnly);
+  if (layoutOnly) {
+    const root=page.locator('[data-intent-id="a"]');
+    await root.locator(".intent-follow").waitFor();
+    await root.locator(".intent-chevron").first().click();
+    await root.locator(".intent-original").first().waitFor();
+    await root.evaluate(group=>{
+      const card=group.querySelector(".intent-card");
+      for (const {id} of chatTheme.presets) {
+        chatTheme.set(id);
+        const box=card.getBoundingClientRect(), bounds=group.getBoundingClientRect();
+        const inset=1.05*parseFloat(getComputedStyle(document.documentElement).fontSize);
+        if (Math.abs(box.left-bounds.left-inset)>1 || Math.abs(bounds.right-box.right-inset)>1 ||
+            group.querySelector(".intent-mark") || getComputedStyle(group,"::before").content!=="none" ||
+            getComputedStyle(group.querySelector(".intent-pin"),"::after").content!=="none")
+          throw Error(id+" unexpected timeline gutter");
+        for (const selector of [".message.assistant .content", ".intent-follow .message.user .content", ".intent-follow .message.assistant .content"]) {
+          if (!group.querySelector(selector)) throw Error(selector+" missing "+Array.from(group.querySelectorAll(".content"), c=>c.parentElement.className));
+          const rect=group.querySelector(selector).getBoundingClientRect();
+          if (Math.abs(rect.left-box.left)>1 || Math.abs(rect.right-box.right)>1)
+            throw Error(id+" misaligned "+selector+" "+JSON.stringify({rect,box}));
+        }
+      }
+    });
+    const title=root.locator(".intent-title").first(), answer=root.locator(".intent-answer").first();
+    await title.click();
+    assert(!await answer.isVisible());
+    await title.click();
+    assert(await answer.isVisible());
+    assert.deepEqual(errors,[]);
+    await page.close();
+    console.log(width,"layout passed");
+    return;
+  }
   const click = async selector => {
     const target = page.locator(selector).first();
     await target.waitFor({state:"visible"});
@@ -167,8 +210,8 @@ async function check(browser, width) {
       if(getComputedStyle(title).color!=="rgb(0, 0, 0)") return false;
       const black="rgb(0, 0, 0)";
       if(getComputedStyle(card).borderColor!==black || getComputedStyle(card).borderWidth!=="1px" ||
-         getComputedStyle(card.closest(".intent-group"),"::before").backgroundColor!==black ||
-         getComputedStyle(card.closest(".intent-pin"),"::after").backgroundColor!==black) return false;
+         getComputedStyle(card.closest(".intent-group"),"::before").content!=="none" ||
+         getComputedStyle(card.closest(".intent-pin"),"::after").content!=="none") return false;
       colors.add(getComputedStyle(card).backgroundColor);
     }
     chatTheme.set("pure-white");
@@ -187,9 +230,8 @@ async function check(browser, width) {
   });
   assert(await page.evaluate(()=>{
     const pane=el("history").getBoundingClientRect(), card=document.querySelector(".intent-card").getBoundingClientRect();
-    const mark=document.querySelector(".intent-mark").getBoundingClientRect();
-    return pane.left<=mark.left && mark.right<card.left && card.right<=pane.right+1;
-  }), "marker must sit outside the chip");
+    return !document.querySelector(".intent-mark") && pane.left<card.left && card.right<pane.right;
+  }), "chip should have no marker");
   assert(gap>0 && gap<=14, "chip gap "+gap);
   await checkDrawer();
   await page.goBack();
@@ -197,28 +239,21 @@ async function check(browser, width) {
   await checkDrawer();
   const a = "[data-intent-id=a] .intent-field", b = "[data-intent-id=b] .intent-field";
   assert(!await page.locator("[data-intent-id=a] .intent-tools").isVisible());
-  await click("[data-intent-id=a] .intent-mark");
+  await click("[data-intent-id=a] .intent-chevron");
+  assert(await page.locator("[data-intent-id=a] .intent-original").isVisible());
+  assert(await page.locator("[data-intent-id=a] .intent-answer").isVisible());
   assert.deepEqual(await page.evaluate(() => {
     const card = document.querySelector(".intent-card");
     const raw = card.querySelector(".intent-original .content"), action = card.querySelector(".intent-actions button");
     return [raw.getBoundingClientRect().bottom <= action.getBoundingClientRect().top,
       Math.abs(parseFloat(getComputedStyle(raw).fontSize) - parseFloat(getComputedStyle(document.documentElement).fontSize)*.94)<.1, getComputedStyle(raw).fontWeight];
   }), [true,true,"400"]);
-  const keyword = await page.locator("[data-intent-id=a] .intent-words span").first().boundingBox();
-  await page.touchscreen.tap(keyword.x + 8,keyword.y + 8);
-  assert(await page.locator("[data-intent-id=a] .intent-original").isVisible());
-  assert(!await page.locator("[data-intent-id=a] .intent-answer").isVisible());
-  await click("[data-intent-id=a] .intent-show-answer");
-  assert(await page.locator("[data-intent-id=a] .intent-answer").isVisible());
-  await click("[data-intent-id=a] .intent-title");
   async function toggleBoth() {
-    for (const id of ["a","b"]) await click("[data-intent-id="+id+"] .intent-time");
+    for (const id of ["a","b"]) await click("[data-intent-id="+id+"] .intent-title");
   }
   await toggleBoth();
   assert.equal(await page.locator(".intent-group.is-folded").count(),2);
-  const rails = await page.evaluate(() => Array.from(document.querySelectorAll(".intent-pin"),
-    pin => getComputedStyle(pin,"::after").bottom));
-  assert.equal(rails[0],rails[1]);
+  assert.equal(await page.locator(".intent-mark").count(),0);
   await toggleBoth();
 
   const reply = page.locator("[data-intent-id=a] .intent-reply").first();
@@ -379,8 +414,7 @@ async function check(browser, width) {
   assert(await follow.evaluate(e=>{
     const question=e.querySelector(".intent-original");
     const user=question.querySelector(".message.user");
-    return getComputedStyle(question).borderLeftWidth==="2px" &&
-      getComputedStyle(question).borderLeftColor==="rgb(0, 0, 0)" &&
+    return getComputedStyle(question).borderLeftWidth==="0px" &&
       getComputedStyle(e).borderLeftWidth==="0px" &&
       getComputedStyle(user).backgroundColor==="rgba(0, 0, 0, 0)" &&
       parseFloat(getComputedStyle(user.querySelector(".content")).fontWeight)>=600 &&
@@ -554,14 +588,7 @@ async function check(browser, width) {
   await click('[data-intent-id="middle"] .intent-delete');
   const root=page.locator('[data-intent-id="base"]');
   await root.locator(".intent-follow").waitFor();
-  const rail=await root.evaluate(group=>{
-    const mark=group.querySelector(".intent-mark").getBoundingClientRect();
-    return {height:parseFloat(getComputedStyle(group,"::before").height),
-      room:parseFloat(getComputedStyle(group).getPropertyValue("--intent-room")),
-      x:mark.left+mark.width/2-el("history").getBoundingClientRect().left};
-  });
-  assert(rail.height >= rail.room-50,JSON.stringify(rail));
-  assert(rail.x <= 23 && rail.x >= 17,JSON.stringify(rail));
+  assert.equal(await root.locator(".intent-mark").count(),0);
   await click(".intent-undo");
   await page.locator('[data-intent-id="middle"]').waitFor();
   // A mobile browser may enlarge paragraphs independently of the chat font controls.

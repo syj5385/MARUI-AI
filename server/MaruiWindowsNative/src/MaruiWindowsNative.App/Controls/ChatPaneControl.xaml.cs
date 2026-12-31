@@ -48,7 +48,7 @@ public partial class ChatPaneControl : UserControl
     private readonly Dictionary<string, AnswerView> _answers = new();
     private readonly Dictionary<(string Turn, string Url, int Index), HtmlCardControl> _htmlCards = new();
     private readonly List<FrameworkElement> _sizedItems = new();
-    private readonly List<(Grid Topic, Border Chip, Border Mark)> _headers = new();
+    private readonly List<(Grid Topic, Border Chip)> _headers = new();
     private bool _topicOpen;
     private bool TopicMode => UsesTopics(_currentSession);
     private bool UsesTopics(JsonObject session) => session["shared"] is not JsonObject &&
@@ -190,13 +190,12 @@ public partial class ChatPaneControl : UserControl
 
     private void PinHeaders()
     {
-        foreach (var (topic, chip, mark) in _headers)
+        foreach (var (topic, chip) in _headers)
         {
             if (!topic.IsVisible || !topic.IsArrangeValid) continue;
             double top = topic.TranslatePoint(new Point(), TranscriptHost).Y;
             double offset = Math.Clamp(ChatScroll.VerticalOffset - TranscriptHost.Margin.Top - top, 0, Math.Max(0, topic.ActualHeight - chip.ActualHeight - 6));
             ((TranslateTransform)chip.RenderTransform).Y = offset;
-            ((TranslateTransform)mark.RenderTransform).Y = offset;
         }
     }
 
@@ -857,21 +856,6 @@ public partial class ChatPaneControl : UserControl
             topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PaneLayout.TopicInset) });
             topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PaneLayout.TopicInset) });
-            var rail = new Border
-            {
-                Width = 1.5, Background = Brushes.Black,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(15, 36, 0, 4)
-            };
-            topicGrid.Children.Insert(0, rail);
-            var mark = new Border
-            {
-                CornerRadius = new CornerRadius(13), Width = 25, Height = 25,
-                BorderThickness = new Thickness(1), BorderBrush = ThemeManager.ToBrush(t.Primary),
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(4, 8, 0, 0), IsHitTestVisible = false
-            };
-            topicGrid.Children.Insert(1, mark);
             var chipStack = new StackPanel();
             var chipCard = new Border
             {
@@ -931,8 +915,7 @@ public partial class ChatPaneControl : UserControl
             chipStack.Children.Add(actionBtns);
             Panel.SetZIndex(chipCard, 1);
             chipCard.RenderTransform = new TranslateTransform();
-            mark.RenderTransform = new TranslateTransform();
-            _headers.Add((topicGrid, chipCard, mark));
+            _headers.Add((topicGrid, chipCard));
             bodyStack.Children.Insert(0,chipCard);
             if (topicGrid != editing)
             {
@@ -945,10 +928,6 @@ public partial class ChatPaneControl : UserControl
 
             void PaintChip()
             {
-                mark.Background = ThemeManager.ToBrush(collapsed ? t.BgSurface : t.Primary);
-                mark.Child = AppIcon.Get(collapsed ? "intent_plus" : "intent_minus", 17);
-                System.Windows.Documents.TextElement.SetForeground(mark,
-                    ThemeManager.ToBrush(collapsed ? t.ApprovalAction : t.PrimaryContrast));
                 arrow.Content = AppIcon.Get(showOriginal ? "intent_collapse" : "intent_expand", 18);
                 string disclosure = showOriginal ? "원문 접기" : "원문 펼치기";
                 arrow.ToolTip = disclosure;
@@ -1055,8 +1034,7 @@ public partial class ChatPaneControl : UserControl
         if (links != null) followUpFiles.Add(links);
         return new Border
         {
-            BorderBrush = ThemeManager.ToBrush(t.Primary), BorderThickness = new Thickness(3, 0, 0, 0),
-            Padding = new Thickness(8, 0, 11, 4), Margin = new Thickness(0, 8, 0, 8), Child = body
+            Padding = new Thickness(0, 0, 0, 4), Margin = new Thickness(0, 8, 0, 8), Child = body
         };
     }
 

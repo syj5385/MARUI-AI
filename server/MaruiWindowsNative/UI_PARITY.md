@@ -7,7 +7,7 @@ The first nine batches were merged. The later compact chip and inline tag update
 
 - B01/C10 — Settings now uses a panel within the main window, a 640 DIP breakpoint and a maximum card width of 600 DIPs. The drawer control should fit its label, stay under 160 DIPs wide and keep a 44 DIP touch target.
 - D15 — Compare Android WorkProgress and TurnUsage with identical data. A 1,000 input, 900 cached, 55 output turn displays 100 ordinary input and 1,055 total. Expand the same line without a popup. Inspect context separately in /status.
-- E02 — Verify the two-pixel rail, author tag, time in Korea, copy action, bold selectable request and rounded thread composer.
+- E02 — Verify aligned chip and reply edges, author tag, time in Korea, copy action, bold selectable request and rounded thread composer.
 - WindowsViewTests writes synthetic images only when MARUI_UI_SNAPSHOTS is set. The PR job uploads them separately from the installer. Compare them with Android native rendering before sign-off.
 
 ## Current implementation and verification
@@ -166,7 +166,7 @@ Compare [Android strings](../MaruiAndroidNative/app/src/main/res/values/strings.
 
 ## E · Intent chips and replies
 
-- [ ] **E01 · 부분 구현** 의도칩 — Check the single-line summary, timestamp and arrow at narrow widths. Only the summary toggles replies. The arrow toggles the request. Verify the passive marker and pinned header while scrolling. ([IntentTimeline:378](../MaruiAndroidNative/app/src/main/java/kr/marui/chat/IntentTimeline.java#L378) · [ChatPaneControl.xaml:432](src/MaruiWindowsNative.App/Controls/ChatPaneControl.xaml.cs#L432))
+- [ ] **E01 · 부분 구현** 의도칩 — Check the single-line summary, timestamp and arrow at narrow widths. Only the summary toggles replies. The arrow toggles the request. Verify the pinned header while scrolling. ([IntentTimeline:378](../MaruiAndroidNative/app/src/main/java/kr/marui/chat/IntentTimeline.java#L378) · [ChatPaneControl.xaml:432](src/MaruiWindowsNative.App/Controls/ChatPaneControl.xaml.cs#L432))
 - [ ] **E02 · 부분 구현** 후속 요청 — Compare pen icon with desktop text action, inline draft, cancel and per-thread targeting. ([ThreadComposer:105](../MaruiAndroidNative/app/src/main/java/kr/marui/chat/ThreadComposer.java#L105) · [ChatPaneControl.xaml:655](src/MaruiWindowsNative.App/Controls/ChatPaneControl.xaml.cs#L655))
 - [ ] **E03 · 부분 구현** 원문 복사 · 다시 보내기 — Check the three plain icons below the request. Copy uses the full text. Resend asks before replacing a different draft. ([IntentTimeline:432](../MaruiAndroidNative/app/src/main/java/kr/marui/chat/IntentTimeline.java#L432) · [ChatPaneControl.xaml:538](src/MaruiWindowsNative.App/Controls/ChatPaneControl.xaml.cs#L538))
 - [ ] **E04 · 부분 구현** 실패한 요청 — Compare swipe with desktop actions. Check 재시도 warning, delete and five-second undo. ([IntentTimeline:94](../MaruiAndroidNative/app/src/main/java/kr/marui/chat/IntentTimeline.java#L94) · [ChatPaneControl.xaml:725](src/MaruiWindowsNative.App/Controls/ChatPaneControl.xaml.cs#L725))

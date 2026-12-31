@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Timeline spacing
+
+Web, Android and Windows now align request chips, follow-ups and replies at the former line position. The vertical lines and plus/minus indicators are gone. Select the summary to toggle replies or the arrow to read the original request.
+
+Chromium passed the layout check across five viewport sizes and all theme presets. Ten intent chip tests passed. Android unit tests, build and lint passed in CI. The Windows view test now checks that the follow-up has no vertical border and aligns with the chip. Device checks were unavailable locally. The change affects presentation only. Agent instructions and tool descriptions remain unchanged.
+
 ### Claude 모델 버전 선택
 
 설정과 새 대화에서 계정별로 조회한 Claude 모델의 계열과 버전을 함께 표시합니다. 선택한 ID로 요청하며 응답의 토큰 사용량에서 실제 보고된 모델을 확인할 수 있습니다. 기존 대화의 모델 설정은 유지됩니다.

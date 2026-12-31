@@ -63,7 +63,6 @@ final class Chat {
         history = new HistoryLayout(a);
         list.setLayoutManager(history);
         list.setItemAnimator(null);
-        list.addItemDecoration(new IntentTimeline.Rails());
         click(view, R.id.approvalJump, this::jumpToApproval);
         transcript = new Transcript(this);
         list.setAdapter(transcript);

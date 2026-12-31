@@ -644,16 +644,21 @@ public class WindowsViewTests
             Flush();
             var question = Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘.");
             var request = Assert.IsType<StackPanel>(question.Parent);
-            var rail = Assert.IsType<Border>(request.Parent);
-            var threadAnswers = Assert.IsType<StackPanel>(rail.Parent);
-            Assert.Single(threadAnswers.Children.OfType<Border>(), b => b.BorderThickness.Left == 3);
-            Assert.True(threadAnswers.Children.IndexOf(rail) + 2 < threadAnswers.Children.Count - 1);
+            var requestBox = Assert.IsType<Border>(request.Parent);
+            var threadAnswers = Assert.IsType<StackPanel>(requestBox.Parent);
+            Assert.Same(requestBox, Assert.Single(threadAnswers.Children.OfType<Border>()));
+            Assert.True(threadAnswers.Children.IndexOf(requestBox) + 2 < threadAnswers.Children.Count - 1);
             Assert.True(question.IsVisible && question.IsReadOnly && question.ActualHeight > 0);
             Assert.Equal(FontWeights.Bold, question.FontWeight);
             Assert.Equal((double)prefs.CardFontSize, question.FontSize);
-            Assert.Equal(3d, rail.BorderThickness.Left);
-            Assert.Equal(((SolidColorBrush)app.Resources["PrimaryBrush"]).Color, ((SolidColorBrush)rail.BorderBrush).Color);
-            Assert.Equal(rail.Padding.Left + rail.BorderThickness.Left, rail.Padding.Right);
+            Assert.Equal(new Thickness(0), requestBox.BorderThickness);
+            Assert.Equal(0d, requestBox.Padding.Left);
+            Assert.Equal(0d, requestBox.Padding.Right);
+            var threadBody = Assert.IsType<StackPanel>(threadAnswers.Parent);
+            var threadChip = Assert.IsType<Border>(threadBody.Children[0]);
+            Assert.Equal(threadChip.TranslatePoint(new Point(), transcript).X,
+                request.TranslatePoint(new Point(), transcript).X, 3);
+            Assert.Equal(threadChip.ActualWidth, request.ActualWidth, 3);
             var author = Find<TextBlock>(request).Single(t => t.Text == "나");
             Assert.True(question.TranslatePoint(new Point(), request).Y > author.TranslatePoint(new Point(), request).Y);
             Assert.Contains(Find<TextBlock>(request), t => t.Text == "2026. 12.29 00:15");

@@ -9,7 +9,7 @@ public readonly record struct PaneLayout(bool Split, bool DockDrawer, bool DockC
 
     public static double DrawerWidth(double width) => Math.Min(width * .8, Math.Clamp(width * .35, 320, 384));
 
-    public const double TopicInset = 36;
+    public const double TopicInset = 16;
 
     public static double HiddenHeader(double previous, double delta, double position, double height) =>
         Math.Clamp(previous + delta, 0, Math.Min(height, Math.Max(0, position)));
