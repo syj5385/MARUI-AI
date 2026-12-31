@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Secure approval menus and wide settings
+
+- Web secure forms reserve space for dropdowns above the footer. Android limits the inline popup to available screen space and keeps the list scrollable. Windows secure account links now share the settings policy selector and default to manual approval. Temporary inputs are unchanged.
+- The web and Windows split settings menus leave room for the scrollbar. The Windows new conversation button uses an outlined theme color with a left icon and centered label.
+- Tests use synthetic controls and accounts. No production credentials or approval policies were changed. Model and tool instructions are unchanged.
+
 ### Timeline continuations and live progress
 
 - Web, Android and Windows keep secure input continuations under the original topic. The Gateway resolves earlier card and plan links on read, including existing history. Clarification replies retain the topic and follow-up requests have a thicker accent line.

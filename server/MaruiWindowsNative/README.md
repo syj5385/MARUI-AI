@@ -1,5 +1,7 @@
 # 마루이 · Windows 네이티브 채팅 (`MaruiWindowsNative`)
 
+When linking a vault account, choose manual (default), conditional or automatic secret approval. Automatic approval applies to future uses of the link. Tool execution approval is separate. Temporary secrets have no persistent policy. The drawer’s outlined new chat button follows the active theme.
+
 Timeline follow-up questions use a theme-colored line. After secure input, the answer continues under the same topic without an extra user question. Clarification replies stay in that topic. Windows shows the Marui icon and name, animated dots, elapsed time and the current step until the run finishes.
 
 > © 2026 마루랑 루이. All rights reserved. · Developed by 송영준 (Yeongjun Song)

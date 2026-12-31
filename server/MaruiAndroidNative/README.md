@@ -1,5 +1,7 @@
 # 마루이 · Android 네이티브 채팅 (v1.1.0)
 
+When linking a vault account, choose manual (default), conditional or automatic secret approval. Automatic approval applies to future uses of the link. Tool execution approval is separate. Temporary secrets have no persistent policy.
+
 Timeline follow-up questions use a theme-colored line. After secure input, the answer continues under the same topic without an extra user question. Clarification replies stay in that topic.
 
 설정에서 AGENTS.md에는 이 키의 개인 지침을 적습니다. 비워 두어도 Gateway의 공통 운영 규칙은 적용됩니다.

@@ -149,6 +149,13 @@ public final class Dropdown extends TextView {
         ScrollView scroll = page.page.findViewById(R.id.scroll);
         int maxHeight =
                 Math.min(t.dp(300), Math.max(t.dp(54), (scroll == null ? getRootView().getHeight() : scroll.getHeight()) - getHeight() - gap * 3));
+        PopupWindow window = new PopupWindow(menu, getWidth(), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        if (page.inline != null) {
+            // The transcript owns inline forms. Respect the visible space above/below
+            // the anchor, including the keyboard, and let the menu itself scroll.
+            int available = window.getMaxAvailableHeight(this, gap);
+            if (available > 0) maxHeight = Math.min(maxHeight, available);
+        }
         menu.measure(
                 MeasureSpec.makeMeasureSpec(getWidth(), MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
@@ -167,7 +174,7 @@ public final class Dropdown extends TextView {
                     oldPadding + need);
             scroll.scrollBy(0, need);
         }
-        PopupWindow window = new PopupWindow(menu, getWidth(), height, true);
+        window.setHeight(height);
         popup = window;
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setElevation(t.dp(7));

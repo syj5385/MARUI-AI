@@ -144,7 +144,7 @@ internal sealed class ArtifactActions : StackPanel
             entry.Children.Add(alias);
             entry.Children.Add(Note("카테고리"));
             entry.Children.Add(category);
-            form.Children.Add(Note("이 대화에서 사용하며 사용할 때마다 확인합니다."));
+            form.Children.Add(Note("이 대화에서 사용할 계정과 승인 방식을 선택하세요."));
         }
         form.Children.Add(entry);
         foreach (var field in Rows(tool, "fields"))
@@ -155,6 +155,7 @@ internal sealed class ArtifactActions : StackPanel
             secrets.Add(id, box);
             entry.Children.Add(box);
         }
+        var readPolicy = temporary ? null : VaultPolicy.Add(form, null);
         var status = Note("");
         form.Children.Add(status);
         var confirm = new Button { Content = temporary ? "임시 연결하고 계속" : "저장하고 이어서 진행",
@@ -169,8 +170,11 @@ internal sealed class ArtifactActions : StackPanel
             if (!temporary)
             {
                 body["scope"] = "chat";
-                body["mode"] = "ask";
-                body["conditions"] = new JsonObject();
+                JsonObject policy;
+                try { policy = readPolicy!(); }
+                catch (ArgumentException ex) { status.Text = ex.Message; status.BringIntoView(); return; }
+                body["mode"] = Str(policy, "mode");
+                body["conditions"] = policy["conditions"]!.DeepClone();
                 body["schedules"] = new JsonArray();
                 if (pick.SelectedIndex > 0) body["item"] = accounts[pick.SelectedIndex - 1]["id"]?.DeepClone();
                 else

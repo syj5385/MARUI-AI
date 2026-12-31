@@ -7043,6 +7043,14 @@ function bindDropdown(select, signal, icon) {
     }));
     list.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
+    if (field.closest(".secure-delivery")) {
+      // Inline preview dialogs grow with the form. The transcript owns scrolling.
+      const viewer = field.closest(".preview-viewer.is-full .preview-body") || el("history");
+      list.style.maxHeight = "min(19rem, " + Math.max(64, viewer.clientHeight * .65) + "px)";
+      list.scrollIntoView({block:"nearest", behavior:"instant"});
+      focusOption(Math.max(0, options.findIndex(option => option.selected)));
+      return;
+    }
     // Keep the list anchored below the field even near the bottom of the dialog.
     const layout = select.closest("#schedule-body, .decision-body")
       || select.closest(compactSettings.matches ? ".session-settings-layout" : ".settings-panel")

@@ -350,6 +350,9 @@ public sealed partial class SettingsPanel : UserControl
         Surface.Background = ThemeManager.ToBrush(full ? _app.Theme.Current.BgBase : _app.Theme.Current.BgSurface);
         var active = _contentHost.Children.OfType<UIElement>().FirstOrDefault();
         var menu = !full && active is not MenuPage && _navStack.TryPeek(out var prev) ? prev.Page as MenuPage : null;
+        // Reserve the overlay thumb's eight visible pixels outside the 16 DIP menu gutter.
+        if (active is MenuPage standalone) standalone.Padding = new Thickness(0);
+        if (menu != null) menu.Padding = new Thickness(0, 0, 8, 0);
         _rail.Width = 240;
         if (_rail.Child != menu) _rail.Child = menu;
         _rail.Visibility = menu == null ? Visibility.Collapsed : Visibility.Visible;
