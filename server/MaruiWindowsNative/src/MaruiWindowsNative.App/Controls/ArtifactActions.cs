@@ -14,8 +14,11 @@ internal sealed class ArtifactActions : StackPanel
     private readonly string _path;
     private bool _loaded;
 
-    public ArtifactActions(GatewayClient gateway, ThemeManager theme, string path)
+    private readonly Func<Task>? _refreshSession;
+
+    public ArtifactActions(GatewayClient gateway, ThemeManager theme, string path, Func<Task>? refreshSession = null)
     {
+        _refreshSession = refreshSession;
         _gateway = gateway;
         _theme = theme;
         _path = path;
@@ -210,6 +213,7 @@ internal sealed class ArtifactActions : StackPanel
             await LoadControls();
             if (Children.OfType<Button>().Any(b => Equals(b.Content, "보안 입력 열기")))
                 Label("연결이 확인되지 않았습니다. 대상을 확인한 뒤 보안 입력을 다시 여세요.");
+            else if (_refreshSession != null) await _refreshSession();
         }
     }
 }

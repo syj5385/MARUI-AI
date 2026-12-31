@@ -2376,11 +2376,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return result
 
     async def current_turn(result, viewer_owner=None):
-        metric = await db.one("""SELECT (SELECT timings FROM metrics WHERE turn_id=?) AS timings,
+        metric = await db.one("""SELECT EXISTS(SELECT 1 FROM vault_resumes WHERE turn_id=?) AS resumed,
+            (SELECT timings FROM metrics WHERE turn_id=?) AS timings,
             (SELECT answer_start FROM reply_boundaries WHERE turn_id=?) AS answer_start,
             (SELECT model FROM sessions WHERE session_id=?) AS model""",
-            (result["turn_id"], result["turn_id"], result["session_id"]))
+            (result["turn_id"], result["turn_id"], result["turn_id"], result["session_id"]))
         item = view_turn(result, json.loads(metric["timings"]) if metric["timings"] else None)
+        if metric["resumed"]:
+            parent = await secure_actions.resume_parent(db, result["session_id"], result["turn_id"])
+            if parent:
+                item["intent_parent"] = parent
         if result.get("sender_owner_id"):
             item["sender_owner_id"] = result["sender_owner_id"]
             item["sender_name"] = result.get("sender_name") or "사용자"
@@ -3134,19 +3139,27 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                                     (session_id,))
             result["last_message_at"] = utc(activity["at"])
             pending_rows = await db.all("""
-                SELECT turn_id, status, input, created_at, EXISTS(SELECT 1 FROM vault_resumes WHERE turn_id=turns.turn_id) AS resumed FROM turns WHERE session_id=? AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id) AND status IN ('running','queued')
+                SELECT turn_id, status, input, created_at, intent_parent, EXISTS(SELECT 1 FROM vault_resumes WHERE turn_id=turns.turn_id) AS resumed FROM turns WHERE session_id=? AND NOT EXISTS (SELECT 1 FROM automation_messages WHERE turn_id=turns.turn_id) AND status IN ('running','queued')
                     AND archived=0 AND superseded_by_turn_id IS NULL
                     AND NOT EXISTS (SELECT 1 FROM schedule_outbox WHERE turn_id=turns.turn_id)
                     AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id)
                 ORDER BY (status='running') DESC, urgent DESC, ordinal
             """, (session_id,))
             pending = {"turn_id": pending_rows[0]["turn_id"], "status": pending_rows[0]["status"]} if pending_rows else None
-            pending_turns = [{
-                "turn_id": row["turn_id"],
-                "status": row["status"],
-                "created_at": utc(row["created_at"]),
-                "input": turn_input_payload(session_id, row),
-            } for row in pending_rows]
+            pending_turns = []
+            for row in pending_rows:
+                turn = {
+                    "turn_id": row["turn_id"],
+                    "status": row["status"],
+                    "created_at": utc(row["created_at"]),
+                    "input": turn_input_payload(session_id, row),
+                }
+                parent = row["intent_parent"]
+                if row["resumed"]:
+                    parent = await secure_actions.resume_parent(db, session_id, row["turn_id"])
+                if parent:
+                    turn["intent_parent"] = parent
+                pending_turns.append(turn)
             return {**result, "current_turn": pending, "pending_turns": pending_turns}
 
     @app.patch("/v1/sessions/{session_id}")
@@ -3765,6 +3778,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     resume = await db.one("SELECT turn_id FROM vault_resumes WHERE card_id=?", (card["id"],))
                     if resume:
                         data["secure"]["resume_turn"] = resume["turn_id"]
+                        data["secure"]["intent_parent"] = await secure_actions.resume_parent(db, session_id, resume["turn_id"])
         for action in data.get("actions",[]):
             if action.get("tool_id"):
                 prefix="card:"+digest(encoded([turn_id,position,action["id"]]))+":"

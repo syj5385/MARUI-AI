@@ -373,6 +373,7 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
         assert not await db.one("SELECT * FROM vault_resumes")
         return
     tid=receipt["resume_turn"]
+    assert receipt["intent_parent"] == r.json()["turn_id"]
     run=path+"/turns/"+tid
     if decision in ("auto","changed"):
         done=await wait_status(server,run,"completed")
@@ -398,9 +399,11 @@ async def test_secure_continuation(server,monkeypatch,mode,decision,secret_scope
     assert (await server.get(run,headers=OTHER)).status_code==404
     pending,=(await server.get(path,headers=KEY)).json()["pending_turns"]
     assert pending["turn_id"]==tid and pending["input"] is None
+    assert pending["intent_parent"] == state["intent_parent"] == receipt["intent_parent"]
     for _ in range(2):
         card=(await server.get(url+"/controls",headers=headers)).json()["secure"]
         assert card["stored"] and card["resume_turn"]==tid
+        assert card["intent_parent"] == receipt["intent_parent"]
     if decision=="vault_auto":
         assert approval["vault_auto_available"]
         assert (await server.post(run+"/approvals/"+approval["id"],headers=KEY,json={"decision":decision})).status_code==403

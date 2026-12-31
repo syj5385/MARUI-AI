@@ -540,8 +540,19 @@ const intentTimeline = (() => {
     e.recovery=null;
   }
   function bind(user, assistant, turn, input) {
-    if (!user || !assistant || !turn.turn_id || !user.classList.contains("user") ||
-        selected?.shared) return;
+    if (!assistant || !turn.turn_id || selected?.shared) return;
+    // Secure delivery starts an assistant-only turn. Keep the same article across SSE updates.
+    if (!user) {
+      const parent = enabled(selected) && roots.get(turn.intent_parent);
+      if (parent && assistant.parentNode !== parent.children) {
+        move(parent.children, assistant);
+        if (parent.folded && (["queued","running"].includes(turn.status) ||
+            turn.message?.attachments?.some(f => f.name === "secure-input.marui.json")))
+          toggle(parent,"folded");
+      }
+      return;
+    }
+    if (!user.classList.contains("user")) return;
     let e = user._intent;
     if (!e) {
       e = user._intent = {id:turn.turn_id, sid:selected?.session_id, user,assistant,

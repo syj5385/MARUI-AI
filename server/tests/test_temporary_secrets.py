@@ -108,7 +108,7 @@ async def test_private_card(server,monkeypatch,mode,request):
             original=await server.post(path+"/chat",headers=KEY,json=dict(payload,message="chat-upload:{}"))
             ref=original.json()["turn_id"]+"/upload/0"
             message="test-secure-native "+encoded({"attachment_ref":ref})
-            payload={}
+            payload={"show_intent":True, "intent_parent":original.json()["turn_id"]}
         result=await server.post(path+"/chat",headers=KEY,json=dict(payload,message=message))
         data=result.json()
         assert data.get("message",{}).get("attachments"),data
@@ -132,6 +132,10 @@ async def test_private_card(server,monkeypatch,mode,request):
         assert receipt["temporary"]==info["temporary"]
         run=path+"/turns/"+receipt["resume_turn"]
         done=await approve(server,run,"allow")
+        resumed=(await server.get(path+"/history",headers=KEY)).json()["data"][-1]
+        assert resumed["input"] is None
+        root = payload.get("intent_parent", data["turn_id"])
+        assert resumed["intent_parent"] == done["intent_parent"] == receipt["intent_parent"] == root
         assert json.loads(done["message"]["content"])=={"ok":True},done
         expected={"password":marker}
         if mode=="mixed":expected["username"]="demo"

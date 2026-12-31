@@ -340,8 +340,8 @@ final class IntentTimeline {
         lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
         lp.gravity = Gravity.START;
         android.graphics.drawable.LayerDrawable rail = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(Color.BLACK)});
-        rail.setLayerWidth(0, Math.max(1, t.dp(2)));
+                new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(t.primary)});
+        rail.setLayerWidth(0, Math.max(1, t.dp(3)));
         rail.setLayerGravity(0, Gravity.START | Gravity.FILL_VERTICAL);
         request.setBackground(rail);
         request.setPaddingRelative(t.dp(10), 0, t.dp(10), t.dp(4));

@@ -644,7 +644,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
     }
 
     private boolean joined(JSONObject t) {
-        if (!timeline(t) || str(t, "intent_parent").isEmpty()) return false;
+        if (!c.topics.enabled() || str(t, "intent_parent").isEmpty()) return false;
+        // Server-created secure continuations have no visible user input.
+        if (!timeline(t) && !t.isNull("input")) return false;
         int parent = find(str(t, "intent_parent"));
         return parent >= 0 && timeline(items.get(parent));
     }

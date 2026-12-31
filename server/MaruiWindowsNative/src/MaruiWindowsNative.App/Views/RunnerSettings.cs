@@ -83,7 +83,7 @@ public sealed partial class SettingsPanel
         long total = Long(capacity, "total"), used = Long(capacity, "used"), free = Long(capacity, "free");
         static string DiskSize(long bytes) => FormatBytes(bytes).Replace(" KB"," KiB").Replace(" MB"," MiB").Replace(" GB"," GiB");
         double ratio = total > 0 ? Math.Clamp((double)used / total, 0, 1) : 0;
-        var disk = new StackPanel { Margin = new Thickness(2,6,2,6) };
+        var disk = new StackPanel { Margin = new Thickness(2,0,2,0) };
         var header = new DockPanel();
         var totalLabel = Note("총 " + DiskSize(total));
         totalLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -96,7 +96,7 @@ public sealed partial class SettingsPanel
         var fill = new Border { Height=13, CornerRadius=new CornerRadius(7), Background=ThemeManager.ToBrush(theme.Primary),
             Width=0, HorizontalAlignment=HorizontalAlignment.Left };
         var track = new Border { Child=fill, Background=ThemeManager.ToBrush(theme.BgSubtle),
-            CornerRadius=new CornerRadius(7), Margin=new Thickness(0,10,0,14) };
+            CornerRadius=new CornerRadius(7), Margin=new Thickness(0,5,0,6) };
         track.SizeChanged += (_,_) => fill.Width = track.ActualWidth * ratio;
         disk.Children.Add(track);
         var stats = new System.Windows.Controls.Primitives.UniformGrid { Columns=2 };
@@ -114,6 +114,8 @@ public sealed partial class SettingsPanel
         disk.Children.Add(stats);
         var reserved = Note($"시스템 예약 공간 {DiskSize(Math.Max(0, total-used-free))} 제외");
         reserved.FontSize = 13;
+        reserved.Margin = new Thickness(0,2,0,1);
+        warning.Margin = new Thickness(0,2,0,1);
         disk.Children.Add(reserved);
         panel.Children.Insert(0,ListCard(disk));
         var time = new DockPanel();

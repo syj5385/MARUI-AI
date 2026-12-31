@@ -3656,7 +3656,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-follow .intent-tools {display:none}
 .intent-group.intent-follow > .intent-pin :is(.intent-title,.intent-mark) {display:none}
 .intent-follow .intent-original {
-  border:0; border-inline-start:2px solid black; margin:0; padding-inline:.6rem calc(.6rem + 2px);
+  border:0; border-inline-start:3px solid var(--primary); margin:0; padding-inline:.6rem calc(.6rem + 3px);
 }
 .intent-follow .intent-original .message.user {padding:.1rem 0 .25rem; box-sizing:border-box}
 .intent-follow .message.user header {gap:.4rem; margin:0; min-height:2rem}
