@@ -90,6 +90,8 @@ class Store:
             await self.run("""CREATE TABLE IF NOT EXISTS memory_grants(
                 owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
                 revision INTEGER NOT NULL, body TEXT NOT NULL)""")
+            if not any(c["name"] == "policies" for c in await self.all("PRAGMA table_info(memory_grants)")):
+                await self.run("ALTER TABLE memory_grants ADD COLUMN policies TEXT NOT NULL DEFAULT '{}'")
             await self.run("""CREATE TABLE IF NOT EXISTS memory_receipts(
                 owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
                 marker TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT NOT NULL,

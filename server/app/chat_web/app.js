@@ -417,6 +417,7 @@ async function refreshToolJobs(scrollJobId=null) {
         const q=job.question;
         prompt=node("div","sdk-question");
         prompt.dataset.id=q.id;
+        if(q.kind==="memory_consent")prompt.classList.add("memory-consent");
         prompt.append(node("p","",q.question));
         const fields=new Map();
         for(const field of q.fields||[]){
@@ -428,7 +429,7 @@ async function refreshToolJobs(scrollJobId=null) {
           fields.set(field.id,input);
         }
         for(const choice of q.choices) {
-          const button=node("button","plain-icon",choice);
+          const button=node("button",q.kind==="memory_consent"?"":"plain-icon",choice);
           button.type="button";
           button.onclick=async()=>{
             prompt.inert=true;
@@ -446,7 +447,7 @@ async function refreshToolJobs(scrollJobId=null) {
       label.textContent=job.name+" · "+new Date(job.created).toLocaleString("ko-KR");
       const text=current+(job.error && job.status==="failed"?" · "+(errors[job.error]||job.error):"");
       if (state.textContent!==text) state.textContent=text;
-      cancel.hidden=Boolean(job.finished);
+      cancel.hidden=Boolean(job.finished)||job.question?.kind==="memory_consent";
       cancel.disabled=Boolean(job.cancel);
       body.hidden=job.result===undefined;
       if (!body.hidden && !body.dataset.filled) {
@@ -2189,6 +2190,7 @@ function appendInteractiveControls(entry, file, frame) {
           request_id: newRequestId(),
           inputs: Object.fromEntries(Array.from(inputs, ([key, input]) => [key, input.value])),
         });
+        if(result.background)void refreshToolJobs(result.job_id);
         output.textContent = JSON.stringify(result, null, 2);
         frame?.contentWindow?.postMessage({type: "marui-action-result", id: action.id, result}, "*");
       } catch (error) {
@@ -2460,6 +2462,7 @@ async function runCardMessage(card, method, payload) {
   target.textContent = "실행 중…";
   try {
     const result = await api(file.url + "/actions/" + action.id, "POST", {inputs, request_id});
+    if(result.background)void refreshToolJobs(result.job_id);
     sessionStorage.removeItem(key);
     return result;
   } catch (error) {

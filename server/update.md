@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Trusted skill access to memory documents
+
+- Added opt-in trust for an entire installed skill. Its declared list, read, mkdir, create and append operations can use ordinary memory folders. Existing scoped grants remain limited. User instructions and protected paths are unchanged.
+- Added separate update and delete prompts to web, Android and Windows chat. Each supports one-time consent, saved consent or cancellation. Skill edits clear permissions, including when earlier code is restored. Updated SYSTEM.md, SDK descriptions, developer guidance and guides.
+- Exercised synthetic card submission, cancellation, repeated decisions, key isolation and edited skills without production data.
+
 - Fix Windows card theme payloads, preserve active form focus during transcript refresh and provide an isolated date picker fallback. Improve chat input outlines across all eleven Windows themes. Tested inline and expanded synthetic forms in Chromium. The reported card and Windows WebView2 runtime remain unverified.
 
 - Add opt-in Windows tray updates with signed Gateway manifests, six-hour background checks and a NEW badge. Keep keyboard focus after sending in threads. Select text across Android answer paragraphs and tables with touch or a mouse.

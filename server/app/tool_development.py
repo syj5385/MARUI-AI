@@ -155,7 +155,7 @@ def guidance(specs, *, registered=False):
                      "For general management use history or usage before modifying a library tool. Never report an optimization as a successful diagnostic. "
                      "For private general chat knowledge forms use a registered library tool bound to gateway.card. "
                      "Declare gateway.memory.list/read/mkdir/create/append/update/delete individually as needed and mock them in tests. "
-                     "Obtain administrator grants for the current tool version, operation and exact file or recursive folder such as meetings/. A folder create grant covers new paths with content. Deletion requires separate permission and expected_revision. "
+                     "Use /keys → 도구 연결 관리 to trust a reviewed skill for list/read/mkdir/create/append on general data folders, or grant specific paths. Update and delete require separate chat decisions and expected_revision. Editing any skill file resets trust. Do not simulate Gateway consent with gateway.confirm. "
                      "Write once per path on submission only. Use YAML description for knowledge/ on create and expected_revision on update. "
                      "Show only committed status, handle denial or conflict without an automatic retry. "
                      "Use gateway.state.* for JSON state and gateway.sqlite.* for named key-shared databases. "

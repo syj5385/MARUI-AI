@@ -1673,10 +1673,19 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return {"accepted":True}
 
     @app.get("/v1/sessions/{session_id}/tool-jobs")
-    async def session_jobs(session_id: str, who=Owner):
+    async def session_jobs(session_id: str, memory_only: bool = False, who=Owner):
         owner = who["owner_id"]
         async with db.lock:
             await session_row(owner,session_id)
+            if memory_only:
+                pending = []
+                for jid, (prompt, answer) in list(db.tool_runtime.questions.items()):
+                    if prompt.get("kind") != "memory_consent" or answer.done() or prompt["expires"] <= time.time():
+                        continue
+                    if await db.one("""SELECT 1 FROM tool_jobs WHERE job_id=? AND owner_id=? AND session_id=?
+                            AND finished IS NULL AND cancel=0""", (jid, owner, session_id)):
+                        pending.append(dict(job_id=jid, question=prompt))
+                return JSONResponse({"jobs":pending},headers={"Cache-Control":"no-store"})
             rows = await db.all("""SELECT *,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE owner_id=? AND session_id=?
                 AND ((request_id NOT LIKE 'scheduled:%' AND request_id NOT LIKE 'live:%' AND background) OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
                 (owner,session_id))

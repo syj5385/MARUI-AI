@@ -544,11 +544,11 @@ async function showSdk(key) {
 
     const url="/keys/"+owner+"/memory-grants";
     try {
-      const {tools, grants, revision}=await api(url);
+      const {tools, grants, revision, skills=[]}=await api(url);
       if(!active())return;
       const labels={list:"목록", read:"읽기", create:"생성", append:"추가", update:"수정", mkdir:"폴더 생성", delete:"문서 삭제"};
       requests.append(node("strong","","기억문서 권한"),
-        node("p","","파일은 meetings/회의록.md, 폴더는 meetings/처럼 입력하세요. 폴더 권한은 하위 폴더에도 적용됩니다. 생성은 새 파일에만 적용되며 문서 삭제는 별도 권한입니다. 신뢰하는 도구에만 허용하고 버전 변경 후 다시 설정하세요."));
+        node("p","","신뢰한 스킬은 모든 일반 기억 폴더에서 목록 조회, 읽기, 폴더·파일 생성, 내용 추가를 할 수 있습니다. 외부 전송이 가능한 스킬에 주의하세요. 수정과 삭제는 대화에서 따로 승인하며 스킬 변경 후 다시 확인합니다."));
       if(!tools.length)requests.append(node("p","","기억문서 SDK를 선언한 도구가 없습니다."));
       const valid=grants.filter(g=>tools.some(t=>t.tool_id===g.tool_id && t.version===g.version));
       async function save(next){
@@ -563,6 +563,41 @@ async function showSdk(key) {
         stale.append(control("이전 권한 지우기","remove",()=>save(valid)));
         requests.append(stale);
       }
+      for(const skill of skills){
+        const group=node("details","memory-tool","");
+        group.append(node("summary","",skill.name+" · "+skill.stamp.slice(0,10)));
+        const row=node("div","memory-path","");
+        function option(title,checked) {
+          const label=node("label","",""), input=node("input","","");
+          input.type="checkbox";
+          input.checked=checked;
+          label.append(input,title);
+          row.append(label);
+          return input;
+        }
+        const trust=option("스킬 신뢰",skill.trusted);
+        const update=option("문서 수정 항상 승인",skill.update);
+        update.disabled=!skill.trusted;
+        const deletion=skill.delete ? option("문서 삭제 항상 승인 유지",true) : null;
+        trust.onchange=()=>{
+          update.disabled=!trust.checked;
+          update.checked=false;
+          if(deletion){deletion.disabled=true;deletion.checked=false;}
+        };
+        if(skill.review)group.append(node("p","","스킬 변경으로 신뢰 해제됨 · 다음 실행에서 다시 확인합니다."));
+        if(!skill.trusted && (skill.update || skill.delete))
+          group.append(node("p","","경로별 항상 승인 사용 중 · 신뢰를 끈 상태로 저장하면 초기화됩니다."));
+        row.append(control("스킬 신뢰 설정 저장","check",async()=>{
+          await api(url,"PUT",{revision,grants:valid,policy:{skill_id:skill.skill_id,stamp:skill.stamp,
+            trusted:trust.checked,update:trust.checked && update.checked,
+            delete:trust.checked && Boolean(deletion?.checked)}});
+          if(active())message("sdk-status","스킬 신뢰 설정을 저장했습니다.");
+        }));
+        group.append(row);
+        requests.append(group);
+      }
+      if(tools.length)requests.append(node("strong","","도구별 경로 권한"),
+        node("p","","신뢰를 끈 도구는 지정한 경로만 사용합니다. 예시로 meetings/ 또는 meetings/회의록.md를 입력하세요. 폴더는 하위 경로도 포함합니다."));
       for(const tool of tools){
         const group=node("details","memory-tool","");
         group.append(node("summary","",tool.name+" · "+tool.version.slice(0,10)));

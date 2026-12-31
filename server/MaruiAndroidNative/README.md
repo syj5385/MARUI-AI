@@ -389,3 +389,8 @@ Each scheduled run may choose up to five calls from all tools currently eligible
 ## Hardware keyboards and answer selection
 
 In a chat or a thread, press Enter on a hardware keyboard to send and keep typing. Use Shift+Enter for a line break. Drag with the left mouse button to select part of one answer, or long-press a word and drag a handle on a touchscreen. Extend the selection across paragraphs and table cells. Use **복사** or Ctrl+C. Copied table columns use tabs and rows use line breaks. A regular finger swipe or mouse wheel scrolls. Tap a link to open it.
+
+
+### Memory approvals
+
+In private chat, review the skill and target path before choosing 이번만 허용, 항상 승인 or 취소. Update and delete have separate decisions. Always applies to that operation across the skill's permitted files until revoked or the skill changes. A changed skill requires renewed trust. Use /keys → 도구 연결 관리 to review or revoke permissions.

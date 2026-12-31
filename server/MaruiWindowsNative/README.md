@@ -164,3 +164,8 @@ iscc installer/MaruiWindowsNative.iss
 ```
 
 GitHub Actions(`.github/workflows/pr-check.yml`, `.github/workflows/windows-build.yml`)의 `windows-latest` 러너에서도 동일한 테스트·빌드·설치 `.exe` 아티팩트 생성을 자동으로 검증합니다.
+
+
+### Memory approvals
+
+In private chat, review the skill and target path before choosing 이번만 허용, 항상 승인 or 취소. Update and delete have separate decisions. Always applies to that operation across the skill's permitted files until revoked or the skill changes. A changed skill requires renewed trust. Use /keys → 도구 연결 관리 to review or revoke permissions.

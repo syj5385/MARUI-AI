@@ -160,7 +160,7 @@ Gateway DB의 `tool_records` 테이블을 사용하며 다음과 같은 제한�
 | Runner 셸 명령 직접 실행 | ❌ |
 | 다른 도구 직접 호출용 범용 SDK | ❌ |
 | 에이전트 지침 직접 수정 | ❌ |
-| 장기기억 직접 관리 | ❌ |
+| 장기기억 직접 관리 | gateway.memory.* |
 | 예약 작업 직접 등록 및 관리 | ❌ |
 | 다른 세션의 대화 내역 직접 조회 | ❌ |
 
@@ -168,7 +168,7 @@ Gateway DB의 `tool_records` 테이블을 사용하며 다음과 같은 제한�
 
 ### ⑪ Private knowledge — `gateway.memory.*`
 
-Use installed library tools in private general chats only. Declare each operation in scripts.json, test with synthetic mocks and obtain separate grants in /keys → 도구 연결 관리 for the tool version and an exact Markdown path or a recursive folder ending in / such as `meetings/`. Do not grant read, update or delete to a create-only tool. Use custom data folders or knowledge/. Root documents, instructions/, preferences/, memory/ and internal storage are excluded. Neither session scripts nor scheduled jobs are supported. Keep passwords and tokens out of documents.
+Use installed library tools in private general chats only. Declare each operation in scripts.json, test with synthetic mocks and configure access in /keys → 도구 연결 관리. Trust a reviewed skill for list, read, mkdir, create and append across all general data folders, or grant only an exact file or recursive folder such as `meetings/`. Update and delete each require separate chat consent. Never retry pending operations. Editing the skill invalidates permissions, including saved consent. Do not grant read, update or delete to a create-only tool. Use custom data folders or knowledge/. Root documents, instructions/, preferences/, memory/ and internal storage are excluded. Neither session scripts nor scheduled jobs are supported. Keep passwords and tokens out of documents.
 
 | Operation | Arguments and result |
 |---|---|

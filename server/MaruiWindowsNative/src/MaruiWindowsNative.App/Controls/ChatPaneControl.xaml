@@ -40,6 +40,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Main conversation area + Empty Home overlay + Undo toast overlay -->
@@ -93,7 +94,11 @@
         </Grid>
 
         <!-- Share the composer row so even a partially scrolled follow-up stays clear. -->
-        <Button x:Name="NewTopicFab" Grid.Row="1"
+        <ScrollViewer x:Name="ConsentScroll" Grid.Row="1" Visibility="Collapsed"
+                      VerticalScrollBarVisibility="Auto" MaxHeight="220" Margin="14,4">
+            <StackPanel x:Name="ConsentList"/>
+        </ScrollViewer>
+        <Button x:Name="NewTopicFab" Grid.Row="2"
                 Visibility="Collapsed"
                 HorizontalAlignment="Right" VerticalAlignment="Bottom"
                 Margin="0,0,18,14" Width="44" Height="44"
@@ -103,7 +108,7 @@
                 Padding="0" Content="{StaticResource Icon_pencil}"/>
 
         <!-- Composer & Slash Command Popup & Queue -->
-        <StackPanel x:Name="ComposerDock" Grid.Row="1" Margin="14,4,14,14">
+        <StackPanel x:Name="ComposerDock" Grid.Row="2" Margin="14,4,14,14">
             <!-- Slash command menu (/status, /usage) -->
             <Border x:Name="SlashCommandMenu"
                     Visibility="Collapsed"
