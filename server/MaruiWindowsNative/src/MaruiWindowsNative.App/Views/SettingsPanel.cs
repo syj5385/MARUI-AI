@@ -122,11 +122,10 @@ public sealed partial class SettingsPanel : UserControl
     public event Action<int>? UnreadCountChanged;
     private Window Host => Window.GetWindow(this);
     public void Close() => CloseRequested?.Invoke();
-    // Preserve split-pane selection when going back across categories.
+    // Only Forward restores a previously exited child. Sibling selections are never ancestors.
     private sealed record Route(string Title, UIElement Page, (string Title, UIElement Page)[] Parents,
         (MenuPage Menu, Button? Selected)[] Selection);
     private readonly Stack<Route> _forward = new();
-    private readonly Stack<Route> _back = new();
 
     private Route CurrentRoute() => new(_pageTitle.Text, _contentHost.Children[0], _navStack.ToArray(),
         _navStack.Select(x=>x.Page).OfType<MenuPage>().Select(m=>(m,m.Selected)).ToArray());
@@ -153,15 +152,9 @@ public sealed partial class SettingsPanel : UserControl
     {
         if (!Surface.IsEnabled || _contentHost.Children.Count == 0) return;
         var current = CurrentRoute();
-        if (_rail.Child != null && _back.TryPop(out var previous))
-        {
-            _forward.Push(current);
-            RestoreRoute(previous);
-            return;
-        }
+        // The visible rail and its detail form a single level in a wide window.
         if (_rail.Child != null && _navStack.Count > 0) _navStack.Pop();
         if (_navStack.Count == 0) { Close(); return; }
-        if (_rail.Child == null && ActualWidth <= 640) _back.Clear();
         _forward.Push(current);
         PopPage();
         if (ActualWidth > 640 && _contentHost.Children[0] is MenuPage)
@@ -182,9 +175,6 @@ public sealed partial class SettingsPanel : UserControl
     internal void Forward()
     {
         if (!Surface.IsEnabled || !_forward.TryPop(out var next)) return;
-        // A child editor already has its parent in the navigation stack.
-        if (_rail.Child != null && !next.Parents.Any(x=>ReferenceEquals(x.Page,_contentHost.Children[0])))
-            _back.Push(CurrentRoute());
         RestoreRoute(next);
     }
 
@@ -201,13 +191,6 @@ public sealed partial class SettingsPanel : UserControl
         if (_rail.Child == menu)
         {
             if (menu.Selected == row) return;
-            if (_back.Count >= 24)
-            {
-                var recent = _back.Take(23).ToArray();
-                _back.Clear();
-                foreach (var route in recent.Reverse()) _back.Push(route);
-            }
-            _back.Push(CurrentRoute());
             _rail.Child = null;
             var previous = _navStack.Pop();
             _contentHost.Children.Clear();

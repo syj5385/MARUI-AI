@@ -150,7 +150,7 @@ public sealed class ResultsPage : UserControl
                     {
                         CornerRadius = new CornerRadius(14),
                         Background = ThemeManager.ToBrush(t.BgSurface),
-                        BorderBrush = ThemeManager.ToBrush(isUnread ? t.Primary : t.Border),
+                        BorderBrush = System.Windows.Media.Brushes.Black,
                         BorderThickness = new Thickness(1),
                         Padding = new Thickness(12),
                         Margin = new Thickness(0, 0, 0, 8)
@@ -159,7 +159,7 @@ public sealed class ResultsPage : UserControl
                     sp.Children.Add(new TextBlock
                     {
                         Text = (failed ? "⚠ " : "✓ ") + Str(item, "title", Str(item, "name", "예약 결과")),
-                        FontWeight = FontWeights.SemiBold,
+                        FontWeight = isUnread ? FontWeights.Bold : FontWeights.Normal,
                         Foreground = ThemeManager.ToBrush(failed ? t.Danger : t.TextMain)
                     });
                     sp.Children.Add(new TextBlock

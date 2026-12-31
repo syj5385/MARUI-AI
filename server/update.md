@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Windows parent navigation and timeline spacing
+
+- Settings Back goes up one menu level and skips sibling selections. Forward restores the child. The new topic button shares the bottom composer row, outside the scrolling timeline.
+- Scheduled result cards use a black outline in all themes and bold titles for unread notifications. Tray notifications and model instructions are unchanged.
+- WPF fixtures exercise split navigation, narrow and wide thread geometry, and both read states without production data.
+
 ### Secure approval menus and wide settings
 
 - Web secure forms reserve space for dropdowns above the footer. Android limits the inline popup to available screen space and keeps the list scrollable. Windows secure account links now share the settings policy selector and default to manual approval. Temporary inputs are unchanged.

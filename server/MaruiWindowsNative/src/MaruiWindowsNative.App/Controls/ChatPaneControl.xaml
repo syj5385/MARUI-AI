@@ -80,16 +80,17 @@
                 </StackPanel>
             </Border>
 
-            <!-- Floating pencil button to open new topic composer in Intent mode -->
-            <Button x:Name="NewTopicFab"
-                    Visibility="Collapsed"
-                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    Margin="0,0,18,14" Width="44" Height="44"
-                    ToolTip="새 주제 작성"
-                    Click="NewTopicFab_Click"
-                    Style="{StaticResource PrimaryButtonStyle}"
-                    Padding="0" Content="{StaticResource Icon_pencil}"/>
         </Grid>
+
+        <!-- Share the composer row so even a partially scrolled follow-up stays clear. -->
+        <Button x:Name="NewTopicFab" Grid.Row="1"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="0,0,18,14" Width="44" Height="44"
+                ToolTip="새 주제 작성"
+                Click="NewTopicFab_Click"
+                Style="{StaticResource PrimaryButtonStyle}"
+                Padding="0" Content="{StaticResource Icon_pencil}"/>
 
         <!-- Composer & Slash Command Popup & Queue -->
         <StackPanel x:Name="ComposerDock" Grid.Row="1" Margin="14,4,14,14">
