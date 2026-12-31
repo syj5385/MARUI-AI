@@ -250,6 +250,15 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/developmentModels"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:padding="16dp"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
                 android:id="@+id/cardServiceSection"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

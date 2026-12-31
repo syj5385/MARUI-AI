@@ -776,6 +776,18 @@ class AssistantActivity : BaseMaruiActivity() {
                 val card = developmentCards.getOrPut(path) { DevelopmentCard(this, prefs, path, p) }
                 card.applyPalette(p)
                 binding.layoutMessageList.addView(card, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8f) })
+                val report = TextView(this).apply {
+                    textSize = 15f
+                    setTextColor(p.textPrimary)
+                    setTextIsSelectable(true)
+                    setPadding(dp(16f),dp(12f),dp(16f),dp(12f))
+                    background = roundedBox(p.surface, p.border, 1f, 18f)
+                }
+                binding.layoutMessageList.addView(report, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8f) })
+                card.bindReport { content ->
+                    report.visibility = if (content.isBlank()) View.GONE else View.VISIBLE
+                    report.text = MarkdownRenderer.render(content, p)
+                }
             }
         }
 
@@ -1177,7 +1189,9 @@ class AssistantActivity : BaseMaruiActivity() {
             renderChannelSettings()
         }
 
+        val development = DevelopmentModels(this, dlg.developmentModels, aiClient, p)
         fun fetchModelsAndOptions(url: String, key: String, showSuccessToast: Boolean) {
+            development.load(url, key)
             dlg.tvModelStatus.visibility = View.VISIBLE
             dlg.tvModelStatus.text = "서버에서 Codex 및 Antigravity 모델을 불러오는 중..."
             val requestId = ++modelRequestId
@@ -1261,6 +1275,7 @@ class AssistantActivity : BaseMaruiActivity() {
 
         dlg.btnClearGateway.setOnClickListener {
             modelRequestId++
+            development.clear()
             prefs.clearAiGatewayKey()
             prefs.clearServiceConnection()
             currentConversationModel = null

@@ -96,24 +96,3 @@ async def interact(db, owner, sid, tid, error, body=None):
             return await snapshot(db, job)
     except jobs.Rejected as exc:
         raise error(exc.code, exc.status) from exc
-
-
-async def notify(db, job, label, now):
-    # Preserve the session notification without appending another transcript row.
-    from . import schedules
-
-    cfg = await schedules.config(db, job["owner"])
-    if not cfg.notify_requested or schedules.quiet(cfg, now):
-        return
-    if await db.one("SELECT 1 FROM session_notifications WHERE session_id=? AND push=0", (job["sid"],)):
-        return
-    if await db.one("SELECT 1 FROM android_chat_alerts WHERE turn_id=?", (job["origin"],)):
-        return
-    row = await db.one(
-        "INSERT INTO android_events(session_id,created,turn_id) VALUES(?,?,?) RETURNING id",
-        (job["sid"], now, job["origin"]),
-    )
-    await db.run(
-        "INSERT INTO android_chat_alerts(event_id,turn_id,preview) VALUES(?,?,?)",
-        (row["id"], job["origin"], "Marui Developer · " + label if cfg.preview else None),
-    )

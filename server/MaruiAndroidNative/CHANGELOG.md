@@ -2,6 +2,8 @@
 
 ## 미배포 · 2027-01-01 (KST)
 
+- Add development models and effort preferences under General Settings.
+
 - Open live development cards automatically and keep progress, history, cancellation and verified PR links in one card.
 
 ## 미배포 · 2026-12-31 (KST)

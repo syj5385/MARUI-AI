@@ -46,6 +46,14 @@ The final state, event and original conversation message commit together. An ide
 
 ## Development cards
 
-For marui-review, marui-edit and marui-pr include an optional title of up to 80 characters. Gateway binds a virtual inline attachment to the original turn and returns it in the completed message and transcript. The card reads the current attempt, stage, result and latest 60 events every three seconds while running. It displays reported counts only. The final result stays on that card instead of creating a separate message. Other external jobs retain normal automated result messages.
+For marui-review, marui-edit and marui-pr include an optional title of up to 80 characters. Gateway binds a virtual inline attachment to the original turn and returns it in the completed message and transcript. The card reads the current attempt, stage, result and latest 60 events every three seconds while running. It displays reported counts only. The card shows a short outcome and the original chat receives one detailed report per finished attempt, including any verified PR link. Other external jobs retain normal automated result messages.
 
 The reserved attachment only accepts a confirmed cancellation with matching job ID, revision and attempt. Reads never start, cancel or resume work. A stale confirmation cannot cancel a resumed attempt. Reopening a conversation refreshes the card. After publication begins the server rejects cancellation. GitHub links are opened only from the verified result returned through the bound card.
+
+## Development model preferences
+
+A registered local-mac worker with all three Marui task kinds can include a development object in its claim request. It lists models as a mapping from ID to effort names and defaults as a mapping from analysis, edit, pr and review to model and effort pairs. The server validates defaults, keeps owner overrides across catalog refreshes, and returns the effective development settings. Each claimed development job has a profiles snapshot. The independent review profile is included for marui-pr only. A missing user-selected combination fails the attempt before dispatch.
+
+GET /v1/settings/development-models returns the catalog, profiles and revision for the current owner or an empty object before enrollment. PUT accepts the current revision and role with model and/or effort. To clear overrides send reset=true and the revision, optionally with one role. An outdated revision returns 409. Reload before choosing again. All settings are tied to the worker registration and are removed on revocation.
+
+In a private interactive chat use external_job with action models, then set_model with the current revision for an explicit user change. The normal tool approval policy applies. Chat and auxiliary model defaults are independent.

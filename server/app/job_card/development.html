@@ -179,8 +179,14 @@ function render(data){
  el('state').innerHTML=running?'<span class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b></span>':icon(done?'check':status==='cancelled'?'stop':'warn')
  el('state').append(document.createTextNode(done&&url?'PR 등록 완료':phases[phase]||'작업 진행 중'))
  el('desc').textContent=running?((status==='running'&&last?.message)||hints[phase]||'Mac에서 작업하고 있어요.'):done?'작업 결과를 확인하세요.':(result?.summary?.length>150?'아래에서 세부 내용을 확인하세요.':result?.summary||'작업 상태를 확인하세요.')
- el('summary').hidden=!result?.summary||(!done&&result.summary.length<=150)
- resultPage()
+ if(result?.reported_in_chat){
+   const brief=result.summary.split(/\n/).find(line=>line.trim()&&!line.startsWith('#'))||''
+   el('desc').textContent=(brief.length>100?brief.slice(0,100)+'…':brief)||'자세한 결과는 대화에서 확인하세요.'
+   el('summary').hidden=el('pages').hidden=true
+ }else{
+   el('summary').hidden=!result?.summary||(!done&&result.summary.length<=150)
+   resultPage()
+ }
  el('pr').hidden=!url
  if(url)el('pr').textContent='PR #'+url.split('/').pop()+' 열기 ↗'
  el('control').hidden=!['queued','running'].includes(status)

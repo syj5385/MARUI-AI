@@ -417,6 +417,8 @@ final class Settings {
                         });
 
 
+        JSONObject development = g.optJSONObject("development_models");
+        if (development != null) new DevelopmentModels(p, api, development);
         LinearLayout storageCard = p.cardList();
         p.cardRow(storageCard, "저장공간 관리", () -> new ResultCenter(c).storage());
         if (g.optBoolean("manage_network")) {

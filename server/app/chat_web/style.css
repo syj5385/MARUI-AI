@@ -3798,3 +3798,11 @@ dialog.preview-viewer.html-preview:not(.is-full) > .preview-body { overflow:visi
   #new-chat-style .decision-body { margin:4px -6px 0; }
   #new-chat-style [data-style] { max-width:max(106px,calc(100dvh - 136px)); justify-self:center; gap:5px; font-size:.875rem; }
 }
+
+#development-settings[hidden] { display:none; }
+#development-settings .editor-label-row { flex-wrap:wrap; gap:.35rem; }
+#development-settings .common-section-title { margin:0; }
+#development-reset { min-height:44px; color:var(--accent); }
+#development-settings > p { font-size:.875rem; margin:.25rem 0 .9rem; line-height:1.5; }
+#development-fields label { display:block; font-size:.82rem; color:var(--text-muted); margin-bottom:.25rem; }
+#development-fields .dropdown-field { min-width:0; width:100%; }

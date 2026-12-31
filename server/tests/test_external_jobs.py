@@ -346,6 +346,93 @@ async def test_development_card_lifecycle(server, monkeypatch):
     assert restored["result"]["url"] == LINK + "321"
     t = await server.get(path.split("/artifacts/")[0], headers=KEY)
     assert t.json()["message"]["attachments"] == [item]
-    assert not (
-        await server.get("/v1/sessions/automation/messages", headers=KEY, params={"sid": sid})
-    ).json()["data"]
+    notes = (await server.get("/v1/sessions/automation/messages", headers=KEY, params={"sid": sid})).json()[
+        "data"
+    ]
+    assert len(notes) == 2
+    assert "Stopped" in notes[0]["message"]["content"]
+    assert "Done" in notes[1]["message"]["content"] and LINK + "321" in notes[1]["message"]["content"]
+    assert restored["result"]["reported_in_chat"]
+
+
+DM = "/v1/settings/development-models"
+DEFAULTS = {k: {"model": "primary", "effort": "high"} for k in ["analysis", "edit", "pr", "review"]}
+AD = {
+    "development": {
+        "models": {"primary": ["medium", "high"], "fast": ["low", "medium"]},
+        "defaults": DEFAULTS,
+    }
+}
+
+
+async def paired(server):
+    response = await server.post(
+        W, headers=KEY, json={"worker": "local-mac", "kinds": ["marui-review", "marui-edit", "marui-pr"]}
+    )
+    auth = {"Authorization": "Bearer " + response.json()["token"]}
+    config = (await server.post(W + "/claim", headers=auth, json=AD)).json()["development"]
+    return auth, config
+
+
+async def test_settings_snapshot(server):
+    sid, _, data = await setup(server)
+    auth, config = await paired(server)
+    assert (await server.get(DM, headers=OTHER)).json() == {}
+    assert (await server.get(DM, headers=auth)).status_code == 401
+    assert (await server.get("/v1/settings/general", headers=KEY)).json()["development_models"] == config
+    assert (await server.post(W + "/claim", headers=auth, json=AD)).json()["development"] == config
+    change = {"revision": config["revision"], "role": "review", "model": "fast", "effort": "low"}
+    assert (await server.put(DM, headers=OTHER, json=change)).status_code == 404
+    assert (await server.put(DM, headers=KEY, json=dict(change, effort="high"))).status_code == 422
+    updated = (await server.put(DM, headers=KEY, json=change)).json()
+    assert updated["revision"] != config["revision"]
+    assert (await server.put(DM, headers=KEY, json=change)).status_code == 409
+    jid = await submit(server, dict(data, worker="local-mac", kind="marui-pr"))
+    first = (await server.post(W + "/claim", headers=auth, json=AD)).json()["job"]
+    assert first["profiles"] == {"pr": DEFAULTS["pr"], "review": {"model": "fast", "effort": "low"}}
+    reset = await server.put(DM, headers=KEY, json={"revision": updated["revision"], "reset": True})
+    assert reset.is_success
+    assert (
+        await server.post(
+            W + "/jobs/" + jid + "/complete",
+            headers=auth,
+            json={"attempt": 1, "lease": first["lease"], "status": "failed", "summary": "missing tests"},
+        )
+    ).is_success
+    assert (
+        await server.post(
+            J + "/" + jid + "/resume", headers=KEY, json={"session_id": sid, "expected_attempt": 1}
+        )
+    ).is_success
+    second = await claim(server, auth)
+    assert second["profiles"]["review"] == DEFAULTS["review"]
+    assert second["attempt"] == 2
+
+
+async def test_settings_chat_approval(server, monkeypatch):
+    sid, _, _ = await setup(server)
+    auth, config = await paired(server)
+    db = server.gateway.db
+    turn = {"owner_id": "first", "turn_id": "user_turn", "session_id": sid, "input": '"test"'}
+    async with db.tx():
+        await db.run("UPDATE turns SET status='running' WHERE turn_id='user_turn'")
+
+    async def approval(*args, **kwargs):
+        return allowed
+
+    monkeypatch.setattr(server.gateway.approvals, "request", approval)
+
+    async def invoke(**args):
+        ok, raw = await server.gateway.call_general_tool(turn, asyncio.Event(), ext.NAME, args)
+        return ok, json.loads(raw)
+
+    ok, cfg = await invoke(action="models")
+    assert ok and cfg == config
+    for allowed in (False, True):
+        ok, result = await invoke(
+            action="set_model", revision=config["revision"], role="analysis", effort="medium"
+        )
+        assert ok == allowed
+    assert result["profiles"][0]["effort"] == "medium"
+    assert result["profiles"][1]["effort"] == "high"
+    assert (await server.post(W + "/claim", headers=auth, json=AD)).json()["development"] == result

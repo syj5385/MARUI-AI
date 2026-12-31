@@ -4,9 +4,13 @@
 
 ## 2027-01-01 (KST)
 
+### Development models and detailed reports
+
+Choose model and effort per development stage in General Settings or in chat. New attempts use the latest settings, while running attempts keep their initial choices. The original conversation receives a detailed report in addition to the live card summary.
+
 ### Live development cards
 
-Marui Developer now opens one live card on the request. Follow reported stages and test counts, inspect history, confirm cancellation and open a verified PR without a second result message. The same card restores current state after reopening the chat.
+Marui Developer now opens one live card on the request. Follow reported stages and test counts, inspect history, confirm cancellation and open a verified PR. The same card restores current state after reopening the chat.
 
 ### External jobs in private conversations
 
