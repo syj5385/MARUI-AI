@@ -1244,13 +1244,28 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return response
 
     @app.get("/v1/admin/keys")
-    async def list_keys(_=ConsoleAdmin):
+    async def list_keys(request: Request, preview: bool = False, _=ConsoleAdmin):
+        # Only the password session permitted to copy keys may request their suffixes.
+        preview = preview and "authorization" not in request.headers
         async with db.lock:
             rows = await db.all("""
-                SELECT owner_id, purpose, display_name, role, enabled, created_at, codex_access, antigravity_access, claude_access, runner_file_access, tool_runner_root, tool_runner_ram_gib, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network, token_ciphertext IS NOT NULL AS can_copy
+                SELECT owner_id, purpose, display_name, role, enabled, created_at, codex_access, antigravity_access, claude_access, runner_file_access, tool_runner_root, tool_runner_ram_gib, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network, token_ciphertext IS NOT NULL AS can_copy,
+                    CASE WHEN ? THEN token_hash END AS token_hash,
+                    CASE WHEN ? THEN token_ciphertext END AS token_ciphertext
                 FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
-            """)
-        return {"data": [key_summary(row) for row in rows]}
+            """, (preview, preview))
+        data = []
+        for row in rows:
+            summary = key_summary(row)
+            if preview and summary["can_copy"]:
+                try:
+                    original = copy_token(db, row)
+                    if len(original) >= 24:
+                        summary["token_suffix"] = original[-4:]
+                except (InvalidToken, ValueError):
+                    summary["can_copy"] = False
+            data.append(summary)
+        return {"data": data}
 
     def admin_upload_path(ref):
         return db.path / "instruction-uploads" / digest(ref.upload + ref.sha256 + ref.expected_revision)
@@ -1293,7 +1308,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return result
 
     @app.post("/v1/admin/keys", status_code=201)
-    async def create_key(request: Request, body: KeySpec, _=ConsoleAdmin):
+    async def create_key(request: Request, body: KeySpec, preview: bool = False, _=ConsoleAdmin):
         async with db.tx():
             owner_id, token = await issue(db, body.purpose, display_name=body.display_name, codex=body.codex, antigravity=body.antigravity, claude=body.claude,
                                           default_instructions=resolve_instructions(body.default_instructions))
@@ -1301,6 +1316,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             created = await key_row(owner_id)
         if "authorization" in request.headers:
             created["token"] = token
+        elif preview:
+            created["token_suffix"] = token[-4:]
         return await sync_workers(created)
 
     @app.post("/v1/admin/keys/{owner_id}/runner/restart", status_code=202)

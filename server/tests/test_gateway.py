@@ -1008,6 +1008,7 @@ async def test_key_console_management_and_scopes(server):
     token = {"Authorization": "Bearer " + key["token"]}
     listing = await server.get(path, headers=KEY)
     assert key["token"] not in listing.text and "token_hash" not in listing.text
+    assert "token_suffix" not in (await server.get(path + "?preview=true", headers=KEY)).text
     assert (await server.get("/v1/models", headers=token)).json()["data"] == []
     assert (await server.post("/v1/sessions", json={}, headers=token)).status_code == 403
     body = {"model": "codex", "messages": [{"role": "user", "content": "test"}]}
@@ -1053,7 +1054,7 @@ async def test_console_password_sessions(tmp_path):
             assert (await client.get("/v1/capabilities")).status_code == 401
             create = {"purpose": "console test", "access": "codex"}
             assert (await client.post(keys, json=create)).status_code == 403
-            issued = await client.post(keys, headers=origin, json=create)
+            issued = await client.post(keys + "?preview=true", headers=origin, json=create)
             assert issued.status_code == 201 and "token" not in issued.json()
             target = keys + "/" + issued.json()["owner_id"]
             assert issued.json()["can_copy"] is True
@@ -1066,6 +1067,12 @@ async def test_console_password_sessions(tmp_path):
             assert (await client.get("/v1/capabilities", headers={"Authorization": "Bearer " + token})).status_code == 200
             listing = await client.get(keys)
             assert token not in listing.text and "token_ciphertext" not in listing.text
+            assert "token_suffix" not in listing.text
+            assert issued.json()["token_suffix"] == token[-4:]
+            preview = await client.get(keys + "?preview=true", headers=origin)
+            assert token not in preview.text and "token_hash" not in preview.text
+            assert "token_ciphertext" not in preview.text
+            assert next(x for x in preview.json()["data"] if x["owner_id"] == issued.json()["owner_id"])["token_suffix"] == token[-4:]
 
             async with db.tx():
                 await db.run("""
