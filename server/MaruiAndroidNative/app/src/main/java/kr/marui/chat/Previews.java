@@ -58,7 +58,7 @@ final class Previews {
                                     case "html" -> new HtmlPreview(this, file);
                                     default -> new LivePreview(this, file);
                                 });
-        if (card instanceof HtmlPreview && (this != chat.transcript.previews || file.optBoolean("tool_stream")))
+        if (card instanceof HtmlPreview && (this != chat.transcript.previews || file.optBoolean("tool_stream") || file.optBoolean("external_card")))
             opened.add(card.path);
         if (card instanceof HtmlPreview html) html.setCreated(created);
         card.mount(parent);

@@ -770,6 +770,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         comparison = asyncio.create_task(tool_library.index_existing(db))
         maintenance = asyncio.create_task(storage_management.automatic(db))
         timer = asyncio.create_task(schedules.worker(service))
+        external_timer = asyncio.create_task(external_jobs.sweep(db))
         db.optimize_wake=asyncio.Event()
         optimizer=asyncio.create_task(tool_optimization.worker(service))
         from . import key_runner
@@ -789,6 +790,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             await asyncio.gather(maintenance,return_exceptions=True)
             optimizer.cancel()
             await asyncio.gather(optimizer,return_exceptions=True)
+            external_timer.cancel()
+            await asyncio.gather(external_timer, return_exceptions=True)
             timer.cancel()
             await asyncio.gather(timer, return_exceptions=True)
             comparison.cancel()
@@ -905,6 +908,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 match["mobile_device"] = device
                 if route != "mobile":
                     await mobile_data.require_access(db, sid or request.path_params.get("sid") or request.query_params.get("sid"), device, ApiError)
+        if route=="card_state" and request.path_params.get("position")==str(external_card.POSITION):
+            return charge_client(match,"stream_frames")
         if "authorization" in request.headers:
             return charge_client(match, "approval_decision" if route == "decide_tool" else "general")
         return charge_client(match, browser_buckets.get(route, "general"))
@@ -2478,6 +2483,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             attachments = await artifact_references(db, media_sid, media_tid)
             if attachments:
                 item["message"]["attachments"] = attachments
+        if item["message"] is not None and media_tid==result["turn_id"]:
+            await external_card.attach(db,media_sid,media_tid,item["message"])
         plan = await db.one("SELECT * FROM chat_plans WHERE turn_id=?", (result["turn_id"],))
         if plan and result["status"] not in {"failed","unknown","timed_out","cancelled"}:
             tasks = json.loads(plan["tasks"])
@@ -3182,6 +3189,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     calendar_events.routes(app,db,Owner)
     from . import mobile_chat, mobile_data
     mobile_data.routes(app, service, Owner, ApiError)
+    from . import external_jobs, external_card
+    external_jobs.routes(app,service,Owner,ApiError)
     schedules.routes(app, service, Owner, session_row, current_turn, ApiError)
     friends.routes(
         app, db, service, Owner, ApiError,
@@ -3940,6 +3949,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.get(preview_base + "/state")
     async def card_state(session_id: str, turn_id: str, position: int, who=Owner):
+        if position==external_card.POSITION:
+            return await external_card.interact(db,who["owner_id"],session_id,turn_id,ApiError)
         view, _ = await interactive_context(who["owner_id"], session_id, turn_id, position)
         if not view.inline:
             raise ApiError("preview_unavailable", 404)
@@ -3948,6 +3959,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.put(preview_base + "/state")
     async def save_card_state(session_id: str, turn_id: str, position: int, body: interactive_view.StateUpdate, who=Owner):
+        if position==external_card.POSITION:
+            return await external_card.interact(db,who["owner_id"],session_id,turn_id,ApiError,body)
         view, _ = await interactive_context(who["owner_id"], session_id, turn_id, position)
         if not view.inline or len(encoded(body.state).encode()) > 16384:
             raise ApiError("invalid_card_state", 422)
@@ -4135,6 +4148,16 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def download_artifact(session_id: str, turn_id: str, position: int, request: Request,
                                 preview: bool = False, original_image: bool = False, thumb: bool = False,
                                 save_theme: Literal["light", "dark"] | None = None, who=Owner):
+        if position==external_card.POSITION:
+            if not preview or thumb or original_image:
+                raise ApiError("artifact_not_found",404)
+            async with db.lock:
+                try:
+                    await external_card.lookup(db,who["owner_id"],session_id,turn_id)
+                except external_jobs.Rejected as exc:
+                    raise ApiError(exc.code,exc.status) from exc
+            data=external_card.DOCUMENT.replace(b"<!--BRIDGE-->",reply_views.CARD_SCRIPT,1)
+            return reply_views.preview_response(data,"text/html",request)
         suffix = b""
         async with db.lock:
             await session_row_for_member(who["owner_id"], session_id)

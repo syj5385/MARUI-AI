@@ -4,6 +4,14 @@
 
 ## 2027-01-01 (KST)
 
+### Live development cards
+
+Marui Developer now opens one live card on the request. Follow reported stages and test counts, inspect history, confirm cancellation and open a verified PR without a second result message. The same card restores current state after reopening the chat.
+
+### External jobs in private conversations
+
+Register pull workers with separate credentials and allowed task kinds. Start, inspect, cancel and explicitly resume tasks from their original conversation. Gateway records progress, rejects stale attempts and sends one result per completed attempt. Interrupted jobs remain stopped until reviewed. See [the API guide](docs/external-jobs.md).
+
 ### Phone automation
 
 Keep existing schedules and prior claims. Carry receipt time and app source into action decisions, constrain tool arguments before reading records and recheck permissions at dispatch. Track lookup failures, confirmed writes and uncertain outcomes per record.

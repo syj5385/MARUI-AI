@@ -13,7 +13,7 @@ from weakref import WeakValueDictionary
 import aiohttp
 
 from . import work_history, document_files, intent_chips, memory_search
-from . import tool_presentation, mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, auxiliary, chat_plan, plan_review, markdown_edit, workspace_files
+from . import external_jobs, tool_presentation, mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, auxiliary, chat_plan, plan_review, markdown_edit, workspace_files
 from .antigravity import PRODUCT_GUIDE
 from .approval_slots import ApprovalSlots
 from .approvals import Approvals, proposal
@@ -579,6 +579,8 @@ class Gateway:
                     and message.get("content") == output):
                 await self.db.run("INSERT OR REPLACE INTO reply_boundaries VALUES(?,?)", (turn["turn_id"],len(prefix)))
                 message["progress"] = prefix
+            from .external_card import attach
+            await attach(self.db,turn["session_id"],turn["turn_id"],message)
             await self.db.event(turn, "message.completed", message=message)
         if usage:
             await self.db.event(turn, "usage", usage=usage)
@@ -678,6 +680,8 @@ class Gateway:
             name, arguments = task_progress.NAME, arguments.get("arguments")
         if name in mobile_contract.DESCRIPTIONS or name == mobile_contract.SCHEDULE:
             return await mobile_chat.invoke(self, turn, signal, name, arguments)
+        if name == external_jobs.NAME:
+            return await external_jobs.agent_tool(self, turn, signal, arguments)
         if name == notification_tool.NAME:
             return await notification_tool.send(self, turn, signal, arguments)
         if name in calendar_contract.NAMES:
@@ -1141,6 +1145,7 @@ class Gateway:
             )
             if client:
                 client["skills"] = await packages.stored_json(self.db, turn["owner_id"])
+            external_enabled = not turn.get("ephemeral") and bool(await external_jobs.workers(self.db, turn["owner_id"]))
             latest = await self.db.one("SELECT cancel_requested FROM turns WHERE turn_id=?", (turn_id,))
             policy = await tool_policy.general_settings(self.db, turn["owner_id"])
         if latest["cancel_requested"]:
@@ -1175,6 +1180,8 @@ class Gateway:
                 authoring = tool_development.Development(self, turn, signal)
                 develop_here = (runner_tools and self.db.tool_runtime.loop is not None and can_approve_general_tools(client)
                                )
+                if external_enabled:
+                    runner_signature += ":external-" + tool_library.fingerprint(external_jobs.SPEC)
                 if develop_here:
                     runner_signature += ":develop-" + tool_library.fingerprint([tool_development.SPEC, tool_development.DIRECT_DESCRIPTION])
                 search_mode = "always"
@@ -1236,6 +1243,8 @@ class Gateway:
                 if (use_memory_tools and interactive and not turn["read_only_plan"] and not turn.get("automation_kind")
                         and can_approve_general_tools(client)):
                     dynamic_tools.extend([secure_actions.SPEC,notification_tool.SPEC,schedule_spec,*calendar_contract.SPECS])
+                    if external_enabled:
+                        dynamic_tools.append(external_jobs.SPEC)
                 if use_memory_tools and native_chat:
                     dynamic_tools.extend(native_chat)
                 if use_memory_tools and turn.get("requested_alert") and not turn["read_only_plan"] and can_approve_general_tools(client):
@@ -1530,7 +1539,7 @@ class Gateway:
                                 continue
                             if interactive and item_type == "dynamicToolCall" and item.get("tool") == TERMINAL_TOOL:
                                 continue
-                            if use_memory_tools and item_type == "dynamicToolCall" and item.get("tool") in (GENERAL_MEMORY_TOOL_NAMES | calendar_contract.NAMES | workspace_files.NAMES | {task_progress.NAME, notification_tool.NAME, schedule_contract.NAME, markdown_edit.NAME, "general_web_search", "general_web_open"}):
+                            if use_memory_tools and item_type == "dynamicToolCall" and item.get("tool") in (GENERAL_MEMORY_TOOL_NAMES | calendar_contract.NAMES | workspace_files.NAMES | {external_jobs.NAME, task_progress.NAME, notification_tool.NAME, schedule_contract.NAME, markdown_edit.NAME, "general_web_search", "general_web_open"}):
                                 continue
                             if item_type not in {"userMessage", "agentMessage", "reasoning", "plan", "contextCompaction", "imageGeneration"}:
                                 raise BackendError("unexpected_backend_tool", 502)
@@ -1767,6 +1776,9 @@ class Gateway:
                     if (general_tools and self.db.tool_runtime.loop is not None):
                         specs.append(tool_development.SPEC)
                     if general_tools and not turn.get("automation_kind"):
+                        async with self.db.lock:
+                            if not turn.get("ephemeral") and await external_jobs.workers(self.db,turn["owner_id"]):
+                                specs.append(external_jobs.SPEC)
                         specs.extend([secure_actions.SPEC,notification_tool.SPEC,mobile_chat.schedule_spec(self,turn,schedule_contract.SPEC),*calendar_contract.SPECS])
                     if general_tools and mobile_chat.available(self, turn):
                         specs.extend(mobile_chat.specs(self, turn))

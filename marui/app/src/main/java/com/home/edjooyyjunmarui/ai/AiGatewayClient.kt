@@ -327,13 +327,20 @@ class AiGatewayClient(verifyGatewayCertificate: Boolean = false) {
         }
     }
 
+    internal suspend fun developmentState(base: String, key: String, path: String, body: JSONObject?) =
+        withContext(Dispatchers.IO) {
+            JSONObject(executeRequest(if (body == null) "GET" else "PUT",
+                base.trimEnd('/') + path + "/state", key, body?.toString()))
+        }
+
     suspend fun sendSessionChat(
         baseUrl: String,
         apiKey: String,
         sessionId: String,
         message: String,
         maruiClaim: String? = null,
-        serviceToken: String? = null
+        serviceToken: String? = null,
+        onCard: ((String) -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         val sessionUrl = "${baseUrl.trimEnd('/')}/v1/sessions/$sessionId"
         val payload = JSONObject().put("message", message).toString()
@@ -351,6 +358,12 @@ class AiGatewayClient(verifyGatewayCertificate: Boolean = false) {
             sendChat()
         }
         val root = JSONObject(body)
+        root.optJSONObject("message")?.optJSONArray("attachments")?.let { files ->
+            for (i in 0 until files.length()) {
+                val file = files.optJSONObject(i) ?: continue
+                if (file.optBoolean("external_card")) onCard?.invoke(file.optString("url"))
+            }
+        }
         root.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() }
             ?: root.optString("content").takeIf { it.isNotBlank() }
             ?: root.optString("reply").takeIf { it.isNotBlank() }
@@ -472,6 +485,7 @@ class AiGatewayClient(verifyGatewayCertificate: Boolean = false) {
         when (method) {
             "GET" -> builder.get()
             "POST" -> builder.post(body ?: "{}".toRequestBody(jsonMediaType))
+            "PUT" -> builder.put(requireNotNull(body))
             "PATCH" -> builder.patch(body ?: "{}".toRequestBody(jsonMediaType))
             "DELETE" -> builder.delete()
         }

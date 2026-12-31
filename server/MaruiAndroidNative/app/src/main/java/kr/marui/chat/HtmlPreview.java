@@ -22,6 +22,7 @@ final class HtmlPreview extends Previews.Card {
     WebMessagePort channel;
     boolean loading, failed, busy;
     long revision, sequence;
+    private String verifiedPr = "";
     Page confirm;
     final Map<String, String> retries = new HashMap<>();
 
@@ -493,11 +494,19 @@ final class HtmlPreview extends Previews.Card {
                             () -> api.get(path + "/state"),
                             r -> {
                                 revision = r.optLong("revision");
+                                verifiedPr = str(child(child(r,"state"),"result"),"url");
                                 reply(obj("value", child(r, "state")));
                             },
                             this::error);
                 } else if (!visible() || !a.foreground || data == null) {
                     reply(obj("error", "cancelled"));
+                } else if (method.equals("save") && file.optBoolean("external_card")
+                        && "open_pr".equals(str(data,"action"))) {
+                    if (path.endsWith("/artifacts/1000000000") && verifiedPr.equals(str(data,"url"))
+                            && verifiedPr.matches("https://github[.]com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/pull/[0-9]+")) {
+                        a.browse(verifiedPr);
+                        reply(obj("value", true));
+                    } else reply(obj("error","invalid_result_url"));
                 } else if (method.equals("save")) {
                     if (data.toString().getBytes(StandardCharsets.UTF_8).length > 16384) {
                         reply(obj("error", "invalid_card_state"));

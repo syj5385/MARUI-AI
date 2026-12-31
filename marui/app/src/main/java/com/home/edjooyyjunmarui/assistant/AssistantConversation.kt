@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.withLock
 
 internal object AssistantConversation {
     private val sessionLock = Mutex()
-    data class Entry(val isUser: Boolean, val text: String)
+    data class Entry(val isUser: Boolean, val text: String, val card: String? = null)
 
     enum class Phase { READY, THINKING, RUNNING_TOOL, REPORTING, DONE, FAILED, KEY_REQUIRED }
 
@@ -77,6 +77,8 @@ internal object AssistantConversation {
         scope.launch {
             try {
                 val tools = AssistantToolExecutor(appContext, prefs)
+                var card: String? = null
+                val capture: (String) -> Unit = { if (DevelopmentCard.PATH.matches(it)) card = it }
                 val reply = sessionLock.withLock {
                     MaruiRemoteExecution.conversationLock.withLock {
                         var sessionId = getOrCreateSession(prefs, baseUrl, apiKey)
@@ -87,24 +89,24 @@ internal object AssistantConversation {
                             "$time\n$userText"
                         }
                         val firstReply = try {
-                            client.sendSessionChat(baseUrl, apiKey, sessionId, outbound)
+                            client.sendSessionChat(baseUrl, apiKey, sessionId, outbound, onCard = capture)
                         } catch (error: AiGatewayException) {
                             if (error.statusCode != 404) throw error
                             prefs.setAiSessionId(AppPreferences.AI_CHANNEL_ASSISTANT, null)
                             sessionId = getOrCreateSession(prefs, baseUrl, apiKey)
                             val freshOutbound = "${tools.buildSystemToolInstructions()}\n\n$time\n[사용자 요청]\n$userText"
-                            client.sendSessionChat(baseUrl, apiKey, sessionId, freshOutbound)
+                            client.sendSessionChat(baseUrl, apiKey, sessionId, freshOutbound, onCard = capture)
                         }
                         primedSessionId = sessionId
                         tools.completeToolCalls(
                             firstReply = firstReply,
-                            send = { message -> client.sendSessionChat(baseUrl, apiKey, sessionId, message) },
+                            send = { message -> client.sendSessionChat(baseUrl, apiKey, sessionId, message, onCard = capture) },
                             beforeTool = { detail -> mutableState.value = State(messages, Phase.RUNNING_TOOL, detail) },
                             afterTool = { mutableState.value = State(messages, Phase.REPORTING) }
                         )
                     }
                 }
-                mutableState.value = State(messages + Entry(false, reply), Phase.DONE)
+                mutableState.value = State(messages + Entry(false, reply, card), Phase.DONE)
             } catch (error: CancellationException) {
                 mutableState.value = State(messages + Entry(false, "요청 처리가 중단되었습니다."), Phase.FAILED, "처리가 중단되었습니다.")
                 throw error

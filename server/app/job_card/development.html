@@ -1,0 +1,238 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!--BRIDGE-->
+<style>
+:root{--ink:var(--marui-text);--muted:var(--marui-muted);--line:var(--marui-border);--blue:var(--marui-secondary,var(--marui-accent));--pale:var(--marui-secondarySoft,var(--marui-accentSoft));--bg-surface:var(--marui-surface);--bg-subtle:var(--marui-bg);--danger:var(--marui-danger,firebrick);--ok:var(--blue);--warn:var(--danger)}
+:root[data-marui-mode=dark]{--danger:var(--marui-danger,lightsalmon)}
+*{box-sizing:border-box}
+body{margin:0;font:1rem/1.55 var(--marui-font,sans-serif);color:var(--ink);letter-spacing:-.025em;word-break:keep-all;overflow-wrap:anywhere}
+button,a{font:inherit;color:inherit;letter-spacing:inherit;cursor:pointer;background:none;box-shadow:none;border:0;padding:0;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px}
+button:hover,a:hover{text-decoration:underline;text-underline-offset:4px}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:3px}
+[hidden]{display:none!important}
+svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.row,.identity,.actions,.stage,.time,.state,.meta{display:flex;align-items:center}
+article{container-type:inline-size;background:transparent;--status:var(--blue);--wash:var(--pale)}
+article[data-mode=done]{--status:var(--ok);--wash:color-mix(in srgb,var(--ok) 8%,var(--bg-surface))}
+article:is([data-mode=lost],[data-mode=blocked]){--status:var(--warn);--wash:color-mix(in srgb,var(--warn) 8%,var(--bg-surface))}
+article[data-mode=cancelled]{--status:var(--muted);--wash:var(--bg-subtle)}
+.pad{padding:6px 6px 0}
+.identity{gap:8px;font-size:0.8125rem;font-weight:620;letter-spacing:0}
+.identity svg{color:var(--blue);width:19px;height:19px}
+.time{font-variant-numeric:tabular-nums;gap:5px;color:var(--muted);margin-left:auto;font-weight:480}
+.time svg{color:inherit;width:15px;height:15px}
+h1{font-size:clamp(1.18rem,4cqi,1.44rem);line-height:1.4;letter-spacing:-.045em;margin:14px 0 6px}
+.meta{gap:8px;font-size:0.8125rem;color:var(--muted);flex-wrap:wrap;letter-spacing:0}
+.meta svg{width:15px;height:15px}
+.sep{height:3px;width:3px;background:currentColor;border-radius:50%;opacity:.55}
+.stage{margin:25px 0 20px;padding:0;list-style:none;align-items:stretch}
+.stage li{flex:1;position:relative;text-align:center;color:var(--muted);font-size:0.8125rem;line-height:1.4}
+.stage li:before,.stage li:after{content:"";height:2px;position:absolute;top:11px;background:var(--line);left:0;right:50%}
+.stage li:after{left:50%;right:0}
+.stage li:first-child:before,.stage li:last-child:after{display:none}
+.stage .past:before,.stage .past:after,.stage .current:before{background:var(--blue)}
+.stage .past{color:var(--ink)}
+.stage .current{color:var(--status);font-weight:700}
+.node{border-radius:50%;height:24px;width:24px;display:grid;place-items:center;background:var(--bg-surface);border:1.5px solid var(--line);margin:0 auto 9px;position:relative;z-index:1;font-size:0.6875rem;box-shadow:0 0 0 4px var(--bg-surface)}
+.node svg{height:14px;width:14px;stroke-width:2.6}
+.past .node{background:var(--blue);color:var(--bg-surface);border-color:var(--blue)}
+.current .node{color:var(--status);border:2px solid;box-shadow:0 0 0 4px var(--wash)}
+.current .node i{width:10px;height:10px;border-radius:50%;background:currentColor;animation:pulse 1.7s ease-in-out infinite}
+[data-mode=done] .stage .past:is(li):before,[data-mode=done] .past:after,[data-mode=done] .past .node{background:var(--ok);border-color:var(--ok)}
+@keyframes pulse{50%{opacity:.42;transform:scale(.75)}}
+.job-strip{display:flex;background:var(--wash);border-radius:12px;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px;min-height:116px}
+.state{gap:8px;font-size:1.0rem;font-weight:700;color:var(--status)}
+p{margin:5px 0 0;font-size:0.875rem;line-height:1.6}
+.job-strip a{font-size:0.875rem;font-weight:650;min-height:36px;color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.wave{display:flex;height:16px;gap:2px;align-items:center}
+.wave b{display:block;height:14px;width:3px;background:currentColor;border-radius:5px;animation:wave .95s ease-in-out infinite alternate}
+.wave b:nth-child(2){animation-delay:-.7s;height:18px}.wave b:nth-child(3){animation-delay:-.35s}.wave b:nth-child(4){height:9px;animation-delay:-.1s}
+@keyframes wave{from{transform:scaleY(.4)}to{transform:scaleY(1)}}
+.art{width:134px;height:auto;color:var(--status);stroke-width:2}
+.art .tail{transform-origin:95px 81px;animation:tail 3s ease-in-out infinite alternate}
+@keyframes tail{to{transform:rotate(10deg)}}
+.actions{flex-wrap:wrap;gap:0 20px;min-height:66px;font-size:0.875rem;font-weight:570}
+.actions button{min-height:44px}
+.actions svg{width:16px;height:16px}
+.actions #control{margin-left:auto;color:var(--danger)}
+
+#history{padding:16px 0 4px;border-bottom:1px solid var(--line);font-size:0.8125rem}
+#history div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:12px;padding:5px 0}
+#history time{color:var(--muted);font-variant-numeric:tabular-nums}
+#history h2{font-size:0.875rem;margin:0 0 8px}
+#confirm{border-top:1px solid var(--line);padding:12px 0 5px}
+#confirm .row{justify-content:flex-end;gap:22px;font-size:0.875rem}#yes{color:var(--danger);font-weight:650}
+#toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+@container(max-width:470px){
+ .pad{padding:3px 0 0}.meta,.identity{font-size:0.75rem}.meta{gap:6px}.stage{margin:22px 0 17px}.stage li{font-size:0.75rem}
+ .job-strip{padding:14px;min-height:106px}.art{width:83px}.state{font-size:0.9375rem}.job-strip p{font-size:0.8125rem}
+ .actions{min-height:56px;gap:0 14px;font-size:0.8125rem}
+}
+@container(max-width:335px){.art{width:66px}.stage li{font-size:0.6875rem}.actions{gap:0 10px}.meta .sep:last-of-type{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+
+#card .actions #control,#card #yes{color:var(--danger)!important}
+#card #pr,#card #retry{color:var(--blue)!important;font-weight:650}
+#statusNote{font-size:.85rem;color:var(--muted)}
+#desc,#summary{white-space:pre-wrap;overflow-wrap:anywhere}
+#summary{font-size:.9rem;margin-top:12px}
+.job-strip>div{min-width:0}
+.stage li{min-width:0}
+#card .art{height:auto}
+#card .actions{min-height:48px}
+#card button:disabled{opacity:.55;cursor:wait}
+#card .meta{row-gap:2px}
+@container(max-width:250px){.art{display:none}}
+@container(max-width:290px){.stage li{font-size:.65rem}.stage{margin-inline:0}.identity{flex-wrap:wrap}}
+</style></head><body><article id="card" data-mode="running" aria-labelledby="title">
+<div class="pad">
+<div class="identity"><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/></svg>Marui Developer<span class="time"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8.5"/><path d="M12 9v4l3 2M10 1.5h4"/></svg><time id="elapsed">00:00</time></span></div>
+<h1 id="title">개발 작업 확인 중</h1>
+<div class="meta"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M1 20h22"/></svg><span id="worker"></span><i class="sep"></i><span id="scope"></span><i class="sep"></i><span id="attempt"></span></div>
+<ol class="stage" id="steps" aria-label="개발 단계"></ol>
+<div class="job-strip"><div aria-live="polite"><div class="state" id="state"></div><p id="desc"></p><button id="pr" hidden>PR 열기 ↗</button></div>
+<svg class="art" viewBox="0 0 144 100" aria-hidden="true">
+<ellipse cx="78" cy="89" rx="57" ry="5" fill="currentColor" opacity=".1" stroke="none"/>
+<path class="tail" d="M96 84Q126 94 129 69Q132 54 122 58Q117 60 123 66" stroke-width="5"/>
+<path d="M54 54Q49 63 48 83L112 85Q116 60 98 51" fill="var(--bg-surface)"/>
+<path d="M49 31 50 9Q51 6 54 8L69 18Q77 16 86 18L103 8Q106 6 106 10L107 33C123 72 29 72 49 31Z" fill="var(--bg-surface)"/>
+<path d="M55 23 55 15 62 20M94 20l7-5v9" fill="currentColor" opacity=".35" stroke="none"/>
+<path d="M59 37v3M87 37v3" stroke-width="4"/>
+<path d="M70 42q3 4 6 0M73 41v2M71 40h4" stroke-width="1.6"/>
+<path d="M52 42l-10-1m10 5-9 2M96 43l12-2m-11 6 11 2" stroke-width="1.6"/>
+<path d="M31 57h51l8 27H39Z" fill="currentColor"/>
+<path d="m53 67-4 4 6 4m10-8 6 4-4 4m-7-9-2 10" stroke="var(--bg-surface)"/>
+<path d="M38 85h65q2 4-4 4H43q-4 0-5-4Z" fill="var(--bg-surface)"/>
+<path d="M91 79q0-5 6-5t6 5v4H91Z" fill="var(--bg-surface)"/>
+<path d="M23 28v12m-6-6h12m96-15v8m-4-4h8" stroke-width="2.3"/>
+<circle cx="34" cy="15" r="2" fill="currentColor" stroke="none"/></svg></div>
+<p hidden id="summary"></p><nav hidden id="pages" aria-label="결과 페이지"></nav><div id="statusNote" role="status"></div><button hidden id="retry">다시 조회</button><div id="history" hidden></div>
+<div class="actions"><button id="toggle" aria-expanded="false" aria-controls="history">작업 기록</button><button hidden id="control"></button></div>
+<div id="confirm" hidden><p>작업을 취소할까요? 수정한 파일은 남아 있어 나중에 이어서 작업할 수 있습니다.</p><div class="row"><button id="no">계속 진행</button><button id="yes">취소 요청</button></div></div>
+</div></article><script>
+const el=id=>document.getElementById(id), icons={check:'m5 12 5 5L20 7',down:'m6 9 6 6 6-6',stop:'M6 6h12v12H6Z',play:'m7 4 12 8-12 8Z',retry:'M3 11a9 9 0 1 1 2 7M3 5v6h6',pause:'M8 5v14M16 5v14',moon:'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z',sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',warn:'M12 5v9m0 4v1'}
+const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[name]+'"/></svg>'
+const phases={queued:'실행 대기 중',claimed:'작업 수신',preparing:'작업 준비 중',analyzing:'요청 분석 중',editing:'코드 수정 중',testing:'테스트 실행 중',checking:'코드 리뷰 중',publishing:'PR 등록 중',cancel_requested:'취소 요청 중',cancelled:'작업 취소됨',interrupted:'연결 중단',failed:'작업 실패',blocked:'결과 확인 필요',resumed:'작업 재개',completed:'작업 완료',running:'실행 중'}
+const hints={queued:'Mac이 작업을 가져오면 시작합니다.',preparing:'독립 작업 환경을 준비하고 있어요.',analyzing:'요청과 관련된 코드를 확인하고 있어요.',editing:'작업 폴더에서 코드를 수정하고 있어요.',testing:'수정한 내용을 검증하고 있어요.',checking:'변경 사항과 테스트 결과를 검토하고 있어요.',publishing:'GitHub 게시 상태를 확인하고 있어요.',cancel_requested:'Mac의 중지 확인을 기다리고 있어요.'}
+const live=['queued','running','cancel_requested','publishing']
+const clock=t=>[Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')
+let job=null,timer,received=0,busy=false,confirmAttempt=null,stamp='',visible=true,stale=false
+function text(tag,value){const n=document.createElement(tag);n.textContent=value;return n}
+function tick(){
+ if(!job||!visible||document.hidden)return
+ const end=live.includes(job.status)?job.now+(performance.now()-received)/1000:job.updated
+ el('elapsed').textContent=clock(Math.max(0,end-job.started))
+}
+function closeConfirm(){confirmAttempt=null;el('confirm').hidden=true}
+function page(target,offset,total,size,draw){
+ if(total<=size)return
+ const controls=document.createElement('span')
+ controls.className='row'
+ controls.style.justifyContent='space-between'
+ const back=text('button','이전'),more=text('button','다음')
+ back.disabled=offset===0
+ more.disabled=offset+size>=total
+ back.onclick=()=>draw(offset-size)
+ more.onclick=()=>draw(offset+size)
+ controls.append(back,text('span',(offset/size+1)+' / '+Math.ceil(total/size)),more)
+ target.append(controls)
+}
+function resultPage(offset=0){
+ const lines=Array.from(job.result?.summary||'')
+ const pages=el('pages')
+ pages.replaceChildren()
+ pages.hidden=lines.length<=260
+ el('summary').textContent=lines.slice(offset,offset+260).join('')
+ page(pages,offset,lines.length,260,resultPage)
+}
+function logPage(offset=0){
+ const history=job.history
+ const log=el('history')
+ log.replaceChildren(text('h2','작업 기록'))
+ for(const e of history.slice().reverse().slice(offset,offset+5)){
+   const row=text('div','')
+   const detail=e.message||phases[e.stage]||phases[e.event]||'단계 변경'
+   row.append(text('time',new Date(e.at*1000).toTimeString().slice(0,8)),text('span',e.attempt+'차 · '+detail))
+   log.append(row)
+ }
+ page(log,offset,history.length,5,logPage)
+}
+function render(data){
+ job=data;received=performance.now();tick()
+ const {kind,status,stage,attempt,result,history}=job
+ const next=[attempt,status,stage,job.sequence,job.title].join('|')
+ if(stamp===next)return
+ stamp=next
+ const running=live.includes(status),done=status==='completed'
+ if(confirmAttempt!==attempt||!['queued','running'].includes(status))closeConfirm()
+ const names=['분석','코드 수정','테스트','리뷰','PR 등록'].slice(0,kind==='marui-review'?1:kind==='marui-edit'?3:5)
+ const current=status==='publishing'?'publishing':stage||'preparing'
+ const phase=status==='running'?current:status
+ const index=done?names.length:status==='queued'?-1:Math.min(names.length-1,({editing:1,testing:2,checking:3,publishing:4})[current]??0)
+ el('card').dataset.mode=done?'done':running?'running':status==='cancelled'?'cancelled':'lost'
+ el('title').textContent=job.title;el('worker').textContent=job.worker
+ el('scope').textContent=({'marui-review':'분석','marui-edit':'수정','marui-pr':'개발 · PR'})[kind]
+ el('attempt').textContent=attempt+'차 실행'
+ el('steps').hidden=names.length===1
+ el('steps').innerHTML=names.map((name,i)=>'<li class="'+(i<index?'past':i===index?'current':'')+'" '+(i===index?'aria-current="step"':'')+'><div class="node">'+(i<index?icon('check'):i===index?(running?'<i></i>':icon(status==='cancelled'?'stop':'warn')):i+1)+'</div>'+name+'</li>').join('')
+ const last=history.filter(e=>e.attempt===attempt&&e.stage===current).at(-1)
+ const url=result?.url
+ el('state').innerHTML=running?'<span class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b></span>':icon(done?'check':status==='cancelled'?'stop':'warn')
+ el('state').append(document.createTextNode(done&&url?'PR 등록 완료':phases[phase]||'작업 진행 중'))
+ el('desc').textContent=running?((status==='running'&&last?.message)||hints[phase]||'Mac에서 작업하고 있어요.'):done?'작업 결과를 확인하세요.':(result?.summary?.length>150?'아래에서 세부 내용을 확인하세요.':result?.summary||'작업 상태를 확인하세요.')
+ el('summary').hidden=!result?.summary||(!done&&result.summary.length<=150)
+ resultPage()
+ el('pr').hidden=!url
+ if(url)el('pr').textContent='PR #'+url.split('/').pop()+' 열기 ↗'
+ el('control').hidden=!['queued','running'].includes(status)
+ el('control').textContent='작업 취소'
+ logPage()
+}
+function schedule(){
+ clearTimeout(timer)
+ if(!visible||document.hidden||(!stale&&job&&['completed','blocked'].includes(job.status)))return
+ timer=setTimeout(()=>refresh(),stale?8000:live.includes(job?.status)?3000:20000)
+}
+async function refresh(cancel=false){
+ if(busy||!visible||document.hidden)return
+ clearTimeout(timer);busy=true
+ const revision=confirmAttempt
+ el('yes').disabled=true
+ try{
+   if(cancel){
+     if(!revision||revision!==job?.attempt||stale)return
+     closeConfirm()
+     await window.marui.saveState({action:'cancel',job_id:job.job_id,attempt:revision})
+   }
+   const data=await window.marui.loadState()
+   render(data)
+   stale=false
+   el('statusNote').textContent=''
+   el('retry').hidden=true
+ }catch{
+   stale=true;closeConfirm()
+   el('statusNote').textContent=cancel?'취소 결과를 확인할 수 없습니다. 상태를 다시 조회하세요.':'최신 상태를 가져오지 못했습니다. 다시 연결하고 있어요.'
+   el('retry').hidden=false
+ }finally{
+   busy=false;el('yes').disabled=false;el('control').disabled=stale;schedule()
+ }
+}
+el('toggle').innerHTML='작업 기록 '+icon('down')
+el('toggle').onclick=()=>{el('history').hidden=!el('history').hidden;el('toggle').setAttribute('aria-expanded',!el('history').hidden)}
+el('control').onclick=()=>{confirmAttempt=job.attempt;el('confirm').hidden=false;el('no').focus()}
+el('no').onclick=()=>{closeConfirm();el('control').focus()}
+el('yes').onclick=()=>refresh(true)
+el('retry').onclick=()=>refresh()
+el('pr').onclick=async()=>{try{await window.marui.saveState({action:'open_pr',url:job.result.url})}catch{el('statusNote').textContent=job.result.url}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();else clearTimeout(timer)})
+if(window.IntersectionObserver){
+ new IntersectionObserver(entries=>{
+   const shown=entries[0].isIntersecting
+   if(shown===visible)return
+   visible=shown
+   if(shown)refresh()
+   else clearTimeout(timer)
+ },{rootMargin:'180px'}).observe(el('card'))
+}
+setInterval(tick,1000)
+refresh()
+</script></body></html>

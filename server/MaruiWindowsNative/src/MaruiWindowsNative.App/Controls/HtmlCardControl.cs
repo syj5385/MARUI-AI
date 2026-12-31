@@ -33,6 +33,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private readonly DownloadList _downloads;
     private readonly bool _interactive;
     private long _revision;
+    private string _verifiedPr = "";
     private readonly Dictionary<string, string> _attempts = new();
     private readonly CardGlowBorder _frameBorder;
     private readonly Grid _webHost;
@@ -128,7 +129,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         }
         if (_hasHtml) _content.Children.Add(_webHost);
         _cover = MakeCover(created);
-        _inlineOpen = !folded;
+        _inlineOpen = !folded || Bool(artifactFile, "external_card");
         _frameBorder.Child = _inlineOpen ? _content : _cover;
         _frameBorder.SetGlowing(false, !_inlineOpen);
         Children.Add(_frameBorder);
@@ -357,10 +358,20 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             {
                 var state = await _gateway.GetAsync(_artifactPath + "/state");
                 _revision = Long(state, "revision");
+                _verifiedPr = Str(Child(Child(state, "state"), "result"), "url");
                 result = Obj("value", Child(state, "state"));
             }
             else if (_disposed || !IsVisible || _webView?.IsVisible != true || msg["payload"] is not JsonObject)
                 result = Obj("error", "cancelled");
+            else if (method == "save" && Bool(_artifactFile, "external_card") && Str(payload, "action") == "open_pr")
+            {
+                if (!_artifactPath.EndsWith("/artifacts/1000000000", StringComparison.Ordinal)
+                    || _verifiedPr != Str(payload, "url")
+                    || !System.Text.RegularExpressions.Regex.IsMatch(_verifiedPr, @"^https://github[.]com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/pull/[0-9]+\z"))
+                    throw new InvalidOperationException("invalid_result_url");
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_verifiedPr) { UseShellExecute = true });
+                result = Obj("value", true);
+            }
             else if (method == "save")
             {
                 var saved = await _gateway.PutAsync(_artifactPath + "/state", Obj("state", payload, "revision", _revision));

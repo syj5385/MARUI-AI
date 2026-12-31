@@ -95,7 +95,8 @@ public sealed record ResolvedTheme(
         "compact", compact,
         "colors", Obj("bg", BgBase.ToHex(), "surface", BgSurface.ToHex(), "text", TextMain.ToHex(),
             "muted", TextMuted.ToHex(), "border", InputOutline.ToHex(), "accent", Primary.ToHex(),
-            "accentFg", PrimaryContrast.ToHex(), "accentSoft", PrimarySoft.ToHex(), "userBubble", BgSubtle.ToHex()),
+            "accentFg", PrimaryContrast.ToHex(), "accentSoft", PrimarySoft.ToHex(),
+            "secondary", Secondary.ToHex(), "secondarySoft", SecondarySoft.ToHex(), "danger", Danger.ToHex(), "userBubble", BgSubtle.ToHex()),
         "font", fontFamily switch {
             "Pretendard" => "MaruiPretendard, Pretendard, sans-serif",
             "Noto Sans KR" => "MaruiNoto, 'Noto Sans KR', sans-serif",

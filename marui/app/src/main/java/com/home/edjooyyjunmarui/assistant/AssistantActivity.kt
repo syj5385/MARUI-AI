@@ -197,6 +197,11 @@ class AssistantActivity : BaseMaruiActivity() {
     }
 
     override fun onDestroy() {
+        developmentCards.values.forEach {
+            binding.layoutMessageList.removeView(it)
+            it.release()
+        }
+        developmentCards.clear()
         super.onDestroy()
         stopAudioPlayback()
         speechRecognizer?.destroy()
@@ -718,6 +723,8 @@ class AssistantActivity : BaseMaruiActivity() {
         }
     }
 
+    private val developmentCards = mutableMapOf<String, DevelopmentCard>()
+
     private fun renderMessages() {
         val p = paletteFor(prefs.getThemeId())
         val hasMessages = messages.isNotEmpty()
@@ -725,6 +732,8 @@ class AssistantActivity : BaseMaruiActivity() {
         binding.scrollMessages.visibility = if (hasMessages) View.VISIBLE else View.GONE
 
         binding.layoutMessageList.removeAllViews()
+        developmentCards.keys.filter { path -> messages.none { it.card == path } }
+            .forEach { developmentCards.remove(it)?.release() }
         if (!hasMessages) return
         messages.forEachIndexed { idx, entry ->
             val row = LinearLayout(this).apply {
@@ -763,6 +772,11 @@ class AssistantActivity : BaseMaruiActivity() {
             }
             row.addView(bubble)
             binding.layoutMessageList.addView(row)
+            entry.card?.let { path ->
+                val card = developmentCards.getOrPut(path) { DevelopmentCard(this, prefs, path, p) }
+                card.applyPalette(p)
+                binding.layoutMessageList.addView(card, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8f) })
+            }
         }
 
         binding.scrollMessages.post {

@@ -2,6 +2,10 @@
 
 변경한 내용을 작업일 기준 한국 시각(KST)으로 기록합니다. 가장 최근 날짜를 위에 두고, 같은 날짜의 변경은 해당 날짜 아래에 추가합니다.
 
+## 2027-01-01 (KST)
+
+- Show live development progress and cancellation in 마루이랑 대화 using the bundled shared card and a session-bound native bridge.
+
 ## 2026-12-31 (KST)
 
 - In 마루이랑 대화 text mode, use hardware Enter to send, Shift+Enter to insert a line break, and native selection or mouse drag to copy answer text.

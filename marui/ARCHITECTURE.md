@@ -209,3 +209,7 @@ app/src/main/
   3. *(안내)* 시스템 지침 변경 후 사용자가 기존 세션을 초기화(`새 대화 시작`)해야 새 도구가 LLM에 즉시 인식됩니다.
 - **새 기기/루틴 아이콘 추가 시**:
   - `res/drawable/`에 `28dp` (`24x24` viewport, `strokeColor="#FFFFFF"`, `strokeWidth="2.0"`) 벡터 추가 후 `CommonUi.kt` (`deviceIconRes` / `routineIconRes`)와 `MonitorActivity.kt` (`quickDeviceIconRes`)에 매핑합니다.
+
+## Live development cards
+
+Marui Developer opens a live progress card in the original chat. Use 작업 기록 to inspect stages. Select 작업 취소 and confirm to request a stop before publication. Wait for cancellation to be acknowledged. Ask in the original chat to resume. The same card displays the verified PR link after publication.

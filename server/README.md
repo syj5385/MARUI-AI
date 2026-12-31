@@ -985,6 +985,14 @@ curl -sS --cacert "$GATEWAY_CA" \
 | `GET /v1/metrics` | 응답 시간과 제공된 사용량을 JSON 또는 CSV로 조회합니다. |
 | `GET /metrics` | 운영 키로 Prometheus 지표를 조회합니다. |
 
+### External jobs
+
+Marui Developer jobs open a live card in their original private conversation. Expand **작업 기록** for reported stages. Select **작업 취소** and confirm the current attempt before publication. Wait for the worker's acknowledgement. Ask to resume in the same conversation. The result and available PR link appear inside that card.
+
+Register a dedicated worker with `POST /v1/workers`. In a private general chat, ask for a supported task, keep its job ID and ask for progress, cancellation or an explicit resume in the same chat. The original conversation receives a completion message and an optional result link. A queued receipt does not confirm execution. Check external state before resuming interrupted work.
+
+See [External jobs](docs/external-jobs.md) for the owner API, separate worker credentials, leases, recovery rules and revocation effects.
+
 ### 운영자용 키 관리
 
 키 관리에는 운영 권한이 있는 Bearer 키 또는 웹 관리 로그인 세션이 필요합니다.
