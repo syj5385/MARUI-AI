@@ -834,3 +834,57 @@ async def complete_device_schedule(db,owner,sid,device,data,revision):
     await db.run("""UPDATE mobile_schedules SET last_due=?
         WHERE owner=? AND device=? AND sid=? AND id=?""",
         (data["due"],owner,device,sid,spec.id))
+
+
+class PhoneScope(BaseModel):
+    """Narrow the confirmed goal before any phone records enter the decision loop."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tool_id: str
+    version: Digest
+    effect: Literal["read", "write"]
+    fixed: dict = Field(max_length=64)
+    fields: list[str] = Field(max_length=64)
+
+    def validate_choice(self, option):
+        if (self.tool_id, self.version) != (option["tool_id"], option["version"]):
+            raise PermissionError
+        fields = set(self.fields)
+        props = option["schema"].get("properties", {})
+        if (fields.intersection(self.fixed) or not (fields | self.fixed.keys()) <= props.keys()
+                or secret(self.fixed) or any(Sensitive.search(k) or "enum" in props[k] for k in fields)):
+            raise PermissionError
+        if any(not tool_schema.matches(v,props[k]) for k,v in self.fixed.items()):
+            raise PermissionError
+        target = option.get("target_field")
+        if target and (target not in self.fixed or self.fixed[target] not in option["targets"]):
+            raise PermissionError
+
+    def accepts(self, args):
+        return (args.keys() <= self.fixed.keys() | set(self.fields)
+                and all(k in args and encoded(args[k]) == encoded(v) for k,v in self.fixed.items()))
+
+
+def phone_choices(options, scopes):
+    choices = []
+    for option in options:
+        rules = []
+        for scope in scopes:
+            if (scope.tool_id, scope.version) == (option["tool_id"], option["version"]):
+                scope.validate_choice(option)
+                rules.append(scope.model_dump(exclude={"tool_id","version"}))
+        if rules:
+            choice = dict(option, scope=rules)
+            if target := option.get("target_field"):
+                choice["targets"] = sorted({rule["fixed"][target] for rule in rules})
+            choices.append(choice)
+    return choices
+
+
+def phone_effect(tool, choices):
+    matches = {rule["effect"] for option in choices
+               if (option["tool_id"],option["version"]) == (tool.tool_id,tool.version)
+               for rule in option["scope"]
+               if PhoneScope(tool_id=tool.tool_id,version=tool.version,**rule).accepts(tool.arguments)}
+    if len(matches) != 1:
+        raise PermissionError
+    return matches.pop()

@@ -2,6 +2,14 @@
 
 변경한 내용을 작업일 기준 한국 시각(KST)으로 기록합니다. 가장 최근 날짜를 위에 두고, 같은 날짜의 변경은 해당 날짜 아래에 추가합니다.
 
+## 2027-01-01 (KST)
+
+### Phone automation
+
+Keep existing schedules and prior claims. Carry receipt time and app source into action decisions, constrain tool arguments before reading records and recheck permissions at dispatch. Track lookup failures, confirmed writes and uncertain outcomes per record.
+
+Updated SYSTEM.md, the phone schedule tool description and the plan, extraction and decision prompts. No changes to personal instructions, AGENTS.md or BOOTSTRAP.md were needed. The focused suite passed 103 cases including signed requests, simulated tool results, migration, restart and key rotation. Live phone delivery and external writes remain unverified. The model interprets the goal and classifies read and write operations. The Gateway checks the resulting scope and current grants.
+
 ## 2026-12-31 (KST)
 
 ### Visualization card covers

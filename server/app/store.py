@@ -95,6 +95,12 @@ class Store:
             await self.run("""CREATE TABLE IF NOT EXISTS mobile_action_records(
                 sid TEXT NOT NULL REFERENCES mobile_executions(sid) ON DELETE CASCADE,
                 record TEXT NOT NULL, due INTEGER NOT NULL, PRIMARY KEY(sid,record))""")
+            # Existing action records remain immutable exclusions, including legacy claims.
+            await self.run("""CREATE TABLE IF NOT EXISTS mobile_action_states(
+                sid TEXT NOT NULL REFERENCES mobile_executions(sid) ON DELETE CASCADE,
+                record TEXT NOT NULL, due INTEGER NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('processing','failed','unknown','completed')),
+                PRIMARY KEY(sid,record))""")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")
                 or await self.one("SELECT 1 FROM android_devices LIMIT 1")

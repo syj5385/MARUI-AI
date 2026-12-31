@@ -45,8 +45,15 @@ def verify(body, now):
                   serialization.PublicFormat.SubjectPublicKeyInfo)).decode()), data
 
 
-def parse_plan(text, names):
+def parse_plan(text, names, scope=None):
     data = json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
+    if scope is not None:
+        rules = data.get("scope", [])
+        if not isinstance(rules, list) or len(rules)>5:
+            raise ValueError
+        if len(encoded(rules).encode()) > 8192 or data.get("preview"):
+            raise ValueError
+        scope.extend(scheduled_tools.PhoneScope.model_validate(r) for r in rules)
     calls = data["calls"]
     if not isinstance(calls, list) or len(calls) > 4:
         raise ValueError
@@ -277,6 +284,9 @@ def routes(app, service, principal, error):
                             else:
                                 sid = await create_execution(db, session, device, job_id)
                         cursor = await scheduled_tools.device_schedule(db, owner, sid, device, data, revision)
+                        if automate and action in ("plan","review"):
+                            state = await scheduled_tools.recurrence_state(db,(owner,device,sid,job_id))
+                            start = scheduled_tools.device_window(cursor,state["next_due"],state["remaining"],data["due"])["start"]
                         if action == "window" and not cursor["due"] and not cursor["next"]:
                             await db.run("DELETE FROM mobile_executions WHERE sid=?", (sid,))
                         if data["action"] in ("bind","window"):
@@ -330,18 +340,28 @@ def routes(app, service, principal, error):
                 *_, current = await context(db, owner, sid, data.get("skill"))
                 await scheduled_tools.device_schedule(db,owner,sid,device,data,current)
 
+            scope = [] if automate else None
+            if automate:
+                prompt["window_start"] = datetime.fromtimestamp(start,KST).isoformat()
+                from . import mobile_automation
+                if evidence is None:
+                    async with db.lock:
+                        await check_automation()
+                        prompt["eligible"] = await scheduled_tools.agent_choices(db,owner,sid)
+                else:
+                    scope = [scheduled_tools.PhoneScope.model_validate(r) for r in ticket.get("scope", [])]
             async with slots:
                 if automate and evidence is not None:
-                    from . import mobile_automation
-                    success, answer = await mobile_automation.run(service, session, data, evidence, check_automation)
+                    success, answer, counts = await mobile_automation.run(service, session, data, evidence, check_automation, scope, start)
                 else:
+                    instructions = PLAN if evidence is None else REVIEW
                     if automate:
-                        prompt["task"] = "Plan record reads only for later automation. Always set preview=false."
+                        instructions += "\n" + mobile_automation.PLAN_SCOPE
                     answer = await asyncio.wait_for(auxiliary.auxiliary(
-                        service, session, encoded(prompt), instructions=PLAN if evidence is None else REVIEW), 90)
-            result = parse_plan(answer, names) if evidence is None else {"answer": sanitized_answer(answer,evidence)}
+                        service, session, encoded(prompt), instructions=instructions), 90)
+            result = parse_plan(answer, names, scope) if evidence is None else {"answer": sanitized_answer(answer,evidence)}
             if automate and evidence is not None:
-                result["failed"] = not success
+                result.update(failed=not success, counts=counts)
             if evidence is None:
                 mobile_sdk.expand(result["calls"], custom)
             async with db.tx():
@@ -360,7 +380,7 @@ def routes(app, service, principal, error):
                     else:
                         await scheduled_tools.device_schedule(db,owner,sid,device,data,revision)
                 if evidence is not None:
-                    payload = db.key_cipher.encrypt(encoded(dict(answer=result["answer"],refs=refs)).encode())
+                    payload = db.key_cipher.encrypt(encoded(dict(result,refs=refs)).encode())
                     await db.run("""INSERT INTO mobile_results(owner,device,sid,at,payload)
                         SELECT ?,?,session_id,?,? FROM sessions WHERE owner_id=? AND session_id=?""",
                         (owner,device,now,payload,owner,session_id))
@@ -374,7 +394,7 @@ def routes(app, service, principal, error):
                     key = secrets.token_hex(32)
                     await db.run("INSERT INTO mobile_nonces VALUES(?,?)", (key, int(time.time())+300))
                     result["ticket"] = db.key_cipher.encrypt(encoded(dict(
-                        id=key, binding=binding, operations=[c["name"] for c in result["calls"]])).encode()).decode()
+                        id=key, binding=binding, scope=[r.model_dump() for r in scope or []], operations=[c["name"] for c in result["calls"]])).encode()).decode()
             return JSONResponse(dict(result, revision=revision), headers={"Cache-Control":"no-store"})
         except error:
             raise
