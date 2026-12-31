@@ -412,3 +412,7 @@ Review the added operations on a skill edit or restore card. **수정 및 이후
 ### 시각화 카드 열기
 
 시각화 카드를 열기 전에는 검은 테두리의 흰색 표지에 포스터 아이콘과 제목이 표시됩니다. 제목 아래에는 답변 완료 시각이 한국 시간으로 표시됩니다. 완료 시각이 없으면 요청 시각을 사용합니다. 오른쪽 아래 ‘열기’를 누르면 대화 안에서 본문을 볼 수 있습니다. 오른쪽 위 ‘펼치기’로 바로 크게 볼 수도 있습니다. 큰 화면을 닫으면 이전 상태로 돌아갑니다. 열어 둔 상태는 현재 대화방을 나가면 초기화됩니다. 보안 입력, 승인 요청과 실시간 영상은 기존 방식으로 표시합니다.
+
+## Live development cards
+
+Marui Developer opens a live progress card in the original chat. Use 작업 기록 to inspect stages. Select 작업 취소 and confirm to request a stop before publication. Wait for cancellation to be acknowledged. Ask in the original chat to resume. The same card displays the verified PR link after publication.

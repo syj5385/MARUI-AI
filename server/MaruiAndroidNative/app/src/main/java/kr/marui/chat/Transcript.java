@@ -620,7 +620,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                 label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
         }
         box.setVisibility(!asking && !hasCards && copy.isEmpty() && media.getChildCount() == 0 ? View.GONE : View.VISIBLE);
-        downloads(actions, files, tid);
+        List<JSONObject> downloadsOnly = new ArrayList<>(files);
+        downloadsOnly.removeIf(f -> f.optBoolean("external_card"));
+        downloads(actions, downloadsOnly, tid);
         View footer = root.findViewById(R.id.footer);
         footer.setVisibility(copy.isEmpty() ? View.GONE : View.VISIBLE);
         ((TextView) root.findViewById(R.id.answerTime)).setText(time(str(t, "completed_at")));

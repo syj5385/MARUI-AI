@@ -261,3 +261,91 @@ async def test_worker_replaced_during_approval(server, monkeypatch):
     )
     assert not ok and "worker_changed" in result
     assert (await server.post(W + "/claim", headers=auth)).status_code == 401
+
+
+async def test_development_card_lifecycle(server, monkeypatch):
+    from app import schedules
+
+    async def classify(*args, **kw):
+        return '{"action":"none"}'
+
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
+    sid = (await session(server, model="test")).split("/")[-1]
+    db = server.gateway.db
+    async with db.tx():
+        await db.run("UPDATE clients SET general_tool_approval_mode='auto' WHERE owner_id='first'")
+    registration = await server.post(
+        W, headers=KEY, json={"worker": "local-mac", "kinds": ["marui-pr"], "link_prefix": LINK}
+    )
+    auth = {"Authorization": "Bearer " + registration.json()["token"]}
+    data = {
+        "action": "start",
+        "worker": "local-mac",
+        "kind": "marui-pr",
+        "task": "Check",
+        "title": "외부 작업 관리 API 구현",
+    }
+    reply = await server.post(
+        "/v1/sessions/" + sid + "/chat",
+        headers=KEY,
+        json={"message": "external-job-probe " + json.dumps(data)},
+    )
+    assert reply.is_success, reply.text
+    (item,) = reply.json()["message"]["attachments"]
+    assert item["external_card"] and item["inline"]
+    path = item["url"]
+    preview = await server.get(path + "?preview=true", headers=KEY | {"sec-fetch-dest": "iframe"})
+    assert preview.is_success and "window.marui = Object.freeze" in preview.text
+    assert (await server.get(path + "/state", headers=OTHER)).status_code == 404
+    assert (await server.get(path + "/state", headers=KEY)).json()["state"]["status"] == "queued"
+    first = await claim(server, auth)
+    jid = first["job_id"]
+    base = W + "/jobs/" + jid
+    lease = {"attempt": 1, "lease": first["lease"]}
+    assert (
+        await server.post(
+            base + "/progress", headers=auth, json=dict(lease, sequence=1, stage="testing", message="6/8")
+        )
+    ).is_success
+    state = (await server.get(path + "/state", headers=KEY)).json()
+    assert state["state"]["history"][-1]["message"] == "6/8"
+    cancel = {"revision": 1, "state": {"action": "cancel", "job_id": jid, "attempt": 1}}
+    assert (await server.put(path + "/state", headers=OTHER, json=cancel)).status_code == 404
+    assert (await server.put(path + "/state", headers=KEY, json=cancel)).is_success
+    assert (await server.post(base + "/heartbeat", headers=auth, json=lease)).json()["action"] == "cancel"
+    assert (
+        await server.post(
+            base + "/complete", headers=auth, json=dict(lease, status="cancelled", summary="Stopped")
+        )
+    ).is_success
+    assert (
+        await server.post(
+            J + "/" + jid + "/resume", headers=KEY, json={"session_id": sid, "expected_attempt": 1}
+        )
+    ).is_success
+    assert (await server.put(path + "/state", headers=KEY, json=cancel)).status_code == 409
+    second = await claim(server, auth)
+    lease = {"attempt": 2, "lease": second["lease"]}
+    assert (
+        await server.post(
+            base + "/progress",
+            headers=auth,
+            json=dict(lease, sequence=1, stage="publishing", irreversible=True),
+        )
+    ).is_success
+    cancel["revision"] = cancel["state"]["attempt"] = 2
+    assert (await server.put(path + "/state", headers=KEY, json=cancel)).status_code == 409
+    assert (
+        await server.post(
+            base + "/complete",
+            headers=auth,
+            json=dict(lease, status="completed", summary="Done", url=LINK + "321"),
+        )
+    ).is_success
+    restored = (await server.get(path + "/state", headers=KEY)).json()["state"]
+    assert restored["result"]["url"] == LINK + "321"
+    t = await server.get(path.split("/artifacts/")[0], headers=KEY)
+    assert t.json()["message"]["attachments"] == [item]
+    assert not (
+        await server.get("/v1/sessions/automation/messages", headers=KEY, params={"sid": sid})
+    ).json()["data"]

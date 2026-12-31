@@ -579,6 +579,8 @@ class Gateway:
                     and message.get("content") == output):
                 await self.db.run("INSERT OR REPLACE INTO reply_boundaries VALUES(?,?)", (turn["turn_id"],len(prefix)))
                 message["progress"] = prefix
+            from .external_card import attach
+            await attach(self.db,turn["session_id"],turn["turn_id"],message)
             await self.db.event(turn, "message.completed", message=message)
         if usage:
             await self.db.event(turn, "usage", usage=usage)

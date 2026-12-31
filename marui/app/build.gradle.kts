@@ -3,6 +3,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("main").assets.srcDir("../../server/app/job_card")
     namespace = "com.home.edjooyyjunmarui"
     compileSdk = 35
 

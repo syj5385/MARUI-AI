@@ -43,3 +43,9 @@ Send the separate worker bearer on all four routes. No endpoint accepts a result
 4. POST `/v1/workers/jobs/{id}/complete` with attempt, lease, status and a summary (1–4000 characters). Allowed states are completed, failed, cancelled, interrupted and blocked. Only successful completion may include a verified url under the registered prefix. After the irreversible boundary use completed or blocked. Retransmit the identical completion only if its acknowledgment was lost.
 
 The final state, event and original conversation message commit together. An identical completion has the same receipt. A stale attempt or different result conflicts. Expiry is checked every 15 seconds and never schedules automatic re-execution. An expired publication becomes blocked for manual reconciliation. Stale reports, including late successes after expiry, cannot overwrite a newer attempt. Retain uncertain outcomes locally for inspection. Normal chat notification preferences still apply. Database delivery does not prove the user saw a device notification.
+
+## Development cards
+
+For marui-review, marui-edit and marui-pr include an optional title of up to 80 characters. Gateway binds a virtual inline attachment to the original turn and returns it in the completed message and transcript. The card reads the current attempt, stage, result and latest 60 events every three seconds while running. It displays reported counts only. The final result stays on that card instead of creating a separate message. Other external jobs retain normal automated result messages.
+
+The reserved attachment only accepts a confirmed cancellation with matching job ID, revision and attempt. Reads never start, cancel or resume work. A stale confirmation cannot cancel a resumed attempt. Reopening a conversation refreshes the card. After publication begins the server rejects cancellation. GitHub links are opened only from the verified result returned through the bound card.

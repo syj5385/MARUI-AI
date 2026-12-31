@@ -987,6 +987,8 @@ curl -sS --cacert "$GATEWAY_CA" \
 
 ### External jobs
 
+Marui Developer jobs open a live card in their original private conversation. Expand **작업 기록** for reported stages. Select **작업 취소** and confirm the current attempt before publication. Wait for the worker's acknowledgement. Ask to resume in the same conversation. The result and available PR link appear inside that card.
+
 Register a dedicated worker with `POST /v1/workers`. In a private general chat, ask for a supported task, keep its job ID and ask for progress, cancellation or an explicit resume in the same chat. The original conversation receives a completion message and an optional result link. A queued receipt does not confirm execution. Check external state before resuming interrupted work.
 
 See [External jobs](docs/external-jobs.md) for the owner API, separate worker credentials, leases, recovery rules and revocation effects.

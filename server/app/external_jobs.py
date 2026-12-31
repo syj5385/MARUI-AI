@@ -49,6 +49,7 @@ class Start(Strict):
 
 
 class Submit(Start):
+    title: str | None = Field(None, min_length=1, max_length=80)
     session_id: str
     turn_id: str
 
@@ -80,6 +81,7 @@ class Command(Strict):
     action: Literal["workers", "start", "list", "status", "logs", "cancel", "resume", "diagnose"]
     worker: Slug | None = None
     kind: Slug | None = None
+    title: str | None = Field(None, min_length=1, max_length=80)
     task: Text | None = None
     job_id: str | None = None
     turn_id: str | None = None
@@ -91,6 +93,7 @@ SPEC = tool_spec(
     (
         "Manage a private chat's external jobs. workers lists connected capabilities. For an explicit "
         "request start once with worker, kind and a sanitized task. Never forward credentials or raw logs. "
+        "For marui-review/edit/pr include a concise Korean title. The live development card is automatic. Do not create a second card or poll. "
         "For diagnostics use diagnose with a known turn_id in this chat for status and tool error codes only. "
         "Queued means accepted only. Return the job ID and let Gateway post the result. Use list or "
         "status/logs(job_id) for follow-up. Only on explicit request cancel/resume(job_id,expected_attempt) "
@@ -177,7 +180,12 @@ async def finish(db, job, status, summary, url=None, receipt=None):
         message = f"**{job['id']} · {labels[status]}** ({job['attempt']}차)\n\n{summary}"
         if url:
             message += f"\n\n[결과 열기]({url})"
-        await note(db, job["sid"], "message", message, now)
+        if await db.one("SELECT 1 FROM external_cards WHERE job=?", (job["id"],)):
+            from . import external_card
+
+            await external_card.notify(db, job, labels[status], now)
+        else:
+            await note(db, job["sid"], "message", message, now)
         await db.run("UPDATE sessions SET updated_at=? WHERE session_id=?", (now, job["sid"]))
 
 
@@ -268,6 +276,11 @@ async def command(db, owner, sid, origin, cmd):
             (jid, owner, args.worker, sid, origin, args.kind, args.task, now, now),
         )
         job = await db.one("SELECT * FROM external_jobs WHERE id=?", (jid,))
+        from . import external_card
+
+        if args.kind in external_card.MODES:
+            title = cmd.title or ("마루이 개발 작업 · " + external_card.MODES[args.kind])
+            await db.run("INSERT INTO external_cards(job,title) VALUES(?,?)", (jid, title))
         await event(db, job, "queued")
         return view(job)
     if action == "list":
@@ -568,7 +581,7 @@ def routes(app, service, owner_dep, error):
             who["owner_id"],
             body.session_id,
             body.turn_id,
-            Command(action="start", worker=body.worker, kind=body.kind, task=body.task),
+            Command(action="start", worker=body.worker, kind=body.kind, task=body.task, title=body.title),
         )
 
     @app.get(base)

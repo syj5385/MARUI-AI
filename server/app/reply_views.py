@@ -294,7 +294,7 @@ html[data-marui-mode] :is(input:not([type=button],[type=submit],[type=reset],[ty
     const theme = event.data;
     if (theme?.type !== "marui-card-theme" || !["light","dark"].includes(theme.mode)) return;
     const root = document.documentElement;
-    for (const key of ["bg","surface","border","text","muted","accent","accentFg","accentSoft","userBubble"]) {
+    for (const key of ["bg","surface","border","text","muted","accent","accentFg","accentSoft","userBubble","secondary","secondarySoft","danger"]) {
       const color = theme.colors?.[key];
       if (/^#[0-9a-f]{6}$/i.test(color)) root.style.setProperty("--marui-" + key, color);
     }

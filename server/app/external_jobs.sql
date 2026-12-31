@@ -23,3 +23,7 @@ CREATE TABLE IF NOT EXISTS external_events(
     attempt INTEGER NOT NULL, at REAL NOT NULL, event TEXT NOT NULL, detail TEXT
 );
 CREATE INDEX IF NOT EXISTS external_event_log ON external_events(job,ordinal);
+CREATE TABLE IF NOT EXISTS external_cards(
+    job TEXT PRIMARY KEY REFERENCES external_jobs(id) ON DELETE CASCADE,
+    title TEXT NOT NULL
+);

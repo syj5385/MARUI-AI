@@ -2033,11 +2033,11 @@ window.addEventListener("message", event => {
 function sendCardTheme(frame) {
   const root = document.documentElement;
   const style = getComputedStyle(root);
-  const tokens = ["bg", "surface", "border", "text", "muted", "accent", "accentFg", "accentSoft", "userBubble"];
+  const tokens = ["bg", "surface", "border", "text", "muted", "accent", "accentFg", "accentSoft", "userBubble", "secondary", "secondarySoft", "danger"];
   frame.contentWindow?.postMessage({
     type: "marui-card-theme", mode: root.dataset.mode,
     compact: Boolean(frame.closest(".html-preview:not(.is-full)")),
-    colors: Object.fromEntries(tokens.map(key => [key, style.getPropertyValue("--" + key).trim()])),
+    colors: Object.fromEntries(tokens.map(key => [key, style.getPropertyValue(key === "secondarySoft" ? "--secondary-soft" : "--" + key).trim()])),
     font: getComputedStyle(document.body).fontFamily,
     size: root.style.getPropertyValue("--chat-card-font") || style.fontSize,
     customSize: Boolean(root.style.getPropertyValue("--chat-card-font")),
@@ -2436,7 +2436,15 @@ async function runCardMessage(card, method, payload) {
   if (method === "load") {
     const response = await api(file.url + "/state");
     card.revision = response.revision;
+    if (file.external_card) card.pr = response.state.result?.url;
     return response.state;
+  }
+  if (method === "save" && file.external_card && payload?.action === "open_pr") {
+    if (!target.isConnected || !file.url.endsWith("/artifacts/1000000000") || card.pr !== payload.url ||
+        !/^https:\/\/github[.]com\/[a-z0-9_.-]+\/[a-z0-9_.-]+\/pull\/[0-9]+$/i.test(card.pr))
+      throw new Error("invalid_result_url");
+    window.open(card.pr, "_blank", "noopener,noreferrer");
+    return true;
   }
   if (method === "save") {
     const response = await api(file.url + "/state", "PUT", {revision:card.revision, state:payload});
@@ -2543,7 +2551,7 @@ function addPreviewViewer(entry, label, media, secure, file, eager, fold, create
       if (controls) controls.open = true;
     }
   }
-  if (fold && !media && !secure && !file.tool_stream) {
+  if (fold && !media && !secure && !file.tool_stream && !file.external_card) {
     const title = file.name.replace(/(?:\.marui\.json|\.html?)$/i, "") || "시각화 카드";
     cover = node("div", "card-cover");
     const open = cardButton("열기", () => {
@@ -2823,13 +2831,13 @@ function appendDownloads(article, files = [], eager = true, fold = true, created
       addPreviewViewer(entry, label, file.preview === "image" || file.preview === "video",
                        file.name === "secure-input.marui.json", file, eager, fold, created);
     }
-    links.push(link);
+    if (!file.external_card) links.push(link);
     if (entry.childElementCount) list.append(entry);
   }
   // Only the links collapse. Keep the card mounted so input and media state survive.
   let destination = list;
-  if (article.matches(".tool-card,.has-schedule-result") || article.querySelector(".direct-run") ||
-      list.querySelector("[data-preview-width]") || (article.matches(".message.assistant"))) {
+  if (links.length && (article.matches(".tool-card,.has-schedule-result") || article.querySelector(".direct-run") ||
+      list.querySelector("[data-preview-width]") || article.matches(".message.assistant"))) {
     const group = node("div", "card-attachments");
     const panel = node("ul", "card-file-list");
     panel.id = "card-files-" + (++attachmentListSequence);
