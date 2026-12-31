@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Expanded request chips
+
+Expanded requests use 20% larger text and show up to five lines. Scroll inside the chip to read longer requests. The summary and follow-up questions are unchanged.
+
+Chromium verified short and long requests at 393, 740 and 1280 px, all presets and two line spacings. Android IntentTimelineTest passed. The Windows app and WPF tests compiled on macOS. Windows runtime and physical device checks remain unverified. Agent instructions and tools are unchanged.
+
 ### Memo card input focus
 
 The shared HTML preview draws the focus outline inside text, date and select fields so narrow forms keep both sides visible. Button focus is unchanged.

@@ -474,7 +474,10 @@ public class WindowsViewTests
             Assert.True(raw.IsVisible);
             Assert.False(saved.IsVisible);
             Assert.Equal(TextWrapping.NoWrap, title.TextWrapping);
-            Assert.Equal(prefs.FontSize * .94 * 2 / 3, raw.FontSize, 4);
+            Assert.Equal(prefs.FontSize * .94 * .8, raw.FontSize, 4);
+            var viewport = Find<ScrollViewer>(chip).Single(v => v.Content == raw.Parent);
+            Assert.Equal(raw.LineHeight * 5, viewport.MaxHeight, 4);
+            Assert.Equal(ScrollBarVisibility.Auto, viewport.VerticalScrollBarVisibility);
             Assert.All(files, file =>
             {
                 Assert.True(file.IsVisible);

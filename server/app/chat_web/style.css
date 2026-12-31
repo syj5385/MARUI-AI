@@ -3604,7 +3604,7 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-words:empty,.intent-follow .intent-words { display:none; }
 .intent-words { display:flex; align-items:center; min-width:0; max-width:100%; flex-wrap:wrap; gap:.35rem; }
 .intent-words span { font-size:.82rem; font-weight:600; border-radius:2rem; padding:.2rem .6rem; line-height:1.35; max-width:100%; }
-.intent-original { position:relative; z-index:2; margin-top:.2rem; max-height:28dvh; overflow:auto; border-top:1px solid var(--intent-divider); }
+.intent-original { position:relative; z-index:2; margin-top:.2rem; overflow:auto; border-top:1px solid var(--intent-divider); }
 .intent-group:not(.intent-follow) > .intent-pin .intent-original .message.user header {display:none}
 .intent-group:not(.intent-follow) > .intent-pin .intent-original .content {color:var(--chip-muted)}
 .intent-original .message.user {border:0; border-radius:0; background:none; box-shadow:none; margin:0; width:100%; max-width:none; padding:.25rem 0 0;}
@@ -3692,7 +3692,17 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   font-size:.94rem; font-weight:400; line-height:1.6;
 }
 .intent-group:not(.intent-follow) > .intent-pin .intent-original :is(.content,.content *,.attachment-list) {
-  font-size:calc(.94rem * 2 / 3);
+  font-size:calc(.94rem * .8);
+}
+.intent-group:not(.intent-follow) > .intent-pin .intent-original {
+  font-size:calc(.94rem * .8);
+  line-height:calc(1.6 * var(--chat-request-spacing,1));
+  box-sizing:content-box;
+  max-height:5lh;
+  padding-top:.25rem;
+}
+.intent-group:not(.intent-follow) > .intent-pin .intent-original .message.user {
+  padding-top:0;
 }
 .intent-follow .intent-tools {display:none}
 .intent-group.intent-follow > .intent-pin :is(.intent-title,.intent-mark) {display:none}

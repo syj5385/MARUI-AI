@@ -83,7 +83,7 @@ Timeline follow-up questions use a theme-colored line. After secure input, the a
 ## Settings and files
 
 - Settings opens inside the chat window. Narrow layouts use the entire content area. Larger layouts show a centered card. Esc returns one level and the close icon dismisses settings.
-- Expand the original request with the right arrow to see sent files, including photos. Select a bold, underlined filename in the chip to open a full-screen preview. Filenames are 10% larger than the original text. Messenger and follow-up links still save files.
+- Expand the original request with the right arrow to see sent files, including photos. The chip shows up to five lines of the original request. Scroll inside it to read the rest. Select a bold, underlined filename in the chip to open a full-screen preview. Filenames are 10% larger than the original text. Messenger and follow-up links still save files.
 - Preview photos, PDFs, text and audio. Office and Hangul documents show extracted text, archives show file lists and videos show the first stored frame. Browsers without a PDF viewer show extracted text when available. Text previews show up to 250,000 characters. Unsupported files and uploads over 50 MiB do not open or download automatically.
 - Select a completed answer’s token summary to expand input, cache, output and reasoning counts in place. Cached input and reasoning output are included in their respective totals. Follow-up questions show the author, time and copy action above the bold request.
 

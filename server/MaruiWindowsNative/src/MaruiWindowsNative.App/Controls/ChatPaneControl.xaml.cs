@@ -890,11 +890,13 @@ public partial class ChatPaneControl : UserControl
             var input = Child(group.RootTurn, "input");
             var rawPrompt = Str(input, "content");
             var originalBody = new StackPanel();
-            double originalSize = _app.Prefs.FontSize * .94 * 2 / 3;
+            double originalSize = _app.Prefs.FontSize * .94 * .8;
+            double originalLine = originalSize * _app.Theme.CurrentFont.LineSpacing * _app.Prefs.RequestSpacing / 100;
             if (rawPrompt.Length > 0)
                 originalBody.Children.Add(new TextBlock
                 {
-                    LineHeight = RequestLineHeight(originalSize), Text = rawPrompt, TextWrapping = TextWrapping.Wrap, Foreground = ink, FontSize = originalSize
+                    LineHeight = originalLine, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                    Text = rawPrompt, TextWrapping = TextWrapping.Wrap, Foreground = ink, FontSize = originalSize
                 });
             AddRequestFiles(originalBody, input, originalSize * 1.1, ink, inChip: true);
             var followUpFiles = new List<StackPanel>();
@@ -904,7 +906,7 @@ public partial class ChatPaneControl : UserControl
                 Margin = new Thickness(0, 3, 0, 0), Padding = new Thickness(0, 4, 0, 0),
                 Child = new ScrollViewer
                 {
-                    Content = originalBody, MaxHeight = 240, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Content = originalBody, MaxHeight = originalLine * 5, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
                 }
             };
