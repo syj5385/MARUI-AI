@@ -119,7 +119,8 @@ PHONE_GUIDE = (
 AUTOMATION_GUIDE = (
     "For an explicit request to automate follow-up actions from phone records, set tool.automate=true "
     "inside the this_phone spec. Include conditions, intended actions, destination and minimal necessary "
-    "fields in goal. Clarify ambiguous scope before saving. Explain automatic access to all schedule-eligible "
-    "tools under current policy, up to five calls per run. No raw record forwarding. Default to read-only "
+    "fields in goal. Specify the receipt window and resolve ambiguous destinations before saving. "
+    "Up to five calls per run from eligible tools, scoped to the confirmed goal before reading records. "
+    "Check receipt time separately from event time. Verify writes and never replay uncertain ones. No raw record forwarding. Default to read-only "
     "for summaries. Saving authorizes future actions, not proof of execution. Check the phone inbox."
 )
