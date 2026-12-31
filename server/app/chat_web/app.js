@@ -2982,7 +2982,7 @@ async function openRequestFile(file) {
   }
 }
 
-function appendMessage(role, content, files = [], timestamp, senderLabel = null) {
+function appendMessage(role, content, files = [], timestamp, senderLabel = null, target = null) {
   const isHuman = role === "user" || role === "peer";
   const article = node("article", "message " + role);
   const header = node("header");
@@ -3051,7 +3051,7 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
     }
     if (list.childElementCount) article.append(list);
   }
-  el("messages").append(article);
+  (target || el("messages")).append(article);
   if (!isHuman) appendImages(article, files, true);
   el("welcome").hidden = true;
   return text;
@@ -3506,6 +3506,7 @@ function followHistoryGestures() {
   let lastScrollTop = history.scrollTop;
   let start;
   function readEarlier() {
+    if (history.scrollTop <= 96) void loadEarlierHistory();
     if (history.scrollTop > 0) {
       followLatest = false;
       scrollHistoryAfterExpandUntil = 0;
@@ -3518,6 +3519,7 @@ function followHistoryGestures() {
     // change on every frame of the same touch, wheel or PageUp gesture.
     const reading = !programmaticScroll && (!followLatest || lastHeight === history.clientHeight);
     chatBar.follow(current, lastScrollTop, reading);
+    if (reading && current < lastScrollTop && current <= 96) void loadEarlierHistory();
     if (atBottom()) followLatest = true;
     else if (lastHeight === history.clientHeight && current < lastScrollTop) followLatest = false;
     history.classList.toggle("follow-latest", followLatest);
@@ -3562,6 +3564,7 @@ function followHistoryGestures() {
 }
 
 function clearTranscript(keepComposer = false) {
+  earlierHistory = null;
   chatBar.show();
   followLatest = true;
   if (el("request-viewer").open) el("request-viewer").close();
@@ -3790,22 +3793,52 @@ function clearTranscript(keepComposer = false) {
   }
 }
 
+let earlierHistory = null;
+
+function historyPageUrl(sid, mode, cursor) {
+  const query = new URLSearchParams({include_incomplete:"true", limit:"30", recent:mode});
+  if (cursor) query.set("cursor",cursor);
+  return sessionPath(sid) + "/history?" + query;
+}
+
+async function loadEarlierHistory() {
+  const state = earlierHistory;
+  if (!state?.cursor || state.busy || state.token !== viewToken || state.sid !== selected?.session_id) return;
+  state.busy = true;
+  try {
+    const page = await api(historyPageUrl(state.sid,state.mode,state.cursor));
+    if (earlierHistory !== state || state.token !== viewToken || state.sid !== selected?.session_id) return;
+    const messages = el("messages"), viewport = el("history");
+    const turns = page.data.filter(t=>!state.ids.has(t.turn_id));
+    const fragment = document.createDocumentFragment();
+    const anchor = Array.from(messages.children).find(v => v.getClientRects().length);
+    const top = anchor?.getBoundingClientRect().top;
+    const prior = renderHistoryPage(turns,state.sid,fragment,true);
+    if (fragment.childNodes.length) {
+      followLatest = false;
+      viewport.classList.remove("follow-latest");
+      messages.prepend(fragment);
+      if (anchor) setHistoryPosition(viewport.scrollTop + anchor.getBoundingClientRect().top - top);
+    }
+    for (const id of prior.renderedTurnIds) state.ids.add(id);
+    state.cursor = page.next_cursor;
+  } catch (error) {
+    if (state === earlierHistory && state.token === viewToken) showFeedback(describe(error),true);
+  } finally { state.busy = false; }
+}
+
 async function loadHistory(token = viewToken) {
   const sid = selected?.session_id;
   if (!sid) return new Set();
-  let offset = 0;
-  const history = [];
-  do {
-    const page = await api(sessionPath(sid) + "/history?include_incomplete=true&limit=100&offset=" + offset);
-    if (token !== viewToken) return null;
-    history.push(...page.data);
-    offset = page.next_offset;
-  } while (offset !== null);
+  const mode = intentTimeline.enabled(selected) ? "topics" : "turns";
+  const page = await api(historyPageUrl(sid,mode));
+  if (token !== viewToken || sid !== selected?.session_id) return null;
   const active = document.activeElement;
   const topic = active?.matches(".intent-field") && active.closest("[data-intent-id]")?.dataset.intentId;
   const selection = topic && [active.selectionStart, active.selectionEnd, active.selectionDirection];
   clearTranscript(active === el("prompt"));
-  const result = renderHistoryPage(history, sid);
+  const result = renderHistoryPage(page.data, sid);
+  earlierHistory = {sid, mode, token, cursor:page.next_cursor, ids:result.renderedTurnIds, busy:false};
   if (topic && document.activeElement === document.body) {
     const editor = el("messages").querySelector('[data-intent-id="' + CSS.escape(topic) + '"] > .intent-answer > .intent-reply textarea');
     if (editor) {
@@ -3826,19 +3859,15 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
     let userArticle = null;
     if (turn.input?.content) {
       const msgRole = (turn.sender_owner_id && turn.is_self === false) ? "peer" : "user";
-      userArticle = appendMessage(msgRole, turn.input.content, turn.input.attachments, turn.created_at, turn.sender_name).parentElement;
+      userArticle = appendMessage(msgRole, turn.input.content, turn.input.attachments, turn.created_at, turn.sender_name, fragment).parentElement;
       if (turn.turn_id) {
         userArticle.dataset.turnId = turn.turn_id;
-      }
-      if (fragment) {
-        fragment.append(userArticle);
       }
       contextMarker(userArticle, turn.context_event);
     }
     if (!turn.human_only && (turn.message?.content || turn.message?.images?.length || turn.message?.attachments?.length
         || retryable.has(turn.status) || turn.notices?.length || turn.work_history?.items?.length)) {
-      const text = appendMessage("assistant", turn.message?.content || "", turn.message?.images, responseTime(turn));
-      if (fragment) fragment.append(text.parentElement);
+      const text = appendMessage("assistant", turn.message?.content || "", turn.message?.images, responseTime(turn), null, fragment);
       if (turn.turn_id) text.parentElement.dataset.turnId = turn.turn_id;
       const article = text.parentElement;
       if (turn.created_at) article.dataset.turnCreated = turn.created_at;

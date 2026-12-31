@@ -1,5 +1,7 @@
 # 마루이 · Windows 네이티브 채팅 (`MaruiWindowsNative`)
 
+Chat opens with the latest 30 turns. Scroll up near the top to load the previous 30 without losing your reading position. Timeline chat loads 30 topics by last activity, keeping each original question and its follow-ups together. A long topic can contain more than 30 turns. This affects display only. Model context, stored history and memory rules stay unchanged.
+
 Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.
 
 In Settings → 채팅창, adjust AI 답변 줄간격 and 사용자 요청 줄간격 independently from 90% to 160%. Each device saves its own values. 줄간격 초기화 restores both to 100%. Conversation pinning uses the dedicated Gateway pin action on updated servers. On eligible execution cards, 자동 승인 saves future tool approval. 비밀값 자동 승인 is a separate decision for the account link. Temporary secrets remain single-use.

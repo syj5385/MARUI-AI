@@ -49,8 +49,13 @@ public partial class ChatPaneControl : UserControl
     private readonly List<FrameworkElement> _sizedItems = new();
     private readonly List<(Grid Topic, Border Chip, Border Mark)> _headers = new();
     private bool _topicOpen;
-    private bool TopicMode => _currentSession["shared"] is not JsonObject &&
-        Str(_currentSession, "chat_style", CurrentSessionId.Length == 0 ? "original" : _app.Prefs.LegacyChatStyle) == "intent";
+    private bool TopicMode => UsesTopics(_currentSession);
+    private bool UsesTopics(JsonObject session) => session["shared"] is not JsonObject &&
+        Str(session, "chat_style", SessionId(session).Length == 0 ? "original" : _app.Prefs.LegacyChatStyle) == "intent";
+    private int _setupRows;
+    private string _olderCursor = "";
+    private bool _loadingEarlier;
+    private bool _historyTopics;
     private bool AtEnd => ChatScroll.ScrollableHeight - ChatScroll.VerticalOffset < 4;
 
     private JsonObject _currentSession = new();
@@ -128,7 +133,10 @@ public partial class ChatPaneControl : UserControl
             if (e.OriginalSource != ChatScroll) return;
             if (!_followingEnd && e.VerticalChange != 0 && e.ExtentHeightChange == 0 &&
                 e.ViewportHeightChange == 0)
+            {
                 ReadingScrolled?.Invoke(e.VerticalChange, e.VerticalOffset);
+                if (e.VerticalChange < 0 && e.VerticalOffset <= 96) _ = LoadEarlierAsync();
+            }
             PinHeaders();
         };
         TranscriptHost.SizeChanged += (_, _) => PinHeaders();
@@ -151,7 +159,7 @@ public partial class ChatPaneControl : UserControl
     // wheel events even when there is no vertical range for them to scroll.
     private void RouteTranscriptWheel(object sender, MouseWheelEventArgs e)
     {
-        if (e.Handled || e.Delta == 0 || ChatScroll.ScrollableHeight <= 0 || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Handled || e.Delta == 0 || Keyboard.Modifiers != ModifierKeys.None) return;
         var node = e.OriginalSource as DependencyObject;
         while (node != null && node != ChatScroll)
         {
@@ -160,6 +168,8 @@ public partial class ChatPaneControl : UserControl
             node = node is Visual or System.Windows.Media.Media3D.Visual3D
                 ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
         }
+        if (e.Delta > 0 && ChatScroll.VerticalOffset <= 96) _ = LoadEarlierAsync();
+        if (ChatScroll.ScrollableHeight <= 0) return;
         var lines = SystemParameters.WheelScrollLines;
         var step = lines < 0 ? ChatScroll.ViewportHeight : lines * 16d;
         ChatScroll.ScrollToVerticalOffset(ChatScroll.VerticalOffset - step * e.Delta / 120d);
@@ -210,6 +220,8 @@ public partial class ChatPaneControl : UserControl
 
     public void ResetLogin()
     {
+        _olderCursor = "";
+        _loadingEarlier = false;
         ++_loadGeneration;
         StopAllStreams();
         DisposeCards();
@@ -319,6 +331,8 @@ public partial class ChatPaneControl : UserControl
     private async Task OpenSessionAsync(string sessionId, string newChatStyle, int? destination)
     {
         int gen = ++_loadGeneration;
+        _olderCursor = "";
+        _loadingEarlier = false;
         bool same = !string.IsNullOrWhiteSpace(sessionId) && sessionId == CurrentSessionId;
         bool follow = !same || AtEnd;
         if (!same)
@@ -360,7 +374,7 @@ public partial class ChatPaneControl : UserControl
             var gateway = _app.Gateway;
             var session = await gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}");
             if (gen != _loadGeneration) return;
-            var history = await ConversationData.HistoryAsync(gateway, sessionId, session);
+            var history = await ConversationData.HistoryAsync(gateway, sessionId, session, UsesTopics(session));
             if (gen != _loadGeneration) return;
 
             var jobs = new List<JsonObject>();
@@ -390,7 +404,9 @@ public partial class ChatPaneControl : UserControl
             UpdateModelButtonLabel();
 
             _turns.Clear();
-            _turns.AddRange(history);
+            _historyTopics = UsesTopics(session);
+            _olderCursor = history.Cursor;
+            _turns.AddRange(history.Turns);
 
             HomeOverlay.Visibility = _turns.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             RenderHomeOverlay();
@@ -409,6 +425,42 @@ public partial class ChatPaneControl : UserControl
             if (gen != _loadGeneration) return;
             SetComposerStatus("대화 불러오기 실패: " + ex.Message);
         }
+    }
+
+    private async Task LoadEarlierAsync()
+    {
+        if (_loadingEarlier || _olderCursor.Length == 0 || CurrentSessionId.Length == 0) return;
+        int generation = _loadGeneration;
+        _loadingEarlier = true;
+        try
+        {
+            var page = await ConversationData.HistoryAsync(_app.Gateway, CurrentSessionId,
+                _currentSession, _historyTopics, _olderCursor);
+            if (generation != _loadGeneration) return;
+            var seen = _turns.Select(t=>Str(t,"turn_id")).ToHashSet(StringComparer.Ordinal);
+            var older = page.Turns.Where(t=>seen.Add(Str(t,"turn_id"))).ToList();
+            _olderCursor = page.Cursor;
+            if (older.Count == 0) return;
+            if (_turns.Count == 0)
+            {
+                _turns.AddRange(older);
+                RefreshView();
+                return;
+            }
+            // Keep existing editors, selections and live WebViews attached.
+            var offset = ChatScroll.VerticalOffset;
+            var height = TranscriptHost.ActualHeight;
+            _turns.InsertRange(0, older);
+            if (_historyTopics) RenderIntentTimeline(null,older);
+            else RenderOriginalTimeline(older);
+            ChatScroll.UpdateLayout();
+            ChatScroll.ScrollToVerticalOffset(offset + TranscriptHost.ActualHeight - height);
+        }
+        catch (Exception ex)
+        {
+            if (generation == _loadGeneration) NoticeRequested?.Invoke("이전 대화 불러오기 실패 · " + ex.Message);
+        }
+        finally { if (generation == _loadGeneration) _loadingEarlier = false; }
     }
 
     public void RefreshView()
@@ -481,7 +533,9 @@ public partial class ChatPaneControl : UserControl
         HomeOverlay.Visibility = Visibility.Collapsed;
         FirstSetupHost.Children.Clear();
 
+        int beforeSetup = TranscriptHost.Children.Count;
         RenderSetup(TranscriptHost);
+        _setupRows = TranscriptHost.Children.Count - beforeSetup;
         if (intentMode)
             RenderIntentTimeline(editing);
         else
@@ -662,18 +716,20 @@ public partial class ChatPaneControl : UserControl
         dialog.ShowDialog();
     }
 
-    private void RenderOriginalTimeline()
+    private void RenderOriginalTimeline(List<JsonObject>? older = null)
     {
         double maxBubbleW = ContentLimit;
 
-        foreach (var turn in _turns)
+        int index = _setupRows;
+        foreach (var turn in older ?? _turns)
         {
             var container = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 14) };
             if (turn["input"] is JsonObject) container.Children.Add(BuildUserBubble(turn));
             if (!Bool(turn, "human_only"))
                 container.Children.Add(IntentTimelineGrouper.IsFailed(turn)
                     ? BuildFailureBar(turn) : BuildAssistantArea(turn, maxBubbleW, isFollowUp: false));
-            TranscriptHost.Children.Add(container);
+            if (older == null) TranscriptHost.Children.Add(container);
+            else TranscriptHost.Children.Insert(index++,container);
         }
     }
 
@@ -774,11 +830,12 @@ public partial class ChatPaneControl : UserControl
         panel.Visibility = panel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void RenderIntentTimeline(TopicRow? editing)
+    private void RenderIntentTimeline(TopicRow? editing, List<JsonObject>? older = null)
     {
         var t = _app.Theme.Current;
         var dismissed = _app.Prefs.GetDismissedTurns();
-        var groups = IntentTimelineGrouper.GroupTurns(_turns, dismissed);
+        int insertAt = _setupRows;
+        var groups = IntentTimelineGrouper.GroupTurns(older ?? _turns, dismissed);
         double maxW = ContentLimit;
         var chipColor = RgbColor.Parse(_app.Prefs.ChipColor);
         var ink = ThemeCatalog.CalculateLuminance(chipColor) > .18 ? Brushes.Black : Brushes.White;
@@ -940,7 +997,8 @@ public partial class ChatPaneControl : UserControl
             }
 
             PaintChip();
-            if (topicGrid == editing) editing = null;
+            if (older != null) TranscriptHost.Children.Insert(insertAt++,topicGrid);
+            else if (topicGrid == editing) editing = null;
             else if (editing != null) TranscriptHost.Children.Insert(TranscriptHost.Children.IndexOf(editing), topicGrid);
             else TranscriptHost.Children.Add(topicGrid);
         }

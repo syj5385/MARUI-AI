@@ -28,28 +28,26 @@ public static class ConversationData
     public static bool Terminal(string type) => type is "turn.completed" or "turn.failed" or "turn.cancelled"
         or "turn.timed_out" or "completed" or "failed" or "cancelled" or "done";
 
-    public static async Task<List<JsonObject>> HistoryAsync(GatewayClient gateway, string sessionId, JsonObject session,
-        CancellationToken token = default)
+    public sealed record HistoryPage(List<JsonObject> Turns, string Cursor);
+
+    public static async Task<HistoryPage> HistoryAsync(GatewayClient gateway, string sessionId, JsonObject session,
+        bool topics, string cursor = "", CancellationToken token = default)
     {
+        string mode = topics ? "topics" : "turns";
+        string query = $"include_incomplete=true&limit=30&recent={mode}";
+        if (cursor.Length > 0) query += "&cursor=" + Uri.EscapeDataString(cursor);
+        var page = await gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}/history?{query}", token);
         var turns = new List<JsonObject>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void Add(JsonObject turn)
         {
-            string id = Str(turn, "turn_id");
+            string id = Str(turn,"turn_id");
             if (id.Length == 0 || seen.Add(id)) turns.Add(turn);
         }
-        int offset = 0;
-        while (true)
-        {
-            var page = await gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}/history?include_incomplete=true&limit=100&offset={offset}", token);
-            foreach (var turn in Rows(page, page["data"] is JsonArray ? "data" : "turns")) Add(turn);
-            int next = Int(page, "next_offset", -1);
-            if (next <= offset) break;
-            offset = next;
-        }
-        // History contains terminal turns only. A turn may finish between the two reads.
-        foreach (var turn in Rows(session, "pending_turns")) Add(turn);
-        return turns;
+        foreach (var turn in Rows(page, "data")) Add(turn);
+        if (cursor.Length == 0)
+            foreach (var turn in Rows(session, "pending_turns")) Add(turn);
+        return new(turns, Str(page,"next_cursor"));
     }
 
     public static bool Pinned(JsonObject session) =>

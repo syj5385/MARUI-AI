@@ -68,6 +68,18 @@ final class Chat {
         transcript = new Transcript(this);
         list.setAdapter(transcript);
         topics = new ThreadComposer(this);
+        list.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+            private float start;
+            @Override public boolean onInterceptTouchEvent(RecyclerView rv, MotionEvent event) {
+                if (event.getActionMasked()==MotionEvent.ACTION_DOWN) start=event.getY();
+                if (event.getActionMasked()==MotionEvent.ACTION_MOVE && event.getY()-start>a.theme.dp(22)
+                        && !rv.canScrollVertically(-1)) {
+                    start=Float.MAX_VALUE;
+                    loadEarlier();
+                }
+                return false;
+            }
+        });
         list.addOnScrollListener(
                 new RecyclerView.OnScrollListener() {
                     private boolean dragging;
@@ -85,6 +97,7 @@ final class Chat {
                         if (dragging || Chat.this.view.wheelScrolling) Chat.this.view.followScroll(dy);
                         else if (!rv.canScrollVertically(-1)) Chat.this.view.showBar();
                         IntentTimeline.pin(rv);
+                        if (dy<0 && history.findFirstVisibleItemPosition()<=1) loadEarlier();
                         if (dragging && !topics.enabled()) {
                             if (dy < 0) collapse(true);
                             else if (dy > 0 && history.atEnd()) collapse(false);
@@ -241,6 +254,8 @@ final class Chat {
         topics.close(false);
         transcript.previews.clear();
         generation++;
+        olderCursor="";
+        readingEarlier=false;
         for (RunWatcher watcher : new ArrayList<>(watchers.values())) watcher.stop();
         polling = false;
         loading = false;
@@ -347,7 +362,7 @@ final class Chat {
                         if (token != sharedSyncToken || !targetSid.equals(sid())) return;
                         if (a.foreground && !sending && !loading && active() == null) {
                             a.run(
-                                    () -> a.api.get(S + "/" + targetSid + "/history?include_incomplete=true"),
+                                    () -> a.api.get(historyUrl(targetSid,"turns","")),
                                     data -> {
                                         if (token != sharedSyncToken || !targetSid.equals(sid())) return;
                                         List<JSONObject> latest = rows(data, "data");
@@ -355,9 +370,10 @@ final class Chat {
                                             open(targetSid);
                                             return;
                                         }
-                                        boolean changed = latest.size() != transcript.items.size();
+                                        boolean changed = false;
                                         for (JSONObject item : latest) {
                                             if (!a.account.getBoolean("replaced:" + str(item, "turn_id"), false)) {
+                                                changed |= transcript.find(str(item,"turn_id"))<0;
                                                 transcript.upsert(item, false);
                                             }
                                         }
@@ -604,7 +620,7 @@ final class Chat {
         a.run(
                 () -> {
                     JSONObject s = api.get(S + "/" + id);
-                    JSONObject data = history(api, s);
+                    JSONObject data = api.get(historyUrl(id,historyMode(s),""));
                     return obj("session", s, "history", data);
                 },
                 result -> {
@@ -621,23 +637,59 @@ final class Chat {
                 });
     }
 
-    private JSONObject history(Gateway api, JSONObject s) throws Exception {
-        String url = S + "/" + session(s) + "/history?include_incomplete=true";
-        JSONArray all = new JSONArray();
-        int offset = 0;
-        do {
-            JSONObject page = api.get(url + "&limit=100&offset=" + offset);
-            for (JSONObject t : rows(page, "data")) all.put(t);
-            int next = page.optInt("next_offset", -1);
-            if (next <= offset) break;
-            offset = next;
-        } while (true);
-        return obj("data", all);
+    private String olderCursor="", pageMode="turns";
+    private boolean readingEarlier;
+
+    private String historyMode(JSONObject session) {
+        String style=str(session,"chat_style");
+        if (style.isEmpty()) style=a.theme.prefs.getString(IntentTimeline.KEY,"original");
+        return session.isNull("shared") && "intent".equals(style) ? "topics" : "turns";
+    }
+
+    static String historyUrl(String id,String mode,String cursor) {
+        return S+"/"+id+"/history?include_incomplete=true&limit=30&recent="+mode+
+                (cursor.isEmpty()?"":"&cursor="+android.net.Uri.encode(cursor));
+    }
+
+    void loadEarlier() {
+        if (readingEarlier || loading || olderCursor.isEmpty() || sid().isEmpty()) return;
+        int stamp=generation;
+        String url=historyUrl(sid(),pageMode,olderCursor);
+        Gateway api=a.api;
+        readingEarlier=true;
+        a.run(() -> api.get(url),page -> {
+            if (!alive(stamp)) return;
+            readingEarlier=false;
+            olderCursor=str(page,"next_cursor");
+            List<JSONObject> earlier=new ArrayList<>();
+            Set<String> ids=new HashSet<>();
+            for (JSONObject t:transcript.items) ids.add(str(t,"turn_id"));
+            for (JSONObject t:rows(page,"data")) {
+                String id=str(t,"turn_id");
+                if (ids.add(id) && !a.account.getBoolean("replaced:"+id,false)) earlier.add(t);
+            }
+            if (earlier.isEmpty()) return;
+            int first=history.findFirstVisibleItemPosition();
+            View anchor=history.findViewByPosition(first);
+            int top=anchor==null ? 0 : history.getDecoratedTop(anchor)-list.getPaddingTop();
+            int start=transcript.find(FirstSetup.ID)==0 ? 1 : 0;
+            transcript.items.addAll(start,earlier);
+            transcript.notifyItemRangeInserted(start,earlier.size());
+            if (first>=start) history.keepPosition(first+earlier.size(),top);
+            else if (first<0) history.keepPosition(start,0);
+            controls();
+        },error -> {
+            if (!alive(stamp)) return;
+            readingEarlier=false;
+            a.notice("이전 대화 불러오기 실패 · "+a.error(error));
+        });
     }
 
     private void show(JSONObject s, JSONObject data) {
         detach();
         current = s;
+        pageMode=historyMode(s);
+        olderCursor=str(data,"next_cursor");
         topics.sync();
         startSharedSync();
         loading = false;

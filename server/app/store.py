@@ -87,6 +87,7 @@ class Store:
             if not any(c["name"] == "tool_runner_ram_gib" for c in await self.all("PRAGMA table_info(clients)")):
                 await self.run("""ALTER TABLE clients ADD COLUMN tool_runner_ram_gib INTEGER NOT NULL
                     DEFAULT 1 CHECK(tool_runner_ram_gib IN (1,2,3))""")
+            await self.run("CREATE INDEX IF NOT EXISTS turn_history_page ON turns(session_id,ordinal)")
             await self.run("""CREATE TABLE IF NOT EXISTS memory_grants(
                 owner_id TEXT PRIMARY KEY REFERENCES clients ON DELETE CASCADE,
                 revision INTEGER NOT NULL, body TEXT NOT NULL)""")

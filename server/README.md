@@ -1,5 +1,7 @@
 # 마루이 LLMServer
 
+Chat opens with the latest 30 turns. Scroll up near the top to load the previous 30 without losing your reading position. Timeline chat loads 30 topics by last activity, keeping each original question and its follow-ups together. A long topic can contain more than 30 turns. This affects display only. Model context, stored history and memory rules stay unchanged.
+
 Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.
 
 In Settings → 채팅창, adjust AI 답변 줄간격 and 사용자 요청 줄간격 independently from 90% to 160%. Each device saves its own values. 줄간격 초기화 restores both to 100%. Conversation pinning uses the dedicated Gateway pin action on updated servers.
@@ -962,7 +964,7 @@ curl -sS --cacert "$GATEWAY_CA" \
 | `GET /v1/sessions/{session_id}` | 대화 상태, 모델, 현재 처리 중인 요청을 확인합니다. |
 | `PATCH /v1/sessions/{session_id}` | 대화의 이름을 변경합니다. |
 | `POST /v1/sessions/{session_id}/chat` | 첫 질문이나 후속 질문을 보냅니다. 일반 JSON, 스트리밍, 비동기 응답을 지원합니다. |
-| `GET /v1/sessions/{session_id}/history` | 완료된 질문과 답변을 조회합니다. |
+| `GET /v1/sessions/{session_id}/history` | For recent pages, use `recent=turns` or `recent=topics` with `limit=30&include_incomplete=true`. Pass `next_cursor` as `cursor` on the next request until null. Legacy offset requests are unchanged. |
 | `POST /v1/sessions/{session_id}/close` | 대화를 닫습니다. 나중에 같은 세션을 재개할 수 있습니다. |
 | `POST /v1/sessions/{session_id}/resume` | 기존 세션을 다시 엽니다. |
 | `POST /v1/sessions/{session_id}/fork` | 완료된 이력을 바탕으로 새 세션을 만듭니다. |

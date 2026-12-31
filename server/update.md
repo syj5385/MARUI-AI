@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Load older messages on demand
+
+- Web, Android native and Windows native fetch the latest 30 turns or 30 complete topics in one history request. The next page is bound to the reader, session, display mode and initial upper ordinal. Running turns still arrive through session state. Older clients can continue using offsets.
+- The display endpoint does not change message storage, inference, context boundaries, model tools or personal instructions. The separate smart-home assistant keeps a local conversation and does not page this endpoint.
+- Tested paging, concurrent additions, scope checks, secure continuations and context preservation. Chromium covered both layouts at two widths. Android unit tests covered position retention. Windows Core tests and WPF cross-compilation passed. Physical devices, Windows desktop scrolling and delayed media resizing remain unverified.
+
 ### Native updates from GitHub Releases
 
 - Fixed the macOS Bash 3.2 empty-array failure in PR #99 by passing the installer directory directly to the metadata signer. The release workflow now attaches separate Android and signed Windows manifests, including on joint releases.

@@ -78,6 +78,8 @@ public final class ChatPane extends FrameLayout {
             if (axis == 0 || !Float.isFinite(axis)) return false;
             int direction = axis > 0 ? -1 : 1;
             if (!view.canScrollVertically(direction)) {
+                if (direction<0 && view instanceof RecyclerView list && list.getAdapter() instanceof Transcript transcript)
+                    transcript.c.loadEarlier();
                 remainder = 0;
                 return false;
             }

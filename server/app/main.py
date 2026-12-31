@@ -3589,8 +3589,24 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.get("/v1/sessions/{session_id}/history")
     async def history(session_id: str, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
-                      include_incomplete: bool = False, who=Owner):
-        return await list_turns(who["owner_id"], session_id, limit, offset, history=True, include_incomplete=include_incomplete)
+                      include_incomplete: bool = False, who=Owner, recent: Literal["turns","topics"] | None = None,
+                      cursor: str | None = Query(None, min_length=1, max_length=1024)):
+        if not recent and not cursor:
+            return await list_turns(who["owner_id"], session_id, limit, offset, history=True, include_incomplete=include_incomplete)
+        if not recent or offset:
+            raise ApiError("invalid_history_cursor", 400)
+        from . import history_pages
+        owner = who["owner_id"]
+        async with db.lock:
+            session, shared = await session_row_for_member(owner, session_id)
+            topics = not shared and (session.get("chat_style") or ("intent" if recent=="topics" else "original"))=="intent"
+            try:
+                rows, more = await history_pages.page(db,owner,session_id,topics,include_incomplete,limit,cursor)
+            except ValueError:
+                raise ApiError("invalid_history_cursor", 400) from None
+            items = [dict(await current_turn(row, viewer_owner=owner), input=turn_input_payload(session_id,row))
+                     for row in rows]
+        return {"data": items, "next_cursor": more}
 
     @app.get("/v1/sessions/{session_id}/turns")
     async def turns(session_id: str, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0), who=Owner):
