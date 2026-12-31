@@ -91,6 +91,7 @@ public partial class MainWindow : Window
         _drawer.NewChatRequested += () => ChooseNewChat(_primaryChat);
         _drawer.SplitSessionRequested += sid => OpenSplitSession(sid);
         _drawer.SettingsRequested += OpenSettings;
+        _drawer.KeysRequested += () => OpenKeys(_app.Gateway.Origin);
         _calendar.ScheduleRequested += date => ShowPanel(p => p.ScheduleEditor(null, date));
         _drawer.UpdatesRequested += () => new UpdatesWindow(_app) { Owner = this }.Show();
         _drawer.FriendsManageRequested += OpenFriends;
@@ -771,7 +772,12 @@ public partial class MainWindow : Window
     private void RetryLoginBtn_Click(object sender, RoutedEventArgs e) => _ = ConnectAsync(auto: true);
     private void IssueKeyBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (TryLoginOrigin(out var origin)) MarkdownView.OpenExternalUrl(origin + "/keys");
+        if (TryLoginOrigin(out var origin)) OpenKeys(origin);
+    }
+
+    internal void OpenKeys(string origin)
+    {
+        new KeyManagerWindow(origin, _trust) { Owner = this }.ShowDialog();
     }
     private void GuideBtn_Click(object sender, RoutedEventArgs e)
     {

@@ -1,5 +1,9 @@
 # 마루이 · Android 네이티브 채팅 (v1.1.0)
 
+로그인 화면의 **Gateway 키 관리** 또는 대화 메뉴의 **키 관리**에서 서버 주소를 확인하고 관리 비밀번호로 로그인하세요. 관리자 세션은 채팅 세션과 분리됩니다. 좁은 창에서는 목록에서 키를 선택해 상세 화면을 열고, 넓은 창에서는 목록과 상세 정보를 함께 봅니다. 이름과 사용처로 검색할 수 있습니다.
+
+**새 키 만들기**에서 이름과 사용처를 입력하고 모델을 하나 이상 선택해 발급하세요. **키 복사**를 누를 때만 원본을 요청합니다. 서버에 원본이 없으면 복사할 수 없습니다. 보호된 키는 편집할 수 없습니다. **편집**으로 이름, 사용처, 모델 접근 권한을 변경해도 러너 설정과 기본 지침은 유지됩니다.
+
 Chat opens with the latest 30 turns. Scroll up near the top to load the previous 30 without losing your reading position. Timeline chat loads 30 topics by last activity, keeping each original question and its follow-ups together. A long topic can contain more than 30 turns. This affects display only. Model context, stored history and memory rules stay unchanged.
 
 Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.

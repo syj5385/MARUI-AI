@@ -38,6 +38,7 @@ public sealed class SessionDrawerControl : Border
     public event Action<string>? SessionSelected;
     public event Action<string>? SplitSessionRequested;
     public event Action? NewChatRequested;
+    public event Action? KeysRequested;
     public event Action? SettingsRequested;
     public event Action? UpdatesRequested;
     public event Action? FriendsManageRequested;
@@ -74,10 +75,10 @@ public sealed class SessionDrawerControl : Border
         var keysBtn = new Button
         {
             Content = AppIcon.Get("key"), Width = 44, Height = 44,
-            ToolTip = "키 관리 (브라우저)",
+            ToolTip = "키 관리",
             Style = (Style)Application.Current.FindResource("PlainIconButtonStyle")
         };
-        keysBtn.Click += (_, _) => MarkdownView.OpenExternalUrl(_app.Gateway.KeysUrl);
+        keysBtn.Click += (_, _) => KeysRequested?.Invoke();
         rightIcons.Children.Add(updatesBtn);
         rightIcons.Children.Add(keysBtn);
 
