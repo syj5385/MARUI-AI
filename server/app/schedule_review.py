@@ -216,6 +216,13 @@ async def decide(service,row):
     return response,summary,binding,steps,options
 
 
+def selected_tool(response, options):
+    item = direct.Followup(tool_id=response["tool_id"], version=response["version"], arguments=response["arguments"])
+    if not any(t["tool_id"] == item.tool_id and t["version"] == item.version for t in options):
+        raise ValueError("not offered")
+    return item
+
+
 async def continuation(db,row,response,binding,steps,options):
     from .schedules import StoredSpec
     spec=StoredSpec.model_validate_json(row["spec"])
@@ -246,9 +253,7 @@ async def continuation(db,row,response,binding,steps,options):
         item=direct.Followup(tool_id=provider["tool"],version=provider["version"],
             arguments=dict(account=link["target"],action="search",query=plan_review.required(response,"query",400)))
     elif action=="tool":
-        item=direct.Followup(tool_id=response["tool_id"],version=response["version"],arguments=response["arguments"])
-        if not any(t["tool_id"]==item.tool_id and t["version"]==item.version for t in options[:40]):
-            raise ValueError("not offered")
+        item=selected_tool(response, options[:40])
     elif action=="retry" and row["state"]=="failed" and not current.file:
         item=direct.Followup(tool_id=current.tool_id,version=current.version,arguments=current.arguments)
     else:

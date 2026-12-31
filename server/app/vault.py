@@ -669,7 +669,7 @@ async def check_job(db,j,script,args):
     saved=await db.one("SELECT stamp FROM vault_jobs WHERE id=?",(j["job_id"],))
     if not saved and not fields(script):return
     grant=await db.one("SELECT card_id FROM temporary_secret_jobs WHERE job_id=?",(j["job_id"],))
-    auth=await resolve(db,j["owner_id"],script,args,j["channel"],schedule=j["request_id"].startswith("scheduled:"),
+    auth=await resolve(db,j["owner_id"],script,args,j["channel"],schedule=j["request_id"].startswith(("scheduled:", "phone:")),
                        session=j.get("session_id"),turn_id=j.get("turn_id"),cid=grant and grant["card_id"])
     require(saved and auth and auth["proof"]==saved["stamp"],"vault_changed")
     return auth

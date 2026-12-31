@@ -88,7 +88,7 @@ final class MobileSchedules {
         return obj("session_id",str(job,"session"), "schedule_id",str(job,"id"),
                 "title",str(job,"title"),"tool_name","스마트폰 · "+label(str(job,"kind")),
                 "kind","tool","notify",job.optBoolean("notify",true),
-                "content",str(job,"goal"),"repeat",str(rule,"repeat",once?"once":"daily"),
+                "content",(job.optBoolean("automate")?"자동 실행 · ":"")+str(job,"goal"),"repeat",str(rule,"repeat",once?"once":"daily"),
                 "repeat_label",job.has("rule")?ScheduleTiming.label(rule):once?"한 번":"매일",
                 "remaining",job.opt("remaining"),"until",rule.opt("until"),
                 "next_run_at",Instant.ofEpochMilli(job.optLong("next")).toString(),
@@ -133,6 +133,7 @@ final class MobileSchedules {
             editor.close();
             preview.setText(Markdown.display(goal[0]));
         }));
+        if(saved.optBoolean("automate"))p.text(AUTOMATION+" 지금 실행은 조회만 합니다.");
         EditText skill=p.input("연결할 스킬 ID · 선택",str(saved,"skill"),120);
         int[] missed={saved.optInt("missed",2)}, multiple={saved.optInt("multiple",1)};
         p.select("놓친 예약 처리",MISSED,missed[0],i->missed[0]=i);
@@ -161,6 +162,7 @@ final class MobileSchedules {
                     "goal",goal[0],"session",str(saved,"session"),"skill",value(skill),
                     "missed",missed[0],"multiple",multiple[0],"hours",Integer.parseInt(value(hours)),
                     "notify",notify.isChecked(),"rule",rule);
+            if(saved.optBoolean("automate"))set(job,"automate",true);
             if(saved.has("originTurn"))set(job,"originTurn",str(saved,"originTurn"));
             p.save(()->persist(id,job,true),ok->{p.close();done.run();});
         });
@@ -207,7 +209,7 @@ final class MobileSchedules {
     }
 
     static JSONObject recovered(JSONObject job,String sid) {
-        JSONObject copy=pick(job,"id title clock kind goal skill missed multiple hours notify rule remaining next date");
+        JSONObject copy=pick(job,"id title clock kind goal skill missed multiple hours notify rule remaining next date automate");
         set(copy,"session",sid);
         set(copy,"paused",true);
         return copy;
@@ -219,6 +221,7 @@ final class MobileSchedules {
             return;
         }
         String id=str(job,"id");
+        if ("run".equals(verb) && job.optBoolean("automate")) a.notice("지금 실행은 조회만 합니다. 후속 도구는 예약 시각에 실행합니다.");
         if ("run".equals(verb) && job.optBoolean("paused")) {
             a.notice("예약을 재개한 뒤 실행하세요.");
             return;
@@ -274,6 +277,7 @@ final class MobileSchedules {
         JSONObject proposal=obj("id",id,"turn",turn,"call",str(call,"call"),"session",sid,
                 "title",str(args,"title"),"kind",kind,"clock",clock,"goal",str(args,"goal"),
                 "notify",args.optBoolean("notify",true),"skill","","missed",2,"hours",6,"multiple",1);
+        if(args.optBoolean("automate"))set(proposal,"automate",true);
         if(args.has("rule"))set(proposal,"rule",rule);
         if(once)set(proposal,"date",str(args,"date"));
         return proposal;
@@ -287,6 +291,8 @@ final class MobileSchedules {
             default -> false;
         };
     }
+
+    static final String AUTOMATION="저장하면 AI가 예약마다 Gateway에서 예약 가능한 모든 도구 중 최대 5회까지 별도 확인 없이 실행합니다. 원문에서 추출한 값이 외부 서비스에 저장되거나 전송될 수 있습니다. 대상과 작업을 확인하세요.";
 
     void confirmFromChat(RunWatcher watcher,MobileTask task,JSONObject call) {
         String turn=watcher.id,token=str(call,"call");
@@ -303,7 +309,8 @@ final class MobileSchedules {
         String detail=job.has("rule")?ScheduleTiming.describe(rule):timing+" "+str(job,"clock");
         ui.note(detail+" · 한국 시간",str(job,"title")+"\n"+label(str(job,"kind"))
                 +" · 결과 알림 "+(job.optBoolean("notify")?"켜짐":"꺼짐"));
-        p.heading("AI 검토 목표");
+        if(job.optBoolean("automate"))p.text(AUTOMATION+" 지금 실행은 조회만 합니다.");
+        p.heading(job.optBoolean("automate")?"자동화 조건과 작업":"AI 검토 목표");
         p.text(str(job,"goal"));
         ui.note("이 기기에서 실행","예약 시각 직전 "+(rule.has("interval_minutes")?str(rule,"interval_minutes")+"분":"24시간")+"의 허용된 기록을 검토합니다. 선택한 모델에 기록이 전달될 수 있습니다. "
                 +"저장하면 이 대화가 기기 전용으로 바뀝니다. 절전 중에는 늦어질 수 있으며 6시간 이내의 최신 회차만 실행합니다.");
@@ -423,7 +430,7 @@ final class MobileSchedules {
                     } else {
                         run.put("from",window[0]).put("due",window[1]);
                         result=task.run(true);
-                        status="완료";
+                        status=result.optBoolean("failed")?"자동화 확인 필요":"완료";
                     }
                 }
             } catch(Gateway.Failure e) {
@@ -451,7 +458,7 @@ final class MobileSchedules {
                 else latest.put(id,j);
                 JSONObject entry = result;
                 if (!retry && entry == null) entry = obj("answer",status);
-                db.finishRun(scope, latest, j, entry, result == null);
+                db.finishRun(scope, latest, j, entry, result == null || result.optBoolean("failed"));
                 if (result != null) seq = db.latestRun(scope, id);
             }
             if(!retry && !pause && window[2]>0) wake(c,window[2]);

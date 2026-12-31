@@ -179,7 +179,7 @@ class Runtime:
             return await response.json()
 
     async def enqueue(self, owner, session, tid, version, arguments, request_id, *, backend="codex",
-                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None, secret_proof=None, stream_stamp=None, bound_version=False):
+                      turn=None, background=True, operations=None, priority=0, timeout=None, expected=None, file_input=False, occurrence=None, secret_proof=None, stream_stamp=None, bound_version=False, phone_check=None):
         if not self.loop or self.loop.done():
             raise SheetsMcpError("isolation_unavailable")
         now = time.time()
@@ -190,6 +190,10 @@ class Runtime:
             raise SheetsMcpError("invalid_tool_arguments") from None
         async with self.db.tx():
             db = self.db
+            if request_id.startswith("phone:") != (phone_check is not None):
+                raise SheetsMcpError("tool_not_allowed")
+            if phone_check is not None:
+                await phone_check()
             prior = await db.one("SELECT * FROM tool_jobs WHERE owner_id=? AND session_id=? AND request_id=?",
                                  (owner,session,request_id))
             if prior:
@@ -243,7 +247,7 @@ class Runtime:
                 if await db.one("""SELECT 1 FROM tool_jobs WHERE owner_id=? AND finished IS NULL
                         AND request_id LIKE 'live:%' AND cancel=0""",(owner,)):
                     raise SheetsMcpError("preview_busy")
-            auth=await vault.resolve(db,owner,script,arguments,channel,schedule=bool(occurrence),
+            auth=await vault.resolve(db,owner,script,arguments,channel,schedule=bool(occurrence or phone_check),
                 session=session,turn_id=turn,cid=getattr(operations,"temporary_card",None))
             if auth:
                 if occurrence:
@@ -314,7 +318,7 @@ class Runtime:
                 AND tool_id=? AND version=? AND approval=?""",(j["job_id"],owner,j["session_id"],tid,j["version"],j["approval"])))
         if bound_version and channel in tool_policy.CHAT_CHANNELS:
             item,temporary=await skill_versions.bound(db,owner,j["session_id"],tid,j["version"],channel,
-                library_only=j["request_id"].startswith("scheduled:"))
+                library_only=j["request_id"].startswith(("scheduled:", "phone:")))
         elif not item:
             item=await temporary_target(db,owner,j["session_id"],tid,j["version"])
             temporary=bool(item)
@@ -329,6 +333,18 @@ class Runtime:
         if not item or (item.version!=j["version"] and not (for_result and j["error"] in
                 {"tool_repair_ready","tool_rollback_ready","tool_sdk_repair_ready"} and not j["result"])):
             raise SheetsMcpError("tool_version_changed")
+        if not for_result and j["request_id"].startswith("phone:"):
+            from . import scheduled_tools
+            _, due, _, binding = j["request_id"].split(":")
+            active = await db.one("""SELECT 1 FROM mobile_executions JOIN mobile_schedules USING(owner,device,sid,id)
+                WHERE owner=? AND sid=? AND paused=0 AND binding=? AND last_due<?""",
+                (owner, j["session_id"], binding, int(due)))
+            if not active or time.time() >= j["created"] + 140:
+                raise SheetsMcpError("tool_not_allowed")
+            try:
+                await scheduled_tools.check_policy(db,owner,item)
+            except ValueError:
+                raise SheetsMcpError("tool_not_allowed") from None
         if args is not None and not tool_schema.matches(args,item.entry["input_schema"]):
             raise SheetsMcpError("invalid_skill_arguments")
         ops=item.entry.get("operations",[])
@@ -480,7 +496,7 @@ class Runtime:
                         raise SheetsMcpError("operation_interrupted")
                     self.callbacks[jid]=JobContext(j)
                 if j["bridge"] and jid not in self.callbacks:
-                    if not j["request_id"].startswith("scheduled:") or j["status"]!="queued":
+                    if not j["request_id"].startswith(("scheduled:", "phone:")) or j["status"]!="queued":
                         raise SheetsMcpError("operation_interrupted")
                     from .scheduled_tools import ScheduledOperations
                     self.callbacks[jid] = ScheduledOperations(script)
@@ -532,7 +548,7 @@ class Runtime:
                     if not isinstance(error,str) or len(error)>100 or not error.replace("_","").isalnum():
                         error=None if status=="completed" else "skill_execution_failed"
                     if (error in {"script_exception","invalid_skill_response"} and not sdk_blocked
-                            and not j["request_id"].startswith("scheduled:")):
+                            and not j["request_id"].startswith(("scheduled:", "phone:"))):
                         from .tool_development import recover
                         try:
                             reason=await recover(self,j,args,error)

@@ -1,4 +1,4 @@
-"""Short, signed, client-initiated turns. No event stream, tool_jobs or history payloads."""
+"""Short, signed, client-initiated turns. Only confirmed phone automations can start scheduled tools."""
 import asyncio
 import base64
 from datetime import datetime
@@ -146,7 +146,7 @@ async def device_proof(db, request):
         nonce = digest(encoded([device, data["nonce"]]))
         if not await db.run("INSERT OR IGNORE INTO mobile_nonces VALUES(?,?)",(nonce, now+300)):
             return ""
-        request.state.mobile_schedule = data.get("mobile_schedule") if data.get("mobile_schedule") in (1, 2) else 0
+        request.state.mobile_schedule = data.get("mobile_schedule") if data.get("mobile_schedule") in (1, 2, 3) else 0
         request.state.mobile_tools = data.get("native_chat") == 1
         return device
     except Exception:
@@ -202,7 +202,10 @@ def routes(app, service, principal, error):
                 action = data["action"]
                 sid = session_id
                 execution = None
+                automate = bool(data.get("scheduled") and data["schedule"].get("automate"))
                 if data.get("scheduled") or data.get("schedule_id"):
+                    if automate and not data["schedule"].get("rule"):
+                        raise PermissionError
                     job_id = (scheduled_tools.DeviceSchedule.model_validate(data["schedule"]).id
                               if data.get("scheduled") else data["schedule_id"])
                     if not data.get("scheduled") and not data.get("manual"):
@@ -279,7 +282,7 @@ def routes(app, service, principal, error):
                         if data["action"] in ("bind","window"):
                             return dict(cursor,revision=revision)
                     reads={k+"_list" for k in kinds}
-                    specs = [s for s in specs if s["name"]=="mobile_summary" or s["name"] in reads
+                    specs = [s for s in specs if (not automate and s["name"]=="mobile_summary") or s["name"] in reads
                              or custom.get(s["name"], (None,))[0] in reads]
                     names = {s["name"] for s in specs}
                 binding = [owner, device, sid, revision, digest(data["goal"]), data.get("kind"),
@@ -295,6 +298,10 @@ def routes(app, service, principal, error):
                     if not await db.run("DELETE FROM mobile_nonces WHERE id=? AND expires>?", (ticket["id"], now)):
                         raise PermissionError
                     evidence = data["results"]
+                    refs = data.get("refs", [])
+                    if len(refs)>400 or any(set(r)!={"kind","id"} or r["kind"] not in ("sms","notification")
+                            or not re.fullmatch("[0-9a-f-]{36}",r["id"]) for r in refs):
+                        raise ValueError
                     if not evidence or len(evidence)>8 or any(
                             item["name"] not in names or item["name"] not in ticket["operations"] or item["name"].endswith("_delete") for item in evidence):
                         raise PermissionError
@@ -312,10 +319,29 @@ def routes(app, service, principal, error):
                 prompt["tools"] = specs
             else:
                 prompt["results"] = evidence
+            async def check_automation():
+                if not await db.one("SELECT 1 FROM mobile_executions WHERE sid=? AND paused=0", (sid,)):
+                    raise PermissionError
+                if not (await config(db, owner)).enabled or await db.one(
+                        "SELECT 1 FROM session_notifications WHERE session_id IN (?,?) AND enabled=0",
+                        (session_id, sid)):
+                    raise PermissionError
+                await require_access(db,session_id,device,error)
+                *_, current = await context(db, owner, sid, data.get("skill"))
+                await scheduled_tools.device_schedule(db,owner,sid,device,data,current)
+
             async with slots:
-                answer = await asyncio.wait_for(auxiliary.auxiliary(
-                    service, session, encoded(prompt), instructions=PLAN if evidence is None else REVIEW), 90)
+                if automate and evidence is not None:
+                    from . import mobile_automation
+                    success, answer = await mobile_automation.run(service, session, data, evidence, check_automation)
+                else:
+                    if automate:
+                        prompt["task"] = "Plan record reads only for later automation. Always set preview=false."
+                    answer = await asyncio.wait_for(auxiliary.auxiliary(
+                        service, session, encoded(prompt), instructions=PLAN if evidence is None else REVIEW), 90)
             result = parse_plan(answer, names) if evidence is None else {"answer": sanitized_answer(answer,evidence)}
+            if automate and evidence is not None:
+                result["failed"] = not success
             if evidence is None:
                 mobile_sdk.expand(result["calls"], custom)
             async with db.tx():
@@ -334,10 +360,6 @@ def routes(app, service, principal, error):
                     else:
                         await scheduled_tools.device_schedule(db,owner,sid,device,data,revision)
                 if evidence is not None:
-                    refs = data.get("refs", [])
-                    if len(refs)>400 or any(set(r)!={"kind","id"} or r["kind"] not in ("sms","notification")
-                            or not re.fullmatch("[0-9a-f-]{36}",r["id"]) for r in refs):
-                        raise ValueError
                     payload = db.key_cipher.encrypt(encoded(dict(answer=result["answer"],refs=refs)).encode())
                     await db.run("""INSERT INTO mobile_results(owner,device,sid,at,payload)
                         SELECT ?,?,session_id,?,? FROM sessions WHERE owner_id=? AND session_id=?""",

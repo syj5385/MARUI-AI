@@ -363,14 +363,17 @@ async def test_schedule_options_require_native_proof_and_allowed_tools(server):
     assert shared.status_code == 200 and "device_tools" not in shared.json()
 
 
-@pytest.mark.parametrize("repeat", ["once","daily","interval"])
+@pytest.mark.parametrize("repeat", ["once","daily","interval","automation"])
 async def test_chat_schedule_confirmation_and_receipt(server, repeat):
+    automate = repeat == "automation"
+    if automate:
+        repeat = "interval"
     import asyncio
     key = ec.generate_private_key(ec.SECP256R1())
     path = await session(server, model="test")
     url = path+"/chat"
     headers = {**KEY, "X-Marui-Client":"android-native"}
-    proof = signed(url, key, method="POST", path=url, native_chat=1, mobile_schedule=2 if repeat=="interval" else 1)
+    proof = signed(url, key, method="POST", path=url, native_chat=1, mobile_schedule=3 if automate else 2 if repeat=="interval" else 1)
     args = dict(kind="both", repeat=repeat, clock="23:30", title="하루 요약", goal="today", notify=True)
     if repeat=="once":
         from datetime import datetime, timedelta
@@ -383,6 +386,8 @@ async def test_chat_schedule_confirmation_and_receipt(server, repeat):
                                                  tool=dict(kind="both",goal="today"))])
         args.pop("repeat")
         args["rule"]=rule
+        if automate:
+            request["specs"][0]["tool"]["automate"]=args["automate"]=True
     resp = await server.post(url, headers={**headers,"X-Marui-Proof":json.dumps(proof)},
                              json={"message":"schedule-device-probe "+json.dumps(request),"async":True})
     tid = resp.json()["turn_id"]
@@ -414,6 +419,9 @@ async def test_chat_schedule_confirmation_and_receipt(server, repeat):
             spec["rule"]=dict(rule,interval_minutes=1)
             assert (await post("bind",call=token,**params)).status_code==403
             spec["rule"]=rule
+            if automate:
+                assert (await post("bind",call=token,**params)).status_code==403
+                spec["automate"]=True
         assert (await post("bind",call="wrong",**params)).status_code==403
         assert (await post("bind",call=token,**dict(params,kind="sms"))).status_code==403
         assert not await server.gateway.db.one("SELECT 1 FROM mobile_schedules")
@@ -598,6 +606,10 @@ async def test_phone_contract_only_on_supported_private_channel(server):
     channel.scheduling=2
     guide=mobile_chat.schedule_spec(service,turn,schedule_contract.GENERAL_SPEC)["description"]
     assert "interval_minutes" in guide and "this_phone" in guide and "mobile_schedule" not in guide
+    assert "automate=true" not in guide
+    await rejected(dict(spec,tool=dict(spec["tool"], automate=True)))
+    channel.scheduling=3
+    assert "automate=true" in mobile_chat.schedule_spec(service,turn,schedule_contract.GENERAL_SPEC)["description"]
     await rejected(spec,dict(kind="message",content="추가"))
     await rejected(dict(spec,interval_minutes=0))
     await rejected(dict(spec,days=[],repeat="custom",interval_minutes=None))

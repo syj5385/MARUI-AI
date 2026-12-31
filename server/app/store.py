@@ -94,6 +94,9 @@ class Store:
                 owner_id TEXT NOT NULL REFERENCES clients ON DELETE CASCADE,
                 marker TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT NOT NULL,
                 PRIMARY KEY(owner_id, marker))""")
+            await self.run("""CREATE TABLE IF NOT EXISTS mobile_action_records(
+                sid TEXT NOT NULL REFERENCES mobile_executions(sid) ON DELETE CASCADE,
+                record TEXT NOT NULL, due INTEGER NOT NULL, PRIMARY KEY(sid,record))""")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")
                 or await self.one("SELECT 1 FROM android_devices LIMIT 1")

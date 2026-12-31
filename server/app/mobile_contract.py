@@ -81,6 +81,7 @@ SCHEDULE_SPEC = tool_spec(SCHEDULE, "스마트폰 문자·앱 알림 한 번 또
 
 
 class PhoneReview(BaseModel):
+    automate: bool = False
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     kind: Literal["sms","notification","both"]
     goal: str = Field(min_length=1,max_length=1600)
@@ -99,7 +100,7 @@ class PhoneSchedule(Recurrence):
             raise ValueError("No future minute")
         rule = self.model_dump(mode="json",include=set(Recurrence.model_fields),exclude_none=True)
         return dict(title=self.title,notify=self.notify,clock=self.at.strftime("%H:%M"),
-                    rule=rule,**self.tool.model_dump())
+                    rule=rule,**self.tool.model_dump(exclude_defaults=True))
 
 
 PHONE_GUIDE = (
@@ -110,8 +111,15 @@ PHONE_GUIDE = (
     '"tool":{"kind":"sms|notification|both","goal":"..."}}. Use the requested first KST minute, '
     "repeat once/daily/weekdays/weekly/monthly/last/custom (days Mon=0)/interval (interval_minutes 1..525600), "
     "optional limit, until, notify (default true). Each interval reviews its preceding period, other rules 24h. "
-    "The automatic approval and delivery rules for Gateway jobs apply only to Gateway execution. "
-    "Do not mix locations, execute now, delete or write externally. Require confirmation on the originating phone. "
+    "Do not mix locations or execute now. Require confirmation on the originating phone. "
     "Only saved=true confirms registration. Check the local card and inbox. On cancellation stop. If uncertain, "
     "check phone schedules without retrying or substituting a reminder. Manage existing phone schedules on the phone. "
+)
+
+AUTOMATION_GUIDE = (
+    "For an explicit request to automate follow-up actions from phone records, set tool.automate=true "
+    "inside the this_phone spec. Include conditions, intended actions, destination and minimal necessary "
+    "fields in goal. Clarify ambiguous scope before saving. Explain automatic access to all schedule-eligible "
+    "tools under current policy, up to five calls per run. No raw record forwarding. Default to read-only "
+    "for summaries. Saving authorizes future actions, not proof of execution. Check the phone inbox."
 )

@@ -53,7 +53,7 @@ final class MobileTask {
             ks.load(null);
             boolean chat = method.equals("POST") && path.endsWith("/chat");
             if (chat || path.startsWith(Gateway.A+"/tools/") || ks.containsAlias(ALIAS)) {
-                JSONObject proof=sign(obj("native_chat",chat ? 1 : 0,"mobile_schedule",chat ? 2 : 0,"path",android.net.Uri.decode(path),"method",method,
+                JSONObject proof=sign(obj("native_chat",chat ? 1 : 0,"mobile_schedule",chat ? 3 : 0,"path",android.net.Uri.decode(path),"method",method,
                         "time",System.currentTimeMillis()/1000,"nonce",UUID.randomUUID().toString()));
                 connection.setRequestProperty("X-Marui-Proof",proof.toString());
             }
@@ -84,6 +84,7 @@ final class MobileTask {
         if(job.has("kind") && !job.optBoolean("manual")) {
             JSONObject descriptor=obj();
             for(String k:new String[]{"id","clock","missed","multiple","hours","notify"}) set(descriptor,k,job.get(k));
+            if(job.optBoolean("automate"))set(descriptor,"automate",true);
             if(job.has("rule"))set(descriptor,"rule",job.getJSONObject("rule"));
             if(job.has("date"))set(descriptor,"date",job.getString("date"));
             set(body,"schedule",descriptor);
@@ -168,7 +169,7 @@ final class MobileTask {
     }
 
     private JSONObject review(JSONObject plan,JSONArray results,JSONArray refs) throws Exception {
-        boolean preview=plan.optBoolean("preview");
+        boolean preview=plan.optBoolean("preview"),failed=false;
         String answer=str(plan,"message");
         if (results.length()==0) {
             if(answer.isEmpty()) answer="조회 가능한 범위를 확인하세요.";
@@ -178,7 +179,9 @@ final class MobileTask {
             if (results.toString().getBytes(StandardCharsets.UTF_8).length>120000)
                 throw new IOException("기간이나 대상을 좁혀 주세요.");
             set(job,"refs",refs);
-            answer=str(request("review",results),"answer");
+            JSONObject reviewed=request("review",results);
+            answer=str(reviewed,"answer");
+            failed=reviewed.optBoolean("failed");
             for(JSONObject batch:rows(results)) if (batch.optBoolean("possibly_more")) {
                 answer+="\n일부 기록만 검토했을 수 있습니다. 기간이나 대상을 좁혀 확인하세요.";
                 break;
@@ -188,6 +191,6 @@ final class MobileTask {
                 if (!body.isEmpty() && answer.contains(body)) answer="원문은 이 기기에서만 확인할 수 있습니다.";
             }
         }
-        return obj("answer",answer,"refs",refs,"at",System.currentTimeMillis());
+        return obj("answer",answer,"refs",refs,"at",System.currentTimeMillis(),"failed",failed);
     }
 }

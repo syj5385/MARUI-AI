@@ -379,3 +379,9 @@ Android 네이티브 앱의 설정에서 앱 알림, SMS와 MMS 텍스트 수집
 **설정 → 스마트폰 데이터 → 문자 수집**에서 문자 읽기 권한과 수집 스위치를 확인합니다. 수신 SMS를 켜고, 긴 메시지를 가져오려면 수신 MMS 텍스트도 켭니다. 허용 번호는 쉼표로 구분하며 제외 번호가 우선합니다. **저장 후 가져오기**를 누르고 보관 기간 안의 날짜를 선택하세요.
 
 결과 화면에서 새 기록, 중복, 삭제 이력, 민감정보 보호, 번호 조건에 따른 제외 건수를 확인합니다. 재수집할 때 이미 저장한 문자는 추가되지 않습니다. **수집 기록 보기**에서 같은 기간의 기존 문자를 확인하세요. RCS 채팅과 첨부파일은 가져오지 않습니다. AI 권한은 수집 설정과 별개입니다.
+
+## Phone automation from chat
+
+In an updated Android native private chat, ask “10분마다 새 문자와 앱 알림을 보고 결제 금액과 가맹점만 내 가계부에 등록해 줘.” Enable chat scheduling and grant access to the relevant records. Check the action, destination and automatic execution warning before choosing 예약 저장. A summary request stays read-only. Existing schedules keep their original behavior.
+
+Each scheduled run may choose up to five calls from all tools currently eligible for Gateway scheduling, including newly connected tools. Saving authorizes those calls without further prompts. Explicit denials and accounts requiring interactive consent still apply. Only extracted facts should reach tools. Check 예약 실행 내역 on the originating phone. 지금 실행 only previews the review. Records claimed before the first dispatch are skipped for that schedule, even after a partial failure. Check the target service before repeating an uncertain action. Separate records for the same event can still need application-level deduplication.

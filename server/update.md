@@ -4,6 +4,9 @@
 
 ## 2026-12-31 (KST)
 
+- Add opt-in Android SMS and notification automation through chat. Confirm on the phone, extract minimal facts, apply scheduled tool permissions and suppress duplicate record dispatch. Manual runs and existing reviews stay read-only.
+- Updated SYSTEM.md, the scheduling guide and the signed schedule_tools description. Reviewed AGENTS.md and BOOTSTRAP.md and left personal and session guidance unchanged. Tested signed chat registration, a two-call queue flow, five-call limit, permission revocation, privacy checks, lost responses and duplicate suppression with synthetic records and simulated model and runner responses. Android unit tests cover proposal and recovery. A physical device, live model and external writes remain unverified.
+
 ### Knowledge SDK and Windows skill details
 
 - Registered tools can list, read, create, append and update explicitly granted knowledge documents in private general chats. Key administrators control grants by tool version, file and operation. Card retries return the original receipt. Existing personal instructions are preserved.
