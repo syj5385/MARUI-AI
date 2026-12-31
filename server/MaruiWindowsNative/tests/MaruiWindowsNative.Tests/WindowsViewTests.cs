@@ -54,6 +54,15 @@ public class WindowsViewTests
         public JsonObject AlertSettings { get; } = Obj("enabled", true, "sound", true, "preview", false, "push", true, "retention", 30);
         public int AlertWrites { get; private set; }
         public TaskCompletionSource? DelayAlert { get; set; }
+        public JsonObject? ThreadChat;
+        private async Task<HttpResponseMessage> FollowUp(HttpRequestMessage request, CancellationToken ct)
+        {
+            var data = await request.Content!.ReadAsByteArrayAsync(ct);
+            Assert.Equal(data.Length, request.Content.Headers.ContentLength);
+            ThreadChat = ParseObject(System.Text.Encoding.UTF8.GetString(data).Split('\n')[0]);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+                """{"turn_id":"attached","intent_parent":"root","status":"completed","input":{"content":"첨부 확인"},"message":{"content":"확인했습니다."}}""") };
+        }
         public int PlanUpdates { get; private set; }
         public List<string> ApprovalDecisions { get; } = new();
         private async Task<HttpResponseMessage> Approve(HttpRequestMessage request, CancellationToken ct)
@@ -101,6 +110,7 @@ public class WindowsViewTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.RequestUri!.AbsolutePath == "/v1/sessions/thread/chat") return FollowUp(request,ct);
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/turns/test/approvals/sample") return Approve(request,ct);
             if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/v1/sessions/demo/schedules/plan1/notification")
             {
@@ -1115,6 +1125,29 @@ public class WindowsViewTests
             var expandedUsage = Find<Button>(thread).Single(b => Equals(b.ToolTip, "토큰 사용량 접기"));
             Assert.Contains("총 토큰 1,055", Assert.IsType<TextBlock>(expandedUsage.Content).Text);
             ClickChip(expandedUsage);
+            thread.AddPreparedAttachment(new LocalAttachment { Name = "other.txt", Kind = "file", Bytes = new byte[]{65} });
+            thread.AddPreparedAttachment(new LocalAttachment { Name = "thread.txt", Kind = "file", Bytes = new byte[]{66} }, "root");
+            thread.RefreshView();
+            Flush();
+            var replyInput = Find<TextBox>(transcript).Single(b => !b.IsReadOnly && b.AcceptsReturn);
+            replyInput.Text = "첨부 확인";
+            replyInput.Focus();
+            replyInput.Select(1,2);
+            thread.RefreshView();
+            Flush();
+            Assert.True(replyInput.IsKeyboardFocused);
+            Assert.Equal(1,replyInput.SelectionStart);
+            Assert.Equal(2,replyInput.SelectionLength);
+            Assert.Contains(Find<Button>(transcript), b => System.Windows.Automation.AutomationProperties.GetName(b) == "후속 질문 첨부 추가");
+            scroll.ScrollToEnd();
+            Flush();
+            Snapshot(surface,"thread-attachment");
+            ClickChip(Find<Button>(transcript).Single(b=>Equals(b.ToolTip,"후속 질문 보내기")));
+            Assert.NotNull(handler.ThreadChat);
+            Assert.Equal("root", Str(handler.ThreadChat,"intent_parent"));
+            Assert.Equal("thread.txt",Str(Assert.Single(Rows(handler.ThreadChat,"attachments")),"name"));
+            Assert.Equal("작성 중인 질문",preservedPrompt.Text);
+            Assert.Contains(Find<TextBlock>((WrapPanel)thread.FindName("AttachmentsHost")), t=>t.Text=="other.txt");
             surface.Children.Clear();
             surface.Width = 390;
             surface.Height = 844;

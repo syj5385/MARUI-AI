@@ -1331,7 +1331,7 @@ function updateControls() {
   el("attach-media").disabled = !allowsImages();
   if (openPicker && el(openPicker + "-picker").disabled) closePicker();
   prompt.disabled = false;
-  prompt.readOnly = sending;
+  prompt.readOnly = false;
   const command = matchingCommands().length > 0;
   el("send").disabled = prompt.disabled || sending ||
     (!command && (selected?.status === "unavailable" || !provider));
@@ -3437,7 +3437,7 @@ function expandAndFocusPrompt() {
   }
   const keepVisible = () => {
     syncVisualViewport();
-    if (document.activeElement !== prompt && !prompt.disabled) {
+    if (document.activeElement === document.body && !prompt.disabled) {
       prompt.focus({ preventScroll: true });
     }
     scrollToEnd();
@@ -3507,7 +3507,7 @@ function followHistoryGestures() {
       followLatest = false;
       scrollHistoryAfterExpandUntil = 0;
     }
-    if (!intentTimeline.enabled(selected)) setPromptCollapsed(true);
+    if (!intentTimeline.enabled(selected) && document.activeElement !== el("prompt")) setPromptCollapsed(true);
   }
   history.addEventListener("scroll", () => {
     const current = history.scrollTop;
@@ -3558,7 +3558,7 @@ function followHistoryGestures() {
   });
 }
 
-function clearTranscript() {
+function clearTranscript(keepComposer = false) {
   chatBar.show();
   followLatest = true;
   if (el("request-viewer").open) el("request-viewer").close();
@@ -3569,7 +3569,7 @@ function clearTranscript() {
     if (item.inlineSrc?.startsWith("blob:")) URL.revokeObjectURL(item.inlineSrc);
   }
   previews.clear();
-  intentTimeline.clear();
+  intentTimeline.clear(keepComposer);
   el("messages").replaceChildren();
   el("welcome").hidden = false;
   el("welcome").querySelector("h2").textContent = pickWelcomeHeading();
@@ -3798,8 +3798,19 @@ async function loadHistory(token = viewToken) {
     history.push(...page.data);
     offset = page.next_offset;
   } while (offset !== null);
-  clearTranscript();
-  return renderHistoryPage(history, sid);
+  const active = document.activeElement;
+  const topic = active?.matches(".intent-field") && active.closest("[data-intent-id]")?.dataset.intentId;
+  const selection = topic && [active.selectionStart, active.selectionEnd, active.selectionDirection];
+  clearTranscript(active === el("prompt"));
+  const result = renderHistoryPage(history, sid);
+  if (topic && document.activeElement === document.body) {
+    const editor = el("messages").querySelector('[data-intent-id="' + CSS.escape(topic) + '"] > .intent-answer > .intent-reply textarea');
+    if (editor) {
+      editor.focus({preventScroll:true});
+      editor.setSelectionRange(...selection);
+    }
+  }
+  return result;
 }
 
 function renderHistoryPage(history, sid, fragment = null, older = false) {
@@ -4011,6 +4022,7 @@ async function openSession(id) {
   closeSidebar();
   const session = await api(sessionsAPI + "/" + encodeURIComponent(id));
   if (token !== viewToken) return;
+  const sameSession = selected?.session_id === id;
   switchPromptDraft(id);
   selected = session;
   if (session.shared) window.friendsUI?.watchSharedSession(session.session_id);
@@ -4020,14 +4032,14 @@ async function openSession(id) {
   unreadSessions.delete(session.session_id);
   syncSessionHistory();
   agentOptions = [];
-  clearTranscript();
+  if (!sameSession) clearTranscript();
   refreshPromptPlaceholder();
   setModelControls();
   renderDetails();
   remember(selected);
   const historyInfo = await loadHistory(token);
   if (token !== viewToken || historyInfo === null) return;
-  intentTimeline.enter();
+  if (!sameSession) intentTimeline.enter();
   renderFirstSetup(session.first_setup, id);
   const { restoredRequests, renderedTurnIds } = historyInfo;
   if (selected.backend === "antigravity" && ["active", "idle"].includes(selected.status) && !session.current_turn) {
@@ -5216,9 +5228,10 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
 
 // Keep one receipt per unsent draft when a network error leaves delivery uncertain.
 const uncertainDrafts = new Map();
-async function sendMessage(message, { keepOpen = false, clarificationTurn = null, topicParent = null } = {}) {
+async function sendMessage(message, { keepOpen = false, clarificationTurn = null, topicParent = null, topicFiles = [] } = {}) {
   if (sending) return;
-  const files = clarificationTurn || topicParent ? [] : attachments;
+  const files = clarificationTurn ? [] : topicParent ? topicFiles : attachments;
+  const promptBefore = el("prompt").value;
   const planMode = !topicParent && planEnabled();
   checkChatDraft(files);
   if (files.some((file) => file.kind === "image" || file.kind === "video") && !allowsImages()) {
@@ -5302,7 +5315,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       return false;
     }
     if (autoTitle) void watchTitle(targetSession.session_id);
-    if (!clarificationTurn && !topicParent && token === viewToken) {
+    if (!clarificationTurn && !topicParent && token === viewToken && el("prompt").value === promptBefore) {
       if (intentTimeline.enabled(targetSession)) {
         keepOpen=false;
         intentTimeline.closeSheet();
@@ -5312,6 +5325,11 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       refreshPromptPlaceholder();
       attachments = [];
       drawAttachments();
+    }
+    else if (!clarificationTurn && !topicParent && token === viewToken) {
+      attachments = attachments.filter(file => !files.includes(file));
+      drawAttachments();
+      keepOpen = true;
     }
     const sentFiles = turn.input?.attachments?.length ? turn.input.attachments : files;
     if (turn.human_only) {
@@ -5344,7 +5362,8 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
   } finally {
     sending = false;
     updateControls();
-    if (keepOpen && !el("prompt").disabled) {
+    if (keepOpen && token === viewToken && !el("prompt").disabled &&
+        [document.body, el("send"), el("prompt")].includes(document.activeElement)) {
       el("prompt").focus({ preventScroll: true });
       requestAnimationFrame(syncVisualViewport);
     }

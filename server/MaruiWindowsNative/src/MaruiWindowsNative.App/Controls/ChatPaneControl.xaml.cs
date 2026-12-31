@@ -18,6 +18,20 @@ public partial class ChatPaneControl : UserControl
     private readonly App _app;
     private readonly List<JsonObject> _turns = new();
     private readonly List<LocalAttachment> _pendingFiles = new();
+    private readonly Dictionary<string,List<LocalAttachment>> _replyFiles = new(StringComparer.Ordinal);
+
+    private sealed class ReplyEditor : StackPanel
+    {
+        public Action? Restore { get; set; }
+    }
+
+    private sealed class TopicRow(string id, UIElement composer) : Grid
+    {
+        public string Id { get; } = id;
+        public StackPanel Body { get; } = new();
+        public StackPanel Answer { get; } = new();
+        public UIElement Composer { get; } = composer;
+    }
     private readonly Queue<(string Text, List<LocalAttachment> Files, string? IntentParent, string? Clarification)> _queuedMessages = new();
     private readonly Dictionary<string, CancellationTokenSource> _activeStreams = new(StringComparer.Ordinal);
     private readonly Dictionary<string, StringBuilder> _streamPartials = new(StringComparer.Ordinal);
@@ -196,6 +210,7 @@ public partial class ChatPaneControl : UserControl
         _failedDrafts.Clear();
         _pendingFiles.Clear();
         _followUpDrafts.Clear();
+        _replyFiles.Clear();
         _expandedOriginals.Clear();
         _expandedUsage.Clear();
         _expandedDownloads.Clear();
@@ -401,11 +416,14 @@ public partial class ChatPaneControl : UserControl
         foreach (var card in _htmlCards.Values)
             if (card.Parent is Panel parent) parent.Children.Remove(card);
         DisposeCards(keepHtml: true);
-        TranscriptHost.Children.Clear();
         bool intentMode = TopicMode;
+        // Leave the focused editor and all its ancestors mounted, including during IME composition.
+        var editing = intentMode ? TranscriptHost.Children.OfType<TopicRow>().FirstOrDefault(r => r.Composer.IsKeyboardFocusWithin) : null;
+        for (int i = TranscriptHost.Children.Count - 1; i >= 0; i--)
+            if (TranscriptHost.Children[i] != editing) TranscriptHost.Children.RemoveAt(i);
         ChatScroll.Padding = intentMode ? new Thickness(15, 8, 15, 8) : new Thickness(16, 10, 16, 16);
         ShowComposer(_topicOpen);
-        RenderTimeline(intentMode);
+        RenderTimeline(intentMode, editing);
         if (selection != null && _answers.TryGetValue(active.Key, out var restored))
         {
             restored.Restore(selection);
@@ -427,7 +445,7 @@ public partial class ChatPaneControl : UserControl
         Dispatcher.InvokeAsync(() => { if (view.IsLoaded) RefreshView(); });
     }
 
-    private void RenderTimeline(bool intentMode)
+    private void RenderTimeline(bool intentMode, TopicRow? editing)
     {
 
         if (_turns.Count == 0)
@@ -441,7 +459,7 @@ public partial class ChatPaneControl : UserControl
 
         RenderSetup(TranscriptHost);
         if (intentMode)
-            RenderIntentTimeline();
+            RenderIntentTimeline(editing);
         else
             RenderOriginalTimeline();
     }
@@ -732,7 +750,7 @@ public partial class ChatPaneControl : UserControl
         panel.Visibility = panel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void RenderIntentTimeline()
+    private void RenderIntentTimeline(TopicRow? editing)
     {
         var t = _app.Theme.Current;
         var dismissed = _app.Prefs.GetDismissedTurns();
@@ -747,7 +765,16 @@ public partial class ChatPaneControl : UserControl
             bool collapsed = _collapsedTopics.Contains(tid);
             bool showOriginal = _expandedOriginals.Contains(tid);
 
-            var topicGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            var topicGrid = editing?.Id == tid ? editing : new TopicRow(tid, BuildFollowUpComposer(tid)) { Margin = new Thickness(0, 0, 0, 12) };
+            var bodyStack = topicGrid.Body;
+            var answer = topicGrid.Answer;
+            if (topicGrid == editing)
+            {
+                topicGrid.ColumnDefinitions.Clear();
+                topicGrid.Children.RemoveRange(0, topicGrid.Children.Count - 1);
+                bodyStack.Children.RemoveAt(0);
+                answer.Children.RemoveRange(0, answer.Children.Count - 1);
+            }
             topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PaneLayout.TopicInset) });
             topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             topicGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PaneLayout.TopicInset) });
@@ -757,7 +784,7 @@ public partial class ChatPaneControl : UserControl
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(15, 36, 0, 4)
             };
-            topicGrid.Children.Add(rail);
+            topicGrid.Children.Insert(0, rail);
             var mark = new Border
             {
                 CornerRadius = new CornerRadius(13), Width = 25, Height = 25,
@@ -765,9 +792,7 @@ public partial class ChatPaneControl : UserControl
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(4, 8, 0, 0), IsHitTestVisible = false
             };
-            topicGrid.Children.Add(mark);
-
-            var bodyStack = new StackPanel();
+            topicGrid.Children.Insert(1, mark);
             var chipStack = new StackPanel();
             var chipCard = new Border
             {
@@ -829,9 +854,15 @@ public partial class ChatPaneControl : UserControl
             chipCard.RenderTransform = new TranslateTransform();
             mark.RenderTransform = new TranslateTransform();
             _headers.Add((topicGrid, chipCard, mark));
-            bodyStack.Children.Add(chipCard);
-            var answer = new StackPanel();
-            bodyStack.Children.Add(answer);
+            bodyStack.Children.Insert(0,chipCard);
+            if (topicGrid != editing)
+            {
+                bodyStack.Children.Add(answer);
+                answer.Children.Add(topicGrid.Composer);
+                Grid.SetColumn(bodyStack, 1);
+                topicGrid.Children.Add(bodyStack);
+            }
+            void BeforeComposer(UIElement item) => answer.Children.Insert(answer.Children.Count - 1, item);
 
             void PaintChip()
             {
@@ -869,28 +900,27 @@ public partial class ChatPaneControl : UserControl
 
             // Root turn failure or answer
             if (IntentTimelineGrouper.IsFailed(group.RootTurn))
-                answer.Children.Add(BuildFailureBar(group.RootTurn));
+                BeforeComposer(BuildFailureBar(group.RootTurn));
             else
-                answer.Children.Add(BuildAssistantArea(group.RootTurn, maxW, isFollowUp: false));
+                BeforeComposer(BuildAssistantArea(group.RootTurn, maxW, isFollowUp: false));
 
             // Follow-up turns under this topic
             foreach (var fu in group.FollowUps)
             {
                 if (fu["input"] is JsonObject)
-                    answer.Children.Add(BuildFollowUpRequest(fu, followUpFiles));
+                    BeforeComposer(BuildFollowUpRequest(fu, followUpFiles));
                 if (IntentTimelineGrouper.IsFailed(fu))
-                    answer.Children.Add(BuildFailureBar(fu));
+                    BeforeComposer(BuildFailureBar(fu));
                 else
-                    answer.Children.Add(BuildAssistantArea(fu, maxW, isFollowUp: true));
+                    BeforeComposer(BuildAssistantArea(fu, maxW, isFollowUp: true));
             }
 
             PaintChip();
-            answer.Children.Add(BuildFollowUpComposer(tid));
-
-            Grid.SetColumn(bodyStack, 1);
-            topicGrid.Children.Add(bodyStack);
-            TranscriptHost.Children.Add(topicGrid);
+            if (topicGrid == editing) editing = null;
+            else if (editing != null) TranscriptHost.Children.Insert(TranscriptHost.Children.IndexOf(editing), topicGrid);
+            else TranscriptHost.Children.Add(topicGrid);
         }
+        if (editing != null) TranscriptHost.Children.Remove(editing);
     }
 
     private double RequestLineHeight(double size) => _app.Prefs.RequestSpacing == 100 ? double.NaN :
@@ -991,33 +1021,78 @@ public partial class ChatPaneControl : UserControl
             else _followUpDrafts[parentTurnId] = box.Text;
         };
         TrackComposition(box);
-        box.PreviewKeyDown += async (sender, e) =>
+        var files = new StackPanel();
+        var content = new ReplyEditor();
+        content.Children.Add(files);
+        content.Children.Add(border);
+        content.Restore = () =>
         {
-            if (ShouldSubmit((TextBox)sender!, e.Key, Keyboard.Modifiers, e.IsRepeat))
+            if (box.Text.Length == 0) box.Text = _followUpDrafts.GetValueOrDefault(parentTurnId, "");
+            DrawFiles();
+        };
+        void DrawFiles()
+        {
+            files.Children.Clear();
+            if (!_replyFiles.TryGetValue(parentTurnId, out var pending)) return;
+            foreach (var file in pending)
             {
-                e.Handled = true;
-                var txt = box.Text.Trim();
-                if (!string.IsNullOrEmpty(txt))
-                {
-                    _followUpDrafts.Remove(parentTurnId);
-                    box.Clear();
-                    await SendMessageAsync(txt, parentTurnId);
-                }
+                var row = new DockPanel { Margin = new Thickness(4,2,4,0) };
+                var remove = new Button { Content = AppIcon.Get("close",14), ToolTip = "첨부 해제",
+                    Style = (Style)FindResource("PlainIconButtonStyle"), Width = 30, Height = 30 };
+                System.Windows.Automation.AutomationProperties.SetName(remove, file.Name + " 첨부 해제");
+                remove.Click += (_, _) => { pending.Remove(file); DrawFiles(); };
+                DockPanel.SetDock(remove, Dock.Right);
+                row.Children.Add(remove);
+                row.Children.Add(new TextBlock { Text = file.Name, TextTrimming = TextTrimming.CharacterEllipsis,
+                    ToolTip = file.Name + " · " + FormatBytes(file.EffectiveBytes), VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = ThemeManager.ToBrush(t.TextMain) });
+                files.Children.Add(row);
             }
-        };
-        sendBtn.Click += async (_, _) =>
+        }
+        var attach = new Button { Content = AppIcon.Get("add"), Width = 34, Height = 34, ToolTip = "첨부 추가",
+            Style = (Style)FindResource("PlainIconButtonStyle") };
+        System.Windows.Automation.AutomationProperties.SetName(attach, "후속 질문 첨부 추가");
+        var menu = new ContextMenu { PlacementTarget = attach, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        void Choice(string label, string icon, bool photo)
         {
-            var txt = box.Text.Trim();
-            if (string.IsNullOrEmpty(txt)) return;
-            _followUpDrafts.Remove(parentTurnId);
-            box.Clear();
-            await SendMessageAsync(txt, parentTurnId);
-        };
-
+            var option = new MenuItem { Header = label, Icon = AppIcon.Get(icon) };
+            option.Click += (_, _) =>
+            {
+                var paths = MediaHelper.PickFiles(photosOnly: photo);
+                if (!content.IsLoaded || !_turns.Any(turn => Str(turn,"turn_id") == parentTurnId)) return;
+                AddLocalFiles(paths, photo, parentTurnId);
+                DrawFiles();
+            };
+            menu.Items.Add(option);
+        }
+        Choice("사진·동영상", "photo", true);
+        Choice("모든 파일", "document", false);
+        attach.Click += (_, _) => menu.IsOpen = true;
+        DockPanel.SetDock(attach,Dock.Left);
+        dock.Children.Add(attach);
         dock.Children.Add(sendBtn);
         dock.Children.Add(input);
         border.Child = dock;
-        return border;
+        DrawFiles();
+
+        async Task Submit()
+        {
+            var txt = box.Text.Trim();
+            var outgoing = _replyFiles.GetValueOrDefault(parentTurnId) ?? new List<LocalAttachment>();
+            if (txt.Length == 0 && outgoing.Count == 0) return;
+            _replyFiles.Remove(parentTurnId);
+            box.Clear();
+            DrawFiles();
+            await SendDraftAsync(txt, parentTurnId, null, outgoing);
+        }
+        box.PreviewKeyDown += async (sender, e) =>
+        {
+            if (!ShouldSubmit((TextBox)sender!, e.Key, Keyboard.Modifiers, e.IsRepeat)) return;
+            e.Handled = true;
+            await Submit();
+        };
+        sendBtn.Click += async (_, _) => await Submit();
+        return content;
     }
 
     private UIElement BuildFailureBar(JsonObject turn)
@@ -1647,12 +1722,12 @@ public partial class ChatPaneControl : UserControl
         if (string.IsNullOrEmpty(text) && filesToSend.Count == 0) return;
 
         // Handle slash commands (/status, /usage)
-        if (text == "/status")
+        if (filesToSend.Count == 0 && text == "/status")
         {
             await ExecuteStatusCommandAsync();
             return;
         }
-        if (text == "/usage")
+        if (filesToSend.Count == 0 && text == "/usage")
         {
             await ExecuteUsageCommandAsync();
             return;
@@ -1706,7 +1781,7 @@ public partial class ChatPaneControl : UserControl
             bool isShared = session["shared"] is JsonObject;
             bool useSilent = isShared && _silentMode && replyToClarification is null;
             var payload = Obj(
-                "message", text,
+                "message", text.Length == 0 ? "첨부한 내용을 설명해 주세요." : text,
                 "async", true,
                 "plan_mode", mainDraft && !useSilent && _planMode);
             if (useSilent) payload["silent"] = true;
@@ -2109,14 +2184,14 @@ public partial class ChatPaneControl : UserControl
         AddLocalFiles(MediaHelper.PickFiles(photosOnly: false), asPhoto: false);
     }
 
-    private void AddLocalFiles(string[] paths, bool asPhoto)
+    private void AddLocalFiles(string[] paths, bool asPhoto, string? parent = null)
     {
         foreach (var path in paths)
         {
             try
             {
                 var att = MediaHelper.PrepareAttachment(path, asPhoto);
-                AddPreparedAttachment(att);
+                AddPreparedAttachment(att, parent);
             }
             catch (Exception ex)
             {
@@ -2125,16 +2200,20 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
-    internal void AddPreparedAttachment(LocalAttachment att)
+    internal void AddPreparedAttachment(LocalAttachment att, string? parent = null)
     {
-        long total = _pendingFiles.Sum(f => f.EffectiveBytes) + att.EffectiveBytes;
+        var destination = _pendingFiles;
+        if (parent != null && !_replyFiles.TryGetValue(parent, out destination))
+            destination = _replyFiles[parent] = new();
+        long total = destination.Sum(f => f.EffectiveBytes) + att.EffectiveBytes;
         if (total > ((long)_attachmentLimitMib << 20))
         {
             NoticeRequested?.Invoke($"메시지당 첨부 총용량은 {_attachmentLimitMib} MB입니다.");
             return;
         }
+        destination.Add(att);
+        if (parent != null) return;
         ShowComposer(true);
-        _pendingFiles.Add(att);
         RenderPendingFiles();
     }
 
@@ -2201,8 +2280,11 @@ public partial class ChatPaneControl : UserControl
     {
         if (parent is not null)
         {
-            if (!_followUpDrafts.TryAdd(parent, text)) return false;
+            if (_replyFiles.GetValueOrDefault(parent)?.Count > 0 || !_followUpDrafts.TryAdd(parent, text)) return false;
+            if (files.Count > 0) _replyFiles[parent] = files;
             RefreshView();
+            if (TranscriptHost.Children.OfType<TopicRow>().FirstOrDefault(row => row.Id == parent)?.Composer is ReplyEditor editor)
+                editor.Restore?.Invoke();
             return true;
         }
         if (PromptBox.Text.Length != 0 || _pendingFiles.Count != 0) return false;
@@ -2411,6 +2493,7 @@ public partial class ChatPaneControl : UserControl
     {
         Dispatcher.InvokeAsync(() =>
         {
+            if (TranscriptHost.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox { IsReadOnly: false }) return;
             if (_answers.Values.Any(a => a.IsMouseCaptureWithin || (a.IsKeyboardFocusWithin && !a.Selection.IsEmpty))) return;
             _followingEnd = true;
             ChatScroll.ScrollToEnd();

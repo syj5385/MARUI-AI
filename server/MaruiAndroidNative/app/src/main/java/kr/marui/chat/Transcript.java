@@ -391,7 +391,11 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             FirstSetup.bind(c, (LinearLayout) root, child(t, "setup"));
             return;
         }
-        IntentTimeline.reset((MessageLayout) root);
+        MessageLayout messageRow = (MessageLayout) root;
+        boolean keepEditor = !nested && timeline(t) && str(t,"turn_id").equals(messageRow.topicId)
+                && "completed".equals(str(t,"status")) && !RunWatcher.pending(t)
+                && str(t,"intent_parent").isEmpty() && root.findViewById(R.id.topicPrompt).hasFocus();
+        IntentTimeline.reset(messageRow, keepEditor);
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) root.getLayoutParams();
         margins.bottomMargin = a.theme.dp(6);
         if (!nested && (joined(t) || timeline(t) && IntentTimeline.hidden(c,t))) {

@@ -15,6 +15,7 @@ const intentTimeline = (() => {
   }
   // Drafts live only for this pane's lifetime. Never put unsent text in turn history.
   const drafts = new Map();
+  const replyFiles = new Map();
   function replyField(e) {
     const host = node("div","intent-reply");
     const field = node("textarea","intent-field");
@@ -26,6 +27,69 @@ const intentTimeline = (() => {
     field.setAttribute("aria-label", title(e)+"에 이어서 질문");
     const key = e.sid + ":" + e.id;
     field.value = drafts.get(key) || "";
+    const pending = () => replyFiles.get(key) || [];
+    const files = node("div","intent-files");
+    const picker = node("div","setting-picker");
+    const menu = node("div","setting-menu attachment-menu");
+    menu.hidden = true;
+    const add = window.actionIcon(button("pill-btn attach-pill","", () => {
+      if (sending) return;
+      menu.hidden = !menu.hidden;
+      add.setAttribute("aria-expanded", String(!menu.hidden));
+      menu.firstElementChild.disabled = !allowsImages();
+      if (!menu.hidden) menu.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
+    }),"add","첨부 추가");
+    add.setAttribute("aria-expanded","false");
+    picker.append(add,menu);
+    function closeMenu() {
+      menu.hidden = true;
+      add.setAttribute("aria-expanded","false");
+    }
+    picker.addEventListener("focusout", event => {
+      if (!picker.contains(event.relatedTarget)) closeMenu();
+    });
+    picker.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !menu.hidden) {
+        event.stopPropagation();
+        closeMenu();
+        add.focus({preventScroll:true});
+      }
+    });
+    for (const [id,kind] of [["attach-media","media"],["attach-file","text"]]) {
+      const option = el(id).cloneNode(true);
+      option.removeAttribute("id");
+      menu.append(option);
+      option.onclick = () => {
+        closeMenu();
+        const token = viewToken;
+        const input = el(kind === "media" ? "media-input" : "file-input").cloneNode();
+        input.removeAttribute("id");
+        input.onchange = () => void run(async () => {
+          const selectedFiles = Array.from(input.files);
+          if (!selectedFiles.length) return;
+          await refreshAttachmentLimit();
+          checkChatDraft(pending().concat(selectedFiles));
+          const prepared = [];
+          for (const file of selectedFiles) prepared.push(await prepareAttachment(file,kind));
+          if (token !== viewToken || selected?.session_id !== e.sid) return;
+          replyFiles.set(key,checkChatDraft(pending().concat(prepared)));
+          roots.get(e.id)?.drawFiles();
+        });
+        input.click();
+      };
+    }
+    e.drawFiles = () => {
+      files.replaceChildren();
+      for (const file of pending()) {
+        const remove = button("plain-button",file.name + " ×", () => {
+          replyFiles.set(key, pending().filter(f => f !== file));
+          e.drawFiles();
+        });
+        remove.setAttribute("aria-label",file.name + " 첨부 해제");
+        files.append(remove);
+      }
+      resize();
+    };
     const send = button("send-btn", "", submit);
     send.setAttribute("aria-label","후속 질문 보내기");
     send.append(svgIcon(["M12 20V4M5 11l7-7 7 7"],19));
@@ -47,7 +111,7 @@ const intentTimeline = (() => {
     // Preserve focus until click. Cancelling pointerdown also suppresses taps in WebKit.
     send.addEventListener("mousedown", event => event.preventDefault());
     function resize() {
-      send.disabled = !field.value.trim();
+      send.disabled = !field.value.trim() && !pending().length;
       if (field.clientWidth) {
         field.style.height = "auto";
         field.style.height = field.scrollHeight+"px";
@@ -55,7 +119,8 @@ const intentTimeline = (() => {
       }
     }
     function submit() {
-      const message = field.value.trim();
+      const outgoing = pending().slice();
+      const message = field.value.trim() || (outgoing.length ? "첨부한 내용을 설명해 주세요." : "");
       if (sending || !message || !enabled(selected) || selected?.session_id !== e.sid) return;
       const before = field.value;
       field.blur();
@@ -63,8 +128,14 @@ const intentTimeline = (() => {
       void run(async () => {
         send.disabled = true;
         try {
-          const sent = await sendMessage(message,{topicParent:e.id});
-          if (sent && drafts.get(key) === before) {
+          const sent = await sendMessage(message,{topicParent:e.id, topicFiles:outgoing});
+          if (sent) {
+            const remaining = pending().filter(f => !outgoing.includes(f));
+            if (remaining.length) replyFiles.set(key, remaining);
+            else replyFiles.delete(key);
+            roots.get(e.id)?.drawFiles();
+          }
+          if (sent && (drafts.get(key) || "") === before) {
             drafts.delete(key);
             const current = roots.get(e.id)?.ask.querySelector("textarea");
             if (current && current.value === before) {
@@ -99,7 +170,8 @@ const intentTimeline = (() => {
       resize();
       releaseSoon();
     });
-    host.append(field,send,thumb);
+    host.append(files,picker,field,send,thumb);
+    e.drawFiles();
     e.resize = resize;
     requestAnimationFrame(resize);
     return host;
@@ -603,10 +675,11 @@ const intentTimeline = (() => {
     const e = roots.get(id);
     if (!e) return;
     drafts.delete(e.sid+":"+e.id);
+    replyFiles.delete(e.sid+":"+e.id);
     restore(e);
     roots.delete(id);
   }
-  function clear() { roots.clear(); closeSheet(false); sync(); }
+  function clear(keepComposer) { roots.clear(); if (!keepComposer) closeSheet(false); sync(); }
   function init() {
     const viewport = el("history");
     const size = new ResizeObserver(([entry]) => {

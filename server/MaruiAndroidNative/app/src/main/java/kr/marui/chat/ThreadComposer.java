@@ -222,14 +222,37 @@ final class ThreadComposer {
         field.setTextColor(t.textMain);
         field.setContentDescription(title+"에 이어서 질문");
         field.setTextSize(t.font);
-        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(32000)});
+        if (!field.hasFocus()) field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(32000)});
         String text = draft.replies.getOrDefault(id,"");
         if (!text.contentEquals(field.getText())) {
             field.setText(text);
             field.setSelection(text.length());
         }
+        ImageButton add = host.findViewById(R.id.topicAttach);
+        add.setColorFilter(t.textMain);
+        add.setTag(R.id.topicAttach,id);
+        add.setOnClickListener(v -> c.attachments.toggle(v,id));
+        var pending = draft.filesFor(id);
+        LinearLayout files = host.findViewById(R.id.topicFiles);
+        files.removeAllViews();
+        files.setVisibility(pending.isEmpty() ? View.GONE : View.VISIBLE);
+        for (var file : pending) {
+            String name = Json.str(file,"name");
+            TextView chip = new TextView(c.a);
+            chip.setText(name + "   ×");
+            chip.setTextColor(t.textMain);
+            chip.setBackground(t.shape(t.bgSubtle, 12, false));
+            chip.setPadding(t.dp(10),t.dp(8),t.dp(10),t.dp(8));
+            chip.setContentDescription(name + " 첨부 해제");
+            chip.setOnClickListener(v -> {
+                pending.remove(file);
+                int index = c.transcript.find(id);
+                if (draft == c.draft && index >= 0) c.transcript.notifyItemChanged(index);
+            });
+            files.addView(chip);
+        }
         Runnable refresh = () -> {
-            boolean ready = !field.getText().toString().trim().isEmpty();
+            boolean ready = !field.getText().toString().trim().isEmpty() || !pending.isEmpty();
             send.setEnabled(ready);
             send.setBackground(t.shape(ready?t.primary:t.primarySoft,22,false));
             send.setColorFilter(ready?t.primaryContrast:t.approvalEmphasis);
@@ -254,7 +277,7 @@ final class ThreadComposer {
         send.setVisibility(View.VISIBLE);
         send.setOnClickListener(v -> {
             String question = field.getText().toString().trim();
-            if (question.isEmpty() || draft!=c.draft) return;
+            if ((question.isEmpty() && pending.isEmpty()) || draft!=c.draft) return;
             dismissKeyboard();
             send.clearFocus();
             c.submit(false,question,null,id);

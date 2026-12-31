@@ -20,6 +20,10 @@ final class Chat {
         String text = "", reason = "", idempotency, createKey, signature;
         int widgetId;
         final Map<String,String> replies = new HashMap<>();
+        final Map<String,ArrayList<JSONObject>> replyFiles = new HashMap<>();
+        ArrayList<JSONObject> filesFor(String topic) {
+            return topic.isEmpty() ? files : replyFiles.computeIfAbsent(topic, unused -> new ArrayList<>());
+        }
         boolean firstRequest, selectedModel;
         JSONObject model;
         boolean plan;
@@ -477,7 +481,7 @@ final class Chat {
                 !topics.enabled() && !commandsOnly && lines > 1 && note.length() > 0 ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.attach).setEnabled(!sending);
         attachments.update();
-        prompt.setEnabled(!sending && !loading);
+        prompt.setEnabled(!loading && (!sending || prompt.hasFocus()));
         boolean stop = stopMode(active);
         send.setImageResource(stop ? R.drawable.ic_stop : R.drawable.ic_send);
         send.setContentDescription(
@@ -485,7 +489,7 @@ final class Chat {
                         ? "응답 중지"
                         : collapsed ? "입력창 열기" : command ? "명령어 실행" : "보내기");
         send.setEnabled(
-                prompt.isEnabled()
+                prompt.isEnabled() && !sending
                         && (command
                                 || collapsed
                                 || stop
@@ -693,13 +697,15 @@ final class Chat {
         if (str(current, "status").equals("unavailable")) return;
         Draft d = draft;
         String message = reply == null ? prompt.getText().toString().trim() : reply;
-        JSONArray files = reply == null ? new JSONArray(d.files) : new JSONArray();
+        var outgoing = previous == null && (reply == null || follow)
+                ? new ArrayList<>(d.filesFor(intentParent)) : new ArrayList<JSONObject>();
+        JSONArray files = new JSONArray(outgoing);
         if (message.isEmpty() && files.length() == 0) return;
         if (d.model == null) {
             a.notice("사용 가능한 모델을 확인하세요.");
             return;
         }
-        if (files.length() > 0 && !a.media.fits(Media.bytes(d.files))) return;
+        if (files.length() > 0 && !a.media.fits(Media.bytes(outgoing))) return;
         for (JSONObject f : rows(files))
             if (f.has("frames") && !d.model.optBoolean("image_input")) {
                 a.notice("이미지 입력을 지원하는 모델을 선택하세요.");
@@ -718,7 +724,7 @@ final class Chat {
                         + "|"
                         + str(d.model, "id")
                         + "|"
-                        + (follow ? 0 : d.files.hashCode())
+                        + outgoing.hashCode()
                         + "|"
                         + previous;
         if (!signature.equals(d.signature)) {
@@ -815,12 +821,16 @@ final class Chat {
                     status("");
                     d.signature = null;
                     d.firstRequest = false;
+                    boolean unchanged = prompt.getText().toString().trim().equals(message);
                     if (follow) {
-                        topics.accepted(intentParent, message);
+                        if (previous == null) {
+                            d.filesFor(intentParent).removeAll(outgoing);
+                            topics.accepted(intentParent, message);
+                        }
                     } else if (reply == null) {
-                        prompt.setText("");
+                        if (unchanged) prompt.setText("");
                         prompt.setHint(sample("promptPlaceholders"));
-                        d.files.clear();
+                        d.files.removeAll(outgoing);
                         files();
                     }
                     {
@@ -835,8 +845,9 @@ final class Chat {
                         queue();
                         if (!turn.optBoolean("human_only")) watch(str(turn, "turn_id"));
                     }
-                    if ((!keep || topics.enabled()) && reply == null) collapse(true);
-                    else if (keep) prompt.requestFocus();
+                    if ((!keep || topics.enabled()) && reply == null && unchanged
+                            && !(view.findFocus() instanceof ChatPrompt editor && editor != prompt)) collapse(true);
+                    else if (keep && view.findFocus() == null) prompt.requestFocus();
                     if (!follow) bottom();
                     controls();
                     a.refresh();

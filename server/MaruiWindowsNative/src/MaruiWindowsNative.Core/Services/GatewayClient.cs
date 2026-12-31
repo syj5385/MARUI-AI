@@ -303,6 +303,8 @@ public sealed partial class GatewayClient : IDisposable
         {
             if (item.JpegFrames is { Count: > 0 })
                 lengths.AddRange(item.JpegFrames.Select(f => (long)f.Length));
+            else if (item.Bytes is { } bytes)
+                lengths.Add(bytes.Length);
             else if (!string.IsNullOrEmpty(item.FilePath))
                 lengths.Add(item.SizeBytes);
         }

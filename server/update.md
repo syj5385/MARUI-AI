@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Thread attachments and editor focus
+
+- The web, Android and Windows timeline reply fields have an attachment menu and independent attachment drafts. A reply uses the existing chat upload API and retains its parent. File-only messages use the same prompt as a new topic.
+- Background response updates preserve the active editor and selection. No changes to model instructions, execution permissions or Gateway storage.
+- Synthetic tests cover thread isolation, attachment removal, retries, selection and history. Physical keyboard composition and native system file pickers still need device checks.
+
 ### Session pins, line spacing, mouse wheels and tool approvals
 
 - All clients post an explicit boolean to /v1/sessions/{session_id}/pin with the existing session edit checks. Older servers can use PATCH after a missing or unsupported route. A 403 is never retried. Synthetic sessions covered cookie clients, origin rejection, membership, shared conversations and unpinning. The reported bare HTTP 403 could not be reproduced on the local Gateway.

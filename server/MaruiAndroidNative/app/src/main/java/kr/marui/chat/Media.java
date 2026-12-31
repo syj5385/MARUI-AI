@@ -26,6 +26,7 @@ final class Media {
     static final int FILE = 14, PHOTO = 15, SAVE = 16;
     final MainActivity a;
     Chat.Draft destination;
+    private String destinationTopic = "";
     Chat target;
     String saving;
     static final int MAX_BYTES = 500 << 20;
@@ -308,7 +309,10 @@ final class Media {
         return data;
     }
 
-    void pick(Chat chat, boolean photo) {
+    void pick(Chat chat, boolean photo) { pick(chat, photo, ""); }
+
+    void pick(Chat chat, boolean photo, String topic) {
+        destinationTopic = topic;
         target = chat;
         destination = chat.draft;
         Intent i =
@@ -368,6 +372,8 @@ final class Media {
         }
         if (destination == null || target == null) return;
         Chat.Draft draft = destination;
+        String parent = destinationTopic;
+        var pending = draft.filesFor(parent);
         Chat chat = target;
         destination = null;
         List<Uri> uris = new ArrayList<>();
@@ -375,7 +381,7 @@ final class Media {
         if (clip != null)
             for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
         else if (data.getData() != null) uris.add(data.getData());
-        final long available = ((long) limit() << 20) - bytes(draft.files);
+        final long available = ((long) limit() << 20) - bytes(pending);
         a.notice("첨부를 준비하는 중…");
         a.run(
                 () -> {
@@ -389,9 +395,12 @@ final class Media {
                     return files;
                 },
                 files -> {
-                    if (!fits(bytes(draft.files) + bytes(files))) return;
-                    draft.files.addAll(files);
-                    if (chat.draft == draft) {
+                    if (!fits(bytes(pending) + bytes(files))) return;
+                    pending.addAll(files);
+                    if (chat.draft == draft && !parent.isEmpty()) {
+                        int index = chat.transcript.find(parent);
+                        if (index >= 0) chat.transcript.notifyItemChanged(index);
+                    } else if (chat.draft == draft) {
                         chat.collapse(false);
                         chat.files();
                     }

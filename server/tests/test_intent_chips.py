@@ -23,11 +23,15 @@ async def test_optional_chip_uses_existing_call(server, monkeypatch, channel):
     assert "intent_chip" not in await send()
     root = await send(show_intent=True)
     assert root["intent_chip"] == chip
-    follow = await send(show_intent=True, intent_parent=root["turn_id"])
+    follow = await send(show_intent=True, intent_parent=root["turn_id"],
+                        attachments=[{"kind":"text","name":"thread.txt","text":"follow-up only"}])
     assert follow["intent_parent"] == root["turn_id"]
     assert calls == [False, True, False]
     page = (await server.get(path+"/history", headers=KEY)).json()["data"]
     assert "topic" not in page[0]
+    assert page[-1]["intent_parent"] == root["turn_id"]
+    assert [f["name"] for f in page[-1]["input"]["attachments"]] == ["thread.txt"]
+    assert not page[-2]["input"].get("attachments")
     assert "topic" not in await send()
     assert calls == [False, True, False, False]
     assert page[-2]["intent_chip"] == chip and page[-1]["input"]["content"] == "ping"
