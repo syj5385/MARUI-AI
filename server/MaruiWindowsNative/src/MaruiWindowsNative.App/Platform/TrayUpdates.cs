@@ -18,7 +18,7 @@ internal sealed class TrayUpdates(App app) : IDisposable
     private Check? _last;
     private bool _busy;
     private Task<WindowsUpdate?>? _check;
-    private GatewayClient? _source;
+    private readonly GitHubReleases _releases = new();
     private DateTimeOffset _retry;
     private string Folder => Path.Combine(app.Prefs.RootDirectory,"updates");
     private string Cache => Path.Combine(Folder,"check.json");
@@ -45,31 +45,30 @@ internal sealed class TrayUpdates(App app) : IDisposable
         app.Tray.UpdateRequested += Manual;
     }
 
-    internal void RefreshBadge() => app.Tray.UpdateBadge(_last?.Origin == app.Gateway.Origin && _last.Latest > _installed);
+    private void RefreshBadge() => app.Tray.UpdateBadge(_last?.Origin == GitHubReleases.Repository && _last.Latest > _installed);
 
     private async void Tick(object? sender, EventArgs e)
     {
         var now = DateTimeOffset.UtcNow;
         if (_busy || _check is { IsCompleted:false } || now < _retry ||
-            (_last?.Origin == app.Gateway.Origin && !WindowsUpdate.Due(now,_last.At))) return;
+            (_last?.Origin == GitHubReleases.Repository && !WindowsUpdate.Due(now,_last.At))) return;
         try { await CheckAsync(); }
         catch { _retry = now.AddMinutes(15); }
     }
 
     private Task<WindowsUpdate?> CheckAsync()
     {
-        if (_check is { IsCompleted:false } && _source == app.Gateway) return _check;
-        _source = app.Gateway;
-        return _check = Fetch(_source);
+        if (_check is { IsCompleted:false }) return _check;
+        return _check = Fetch();
     }
 
-    private async Task<WindowsUpdate?> Fetch(GatewayClient client)
+    private async Task<WindowsUpdate?> Fetch()
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         limit.CancelAfter(TimeSpan.FromSeconds(20));
-        var release = await client.CheckWindowsUpdateAsync(limit.Token);
-        if (client != app.Gateway || _stop.IsCancellationRequested) throw new OperationCanceledException();
-        _last = new(client.Origin,DateTimeOffset.UtcNow,release?.Version);
+        var release = await _releases.CheckAsync(limit.Token);
+        _stop.Token.ThrowIfCancellationRequested();
+        _last = new(GitHubReleases.Repository,DateTimeOffset.UtcNow,release?.Version);
         RefreshBadge();
         try { File.WriteAllText(Cache,JsonSerializer.Serialize(_last)); } catch (IOException) { }
         return release;
@@ -91,19 +90,18 @@ internal sealed class TrayUpdates(App app) : IDisposable
         progress.Closed += (_,_) => { cancelled=true; limit.Cancel(); };
         try
         {
-            var client = app.Gateway;
             progress.Show();
             var release = await CheckAsync().WaitAsync(limit.Token);
             progress.Hide();
             if (release == null || release.Version <= _installed)
             {
-                MaruiDialog.Show(release == null ? "서버에 게시된 Windows 버전이 없습니다." :
+                MaruiDialog.Show(release == null ? "GitHub Releases에 게시된 Windows 버전이 없습니다." :
                     $"현재 최신 버전입니다. ({_installed.ToString(3)})",progress.Title);
                 return;
             }
             if (MaruiDialog.Show($"현재 {_installed.ToString(3)}  →  새 버전 {release.Version}\n\n{release.Notes}\n\n설치 후 앱이 다시 시작됩니다. 업데이트할까요?",
                 progress.Title,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
-            if (app.HasUpdateBlocker || client != app.Gateway)
+            if (app.HasUpdateBlocker)
             {
                 MaruiDialog.Show("진행 중인 대화와 작성 중인 초안을 정리한 뒤 다시 시도하세요.",progress.Title);
                 return;
@@ -113,12 +111,12 @@ internal sealed class TrayUpdates(App app) : IDisposable
             label.Text="다운로드 중 · 0%";
             progress.Show();
             limit.CancelAfter(TimeSpan.FromMinutes(10));
-            await client.DownloadWindowsUpdateAsync(release,file,new Progress<int>(p=>label.Text=$"다운로드 중 · {p}%"),limit.Token);
+            await _releases.DownloadAsync(release,file,new Progress<int>(p=>label.Text=$"다운로드 중 · {p}%"),limit.Token);
             limit.Token.ThrowIfCancellationRequested();
-            if (app.HasUpdateBlocker || client != app.Gateway)
+            if (app.HasUpdateBlocker)
             {
                 progress.Hide();
-                MaruiDialog.Show("다운로드 중 연결이나 대화가 변경돼 설치를 중단했습니다.", progress.Title);
+                MaruiDialog.Show("다운로드 중 대화가 변경돼 설치를 중단했습니다.", progress.Title);
                 return;
             }
             var start = new ProcessStartInfo(file) { UseShellExecute=false,WorkingDirectory=Folder };
@@ -133,7 +131,7 @@ internal sealed class TrayUpdates(App app) : IDisposable
         catch (Exception)
         {
             if (!_stop.IsCancellationRequested)
-                MaruiDialog.Show("업데이트를 완료하지 못했습니다. 서버 연결, 파일 검증 또는 진행 중인 작업을 확인한 뒤 다시 시도하세요.",progress.Title);
+                MaruiDialog.Show("업데이트를 완료하지 못했습니다. GitHub 연결, 파일 검증 또는 진행 중인 작업을 확인한 뒤 다시 시도하세요.",progress.Title);
         }
         finally
         {

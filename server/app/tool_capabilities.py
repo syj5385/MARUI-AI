@@ -46,14 +46,14 @@ FILES = {
 }
 MEMORY = {
     "gateway.memory.list": "Optional folder path ending / and offset -> items with path and revision or kind=folder. Follow next_offset when present.",
-    "gateway.memory.mkdir": "path -> status, path. Create an empty folder with parents. Requires a folder grant.",
+    "gateway.memory.mkdir": "path -> status, path. Create an empty folder with parents. Requires skill trust or a folder grant.",
     "gateway.memory.delete": "path, expected_revision from list/read -> deleted status. Explicit user request only. Single file, no folder deletion.",
     "gateway.memory.read": "path, optional character offset and expected_revision -> content (4096 chars), revision, next_offset or null.",
     "gateway.memory.append": "path, content (include your own newline), optional expected_revision -> status, revision. Existing document only.",
     "gateway.memory.create": "path, content -> status, revision. Creates missing parents. Include YAML description front matter under knowledge/. Never overwrites.",
     "gateway.memory.update": "path, content (full Markdown), expected_revision from read -> status, revision. Reload on conflict.",
 }
-SDK.update({k: v + " Private general chat only. Requires administrator grant per tool version, operation and exact .md path or recursive folder ending / such as meetings/. No secrets. One write per path per job or card action." for k,v in MEMORY.items()})
+SDK.update({k: v + " Private general chat only. Trusted skills can list, read, mkdir, create and append in general memory folders. Otherwise use administrator path grants. Update and delete require independent chat consent. Skill edits reset approvals. No secrets. One write per path per job or card action." for k,v in MEMORY.items()})
 SDK.update(FILES)
 SDK.update(SQLITE)
 GENERAL=GENERAL.union(MEMORY,STATE,FILES,SQLITE,{"gateway.ai.infer"})

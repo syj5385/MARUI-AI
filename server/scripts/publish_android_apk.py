@@ -278,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Mark this release as optional instead of mandatory (default is mandatory).",
     )
     parser.add_argument("--notes", type=str, default="", help="Release notes shown in the update dialog.")
+    parser.add_argument("--manifest-out", type=Path, help="Write the verified public release metadata.")
     parser.add_argument("--notes-file", type=Path, default=None, help="UTF-8 text file containing release notes.")
     parser.add_argument(
         "--dest",
@@ -382,6 +383,8 @@ def main(argv: list[str] | None = None) -> int:
             prune_old=not args.keep_old,
         )
 
+    if args.manifest_out:
+        args.manifest_out.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
     return 0
 

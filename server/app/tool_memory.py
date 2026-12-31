@@ -2,7 +2,7 @@
 import json
 import os
 
-from . import document_files as md, document_metadata, document_ops, skill_files, tool_history
+from . import memory_policy, document_files as md, document_metadata, document_ops, skill_files, tool_history
 from .memory_core import MemoryError
 from .sheets_mcp_client import SheetsMcpError
 from .store import digest, encoded
@@ -23,7 +23,7 @@ def validate_path(root, path):
 
 
 def granted(paths, path):
-    return any(path == grant or (grant.endswith("/") and path.startswith(grant)) for grant in paths)
+    return paths is None or any(path == grant or (grant.endswith("/") and path.startswith(grant)) for grant in paths)
 
 
 def listing(root, paths, args):
@@ -34,6 +34,17 @@ def listing(root, paths, args):
         require(isinstance(prefix, str) and prefix.endswith("/") and granted(paths, prefix), "memory_access_denied")
         md.directory(root, prefix)
         paths = [prefix]
+    if paths is None:
+        paths = []
+        if root.exists():
+            for item in root.iterdir():
+                if not item.is_dir():
+                    continue
+                try:
+                    md.directory(root, item.name)
+                except MemoryError:
+                    continue
+                paths.append(item.name + "/")
     names = set()
     for grant in paths:
         if not grant.endswith("/"):
@@ -71,13 +82,18 @@ def listing(root, paths, args):
 
 async def settings(db, owner, catalog, change=None):
     from .tool_capabilities import MEMORY
+    row = await db.one("SELECT * FROM memory_grants WHERE owner_id=?", (owner,))
+    policies = json.loads(row["policies"]) if row else {}
+    skills = {}
     tools = {}
     for script in tool_history.scripts(owner, catalog["skills"]):
         ops = sorted(set(script.entry.get("operations", [])) & MEMORY.keys())
         if ops:
-            tools[script.tool_id] = dict(tool_id=script.tool_id, version=script.version,
+            sid = script.skill["id"]
+            if sid not in skills:
+                skills[sid] = memory_policy.policy(script.skill, policies)
+            tools[script.tool_id] = dict(tool_id=script.tool_id, version=script.version, skill_id=sid,
                 name=script.skill["name"] + " · " + script.name, operations=ops)
-    row = await db.one("SELECT * FROM memory_grants WHERE owner_id=?", (owner,))
     revision = row["revision"] if row else 0
     grants = json.loads(row["body"]) if row else []
     if change is not None:
@@ -97,47 +113,83 @@ async def settings(db, owner, catalog, change=None):
                     and all(op in tool["operations"] for op in ops) and len(set(ops)) == len(ops))
             require("gateway.memory.mkdir" not in ops or g["path"].endswith("/"))
             seen.add(pair)
-        revision += 1
-        await db.run("INSERT OR REPLACE INTO memory_grants VALUES(?,?,?)", (owner, revision, encoded(grants)))
-    return dict(tools=list(tools.values()), grants=grants, revision=revision)
+        previous = json.loads(row["body"]) if row else []
+        if previous != grants:
+            # A wider path grant must not inherit an old scoped approval.
+            for sid, policy in list(policies.items()):
+                if not policy.get("trusted") and not policy.get("review"):
+                    del policies[sid]
+        if "policy" in change:
+            memory_policy.configure(skills, policies, change["policy"])
+        await memory_policy.store(db, owner, revision, grants, policies)
+        return await settings(db, owner, catalog)
+    return dict(tools=list(tools.values()), grants=grants, revision=revision, skills=list(skills.values()))
 
 
-async def apply(db, job, op, args):
+async def apply(db, job, op, args, *, runtime=None):
+    answers = {}
     try:
-        async with db.tx():
-            return await execute(db, job, op, args)
+        while True:
+            try:
+                async with db.tx():
+                    if runtime is not None:
+                        fresh = await db.one("SELECT * FROM tool_jobs WHERE job_id=? AND finished IS NULL AND cancel=0",
+                                             (job["job_id"],))
+                        require(fresh, "cancelled")
+                        await runtime.check(fresh)
+                        job = fresh
+                    return await execute(db, job, op, args, answers, runtime)
+            except memory_policy.Review as review:
+                answers[review.token] = await memory_policy.ask(runtime, job, review)
     except MemoryError as exc:
         raise SheetsMcpError(exc.code) from None
     except (OSError, UnicodeError):
         raise SheetsMcpError("memory_unavailable") from None
 
 
-async def execute(db, job, op, args):
+async def execute(db, job, op, args, answers, runtime):
     owner, tid, version = job["owner_id"], job["tool_id"], job["version"]
     denied = "memory_access_denied"
     request = job["request_id"]
-    require(job["channel"] == "general" and not request.startswith(("scheduled:", "live:")), denied)
-    row = await db.one("""SELECT g.body FROM memory_grants g JOIN clients c USING(owner_id)
+    from .approvals import scheduled_turn
+    require(job["channel"] == "general" and not request.startswith(("scheduled:", "phone:", "live:"))
+            and not await scheduled_turn(db, owner, job.get("turn_id")), denied)
+    row = await db.one("""SELECT g.* FROM memory_grants g JOIN clients c USING(owner_id)
         JOIN sessions s USING(owner_id) WHERE g.owner_id=? AND c.enabled AND s.session_id=?
         AND NOT s.archived AND NOT EXISTS(SELECT 1 FROM friendships WHERE shared_session_id=s.session_id)""",
         (owner, job["session_id"]))
     require(row, denied)
     script = tool_history.target(owner, await skill_files.load(db, owner), tid)
     require(script and script.version == version and op in script.entry.get("operations", []), denied)
-    paths = [g["path"] for g in json.loads(row["body"]) if g["tool_id"] == tid
-             and g["version"] == version and op in g["operations"]]
-    require(paths, denied)
+    skill = memory_policy.policy(script.skill, json.loads(row["policies"]))
+    require(all(key[2:4] == (skill["stamp"], row["revision"]) for key in answers), "approval_changed")
+    paths = None
+    if not skill["trusted"] and not skill["review"]:
+        paths = [g["path"] for g in json.loads(row["body"]) if g["tool_id"] == tid
+                 and g["version"] == version and op in g["operations"]]
+        require(paths, denied)
+
+    async def authorize():
+        await memory_policy.authorize(db, job, row, skill, op, args.get("path"), answers, runtime)
+
     root = db.general_context.scope(owner)
     if op == "gateway.memory.list":
+        await authorize()
         return listing(root, paths, args)
     path = args.get("path")
     require(isinstance(path, str) and path, denied)
     if op == "gateway.memory.mkdir":
         require(set(args) == {"path"})
         require(granted(paths, path.removesuffix("/") + "/"), denied)
+        await authorize()
         return md.mkdir(db, root, path)
     require(not path.endswith("/") and granted(paths, path), denied)
     validate_path(root, path)
+    if op not in memory_policy.WRITE:
+        await authorize()
+    elif skill["review"]:
+        # Do not expose existence or revision of a target before renewed trust.
+        await memory_policy.authorize(db, job, row, skill, "trust", path, answers, runtime)
     before = md.read(root, path)
     revision = md.revision(before)
     if op == "gateway.memory.read":
@@ -179,6 +231,9 @@ async def execute(db, job, op, args):
         # Never let legacy metadata normalization turn an append grant into a rewrite.
         require(document_metadata.prepare(path, before + content, before).startswith(before),
                 "invalid_document_metadata")
+    if op in memory_policy.WRITE:
+        require(revision == change["expected_revision"], "memory_version_conflict")
+        await authorize()
     result = await document_ops.apply(db, owner, [change], "skill", tid, allowed={path})
     receipt = result["files"][0]
     await db.run("INSERT INTO memory_receipts VALUES(?,?,?,?)", (owner, marker, fingerprint, encoded(receipt)))

@@ -130,6 +130,7 @@ public partial class ChatPaneControl
                 Foreground = ThemeManager.ToBrush(_app.Theme.Current.TextMuted), VerticalAlignment = VerticalAlignment.Center });
             if (job["result"] is not null)
                 row.Children.Add(MaruiDialog.Button("결과 보기", () => MaruiDialog.Show(Str(job, "result"), "실행 결과")));
+            if (Str(job["question"],"kind") == "memory_consent") continue;
             if (job["question"] is JsonObject question)
                 row.Children.Add(MaruiDialog.Button("추가 정보 입력", () =>
                 {
@@ -158,6 +159,67 @@ public partial class ChatPaneControl
             host.Children.Add(row);
             var files = Rows(job, "files");
             if (files.Count > 0) AddDownloads(host, files, "job:" + Str(job, "job_id"));
+        }
+    }
+
+    private bool _pollingConsent;
+    private string _consentIds = "";
+
+    private async Task PollMemoryConsent()
+    {
+        var sid = CurrentSessionId;
+        if (_pollingConsent || !IsVisible || string.IsNullOrEmpty(sid) || _currentSession?["shared"] is not null) return;
+        var gateway = _app.Gateway;
+        _pollingConsent = true;
+        try
+        {
+            var data = await gateway.GetAsync($"{GatewayClient.SessionsPath}/{sid}/tool-jobs?memory_only=true");
+            if (sid == CurrentSessionId && gateway == _app.Gateway) ShowMemoryConsent(Rows(data, "jobs"));
+        }
+        catch (Exception) { /* Existing cards remain actionable during a transient disconnect. */ }
+        finally { _pollingConsent = false; }
+    }
+
+    private void ShowMemoryConsent(IEnumerable<JsonObject> jobs)
+    {
+        var pending = jobs.Where(j => Str(j["question"], "kind") == "memory_consent").ToList();
+        var ids = string.Join(",", pending.Select(j => Str(j["question"], "id")));
+        if (_consentIds == ids) return;
+        _consentIds = ids;
+        ConsentList.Children.Clear();
+        ConsentScroll.Visibility = pending.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var sid = CurrentSessionId;
+        var gateway = _app.Gateway;
+        foreach (var job in pending)
+        {
+            var question = Child(job, "question");
+            var box = new StackPanel();
+            var card = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(12), Child = box };
+            card.SetResourceReference(BackgroundProperty, "BgSubtleBrush");
+            box.Children.Add(new TextBlock { Text = Str(question, "question"), TextWrapping = TextWrapping.Wrap });
+            var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            box.Children.Add(buttons);
+            foreach (var choice in Strings(question, "choices"))
+            {
+                buttons.Children.Add(MaruiDialog.Button(choice, async () =>
+                {
+                    if (sid != CurrentSessionId || gateway != _app.Gateway || !buttons.IsEnabled) return;
+                    buttons.IsEnabled = false;
+                    try
+                    {
+                        await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sid}/tool-jobs/{Str(job,"job_id")}/answer",
+                            Obj("id", question["id"], "choice", choice));
+                        card.Visibility = Visibility.Collapsed;
+                        await PollMemoryConsent();
+                    }
+                    catch (Exception ex)
+                    {
+                        buttons.IsEnabled = true;
+                        NoticeRequested?.Invoke("승인 결과를 확인하세요. " + ex.Message);
+                    }
+                }));
+            }
+            ConsentList.Children.Add(card);
         }
     }
 

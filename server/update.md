@@ -4,6 +4,18 @@
 
 ## 2026-12-31 (KST)
 
+### Native updates from GitHub Releases
+
+- Fixed the macOS Bash 3.2 empty-array failure in PR #99 by passing the installer directory directly to the metadata signer. The release workflow now attaches separate Android and signed Windows manifests, including on joint releases.
+- Android prefers GitHub and retains the Gateway fallback. Windows checks GitHub only. Removed Windows Gateway publication and update routes. Existing Windows users need a one-time manual installation. No model instructions, tools or personal guidance changed.
+- Checked release argument handling, API selection, fallback and integrity tests, Android debug builds and Windows cross-compilation. Production publication, on-device installation and Windows restart remain unverified.
+
+### Trusted skill access to memory documents
+
+- Added opt-in trust for an entire installed skill. Its declared list, read, mkdir, create and append operations can use ordinary memory folders. Existing scoped grants remain limited. User instructions and protected paths are unchanged.
+- Added separate update and delete prompts to web, Android and Windows chat. Each supports one-time consent, saved consent or cancellation. Skill edits clear permissions, including when earlier code is restored. Updated SYSTEM.md, SDK descriptions, developer guidance and guides.
+- Exercised synthetic card submission, cancellation, repeated decisions, key isolation and edited skills without production data.
+
 - Fix Windows card theme payloads, preserve active form focus during transcript refresh and provide an isolated date picker fallback. Improve chat input outlines across all eleven Windows themes. Tested inline and expanded synthetic forms in Chromium. The reported card and Windows WebView2 runtime remain unverified.
 
 - Add opt-in Windows tray updates with signed Gateway manifests, six-hour background checks and a NEW badge. Keep keyboard focus after sending in threads. Select text across Android answer paragraphs and tables with touch or a mouse.

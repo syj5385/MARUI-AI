@@ -33,7 +33,7 @@ from . import intent_chips
 from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
 from . import skill_review, skill_versions, skill_format, skill_edits, skill_history, session_skills
 from . import media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
-from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language, android_updates, windows_updates, image_thumbs
+from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language, android_updates, image_thumbs
 from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
 from .attachments import CHAT_MEDIA_TYPE, CHAT_METADATA_LIMIT, ATTACHMENT_BODY_LIMIT, Attachment, image_reference, reply_reference
@@ -1673,10 +1673,19 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return {"accepted":True}
 
     @app.get("/v1/sessions/{session_id}/tool-jobs")
-    async def session_jobs(session_id: str, who=Owner):
+    async def session_jobs(session_id: str, memory_only: bool = False, who=Owner):
         owner = who["owner_id"]
         async with db.lock:
             await session_row(owner,session_id)
+            if memory_only:
+                pending = []
+                for jid, (prompt, answer) in list(db.tool_runtime.questions.items()):
+                    if prompt.get("kind") != "memory_consent" or answer.done() or prompt["expires"] <= time.time():
+                        continue
+                    if await db.one("""SELECT 1 FROM tool_jobs WHERE job_id=? AND owner_id=? AND session_id=?
+                            AND finished IS NULL AND cancel=0""", (jid, owner, session_id)):
+                        pending.append(dict(job_id=jid, question=prompt))
+                return JSONResponse({"jobs":pending},headers={"Cache-Control":"no-store"})
             rows = await db.all("""SELECT *,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE owner_id=? AND session_id=?
                 AND ((request_id NOT LIKE 'scheduled:%' AND request_id NOT LIKE 'live:%' AND background) OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
                 (owner,session_id))
@@ -2729,19 +2738,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get("/health")
     async def health():
         return {"status": "ok"}
-
-    @app.get("/v1/windows/update", include_in_schema=False)
-    async def windows_update_info():
-        release = windows_updates.release(db.path)
-        return JSONResponse(release[0] if release else {"available": False}, headers={"Cache-Control":"no-store"})
-
-    @app.get("/v1/windows/update/installer", include_in_schema=False)
-    async def windows_installer():
-        release = windows_updates.release(db.path)
-        if not release:
-            raise ApiError("windows_release_not_found", 404)
-        return FileResponse(release[1], media_type="application/octet-stream", filename=release[1].name,
-                            headers={"Cache-Control":"no-store"})
 
     @app.get(android_updates.UPDATE_INFO_PATH, include_in_schema=False)
     async def android_update_info():

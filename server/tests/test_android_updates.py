@@ -47,6 +47,7 @@ async def test_android_update_absent_and_publish_flow(server, tmp_path):
     rc = publish_android_apk.main(
         [
             str(source_apk),
+            "--manifest-out",str(tmp_path / "android-update.json"),
             "--version-code",
             "53",
             "--version-name",
@@ -60,6 +61,9 @@ async def test_android_update_absent_and_publish_flow(server, tmp_path):
     assert rc == 0
 
     expected_sha = hashlib.sha256(apk_bytes).hexdigest()
+    manifest = json.loads((tmp_path/"android-update.json").read_text())
+    assert manifest == json.loads((release_dir/"release.json").read_text())
+    assert manifest["sha256"] == expected_sha
 
     # Unauthenticated check & download (before login)
     info = await server.get(INFO_URL)

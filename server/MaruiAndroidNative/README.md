@@ -62,7 +62,7 @@ Scroll down in 메신저형 or 타임라인형 to slide the top bar out of view.
 - **캘린더 및 예약 실행 내역**: 캘린더 상단 `+` 왼쪽의 표시 항목 아이콘 버튼에서 체크박스 다이얼로그로 `개인 일정`·`도구 예약`을 선택하고, 하단 날짜별 카드에서 `전체`·`개인 일정`·`도구 예약` 필터와 카드별 수정·일시정지·삭제·지금 실행을 바로 조작합니다. 예약 실행 내역은 우측 상단에서 `모두 읽음`·`전체 삭제`를 실행하고, 개별 둥근 카드를 오른쪽에서 왼쪽으로 스와이프해 삭제합니다.
 - 대화 목록은 채팅창과 같은 `bgBase` 배경을 사용하고, `+ 새 대화 시작` 버튼은 채움 없이 테마 기본 색 테두리만 표시합니다. 별도 `현재 대화` 섹션 없이 현재 열어둔 대화를 `일반 세션` 최상단에 강조 배경·좌측 포인트 바·`열림` 배지로 표시하며, `...` 메뉴 버튼 배경은 투명하게 유지됩니다. 대화 삭제나 설정 진입 후 닫기·뒤로 가기를 눌러도 대화 목록 창이 그대로 유지됩니다.
 - 상단 바의 **개선 요구!!** 말풍선을 제거하고 **설정 → 지원 및 피드백 → 개선 요구사항**(및 고양이 아이콘 길게 누르기)으로 옮겼습니다.
-- **자체 강제 업데이트**: 앱 실행 시 로그인 전·후와 무관하게 서버(`/v1/android/update`)에서 최신 버전을 확인하며, 설정 최하단 버전 표시를 눌러 수동으로도 확인할 수 있습니다. 최신 버전이 있으면 강제 업데이트 창에서 변경 내역을 안내하고, APK를 내려받아 SHA-256 무결성을 검증한 뒤 시스템 패키지 설치기를 실행합니다. 최초 1회 '이 출처 허용' 권한 설정 후 앱으로 돌아오면 자동으로 설치 화면을 이어갑니다.
+- Android checks [GitHub Releases](https://github.com/syj5385/MARUI-AI/releases) at startup and when you tap the app version in Settings. It selects the newest stable release with `android-update.json` and downloads the APK from the same tag. If the public feed is unavailable, rate-limited or missing Android metadata, it checks the Gateway. An interrupted GitHub download can use the Gateway APK only if it matches the original size, SHA-256, package, version code and pinned signing certificate. Invalid metadata, a TLS verification failure or a digest or signer mismatch stops the update. The existing minimum version and mandatory update policy still apply.
 - 대화 목록의 중복 로그아웃 버튼을 제거하고 설정 첫 화면 최하단 왼쪽의 빨간 텍스트 버튼과 오른쪽 회색 버전 표시(`v1.0.0`), 그리고 최하단 저작권·개발자 정보로 정리했습니다.
 - 설정 → 화면 → 일반 옵션에 실시간 글자 크기 미리보기 카드를 추가하고, 알림 설정은 토글 변경 즉시 저장되며 `이 기기에서 앱 알림 받기` 토글이 실제 수신 상태와 동기화됩니다.
 - Gateway SDK 화면에 실시간 검색과 위아래 여백이 확보된 네임스페이스 Pill 필터를 추가했습니다.
@@ -389,3 +389,8 @@ Each scheduled run may choose up to five calls from all tools currently eligible
 ## Hardware keyboards and answer selection
 
 In a chat or a thread, press Enter on a hardware keyboard to send and keep typing. Use Shift+Enter for a line break. Drag with the left mouse button to select part of one answer, or long-press a word and drag a handle on a touchscreen. Extend the selection across paragraphs and table cells. Use **복사** or Ctrl+C. Copied table columns use tabs and rows use line breaks. A regular finger swipe or mouse wheel scrolls. Tap a link to open it.
+
+
+### Memory approvals
+
+In private chat, review the skill and target path before choosing 이번만 허용, 항상 승인 or 취소. Update and delete have separate decisions. Always applies to that operation across the skill's permitted files until revoked or the skill changes. A changed skill requires renewed trust. Use /keys → 도구 연결 관리 to review or revoke permissions.

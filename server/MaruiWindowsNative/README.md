@@ -116,7 +116,7 @@ Click a text field to edit it in place. A date field can open an in-card calenda
 
 ## 설치 파일과 자동 버전
 
-Right-click the Windows tray icon and choose **업데이트** to check now. The app checks the connected Gateway quietly every six hours, beginning on the first timer tick if due. **NEW** stays visible when a newer release is available. Review the version and notes and confirm before downloading and restarting. Finish active chats and clear or send drafts first. The first version with this menu requires a manual install from GitHub Releases. No forced updates.
+Right-click the Windows tray icon and choose **업데이트** to check now. The app checks GitHub Releases directly every six hours, beginning on the first timer tick if due. **NEW** stays visible when a newer release is available. Review the version and notes and confirm before downloading and restarting. Finish active chats and clear or send drafts first. Install the first GitHub-enabled Windows version manually from [Releases](https://github.com/syj5385/MARUI-AI/releases). The app uses the latest stable release containing `windows-update.json` and the matching EXE. If GitHub is unavailable, try again later. Windows has no Gateway update path. No forced updates.
 
 [GitHub Releases](https://github.com/syj5385/MARUI-AI/releases)에서 제목에 Windows가 포함된 최신 릴리스의 `MaruiWindowsNative-Setup-X.Y.Z.exe`를 받습니다. 같은 이름의 `.exe.sha256` 파일로 무결성을 확인할 수 있습니다.
 
@@ -164,3 +164,8 @@ iscc installer/MaruiWindowsNative.iss
 ```
 
 GitHub Actions(`.github/workflows/pr-check.yml`, `.github/workflows/windows-build.yml`)의 `windows-latest` 러너에서도 동일한 테스트·빌드·설치 `.exe` 아티팩트 생성을 자동으로 검증합니다.
+
+
+### Memory approvals
+
+In private chat, review the skill and target path before choosing 이번만 허용, 항상 승인 or 취소. Update and delete have separate decisions. Always applies to that operation across the skill's permitted files until revoked or the skill changes. A changed skill requires renewed trust. Use /keys → 도구 연결 관리 to review or revoke permissions.

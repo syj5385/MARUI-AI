@@ -99,6 +99,11 @@ public class AppUpdaterTest {
         }
 
         @Override
+        void verifyApk(android.content.pm.PackageManager pm,File file,long code) {
+            assertEquals(999,code);
+        }
+
+        @Override
         JSONObject androidUpdateInfo() {
             return info;
         }

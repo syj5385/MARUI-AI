@@ -8,9 +8,19 @@ async function verify(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 550 }, serviceWorkers: "block" });
   page.setDefaultTimeout(5000);
   const pins = [];
+  let memoryAnswer;
   const session = { session_id: "demo", name: "예제", chat_style: "intent", backend: "codex" };
   await page.route("**/*", route => {
     const url = new URL(route.request().url()).pathname;
+    if (url === "/v1/sessions/demo/tool-jobs") {
+      return route.fulfill({json:{jobs: memoryAnswer ? [] : [{job_id:"memory",turn_id:"test",name:"회의록",
+        status:"running",created:"2026-12-31T08:30:00Z",question:{id:"one",kind:"memory_consent",
+          question:"기억문서 삭제 승인", choices:["이번만 허용","항상 승인","취소"]}}]}});
+    }
+    if (url === "/v1/sessions/demo/tool-jobs/memory/answer") {
+      memoryAnswer = route.request().postDataJSON();
+      return route.fulfill({json:{accepted:true}});
+    }
     if (url === "/v1/settings/memory/search-folders") {
       const {path, enabled} = route.request().postDataJSON();
       assert.equal(path, "meetings/");
@@ -76,6 +86,14 @@ async function verify(browser, width) {
     renderHistoryPage([{ turn_id: "test", status: "completed", input: { content: "계정 연결" },
       message: { content: "보안 입력", attachments: [attachment] } }], selected.session_id);
   });
+  await page.evaluate(()=>changeJobSession("demo"));
+  const consent=page.locator(".memory-consent");
+  await consent.waitFor();
+  assert.deepEqual(await consent.locator("button").allTextContents(),["이번만 허용","항상 승인","취소"]);
+  await consent.getByRole("button",{name:"취소",exact:true}).click();
+  await consent.waitFor({state:"detached"});
+  assert.equal(memoryAnswer.choice,"취소");
+  assert.equal(memoryAnswer.id,"one");
   await page.getByText("보안 입력 열기", { exact: true }).click();
   const mode = page.locator(".secure-delivery .dropdown-trigger").nth(1);
   await mode.click();
