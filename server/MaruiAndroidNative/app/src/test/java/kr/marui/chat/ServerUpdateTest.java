@@ -767,7 +767,7 @@ public class ServerUpdateTest {
         layoutChat();
         View row = chat.history.findViewByPosition(1);
         LinearLayout pin = row.findViewById(R.id.intentHeader);
-        LinearLayout card = (LinearLayout)pin.getChildAt(0);
+        LinearLayout card = (LinearLayout)pin.getChildAt(1);
         ViewGroup tags = (ViewGroup)((ViewGroup)card.getChildAt(0)).getChildAt(3);
         assertEquals(2, tags.getChildCount());
         assertEquals("#1월", ((android.widget.TextView)tags.getChildAt(0)).getText().toString());

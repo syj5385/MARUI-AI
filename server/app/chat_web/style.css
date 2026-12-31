@@ -3537,16 +3537,23 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 }
 /* User request and its answer share one sticky boundary. */
 .intent-group {
+  --axis: 1.05rem;
+  --intent-end: .95rem;
+  --intent-inset: calc(var(--axis) + 1.25rem);
   --intent-divider: color-mix(in srgb, var(--primary) 32%, var(--bg-base));
   position:relative; padding-bottom:1.5rem; min-width:0;
 }
-.intent-group:not(.intent-follow) { padding-inline:1.05rem; }
+.intent-group:not(.intent-follow) { padding-inline-end:var(--axis); }
+.intent-group::before, .intent-pin::after {
+  content:""; position:absolute; left:calc(var(--axis) - 1px); top:2.32rem;
+  bottom:0; width:2px; background:black; pointer-events:none;
+}
 .intent-pin { position:sticky; top:var(--visible-bar, 0px); z-index:2; background:var(--bg-base); padding:.1167rem 0 .35rem; }
 .intent-card {
   border:1px solid black; border-radius:1rem; background:var(--chip-bg); overflow-wrap:anywhere;
 }
 .intent-group:not(.intent-follow) > .intent-pin .intent-card {
-  position:relative; padding:.25rem .95rem;
+  position:relative; margin-inline-start:var(--intent-inset); padding:.25rem var(--intent-end);
   max-height:70dvh; overflow-y:auto;
   --secondary-soft-readable:var(--chip-detail);
   --approval-action:var(--chip-action);
@@ -3573,6 +3580,15 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-chevron svg { width:1.12rem; height:1.12rem; stroke:currentColor; stroke-width:2.4; fill:none; }
 .intent-group .intent-tools[hidden] { display:none; }
 .intent-title:focus-visible,.intent-chevron:focus-visible { outline:2px solid var(--primary); outline-offset:-1px; }
+.intent-group .intent-mark {
+  position:absolute; left:var(--axis); transform:translateX(-50%); top:.69rem;
+  display:grid; place-items:center; width:1.48rem; height:1.48rem;
+  border:0; border-radius:50%; box-shadow:none; background:var(--primary); color:var(--primary-contrast);
+}
+.intent-mark svg { stroke-width:2.5; }
+.intent-group.is-folded > .intent-pin .intent-mark {
+  background:var(--bg-surface); color:var(--approval-action); box-shadow:inset 0 0 0 2px var(--primary);
+}
 #messages > .intent-group:not([hidden]):not(:has(~ :not([hidden]))) { min-height:calc(var(--intent-room,0px) - var(--bar-room)); box-sizing:border-box; }
 .intent-tools { display:flex; justify-content:flex-end; }
 .intent-actions { display:flex; gap:.2rem; flex-wrap:wrap; justify-content:flex-end; }
@@ -3594,17 +3610,17 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .intent-original .message.user {border:0; border-radius:0; background:none; box-shadow:none; margin:0; width:100%; max-width:none; padding:.25rem 0 0;}
 /* Follow-up labels, copy controls and recovery buttons stay below the sticky chip. */
 .intent-answer .message.assistant { padding-inline:0; }
-.intent-answer { isolation:isolate; padding-top:.45rem; min-width:0; }
+.intent-answer { isolation:isolate; padding:.45rem 0 0 var(--intent-inset); min-width:0; }
 .intent-group.is-folded {padding-bottom:1rem}
 .intent-follow { padding:0; }
-.intent-follow .intent-line {display:none}
+.intent-follow::before,.intent-follow .intent-line,.intent-follow .intent-pin::after {display:none}
 .intent-follow .intent-pin {position:static}
 .intent-follow .intent-card {background:none;border:0}
 .intent-follow .intent-original {display:block;max-height:none;overflow:visible}
 .intent-follow .intent-answer {padding:0}
 .intent-group [hidden]:is(.intent-answer,.intent-original) {display:none}
 @media(max-width:600px){
-  .intent-group:not(.intent-follow) > .intent-pin .intent-card {padding-inline:.78rem}
+  .intent-group {--intent-end:.78rem}
   .intent-group button.intent-title {font-size:1rem;gap:.4rem}
   .intent-time,.intent-words span {font-size:.75rem}
   .intent-group.is-folded {padding-bottom:.75rem}
@@ -3668,6 +3684,8 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 }
 .intent-reply .send-btn {width:36px;height:36px}
 .intent-reply .send-btn:disabled {background:var(--primary-soft);color:var(--approval-emphasis);opacity:1}
+.intent-group.is-folded::before {display:none}
+.intent-group.is-folded > .intent-pin::after {bottom:-.75rem}
 #messages > .intent-group.is-folded:not([hidden]):not(:has(~ :not([hidden]))) {min-height:0}
 .intent-group .intent-original,.intent-group .intent-original .message.user,
 .intent-group .intent-original .content,.intent-group .intent-original .content * {
@@ -3677,9 +3695,9 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
   font-size:calc(.94rem * 2 / 3);
 }
 .intent-follow .intent-tools {display:none}
-.intent-group.intent-follow > .intent-pin .intent-title {display:none}
+.intent-group.intent-follow > .intent-pin :is(.intent-title,.intent-mark) {display:none}
 .intent-follow .intent-original {
-  border:0; margin:0; padding:0;
+  border:0; border-inline-start:3px solid var(--primary); margin:0; padding-inline:.6rem 0;
 }
 .intent-follow .intent-original .message.user {padding:.1rem 0 .25rem; box-sizing:border-box}
 .intent-follow .message.user header {gap:.4rem; margin:0; min-height:2rem}

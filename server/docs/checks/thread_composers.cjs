@@ -72,23 +72,30 @@ async function check(browser, width) {
       for (const {id} of chatTheme.presets) {
         chatTheme.set(id);
         const box=card.getBoundingClientRect(), bounds=group.getBoundingClientRect();
-        const inset=1.05*parseFloat(getComputedStyle(document.documentElement).fontSize);
-        if (Math.abs(box.left-bounds.left-inset)>1 || Math.abs(bounds.right-box.right-inset)>1 ||
-            group.querySelector(".intent-mark") || getComputedStyle(group,"::before").content!=="none" ||
-            getComputedStyle(group.querySelector(".intent-pin"),"::after").content!=="none")
+        const rem=parseFloat(getComputedStyle(document.documentElement).fontSize);
+        const marker=group.querySelector(".intent-mark").getBoundingClientRect();
+        if (Math.abs(box.left-bounds.left-2.3*rem)>1 || Math.abs(bounds.right-box.right-1.05*rem)>1 ||
+            Math.abs(marker.left+marker.width/2-bounds.left-1.05*rem)>1 || marker.right>=box.left ||
+            getComputedStyle(group,"::before").width!=="2px" ||
+            getComputedStyle(group.querySelector(".intent-pin"),"::after").width!=="2px")
           throw Error(id+" unexpected timeline gutter");
         for (const selector of [".message.assistant .content", ".intent-follow .message.user .content", ".intent-follow .message.assistant .content"]) {
           if (!group.querySelector(selector)) throw Error(selector+" missing "+Array.from(group.querySelectorAll(".content"), c=>c.parentElement.className));
           const rect=group.querySelector(selector).getBoundingClientRect();
-          if (Math.abs(rect.left-box.left)>1 || Math.abs(rect.right-box.right)>1)
+          const indent=selector.includes(".user") ? .6*rem+3 : 0;
+          if (Math.abs(rect.left-box.left-indent)>1 || Math.abs(rect.right-box.right)>1)
             throw Error(id+" misaligned "+selector+" "+JSON.stringify({rect,box}));
         }
       }
     });
     const title=root.locator(".intent-title").first(), answer=root.locator(".intent-answer").first();
+    const mark=root.locator(".intent-mark path").first();
+    assert.equal(await mark.getAttribute("d"),"M5 12h14");
     await title.click();
     assert(!await answer.isVisible());
+    assert.equal(await mark.getAttribute("d"),"M5 12h14M12 5v14");
     await title.click();
+    assert.equal(await mark.getAttribute("d"),"M5 12h14");
     assert(await answer.isVisible());
     assert.deepEqual(errors,[]);
     await page.close();
@@ -210,8 +217,8 @@ async function check(browser, width) {
       if(getComputedStyle(title).color!=="rgb(0, 0, 0)") return false;
       const black="rgb(0, 0, 0)";
       if(getComputedStyle(card).borderColor!==black || getComputedStyle(card).borderWidth!=="1px" ||
-         getComputedStyle(card.closest(".intent-group"),"::before").content!=="none" ||
-         getComputedStyle(card.closest(".intent-pin"),"::after").content!=="none") return false;
+         getComputedStyle(card.closest(".intent-group"),"::before").backgroundColor!==black ||
+         getComputedStyle(card.closest(".intent-pin"),"::after").backgroundColor!==black) return false;
       colors.add(getComputedStyle(card).backgroundColor);
     }
     chatTheme.set("pure-white");
@@ -230,8 +237,9 @@ async function check(browser, width) {
   });
   assert(await page.evaluate(()=>{
     const pane=el("history").getBoundingClientRect(), card=document.querySelector(".intent-card").getBoundingClientRect();
-    return !document.querySelector(".intent-mark") && pane.left<card.left && card.right<pane.right;
-  }), "chip should have no marker");
+    const mark=document.querySelector(".intent-mark").getBoundingClientRect();
+    return pane.left<=mark.left && mark.right<card.left && card.right<pane.right;
+  }), "marker should sit before the chip");
   assert(gap>0 && gap<=14, "chip gap "+gap);
   await checkDrawer();
   await page.goBack();
@@ -253,7 +261,7 @@ async function check(browser, width) {
   }
   await toggleBoth();
   assert.equal(await page.locator(".intent-group.is-folded").count(),2);
-  assert.equal(await page.locator(".intent-mark").count(),0);
+  assert.equal(await page.locator(".intent-mark:visible").count(),2);
   await toggleBoth();
 
   const reply = page.locator("[data-intent-id=a] .intent-reply").first();
@@ -414,7 +422,7 @@ async function check(browser, width) {
   assert(await follow.evaluate(e=>{
     const question=e.querySelector(".intent-original");
     const user=question.querySelector(".message.user");
-    return getComputedStyle(question).borderLeftWidth==="0px" &&
+    return getComputedStyle(question).borderLeftWidth==="3px" &&
       getComputedStyle(e).borderLeftWidth==="0px" &&
       getComputedStyle(user).backgroundColor==="rgba(0, 0, 0, 0)" &&
       parseFloat(getComputedStyle(user.querySelector(".content")).fontWeight)>=600 &&
@@ -588,7 +596,7 @@ async function check(browser, width) {
   await click('[data-intent-id="middle"] .intent-delete');
   const root=page.locator('[data-intent-id="base"]');
   await root.locator(".intent-follow").waitFor();
-  assert.equal(await root.locator(".intent-mark").count(),0);
+  assert.equal(await root.locator(".intent-mark:visible").count(),1);
   await click(".intent-undo");
   await page.locator('[data-intent-id="middle"]').waitFor();
   // A mobile browser may enlarge paragraphs independently of the chat font controls.

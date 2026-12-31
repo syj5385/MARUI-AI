@@ -414,6 +414,7 @@ const intentTimeline = (() => {
       e.answer.prepend(log);
     }
     renderTags(e.tags, e.chip?.keywords || []);
+    e.mark.replaceChildren(svgIcon([e.folded ? "M5 12h14M12 5v14" : "M5 12h14"],18));
     e.arrow.setAttribute("d", e.open ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7");
     e.chevron.setAttribute("aria-expanded", String(e.open));
     e.chevron.setAttribute("aria-label", label + (e.open ? " 사용자 원문 접기" : " 사용자 원문 펼치기"));
@@ -528,6 +529,8 @@ const intentTimeline = (() => {
     const pin = e.pin = node("div","intent-pin");
     const card = node("div","intent-card");
     const line = node("div","intent-line");
+    const mark = e.mark = node("span","intent-mark");
+    mark.setAttribute("aria-hidden","true");
     e.toggle = button("intent-title", "", () => toggle(e,"folded"));
     e.label = node("b");
     const arrow = svgIcon([""]);
@@ -563,7 +566,7 @@ const intentTimeline = (() => {
     line.append(summaryWithTags(e.toggle,e.tags),e.time,e.chevron);
     e.original = node("div","intent-original");
     card.append(line,e.original,tools);
-    pin.append(card);
+    pin.append(mark,card);
     e.answer = node("div","intent-answer");
     e.ask = replyField(e);
     e.children = node("div","intent-children");

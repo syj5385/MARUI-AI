@@ -77,9 +77,9 @@ public class PaneLayoutTests
         Assert.Equal(expected, PaneLayout.OverlayWidth(width, height));
 
     [Theory]
-    [InlineData(368, true, 100, 336)]
-    [InlineData(368, true, 80, 268.8)]
-    [InlineData(1200, true, 100, 744)]
+    [InlineData(368, true, 100, 316)]
+    [InlineData(368, true, 80, 252.8)]
+    [InlineData(1200, true, 100, 724)]
     [InlineData(1200, false, 80, 620.8)]
     [InlineData(0, true, 100, 0)]
     public void CardWidthUsesTheVisibleColumnAfterBothGutters(double available, bool topic, int percent, double expected)

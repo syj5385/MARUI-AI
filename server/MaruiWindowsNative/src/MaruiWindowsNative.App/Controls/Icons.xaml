@@ -91,6 +91,16 @@
             <Path Data="M5,15 L12,8 L19,15" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}" Fill="Transparent" StrokeThickness="2.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
         </Canvas>
     </Viewbox>
+    <Viewbox x:Key="Icon_intent_plus" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M5,12 H19 M12,5 V19" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}" Fill="Transparent" StrokeThickness="2.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        </Canvas>
+    </Viewbox>
+    <Viewbox x:Key="Icon_intent_minus" x:Shared="False" Width="20" Height="20">
+        <Canvas Width="24" Height="24">
+            <Path Data="M5,12 H19" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}" Fill="Transparent" StrokeThickness="2.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        </Canvas>
+    </Viewbox>
     <Viewbox x:Key="Icon_copy" x:Shared="False" Width="20" Height="20">
         <Canvas Width="24" Height="24">
             <Path Data="M9 9h12v12H9zM5 15H3V3h12v2" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}" Fill="Transparent" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
