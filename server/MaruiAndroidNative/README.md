@@ -244,7 +244,7 @@ Select **+** in **설정 → 지원 및 피드백 → 개선 요구사항** and 
 
 ## 빌드와 실행
 
-이 폴더를 Android Studio에서 연다. JDK 17, Android SDK 35, Build Tools 35.0.0을 사용한다. Android 8.0(API 26) 이상이 대상이다. 최초 빌드의 의존성 및 Robolectric 테스트 이미지 다운로드에는 인터넷 연결이 필요하다.
+이 폴더를 Android Studio에서 연다. JDK 17, Android SDK 35, Build Tools 35.0.0을 사용한다. Android 8.0(API 26) 이상이 대상이다. 최초 빌드의 의존성 및 Robolectric 테스트 이미지 다운로드에는 인터넷 연결이 필요하다. Robolectric 화면 테스트는 시작 시 실제 릴리스를 조회하지 않는다. 업데이트 동작은 AppUpdaterTest에서 별도 응답으로 검증한다.
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
