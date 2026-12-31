@@ -500,7 +500,7 @@ final class Settings {
 
     void memoryContent(Page p) {
         LinearLayout topCard = p.cardList();
-        p.cardRow(topCard, "기억문서", () -> documents("/v1/settings/memory"));
+        p.cardRow(topCard, "개인화 Rule", () -> documents("/v1/settings/memory"));
         p.cardRow(
                 topCard,
                 "도구 승인과 외부 기억 권한",
@@ -576,7 +576,7 @@ final class Settings {
     }
 
     void documents(String root) {
-        Page p = new Page(a, "기억문서");
+        Page p = new Page(a, "개인화 Rule");
         p.load(
                 () -> api.get(root + "/documents"),
                 data -> {

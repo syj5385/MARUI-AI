@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Rename the memory menu to 개인화 Rule. Group vault entries into individual cards. Shared improvements now use title cards with edit and delete actions.
+
 - Open supported request attachments in a full-screen viewer. Use bold, underlined filenames 10% larger than the original text.
 
 - Match filenames inside expanded intent chips to the original text size. Hide the model note below the composer in shared chats.

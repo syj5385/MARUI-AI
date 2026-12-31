@@ -19,13 +19,13 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=white-accent-1">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=chip-viewer-1">
+  <link rel="stylesheet" href="/conversions/style.css?v=settings-board-1">
   <script src="/conversions/theme.js?v=tag-palette-1"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
   <script defer src="/conversions/intent.js?v=scroll-bar-1"></script>
-  <script defer src="/conversions/app.js?v=chip-viewer-1"></script>
+  <script defer src="/conversions/app.js?v=settings-board-1"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
@@ -250,17 +250,14 @@
     <header class="dialog-head">
       <button class="plain-icon" id="improvement-back" data-action-icon="back" aria-label="대화로 돌아가기" title="대화로 돌아가기"></button>
       <h2 id="improvement-title">개선 요구사항</h2>
+      <button type="button" class="plain-icon" id="improvement-new" data-action-icon="add" aria-label="개선 요구 작성" title="개선 요구 작성"></button>
       <button class="plain-icon" id="improvement-reload" data-action-icon="reload" aria-label="목록 새로고침" title="목록 새로고침"></button>
     </header>
     <div class="decision-body" id="improvement-scroll">
-      <div class="improvement-meta"><span>모든 Gateway 키에 공개</span><span>최신순</span></div>
       <ol id="improvement-list"></ol>
       <p id="improvement-status" role="status"></p>
       <button type="button" class="plain-button" id="improvement-more" hidden>더 보기</button>
     </div>
-    <footer class="decision-actions">
-      <button id="improvement-new" type="button">개선 요구 작성</button>
-    </footer>
   </dialog>
 
   <dialog id="improvement-editor" class="decision-dialog improvement-page" aria-labelledby="improvement-heading">
@@ -268,8 +265,10 @@
     <form id="improvement-form" class="decision-form">
       <div class="decision-body">
         <p id="improvement-warning">모든 Gateway 키 사용자가 볼 수 있습니다. 개인정보나 키는 적지 마세요.</p>
-        <label for="improvement-input">개선할 점</label>
-        <textarea id="improvement-input" maxlength="1000" rows="6" autofocus required aria-describedby="improvement-warning"
+        <label for="improvement-subject">제목</label>
+        <input id="improvement-subject" maxlength="50" placeholder="제목을 입력하세요 (최대 50자)" required autofocus>
+        <label for="improvement-input">내용</label>
+        <textarea id="improvement-input" maxlength="1000" rows="6" required aria-describedby="improvement-warning"
           placeholder="어떤 점이 불편했나요? 어떻게 바뀌면 좋을까요?"></textarea>
         <div class="improvement-count" id="improvement-count"></div>
       </div>
@@ -847,7 +846,7 @@
         <p id="general-settings-status" class="feedback" role="status" hidden></p>
         <section id="general-memory-section" class="card memory-section" aria-labelledby="general-memory-heading">
           <div class="editor-label-row">
-            <h3 id="general-memory-heading" class="common-section-title">기억문서<button data-topic-help="여러 대화에서 사용할 사실과 결정은 knowledge/에 주제별로, 날짜별 일지는 memory/에 보관합니다. 업무별 선호는 preferences/, 절차는 instructions/에 기록합니다. instructions/, preferences/, knowledge/ 문서 첫머리의 두 --- 사이에 description을 1~150자로 적으세요. 용도와 적용 범위만 적고 개인정보와 비밀값은 제외하세요. 날짜별 일지는 자동 기억 선택에서 제외됩니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 공통 선호는 USER.md에서 편집합니다. 계획 승인 전에 저장한 내용도 유지됩니다." type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="기억문서 도움말" data-setting-help="대화에서 사용할 파일을 선택해 내용을 보고 편집합니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 선호는 USER.md에서 편집합니다. MEMORY.md에는 장기기억을, memory 폴더에는 날짜별 일지를 보관합니다. 대화에서 하위 폴더의 Markdown도 만들고 편집·삭제할 수 있습니다. 계획 승인 전에 저장한 내용도 유지됩니다.">?</button></h3>
+            <h3 id="general-memory-heading" class="common-section-title">개인화 Rule<button data-topic-help="여러 대화에서 사용할 사실과 결정은 knowledge/에 주제별로, 날짜별 일지는 memory/에 보관합니다. 업무별 선호는 preferences/, 절차는 instructions/에 기록합니다. instructions/, preferences/, knowledge/ 문서 첫머리의 두 --- 사이에 description을 1~150자로 적으세요. 용도와 적용 범위만 적고 개인정보와 비밀값은 제외하세요. 날짜별 일지는 자동 기억 선택에서 제외됩니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 공통 선호는 USER.md에서 편집합니다. 계획 승인 전에 저장한 내용도 유지됩니다." type="button" class="plain-icon setting-help" aria-haspopup="dialog" aria-label="기억문서 도움말" data-setting-help="대화에서 사용할 파일을 선택해 내용을 보고 편집합니다. 이름과 역할은 IDENTITY.md, 성격과 말투는 SOUL.md, 호칭과 선호는 USER.md에서 편집합니다. MEMORY.md에는 장기기억을, memory 폴더에는 날짜별 일지를 보관합니다. 대화에서 하위 폴더의 Markdown도 만들고 편집·삭제할 수 있습니다. 계획 승인 전에 저장한 내용도 유지됩니다.">?</button></h3>
           </div>
           <div class="default-model-field">
             <label for="memory-write-language" class="section-label">새 기억 저장 언어</label>
