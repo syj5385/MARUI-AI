@@ -8,7 +8,7 @@
 
 Web, Android and Windows now align request chips, follow-ups and replies at the former line position. The vertical lines and plus/minus indicators are gone. Select the summary to toggle replies or the arrow to read the original request.
 
-Chromium passed the layout check across five viewport sizes and all theme presets. Ten intent chip tests passed. Native builds and device checks were unavailable locally. The change affects presentation only. Agent instructions and tool descriptions remain unchanged.
+Chromium passed the layout check across five viewport sizes and all theme presets. Ten intent chip tests passed. Android unit tests, build and lint passed in CI. The Windows view test now checks that the follow-up has no vertical border and aligns with the chip. Device checks were unavailable locally. The change affects presentation only. Agent instructions and tool descriptions remain unchanged.
 
 ### Claude 모델 버전 선택
 
