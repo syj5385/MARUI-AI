@@ -217,6 +217,8 @@ async def isolated(runtime, owner, payload, wheels, timeout=15, probe=None,guard
                         operation=state["operation"]
                         sequence+=1
                         value=await probe(operation["operation"],operation["arguments"])
+                        if operation["operation"] == "gateway.runtime" and isinstance(value,dict) and "memory_mib" in value:
+                            value["memory_mib"] = state.get("memory_mib", 256)
                         await runtime.api("POST",path+"/send",{"sequence":sequence,"value":{"ok":True,"value":value}})
                 if status=="ready" and not sent:
                     await runtime.api("POST",path+"/send",{"sequence":0,"value":payload})

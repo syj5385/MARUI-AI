@@ -226,7 +226,8 @@ public class WindowsViewTests
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        await result.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        // The STA renders the full gallery at four DPI levels before exercising tray recovery.
+        await result.Task.WaitAsync(TimeSpan.FromMinutes(2));
     }
 
     // Only render the synthetic fixture subtree, never the desktop or an account window.

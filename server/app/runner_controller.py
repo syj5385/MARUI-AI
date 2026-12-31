@@ -402,6 +402,7 @@ class Controller:
             or type(policy.get("restart", 0)) is not int or policy.get("restart", 0) < 0
             or type(policy.get("ubuntu",True)) is not bool
             or type(policy.get("tool_root", False)) is not bool
+            or type(policy.get("tool_ram_gib", 1)) is not int or policy.get("tool_ram_gib", 1) not in (1, 2, 3)
             or type(policy.get("external")) is not bool for scope, policy in desired.items()
         ):
             raise web.HTTPBadRequest()

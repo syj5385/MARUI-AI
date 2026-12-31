@@ -711,6 +711,7 @@ class Dispatch:
                         check=await self.db.one("SELECT status,error FROM tool_checks WHERE owner_id=? AND tool_id=? AND version=?",
                                                 (self.owner,tid,item.version))
                         cfg=await self.current_settings()
+                        resources = await self.db.one("SELECT tool_runner_ram_gib FROM clients WHERE owner_id=?", (self.owner,))
                     details["skill_name"] = script.skill["name"]
                     if usage := skill_format.execution_usage(script):
                         details["skill_usage"] = usage
@@ -730,7 +731,7 @@ class Dispatch:
                         details["constraints"]["stream_card"]={"max_seconds":rule(cfg,tid)["timeout"],
                             "format":"preview:true .marui.json with stream {label, tool_id, version, arguments}. Public inputs only. User confirms playback on the card."}
                     details["constraints"].update(timeout=rule(cfg,tid)["timeout"], network=(self.channel in CHAT_CHANNELS and not secret_contract.local_file(script.entry)) or tool_capabilities.direct(details["operations"]),
-                        requires_runner=any(op.startswith("gateway.file.") and op!="gateway.file.input" for op in details["operations"]), direct_schedule=not temporary and permitted(details["operations"]), memory_mib=256,
+                        requires_runner=any(op.startswith("gateway.file.") and op!="gateway.file.input" for op in details["operations"]), direct_schedule=not temporary and permitted(details["operations"]), memory_mib=resources["tool_runner_ram_gib"]*1024,
                         schedule_delivery="inbox", schedule_approval="automatic")
                 elif tid.startswith("gateway."):
                     key=item.spec["name"]

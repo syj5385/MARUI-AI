@@ -84,6 +84,9 @@ class Store:
                 await self.run("ALTER TABLE sessions ADD COLUMN chat_style TEXT CHECK(chat_style IN ('original','intent'))")
             if not any(c["name"] == "runner_file_access" for c in await self.all("PRAGMA table_info(clients)")):
                 await self.run("ALTER TABLE clients ADD COLUMN runner_file_access INTEGER NOT NULL DEFAULT 0")
+            if not any(c["name"] == "tool_runner_ram_gib" for c in await self.all("PRAGMA table_info(clients)")):
+                await self.run("""ALTER TABLE clients ADD COLUMN tool_runner_ram_gib INTEGER NOT NULL
+                    DEFAULT 1 CHECK(tool_runner_ram_gib IN (1,2,3))""")
             stored = await self.one("SELECT 1 FROM clients WHERE token_ciphertext IS NOT NULL LIMIT 1")
             self.key_cipher = self.load_key_cipher(existing=bool(stored or await self.one("SELECT 1 FROM vault_items LIMIT 1")
                 or await self.one("SELECT 1 FROM android_devices LIMIT 1")

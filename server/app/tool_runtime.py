@@ -618,6 +618,9 @@ class Runtime:
                                 value=publish(self,fresh,op["arguments"])
                             else:
                                 value=await self.callbacks[jid](op["operation"],op["arguments"])
+                            if op["operation"] == "gateway.runtime" and isinstance(value,dict) and "memory_mib" in value:
+                                # A key may have changed since this container started.
+                                value["memory_mib"] = state.get("memory_mib", 256)
                         if (isinstance(value,dict) and (value.get("approved") is False or "error" in value
                                 or value.get("status") in ("denied","rejected","cancelled","timeout"))):
                             sdk_blocked=True

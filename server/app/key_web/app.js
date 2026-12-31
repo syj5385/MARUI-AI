@@ -187,6 +187,7 @@ function showKeys(keys) {
     const badges = node("div", "badges", "");
     badges.append(node("span", key.enabled ? "badge active" : "badge revoked", key.enabled ? "사용 중" : "폐기됨"));
     for (const backend of key.backends) badges.append(node("span", "badge", backendNames[backend]));
+    if (key.enabled) badges.append(node("span", "badge", "Tool Runner · " + (key.tool_runner_ram_gib ?? 1) + " GiB"));
     if (key.enabled && key.runner_enabled) {
       const state = { ready: "적용됨", pending: "적용 대기", offline: "연결 대기", error: "적용 오류",
         capacity: "호스트 용량 초과", busy: "축소 대기", unmanaged: "컨트롤러 미설정" };
@@ -279,6 +280,7 @@ function showEdit(key) {
   el("edit-file-access").checked = key.runner_file_access;
   el("edit-file-access").disabled = key.role === "operator";
   edit.elements.runner_ram_gib.value = String(key.runner_ram_gib);
+  edit.elements.tool_runner_ram_gib.value = String(key.tool_runner_ram_gib ?? 1);
   el("edit-runner-disk").value = key.runner_disk_gib;
   el("edit-tool-root").checked = key.tool_runner_root;
   el("edit-runner-network").checked = key.runner_external_network;
@@ -365,6 +367,7 @@ issue.addEventListener("submit", (event) => {
       runner_enabled: el("issue-runner-enabled").checked,
       runner_file_access: el("issue-file-access").checked,
       runner_ram_gib: Number(issue.elements.runner_ram_gib.value),
+      tool_runner_ram_gib: Number(issue.elements.tool_runner_ram_gib.value),
       runner_disk_gib: el("issue-runner-disk").valueAsNumber,
       tool_runner_root: el("issue-tool-root").checked,
       runner_external_network: el("issue-runner-network").checked,
@@ -398,6 +401,7 @@ edit.addEventListener("submit", (event) => {
       runner_enabled: el("edit-runner-enabled").checked,
       runner_file_access: el("edit-file-access").checked,
       runner_ram_gib: Number(edit.elements.runner_ram_gib.value),
+      tool_runner_ram_gib: Number(edit.elements.tool_runner_ram_gib.value),
       runner_disk_gib: el("edit-runner-disk").valueAsNumber,
       tool_runner_root: el("edit-tool-root").checked,
       runner_external_network: el("edit-runner-network").checked,

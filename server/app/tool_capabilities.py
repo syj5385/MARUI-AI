@@ -11,7 +11,7 @@ SDK = {
     "gateway.network":"Direct outbound LAN/Internet access on any available Tool Runner. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. General: binding=attachment or session for temporary fields, tool for permanent accounts. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
     "gateway.preview":"content as Base64 JPEG, up to 60 fps in a live viewer. No model delivery.",
     "gateway.ai.infer": "Uses the configured auxiliary model, defaulting to the session model. Chat: text -> text, 5 calls per execution, 300s per call. No secrets. Service: once, automatic for scheduled execution, otherwise with approval.",
-    "gateway.runtime": "no arguments -> limits and declared SDK operations",
+    "gateway.runtime": "no arguments -> running job limits (memory_mib is the per-job key limit at admission, 1024–3072 MiB) and declared SDK operations",
     "gateway.progress": "current, optional title/next/completed/total -> published",
     "gateway.confirm": "question up to 1000 characters, optional choices (distinct strings) and optional fields [{id,label}], returns choice and inputs or approved, timeout 90s. Scheduled jobs auto-approve a bare question and reject interactive fields or choices. Use secure input for passwords.",
     "gateway.attachment": "name, content, optional encoding/purpose -> validated attachment for _attachments",
@@ -136,7 +136,7 @@ async def operation(bound,name,args):
     from . import task_progress,tool_runtime
     b=bound.bridge
     if name=="gateway.runtime" and not args:
-        return {"network":direct(bound.permissions),"memory_mib":256,"tmp_mib":32,
+        return {"network":direct(bound.permissions),"memory_mib":1024,"tmp_mib":32,
                 "operations":sorted(bound.permissions.intersection(SDK))}
     if name=="gateway.attachment":
         tool_runtime.attachments({"_attachments":[args]})

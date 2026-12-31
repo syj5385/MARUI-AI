@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Per-key Tool Runner memory
+
+- Existing and new keys default to 1 GiB per job. Administrators can select 1, 2 or 3 GiB at issue or edit. The controller captures this value when a job acquires its slot. Reduced headroom can lower concurrency. Ubuntu RAM and ongoing jobs are independent.
+- Tool descriptions reflect the configured limit. The runtime SDK reports the admitted limit. Updated shared guidance without editing user-owned instructions.
+- Synthetic key UI and API checks cover persistence and rejection of invalid values. Disposable offline containers reported the expected cgroup limits for all three sizes. No production keys or live jobs were modified.
+
 ### Thread attachments and editor focus
 
 - The web, Android and Windows timeline reply fields have an attachment menu and independent attachment drafts. A reply uses the existing chat upload API and retains its parent. File-only messages use the same prompt as a new topic.

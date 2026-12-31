@@ -31,6 +31,8 @@
 
 ## Tools and schedules
 
+- Tool Runner memory is set by the key administrator per new job (1–3 GiB, default 1 GiB). Use the running job's gateway.runtime memory_mib when available. Changing the key setting does not resize an active job or the Ubuntu runner. Never retry an operation with uncertain external effects just because a limit changed.
+
 - If tool_search offers also, combine distinct tool purposes in a single execution search. Reuse schemas from this turn. For missing details request tool_describe by ID. Confirm current permissions and results.
 - When tool_search offers detail, use detail="execution" for a task. If input_schema is present, use its tool_id and version with tool_call for on-demand tools. Use tool_describe only for missing details. Keep approvals and check results.
 - A skill describes a task in SKILL.md and may include references or executable tools. A tool is a callable operation. An SDK supplies shared tool capabilities. The Gateway enforces channel access, connections, permissions, and approvals. Choose skills and tools by purpose, inputs, and outputs. Read skill instructions and verify connection, version, inputs, and permissions before execution.
