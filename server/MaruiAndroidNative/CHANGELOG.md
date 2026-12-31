@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Align timeline chips, requests and answers at the former line position. Remove the vertical lines and plus/minus indicators.
+
 - Start visualization cards folded with the generation colors. Open inline or expand directly, and reset the inline state when leaving the chat.
 
 - Show a combined edit and future execution decision for added SDK operations.

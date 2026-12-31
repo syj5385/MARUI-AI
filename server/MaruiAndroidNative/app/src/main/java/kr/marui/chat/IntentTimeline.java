@@ -30,7 +30,7 @@ final class IntentTimeline {
                 t.chipBackground, t.chipForeground);
     }
 
-    static final int AXIS_DP = 17;
+    static final int INSET_DP = 17;
     static final String KEY = "marui-chat-style";
 
     static boolean active(Chat c) {
@@ -44,7 +44,7 @@ final class IntentTimeline {
     static void reset(MessageLayout row, boolean keepEditor) {
         row.dismissFailure = null;
         LinearLayout pin = row.findViewById(R.id.intentHeader);
-        if (row.rail != null) {
+        if (row.timeline) {
             // Put the existing request views back before RecyclerView reuses this row.
             View raw = row.findViewById(R.id.user);
             ((ViewGroup) raw.getParent()).removeView(raw);
@@ -58,31 +58,7 @@ final class IntentTimeline {
         row.restoreAnswer();
         View ask=row.findViewById(R.id.intentAsk);
         if (!keepEditor && ask!=null) ask.setVisibility(View.GONE);
-        row.rail = null;
-    }
-
-    // A sticky header can move without invalidating the cached display list of its row.
-    // Draw in viewport coordinates on each list draw, including cached rows returning to view.
-    static final class Rails extends RecyclerView.ItemDecoration {
-        private final Paint stroke = new Paint();
-
-        @Override public void onDrawOver(Canvas canvas, RecyclerView list, RecyclerView.State state) {
-            for (int i = 0; i < list.getChildCount(); i++) {
-                if (!(list.getChildAt(i) instanceof MessageLayout row)
-                        || row.rail == null || row.getVisibility() != View.VISIBLE) continue;
-                View header = row.findViewById(R.id.intentHeader);
-                if (header.getVisibility() != View.VISIBLE) continue;
-                Appearance t = row.rail;
-                float x = row.getX() + t.dp(AXIS_DP);
-                float top = row.getY() + header.getY();
-                float start = top + header.getPaddingTop() + t.dp(35);
-                float end = row.hiddenAnswer ? top + header.getHeight() : row.getY() + row.getHeight();
-                if (end <= start) continue;
-                stroke.setColor(Color.BLACK);
-                stroke.setStrokeWidth(t.dp(1.5f));
-                canvas.drawLine(x,start,x,end,stroke);
-            }
-        }
+        row.timeline = false;
     }
 
     static void pin(RecyclerView list) {
@@ -334,17 +310,12 @@ final class IntentTimeline {
         return field;
     }
 
-    // Follow-ups are separate child views. The marker ends with the request, before the answer.
     static void styleFollowUp(LinearLayout request, Appearance t) {
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) request.getLayoutParams();
         lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
         lp.gravity = Gravity.START;
-        android.graphics.drawable.LayerDrawable rail = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(t.primary)});
-        rail.setLayerWidth(0, Math.max(1, t.dp(3)));
-        rail.setLayerGravity(0, Gravity.START | Gravity.FILL_VERTICAL);
-        request.setBackground(rail);
-        request.setPaddingRelative(t.dp(10), 0, t.dp(10), t.dp(4));
+        request.setBackground(null);
+        request.setPadding(0, 0, 0, t.dp(4));
         TextView author = request.findViewById(R.id.author);
         author.setText("나");
         author.setTextColor(t.approvalEmphasis);
@@ -394,14 +365,7 @@ final class IntentTimeline {
         pin.setOutlineProvider(null); // z-order above the answer, without an elevation shadow
         pin.setOrientation(LinearLayout.HORIZONTAL);
         pin.setGravity(Gravity.TOP);
-        ImageView mark = new ImageView(c.a);
-        mark.setScaleType(ImageView.ScaleType.CENTER);
-        mark.setPadding(0,0,0,0);
-        LinearLayout.LayoutParams marker = new LinearLayout.LayoutParams(t.dp(24), t.dp(24));
-        marker.setMargins(t.dp(AXIS_DP-12),t.dp(8),t.dp(8),0);
-        pin.addView(mark, marker);
-        // Mirror the full marker slot, including per-dimension pixel rounding.
-        int inset = marker.leftMargin + marker.width + marker.rightMargin;
+        int inset = t.dp(INSET_DP);
         LinearLayout card = new LinearLayout(c.a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(t.strokeShape(t.chipBackground, 17, Color.BLACK));
@@ -436,13 +400,14 @@ final class IntentTimeline {
         raw.findViewById(R.id.meta).setVisibility(View.GONE);
         LinearLayout.LayoutParams spacing = (LinearLayout.LayoutParams)raw.getLayoutParams();
         int bottom = spacing.bottomMargin, padding = raw.getPaddingBottom();
+        int left = raw.getPaddingLeft(), right = raw.getPaddingRight();
         row.restoreRequestSpacing = () -> {
             spacing.bottomMargin = bottom;
-            raw.setPadding(raw.getPaddingLeft(), raw.getPaddingTop(), raw.getPaddingRight(), padding);
+            raw.setPadding(left, raw.getPaddingTop(), right, padding);
         };
         spacing.gravity = Gravity.START;
         spacing.bottomMargin = 0;
-        raw.setPadding(raw.getPaddingLeft(), raw.getPaddingTop(), raw.getPaddingRight(), 0);
+        raw.setPadding(0, raw.getPaddingTop(), 0, 0);
         LinearLayout body = new LinearLayout(c.a);
         body.setOrientation(LinearLayout.VERTICAL);
         View divider = new View(c.a);
@@ -505,10 +470,7 @@ final class IntentTimeline {
             tools.setVisibility(opened ? View.VISIBLE : View.GONE);
             raw.setVisibility(opened ? View.VISIBLE : View.GONE);
             row.showAnswer(!folded, inset);
-            mark.setImageResource(!folded ? R.drawable.ic_intent_minus : R.drawable.ic_intent_plus);
-            mark.setColorFilter(!folded ? t.primaryContrast : t.approvalAction);
-            mark.setBackground(!folded ? t.shape(t.primary,12,false) : t.strokeShape(t.bgSurface,12,t.primary));
-            pin.setPadding(0, Math.round(t.dp(5) / 3f), inset, t.dp(folded ? 15 : 5));
+            pin.setPadding(inset, Math.round(t.dp(5) / 3f), inset, t.dp(folded ? 15 : 5));
         };
         View.OnClickListener toggleOriginal = v -> {
             c.a.account.edit().putBoolean(key+":raw",raw.getVisibility()!=View.VISIBLE).apply();
@@ -523,7 +485,7 @@ final class IntentTimeline {
             int pos = c.transcript.find(id);
             if (sticky && pos>=0) c.history.keepPosition(pos,0);
         });
-        row.rail = t;
+        row.timeline = true;
         row.captureAnswer();
         refresh.run();
     }
