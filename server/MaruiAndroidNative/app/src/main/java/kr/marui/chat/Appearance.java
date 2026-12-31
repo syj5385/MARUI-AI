@@ -108,6 +108,8 @@ final class Appearance {
             red,
             font,
             cardFont,
+            answerSpacing,
+            requestSpacing,
             percent;
     boolean dark;
     Typeface face = Typeface.DEFAULT;
@@ -215,6 +217,8 @@ final class Appearance {
 
         font = prefs.getInt("marui-font", 16);
         cardFont = prefs.getInt("marui-chat-card-font", font);
+        answerSpacing = Math.max(90, Math.min(160, prefs.getInt("marui-chat-answer-spacing", 100)));
+        requestSpacing = Math.max(90, Math.min(160, prefs.getInt("marui-chat-request-spacing", 100)));
         percent = prefs.getInt("marui-chat-card-width", 80);
     }
 
@@ -318,6 +322,7 @@ final class Appearance {
     }
 
     void paint(View v) {
+        if (v instanceof android.widget.ScrollView) v.setOnGenericMotionListener(new ChatPane.MouseWheel());
         if (v instanceof android.webkit.WebView || v instanceof androidx.media3.ui.PlayerView)
             return;
         String tag = String.valueOf(v.getTag());

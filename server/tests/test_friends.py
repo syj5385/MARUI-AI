@@ -163,6 +163,11 @@ async def test_unified_shared_session_chat_model_lab_and_reset(server):
     assert flist_after[0]["session_name"] == "우리 공유방"
     assert flist_after[0]["pinned_at"] is not None
 
+    for member, pinned in [(guest_headers, False), (master_headers, True)]:
+        saved = await client.post(f"/v1/sessions/{sid}/pin", headers=member, json={"pinned":pinned})
+        assert saved.status_code == 200 and bool(saved.json()["pinned_at"]) == pinned
+        assert saved.json()["name"] == "우리 공유방"
+
     # Guest cannot delete the shared session
     guest_delete = await client.delete(f"/v1/sessions/{sid}", headers=guest_headers)
     assert guest_delete.status_code == 404

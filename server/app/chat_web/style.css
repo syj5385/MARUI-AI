@@ -931,6 +931,10 @@ button.memory-tree-folder { background: transparent; border: 0; cursor: pointer;
 .context-marker { display: flex; gap: .7rem; align-items: center; margin: 1.4rem auto; color: var(--muted); font-size: .82rem; text-align: center; white-space: pre-line; }
 .context-marker::before, .context-marker::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .message .content, #prompt, .settings-panel p { line-height: var(--reading-height, 1.65); }
+#messages .message.assistant .content { line-height:calc(var(--reading-height,1.65) * var(--chat-answer-spacing,1)); }
+#messages .message:is(.user,.peer) .content { line-height:calc(var(--reading-height,1.65) * var(--chat-request-spacing,1)); }
+#messages .intent-original .message.user .content,
+#messages .intent-original .message.user .content * { line-height:calc(1.6 * var(--chat-request-spacing,1)); }
 .chat-shortcuts { display: flex; flex-wrap: wrap; gap: .5rem; padding-bottom: .8rem; border-bottom: 1px solid var(--line); }
 .chat-shortcuts .button {
   flex: 1 0 0; gap: .35em; min-height: max(44px, 2.55rem); padding-inline: .45rem;

@@ -19,13 +19,13 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=white-accent-1">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=secure-menu-1">
+  <link rel="stylesheet" href="/conversions/style.css?v=spacing-1">
   <script src="/conversions/theme.js?v=tag-palette-1"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
   <script defer src="/conversions/intent.js?v=timeline-2"></script>
-  <script defer src="/conversions/app.js?v=secure-menu-1"></script>
+  <script defer src="/conversions/app.js?v=spacing-1"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
@@ -776,6 +776,23 @@
           <button id="chat-card-font-reset" class="plain-button" type="button">화면 글자 크기 따르기</button>
           <p class="muted" id="chat-card-font-help">작성 중인 답변과 완료된 답변 본문, 카드에 적용됩니다. 너비와 글자 크기는 이 브라우저나 앱에 바로 저장됩니다.</p>
           <p class="muted" id="chat-card-font-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
+        </div>
+        <div class="card common-settings-section">
+          <div class="editor-label-row">
+            <label for="chat-answer-spacing"><strong>AI 답변 줄간격</strong></label>
+            <output id="chat-answer-spacing-value" class="badge-sec tabular" for="chat-answer-spacing">100%</output>
+          </div>
+          <input id="chat-answer-spacing" class="reasoning-slider range-input" type="range" min="90" max="160" value="100" step="1">
+          <div class="reasoning-slider-ticks muted" aria-hidden="true"><span>90%</span><span>160%</span></div>
+          <div class="editor-label-row">
+            <label for="chat-request-spacing"><strong>사용자 요청 줄간격</strong></label>
+            <output id="chat-request-spacing-value" class="badge-sec tabular" for="chat-request-spacing">100%</output>
+          </div>
+          <input id="chat-request-spacing" class="reasoning-slider range-input" type="range" min="90" max="160" value="100" step="1">
+          <div class="reasoning-slider-ticks muted" aria-hidden="true"><span>90%</span><span>160%</span></div>
+          <button id="chat-spacing-reset" type="button" class="plain-button">줄간격 초기화</button>
+          <p class="muted">기본 줄간격은 100%입니다. 변경한 값은 이 기기에 바로 저장됩니다.</p>
+          <p class="muted" id="chat-spacing-error" role="status" hidden>저장할 수 없어 현재 화면에만 적용했습니다.</p>
         </div>
       </section>
       <section id="common-settings-panel" class="settings-panel" aria-labelledby="common-settings-nav" hidden>

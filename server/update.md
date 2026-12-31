@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Session pins, line spacing, mouse wheels and tool approvals
+
+- All clients post an explicit boolean to /v1/sessions/{session_id}/pin with the existing session edit checks. Older servers can use PATCH after a missing or unsupported route. A 403 is never retried. Synthetic sessions covered cookie clients, origin rejection, membership, shared conversations and unpinning. The reported bare HTTP 403 could not be reproduced on the local Gateway.
+- Each client saves separate line spacing percentages for AI and user text. Android accumulates small mouse wheel events in chat and scrolling menus. Windows exposes eligible tool and vault automatic decisions separately and keeps temporary credentials single-use.
+- The Gateway's existing tool approval policy and model instructions are unchanged. Synthetic sessions and UI fixtures were used. No production approvals, credentials or physical Bluetooth devices were used.
+
 ### Windows switch and calendar colors
 
 - Common and settings switches share neutral tracks and knobs. Today and the selected calendar date use whichever of white and black gives higher contrast. Hover keeps the date fill intact. The Today action also uses a readable accent against the calendar surface.

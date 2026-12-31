@@ -197,6 +197,17 @@ public sealed partial class GatewayClient : IDisposable
     public Task<JsonObject> PutAsync(string path, JsonNode? body = null, CancellationToken ct = default) =>
         RequestJsonAsync(HttpMethod.Put, path, body, null, ct);
 
+    public async Task<JsonObject> SetPinnedAsync(string sessionId, bool pinned, CancellationToken ct = default)
+    {
+        var path = SessionsPath + "/" + Uri.EscapeDataString(sessionId);
+        var body = Obj("pinned", pinned);
+        try { return await RequestJsonAsync(HttpMethod.Post, path + "/pin", body, null, ct); }
+        catch (GatewayFailureException ex) when (ex.StatusCode is 404 or 405)
+        {
+            return await PatchAsync(path, body, ct);
+        }
+    }
+
     public Task<JsonObject> PatchAsync(string path, JsonNode? body = null, CancellationToken ct = default) =>
         RequestJsonAsync(HttpMethod.Patch, path, body, null, ct);
 

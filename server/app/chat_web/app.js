@@ -1592,7 +1592,14 @@ function appendSessionActions(actions, menu, session, sharedFriend = null) {
   pin.addEventListener("click", () => {
     menu.open = false;
     void run(async () => {
-      const updated = await api(sessionsAPI + "/" + encodeURIComponent(session.session_id), "PATCH", { pinned: !session.pinned_at });
+      const path = sessionsAPI + "/" + encodeURIComponent(session.session_id);
+      const state = { pinned: !session.pinned_at };
+      let updated;
+      try { updated = await api(path + "/pin", "POST", state); }
+      catch (error) {
+        if (![404,405].includes(error.status)) throw error;
+        updated = await api(path, "PATCH", state);
+      }
       if (selected?.session_id === updated.session_id) selected.pinned_at = updated.pinned_at;
       if (sharedFriend) {
         await window.friendsUI?.refresh();
@@ -7212,6 +7219,32 @@ function contextMarker(article, text) {
 {
   const slider = el("font-size");
   const error = el("font-size-error");
+  for (const role of ["answer", "request"]) {
+    const id = "chat-" + role + "-spacing";
+    const key = "marui-" + id;
+    const control = el(id);
+    const display = value => {
+      const n = Number(value);
+      control.value = Number.isInteger(n) && n >= 90 && n <= 160 ? n : 100;
+      const percent = control.value + "%";
+      control.setAttribute("aria-valuetext", percent);
+      el(id + "-value").value = percent;
+      document.documentElement.style.setProperty("--" + id, String(control.value / 100));
+    };
+    try { display(localStorage.getItem(key)); } catch { display(100); }
+    function save(value) {
+      display(value);
+      try {
+        localStorage.setItem(key, control.value);
+        el("chat-spacing-error").hidden = true;
+      } catch { el("chat-spacing-error").hidden = false; }
+    }
+    control.addEventListener("input", () => save(control.value));
+    el("chat-spacing-reset").addEventListener("click", () => save(100));
+    window.addEventListener("storage", event => {
+      if (event.key === key || event.key === null) display(event.newValue);
+    });
+  }
   const cardKey = "marui-chat-card-font";
   const cardSlider = el("chat-card-font");
   const reset = el("chat-card-font-reset");

@@ -18,6 +18,17 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "ko-rKR-w390dp-h820dp")
 public class IntentTimelineTest {
+    private static void wheel(View target, float delta) {
+        android.view.MotionEvent.PointerProperties pointer = new android.view.MotionEvent.PointerProperties();
+        pointer.toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE;
+        android.view.MotionEvent.PointerCoords coords = new android.view.MotionEvent.PointerCoords();
+        coords.setAxisValue(android.view.MotionEvent.AXIS_VSCROLL, delta);
+        android.view.MotionEvent event = android.view.MotionEvent.obtain(0,10,android.view.MotionEvent.ACTION_SCROLL,
+                1,new android.view.MotionEvent.PointerProperties[]{pointer},new android.view.MotionEvent.PointerCoords[]{coords},
+                0,0,1,1,1,0,android.view.InputDevice.SOURCE_MOUSE,0);
+        try { assertTrue(target.dispatchGenericMotionEvent(event)); } finally { event.recycle(); }
+    }
+
     private static ViewGroup chipLine(LinearLayout header) {
         return (ViewGroup)((LinearLayout)header.getChildAt(1)).getChildAt(0);
     }
@@ -277,6 +288,13 @@ public class IntentTimelineTest {
             chipLine(header).getChildAt(0).performClick();
             c.history.keepPosition(0,0);
             layout.run();
+            int originalTop = first.getTop();
+            for (int i = 0; i < 8; i++) wheel(c.list, -.005f);
+            assertTrue(first.getTop() < originalTop);
+            wheel(c.list, -1f);
+            assertTrue(originalTop - first.getTop() >= a.theme.dp(64));
+            wheel(c.list, 2f);
+            assertEquals(originalTop, first.getTop());
             int color=android.graphics.Color.BLACK;
             android.graphics.Bitmap screen=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);
             android.graphics.Canvas canvas=new android.graphics.Canvas(screen);

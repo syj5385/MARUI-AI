@@ -415,6 +415,10 @@ class DocumentPart(InstructionUpload):
     final: bool
 
 
+class SessionPin(Strict):
+    pinned: bool
+
+
 class Edit(Strict):
     name: Name | None = None
     pinned: bool = False
@@ -3181,6 +3185,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if shared_meta:
             friends_broker.publish(session_id, "sync", {"session_id": session_id})
         return result
+
+    @app.post("/v1/sessions/{session_id}/pin")
+    async def pin_session(session_id: str, body: SessionPin, who=Owner):
+        # Keep the same membership, origin and mobile-session checks as PATCH.
+        return await edit_session(session_id, Edit(pinned=body.pinned), who)
 
     @app.post("/v1/sessions/{session_id}/chat")
     async def chat(request: Request, session_id: str, body: Chat, who=Owner):

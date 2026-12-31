@@ -146,7 +146,23 @@ final class DisplaySettings {
         reset.setTag("btn-outline");
         reset.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         t.paint(reset);
-        p.text("변경한 너비와 글자 크기는 이 기기에 바로 저장됩니다.").setTextColor(t.textMuted);
+        p.slider("AI 답변 줄간격", 90, 160, t.answerSpacing, "%", true, v -> {
+            t.answerSpacing = v;
+            t.prefs.edit().putInt("marui-chat-answer-spacing", v).apply();
+            refreshChats();
+        });
+        p.slider("사용자 요청 줄간격", 90, 160, t.requestSpacing, "%", true, v -> {
+            t.requestSpacing = v;
+            t.prefs.edit().putInt("marui-chat-request-spacing", v).apply();
+            refreshChats();
+        });
+        p.action(p.body, "줄간격 초기화", () -> {
+            t.prefs.edit().remove("marui-chat-answer-spacing").remove("marui-chat-request-spacing").apply();
+            t.load();
+            refreshChats();
+            cards(p);
+        });
+        p.text("기본 줄간격은 100%입니다. 변경한 값은 이 기기에 바로 저장됩니다.").setTextColor(t.textMuted);
     }
 
     private final Runnable refresh = this::applyCards;

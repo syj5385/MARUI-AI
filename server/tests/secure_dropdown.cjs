@@ -7,8 +7,18 @@ const path = require("node:path");
 async function verify(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 550 }, serviceWorkers: "block" });
   page.setDefaultTimeout(5000);
+  const pins = [];
+  const session = { session_id: "demo", name: "예제", chat_style: "intent", backend: "codex" };
   await page.route("**/*", route => {
     const url = new URL(route.request().url()).pathname;
+    if (url === "/v1/sessions/demo/pin") {
+      assert.equal(route.request().method(), "POST");
+      const value = route.request().postDataJSON().pinned;
+      pins.push(value);
+      session.pinned_at = value ? "2026-12-01T00:00:00Z" : null;
+      return route.fulfill({ json: session });
+    }
+    if (url === "/v1/sessions") return route.fulfill({ json: {data: [session], next_offset: null} });
     if (url.endsWith("/controls")) return route.fulfill({ json: { secure: { name: "예제", target: "대상" } } });
     if (url.endsWith("/secure/challenge")) return route.fulfill({ json: {
       target: "대상", items: [], tool: { name: "예제", target: "대상",
@@ -60,6 +70,36 @@ async function verify(browser, width) {
     });
     assert.ok(left >= 16 && Math.abs(left - right) < 1);
   }
+  await page.evaluate(() => {
+    el("chat-settings").close();
+    clearTranscript();
+    selected.chat_style = "original";
+    renderHistoryPage([{turn_id: "answer", status: "completed",
+      input: {content: "질문\\n둘째 줄"}, message: {content: "답변\\n둘째 줄"}}], selected.session_id);
+    remember({...selected, name: "예제"});
+  });
+  const heights = () => page.evaluate(() => ["assistant","user"].map(role =>
+    parseFloat(getComputedStyle(document.querySelector("#messages ." + role + " .content")).lineHeight)));
+  const spacing = (role, percent) => page.evaluate(([name,value]) => {
+    const slider = el("chat-" + name + "-spacing");
+    slider.value = value;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  }, [role,percent]);
+  const baseline = await heights();
+  await spacing("answer",150);
+  assert.ok((await heights()).every((h,i) => Math.abs(h - baseline[i] * [1.5,1][i]) < .01));
+  await spacing("request",125);
+  assert.ok((await heights()).every((h,i) => Math.abs(h - baseline[i] * [1.5,1.25][i]) < .01));
+  for (const label of ["상단에 고정","고정 해제"]) {
+    await page.locator('.session-row button[aria-label="' + label + '"]').first().evaluate(button => button.click());
+    await page.waitForFunction(expected => !!document.querySelector("#pinned-session-list li") === expected, label === "상단에 고정");
+  }
+  assert.deepEqual(pins, [true,false]);
+  await page.reload();
+  assert.equal(await page.locator("#chat-answer-spacing").inputValue(), "150");
+  assert.equal(await page.locator("#chat-request-spacing").inputValue(), "125");
+  await page.locator("#chat-spacing-reset").evaluate(button => button.click());
+  assert.equal(await page.locator("#chat-request-spacing").inputValue(), "100");
   await page.close();
 }
 

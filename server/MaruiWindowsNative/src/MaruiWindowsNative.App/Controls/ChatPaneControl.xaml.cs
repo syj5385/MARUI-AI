@@ -790,7 +790,7 @@ public partial class ChatPaneControl : UserControl
             if (rawPrompt.Length > 0)
                 originalBody.Children.Add(new TextBlock
                 {
-                    Text = rawPrompt, TextWrapping = TextWrapping.Wrap, Foreground = ink, FontSize = originalSize
+                    LineHeight = RequestLineHeight(originalSize), Text = rawPrompt, TextWrapping = TextWrapping.Wrap, Foreground = ink, FontSize = originalSize
                 });
             AddRequestFiles(originalBody, input, originalSize * 1.1, ink, inChip: true);
             var followUpFiles = new List<StackPanel>();
@@ -893,6 +893,9 @@ public partial class ChatPaneControl : UserControl
         }
     }
 
+    private double RequestLineHeight(double size) => _app.Prefs.RequestSpacing == 100 ? double.NaN :
+        size * _app.Theme.CurrentFont.LineSpacing * _app.Prefs.RequestSpacing / 100;
+
     private UIElement BuildFollowUpRequest(JsonObject turn, List<StackPanel> followUpFiles)
     {
         var t = _app.Theme.Current;
@@ -926,14 +929,18 @@ public partial class ChatPaneControl : UserControl
             Foreground = ThemeManager.ToBrush(t.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8,0,0,0) });
         body.Children.Add(meta);
         if (text.Length > 0)
-            body.Children.Add(new TextBox
+        {
+            var request = new TextBox
             {
                 Text = text, IsReadOnly = true, IsReadOnlyCaretVisible = false, TextWrapping = TextWrapping.Wrap,
                 BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0),
                 FontWeight = FontWeights.Bold, FontSize = _app.Prefs.CardFontSize, FontFamily = _app.Theme.CurrentFont,
                 Foreground = ThemeManager.ToBrush(t.TextMain), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-            });
+            };
+            TextBlock.SetLineHeight(request, RequestLineHeight(request.FontSize));
+            body.Children.Add(request);
+        }
         var links = AddRequestFiles(body, input, _app.Prefs.CardFontSize * 2, ThemeManager.ToBrush(t.TextMain));
         if (links != null) followUpFiles.Add(links);
         return new Border
@@ -1246,6 +1253,7 @@ public partial class ChatPaneControl : UserControl
             }
         };
         var body = (TextBlock)bubble.Child;
+        body.LineHeight = RequestLineHeight(body.FontSize);
         var content = new StackPanel();
         bubble.Child = content;
         var meta = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };

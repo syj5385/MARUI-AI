@@ -555,7 +555,15 @@ final class Sessions {
 
     private void pin(String id, boolean pinned) {
         a.run(
-                () -> api.patch(S + "/" + id, obj("pinned", pinned)),
+                () -> {
+                    String path = S + "/" + id;
+                    JSONObject body = obj("pinned", pinned);
+                    try { return api.post(path + "/pin", body); }
+                    catch (Gateway.Failure e) {
+                        if (e.status != 404 && e.status != 405) throw e;
+                        return api.patch(path, body);
+                    }
+                },
                 updated -> {
                     if (c.sid().equals(id)) c.current = updated;
                     a.refresh();

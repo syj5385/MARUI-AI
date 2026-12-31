@@ -23,6 +23,7 @@ public final class ChatPane extends FrameLayout {
         super.onFinishInflate();
         bar = findViewById(R.id.chatTopBar);
         history = findViewById(R.id.history);
+        history.setOnGenericMotionListener(new MouseWheel());
     }
 
     @Override protected void onMeasure(int width, int height) {
@@ -60,6 +61,43 @@ public final class ChatPane extends FrameLayout {
     @Override public void requestChildFocus(View child, View focused) {
         if (child == bar && bar != null) showBar();
         super.requestChildFocus(child, focused);
+    }
+
+    // Child editors and previews receive events first. Consume only vertical mouse
+    // wheel input here, and keep sub-pixel motion from high-resolution wheels.
+    static final class MouseWheel implements OnGenericMotionListener {
+        private double remainder;
+        private int device;
+        private long lastTime;
+
+        @Override public boolean onGenericMotion(View view, MotionEvent event) {
+            if (event.getActionMasked() != MotionEvent.ACTION_SCROLL
+                    || !event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)
+                    || (event.getMetaState() & (android.view.KeyEvent.META_SHIFT_ON | android.view.KeyEvent.META_CTRL_ON)) != 0) return false;
+            float axis = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if (axis == 0 || !Float.isFinite(axis)) return false;
+            int direction = axis > 0 ? -1 : 1;
+            if (!view.canScrollVertically(direction)) {
+                remainder = 0;
+                return false;
+            }
+            if (device != event.getDeviceId() || event.getEventTime() - lastTime > 500
+                    || direction * remainder < 0) remainder = 0;
+            device = event.getDeviceId();
+            lastTime = event.getEventTime();
+            float systemStep = android.view.ViewConfiguration.get(view.getContext()).getScaledVerticalScrollFactor();
+            float density = view.getResources().getDisplayMetrics().density;
+            float step = Math.max(64 * density, 1.5f * systemStep);
+            double distance = remainder - axis * step;
+            int pixels = (int)distance;
+            remainder = distance - pixels;
+            if (pixels != 0) {
+                if (view instanceof RecyclerView list && list.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING)
+                    list.stopScroll();
+                view.scrollBy(0, pixels);
+            }
+            return true;
+        }
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {

@@ -54,7 +54,7 @@ public class DrawerSettingsTest {
 
         @Override
         JSONObject request(String url, String method, Object payload, String key) throws Exception {
-            if (method.equals("PATCH") && ((JSONObject) payload).has("pinned"))
+            if (method.equals("POST") && url.endsWith("/pin") && ((JSONObject) payload).has("pinned"))
                 pinRequest = (JSONObject) payload;
             if (method.equals("PUT")) {
                 puts.add(url);
@@ -189,6 +189,15 @@ public class DrawerSettingsTest {
         new DisplaySettings(a).cards(p);
         assertNull(p.body.findViewById(R.id.dropdown));
         assertTrue(SettingsParityTest.text(p.body).contains("대화창 카드 가로 최대 크기 비율"));
+        assertTrue(SettingsParityTest.text(p.body).contains("AI 답변 줄간격"));
+        assertTrue(SettingsParityTest.text(p.body).contains("사용자 요청 줄간격"));
+        a.theme.prefs.edit().putInt("marui-chat-answer-spacing", 150).putInt("marui-chat-request-spacing", 95).apply();
+        a.theme.load();
+        assertEquals(150, a.theme.answerSpacing);
+        assertEquals(95, a.theme.requestSpacing);
+        CardTest.find(p.body, "줄간격 초기화").performClick();
+        assertEquals(100, a.theme.answerSpacing);
+        assertEquals(100, a.theme.requestSpacing);
         p.close();
     }
 
@@ -388,7 +397,7 @@ public class DrawerSettingsTest {
         }
         assertNotNull(normal);
         actions(drawer, normal, "상단에 고정", "태그", "이름 변경", "삭제").getChildAt(0).performClick();
-        await(() -> api.calls.contains("PATCH " + Gateway.S + "/" + second));
+        await(() -> api.calls.contains("POST " + Gateway.S + "/" + second + "/pin"));
         assertTrue(api.pinRequest.getBoolean("pinned"));
         assertNull(drawer.actions);
         assertEquals("", c.sid());

@@ -55,6 +55,13 @@ public class WindowsViewTests
         public int AlertWrites { get; private set; }
         public TaskCompletionSource? DelayAlert { get; set; }
         public int PlanUpdates { get; private set; }
+        public List<string> ApprovalDecisions { get; } = new();
+        private async Task<HttpResponseMessage> Approve(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal(HttpMethod.Post,request.Method);
+            ApprovalDecisions.Add(Str(ParseObject(await request.Content!.ReadAsStringAsync(ct)), "decision"));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        }
         public int MaintenancePreviews { get; private set; }
         public int MaintenanceChanges { get; private set; }
 
@@ -94,6 +101,7 @@ public class WindowsViewTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/turns/test/approvals/sample") return Approve(request,ct);
             if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/v1/sessions/demo/schedules/plan1/notification")
             {
                 PlanUpdates++;
@@ -513,6 +521,29 @@ public class WindowsViewTests
             // A hosted Windows worker can have less than 844 DIPs of vertical space.
             // Arrange the content at its requested logical size and scale only the outer host.
             window.Content = new Viewbox { Child = surface, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+            ApprovalCardControl Approval(bool temporary, bool account, string mode = "ask")
+            {
+                var card = new ApprovalCardControl(gateway, theme, "demo", Obj("turn_id","test"),
+                    Obj("id","sample","title","검증된 도구 실행 · 예제","single_use",true,
+                        "execution",Obj("mode",mode),"temporary_secret",temporary,
+                        "vault_confirmation",account,"vault_auto_available",account), _ => {}, () => {});
+                surface.Children.Clear();
+                surface.Children.Add(card);
+                card.VerticalAlignment = VerticalAlignment.Top;
+                Flush();
+                return card;
+            }
+            var verified = Approval(false,false);
+            Snapshot(surface,"verified-tool");
+            ClickChip(Find<Button>(verified).Single(b => Equals(b.Content,"자동 승인")));
+            var both = Approval(false,true);
+            Assert.Contains(Find<Button>(both), b => Equals(b.Content,"도구 자동 승인"));
+            Snapshot(surface,"verified-account");
+            ClickChip(Find<Button>(both).Single(b => Equals(b.Content,"비밀값 자동 승인")));
+            Assert.Equal(new[]{"tool_auto","vault_auto"},handler.ApprovalDecisions);
+            Assert.DoesNotContain(Find<Button>(Approval(true,true)), b => b.Content?.ToString()?.Contains("자동 승인") == true);
+            Assert.DoesNotContain(Find<Button>(Approval(false,true,"auto")), b => Equals(b.Content,"도구 자동 승인"));
+            surface.Children.Clear();
             CheckMarkdownCopy(surface, theme, Flush);
             var thread = new ChatPaneControl(app);
             surface.Children.Add(thread);
@@ -783,6 +814,25 @@ public class WindowsViewTests
                 {
                     var width = MetricSlider("대화창 카드 가로 최대 크기 비율");
                     var size = MetricSlider("카드 글자 크기");
+                    MetricSlider("AI 답변 줄간격").Value = 145;
+                    MetricSlider("사용자 요청 줄간격").Value = 110;
+                    Flush();
+                    Assert.Equal(145, prefs.AnswerSpacing);
+                    Assert.Equal(110, prefs.RequestSpacing);
+                    var spacingAnswer = Find<AnswerView>(thread).First();
+                    var paragraph = Assert.IsType<Paragraph>(spacingAnswer.Document.Blocks.FirstBlock);
+                    Assert.Equal(paragraph.FontSize * 1.55 * 1.45, paragraph.LineHeight, 3);
+                    var questionBox = Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘.");
+                    Assert.Equal(questionBox.FontSize * questionBox.FontFamily.LineSpacing * 1.10,
+                        TextBlock.GetLineHeight(questionBox), 3);
+                    var resetSpacing = Find<Button>(settings).Single(b => Equals(b.Content, "줄간격 초기화"));
+                    resetSpacing.BringIntoView();
+                    Flush();
+                    Snapshot(surface,"chat-spacing");
+                    ClickChip(resetSpacing);
+                    Assert.Equal(100, prefs.AnswerSpacing);
+                    Assert.Equal(100, prefs.RequestSpacing);
+                    width.BringIntoView();
                     width.Value = 63;
                     size.Value = 23;
                     Flush();
