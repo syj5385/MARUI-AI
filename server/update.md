@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Windows answer selection
+
+- A single read-only document supports continuous selection through a response. Dragging near the viewport edge scrolls the chat. Selection copy emits Markdown text. The existing full answer and code-only buttons remain available.
+- Selection tests cover partial text, formatting, tables, code fences and streamed additions. Only synthetic content is used. No changes to the Gateway, model or tool instructions.
+
 ### Windows parent navigation and timeline spacing
 
 - Settings Back goes up one menu level and skips sibling selections. Forward restores the child. The new topic button shares the bottom composer row, outside the scrolling timeline.

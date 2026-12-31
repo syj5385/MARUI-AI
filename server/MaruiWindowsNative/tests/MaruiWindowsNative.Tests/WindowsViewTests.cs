@@ -512,6 +512,7 @@ public class WindowsViewTests
             // A hosted Windows worker can have less than 844 DIPs of vertical space.
             // Arrange the content at its requested logical size and scale only the outer host.
             window.Content = new Viewbox { Child = surface, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+            CheckMarkdownCopy(surface, theme, Flush);
             var thread = new ChatPaneControl(app);
             surface.Children.Add(thread);
             Flush();
@@ -1324,6 +1325,40 @@ public class WindowsViewTests
         RightClick();
         flush();
         Assert.Empty(app.Windows.OfType<TrayPopupWindow>());
+    }
+
+    private static void CheckMarkdownCopy(Grid surface, ThemeManager theme, Action flush)
+    {
+        const string source = "## 답변\n\n앞 **강조**\n\n[자료](https://example.org) 뒤\n\n- 첫째\n- 둘째\n\n> 인용\n\n```js\nlet n = 1;\n```\n\n| 항목 | 값 |\n| --- | --- |\n| 예제 | 1 |";
+        var answer = new AnswerView(theme) { Margin = new Thickness(12) };
+        surface.Children.Add(answer);
+        answer.Render(source);
+        flush();
+        var paragraphs = answer.Document.Blocks.OfType<Paragraph>().ToArray();
+        var bold = paragraphs[1].Inlines.OfType<Run>().Single(r => r.Text == "강조");
+        var link = paragraphs[2].Inlines.OfType<Run>().Single(r => r.Text == "자료");
+        answer.Focus();
+        answer.Selection.Select(bold.ContentStart.GetPositionAtOffset(1), link.ContentEnd);
+        const string partial = "**조**\n\n[자료](https://example.org)";
+        Assert.Equal(partial, answer.SelectedMarkdown());
+        answer.Render(source + "\n\n이어서 작성 중");
+        flush();
+        Assert.Equal(partial, answer.SelectedMarkdown());
+        Snapshot(surface,"markdown-selection");
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+        {
+            Input.ApplicationCommands.Copy.Execute(null, answer);
+            var pasted = new TextBox { AcceptsReturn = true };
+            pasted.Paste();
+            Assert.Equal(partial, pasted.Text.ReplaceLineEndings("\n"));
+            Assert.True(Clipboard.ContainsData("text/markdown"));
+        }
+        var code = answer.Document.Blocks.OfType<Section>().Last().Blocks.OfType<Paragraph>().Single();
+        answer.Selection.Select(code.ContentStart,code.ContentEnd);
+        Assert.Equal("```js\nlet n = 1;\n```", answer.SelectedMarkdown());
+        answer.SelectAll();
+        Assert.Equal(source + "\n\n이어서 작성 중",answer.SelectedMarkdown());
+        surface.Children.Remove(answer);
     }
 
     private static void CheckTrayNotifications(TestApp app, ThemeManager theme, Action flush)
