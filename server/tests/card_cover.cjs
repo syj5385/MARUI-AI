@@ -13,8 +13,8 @@ try{for(const width of [390,1280])for(const style of ['original','intent']){
  if (/^(chat|key)_web\//.test(f)&&!f.includes('..')&&fs.existsSync(base+f)&&fs.statSync(base+f).isFile())return r.fulfill({path:base+f})
  const id = "sess_"+"1".repeat(32)
  const basePath="/v1/sessions/"+id+"/turns/turn_"+"2".repeat(32)+"/artifacts/"
- if(u.endsWith('/history'))return r.fulfill({json:{data:[{turn_id:"q",status:"completed",input:{content:"문서 보기"},
-    message:{content:"완료",attachments:["메모.marui.json","분석.html"].map((name,i)=>({
+ if(u.endsWith('/history'))return r.fulfill({json:{data:[{turn_id:"q",created_at:"2026-12-30T06:25:00Z",completed_at:"2026-12-30T06:29:00Z",status:"completed",input:{content:"문서 보기"},
+    message:{content:"완료",attachments:["메모.marui.json","마루 AI 의도 칩(Intent Chip) 4종 디자인 쇼케이스.html"].map((name,i)=>({
       name,url:basePath+i,kind:"file",preview:i?"ui":"interactive",inline:!i,preview_has_html:true
     }))}}]}})
  if(u.startsWith(basePath)){
@@ -38,10 +38,19 @@ try{for(const width of [390,1280])for(const style of ['original','intent']){
  const open=first.getByRole('button',{name:'메모 열기'})
  await open.waitFor()
  const cover=first.locator('.card-cover')
- const info=await cover.evaluate(e=>[e.offsetHeight,getComputedStyle(e,'::before').backgroundImage,getComputedStyle(e,'::before').animationName])
- assert.equal(info[0],124)
- assert.match(info[1],/radial-gradient/)
- assert.equal(info[2],'none')
+ async function checkCover(target) {
+   assert.equal(await target.locator("time").textContent(),"12월 30일 오후 3:29")
+   assert(await target.evaluate(e=>{
+     const rect=sel=>e.querySelector(sel).getBoundingClientRect()
+     const style=getComputedStyle(e), bounds=e.getBoundingClientRect()
+     return style.backgroundColor==="rgb(255, 255, 255)" && style.borderTopColor==="rgb(0, 0, 0)" &&
+       style.borderTopWidth==="1px" && rect("svg").right<rect(".card-cover-name").left &&
+       rect("time").top>=rect(".card-cover-name").bottom && rect("button").top>=rect("time").bottom &&
+       bounds.right-rect("button").right<=14 && bounds.bottom-rect("button").bottom<=8 &&
+       e.scrollWidth===e.clientWidth
+   }))
+ }
+ await checkCover(cover)
  await first.locator('.preview-expand').click()
  const input=first.frameLocator('iframe').locator('input')
  await input.fill("보존")
@@ -55,6 +64,7 @@ try{for(const width of [390,1280])for(const style of ['original','intent']){
  await first.locator('.preview-top button').click()
  await p.evaluate(()=>chatTheme.set(chatTheme.presets.find(t=>t.id!==chatTheme.current()).id))
  assert.equal(await input.inputValue(),'보존')
+ await checkCover(second.locator(".card-cover"))
  assert.equal(sent.length,1)
  assert.equal(await second.locator('.card-cover').isVisible(),true)
  await p.evaluate(()=>loadHistory())

@@ -82,7 +82,7 @@ Scroll down in 메신저형 or 타임라인형 to slide the top bar out of view.
 
 - Expand the original request with the right arrow to see sent files, including photos. Select a bold, underlined filename in the chip to open a full-screen preview. Filenames are 10% larger than the original text. Messenger and follow-up links still save files.
 - Preview photos, PDFs, text and audio. Office and Hangul documents show extracted text, archives show file lists and videos show the first stored frame. Browsers without a PDF viewer show extracted text when available. Text previews show up to 250,000 characters. Unsupported files and uploads over 50 MiB do not open or download automatically.
-- On the web and in the native Android and Windows apps, the request preview or summary shares one line with the send time and arrow. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to toggle the AI reply and follow-ups. Only the right arrow toggles the original request and its copy, resend and edit actions. The line on the left connects each chip to its replies. The marker shows ＋ for collapsed replies and − for expanded replies. Follow-up questions have a short line beside ‘나’. The right margin stays narrow. Resend puts the original text in the composer without attachments. Select Send to submit it.
+- On the web and in the native Android and Windows apps, the request preview or summary shares one line with the send time and arrow. Tags fit between the summary and time when space allows. If any tag would shorten the summary, all tags move below it. The first tag stays mint and the second stays lavender across themes. Select the summary to toggle the AI reply and follow-ups. Only the right arrow toggles the original request and its copy, resend and edit actions. The chip shows up to five lines of the original request. Scroll inside it to read the rest. The line on the left connects each chip to its replies. The marker shows ＋ for collapsed replies and − for expanded replies. Follow-up questions have a short line beside ‘나’. The right margin stays narrow. Resend puts the original text in the composer without attachments. Select Send to submit it.
 - 대화 목록을 열면 목록이 입력창과 연필 버튼 위에 표시됩니다. 목록을 닫으면 작성 중이던 초안을 이어 쓸 수 있습니다.
 - 맨 아래에서는 마지막 질문이 상단에 고정됩니다. 위로 스크롤하면 이전 질문과 답변을 읽을 수 있습니다. 메신저형에서는 전체 대화가 전송 순서대로 보입니다.
 - 답변 아래에서 같은 주제로 계속 질문합니다. 입력란을 누르기 전에도 일반 높이와 전송 버튼이 유지됩니다. 긴 초안은 입력란 오른쪽에 세로 스크롤바가 나타나며 입력란 안에서 위아래로 스크롤할 수 있습니다. 후속 질문은 ‘나’ 표시로 구분합니다. 뒤로 가기로 키보드를 닫아도 각 입력창의 초안은 화면에 남습니다. 새 주제의 첨부 파일과 Plan 설정은 후속 질문에 포함되지 않습니다.
@@ -303,7 +303,7 @@ Codex 일반 대화에서 새 의도 판단 스레드를 정상적으로 사용�
 
 일반 대화에서는 진행 상황은 텍스트로, 최종 결과는 카드로 표시합니다. 웹과 마루이 Android 네이티브 앱 0.7.0부터 실행 중에는 경과 시간과 단계가 답변 위에 표시됩니다. 작업이 병렬로 진행되면 도구별 상태를 구분합니다. 완료 수와 전체 수는 작업에서 직접 보고한 값만 표시하며 전체 요청의 예상 완료율이 아닙니다. 글과 표는 대화 안에서 읽고 답변 아래에서 작성 시간을 확인하거나 내용을 복사할 수 있습니다. 답변에 시각화 카드가 여러 개 있으면 각 카드의 ‘펼치기’로 선택한 카드만 전체 화면에서 볼 수 있습니다. 예약 결과는 별도 카드로 표시합니다. 추가 질문과 승인은 기존 방식으로 진행합니다. 이전 대화의 일반 답변도 다시 열면 카드로 표시됩니다.
 
-HTML 시각화 카드에는 파일명 대신 본문만 표시하며, 가장자리에 12px(Android 12dp)의 안쪽 여백을 둡니다. 계정 연결을 요청하는 카드에는 자물쇠 아이콘과 ‘보안 입력’ 제목이 표시됩니다. 도구와 연결 대상을 확인하고 ‘보안 입력 열기’를 누르세요. 비밀값은 채팅 메시지에 입력하지 마세요.
+메모 등 HTML 시각화 카드에서 날짜, 제목, 본문을 선택하면 포커스 선이 입력칸 안쪽에 표시됩니다. HTML 시각화 카드에는 파일명 대신 본문만 표시하며, 가장자리에 12px(Android 12dp)의 안쪽 여백을 둡니다. 계정 연결을 요청하는 카드에는 자물쇠 아이콘과 ‘보안 입력’ 제목이 표시됩니다. 도구와 연결 대상을 확인하고 ‘보안 입력 열기’를 누르세요. 비밀값은 채팅 메시지에 입력하지 마세요.
 
 ## 시각화 카드 표시와 재시도
 
@@ -1148,4 +1148,4 @@ Select an option, add a comment or enter a comment alone, then press **답변 �
 
 ### 시각화 카드 열기
 
-시각화 카드는 처음에 생성 중과 같은 크기와 테마 색상의 사각형 안에 이름과 ‘열기’만 표시합니다. ‘열기’를 누르면 대화 안에서 본문을 볼 수 있습니다. 오른쪽 위 ‘펼치기’로 바로 크게 볼 수도 있습니다. 큰 화면을 닫으면 이전 상태로 돌아갑니다. 열어 둔 상태는 현재 대화방을 나가면 초기화됩니다. 보안 입력, 승인 요청과 실시간 영상은 기존 방식으로 표시합니다.
+시각화 카드를 열기 전에는 검은 테두리의 흰색 표지에 포스터 아이콘과 제목이 표시됩니다. 제목 아래에는 답변 완료 시각이 한국 시간으로 표시됩니다. 완료 시각이 없으면 요청 시각을 사용합니다. 오른쪽 아래 ‘열기’를 누르면 대화 안에서 본문을 볼 수 있습니다. 오른쪽 위 ‘펼치기’로 바로 크게 볼 수도 있습니다. 큰 화면을 닫으면 이전 상태로 돌아갑니다. 열어 둔 상태는 현재 대화방을 나가면 초기화됩니다. 보안 입력, 승인 요청과 실시간 영상은 기존 방식으로 표시합니다.

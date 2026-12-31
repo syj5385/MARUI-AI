@@ -615,7 +615,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         for (JSONObject f : files) {
             String type = str(f, "preview");
             if (type.equals("image")) a.media.thumbnail(media, f);
-            previews.mount(media, f);
+            previews.mount(media, f, str(t, "completed_at", str(t, "created_at")));
             if (f.optBoolean("preview_unavailable"))
                 label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
         }

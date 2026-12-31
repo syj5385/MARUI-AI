@@ -4,6 +4,24 @@
 
 ## 2026-12-31 (KST)
 
+### Visualization card covers
+
+Unopened cards have a white background, a black border, a poster icon, the title and a lower-right 열기 button. The date uses the reply completion time in Korea, falling back to the request time when available. Cards still load on demand.
+
+Chromium checked narrow and wide layouts, both chat styles, theme changes, full-screen return and input retention. Android PreviewTest and LiveProgressTest passed. The Windows app and WPF tests compiled on macOS. Windows runtime and physical device checks remain unverified. Agent instructions and tools are unchanged.
+
+### Expanded request chips
+
+Expanded requests use 20% larger text and show up to five lines. Scroll inside the chip to read longer requests. The summary and follow-up questions are unchanged.
+
+Chromium verified short and long requests at 393, 740 and 1280 px, all presets and two line spacings. Android IntentTimelineTest passed. The Windows app and WPF tests compiled on macOS. Windows runtime and physical device checks remain unverified. Agent instructions and tools are unchanged.
+
+### Memo card input focus
+
+The shared HTML preview draws the focus outline inside text, date and select fields so narrow forms keep both sides visible. Button focus is unchanged.
+
+Chromium checked the web sandbox and Android and Windows preview templates at 280 and 844 px in light and dark modes. The Gateway inline preview test passed. Native devices were not tested. Agent instructions and tools are unchanged.
+
 ### Restore the left timeline
 
 Web, Android and Windows show the left timeline and the follow-up line again. Select the summary to collapse (＋) or expand (−) replies. Chips and messages keep the narrower right margin.

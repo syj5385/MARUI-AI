@@ -223,7 +223,18 @@ public class IntentTimelineTest {
             assertTrue(((Page)viewer.findViewById(R.id.page).getTag(R.id.page)).isFullscreen(1000));
             viewer.dismiss();
             assertFalse(request.getTypeface().isBold());
-            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.94f*2/3, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
+            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.theme.font*.94f*.8f, a.getResources().getDisplayMetrics()), request.getTextSize(),.1f);
+            View original = card.getChildAt(1);
+            CharSequence savedText = request.getText();
+            request.setText("1\n2\n3\n4\n5\n6\n7");
+            original.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            original.layout(0, 0, 320, original.getMeasuredHeight());
+            assertEquals(7, request.getLineCount());
+            assertEquals(original.getPaddingTop() + raw.getTop() + request.getTop()
+                    + request.getTotalPaddingTop() + request.getLayout().getLineTop(5), original.getHeight());
+            assertTrue(original.canScrollVertically(1));
+            request.setText(savedText);
             assertNull(raw.getBackground());
             assertEquals(View.GONE,raw.findViewById(R.id.meta).getVisibility());
             title.performClick();

@@ -138,6 +138,9 @@ html[data-marui-mode] :is(button,input[type=submit],input[type=button],input[typ
 }
 html[data-marui-mode] :is(button,input[type=submit],input[type=button],input[type=reset]):hover { text-decoration:underline !important; }
 html[data-marui-mode] :focus-visible { outline:2px solid var(--marui-accent) !important; outline-offset:2px; }
+html[data-marui-mode] :is(input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=range],[type=color]),textarea,select):focus-visible {
+  outline-offset:-2px !important;
+}
 .marui-fields:not([hidden]) { display:grid; gap:.8rem; }
 .marui-fields, [data-marui-fields] {
   grid-template-columns:repeat(auto-fit,minmax(min(100%,max(190px,12rem)),1fr)) !important;

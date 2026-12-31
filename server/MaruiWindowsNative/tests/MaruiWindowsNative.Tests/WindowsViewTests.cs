@@ -474,7 +474,10 @@ public class WindowsViewTests
             Assert.True(raw.IsVisible);
             Assert.False(saved.IsVisible);
             Assert.Equal(TextWrapping.NoWrap, title.TextWrapping);
-            Assert.Equal(prefs.FontSize * .94 * 2 / 3, raw.FontSize, 4);
+            Assert.Equal(prefs.FontSize * .94 * .8, raw.FontSize, 4);
+            var viewport = Find<ScrollViewer>(chip).Single(v => v.Content == raw.Parent);
+            Assert.Equal(raw.LineHeight * 5, viewport.MaxHeight, 4);
+            Assert.Equal(ScrollBarVisibility.Auto, viewport.VerticalScrollBarVisibility);
             Assert.All(files, file =>
             {
                 Assert.True(file.IsVisible);
@@ -1286,13 +1289,16 @@ public class WindowsViewTests
                 surface.Children.Clear();
             }
             using (var folded = new HtmlCardControl(gateway, theme, Obj("name","나의 메모.marui.json",
-                "url","/invalid","preview","ui"), folded:true))
+                "url","/invalid","preview","ui"), folded:true, created:"2026-12-30T06:29:00Z"))
             {
                 surface.Children.Add(folded);
                 Flush();
                 var cover = Assert.Single(Find<CardGlowBorder>(folded));
-                Assert.IsType<LinearGradientBrush>(cover.BorderBrush);
-                Assert.InRange(cover.ActualHeight, 123, 125);
+                Assert.Equal(Brushes.Black, cover.BorderBrush);
+                Assert.Equal(Brushes.White, cover.Background);
+                Assert.Contains(Find<TextBlock>(folded), b => b.Text == "12월 30일 오후 3:29");
+                Assert.Equal(HorizontalAlignment.Right,
+                    Find<Button>(folded).Single(b => Equals(b.Content, "열기")).HorizontalAlignment);
                 Assert.Contains(Find<TextBlock>(folded), b => b.Text == "나의 메모");
                 Assert.DoesNotContain(Find<Button>(folded), b => Equals(b.Content, "다시 시도"));
                 Snapshot(surface, "preview-folded");

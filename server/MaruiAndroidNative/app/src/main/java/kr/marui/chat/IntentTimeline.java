@@ -449,18 +449,30 @@ final class IntentTimeline {
         divider.setBackgroundColor(t.border);
         body.addView(divider,-1,Math.max(1,t.dp(1)));
         body.addView(raw);
+        TextView request = raw.findViewById(R.id.requestText);
         ScrollView original = new ScrollView(c.a) {
             @Override protected void onMeasure(int width, int height) {
-                int room = c.list.getHeight();
-                int cap = room > 0 ? room / 3 : t.dp(160);
-                super.onMeasure(width, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+                super.onMeasure(width, height);
+                // Measure wrapped lines at the actual chip width, including font padding.
+                android.text.Layout layout = request.getLayout();
+                int lines = layout != null && layout.getLineCount() > 5
+                        ? layout.getLineTop(5) : request.getLineHeight() * 5 + request.getTotalPaddingBottom();
+                int cap = getPaddingTop() + divider.getMeasuredHeight() + raw.getPaddingTop()
+                        + request.getTotalPaddingTop() + lines;
+                if (getMeasuredHeight() > cap) setMeasuredDimension(getMeasuredWidth(), cap);
+            }
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN &&
+                        (canScrollVertically(1) || canScrollVertically(-1))) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                return super.dispatchTouchEvent(event);
             }
         };
         original.setPadding(0,t.dp(3),0,0);
         original.addView(body,-1,-2);
-        TextView request = raw.findViewById(R.id.requestText);
         request.setTextColor(Appearance.readable(t.textMuted, t.chipBackground, t.chipForeground));
-        request.setTextSize(t.font * .94f * 2 / 3);
+        request.setTextSize(t.font * .94f * .8f);
         request.setTypeface(t.face, Typeface.NORMAL);
         LinearLayout files = raw.findViewById(R.id.userFiles);
         for (int i = 0; i < files.getChildCount(); i++) {
