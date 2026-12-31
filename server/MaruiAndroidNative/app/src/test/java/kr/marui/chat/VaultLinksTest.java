@@ -178,7 +178,11 @@ public class VaultLinksTest {
         await(() -> find(host, "저장하고 이어서 진행") != null);
         ((Dropdown) views(host, R.id.dropdown).get(0)).setSelection(1);
         Dropdown approval = (Dropdown) views(host, R.id.dropdown).get(1);
-        await(() -> approval.getWidth() > 0);
+        // This synthetic card lives in the files host, outside RecyclerView layout.
+        host.measure(View.MeasureSpec.makeMeasureSpec(a.theme.dp(320), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        host.layout(0, 0, host.getMeasuredWidth(), host.getMeasuredHeight());
+        assertTrue(approval.getWidth() > 0);
         approval.performClick();
         assertNotNull(approval.popup);
         LinearLayout choices = approval.popup.getContentView().findViewById(R.id.dropdownItems);
