@@ -58,6 +58,15 @@
 
             <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="6,4,6,4" />
 
+            <Button x:Name="UpdateBtn" Click="UpdateBtn_Click" Style="{StaticResource TrayMenuItemStyle}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="업데이트" VerticalAlignment="Center" />
+                    <Border x:Name="UpdateBadge" Margin="8,0,0,0" CornerRadius="5" Padding="5,1"
+                            Background="{DynamicResource PrimaryBrush}" Visibility="Collapsed">
+                        <TextBlock Text="NEW" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PrimaryContrastBrush}" />
+                    </Border>
+                </StackPanel>
+            </Button>
             <Button x:Name="ExitBtn" Click="ExitBtn_Click" Style="{StaticResource TrayMenuItemStyle}">
                 <TextBlock Text="완전 종료" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" />
             </Button>

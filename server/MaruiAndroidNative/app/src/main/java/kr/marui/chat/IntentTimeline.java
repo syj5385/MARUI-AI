@@ -55,9 +55,9 @@ final class IntentTimeline {
         }
         pin.removeAllViews();
         pin.setVisibility(View.GONE);
-        row.<LinearLayout>findViewById(R.id.intentChildren).removeAllViews();
         row.restoreAnswer();
-        if (!keepEditor) row.findViewById(R.id.intentAsk).setVisibility(View.GONE);
+        View ask=row.findViewById(R.id.intentAsk);
+        if (!keepEditor && ask!=null) ask.setVisibility(View.GONE);
         row.rail = null;
     }
 

@@ -1366,6 +1366,7 @@ public class WindowsViewTests
         Assert.True(Enter());
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.ImeProcessed, Input.ModifierKeys.None, false));
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.Shift, false));
+        Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.Control, false));
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.None, true));
         editor.Text = original;
     }
@@ -1399,6 +1400,10 @@ public class WindowsViewTests
         }
         RightClick();
         var first = Menu();
+        var badge=(Border)first.FindName("UpdateBadge");
+        Assert.Equal(Visibility.Collapsed,badge.Visibility);
+        tray.UpdateBadge(true);
+        Assert.Equal(Visibility.Visible,badge.Visibility);
         Snapshot(first, "tray-popup");
         // Simulate Explorer taking activation while the next popup is opening.
         RightClick();
@@ -1410,6 +1415,9 @@ public class WindowsViewTests
         RightClick();
         var latest = Menu();
         Assert.False(first.IsVisible);
+        Assert.Equal(Visibility.Visible, ((Border)latest.FindName("UpdateBadge")).Visibility);
+        tray.UpdateBadge(false);
+        Assert.Equal(Visibility.Collapsed, ((Border)latest.FindName("UpdateBadge")).Visibility);
         ((Button)latest.FindName("PinBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         flush();
         Assert.Equal(1, pins);

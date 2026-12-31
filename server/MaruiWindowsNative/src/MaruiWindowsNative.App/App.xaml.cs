@@ -21,6 +21,8 @@ public partial class App : Application
     public SingleInstanceManager SingleInstance { get; private set; } = null!;
 
     private MainWindow? _mainWindow;
+    private TrayUpdates? _updates;
+    internal bool HasUpdateBlocker => _mainWindow?.HasUpdateBlocker == true;
     private bool _exiting;
 
     public bool IsExiting => _exiting;
@@ -82,6 +84,8 @@ public partial class App : Application
         Tray.TogglePinRequested += () => _mainWindow?.ToggleAlwaysOnTop();
         Tray.ToggleNotifyRequested += () => Notifications.SetEnabled(!Prefs.NotificationsEnabled);
         Tray.ExitRequested += ExitApplication;
+        _updates = new TrayUpdates(this);
+        _updates.Start();
 
         SingleInstance.MessageReceived += msg =>
         {
@@ -121,6 +125,7 @@ public partial class App : Application
             Notifications.Dispose();
             Gateway.Dispose();
             Gateway = candidate;
+            _updates?.RefreshBadge();
             ImageCache = cache;
             Notifications = new BackgroundNotificationService(Gateway, KeyStore, Prefs, TrayNotifications);
             _ = Task.Run(() => cache.SweepExpired());
@@ -156,6 +161,7 @@ public partial class App : Application
     {
         if (_exiting) return;
         _exiting = true;
+        _updates?.Dispose();
         try { _mainWindow?.SaveWindowBounds(); } catch { }
         try { Notifications.Dispose(); } catch { }
         try { TrayNotifications.Dispose(); } catch { }

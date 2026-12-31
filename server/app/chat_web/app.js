@@ -5323,8 +5323,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     }
     if (autoTitle) void watchTitle(targetSession.session_id);
     if (!clarificationTurn && !topicParent && token === viewToken && el("prompt").value === promptBefore) {
-      if (intentTimeline.enabled(targetSession)) {
-        keepOpen=false;
+      if (intentTimeline.enabled(targetSession) && !keepOpen) {
         intentTimeline.closeSheet();
       }
       el("prompt").value = "";

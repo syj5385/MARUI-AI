@@ -197,6 +197,12 @@ final class ThreadComposer {
         if (index >= 0) c.transcript.notifyItemChanged(index);
     }
 
+    static boolean hardwareEnter(KeyEvent event, TextView input) {
+        return event != null && (event.getKeyCode()==KeyEvent.KEYCODE_ENTER
+                || event.getKeyCode()==KeyEvent.KEYCODE_NUMPAD_ENTER) && event.hasNoModifiers()
+                && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(input.getEditableText()) < 0;
+    }
+
     void bindInput(MessageLayout row, String id, String title) {
         LinearLayout host = row.findViewById(R.id.intentAsk);
         ChatPrompt field = row.findViewById(R.id.topicPrompt);
@@ -283,10 +289,16 @@ final class ThreadComposer {
             c.submit(false,question,null,id);
         });
         field.setOnEditorActionListener((v,action,event)->{
-            if (action!=EditorInfo.IME_ACTION_SEND && (event==null ||
-                    event.getKeyCode()!=KeyEvent.KEYCODE_ENTER || event.isShiftPressed())) return false;
-            if (event==null || event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)
-                send.performClick();
+            if (event==null || (event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD)!=0) {
+                if (action!=EditorInfo.IME_ACTION_SEND) return false;
+                if (send.isEnabled() && (event==null || event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)) send.performClick();
+                return true;
+            }
+            if (!hardwareEnter(event,field)) return false;
+            // clearFocus in keyboard mode moves focus to the first topic heading.
+            if (event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0
+                    && send.isEnabled() && draft==c.draft)
+                c.submit(false,field.getText().toString().trim(),null,id);
             return true;
         });
         refresh.run();

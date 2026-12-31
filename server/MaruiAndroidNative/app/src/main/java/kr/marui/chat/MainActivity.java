@@ -585,9 +585,20 @@ public final class MainActivity extends Activity {
         for (Dialog d : dialogs) Page.resize(this, d);
     }
 
+    AnswerSelection selection;
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (selection!=null && event.isCtrlPressed() && event.getKeyCode()==KeyEvent.KEYCODE_C) {
+            if (event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0) selection.copy();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN && primary != null) {
+            if (selection!=null && !selection.contains(event)) selection.clear();
             primary.attachments.outside(event);
             if (secondary != null) secondary.attachments.outside(event);
         }
@@ -597,6 +608,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (updater != null && updater.isBlocking()) return;
+        if (selection!=null) { selection.clear(); return; }
         if (primary.attachments.dismiss() || secondary != null && secondary.attachments.dismiss()) return;
         if (!dialogs.isEmpty()) {
             dialogs.get(dialogs.size() - 1).onBackPressed();

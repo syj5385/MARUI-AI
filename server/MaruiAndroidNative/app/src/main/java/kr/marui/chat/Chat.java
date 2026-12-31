@@ -183,10 +183,10 @@ final class Chat {
                                     || android.view.inputmethod.BaseInputConnection
                                                     .getComposingSpanStart(prompt.getText())
                                             >= 0)) return false;
-                    if (id == 4 || e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+                    if (e == null ? id == 4 : ThreadComposer.hardwareEnter(e,prompt)) {
                         if (e == null
                                 || e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0)
-                            submit(true, null, null);
+                            submit(!topics.enabled() || e != null && (e.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD)==0, null, null);
                         return true;
                     }
                     return false;
@@ -845,9 +845,9 @@ final class Chat {
                         queue();
                         if (!turn.optBoolean("human_only")) watch(str(turn, "turn_id"));
                     }
-                    if ((!keep || topics.enabled()) && reply == null && unchanged
+                    if (!keep && reply == null && unchanged
                             && !(view.findFocus() instanceof ChatPrompt editor && editor != prompt)) collapse(true);
-                    else if (keep && view.findFocus() == null) prompt.requestFocus();
+                    else if (keep && view.findFocus() == null && prompt.isShown()) prompt.requestFocus();
                     if (!follow) bottom();
                     controls();
                     a.refresh();

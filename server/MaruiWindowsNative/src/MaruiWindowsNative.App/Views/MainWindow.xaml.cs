@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly App _app;
     private readonly SessionDrawerControl _drawer;
     private readonly CalendarPanelControl _calendar;
+    internal bool HasUpdateBlocker => _primaryChat.HasUpdateBlocker || _secondaryChat?.HasUpdateBlocker == true;
     private readonly ChatPaneControl _primaryChat;
     private ChatPaneControl? _secondaryChat;
     private readonly List<JsonObject> _models = new();

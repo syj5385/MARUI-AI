@@ -118,13 +118,12 @@ const intentTimeline = (() => {
         syncThumb();
       }
     }
-    function submit() {
+    function submit(fromKeyboard = false) {
       const outgoing = pending().slice();
       const message = field.value.trim() || (outgoing.length ? "첨부한 내용을 설명해 주세요." : "");
       if (sending || !message || !enabled(selected) || selected?.session_id !== e.sid) return;
       const before = field.value;
-      field.blur();
-      send.blur();
+      if (fromKeyboard !== true) { field.blur(); send.blur(); }
       void run(async () => {
         send.disabled = true;
         try {
@@ -155,7 +154,7 @@ const intentTimeline = (() => {
       if (ev.key !== "Enter" || ev.isComposing || ev.keyCode === 229 || ev.shiftKey ||
           ev.altKey || ev.ctrlKey || ev.metaKey) return;
       ev.preventDefault();
-      if (!ev.repeat) submit();
+      if (!ev.repeat) submit(true);
     });
     field.addEventListener("focus", () => {
       closeSheet();

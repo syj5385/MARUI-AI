@@ -112,6 +112,8 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
 
 ## 설치 파일과 자동 버전
 
+Right-click the Windows tray icon and choose **업데이트** to check now. The app checks the connected Gateway quietly every six hours, beginning on the first timer tick if due. **NEW** stays visible when a newer release is available. Review the version and notes and confirm before downloading and restarting. Finish active chats and clear or send drafts first. The first version with this menu requires a manual install from GitHub Releases. No forced updates.
+
 [GitHub Releases](https://github.com/syj5385/MARUI-AI/releases)에서 제목에 Windows가 포함된 최신 릴리스의 `MaruiWindowsNative-Setup-X.Y.Z.exe`를 받습니다. 같은 이름의 `.exe.sha256` 파일로 무결성을 확인할 수 있습니다.
 
 `main`에 앱 소스나 설치 프로그램 변경이 반영되면 기존 정식 릴리스의 Windows 설치 파일 중 가장 높은 패치 번호를 1 올립니다. 첫 자동 게시 버전은 1.1.1입니다. 더 높은 주·부 버전을 시작할 때는 앱 프로젝트의 `Version`에 새 `X.Y.0`을 지정합니다. 자동 증가분은 소스에 커밋하지 않습니다. PR 빌드는 게시 전 후보 버전을 검증하며 릴리스를 만들지 않습니다.

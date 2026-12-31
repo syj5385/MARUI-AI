@@ -77,6 +77,9 @@ public partial class ChatPaneControl : UserControl
 
     public string CurrentSessionId => SessionId(_currentSession);
     public JsonObject CurrentSession => _currentSession;
+    internal bool HasUpdateBlocker => _sending || HasPendingTurn || _queuedMessages.Count > 0 ||
+        PromptBox.Text.Length > 0 || _pendingFiles.Count > 0 || _followUpDrafts.Count > 0 ||
+        _sessionDrafts.Count > 0 || _failedDrafts.Count > 0 || _replyFiles.Values.Any(files => files.Count > 0);
     public bool HasPendingTurn => _turns.Any(IsRunning);
 
     public event Action<string>? NoticeRequested;
@@ -1797,7 +1800,7 @@ public partial class ChatPaneControl : UserControl
 
             if (sessionPath != $"{GatewayClient.SessionsPath}/{CurrentSessionId}" || gateway != _app.Gateway) return;
             _turns.Add(turn);
-            if (mainDraft && PromptBox.Text.Length == 0 && _pendingFiles.Count == 0) _topicOpen = false;
+            if (mainDraft && !PromptBox.IsKeyboardFocused && PromptBox.Text.Length == 0 && _pendingFiles.Count == 0) _topicOpen = false;
             RefreshView();
             ScrollToBottom();
             SetComposerStatus("");
@@ -2095,7 +2098,7 @@ public partial class ChatPaneControl : UserControl
     }
 
     internal static bool ShouldSubmit(TextBox editor, Key key, ModifierKeys modifiers, bool repeat) =>
-        key == Key.Enter && !repeat && (modifiers & ModifierKeys.Shift) == 0 &&
+        key == Key.Enter && !repeat && modifiers == ModifierKeys.None &&
         !(bool)editor.GetValue(ComposingProperty);
 
     private void PromptBox_PreviewKeyDown(object sender, KeyEventArgs e)

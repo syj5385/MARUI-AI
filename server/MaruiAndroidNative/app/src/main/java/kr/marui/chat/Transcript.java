@@ -395,6 +395,14 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         boolean keepEditor = !nested && timeline(t) && str(t,"turn_id").equals(messageRow.topicId)
                 && "completed".equals(str(t,"status")) && !RunWatcher.pending(t)
                 && str(t,"intent_parent").isEmpty() && root.findViewById(R.id.topicPrompt).hasFocus();
+        LinearLayout replies=root.findViewById(R.id.intentChildren);
+        View selectedReply=null;
+        for (int i=replies.getChildCount()-1;i>=0;i--) {
+            View child=replies.getChildAt(i);
+            if (a.selection!=null && !nested && timeline(t) && !joined(t) && !IntentTimeline.hidden(c,t)
+                    && child.findViewById(R.id.answerBlocks)==a.selection) selectedReply=child;
+            else replies.removeViewAt(i);
+        }
         IntentTimeline.reset(messageRow, keepEditor);
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) root.getLayoutParams();
         margins.bottomMargin = a.theme.dp(6);
@@ -544,8 +552,8 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             clarification.mount(host);
         } else host.removeAllViews();
         // The server also includes a plain-text copy of the choices for older clients.
-        LinearLayout answers = root.findViewById(R.id.answerBlocks);
-        MarkdownBlocks.bind(a, answers, asking ? str(q, "question") : copy, theme.cardFont);
+        AnswerSelection answers = root.findViewById(R.id.answerBlocks);
+        answers.bind(a, c.list, tid, asking ? str(q, "question") : copy, theme.cardFont);
         applyAnswerSpacing(answers, theme.dp(1), 1.17f * theme.answerSpacing / 100f);
         if (!str(t, "error").isEmpty() && !(timeline(t) && state.equals("cancelled")))
             label(extra, str(child(theme.labels, "errors"), str(t, "error"), str(t, "error")))
@@ -628,16 +636,24 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         click(root, R.id.copyAnswer, () -> a.copy(copy));
         if (!nested && timeline(t)) {
             LinearLayout children = root.findViewById(R.id.intentChildren);
+            int slot=0;
             for (int i = pos + 1; i < items.size(); i++) {
                 JSONObject follow = items.get(i);
                 if (!tid.equals(str(follow, "intent_parent")) || !joined(follow) || IntentTimeline.hidden(c,follow)) continue;
+                if (selectedReply!=null && str(follow,"turn_id").equals(selectedReply.getTag(R.id.intentChildren))) {
+                    bindRow(new Cell(selectedReply),i,true);
+                    selectedReply=null;
+                    slot++;
+                    continue;
+                }
                 Cell cell = onCreateViewHolder(children, 0);
                 cell.itemView.setTag(R.id.intentChildren, str(follow, "turn_id"));
                 bindRow(cell, i, true);
                 // Only the root owns a composer. Avoid duplicate IDs when binding the root.
                 ((MessageLayout) cell.itemView).removeView(cell.itemView.findViewById(R.id.intentAsk));
-                children.addView(cell.itemView);
+                children.addView(cell.itemView,slot++);
             }
+            if (selectedReply!=null) children.removeView(selectedReply);
             IntentTimeline.bind(c, (MessageLayout) root, t, question);
         }
     }

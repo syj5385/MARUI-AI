@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Keep thread focus after hardware Enter. Support continuous answer selection with touch handles and mouse drag, including table cells and Ctrl+C.
+
 - Add opt-in Android SMS and notification automation through chat. Confirm on the phone, extract minimal facts, apply scheduled tool permissions and suppress duplicate record dispatch. Manual runs and existing reviews stay read-only.
 
 - Rename the memory menu to 개인화 Rule. Group vault entries into individual cards. Shared improvements now use title cards with edit and delete actions.
