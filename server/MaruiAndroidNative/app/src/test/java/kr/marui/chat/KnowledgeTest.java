@@ -39,7 +39,7 @@ public class KnowledgeTest {
                 @Override JSONObject request(String path, String method, Object body, String key) {
                     assertEquals("GET", method);
                     if (path.equals(base+"/documents")) {
-                        JSONObject data = obj("paths", new JSONArray().put(file).put("memory/"));
+                        JSONObject data = obj("paths", new JSONArray().put(file).put("memory/").put("meetings/empty/"));
                         if (modern) set(data,"memory_layout","knowledge");
                         return data;
                     }
@@ -51,6 +51,7 @@ public class KnowledgeTest {
             View root = a.dialogs.get(0).getWindow().getDecorView();
             String label = modern ? "travel.md" : file;
             await(() -> find(root, label) != null);
+            assertNotNull(find(root, "meetings/empty/"));
             String message = Shadows.shadowOf(root).innerText();
             assertEquals(modern,message.contains("날짜별 일지"));
             assertEquals(modern,message.contains("description"));

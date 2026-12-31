@@ -34,6 +34,18 @@ async function verify(browser, width) {
   await page.goto("http://localhost/conversions");
   await page.locator("#signin").waitFor({ state: "visible" });
   await page.evaluate(() => {
+    const tree = document.createElement("ul");
+    tree.id = "test-memory";
+    el("signin").append(tree);
+    renderMemoryTree(tree, ["meetings/empty/", "meetings/notes.md"], null, () => {});
+  });
+  const memory = page.locator("#test-memory");
+  for (const name of ["meetings", "empty"])
+    await memory.locator("button.memory-tree-folder").filter({hasText:name}).evaluate(b => b.click());
+  assert.ok(await memory.getByText("빈 폴더").isVisible());
+  assert.ok(await memory.getByText("notes.md").isVisible());
+  await memory.evaluate(t => t.remove());
+  await page.evaluate(() => {
     el("signin").hidden = true;
     el("app").hidden = false;
     selected = { chat_style: "intent", session_id: "demo", backend: "codex" };

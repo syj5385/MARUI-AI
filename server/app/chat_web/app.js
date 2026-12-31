@@ -4309,6 +4309,8 @@ const approvalOperations = new Map(Object.entries({
   "gateway.file.read":"파일 읽기", "gateway.file.write":"파일 만들기 및 덮어쓰기",
   "gateway.file.copy":"파일 복사", "gateway.file.move":"파일 이동",
   "gateway.file.delete":"파일을 휴지통으로 이동", "gateway.file.attach":"작업 파일을 대화에 첨부",
+  "gateway.memory.mkdir": "기억문서 폴더 만들기",
+  "gateway.memory.delete": "기억문서 삭제",
   "gateway.memory.list": "기억문서 목록 조회",
   "gateway.memory.read": "기억문서 읽기",
   "gateway.memory.append": "기억문서 끝에 추가",

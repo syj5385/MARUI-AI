@@ -8,7 +8,7 @@ async function check(browser,width,height) {
   const page=await browser.newPage({viewport:{width,height},serviceWorkers:"block"});
   page.setDefaultTimeout(4500);
   const state={revision:0,grants:[],tools:[{tool_id:"demo",version:"0123456789",name:"기록 · 운동",
-    operations:["gateway.memory.read","gateway.memory.append"]}]};
+    operations:["gateway.memory.read","gateway.memory.append","gateway.memory.create","gateway.memory.mkdir","gateway.memory.delete"]}]};
   await page.route("**/*",route=>{
     const url=new URL(route.request().url()).pathname;
     if(url==="/v1/admin/keys")return route.fulfill({json:{data:[{owner_id:"example",purpose:"sample",
@@ -33,14 +33,15 @@ async function check(browser,width,height) {
   await page.getByRole("button",{name:"키 도구 연결 관리"}).click();
   const group=page.locator(".memory-tool summary");
   await group.click();
-  await page.getByLabel("기억문서 경로").fill("knowledge/운동기록.md");
-  await page.getByLabel("추가",{exact:true}).check();
-  await page.getByRole("button",{name:"파일 권한 저장"}).click();
+  await page.getByLabel("기억문서 경로").fill("meetings/");
+  await page.getByLabel("폴더 생성",{exact:true}).check();
+  await page.getByRole("button",{name:"기억문서 권한 저장"}).click();
   await page.getByText("기억문서 권한을 저장했습니다.").waitFor();
-  assert.deepEqual(state.grants[0].operations,["gateway.memory.append"]);
+  assert.equal(state.grants[0].path,"meetings/");
+  assert.deepEqual(state.grants[0].operations,["gateway.memory.mkdir"]);
   await group.click();
   assert.ok(await page.locator("#sdk-dialog .decision-body").evaluate(n=>n.scrollWidth<=n.clientWidth+1));
-  await page.getByRole("button",{name:"파일 권한 해제"}).click();
+  await page.getByRole("button",{name:"기억문서 권한 해제"}).click();
   await page.locator(".memory-path").first().waitFor();
   await page.waitForFunction(()=>document.querySelectorAll(".memory-path").length===1);
   assert.equal(state.grants.length,0);

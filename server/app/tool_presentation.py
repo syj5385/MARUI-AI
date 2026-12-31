@@ -146,6 +146,7 @@ def compact(specs, *, defer_help=False):
                     "Manage shared Markdown instructions, preferences and knowledge. "
                     + markdown_edit.MEMORY_LOOKUP +
                     " read_many: 1–5 paths, up to 16000 characters. Check errors and follow next_offset. "
+                    "mkdir(path) creates an empty folder. create(path,content) supports custom folders and creates parents. "
                     "guide: 1–5 advertised topics. Read before editing with expected_revision. "
                     "Use apply for linked edits (same field meanings), history for restore. "
                     "Preserve text, quotes and evidence. Follow memory save language. Authorized edits "

@@ -2288,15 +2288,18 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             context = db.general_context
             owner = who["owner_id"]
+            from .document_files import empty_folders
             names = context.documents(owner)
+            empty = list(empty_folders(context.scope(owner)))
             if context.uses_knowledge(owner):
                 paths = [n for n in names if "/" not in n]
                 folders = {"knowledge", "memory", *(n.split("/",1)[0] for n in names if "/" in n)}
                 for folder in sorted(folders):
                     paths.append(folder + "/")
                     paths.extend(n for n in names if n.startswith(folder + "/"))
+                paths.extend(folder for folder in empty if folder not in paths)
                 return {"paths": paths, "memory_layout": "knowledge"}
-            return {"paths": [*(n for n in names if "/" not in n), "memory/", *(n for n in names if "/" in n)]}
+            return {"paths": [*(n for n in names if "/" not in n), "memory/", *(n for n in names if "/" in n), *empty]}
 
     @app.get(CHAT_MEMORY_PATH + "/documents/{name:path}")
     async def general_document(name: str, who=Owner):

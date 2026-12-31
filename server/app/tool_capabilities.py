@@ -45,13 +45,15 @@ FILES = {
     "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python or tool_id+version. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and fits a single data-marui-content visual block. Keep all controls in a separate sibling data-marui-controls block at normal size. Each expandable preview has its own full screen and back controls. The Markdown answer stays inline. Use natural height without internal scrolling. Chat draws the outer frame. Never imitate the credential card or collect passwords.",
 }
 MEMORY = {
-    "gateway.memory.list": "No arguments -> items [{path,revision}] for existing list-granted documents.",
+    "gateway.memory.list": "Optional folder path ending / and offset -> items with path and revision or kind=folder. Follow next_offset when present.",
+    "gateway.memory.mkdir": "path -> status, path. Create an empty folder with parents. Requires a folder grant.",
+    "gateway.memory.delete": "path, expected_revision from list/read -> deleted status. Explicit user request only. Single file, no folder deletion.",
     "gateway.memory.read": "path, optional character offset and expected_revision -> content (4096 chars), revision, next_offset or null.",
     "gateway.memory.append": "path, content (include your own newline), optional expected_revision -> status, revision. Existing document only.",
-    "gateway.memory.create": "path, content starting with YAML description front matter -> status, revision. Missing document only.",
+    "gateway.memory.create": "path, content -> status, revision. Creates missing parents. Include YAML description front matter under knowledge/. Never overwrites.",
     "gateway.memory.update": "path, content (full Markdown), expected_revision from read -> status, revision. Reload on conflict.",
 }
-SDK.update({k: v + " Private general chat only. Requires administrator grant per tool version, operation and exact knowledge/*.md path. No secrets. One write per path per job or card action." for k,v in MEMORY.items()})
+SDK.update({k: v + " Private general chat only. Requires administrator grant per tool version, operation and exact .md path or recursive folder ending / such as meetings/. No secrets. One write per path per job or card action." for k,v in MEMORY.items()})
 SDK.update(FILES)
 SDK.update(SQLITE)
 GENERAL=GENERAL.union(MEMORY,STATE,FILES,SQLITE,{"gateway.ai.infer"})
