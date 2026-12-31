@@ -256,6 +256,16 @@ internal sealed class AnswerView : RichTextBox
                     break;
                 case TableBlockModel table:
                     var grid = new Table { CellSpacing = 0, Margin = new Thickness(0,4,0,8) };
+                    // Relative widths reflow with the actual document viewport (including
+                    // split panes, list indents and timeline gutters), without changing the text.
+                    int count = table.Rows.Count == 0 ? 0 : table.Rows.Max(r => r.Count);
+                    for (int column = 0; column < count; column++)
+                    {
+                        int longest = table.Rows.Where(r => column < r.Count)
+                            .Max(r => r[column].Sum(run => run.Text.Length));
+                        // Give descriptions more room than short labels, but keep every column usable.
+                        grid.Columns.Add(new TableColumn { Width = new GridLength(Math.Clamp(longest, 10, 24), GridUnitType.Star) });
+                    }
                     var group = new TableRowGroup();
                     grid.RowGroups.Add(group);
                     foreach (var cells in table.Rows)
@@ -266,6 +276,7 @@ internal sealed class AnswerView : RichTextBox
                         for (int i = 0; i < cells.Count; i++)
                         {
                             var label = Text(cells[i], Size * .92, header);
+                            label.Margin = new Thickness(0);
                             label.TextAlignment = table.Alignments.ElementAtOrDefault(i) switch
                             {
                                 TableColumnAlign.Right => TextAlignment.Right,
@@ -273,7 +284,7 @@ internal sealed class AnswerView : RichTextBox
                                 _ => TextAlignment.Left
                             };
                             row.Cells.Add(new TableCell(label) { BorderThickness = new Thickness(.5),
-                                BorderBrush = ThemeManager.ToBrush(t.Border), Padding = new Thickness(6,3,6,3),
+                                BorderBrush = ThemeManager.ToBrush(t.Border), Padding = new Thickness(count >= 5 ? 2 : 6,4,count >= 5 ? 2 : 6,4),
                                 Background = header ? ThemeManager.ToBrush(t.BgSubtle) : Brushes.Transparent });
                         }
                     }

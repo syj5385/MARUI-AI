@@ -1358,6 +1358,32 @@ public class WindowsViewTests
         Assert.Equal("```js\nlet n = 1;\n```", answer.SelectedMarkdown());
         answer.SelectAll();
         Assert.Equal(source + "\n\n이어서 작성 중",answer.SelectedMarkdown());
+        const string tableSource = "| 항목 | 설명 | 코드 |\n| --- | --- | --- |\n| 강수 | 오후에는 비가 내리고 저녁부터 점차 맑아지겠습니다. | abcdefghijklmnopqrstuvwxyz0123456789 |";
+        answer.Render(tableSource);
+        var table = answer.Document.Blocks.OfType<Table>().Single();
+        var cells = table.RowGroups[0].Rows[1].Cells;
+        double Lines(int column)
+        {
+            var cell = cells[column];
+            var first = cell.ContentStart.GetInsertionPosition(LogicalDirection.Forward).GetCharacterRect(LogicalDirection.Forward);
+            var last = cell.ContentEnd.GetInsertionPosition(LogicalDirection.Backward).GetCharacterRect(LogicalDirection.Backward);
+            Assert.True(first.Left >= 0 && last.Right <= answer.ActualWidth + 1);
+            return last.Top - first.Top;
+        }
+        surface.Width = 320;
+        flush();
+        double narrow = Lines(1);
+        Assert.True(narrow > 0 && Lines(2) > 0);
+        Snapshot(surface, "table-narrow");
+        surface.Width = 900;
+        flush();
+        Assert.True(Lines(1) < narrow);
+        Snapshot(surface, "table-wide");
+        surface.Width = 390;
+        flush();
+        Assert.True(Lines(2) > 0);
+        answer.SelectAll();
+        Assert.Equal(tableSource, answer.SelectedMarkdown());
         surface.Children.Remove(answer);
     }
 

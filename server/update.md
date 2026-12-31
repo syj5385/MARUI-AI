@@ -4,7 +4,9 @@
 
 ## 2026-12-31 (KST)
 
-### Windows answer selection
+### Windows answer selection and table wrapping
+
+- AI answer tables share the available document width and wrap cell text on resize. WPF tests compare Korean descriptions and unbroken identifiers at 320, 900 and 390 DIP.
 
 - A single read-only document supports continuous selection through a response. Dragging near the viewport edge scrolls the chat. Selection copy emits Markdown text. The existing full answer and code-only buttons remain available.
 - Selection tests cover partial text, formatting, tables, code fences and streamed additions. Only synthetic content is used. No changes to the Gateway, model or tool instructions.
