@@ -112,6 +112,7 @@ public class WindowsViewTests
                     { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
             string body = request.RequestUri.AbsolutePath switch
             {
+                "/v1/sessions/automation/calendar" => """{"personal":true,"tools":false,"items":[]}""",
                 "/v1/sessions/automation/inbox" => """
                     {"unread":1,"items":[{"id":"one","title":"아침 알림","seen":false,"preview":"읽지 않은 알림"},
                     {"id":"two","title":"어제 알림","seen":true,"preview":"읽은 알림"}]}
@@ -512,6 +513,7 @@ public class WindowsViewTests
             // A hosted Windows worker can have less than 844 DIPs of vertical space.
             // Arrange the content at its requested logical size and scale only the outer host.
             window.Content = new Viewbox { Child = surface, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+            CheckMarkdownCopy(surface, theme, Flush);
             var thread = new ChatPaneControl(app);
             surface.Children.Add(thread);
             Flush();
@@ -1151,6 +1153,7 @@ public class WindowsViewTests
             theme.SetFontSize(oldFont);
             Flush();
             CheckTrayNotifications(app, theme, Flush);
+            CheckCalendar(surface, app, theme, Flush);
             typeof(DesktopApp).GetProperty("KeyStore")!.SetValue(app, new DpapiKeyStore(root.FullName));
             CheckSystemFrame(app, Flush);
             window.Hide();
@@ -1324,6 +1327,103 @@ public class WindowsViewTests
         RightClick();
         flush();
         Assert.Empty(app.Windows.OfType<TrayPopupWindow>());
+    }
+
+    private static void CheckCalendar(Grid surface, DesktopApp app, ThemeManager theme, Action flush)
+    {
+        surface.Width = 390;
+        surface.Height = 600;
+        var calendar = new CalendarPanelControl(app);
+        surface.Children.Add(calendar);
+        flush();
+        var filters = Find<CheckBox>(calendar).ToArray();
+        Assert.Equal(2, filters.Length);
+        var styles = new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/MaruiWindowsNative;component/Views/SettingsResources.xaml")
+        };
+        var setting = new CheckBox { Content = "설정", Style = (Style)styles["SettingsSwitch"],
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24,0,24,12) };
+        surface.Children.Add(setting);
+        static Color Track(CheckBox box, string part) =>
+            ((SolidColorBrush)Assert.IsType<Border>(box.Template.FindName(part,box)).Background).Color;
+        foreach (var (accent, ink, name) in new[] { ("#102540",Colors.White,"dark"), ("#FFED95",Colors.Black,"light") })
+        {
+            theme.SetTheme("pure-white",accent);
+            setting.IsChecked = ink == Colors.White;
+            flush();
+            var number = Find<Button>(calendar).Where(b => b.Content is StackPanel)
+                .SelectMany(b => ((StackPanel)b.Content).Children.OfType<TextBlock>())
+                .Single(t => t.Text == DateTime.Today.Day.ToString());
+            Assert.Equal(ink, ((SolidColorBrush)number.Foreground).Color);
+            var today = Find<Button>(calendar).Single(b => Equals(b.Content, "오늘"));
+            Assert.Equal(ThemeManager.ToBrush(theme.Current.ApprovalAction).Color, ((SolidColorBrush)today.Foreground).Color);
+            Assert.Equal(Color.FromRgb(75,85,99),Track(filters[0],"Track"));
+            Assert.Equal(Color.FromRgb(229,231,235),Track(filters[1],"Track"));
+            Assert.Equal(Track(filters[setting.IsChecked == true ? 0 : 1],"Track"),Track(setting,"Rail"));
+            Snapshot(surface,"calendar-" + name);
+        }
+        surface.Children.Clear();
+    }
+
+    private static void CheckMarkdownCopy(Grid surface, ThemeManager theme, Action flush)
+    {
+        const string source = "## 답변\n\n앞 **강조**\n\n[자료](https://example.org) 뒤\n\n- 첫째\n- 둘째\n\n> 인용\n\n```js\nlet n = 1;\n```\n\n| 항목 | 값 |\n| --- | --- |\n| 예제 | 1 |";
+        var answer = new AnswerView(theme) { Margin = new Thickness(12) };
+        surface.Children.Add(answer);
+        answer.Render(source);
+        flush();
+        var paragraphs = answer.Document.Blocks.OfType<Paragraph>().ToArray();
+        var bold = paragraphs[1].Inlines.OfType<Run>().Single(r => r.Text == "강조");
+        var link = paragraphs[2].Inlines.OfType<Run>().Single(r => r.Text == "자료");
+        answer.Focus();
+        answer.Selection.Select(bold.ContentStart.GetPositionAtOffset(1), link.ContentEnd);
+        const string partial = "**조**\n\n[자료](https://example.org)";
+        Assert.Equal(partial, answer.SelectedMarkdown());
+        answer.Render(source + "\n\n이어서 작성 중");
+        flush();
+        Assert.Equal(partial, answer.SelectedMarkdown());
+        Snapshot(surface,"markdown-selection");
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+        {
+            Input.ApplicationCommands.Copy.Execute(null, answer);
+            var pasted = new TextBox { AcceptsReturn = true };
+            pasted.Paste();
+            Assert.Equal(partial, pasted.Text.ReplaceLineEndings("\n"));
+            Assert.True(Clipboard.ContainsData("text/markdown"));
+        }
+        var code = answer.Document.Blocks.OfType<Section>().Last().Blocks.OfType<Paragraph>().Single();
+        answer.Selection.Select(code.ContentStart,code.ContentEnd);
+        Assert.Equal("```js\nlet n = 1;\n```", answer.SelectedMarkdown());
+        answer.SelectAll();
+        Assert.Equal(source + "\n\n이어서 작성 중",answer.SelectedMarkdown());
+        const string tableSource = "| 항목 | 설명 | 코드 |\n| --- | --- | --- |\n| 강수 | 오후에는 비가 내리고 저녁부터 점차 맑아지겠습니다. | abcdefghijklmnopqrstuvwxyz0123456789 |";
+        answer.Render(tableSource);
+        var table = answer.Document.Blocks.OfType<Table>().Single();
+        var cells = table.RowGroups[0].Rows[1].Cells;
+        double Lines(int column)
+        {
+            var cell = cells[column];
+            var first = cell.ContentStart.GetInsertionPosition(LogicalDirection.Forward).GetCharacterRect(LogicalDirection.Forward);
+            var last = cell.ContentEnd.GetInsertionPosition(LogicalDirection.Backward).GetCharacterRect(LogicalDirection.Backward);
+            Assert.True(first.Left >= 0 && last.Right <= answer.ActualWidth + 1);
+            return last.Top - first.Top;
+        }
+        surface.Width = 320;
+        flush();
+        double narrow = Lines(1);
+        Assert.True(narrow > 0 && Lines(2) > 0);
+        Snapshot(surface, "table-narrow");
+        surface.Width = 900;
+        flush();
+        Assert.True(Lines(1) < narrow);
+        Snapshot(surface, "table-wide");
+        surface.Width = 390;
+        flush();
+        Assert.True(Lines(2) > 0);
+        answer.SelectAll();
+        Assert.Equal(tableSource, answer.SelectedMarkdown());
+        surface.Children.Remove(answer);
     }
 
     private static void CheckTrayNotifications(TestApp app, ThemeManager theme, Action flush)

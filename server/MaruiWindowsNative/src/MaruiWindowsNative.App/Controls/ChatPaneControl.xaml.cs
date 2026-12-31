@@ -30,7 +30,7 @@ public partial class ChatPaneControl : UserControl
     private readonly Dictionary<string, TurnProgress> _progress = new();
     private readonly Dictionary<string, LiveProgress> _progressViews = new();
     private readonly HashSet<string> _expandedHistory = new();
-    private readonly Dictionary<string, MarkdownView> _liveAnswers = new();
+    private readonly Dictionary<string, AnswerView> _answers = new();
     private readonly Dictionary<(string Turn, string Url, int Index), HtmlCardControl> _htmlCards = new();
     private readonly List<FrameworkElement> _sizedItems = new();
     private readonly List<(Grid Topic, Border Chip, Border Mark)> _headers = new();
@@ -388,6 +388,15 @@ public partial class ChatPaneControl : UserControl
 
     public void RefreshView()
     {
+        // A progress event must not remove the WPF mouse capture mid-drag.
+        var active = _answers.FirstOrDefault(pair => pair.Value.IsMouseCaptureWithin || pair.Value.IsKeyboardFocusWithin);
+        if (active.Value is { IsMouseCaptureWithin: true } dragging)
+        {
+            dragging.LostMouseCapture -= ResumeRefresh;
+            dragging.LostMouseCapture += ResumeRefresh;
+            return;
+        }
+        var selection = active.Value?.Bookmark();
         // Keep the live WebView and its unsaved form state across restyles.
         foreach (var card in _htmlCards.Values)
             if (card.Parent is Panel parent) parent.Children.Remove(card);
@@ -397,6 +406,11 @@ public partial class ChatPaneControl : UserControl
         ChatScroll.Padding = intentMode ? new Thickness(15, 8, 15, 8) : new Thickness(16, 10, 16, 16);
         ShowComposer(_topicOpen);
         RenderTimeline(intentMode);
+        if (selection != null && _answers.TryGetValue(active.Key, out var restored))
+        {
+            restored.Restore(selection);
+            if (!restored.Selection.IsEmpty) restored.Focus();
+        }
         RenderQueue();
         foreach (var key in _htmlCards.Where(kv => kv.Value.Parent is null).Select(kv => kv.Key).ToArray())
         {
@@ -404,6 +418,13 @@ public partial class ChatPaneControl : UserControl
             _htmlCards.Remove(key);
         }
         Dispatcher.InvokeAsync(PinHeaders, DispatcherPriority.Loaded);
+    }
+
+    private void ResumeRefresh(object sender, MouseEventArgs e)
+    {
+        var view = (AnswerView)sender;
+        view.LostMouseCapture -= ResumeRefresh;
+        Dispatcher.InvokeAsync(() => { if (view.IsLoaded) RefreshView(); });
     }
 
     private void RenderTimeline(bool intentMode)
@@ -1430,8 +1451,8 @@ public partial class ChatPaneControl : UserControl
         // Markdown answer body
         if (running || !string.IsNullOrWhiteSpace(assistantText))
         {
-            var md = new MarkdownView(_app.Theme);
-            if (running) _liveAnswers[tid] = md;
+            var md = new AnswerView(_app.Theme, ChatScroll);
+            _answers[tid] = md;
             md.Render(assistantText);
             stack.Children.Add(md);
         }
@@ -1811,7 +1832,7 @@ public partial class ChatPaneControl : UserControl
             {
                 partial.Append(chunk);
                 bool follow = AtEnd;
-                if (_liveAnswers.TryGetValue(turnId, out var view)) view.Render(partial.ToString());
+                if (_answers.TryGetValue(turnId, out var view)) view.Render(partial.ToString());
                 if (follow) ScrollToBottom();
             }
             else if (type == "work.history")
@@ -2382,6 +2403,7 @@ public partial class ChatPaneControl : UserControl
     {
         Dispatcher.InvokeAsync(() =>
         {
+            if (_answers.Values.Any(a => a.IsMouseCaptureWithin || (a.IsKeyboardFocusWithin && !a.Selection.IsEmpty))) return;
             _followingEnd = true;
             ChatScroll.ScrollToEnd();
             Dispatcher.InvokeAsync(() => _followingEnd = false, DispatcherPriority.ContextIdle);
@@ -2400,7 +2422,7 @@ public partial class ChatPaneControl : UserControl
 
     private void DisposeCards(bool keepHtml = false)
     {
-        _liveAnswers.Clear();
+        _answers.Clear();
         _progressViews.Clear();
         _liveJobViews.Clear();
         _sizedItems.Clear();

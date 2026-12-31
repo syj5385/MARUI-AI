@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using MaruiWindowsNative.App.Platform;
 using MaruiWindowsNative.Core.Services;
+using MaruiWindowsNative.Core.Theme;
 using static MaruiWindowsNative.Core.Json.JsonHelpers;
 
 namespace MaruiWindowsNative.App.Views;
@@ -72,6 +73,7 @@ public sealed class CalendarPanelControl : Border
         var prevBtn = new Button { Content = "‹", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle"), Width = 32, Height = 32 };
         var nextBtn = new Button { Content = "›", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle"), Width = 32, Height = 32 };
         var todayBtn = new Button { Content = "오늘", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        todayBtn.SetResourceReference(Control.ForegroundProperty, "ApprovalActionBrush");
         _monthTitle = new TextBlock { FontWeight = FontWeights.Bold, FontSize = 14.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
 
         prevBtn.Click += (_, _) => { _currentMonth = _currentMonth.AddMonths(-1); _ = LoadMonthAsync(); };
@@ -260,6 +262,8 @@ public sealed class CalendarPanelControl : Border
             string dateIso = date.ToString("yyyy-MM-dd");
             bool selected = date == _selectedDate;
             bool isToday = date == DateTime.Today;
+            var fill = selected ? t.Primary : t.PrimarySoft;
+            var ink = ThemeCatalog.ContrastingInk(fill);
             bool hasEvent = filtered.Any(e => CalendarRequests.OnDay(e, dateIso));
 
             var cell = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
@@ -268,8 +272,8 @@ public sealed class CalendarPanelControl : Border
                 Text = day.ToString(),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 FontWeight = selected || isToday ? FontWeights.Bold : FontWeights.Normal,
-                Foreground = selected
-                    ? ThemeManager.ToBrush(t.PrimaryContrast)
+                Foreground = selected || isToday
+                    ? ThemeManager.ToBrush(ink)
                     : c == 0 ? Brushes.IndianRed : c == 6 ? Brushes.RoyalBlue : ThemeManager.ToBrush(t.TextMain)
             });
             if (hasEvent)
@@ -279,7 +283,7 @@ public sealed class CalendarPanelControl : Border
                     Width = 5,
                     Height = 5,
                     CornerRadius = new CornerRadius(3),
-                    Background = ThemeManager.ToBrush(selected ? t.PrimaryContrast : t.Secondary),
+                    Background = ThemeManager.ToBrush(selected || isToday ? ink : t.Secondary),
                     HorizontalAlignment = HorizontalAlignment.Center,
                     Margin = new Thickness(0, 2, 0, 0)
                 });
@@ -288,7 +292,8 @@ public sealed class CalendarPanelControl : Border
             var btn = new Button
             {
                 Content = cell,
-                Background = selected ? ThemeManager.ToBrush(t.Primary) : isToday ? ThemeManager.ToBrush(t.PrimarySoft) : Brushes.Transparent,
+                Style = (Style)FindResource("CalendarDayStyle"),
+                Background = selected || isToday ? ThemeManager.ToBrush(fill) : Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Cursor = System.Windows.Input.Cursors.Hand,
                 Margin = new Thickness(2)

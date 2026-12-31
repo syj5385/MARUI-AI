@@ -4,6 +4,18 @@
 
 ## 2026-12-31 (KST)
 
+### Windows switch and calendar colors
+
+- Common and settings switches share neutral tracks and knobs. Today and the selected calendar date use whichever of white and black gives higher contrast. Hover keeps the date fill intact. The Today action also uses a readable accent against the calendar surface.
+- Contrast tests cover all eleven themes, custom accents and 256 gray levels. Synthetic WPF fixtures check both switch templates and highlighted dates. No model or tool changes.
+
+### Windows answer selection and table wrapping
+
+- AI answer tables share the available document width and wrap cell text on resize. WPF tests compare Korean descriptions and unbroken identifiers at 320, 900 and 390 DIP.
+
+- A single read-only document supports continuous selection through a response. Dragging near the viewport edge scrolls the chat. Selection copy emits Markdown text. The existing full answer and code-only buttons remain available.
+- Selection tests cover partial text, formatting, tables, code fences and streamed additions. Only synthetic content is used. No changes to the Gateway, model or tool instructions.
+
 ### Windows parent navigation and timeline spacing
 
 - Settings Back goes up one menu level and skips sibling selections. Forward restores the child. The new topic button shares the bottom composer row, outside the scrolling timeline.

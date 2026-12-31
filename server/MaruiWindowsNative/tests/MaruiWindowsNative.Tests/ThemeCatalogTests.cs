@@ -16,6 +16,23 @@ public sealed class ThemeCatalogTests
     }
 
     [Fact]
+    public void HighlightedDaysHaveReadableInkAcrossThemesAndCustomAccents()
+    {
+        var catalog = new ThemeCatalog();
+        foreach (var theme in catalog.Themes.Select(t => catalog.Resolve(t.Id))
+            .Concat(new[] {catalog.Resolve("pure-white","#102540"), catalog.Resolve("pure-white","#FFED95")}))
+        {
+            foreach (var fill in new[] {theme.Primary,theme.PrimarySoft})
+                Assert.True(ThemeCatalog.CalculateContrast(fill,ThemeCatalog.ContrastingInk(fill)) >= 4.5);
+        }
+        for (int i = 0; i <= 255; i++)
+        {
+            var grey = new RgbColor((byte)i,(byte)i,(byte)i);
+            Assert.True(ThemeCatalog.CalculateContrast(grey,ThemeCatalog.ContrastingInk(grey)) >= 4.5);
+        }
+    }
+
+    [Fact]
     public void UnknownThemeFallsBackToPureWhite()
     {
         var catalog = new ThemeCatalog();

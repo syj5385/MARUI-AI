@@ -53,6 +53,8 @@ Timeline follow-up questions use a theme-colored line. After secure input, the a
 - Choose 태그 → 새 태그 만들기, enter a name, choose a color, then select 저장 and 적용. Tag creation, edits and deletion take effect immediately. Select the new tag and press 적용 to add the current chat. 취소 discards pending membership changes. Use 친구 관리 to review 받은 요청 or cancel 보낸 요청. Tags remain local to this PC, Gateway address and key. Pins come from the server.
 - Dropdowns use the current theme. Live answers and saved history use the format saved with each conversation. If a stream is interrupted, the app checks the turn status without resending the request.
 
+- Switches use a neutral gray track in all themes. Today and the selected calendar date use white or black text based on the background contrast.
+- AI answer tables reflow when a pane changes width. Drag across one AI answer and press Ctrl+C to copy the selection as Markdown. Ctrl+A inside the answer selects its full source. Use the code block copy button for just the code.
 - In timeline chats the new topic button has its own row below the thread inputs. Result center cards have black outlines in every theme. Unread titles use bold type.
 - Tab navigation shows a focus outline on icon and text buttons. Mouse clicks show brief press feedback. Intent chips and answers have equal side margins, and the card width setting applies to cards within the answer column.
 

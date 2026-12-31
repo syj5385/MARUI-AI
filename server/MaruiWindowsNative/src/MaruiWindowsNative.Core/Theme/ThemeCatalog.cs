@@ -241,6 +241,13 @@ public sealed class ThemeCatalog
         return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
     }
 
+    public static RgbColor ContrastingInk(RgbColor background)
+    {
+        var white = new RgbColor(255, 255, 255);
+        var black = new RgbColor(0, 0, 0);
+        return CalculateContrast(white, background) >= CalculateContrast(black, background) ? white : black;
+    }
+
     public static double CalculateContrast(RgbColor a, RgbColor b)
     {
         double l1 = CalculateLuminance(a);
