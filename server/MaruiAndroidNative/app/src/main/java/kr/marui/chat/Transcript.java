@@ -616,15 +616,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             String type = str(f, "preview");
             if (type.equals("image")) a.media.thumbnail(media, f);
             previews.mount(media, f);
-            if (type.equals("interactive")
-                    && !str(f, "name").equals("secure-input.marui.json")
-                    && !f.optBoolean("inline")
-                    && !f.optBoolean("tool_stream")) {
-                c.button(
-                        extra,
-                        "실행 및 실시간 보기",
-                        () -> new Cards(c).controls(f));
-            }
             if (f.optBoolean("preview_unavailable"))
                 label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
         }

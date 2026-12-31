@@ -413,7 +413,14 @@ public class PreviewTest {
                         "message",
                         obj("content", "", "attachments", new JSONArray().put(attachment))));
         RenderTest.capture(a.findViewById(R.id.root), "preview-loading");
-        await(() -> cards.cache.get("html:" + path) instanceof HtmlPreview h && h.web != null);
+        HtmlPreview folded = (HtmlPreview) cards.cache.get("html:" + path);
+        assertNull(folded.web);
+        assertEquals(View.VISIBLE, folded.cover.getVisibility());
+        assertEquals(a.theme.dp(124), folded.cover.getMinimumHeight());
+        assertTrue(folded.cover.getBackground() instanceof CardGlow);
+        find(folded.cover, "열기").performClick();
+        await(() -> folded.web != null);
+        assertEquals(View.GONE, folded.cover.getVisibility());
         HtmlPreview card = (HtmlPreview) cards.cache.get("html:" + path);
         String document = Shadows.shadowOf(card.web).getLastLoadDataWithBaseURL().data;
         assertEquals(Color.TRANSPARENT, ((android.graphics.drawable.GradientDrawable)
@@ -528,6 +535,17 @@ public class PreviewTest {
         RenderTest.capture(root, "two-previews");
         HtmlPreview one = (HtmlPreview) cards.cache.get("html:" + path);
         HtmlPreview two = (HtmlPreview) cards.cache.get("html:" + other);
+        one.root.findViewById(R.id.previewExpand).performClick();
+        await(() -> one.web != null);
+        assertNull(two.web);
+        one.expanded.close();
+        await(() -> one.expanded == null);
+        assertEquals(View.VISIBLE, one.cover.getVisibility());
+        assertEquals(View.GONE, one.body.getVisibility());
+        Object firstWeb = one.web;
+        find(one.cover, "열기").performClick();
+        assertSame(firstWeb, one.web);
+        find(two.cover, "열기").performClick();
         await(() -> one.web != null && two.web != null);
         LinearLayout footer = root.findViewById(R.id.footer);
         assertEquals(2, footer.getChildCount());
@@ -806,6 +824,7 @@ public class PreviewTest {
                         true);
         cards.mount(parent, data);
         HtmlPreview card = (HtmlPreview) cards.cache.get("html:" + path);
+        find(card.cover, "열기").performClick();
         await(() -> card.web != null);
         assertTrue(card.web.getSettings().getBlockNetworkLoads());
         assertFalse(card.web.getSettings().getAllowFileAccess());
@@ -836,6 +855,10 @@ public class PreviewTest {
         assertEquals(1, Collections.frequency(api.calls, "POST " + path + "/actions/show"));
         cards.clear();
         assertNull(card.web);
+        cards.mount(parent, data);
+        HtmlPreview fresh = (HtmlPreview) cards.cache.get("html:" + path);
+        assertNull(fresh.web);
+        assertEquals(View.VISIBLE, fresh.cover.getVisibility());
     }
 
     @Test

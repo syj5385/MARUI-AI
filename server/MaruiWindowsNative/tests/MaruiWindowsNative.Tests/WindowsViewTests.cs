@@ -1275,6 +1275,28 @@ public class WindowsViewTests
                 Assert.DoesNotContain(Find<Button>(card),b=>b.IsVisible&&System.Windows.Automation.AutomationProperties.GetName(b).EndsWith("다운로드"));
                 surface.Children.Clear();
             }
+            using (var folded = new HtmlCardControl(gateway, theme, Obj("name","나의 메모.marui.json",
+                "url","/invalid","preview","ui"), folded:true))
+            {
+                surface.Children.Add(folded);
+                Flush();
+                var cover = Assert.Single(Find<CardGlowBorder>(folded));
+                Assert.IsType<LinearGradientBrush>(cover.BorderBrush);
+                Assert.InRange(cover.ActualHeight, 123, 125);
+                Assert.Contains(Find<TextBlock>(folded), b => b.Text == "나의 메모");
+                Assert.DoesNotContain(Find<Button>(folded), b => Equals(b.Content, "다시 시도"));
+                Snapshot(surface, "preview-folded");
+                ClickChip(Find<Button>(folded).Single(b => Equals(b.Content,"펼치기")));
+                Flush();
+                var expanded = window.OwnedWindows.Cast<Window>().Single(w => w.Title == "나의 메모.marui.json");
+                expanded.Close();
+                Flush();
+                ClickChip(Find<Button>(folded).Single(b => Equals(b.Content,"열기")));
+                Flush();
+                Assert.DoesNotContain(Find<Button>(folded), b => Equals(b.Content, "열기"));
+                Assert.Contains(Find<Button>(folded), b => Equals(b.Content, "다시 시도") && b.IsVisible);
+                surface.Children.Clear();
+            }
             using (var broken = new HtmlCardControl(gateway, theme, Obj("name","잘못된 경로","url","/invalid")))
             {
                 surface.Children.Add(broken);

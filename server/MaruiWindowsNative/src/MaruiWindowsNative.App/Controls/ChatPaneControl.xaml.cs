@@ -1630,7 +1630,8 @@ public partial class ChatPaneControl : UserControl
         foreach (var art in artifacts)
         {
             var previewKind = Str(art, "preview");
-            if (previewKind == "interactive" && !Bool(art, "inline"))
+            bool separate = Str(art, "name") == "secure-input.marui.json" || Bool(art, "tool_stream");
+            if (previewKind == "interactive" && !Bool(art, "inline") && separate)
             {
                 var sid = CurrentSessionId;
                 var gateway = _app.Gateway;
@@ -1638,12 +1639,16 @@ public partial class ChatPaneControl : UserControl
                     () => sid == CurrentSessionId && gateway == _app.Gateway
                         ? OpenSessionAsync(sid) : Task.CompletedTask));
             }
-            if (previewKind is "html" or "ui" || (previewKind == "interactive" && Bool(art, "preview_has_html")))
+            if (previewKind is "html" or "ui" || (previewKind == "interactive" && (!separate || Bool(art, "preview_has_html"))))
             {
                 var key = (tid, Str(art, "url"), cardIndex++);
                 if (!_htmlCards.TryGetValue(key, out var htmlCard))
                 {
-                    htmlCard = new HtmlCardControl(_app.Gateway, _app.Theme, art, cardIndex == 1 ? downloadFiles : null);
+                    var sid = CurrentSessionId;
+                    var gateway = _app.Gateway;
+                    htmlCard = new HtmlCardControl(gateway, _app.Theme, art, cardIndex == 1 ? downloadFiles : null,
+                        folded: !separate, refresh: () => sid == CurrentSessionId && gateway == _app.Gateway
+                            ? OpenSessionAsync(sid) : Task.CompletedTask);
                     htmlCard.NoticeRequested += msg => NoticeRequested?.Invoke(msg);
                     _htmlCards.Add(key, htmlCard);
                 }

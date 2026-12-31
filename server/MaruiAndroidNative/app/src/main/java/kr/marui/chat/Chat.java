@@ -686,7 +686,10 @@ final class Chat {
     }
 
     private void show(JSONObject s, JSONObject data) {
+        Set<String> opened = sid().equals(str(s, "session_id"))
+                ? new HashSet<>(transcript.previews.opened) : Collections.emptySet();
         detach();
+        transcript.previews.opened.addAll(opened);
         current = s;
         pageMode=historyMode(s);
         olderCursor=str(data,"next_cursor");

@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.text.TextUtils;
 import android.view.*;
 import android.webkit.*;
+import android.widget.*;
 
 import org.json.*;
 
@@ -23,9 +24,50 @@ final class HtmlPreview extends Previews.Card {
     Page confirm;
     final Map<String, String> retries = new HashMap<>();
 
+    final LinearLayout cover;
+    private boolean started;
+
     HtmlPreview(Previews previews, JSONObject file) {
         super(previews, file, true);
-        preparing("카드 생성 중…");
+        cover = new LinearLayout(a);
+        cover.setGravity(Gravity.CENTER);
+        cover.setMinimumHeight(a.theme.dp(124));
+        cover.setPadding(a.theme.dp(12), 0, a.theme.dp(12), 0);
+        LinearLayout line = new LinearLayout(a);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        cover.addView(line, -2, -2);
+        TextView title = new TextView(a);
+        String label = name.replaceFirst("(?i)(\\.marui\\.json|\\.html?)$", "");
+        title.setText(label.isEmpty() ? "시각화 카드" : label);
+        title.setMaxLines(3);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        line.addView(title, new LinearLayout.LayoutParams(-2, -2, 1));
+        title.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        TextView left = new TextView(a);
+        left.setText(" (");
+        line.addView(left);
+        Button open = owner.chat.button(line, "열기", () -> {
+            owner.opened.add(path);
+            theme();
+            resume();
+        });
+        open.setTag("action");
+        open.setContentDescription(label + " 열기");
+        open.setMinWidth(0);
+        open.setMinimumWidth(0);
+        open.setPadding(a.theme.dp(4), 0, a.theme.dp(4), 0);
+        open.setLayoutParams(new LinearLayout.LayoutParams(-2, a.theme.dp(48)));
+        TextView right = new TextView(a);
+        right.setText(")");
+        line.addView(right);
+        root.addView(cover, 1, new LinearLayout.LayoutParams(-1, -2));
+        body.setVisibility(View.GONE);
+        status("");
+    }
+
+    @Override
+    boolean visible() {
+        return (owner.opened.contains(path) || expanded != null) && super.visible();
     }
 
     @Override
@@ -43,10 +85,21 @@ final class HtmlPreview extends Previews.Card {
             body.requestLayout();
         }
         super.status(label);
+        if (expanded == null && !owner.opened.contains(path)) status.setVisibility(View.GONE);
     }
 
     @Override
     void resume() {
+        if (!visible()) return;
+        if (!started) {
+            started = true;
+            if (!file.optBoolean("preview_has_html", true)) {
+                new Cards(owner.chat).load(new Page(this), path);
+                return;
+            }
+            preparing("카드 생성 중…");
+        }
+        if (!file.optBoolean("preview_has_html", true)) return;
         if (web != null) {
             web.onResume();
             return;
@@ -225,6 +278,7 @@ final class HtmlPreview extends Previews.Card {
                     "다시 연결",
                     () -> {
                         destroy();
+                        play.setText("");
                         play.setVisibility(View.GONE);
                         preparing("카드 생성 중…");
                         resume();
@@ -287,7 +341,10 @@ final class HtmlPreview extends Previews.Card {
                         return true;
                     }
                 });
-        body.addView(web);
+        body.addView(web, 0);
+        if ("interactive".equals(str(file, "preview")) && !file.optBoolean("inline")
+                && !file.optBoolean("tool_stream") && body.getChildCount() == 1)
+            owner.chat.button(body, "실행 및 실시간 보기", () -> new Cards(owner.chat).controls(file));
         web.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         web.loadDataWithBaseURL(
                 ORIGIN + "/",
@@ -360,6 +417,14 @@ final class HtmlPreview extends Previews.Card {
 
     @Override
     void theme() {
+        boolean inlineOpen = owner.opened.contains(path);
+        if (!(cover.getBackground() instanceof CardGlow)) cover.setBackground(new CardGlow(a.theme, false));
+        cover.setVisibility(inlineOpen ? View.GONE : View.VISIBLE);
+        boolean displayed = inlineOpen || expanded != null;
+        body.setVisibility(displayed ? View.VISIBLE : View.GONE);
+        status.setVisibility(displayed && status.length() > 0 ? View.VISIBLE : View.GONE);
+        play.setVisibility(displayed && play.length() > 0 ? View.VISIBLE : View.GONE);
+        if (expanded != null) resume();
         body.setBackground(a.theme.shape(android.graphics.Color.TRANSPARENT, 16, expanded == null));
         body.setClipToOutline(true);
         // The full-screen page supplies its own insets.
@@ -384,6 +449,7 @@ final class HtmlPreview extends Previews.Card {
             case "ready" -> {
                 connected = true;
                 status("");
+                play.setText("");
                 play.setVisibility(View.GONE);
                 theme();
             }
@@ -535,6 +601,7 @@ final class HtmlPreview extends Previews.Card {
                 "다시 시도",
                 () -> {
                     failed = false;
+                    play.setText("");
                     play.setVisibility(View.GONE);
                     preparing("카드 생성 중…");
                     resume();

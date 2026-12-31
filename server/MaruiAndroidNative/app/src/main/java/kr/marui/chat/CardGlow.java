@@ -10,6 +10,7 @@ import android.widget.TextView;
 /** A background only. The host owns its text, accessibility and lifetime. */
 final class CardGlow extends GradientDrawable {
     private final Appearance theme;
+    private final boolean animated;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path outline = new Path(), beam = new Path();
     private final PathMeasure measure = new PathMeasure();
@@ -22,7 +23,7 @@ final class CardGlow extends GradientDrawable {
         host.setGravity(Gravity.CENTER);
         host.setMinHeight(theme.dp(124));
         host.setTextColor(theme.textMain);
-        if (!(host.getBackground() instanceof CardGlow)) host.setBackground(new CardGlow(theme));
+        if (!(host.getBackground() instanceof CardGlow)) host.setBackground(new CardGlow(theme, true));
     }
 
     static void clear(TextView host) {
@@ -32,7 +33,8 @@ final class CardGlow extends GradientDrawable {
         host.setGravity(Gravity.START | Gravity.TOP);
     }
 
-    private CardGlow(Appearance theme) {
+    CardGlow(Appearance theme, boolean animated) {
+        this.animated = animated;
         this.theme = theme;
         radius = theme.dp(16);
         stroke = theme.dp(2);
@@ -74,7 +76,7 @@ final class CardGlow extends GradientDrawable {
             setStroke(theme.dp(1), border = theme.border);
         }
         super.draw(canvas);
-        boolean motion = ValueAnimator.areAnimatorsEnabled();
+        boolean motion = animated && ValueAnimator.areAnimatorsEnabled();
         float phase = motion ? (SystemClock.uptimeMillis() % 8400) / 8400f : .12f;
         float dx = .24f * (float) Math.sin(phase * Math.PI * 2);
         float dy = .25f * (float) Math.cos(phase * Math.PI * 2);
@@ -84,6 +86,7 @@ final class CardGlow extends GradientDrawable {
         glow(canvas, first, .28f + dx, .68f + dy);
         glow(canvas, second, .72f - dx, .32f - dy);
         paint.setShader(null);
+        if (!animated) return;
         paint.setStyle(Paint.Style.STROKE);
         paint.setColor(primary);
         float length = measure.getLength();

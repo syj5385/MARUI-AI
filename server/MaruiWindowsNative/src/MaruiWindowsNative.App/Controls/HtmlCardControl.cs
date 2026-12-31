@@ -42,7 +42,12 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private WebView2CompositionControl? _webView;
     private Window? _expanded;
     private string? _cachedHtml;
+    private readonly DockPanel _content = new();
+    private readonly FrameworkElement _cover;
+    private readonly bool _hasHtml;
+    private bool _inlineOpen;
     private bool _loaded;
+    private double _inlineHeight = 260;
     private bool _disposed;
     internal bool Editing { get; private set; }
     internal event Action<HtmlCardControl>? EditingFinished;
@@ -60,7 +65,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         GatewayClient gateway,
         ThemeManager theme,
         JsonObject artifactFile,
-        IReadOnlyList<JsonObject>? attachments = null)
+        IReadOnlyList<JsonObject>? attachments = null, bool folded = false, Func<Task>? refresh = null)
     {
         _gateway = gateway;
         _theme = theme;
@@ -86,7 +91,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
 
         _statusText = new TextBlock
         {
-            Text = "미리보기 준비 중…",
+            Text = "",
+            Visibility = folded ? Visibility.Collapsed : Visibility.Visible,
             Foreground = ThemeManager.ToBrush(_theme.Current.TextMuted),
             FontSize = Math.Max(11, _theme.Prefs.FontSize * 0.78),
             VerticalAlignment = VerticalAlignment.Center
@@ -94,7 +100,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         topRow.Children.Add(_statusText);
         Children.Add(topRow);
 
-        _webHost = new Grid { MinHeight = 140 };
+        _webHost = new Grid { MinHeight = 104 };
         _retryBtn = new Button
         {
             Content = "다시 시도",
@@ -109,9 +115,21 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         _frameBorder = new CardGlowBorder(_theme)
         {
             Padding = new Thickness(8),
-            Child = _webHost
+            MinHeight = 124
         };
-        _frameBorder.SetGlowing(true);
+        _hasHtml = Str(artifactFile, "preview") != "interactive" || Bool(artifactFile, "preview_has_html");
+        if (folded && Str(artifactFile, "preview") == "interactive" && !Bool(artifactFile, "inline"))
+        {
+            var actions = new ScrollViewer { Content = new ArtifactActions(gateway, theme, _artifactPath, refresh),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 440 };
+            DockPanel.SetDock(actions, Dock.Bottom);
+            _content.Children.Add(actions);
+        }
+        if (_hasHtml) _content.Children.Add(_webHost);
+        _cover = MakeCover();
+        _inlineOpen = !folded;
+        _frameBorder.Child = _inlineOpen ? _content : _cover;
+        _frameBorder.SetGlowing(false, !_inlineOpen);
         Children.Add(_frameBorder);
 
         _downloads = new DownloadList((name,url)=>DownloadAttachmentAsync(url,name));
@@ -121,8 +139,48 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         _theme.ThemeChanged += OnThemeChanged;
         Loaded += (_, _) =>
         {
-            if (!_loaded) _ = LoadAsync();
+            if (_inlineOpen) Start();
         };
+    }
+
+    private FrameworkElement MakeCover()
+    {
+        var label = System.Text.RegularExpressions.Regex.Replace(Str(_artifactFile, "name"),
+            @"(?i)(\.marui\.json|\.html?)$", "");
+        if (string.IsNullOrWhiteSpace(label)) label = "시각화 카드";
+        var row = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center };
+        var action = new StackPanel { Orientation = Orientation.Horizontal };
+        DockPanel.SetDock(action, Dock.Right);
+        TextBlock Caption(string text)
+        {
+            var caption = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
+            caption.SetResourceReference(TextBlock.ForegroundProperty, "TextMainBrush");
+            return caption;
+        }
+        var open = new Button { Content = "열기", MinHeight = 40, Padding = new Thickness(3,0,3,0),
+            Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        System.Windows.Automation.AutomationProperties.SetName(open, label + " 열기");
+        open.Click += (_, _) =>
+        {
+            _inlineOpen = true;
+            _statusText.Visibility = Visibility.Visible;
+            _frameBorder.SetGlowing(false);
+            if (_expanded == null) _frameBorder.Child = _content;
+            Start();
+        };
+        action.Children.Add(Caption(" ("));
+        action.Children.Add(open);
+        action.Children.Add(Caption(")"));
+        row.Children.Add(action);
+        row.Children.Add(Caption(label));
+        return row;
+    }
+
+    private void Start()
+    {
+        if (_hasHtml && !_loaded) _ = LoadAsync();
     }
 
     internal void UpdateFiles(IEnumerable<JsonObject> files) => _downloads.Update(files);
@@ -134,7 +192,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         {
             if (_disposed) return;
             _statusText.Foreground = ThemeManager.ToBrush(_theme.Current.TextMuted);
-            _frameBorder.BorderBrush = ThemeManager.ToBrush(_theme.Current.Border);
+            if (!_inlineOpen) _frameBorder.SetGlowing(false, true);
+            else _frameBorder.BorderBrush = ThemeManager.ToBrush(_theme.Current.Border);
             if (_webView?.CoreWebView2 is not null)
             {
                 var msg = _theme.Current.ToCardThemeMessage(_theme.Prefs.FontFamily, _theme.Prefs.CardFontSize, _expanded is null);
@@ -149,7 +208,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         _loaded = true;
         _retryBtn.Visibility = Visibility.Collapsed;
         _statusText.Text = "미리보기 준비 중…";
-        _frameBorder.SetGlowing(true);
+        if (_inlineOpen) _frameBorder.SetGlowing(true);
 
         try
         {
@@ -160,7 +219,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             {
                 DefaultBackgroundColor = System.Drawing.Color.Transparent,
                 Focusable = true,
-                Height = 260
+                Height = _expanded is null ? _inlineHeight : double.NaN
             };
             webView.IsVisibleChanged += (_, _) => { if (!webView.IsVisible) SetEditing(false); };
             KeepBrowserClick(webView);
@@ -181,7 +240,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         }
         catch (Exception ex)
         {
-            _frameBorder.SetGlowing(false);
+            _frameBorder.SetGlowing(false, !_inlineOpen);
             if (_disposed) return;
             if (_webView != null)
             {
@@ -250,10 +309,10 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             var method = Str(msg, "method");
             if (method == "ready")
             {
-                _frameBorder.SetGlowing(false);
+                _frameBorder.SetGlowing(false, !_inlineOpen);
                 _statusText.Text = "";
                 // Apply 50% inline fit mode inside chat timeline while preserving interactive inputs
-                core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", 0.5, "inline", true).ToJsonString());
+                FitCard();
             }
             else if (method == "editing")
             {
@@ -261,8 +320,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             }
             else if (method == "height")
             {
-                int h = Math.Clamp(Int(msg, "height", 220), 120, 680);
-                if (_expanded is null) control.Height = h;
+                if (_expanded is null) control.Height = _inlineHeight = Math.Clamp(Int(msg, "height", 220), 120, 680);
             }
             else if (method == "expand")
             {
@@ -345,10 +403,17 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             .Replace("__DOCUMENT__", WebUtility.HtmlEncode(rawHtml + FieldSupport), StringComparison.Ordinal);
     }
 
+    private void FitCard()
+    {
+        bool compact = _expanded is null;
+        _webView?.CoreWebView2?.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", compact ? .5 : 1,
+            "inline", compact).ToJsonString());
+    }
+
     private void OpenExpandedWindow()
     {
         if (_expanded is not null) { _expanded.Activate(); return; }
-        if (_webView is not { CoreWebView2: { } core } view || _disposed) return;
+        if (_disposed) return;
         var area = MonitorArea.ForOwner(Window.GetWindow(this));
         var win = new Window
         {
@@ -360,12 +425,12 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         };
         win.SetResourceReference(BackgroundProperty, "BgBaseBrush");
         // Move the existing document. Opening a second document would repeat its initialization.
-        double height = view.Height;
+        _expandBtn.IsEnabled = false;
         SetEditing(false);
         _expanded = win;
-        _webHost.Children.Remove(view);
-        view.Height = double.NaN;
-        win.Content = view;
+        if (_inlineOpen) _frameBorder.Child = null;
+        if (_webView != null) _webView.Height = double.NaN;
+        win.Content = _content;
         void Restore()
         {
             if (_expanded != win) return;
@@ -373,17 +438,19 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             win.Content = null;
             _expanded = null;
             if (_disposed) return;
-            view.Height = height;
-            _webHost.Children.Add(view);
-            core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", .5, "inline", true).ToJsonString());
+            _expandBtn.IsEnabled = true;
+            if (_webView != null) _webView.Height = _inlineHeight;
+            _frameBorder.Child = _inlineOpen ? _content : _cover;
+            FitCard();
         }
         win.Closed += (_, _) => Restore();
         try
         {
-            core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", 1, "inline", false).ToJsonString());
+            FitCard();
             // The existing native controller was created under the chat HWND.
             // Keep that window enabled while the same browser is in the owned window.
             win.Show();
+            Start();
         }
         catch
         {

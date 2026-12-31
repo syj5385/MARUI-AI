@@ -2503,7 +2503,9 @@ const previewSize = new ResizeObserver(entries => {
 previewSize.observe(el("history"));
 previewSize.observe(el("topic-sheet"));
 
-function addPreviewViewer(entry, label, media, secure) {
+// Per pane and visit. Rebinding history must not persist this in card state.
+const openedCards = new Set();
+function addPreviewViewer(entry, label, media, secure, file, eager, fold) {
   // Build before mounting. Moving a connected iframe loses its script and form state.
   const viewer = node("dialog", "preview-viewer");
   if (!secure) viewer.classList.add("bounded-preview");
@@ -2526,12 +2528,46 @@ function addPreviewViewer(entry, label, media, secure) {
   entry.append(expand, viewer);
 
   const frame = body.querySelector("iframe.reply-preview");
+  let cover;
+  let initialized = false;
+  function reveal() {
+    viewer.hidden = false;
+    if (initialized) return;
+    initialized = true;
+    if (frame) {
+      trackPreview(body, frame, eager);
+      frame.src = file.url + "?preview=true";
+    } else if (cover) {
+      const controls = body.querySelector(".interactive-controls");
+      if (controls) controls.open = true;
+    }
+  }
+  if (fold && !media && !secure && !file.tool_stream) {
+    const title = file.name.replace(/(?:\.marui\.json|\.html?)$/i, "") || "시각화 카드";
+    cover = node("div", "card-cover");
+    const open = cardButton("열기", () => {
+      openedCards.add(file.url);
+      cover.hidden = true;
+      reveal();
+      fit();
+      viewer.tabIndex = -1;
+      viewer.focus({preventScroll:true});
+    });
+    open.setAttribute("aria-label", title + " 열기");
+    const action = node("span");
+    action.append("(", open, ")");
+    cover.append(node("span", "card-cover-name", title), action);
+    entry.insertBefore(cover, viewer);
+    cover.hidden = openedCards.has(file.url);
+    viewer.hidden = !cover.hidden;
+  }
+  if (!viewer.hidden) reveal();
   const historyPane = el("history");
   const pin = entry.closest(".intent-group:not(.intent-follow)")?.querySelector(".intent-pin");
   // HTML reports its own height at the current presentation scale.
   if (frame) viewer.classList.replace("bounded-preview", "html-preview");
   function fit() {
-    if (secure || !viewer.isConnected) return;
+    if (secure || viewer.hidden || !viewer.isConnected) return;
     if (frame) {
       sendCardTheme(frame);
       return;
@@ -2556,6 +2592,7 @@ function addPreviewViewer(entry, label, media, secure) {
     inlineHeight = frame?.style.height;
     // Keep the original slot in the message while the dialog is in the top layer.
     viewer.parentElement.style.height = entry.getBoundingClientRect().height + "px";
+    reveal();
     viewer.open = false;
     viewer.removeAttribute("role");
     viewer.classList.add("is-full");
@@ -2581,6 +2618,7 @@ function addPreviewViewer(entry, label, media, secure) {
     viewer.open = true;
     // Restore the inline geometry before releasing the slot. Otherwise the browser
     // anchors the message using the frame's still-current full-screen height.
+    if (cover) viewer.hidden = !cover.hidden;
     if (frame) frame.style.height = inlineHeight;
     fit();
     entry.style.removeProperty("height");
@@ -2679,7 +2717,7 @@ function trackPreview(entry, preview, eager) {
 
 let attachmentListSequence = 0;
 
-function appendDownloads(article, files = [], eager = true) {
+function appendDownloads(article, files = [], eager = true, fold = true) {
   article.querySelectorAll(":scope > .message-downloads, :scope > .card-attachments").forEach(item => item.remove());
   const attachments = files.filter((file) => file.kind === "file"
     && /^\/v1\/sessions\/sess_[a-f0-9]{32}\/turns\/turn_[a-f0-9]{32}\/artifacts\/\d+$/.test(file.url));
@@ -2729,7 +2767,6 @@ function appendDownloads(article, files = [], eager = true) {
         });
         preview.setAttribute("sandbox", "allow-scripts");
         preview.referrerPolicy = "no-referrer";
-        trackPreview(entry, preview, eager);
       } else if (file.preview === "image") {
         preview.alt = label;
         trackPreview(entry, preview, eager);
@@ -2762,7 +2799,7 @@ function appendDownloads(article, files = [], eager = true) {
         button.addEventListener("click", () => void openImage({ file, assistant: true, controller: new AbortController() }));
         entry.append(button);
       } else {
-        preview.src = file.url + "?preview=true";
+        if (preview.tagName !== "IFRAME") preview.src = file.url + "?preview=true";
         entry.append(preview);
       }
       if (file.preview === "interactive" && file.inline) {
@@ -2775,7 +2812,7 @@ function appendDownloads(article, files = [], eager = true) {
     }
     if (entry.dataset.previewWidth && file.preview !== "audio") {
       addPreviewViewer(entry, label, file.preview === "image" || file.preview === "video",
-                       file.name === "secure-input.marui.json");
+                       file.name === "secure-input.marui.json", file, eager, fold);
     }
     links.push(link);
     if (entry.childElementCount) list.append(entry);
@@ -3561,7 +3598,8 @@ function followHistoryGestures() {
   });
 }
 
-function clearTranscript(keepComposer = false) {
+function clearTranscript(keepComposer = false, reloading = false) {
+  if (!reloading) openedCards.clear();
   earlierHistory = null;
   chatBar.show();
   followLatest = true;
@@ -3834,7 +3872,7 @@ async function loadHistory(token = viewToken) {
   const active = document.activeElement;
   const topic = active?.matches(".intent-field") && active.closest("[data-intent-id]")?.dataset.intentId;
   const selection = topic && [active.selectionStart, active.selectionEnd, active.selectionDirection];
-  clearTranscript(active === el("prompt"));
+  clearTranscript(active === el("prompt"), true);
   const result = renderHistoryPage(page.data, sid);
   earlierHistory = {sid, mode, token, cursor:page.next_cursor, ids:result.renderedTurnIds, busy:false};
   if (topic && document.activeElement === document.body) {
@@ -10093,7 +10131,7 @@ const resultCenter=(()=>{
     body.append(article);article.append(text);
     renderMessage(text,item.message?.content||"실행 결과가 없습니다.");
     appendImages(article,item.message?.images||[],true);
-    appendDownloads(article,item.message?.attachments);
+    appendDownloads(article,item.message?.attachments,true,false);
     footer.append(control("결과 삭제",async()=>{if(await change("delete",{ids:[id]}))await back();},"danger-text"));
     await change("read",{ids:[id]});
   }

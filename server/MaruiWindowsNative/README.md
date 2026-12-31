@@ -181,3 +181,7 @@ Select an option, add a comment or enter a comment alone, then press **답변 �
 ### Approving new SDK operations
 
 Review the added operations on a skill edit or restore card. **수정 및 이후 실행 허용** authorizes the edit and future runs of the tools gaining operations after verification and saving. The card does not start a run. Additional operations require a fresh decision. Package installation, account checks and disabled tools keep their existing rules.
+
+### 시각화 카드 열기
+
+시각화 카드는 처음에 생성 중과 같은 크기와 테마 색상의 사각형 안에 이름과 ‘열기’만 표시합니다. ‘열기’를 누르면 대화 안에서 본문을 볼 수 있습니다. 오른쪽 위 ‘펼치기’로 바로 크게 볼 수도 있습니다. 큰 화면을 닫으면 이전 상태로 돌아갑니다. 열어 둔 상태는 현재 대화방을 나가면 초기화됩니다. 보안 입력, 승인 요청과 실시간 영상은 기존 방식으로 표시합니다.

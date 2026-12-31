@@ -12,6 +12,7 @@ import java.util.*;
 /** Per-pane ownership. Keep a card alive through row rebinding and theme changes. */
 final class Previews {
     final Chat chat;
+    final Set<String> opened = new HashSet<>();
     final Map<String, Card> cache = new LinkedHashMap<>(12, .75f, true);
 
     Previews(Chat chat) {
@@ -29,10 +30,7 @@ final class Previews {
                     attach(parent, file, "secure");
                     return;
                 }
-                if (file.optBoolean(
-                        "preview_has_html",
-                        !file.optBoolean("tool_stream")
-                                && !str(file, "name").equals("secure-input.marui.json")))
+                if (!file.optBoolean("tool_stream") || file.optBoolean("preview_has_html"))
                     attach(parent, file, "html");
                 if (file.optBoolean("tool_stream") || file.optBoolean("has_stream"))
                     attach(parent, file, "live");
@@ -52,6 +50,8 @@ final class Previews {
                                     case "html" -> new HtmlPreview(this, file);
                                     default -> new LivePreview(this, file);
                                 });
+        if (card instanceof HtmlPreview && (this != chat.transcript.previews || file.optBoolean("tool_stream")))
+            opened.add(card.path);
         card.mount(parent);
     }
 
@@ -74,6 +74,7 @@ final class Previews {
     }
 
     void clear() {
+        opened.clear();
         for (Card card : new ArrayList<>(cache.values())) card.dispose();
         cache.clear();
     }
@@ -83,7 +84,7 @@ final class Previews {
         List<Card> cards = new ArrayList<>(cache.values());
         Collections.reverse(cards);
         for (Card card : cards)
-            if (!card.visible() && ++cached > 3) {
+            if (!card.root.isAttachedToWindow() && !card.visible() && ++cached > 3) {
                 cache.values().remove(card);
                 card.dispose();
             }
