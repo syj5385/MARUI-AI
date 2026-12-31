@@ -20,18 +20,22 @@ final class Previews {
     }
 
     void mount(LinearLayout parent, JSONObject file) {
+        mount(parent, file, "");
+    }
+
+    void mount(LinearLayout parent, JSONObject file, String created) {
         String path = str(file, "url"), kind = str(file, "preview");
         if (!Gateway.artifact(path) || file.optBoolean("preview_unavailable")) return;
         switch (kind) {
             case "audio", "video" -> attach(parent, file, "media");
-            case "ui" -> attach(parent, file, "html");
+            case "ui" -> attach(parent, file, "html", created);
             case "interactive" -> {
                 if (str(file, "name").equals("secure-input.marui.json")) {
                     attach(parent, file, "secure");
                     return;
                 }
                 if (!file.optBoolean("tool_stream") || file.optBoolean("preview_has_html"))
-                    attach(parent, file, "html");
+                    attach(parent, file, "html", created);
                 if (file.optBoolean("tool_stream") || file.optBoolean("has_stream"))
                     attach(parent, file, "live");
             }
@@ -39,6 +43,10 @@ final class Previews {
     }
 
     void attach(LinearLayout parent, JSONObject file, String kind) {
+        attach(parent, file, kind, "");
+    }
+
+    private void attach(LinearLayout parent, JSONObject file, String kind, String created) {
         String key = kind + ":" + str(file, "url");
         Card card =
                 cache.computeIfAbsent(
@@ -52,6 +60,7 @@ final class Previews {
                                 });
         if (card instanceof HtmlPreview && (this != chat.transcript.previews || file.optBoolean("tool_stream")))
             opened.add(card.path);
+        if (card instanceof HtmlPreview html) html.setCreated(created);
         card.mount(parent);
     }
 

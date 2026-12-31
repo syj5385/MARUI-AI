@@ -453,7 +453,7 @@ async function refreshToolJobs(scrollJobId=null) {
       if (!body.hidden && !body.dataset.filled) {
         body.querySelector("pre").textContent=JSON.stringify(job.result,null,2);
         body.dataset.filled="yes";
-        appendDownloads(card,job.files || []);
+        appendDownloads(card,job.files || [],true,true,job.finished || job.created);
       }
     }
     placeJobCards();
@@ -2506,7 +2506,7 @@ previewSize.observe(el("topic-sheet"));
 
 // Per pane and visit. Rebinding history must not persist this in card state.
 const openedCards = new Set();
-function addPreviewViewer(entry, label, media, secure, file, eager, fold) {
+function addPreviewViewer(entry, label, media, secure, file, eager, fold, created) {
   // Build before mounting. Moving a connected iframe loses its script and form state.
   const viewer = node("dialog", "preview-viewer");
   if (!secure) viewer.classList.add("bounded-preview");
@@ -2555,9 +2555,17 @@ function addPreviewViewer(entry, label, media, secure, file, eager, fold) {
       viewer.focus({preventScroll:true});
     });
     open.setAttribute("aria-label", title + " 열기");
-    const action = node("span");
-    action.append("(", open, ")");
-    cover.append(node("span", "card-cover-name", title), action);
+    const poster = svgIcon(["M5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 5 3ZM7 16L11 11L14 14L16 12L18 16ZM15 7H17V9H15Z"], 22);
+    cover.append(poster, node("span", "card-cover-name", title));
+    const date = new Date(created);
+    if (created && Number.isFinite(date.getTime())) {
+      const stamp = node("time", "card-cover-date", new Intl.DateTimeFormat("ko-KR", {
+        month:"long", day:"numeric", hour:"numeric", minute:"2-digit", hour12:true, timeZone:"Asia/Seoul"
+      }).format(date));
+      stamp.dateTime = date.toISOString();
+      cover.append(stamp);
+    }
+    cover.append(open);
     entry.insertBefore(cover, viewer);
     cover.hidden = openedCards.has(file.url);
     viewer.hidden = !cover.hidden;
@@ -2718,7 +2726,7 @@ function trackPreview(entry, preview, eager) {
 
 let attachmentListSequence = 0;
 
-function appendDownloads(article, files = [], eager = true, fold = true) {
+function appendDownloads(article, files = [], eager = true, fold = true, created = null) {
   article.querySelectorAll(":scope > .message-downloads, :scope > .card-attachments").forEach(item => item.remove());
   const attachments = files.filter((file) => file.kind === "file"
     && /^\/v1\/sessions\/sess_[a-f0-9]{32}\/turns\/turn_[a-f0-9]{32}\/artifacts\/\d+$/.test(file.url));
@@ -2813,7 +2821,7 @@ function appendDownloads(article, files = [], eager = true, fold = true) {
     }
     if (entry.dataset.previewWidth && file.preview !== "audio") {
       addPreviewViewer(entry, label, file.preview === "image" || file.preview === "video",
-                       file.name === "secure-input.marui.json", file, eager, fold);
+                       file.name === "secure-input.marui.json", file, eager, fold, created);
     }
     links.push(link);
     if (entry.childElementCount) list.append(entry);
@@ -3910,9 +3918,9 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
       if (turn.created_at) article.dataset.turnCreated = turn.created_at;
       if (turn.schedule_result) article.classList.add("has-schedule-result");
       intentTimeline.bind(userArticle, article, turn, turn.input);
-      if (!turn.tool_schedule) appendDownloads(article, turn.message?.attachments, false);
+      if (!turn.tool_schedule) appendDownloads(article, turn.message?.attachments, false, true, turn.completed_at || turn.created_at);
       showTurnOutcome(text, turn, turn.input, userArticle);
-      if (turn.tool_schedule) appendDownloads(article, turn.message?.attachments, false);
+      if (turn.tool_schedule) appendDownloads(article, turn.message?.attachments, false, true, turn.completed_at || turn.created_at);
       if (turn.schedule_result) showScheduleResult(article, text, turn);
       presentFinalAnswer(text, turn);
       if (turn.plan && turn.plan.phase !== "done") {
@@ -5271,7 +5279,7 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
         setMessageTime(state.textEl, responseTime(result));
         if (result.message?.content && result.message.content !== state.raw) renderMessage(state.textEl, result.message.content);
         appendImages(state.textEl.parentElement, result.message?.images || [], true);
-        appendDownloads(state.textEl.parentElement, result.message?.attachments);
+        appendDownloads(state.textEl.parentElement, result.message?.attachments, true, true, result.completed_at || result.created_at);
         if (result.usage) usage = result.usage;
         intentTimeline.bind(state.userEl,state.textEl.parentElement,result,input);
         contextMarker(state.userEl, result.context_event);
@@ -5530,7 +5538,7 @@ async function watchPlan(path, turn, response, sid) {
         showClarification(response, turn);
         const article = response.parentElement;
         showExpiredReviews(article, turn);
-        appendDownloads(article, turn.message?.attachments);
+        appendDownloads(article, turn.message?.attachments, true, true, turn.completed_at || turn.created_at);
         if (responseTime(turn)) {
           recordSessionMessage(sid, responseTime(turn));
           renderSessions();

@@ -31,7 +31,7 @@ public sealed class CardGlowBorder : Border
         if (_glowing == active && !_cover && !cover) return;
         _cover = cover;
         _glowing = active;
-        if (active || cover)
+        if (active)
         {
             var t = _theme.Current;
             var p = ThemeManager.ToWpfColor(t.Primary);
@@ -51,7 +51,6 @@ public sealed class CardGlowBorder : Border
             BorderThickness = new Thickness(2);
             Background = ThemeManager.ToBrush(t.PrimarySoft.WithAlpha(65));
 
-            if (cover) return;
             var anim = new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(950))
             {
                 AutoReverse = true,
@@ -69,8 +68,8 @@ public sealed class CardGlowBorder : Border
             _glowStoryboard = null;
             Opacity = 1.0;
             BorderThickness = new Thickness(1);
-            BorderBrush = ThemeManager.ToBrush(_theme.Current.Border);
-            Background = Brushes.Transparent;
+            BorderBrush = cover ? Brushes.Black : ThemeManager.ToBrush(_theme.Current.Border);
+            Background = cover ? Brushes.White : Brushes.Transparent;
         }
     }
 }

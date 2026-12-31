@@ -3490,30 +3490,34 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .schedule-list .compact-schedule { margin:0; min-width:0; }
 
 /* Shared generation and first-paint surface. Never remount the form or iframe. */
-#messages .card-cover, #messages .card-loading {
+#messages .card-loading {
   position:relative; isolation:isolate; overflow:hidden; display:grid; place-items:center;
   box-sizing:border-box; min-height:124px; padding:1rem; border-radius:16px;
   background:var(--surface); color:var(--ink); box-shadow:inset 0 0 0 1px var(--line);
   font-size:var(--chat-card-font,1rem); text-align:center;
 }
-#messages .card-cover { display:flex; align-items:center; justify-content:center; gap:.35em; }
+#messages .card-cover {
+  display:grid; grid-template-columns:22px minmax(0,1fr); grid-template-rows:auto auto 1fr;
+  column-gap:12px; align-items:center; box-sizing:border-box; min-height:124px;
+  padding:16px 12px 6px 16px; border:1px solid black; border-radius:16px;
+  background:white; color:black; font-size:var(--chat-card-font,1rem); text-align:left;
+}
 #messages .card-cover[hidden], #messages dialog.preview-viewer[hidden] { display:none; }
-.card-cover-name { min-width:0; overflow-wrap:anywhere; }
-.card-cover span:last-child { flex:none; white-space:nowrap; }
+#messages .card-cover-name { overflow-wrap:anywhere; line-height:1.4; }
+#messages .card-cover-date { grid-column:2; margin-top:6px; color:#606060; font-size:.84em; line-height:1.4; }
 #messages .card-cover button {
-  min-height:44px; padding:0 .15em; font:inherit; color:var(--accent);
+  grid-area:3 / 1 / 4 / -1; place-self:end; min-height:48px; min-width:56px;
+  padding:0 8px; font:inherit; color:#075eaa;
   background:none; border:0; box-shadow:none; cursor:pointer;
 }
 #messages .card-cover button:hover { text-decoration:underline; }
 #messages .card-cover button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 #messages .turn-progress .card-loading { flex-basis:var(--chat-card-width,80%); }
-#messages .card-cover::before, #messages .card-loading::before {
+#messages .card-loading::before {
   content:""; position:absolute; inset:0; z-index:-1; opacity:.23;
   background:radial-gradient(ellipse 38% 55% at 28% 65%,var(--primary),transparent),
              radial-gradient(ellipse 38% 55% at 72% 35%,var(--secondary,var(--accent)),transparent);
   background-size:155% 155%; background-position:50% 50%;
-}
-#messages .card-loading::before {
   animation:card-drift 4.2s ease-in-out infinite alternate;
 }
 #messages .card-loading > svg {

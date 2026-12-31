@@ -3,6 +3,7 @@ package kr.marui.chat;
 import static kr.marui.chat.Json.*;
 
 import android.annotation.SuppressLint;
+import android.graphics.Color;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.view.*;
@@ -25,44 +26,59 @@ final class HtmlPreview extends Previews.Card {
     final Map<String, String> retries = new HashMap<>();
 
     final LinearLayout cover;
+    private final TextView title, created;
+    private final Button open;
     private boolean started;
 
     HtmlPreview(Previews previews, JSONObject file) {
         super(previews, file, true);
         cover = new LinearLayout(a);
-        cover.setGravity(Gravity.CENTER);
+        cover.setOrientation(LinearLayout.VERTICAL);
         cover.setMinimumHeight(a.theme.dp(124));
-        cover.setPadding(a.theme.dp(12), 0, a.theme.dp(12), 0);
+        cover.setPadding(a.theme.dp(16), a.theme.dp(16), a.theme.dp(12), a.theme.dp(6));
+        cover.setBackground(a.theme.strokeShape(Color.WHITE, 16, Color.BLACK));
         LinearLayout line = new LinearLayout(a);
         line.setGravity(Gravity.CENTER_VERTICAL);
-        cover.addView(line, -2, -2);
-        TextView title = new TextView(a);
+        cover.addView(line, -1, -2);
+        ImageView poster = new ImageView(a);
+        poster.setImageResource(R.drawable.ic_card_poster);
+        line.addView(poster, a.theme.dp(22), a.theme.dp(22));
+        title = new TextView(a);
         String label = name.replaceFirst("(?i)(\\.marui\\.json|\\.html?)$", "");
         title.setText(label.isEmpty() ? "시각화 카드" : label);
-        title.setMaxLines(3);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        line.addView(title, new LinearLayout.LayoutParams(-2, -2, 1));
-        title.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        TextView left = new TextView(a);
-        left.setText(" (");
-        line.addView(left);
-        Button open = owner.chat.button(line, "열기", () -> {
+        title.setPadding(a.theme.dp(12), 0, 0, 0);
+        line.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        created = new TextView(a);
+        created.setPadding(a.theme.dp(34), a.theme.dp(6), 0, 0);
+        created.setVisibility(View.GONE);
+        cover.addView(created, -1, -2);
+        cover.addView(new Space(a), new LinearLayout.LayoutParams(-1, 0, 1));
+        open = owner.chat.button(cover, "열기", () -> {
             owner.opened.add(path);
             theme();
             resume();
         });
         open.setTag("action");
-        open.setContentDescription(label + " 열기");
-        open.setMinWidth(0);
-        open.setMinimumWidth(0);
-        open.setPadding(a.theme.dp(4), 0, a.theme.dp(4), 0);
-        open.setLayoutParams(new LinearLayout.LayoutParams(-2, a.theme.dp(48)));
-        TextView right = new TextView(a);
-        right.setText(")");
-        line.addView(right);
+        open.setContentDescription(title.getText() + " 열기");
+        open.setMinWidth(a.theme.dp(56));
+        open.setMinimumWidth(a.theme.dp(56));
+        open.setPadding(a.theme.dp(8), 0, a.theme.dp(8), 0);
+        LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(-2, a.theme.dp(48));
+        action.gravity = Gravity.END;
+        open.setLayoutParams(action);
         root.addView(cover, 1, new LinearLayout.LayoutParams(-1, -2));
         body.setVisibility(View.GONE);
         status("");
+    }
+
+    void setCreated(String iso) {
+        try {
+            created.setText(java.time.format.DateTimeFormatter.ofPattern("M월 d일 a h:mm", Locale.KOREA)
+                    .withZone(java.time.ZoneId.of("Asia/Seoul")).format(java.time.Instant.parse(iso)));
+            created.setVisibility(View.VISIBLE);
+        } catch (java.time.DateTimeException e) {
+            created.setVisibility(View.GONE);
+        }
     }
 
     @Override
@@ -418,7 +434,12 @@ final class HtmlPreview extends Previews.Card {
     @Override
     void theme() {
         boolean inlineOpen = owner.opened.contains(path);
-        if (!(cover.getBackground() instanceof CardGlow)) cover.setBackground(new CardGlow(a.theme, false));
+        title.setTextColor(Color.BLACK);
+        title.setTextSize(a.theme.cardFont);
+        created.setTextColor(0xff606060);
+        created.setTextSize(a.theme.cardFont * .84f);
+        open.setTextColor(0xff075eaa);
+        open.setTextSize(a.theme.cardFont);
         cover.setVisibility(inlineOpen ? View.GONE : View.VISIBLE);
         boolean displayed = inlineOpen || expanded != null;
         body.setVisibility(displayed ? View.VISIBLE : View.GONE);

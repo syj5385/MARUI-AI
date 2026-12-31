@@ -1649,7 +1649,8 @@ public partial class ChatPaneControl : UserControl
                     var sid = CurrentSessionId;
                     var gateway = _app.Gateway;
                     htmlCard = new HtmlCardControl(gateway, _app.Theme, art, cardIndex == 1 ? downloadFiles : null,
-                        folded: !separate, refresh: () => sid == CurrentSessionId && gateway == _app.Gateway
+                        folded: !separate, created: Str(turn, "completed_at", Str(turn, "created_at")),
+                        refresh: () => sid == CurrentSessionId && gateway == _app.Gateway
                             ? OpenSessionAsync(sid) : Task.CompletedTask);
                     htmlCard.NoticeRequested += msg => NoticeRequested?.Invoke(msg);
                     _htmlCards.Add(key, htmlCard);

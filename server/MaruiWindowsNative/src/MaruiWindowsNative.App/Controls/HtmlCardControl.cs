@@ -65,7 +65,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         GatewayClient gateway,
         ThemeManager theme,
         JsonObject artifactFile,
-        IReadOnlyList<JsonObject>? attachments = null, bool folded = false, Func<Task>? refresh = null)
+        IReadOnlyList<JsonObject>? attachments = null, bool folded = false, Func<Task>? refresh = null,
+        string created = "")
     {
         _gateway = gateway;
         _theme = theme;
@@ -126,7 +127,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             _content.Children.Add(actions);
         }
         if (_hasHtml) _content.Children.Add(_webHost);
-        _cover = MakeCover();
+        _cover = MakeCover(created);
         _inlineOpen = !folded;
         _frameBorder.Child = _inlineOpen ? _content : _cover;
         _frameBorder.SetGlowing(false, !_inlineOpen);
@@ -143,23 +144,38 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         };
     }
 
-    private FrameworkElement MakeCover()
+    private FrameworkElement MakeCover(string created)
     {
         var label = System.Text.RegularExpressions.Regex.Replace(Str(_artifactFile, "name"),
             @"(?i)(\.marui\.json|\.html?)$", "");
         if (string.IsNullOrWhiteSpace(label)) label = "시각화 카드";
-        var row = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center };
-        var action = new StackPanel { Orientation = Orientation.Horizontal };
-        DockPanel.SetDock(action, Dock.Right);
-        TextBlock Caption(string text)
+        var cover = new StackPanel { Margin = new Thickness(8, 8, 4, 0) };
+        var row = new DockPanel();
+        var poster = new System.Windows.Shapes.Path
         {
-            var caption = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
-            caption.SetResourceReference(TextBlock.ForegroundProperty, "TextMainBrush");
-            return caption;
+            Data = Geometry.Parse("M5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 5 3ZM7 16L11 11L14 14L16 12L18 16ZM15 7H17V9H15Z"),
+            Width = 22, Height = 22, Stroke = Brushes.Black, StrokeThickness = 1.85,
+            StrokeLineJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0)
+        };
+        row.Children.Add(poster);
+        row.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.Black, VerticalAlignment = VerticalAlignment.Center });
+        cover.Children.Add(row);
+        if (DateTimeOffset.TryParse(created, out var date))
+        {
+            cover.Children.Add(new TextBlock
+            {
+                Text = date.ToOffset(TimeSpan.FromHours(9)).ToString("M월 d일 tt h:mm",
+                    System.Globalization.CultureInfo.GetCultureInfo("ko-KR")),
+                Margin = new Thickness(34, 6, 0, 0), TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(96, 96, 96)),
+                FontSize = _theme.Prefs.CardFontSize * .84
+            });
         }
-        var open = new Button { Content = "열기", MinHeight = 40, Padding = new Thickness(3,0,3,0),
+        cover.SetValue(TextBlock.FontSizeProperty, (double)_theme.Prefs.CardFontSize);
+        var open = new Button { Content = "열기", MinHeight = 48, MinWidth = 56, Padding = new Thickness(8,0,8,0),
+            Foreground = new SolidColorBrush(Color.FromRgb(7, 94, 170)), HorizontalAlignment = HorizontalAlignment.Right,
             Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
         System.Windows.Automation.AutomationProperties.SetName(open, label + " 열기");
         open.Click += (_, _) =>
@@ -170,12 +186,8 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             if (_expanded == null) _frameBorder.Child = _content;
             Start();
         };
-        action.Children.Add(Caption(" ("));
-        action.Children.Add(open);
-        action.Children.Add(Caption(")"));
-        row.Children.Add(action);
-        row.Children.Add(Caption(label));
-        return row;
+        cover.Children.Add(open);
+        return cover;
     }
 
     private void Start()

@@ -406,6 +406,7 @@ public class PreviewTest {
                 obj(
                         "turn_id",
                         "t1",
+                        "completed_at", "2026-12-30T06:29:00Z",
                         "status",
                         "completed",
                         "input",
@@ -417,7 +418,11 @@ public class PreviewTest {
         assertNull(folded.web);
         assertEquals(View.VISIBLE, folded.cover.getVisibility());
         assertEquals(a.theme.dp(124), folded.cover.getMinimumHeight());
-        assertTrue(folded.cover.getBackground() instanceof CardGlow);
+        assertEquals(Color.WHITE, ((android.graphics.drawable.GradientDrawable)
+                folded.cover.getBackground()).getColor().getDefaultColor());
+        assertEquals("12월 30일 오후 3:29", ((android.widget.TextView) folded.cover.getChildAt(1)).getText().toString());
+        assertEquals(android.view.Gravity.END, ((android.widget.LinearLayout.LayoutParams)
+                find(folded.cover, "열기").getLayoutParams()).gravity);
         find(folded.cover, "열기").performClick();
         await(() -> folded.web != null);
         assertEquals(View.GONE, folded.cover.getVisibility());
