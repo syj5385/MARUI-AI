@@ -190,13 +190,19 @@ public sealed class SessionDrawerControl : Border
         _tags = _app.Prefs.ReadTags();
         var t = _app.Theme.Current;
         Heading("대화 세션", Badge("일반", true), true);
+        var startLabel = new Grid();
+        var icon = AppIcon.Get("chat", 19);
+        icon.HorizontalAlignment = HorizontalAlignment.Left;
+        startLabel.Children.Add(icon);
+        startLabel.Children.Add(new TextBlock { Text = "＋ 새 대화 시작", Margin = new Thickness(22, 0, 22, 0),
+            TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
         var start = new Button
         {
-            Content = AppIcon.Label("chat", "＋ 새 대화 시작"), Style = StyleFor("TrayMenuItemStyle"),
-            HorizontalContentAlignment = HorizontalAlignment.Center, Background = ThemeManager.ToBrush(t.BgSubtle),
-            FontSize = _app.Prefs.FontSize, FontWeight = FontWeights.SemiBold, MinHeight = 46,
+            Content = startLabel, Style = StyleFor("NewConversationStyle"),
+            FontSize = _app.Prefs.FontSize, FontWeight = FontWeights.Medium, MinHeight = 46,
             Margin = new Thickness(0, 0, 0, 12)
         };
+        System.Windows.Automation.AutomationProperties.SetName(start, "새 대화 시작");
         start.Click += (_, _) => NewChatRequested?.Invoke();
         _listHost.Children.Add(start);
 

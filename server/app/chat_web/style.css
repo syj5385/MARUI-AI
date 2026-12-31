@@ -1551,6 +1551,8 @@ details[open] > .secure-title::after { transform:rotate(225deg); }
 .secure-delivery .vault-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,14em),1fr)); }
 .secure-delivery .vault-field :is(input,textarea) { width:100%; }
 .secure-delivery .vault-field .dropdown-trigger { width:100%; }
+/* Reserve the menu's height above the submit button and the message footer. */
+.secure-delivery .dropdown-list { position:relative; inset:auto; margin-top:4px; box-sizing:border-box; }
 #messages .preview-body .secure-delivery .tool-approval { border-top:1px solid var(--line); padding-block-start:.55em; }
 .secure-delivery .secure-result .content p { color:inherit; }
 .secure-result, .secure-result .content, .secure-delivery .turn-approvals { min-width:0; max-width:100%; }
@@ -2642,7 +2644,10 @@ dialog#model-dialog.sheet-dialog::backdrop {
 }
 .settings-menu-scroll { display: flex; flex-direction: column; gap: 16px; padding: 0; }
 @media (min-width: 40.01rem) {
-  .session-settings-nav .settings-menu-scroll { margin-right:-12px; padding-right:12px; }
+  .session-settings-nav .settings-menu-scroll {
+    margin-right:-14px; padding-right:16px;
+    scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:var(--text-muted) transparent;
+  }
 }
 .settings-block { display: flex; flex-direction: column; }
 .settings-group.card-list {
