@@ -13,6 +13,17 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35)
 public class MobilePolicyTest {
+    @Test public void automationNeedsAnExplicitProposalAndSurvivesRecovery() {
+        JSONObject args=obj("kind","both","clock","23:50","title","자동화","goal","기록",
+                "rule",obj("repeat","daily","at","2099-01-01T23:50:00+09:00"));
+        JSONObject call=obj("schedule_id",java.util.UUID.randomUUID().toString(),"arguments",args);
+        assertFalse(MobileSchedules.proposal("s","t",call).has("automate"));
+        set(args,"automate",true);
+        JSONObject job=MobileSchedules.proposal("s","t",call);
+        assertTrue(job.optBoolean("automate"));
+        assertTrue(MobileSchedules.recovered(job,"s2").optBoolean("automate"));
+    }
+
     @Test public void localRecoveryKeepsScheduleAndRequiresConfirmation() {
         JSONObject job=obj("session","gone","id","task","goal","요약","clock","23:50","originTurn","old",
                 "rule",obj("repeat","daily"),"remaining",3);

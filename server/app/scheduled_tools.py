@@ -714,6 +714,7 @@ class DeviceSchedule(BaseModel):
     """An acknowledged device trigger. No source data or cleartext goal enters the server queue."""
     model_config = ConfigDict(extra="forbid", strict=True)
     id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    automate: bool | None = None
     clock: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
     missed: int = Field(ge=0, le=2)
     multiple: int = Field(ge=0, le=2)

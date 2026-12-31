@@ -761,6 +761,10 @@ AI는 확인한 결과를 `send_notification(title, body)`으로 한 턴에 한 
 
 #### 스마트폰 알림
 
+In an updated Android native private chat, ask “10분마다 새 문자와 앱 알림을 보고 결제 금액과 가맹점만 내 가계부에 등록해 줘.” Enable chat scheduling and grant access to the relevant records. Check the action, destination and automatic execution warning before choosing 예약 저장. A summary request stays read-only. Existing schedules keep their original behavior.
+
+Each scheduled run may choose up to five calls from all tools currently eligible for Gateway scheduling, including newly connected tools. Saving authorizes those calls without further prompts. Explicit denials and accounts requiring interactive consent still apply. Only extracted facts should reach tools. Check 예약 실행 내역 on the originating phone. 지금 실행 only previews the review. Records claimed before the first dispatch are skipped for that schedule, even after a partial failure. Check the target service before repeating an uncertain action. Separate records for the same event can still need application-level deduplication.
+
 **설정 → 알림 설정**을 알림 수신, Android 알림 종류, 소리와 미리보기, 알림 조건, 방해 금지로 나눴습니다. **방해 금지 사용**을 켜면 시작·종료 시간과 **직접 예약한 작업과 알림 허용**이 나타납니다. 이 예외를 켜도 **확인한 메시지 알림 생략**은 그대로 적용됩니다. 기존 설정값과 알림 발송 규칙은 유지됩니다.
 
 같은 Gateway 키로 접속하고 **설정 → 알림 설정**을 엽니다. 세션별 푸시 허용, 방해 금지, 실패 알림, 미리보기와 확인한 메시지 생략 규칙을 공유합니다. 알림을 누르면 해당 대화가 열립니다.

@@ -39,14 +39,17 @@ def available(service, turn):
 
 
 def shared_scheduling(service, turn):
-    return available(service,turn) and service.mobile_channels[turn["turn_id"]].scheduling == 2
+    return available(service,turn) and service.mobile_channels[turn["turn_id"]].scheduling in (2, 3)
 
 
 def schedule_spec(service, turn, spec):
     if not shared_scheduling(service,turn):
         return spec
     from .schedule_contract import DEVICE_LIMIT
-    return dict(spec,description=mobile_contract.PHONE_GUIDE + spec["description"].removeprefix(DEVICE_LIMIT))
+    guide = mobile_contract.PHONE_GUIDE
+    if service.mobile_channels[turn["turn_id"]].scheduling == 3:
+        guide += mobile_contract.AUTOMATION_GUIDE + " "
+    return dict(spec,description=guide + spec["description"].removeprefix(DEVICE_LIMIT))
 
 
 def specs(service, turn):
@@ -94,7 +97,8 @@ async def authorize_binding(service, owner, sid, device, data):
             or not await schedule_allowed(service.db, channel, data["kind"])):
         raise PermissionError
     args = payload["arguments"]
-    if (args["kind"] != data["kind"] or args["goal"] != data["goal"]
+    if (args.get("automate", False) != spec.get("automate", False)
+            or args["kind"] != data["kind"] or args["goal"] != data["goal"]
             or args["clock"] != spec["clock"] or args["notify"] != spec["notify"]
             or args.get("date") != spec.get("date") or args.get("rule") != spec.get("rule")
             or ("rule" in args and (spec["missed"],spec["hours"],spec["multiple"]) != (2,6,1))
@@ -147,10 +151,12 @@ async def create_on_phone(service,turn,signal,arguments):
 async def invoke(service, turn, signal, name, arguments, *, shared=False):
     if not available(service, turn) or signal.is_set():
         return tool_policy.denied()
+    tid = turn["turn_id"]
+    channel = service.mobile_channels[tid]
     schedule = name == mobile_contract.SCHEDULE
     try:
         if schedule:
-            if shared != shared_scheduling(service,turn):
+            if shared != shared_scheduling(service,turn) or (arguments.get("automate") and channel.scheduling != 3):
                 return tool_policy.denied("mobile_schedule_unavailable")
             query = mobile_contract.PhoneReview.model_validate(
                 {k: arguments[k] for k in ("goal","kind")}) if shared else mobile_contract.ScheduleRequest.model_validate(arguments)
@@ -160,8 +166,6 @@ async def invoke(service, turn, signal, name, arguments, *, shared=False):
                 raise ValueError
     except ValueError:
         return tool_policy.denied("invalid_tool_arguments")
-    tid = turn["turn_id"]
-    channel = service.mobile_channels[tid]
     async with service.db.lock:
         if not await allowed(service.db, channel, name):
             return tool_policy.denied()
@@ -194,7 +198,8 @@ async def invoke(service, turn, signal, name, arguments, *, shared=False):
             turn["_schedule_written"] = True
             if shared:
                 return True, encoded(dict(saved=True,schedule_id=payload["schedule_id"],location="this_phone",
-                                          kind=query.kind,notify=arguments["notify"],**arguments["rule"]))
+                                          kind=query.kind,automate=arguments.get("automate", False),
+                                          notify=arguments["notify"],**arguments["rule"]))
             return True, encoded(dict(saved=True, schedule_id=payload["schedule_id"], kind=query.kind,
                                       clock=query.clock, timezone="Asia/Seoul", repeat=query.repeat, date=query.date,
                                       notify=query.notify, location="this_phone"))
