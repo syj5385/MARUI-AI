@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Folder grants and memory deletion
+
+- Allow recursive per-operation grants such as `meetings/` for private library tools. Create files with initial content and missing parents. Support empty folders through mkdir in general chat and the SDK. Show empty folders in the document tree. Existing exact grants stay exact.
+- Add single-document SDK deletion with separate authorization, revision checks, history and duplicate submission protection. No folder deletion. Updated SYSTEM.md, live authoring and Markdown contracts, the SDK catalog and guides. Personal instructions remain unchanged.
+- Exercise synthetic card submission, isolation, deletion, retry and empty folder discovery. No production documents or live model calls used.
+
 - Add opt-in Android SMS and notification automation through chat. Confirm on the phone, extract minimal facts, apply scheduled tool permissions and suppress duplicate record dispatch. Manual runs and existing reviews stay read-only.
 - Updated SYSTEM.md, the scheduling guide and the signed schedule_tools description. Reviewed AGENTS.md and BOOTSTRAP.md and left personal and session guidance unchanged. Tested signed chat registration, a two-call queue flow, five-call limit, permission revocation, privacy checks, lost responses and duplicate suppression with synthetic records and simulated model and runner responses. Android unit tests cover proposal and recovery. A physical device, live model and external writes remain unverified.
 

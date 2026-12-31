@@ -47,7 +47,7 @@ SECTION_WRITING = (
     "text as previous with the read revision. Use a full read for a full replacement."
 )
 FIELDS={
-    "path":{"type":"string","description":"Relative .md path within the specified workspace. Directories are implicit."},
+    "path":{"type":"string","description":"Relative .md path within the specified workspace. For mkdir pass a relative directory instead."},
     "expected_revision":{"type":"string","description":"Latest read revision, or 'missing' for a deleted path when restoring."},
     "content":{"type":"string","description":"Whole text for create/update, or replacement for previous (empty removes it)."},
     "previous":{"type":"string","description":"Unique exact segment to replace. Include enough context."},
@@ -58,13 +58,14 @@ FIELDS={
                    "required":["result_id","fields"],"additionalProperties":False},
 }
 WRITE=["create","update","move","delete","restore"]
-OTHER_ACTIONS = ["guide","list","read","read_many","history","sources","source","apply",*WRITE]
+OTHER_ACTIONS = ["mkdir","guide","list","read","read_many","history","sources","source","apply",*WRITE]
 CHANGE={"type":"object","properties":{"action":{"type":"string","enum":WRITE},**FIELDS},
         "required":["action","path"],"additionalProperties":False}
 DESCRIPTION = (
     "Manage Markdown documents and memory. AGENTS.md holds personal instructions only. Never copy server policy into it. "
     "Use scope=shared for General documents. Choose relevant procedures in instructions/ "
     "and look up preferences/ or knowledge/ only when needed. {lookup} "
+    "Use mkdir(path) for empty folders. Create Markdown in requested folders such as meetings/ with create(path,content). "
     "Use read for one file, or read_many with 1–5 exact topic paths and up to 16,000 body characters per call. "
     "Check missing/errors and continue with read(path,offset=next_offset). "
     "Use guide with 1–5 advertised topic names for turn-specific procedures. "
@@ -117,7 +118,7 @@ def personal_spec(context, owner):
     if not context.uses_knowledge(owner):
         return PERSONAL_SPEC
     return dict(PERSONAL_SPEC, description=PERSONAL_SPEC["description"] +
-                " In shared scope store lasting facts and decisions in knowledge/<topic>.md only. "
+                " Default to knowledge/<topic>.md for lasting facts and decisions. Respect explicit custom folder requests. "
                 "Update an existing topic first. Use memory/YYYY-MM-DD.md only to record dated journals, never as automatic recall. "
                 "On use_knowledge_document choose a topical path. See instructions/memory-management.md." + document_metadata.GUIDANCE)
 
@@ -128,7 +129,7 @@ In shared chats keep global defaults and binding limits in core documents. Befor
 topic documents. Reuse or create preferences/<topic>.md for conditional preferences, knowledge/<topic>.md
 for durable facts and instructions/<topic>.md for procedures. Use a short non-sensitive title and follow the active workspace metadata rules.
 Keep existing sources authoritative, never migrate or duplicate personal rules without a request.
-Use scope=shared for the current owner’s documents.
+Use scope=shared for the current owner’s documents. Use mkdir for an empty data folder. Create a file with content directly under the requested path, including missing parents. Delete only requested files after reading the current revision.
 Use sources then source(ref) for referenced same-chat agreements or materials. Only user intent authorizes changes.
 {lookup}
 For several bodies still needed call read_many once (scope=shared,

@@ -918,7 +918,7 @@ public sealed partial class SettingsPanel : UserControl
                 }
                 foreach (var path in paths.Where(x => !x.Contains('/')))
                     treeHost.Children.Add(Document(path));
-                foreach (var group in paths.Where(x => x.Contains('/')).GroupBy(x => x.Split('/')[0]))
+                foreach (var group in paths.Where(x => x.Contains('/')).GroupBy(x => x.EndsWith('/') ? x.TrimEnd('/') : x.Split('/')[0]))
                 {
                     var children = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
                     foreach (var path in group.Where(x=>!x.EndsWith('/')))

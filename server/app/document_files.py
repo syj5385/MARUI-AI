@@ -14,11 +14,68 @@ RESERVED = {"workspace", "tool_databases", "skills", "imports"}
 LINK = re.compile(r'\]\(<?([^)>\n]+?\.md)(?:#[^)>\n]*)?>?\)', re.I)
 
 
-def path(root, name):
+def validate_parts(name):
     parts = name.split("/")
-    if (not name.lower().endswith(".md") or not name.isprintable() or "\\" in name
-            or any(c in name for c in "?#:") or parts[0].casefold() in RESERVED
+    if (not name.isprintable() or "\\" in name or any(c in name for c in "?#:")
+            or parts[0].casefold() in RESERVED
             or any(not x or x.startswith(".") or x.strip()!=x or len(x.encode())>255 for x in parts)):
+        raise MemoryError("invalid_markdown_filename", status=422)
+    return parts
+
+
+def directory(root, name):
+    """Canonical user data directory. A trailing slash denotes a recursive grant."""
+    if not isinstance(name, str) or not 1 <= len(name) <= 240:
+        raise MemoryError("invalid_memory_path")
+    parts = validate_parts(name.removesuffix("/"))
+    if (parts[0].casefold() in {"instructions", "preferences", "memory", "system"}
+            or any(x.casefold() in RESERVED or x.casefold().endswith(".md") for x in parts)):
+        raise MemoryError("invalid_memory_path")
+    p = root
+    for part in parts:
+        p = p / part
+        if p.is_symlink() or (p.exists() and not p.is_dir()):
+            raise MemoryError("invalid_memory_path")
+    if root.is_symlink():
+        raise MemoryError("invalid_memory_path")
+    return p
+
+
+def empty_folders(root):
+    """Expose empty leaves as directory entries without creating placeholder files."""
+    if root.is_symlink():
+        raise MemoryError("invalid_memory_path")
+    for base, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d.casefold() not in RESERVED)
+        if Path(base) == root:
+            continue
+        name = Path(base).relative_to(root).as_posix() + "/"
+        try:
+            directory(root, name)
+        except MemoryError:
+            dirs.clear()
+            continue
+        if not dirs and not files:
+            yield name
+
+
+def mkdir(db, root, name):
+    target = directory(root, name)
+    root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    created = False
+    folder = root
+    for part in target.relative_to(root).parts:
+        folder = folder / part
+        if not folder.exists():
+            folder.mkdir(mode=0o700)
+            db.rollback_actions.callback(folder.rmdir)
+            created = True
+    return dict(path=name.removesuffix("/") + "/", status="created" if created else "unchanged")
+
+
+def path(root, name):
+    parts = validate_parts(name)
+    if not name.lower().endswith(".md"):
         raise MemoryError("invalid_markdown_filename", status=422)
     p = root
     for part in parts:

@@ -383,6 +383,8 @@ async def run(service,turn,signal,args):
                 if op=="list" and key.startswith(meta.FOLDERS) and db.general_context.uses_knowledge(owner):
                     excerpt=meta.description(text) or ""
                 items.append(dict(path=key,revision=md.revision(text),offset=index,excerpt=excerpt))
+            if op == "list":
+                items.extend(dict(path=folder, kind="folder") for folder in md.empty_folders(root))
             results = items[offset:offset+40]
             if op == "search" and scope == "shared" and (versions := turn.get("_topic_versions")) is not None:
                 for item in results:
@@ -429,6 +431,13 @@ async def run(service,turn,signal,args):
         message=general_session_message(src)
         if not message or memory_veto(visible_request(message)) or (src.get("handoff") and memory_veto(visible_request(src["handoff"]))):
             fail("storage_declined")
+        if op == "mkdir":
+            if scheduled or set(args) - {"action", "scope", "path", "reason"} or await db.one(
+                    "SELECT 1 FROM friendships WHERE shared_session_id=?", (turn["session_id"],)):
+                fail("document_scope_conflict")
+            result = md.mkdir(db, root, name)
+            await db.event(turn, "settings.memory_updated", document=result["path"], scope=scope)
+            return dict(result, scope=scope)
         if op=="apply":
             changes=args.get("changes")
         else:

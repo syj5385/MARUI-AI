@@ -546,15 +546,15 @@ async function showSdk(key) {
     try {
       const {tools, grants, revision}=await api(url);
       if(!active())return;
-      const labels={list:"목록", read:"읽기", create:"생성", append:"추가", update:"수정"};
+      const labels={list:"목록", read:"읽기", create:"생성", append:"추가", update:"수정", mkdir:"폴더 생성", delete:"문서 삭제"};
       requests.append(node("strong","","기억문서 권한"),
-        node("p","","개인 일반 대화에서 사용할 파일과 작업을 지정하세요. 신뢰하는 도구에만 허용하세요. 도구 버전이 바뀌면 다시 설정해야 합니다."));
+        node("p","","파일은 meetings/회의록.md, 폴더는 meetings/처럼 입력하세요. 폴더 권한은 하위 폴더에도 적용됩니다. 생성은 새 파일에만 적용되며 문서 삭제는 별도 권한입니다. 신뢰하는 도구에만 허용하고 버전 변경 후 다시 설정하세요."));
       if(!tools.length)requests.append(node("p","","기억문서 SDK를 선언한 도구가 없습니다."));
       const valid=grants.filter(g=>tools.some(t=>t.tool_id===g.tool_id && t.version===g.version));
       async function save(next){
         try {await api(url,"PUT",{revision,grants:next});}
         catch(e){
-          throw new Error("권한을 저장하지 못했습니다. 중복 경로와 knowledge/ 아래의 .md 파일명을 확인하고, 버전이 변경됐다면 다시 열어 주세요.");
+          throw new Error("권한을 저장하지 못했습니다. 중복 경로와 폴더(/) 또는 파일(.md) 형식을 확인하고, 버전이 변경됐다면 다시 열어 주세요.");
         }
         if(active()) message("sdk-status","기억문서 권한을 저장했습니다.");
       }
@@ -569,7 +569,7 @@ async function showSdk(key) {
         function add(grant){
           const row=node("div","memory-path","");
           const path=node("input","","");
-          path.placeholder="knowledge/운동기록.md";
+          path.placeholder="meetings/ 또는 meetings/회의록.md";
           path.setAttribute("aria-label","기억문서 경로");
           path.maxLength=240;
           path.value=grant?.path||"";
@@ -584,12 +584,14 @@ async function showSdk(key) {
             return box;
           });
           const rest=valid.filter(g=>g!==grant);
-          row.append(control("파일 권한 저장","check",async()=>{
+          row.append(control("기억문서 권한 저장","check",async()=>{
             const operations=fields.filter(b=>b.checked).map(b=>b.value);
             if(!operations.length||!path.value.trim())throw new Error("경로를 입력하고 작업을 선택하세요.");
+            if(operations.includes("gateway.memory.mkdir")&&!path.value.trim().endsWith("/"))
+              throw new Error("폴더 생성 권한은 /로 끝나는 폴더 경로를 입력하세요.");
             await save([...rest,{tool_id:tool.tool_id,version:tool.version,path:path.value.trim(),operations}]);
           }));
-          if(grant)row.append(control("파일 권한 해제","remove",()=>save(rest)));
+          if(grant)row.append(control("기억문서 권한 해제","remove",()=>save(rest)));
           group.append(row);
         }
         for(const grant of valid.filter(g=>g.tool_id===tool.tool_id))add(grant);

@@ -1,5 +1,6 @@
 """Version-bound capabilities for private knowledge documents. No runner filesystem access."""
 import json
+import os
 
 from . import document_files as md, document_metadata, document_ops, skill_files, tool_history
 from .memory_core import MemoryError
@@ -13,9 +14,59 @@ def require(condition, code="invalid_skill_arguments"):
 
 
 def validate_path(root, path):
-    require(isinstance(path, str) and len(path) <= 240 and path.startswith("knowledge/")
-            and path.endswith(".md") and path.split("/")[-1].casefold() not in ("agents.md", "system.md"))
-    md.path(root, path)
+    require(isinstance(path, str) and len(path) <= 240 and "/" in path)
+    folder, leaf = path.rsplit("/", 1)
+    md.directory(root, folder + "/")
+    if leaf:
+        require(leaf.endswith(".md") and leaf.casefold() not in ("agents.md", "system.md"))
+        md.path(root, path)
+
+
+def granted(paths, path):
+    return any(path == grant or (grant.endswith("/") and path.startswith(grant)) for grant in paths)
+
+
+def listing(root, paths, args):
+    offset = args.get("offset", 0)
+    prefix = args.get("path", "")
+    require(set(args) <= {"path", "offset"} and type(offset) is int and offset >= 0)
+    if "path" in args:
+        require(isinstance(prefix, str) and prefix.endswith("/") and granted(paths, prefix), "memory_access_denied")
+        md.directory(root, prefix)
+        paths = [prefix]
+    names = set()
+    for grant in paths:
+        if not grant.endswith("/"):
+            if md.path(root, grant).exists():
+                names.add(grant)
+            continue
+        for base, dirs, files in os.walk(md.directory(root, grant)):
+            folder = os.path.relpath(base, root) + "/"
+            try:
+                md.directory(root, folder)
+            except MemoryError:
+                dirs.clear()
+                continue
+            names.add(folder)
+            for leaf in files:
+                if not leaf.endswith(".md"):
+                    continue
+                name = folder + leaf
+                try:
+                    validate_path(root, name)
+                except (MemoryError, SheetsMcpError):
+                    continue
+                names.add(name)
+    items = []
+    for name in sorted(names)[offset:offset+100]:
+        if name.endswith("/"):
+            items.append(dict(path=name, kind="folder"))
+        else:
+            items.append(dict(path=name, revision=md.revision(md.read(root, name))))
+    result = dict(items=items)
+    if len(names) > offset + 100:
+        result["next_offset"] = offset + 100
+    return result
 
 
 async def settings(db, owner, catalog, change=None):
@@ -42,8 +93,9 @@ async def settings(db, owner, catalog, change=None):
             validate_path(db.general_context.scope(owner), g["path"])
             pair = (g["tool_id"], g["path"])
             ops = g["operations"]
-            require(pair not in seen and isinstance(ops, list) and 1 <= len(ops) <= 5
+            require(pair not in seen and isinstance(ops, list) and 1 <= len(ops) <= len(MEMORY)
                     and all(op in tool["operations"] for op in ops) and len(set(ops)) == len(ops))
+            require("gateway.memory.mkdir" not in ops or g["path"].endswith("/"))
             seen.add(pair)
         revision += 1
         await db.run("INSERT OR REPLACE INTO memory_grants VALUES(?,?,?)", (owner, revision, encoded(grants)))
@@ -77,15 +129,15 @@ async def execute(db, job, op, args):
     require(paths, denied)
     root = db.general_context.scope(owner)
     if op == "gateway.memory.list":
-        require(args == {})
-        items = []
-        for name in sorted(paths):
-            text = md.read(root, name)
-            if text is not None:
-                items.append(dict(path=name, revision=md.revision(text)))
-        return dict(items=items)
+        return listing(root, paths, args)
     path = args.get("path")
-    require(path in paths, denied)
+    require(isinstance(path, str) and path, denied)
+    if op == "gateway.memory.mkdir":
+        require(set(args) == {"path"})
+        require(granted(paths, path.removesuffix("/") + "/"), denied)
+        return md.mkdir(db, root, path)
+    require(not path.endswith("/") and granted(paths, path), denied)
+    validate_path(root, path)
     before = md.read(root, path)
     revision = md.revision(before)
     if op == "gateway.memory.read":
@@ -99,9 +151,12 @@ async def execute(db, job, op, args):
                     next_offset=end if end < len(before) else None)
 
     action = op.rsplit(".", 1)[-1]
-    require(action in ("create", "append", "update"))
+    require(action in ("create", "append", "update", "delete"))
     content = args.get("content")
-    require(isinstance(content, str) and content.strip() and set(args) <= {"path","content","expected_revision"})
+    if action == "delete":
+        require(set(args) == {"path", "expected_revision"} and isinstance(args["expected_revision"], str))
+    else:
+        require(isinstance(content, str) and content.strip() and set(args) <= {"path","content","expected_revision"})
     # A completion button is single-use per target even if the client minted another request ID.
     identity = request.rsplit(":", 1)[0] if request.startswith("card:") else request
     marker = digest(encoded([job["session_id"], identity, tid, version, path]))
@@ -110,7 +165,7 @@ async def execute(db, job, op, args):
     if saved:
         require(saved["fingerprint"] == fingerprint, "memory_already_submitted")
         return dict(json.loads(saved["result"]), replayed=True)
-    change = dict(path=path, action="create" if action == "create" else "update")
+    change = dict(path=path, action="update" if action == "append" else action)
     if action == "create":
         require("expected_revision" not in args)
         document_metadata.prepare(path, content, require=True)
@@ -118,7 +173,8 @@ async def execute(db, job, op, args):
         require(before is not None, "document_not_found")
         require(action == "append" or "expected_revision" in args)
         change["expected_revision"] = args.get("expected_revision", revision)
-    change["append" if action == "append" else "content"] = content
+    if action != "delete":
+        change["append" if action == "append" else "content"] = content
     if action == "append" and db.general_context.uses_knowledge(owner):
         # Never let legacy metadata normalization turn an append grant into a rewrite.
         require(document_metadata.prepare(path, before + content, before).startswith(before),

@@ -12,7 +12,7 @@ BODY = '---\ndescription: "Exercise diary"\n---\n# Training\n'
 OPS = list(tool_capabilities.MEMORY)
 
 
-async def install(client):
+async def install(client, create=False):
     sid = (await session(client)).split("/")[-1]
     skill = demo()
     skill["files"][1]["content"] = """def run(args, operation):
@@ -20,14 +20,23 @@ async def install(client):
     saved = operation('gateway.memory.append', path='knowledge/운동기록.md', content=str(args['n'])+' steps\\n')
     return {'total': args['n'], 'saved': saved['status']}
 """
+    if create:
+        skill["files"][1]["content"] = """def run(args, operation):
+    n = args["arguments"]["n"]
+    saved = operation("gateway.memory.create", path=f"meetings/2026/{n}.md", content=f"# Meeting {n}")
+    return {"total":n, "saved":saved["status"]}
+"""
     manifest = json.loads(skill["files"][0]["content"])
     manifest["echo"]["operations"] = OPS
     manifest["echo"]["mocks"] = {"gateway.memory.append":{"status":"updated"}}
+    if create:
+        manifest["echo"]["operations"] = ["gateway.memory.create"]
+        manifest["echo"]["mocks"] = {"gateway.memory.create":{"status":"created"}}
     skill["files"][0]["content"] = json.dumps(manifest)
     response = await client.put("/v1/skills", headers=KEY, json={"revision":0,"skills":[skill]})
     assert response.is_success, response.text
     tool, = (await client.get(URL, headers=KEY)).json()["tools"]
-    grant = dict(tool_id=tool["tool_id"], version=tool["version"], operations=OPS, path=PATH)
+    grant = dict(tool_id=tool["tool_id"], version=tool["version"], operations=[op for op in OPS if op != "gateway.memory.mkdir"], path=PATH)
     return grant, dict(owner_id="first", session_id=sid, channel="general", request_id="initial",
                        tool_id=tool["tool_id"], version=tool["version"])
 
@@ -87,13 +96,17 @@ def worker(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_completion_button(worker, server):
+@pytest.mark.parametrize("create", [False, True])
+async def test_completion_button(worker, server, create):
     from app import interactive_view
     from test_tool_execution import save, LIB
-    grant, job = await install(server)
+    grant, job = await install(server, create)
     db = server.gateway.db
     sid = job["session_id"]
-    grant["operations"] = ["gateway.memory.append"]
+    if create:
+        grant.update(path="meetings/", operations=["gateway.memory.create"])
+    else:
+        grant["operations"] = ["gateway.memory.append"]
     assert (await server.put(URL, headers=KEY, json=dict(revision=0, grants=[grant]))).is_success
     config = (await server.get(LIB, headers=KEY)).json()["configuration"]
     assert (await save(server, config, {grant["tool_id"]:{"links":["general"]}})).is_success
@@ -108,5 +121,71 @@ async def test_completion_button(worker, server):
     for marker in ("a", "b"):
         response = await server.post(f"/v1/sessions/{sid}/turns/card1/artifacts/0/actions/save",
             headers=KEY, json=dict(inputs={"n":"3"}, request_id=marker*36))
-        assert response.is_success and response.json().get("saved") == "updated", response.text
-    assert document_files.read(db.general_context.scope("first"), PATH) == BODY + "3 steps\n"
+        assert response.is_success and response.json().get("saved") == ("created" if create else "updated"), response.text
+    if create:
+        assert document_files.read(db.general_context.scope("first"), "meetings/2026/3.md") == "# Meeting 3"
+    else:
+        assert document_files.read(db.general_context.scope("first"), PATH) == BODY + "3 steps\n"
+
+
+@pytest.mark.asyncio
+async def test_folder_grant_and_delete(server):
+    base, job = await install(server)
+    db = server.gateway.db
+    root = db.general_context.scope("first")
+    path = "meetings/2026/12/31.md"
+    grant = base | dict(path="meetings/", operations=[op for op in OPS if op != "gateway.memory.delete"])
+
+    async def save(revision, grant):
+        return await server.put(URL, headers=KEY, json=dict(revision=revision, grants=[grant]))
+
+    async def call(op, request_id, **args):
+        return await tool_memory.apply(db, job | dict(request_id=request_id), "gateway.memory."+op, args)
+
+    for folder in ["/", "../", "workspace/", "instructions/", "Preferences/", "memory/", "skills/", ".hidden/"]:
+        assert (await save(0, grant | dict(path=folder))).status_code == 422
+    assert (await save(0, grant)).is_success
+    assert (await call("mkdir", "a", path="meetings/empty"))["status"] == "created"
+    assert (await call("mkdir", "a", path="meetings/empty/"))["status"] == "unchanged"
+    assert not list((root/"meetings/empty").iterdir())
+    for bad in ["meetings-private/a.md", "meetings/../other/a.md", "meetings/AGENTS.md",
+                "meetings/.config/a.md", "meetings//a.md", "meetings/System.md"]:
+        with pytest.raises(SheetsMcpError):
+            await call("create", "bad", path=bad, content="example")
+    (root/"meetings/link").symlink_to(root)
+    with pytest.raises(SheetsMcpError):
+        await call("create", "bad", path="meetings/link/a.md", content="example")
+    one = await call("create", "b", path=path, content="# Minutes")
+    await call("create", "c", path="meetings/2027/01.md", content="# Next")
+    assert (root/path).read_text() == "# Minutes"
+    assert (await call("read", "d", path=path))["content"] == "# Minutes"
+    names = [i["path"] for i in (await call("list", "e", path="meetings/"))["items"]]
+    assert path in names and "meetings/empty/" in names and "meetings/link/" not in names
+    with pytest.raises(SheetsMcpError, match="memory_access_denied"):
+        await call("delete", "f", path=path, expected_revision=one["revision"])
+    assert (await save(1, grant | dict(operations=OPS))).is_success
+    two = await call("append", "g", path=path, content=" updated")
+    with pytest.raises(SheetsMcpError, match="memory_version_conflict"):
+        await call("delete", "h", path=path, expected_revision=one["revision"])
+    with pytest.raises(SheetsMcpError):
+        await call("delete", "h", path=path)
+    deleted = await call("delete", "card:delete:1", path=path, expected_revision=two["revision"])
+    assert deleted["status"] == "deleted" and not (root/path).exists()
+    assert (await db.one("SELECT original FROM markdown_versions WHERE path=? ORDER BY id DESC", (path,)))["original"] == "# Minutes updated"
+    await call("create", "recreate", path=path, content="Another")
+    assert (await call("delete", "card:delete:2", path=path, expected_revision=two["revision"]))["replayed"]
+    assert (root/path).read_text() == "Another"
+
+
+@pytest.mark.asyncio
+async def test_chat_folder(server):
+    from test_memory_edit import editor
+    call, _, root = await editor(server, "meetings 폴더에 회의록을 만들어 줘.")
+    assert (await call("mkdir", "meetings/empty/"))["status"] == "created"
+    assert (root/"meetings/empty").is_dir()
+    assert {"path":"meetings/empty/", "kind":"folder"} in (await call("list"))["files"]
+    assert "meetings/empty/" in (await server.get("/v1/settings/memory/documents", headers=KEY)).json()["paths"]
+    assert "error" in await call("mkdir", "../outside")
+    assert (await call("create", "meetings/notes.md", content="Minutes"))["status"] == "updated"
+    doc = await call("read", "meetings/notes.md")
+    assert (await call("delete", "meetings/notes.md", expected_revision=doc["revision"]))["status"] == "updated"

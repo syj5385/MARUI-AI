@@ -12,8 +12,8 @@
 | 8 | `gateway.confirm` | 사용자에게 승인 요청 | 1 |
 | 9 | `gateway.attachment` | 응답 첨부파일 생성 및 검증 | 1 |
 | 10 | `gateway.card` | 인터랙티브 시각화 카드 게시 | 1 |
-| 11 | `gateway.memory.*` | Private knowledge documents | 5 |
-| | **합계** | | **28** |
+| 11 | `gateway.memory.*` | Private knowledge documents | 7 |
+| | **합계** | | **30** |
 
 ## 2. SDK별 상세 기능
 
@@ -168,13 +168,15 @@ Gateway DB의 `tool_records` 테이블을 사용하며 다음과 같은 제한�
 
 ### ⑪ Private knowledge — `gateway.memory.*`
 
-Use installed library tools in private general chats only. Declare each operation in scripts.json, test with synthetic mocks and obtain separate grants in /keys → 도구 연결 관리 for the exact file and tool version. Neither session scripts nor scheduled jobs are supported. Keep passwords and tokens out of documents.
+Use installed library tools in private general chats only. Declare each operation in scripts.json, test with synthetic mocks and obtain separate grants in /keys → 도구 연결 관리 for the tool version and an exact Markdown path or a recursive folder ending in / such as `meetings/`. Do not grant read, update or delete to a create-only tool. Use custom data folders or knowledge/. Root documents, instructions/, preferences/, memory/ and internal storage are excluded. Neither session scripts nor scheduled jobs are supported. Keep passwords and tokens out of documents.
 
 | Operation | Arguments and result |
 |---|---|
-| `gateway.memory.list` | No arguments. Returns items with path and revision for existing list-granted files. |
+| `gateway.memory.list` | Optional folder path ending in / and offset. Returns up to 100 entries with path and revision or kind=folder. Follow next_offset when present. |
+| `gateway.memory.mkdir` | Pass path to create an empty folder and parents. Existing folders return unchanged. |
+| `gateway.memory.delete` | Pass one file path and expected_revision from list or read on explicit request. Linked files and stale revisions fail. History retains the previous text. No recursive deletion. |
 | `gateway.memory.read` | Pass path and optional character offset. Follow next_offset until null, passing the initial revision as expected_revision. Each page has up to 4096 characters. |
-| `gateway.memory.create` | Pass path and content with YAML description front matter. Fails if the file exists. |
+| `gateway.memory.create` | Pass path and content together. Creates parents. Use YAML description front matter under knowledge/. Fails if the file exists. |
 | `gateway.memory.append` | Pass path and content including any newline. Optional expected_revision. Requires an existing document. |
 | `gateway.memory.update` | Pass path, full content and expected_revision. On conflict read again and reconcile with the user. |
 
