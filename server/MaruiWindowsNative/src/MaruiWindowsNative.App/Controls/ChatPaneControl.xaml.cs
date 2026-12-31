@@ -17,6 +17,7 @@ public partial class ChatPaneControl : UserControl
 {
     private readonly App _app;
     private readonly List<JsonObject> _turns = new();
+    private ClarificationControl? _clarification;
     private readonly List<LocalAttachment> _pendingFiles = new();
     private readonly Dictionary<string,List<LocalAttachment>> _replyFiles = new(StringComparer.Ordinal);
 
@@ -335,6 +336,7 @@ public partial class ChatPaneControl : UserControl
             StopAllStreams();
             DisposeCards();
             _turns.Clear();
+            _clarification = null;
             _jobs.Clear();
             TranscriptHost.Children.Clear();
             _workHistoryByTurn.Clear();
@@ -475,6 +477,9 @@ public partial class ChatPaneControl : UserControl
             return;
         }
         var selection = active.Value?.Bookmark();
+        if (_clarification?.Parent is Panel oldHost) oldHost.Children.Remove(_clarification);
+        if (_clarification != null && (_turns.Count == 0 || _clarification.Tag as string != Str(_turns[^1], "turn_id")))
+            _clarification = null;
         // Keep the live WebView and its unsaved form state across restyles.
         foreach (var card in _htmlCards.Values)
             if (card.Parent is Panel parent) parent.Children.Remove(card);
@@ -1481,7 +1486,10 @@ public partial class ChatPaneControl : UserControl
                 Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 8, 0, 8) });
         bool running = IsRunning(turn);
         var output = ConversationData.Message(turn);
-        var assistantText = ConversationData.Answer(turn);
+        var clar = output["clarification"] as JsonObject ?? Child(turn, "clarification");
+        bool asking = clar.Count > 0 && Str(turn, "status") == "completed"
+            && Str(clar, "status", "pending") == "pending" && _turns.LastOrDefault() == turn;
+        var assistantText = asking ? "" : ConversationData.Answer(turn);
         if (running && _streamPartials.TryGetValue(tid, out var sb) && sb.Length > 0)
             assistantText = sb.ToString();
 
@@ -1580,7 +1588,7 @@ public partial class ChatPaneControl : UserControl
                     Padding = new Thickness(0, 2, 0, 2), HorizontalContentAlignment = HorizontalAlignment.Left };
                 string status = Str(turn, "status") switch
                 {
-                    "completed" when Child(turn, "message")["clarification"] is not null => "• 작업 · 확인 대기",
+                    "completed" when asking => "• 작업 · 확인 대기",
                     "completed" => "✓ 작업 · 완료", "cancelled" => "• 작업 · 취소", "timed_out" => "⚠ 작업 · 시간 초과",
                     _ => "⚠ 작업 · 처리 실패"
                 };
@@ -1674,13 +1682,12 @@ public partial class ChatPaneControl : UserControl
                 () => _ = OpenSessionAsync(CurrentSessionId)));
         }
 
-        // Clarification inline form
-        var clar = output["clarification"] as JsonObject ?? Child(turn, "clarification");
-        if (clar.Count > 0 && Str(clar, "status", "pending") == "pending")
+        if (asking)
         {
-            cards.Children.Add(new ClarificationControl(
-                _app.Theme, clar,
-                reply => _ = SendMessageAsync(reply, intentParent: TopicMode ? Str(turn, "intent_parent", tid) : null, replyToClarification: tid)));
+            _clarification ??= new ClarificationControl(clar, reply =>
+                SendMessageAsync(reply, intentParent: TopicMode ? Str(turn, "intent_parent", tid) : null,
+                    replyToClarification: tid)) { Tag = tid };
+            cards.Children.Add(_clarification);
         }
 
         // Schedule cards
@@ -1791,18 +1798,20 @@ public partial class ChatPaneControl : UserControl
     private async Task SendDraftAsync(string text, string? intentParent, string? replyToClarification, List<LocalAttachment>? queuedFiles)
     {
         // A folded new-topic composer may have private files. Never consume them from a follow-up.
+        if (replyToClarification != null && (_sending || _turns.Count == 0 ||
+            Str(_turns[^1], "turn_id") != replyToClarification)) return;
         bool mainDraft = intentParent is null && replyToClarification is null;
         var filesToSend = queuedFiles ?? (mainDraft ? new List<LocalAttachment>(_pendingFiles) : new List<LocalAttachment>());
         text = text.Trim();
         if (string.IsNullOrEmpty(text) && filesToSend.Count == 0) return;
 
         // Handle slash commands (/status, /usage)
-        if (filesToSend.Count == 0 && text == "/status")
+        if (replyToClarification is null && filesToSend.Count == 0 && text == "/status")
         {
             await ExecuteStatusCommandAsync();
             return;
         }
-        if (filesToSend.Count == 0 && text == "/usage")
+        if (replyToClarification is null && filesToSend.Count == 0 && text == "/usage")
         {
             await ExecuteUsageCommandAsync();
             return;
@@ -1867,7 +1876,7 @@ public partial class ChatPaneControl : UserControl
 
             var turn = await gateway.PostChatAsync(sessionPath, payload, filesToSend, Uid());
             accepted = true;
-            if (turn["input"] is not JsonObject)
+            if (replyToClarification is null && turn["input"] is not JsonObject)
                 turn["input"] = Obj("content", text);
 
             if (sessionPath != $"{GatewayClient.SessionsPath}/{CurrentSessionId}" || gateway != _app.Gateway) return;

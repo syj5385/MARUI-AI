@@ -166,6 +166,13 @@ public class WindowsViewTests
                        "message":{"content":"연결 후 응답"}}
                     ]}
                     """,
+                "/v1/sessions/pick" => """{"session_id":"pick","chat_style":"original"}""",
+                "/v1/sessions/pick/tool-jobs" => """{"jobs":[]}""",
+                "/v1/sessions/pick/history" => """
+                    {"data":[{"turn_id":"ask","status":"completed","input":{"content":"질문"},
+                      "message":{"content":"어느 날인가요?","clarification":{"question":"어느 날인가요?","options":["내일","모레"]}}}]}
+                    """,
+                "/v1/sessions/pick/chat" => """{"turn_id":"chosen","status":"completed","input":null,"message":{"content":"진행합니다."}}""",
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
                 "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","completed_at":"2026-01-01T00:01:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문","attachments":[{"name":"사진.jpg","kind":"image","url":"/photo"},{"name":"문서.pdf","kind":"file","url":"/pdf"}]}}]}""",
@@ -358,6 +365,25 @@ public class WindowsViewTests
             Find<Button>(setupHost).Single(b => Equals(b.Content, "제출")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Flush();
             Assert.Contains(Find<TextBlock>(setupHost), label => label.Text == "첫 설정을 저장했어요.");
+            var pick = chat.OpenSessionAsync("pick");
+            Flush();
+            Assert.True(pick.IsCompletedSuccessfully);
+            var form = Assert.Single(Find<ClarificationControl>(chat));
+            var option = Find<CheckBox>(form).First();
+            Assert.Equal(2, Find<System.Windows.Shapes.Ellipse>(option).Count());
+            var sendChoice = Find<Button>(form).Single(b => Equals(b.Content, "답변 보내기"));
+            Assert.False(sendChoice.IsEnabled);
+            option.IsChecked = true;
+            chat.RefreshView();
+            Flush();
+            Assert.Same(form, Assert.Single(Find<ClarificationControl>(chat)));
+            Assert.True(sendChoice.IsEnabled);
+            sendChoice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Flush();
+            Assert.Empty(Find<ClarificationControl>(chat));
+            Assert.DoesNotContain(Find<TextBlock>(chat), b => b.Text == "내일");
+            Assert.Contains(Find<RichTextBox>(chat), r =>
+                new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim() == "진행합니다.");
             var load = chat.OpenSessionAsync("demo");
             Flush();
             Assert.True(load.IsCompletedSuccessfully);

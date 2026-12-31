@@ -6,6 +6,47 @@
         <ResourceDictionary Source="Controls/Scrolling.xaml"/>
         <ResourceDictionary Source="Controls/Dropdowns.xaml"/>
     </ResourceDictionary.MergedDictionaries>
+    <Style x:Key="ClarificationChoice" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource TextMainBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Border x:Name="Row" Padding="8,6" MinHeight="42" CornerRadius="12"
+                            Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid Width="21" Height="21" Margin="0,0,10,0">
+                                <Ellipse x:Name="Ring" StrokeThickness="1.7" Stroke="{DynamicResource TextMutedBrush}"/>
+                                <Ellipse x:Name="Dot" Width="11" Height="11" Fill="{DynamicResource PrimaryBrush}" Visibility="Collapsed"/>
+                            </Grid>
+                            <TextBlock Grid.Column="1" Text="{TemplateBinding Content}" TextWrapping="Wrap"
+                                       VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource BgSubtleBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource PrimaryBrush}"/>
+                            <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource PrimarySoftBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Row" Property="Opacity" Value="0.55"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <ImageBrush x:Key="CatMask" ImageSource="pack://application:,,,/MaruiWindowsNative;component/Assets/marui_logo_cat.png" Stretch="Uniform"/>
     <sys:Double x:Key="AppFontSize">16</sys:Double>
     <!-- Default Pure White tokens (replaced dynamically by ThemeManager on startup) -->

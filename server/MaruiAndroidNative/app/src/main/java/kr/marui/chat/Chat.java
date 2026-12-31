@@ -862,7 +862,7 @@ final class Chat {
                                     "POST",
                                     Media.Upload.prepare(a.getContentResolver(), payload, files),
                                     request);
-                    if (!turn.has("input") || turn.isNull("input"))
+                    if (previous == null && (!turn.has("input") || turn.isNull("input")))
                         turn.put("input", obj("content", sent, "attachments", files));
                     return obj("session", target, "turn", turn);
                 },

@@ -18,7 +18,7 @@ CLARIFICATION_GUIDANCE = (
     'Offer 2 to 8 distinct concise alternatives only when meaningful, using actionable labels. '
     'For an open-ended opinion or missing detail use options: []. The UI provides free text automatically. '
     'Do not use clarification to replace a required plan approval or tool permission. '
-    'Treat the next user reply including any qualifications as their answer.'
+    'Treat the next user reply including any qualifications as their answer. Continue without echoing the selected label just to acknowledge it.'
 )
 
 
@@ -46,6 +46,15 @@ def clarification(raw):
     if len(set(labels)) != len(labels):
         return None
     return {"question": question.strip(), "options": labels}
+
+
+def clarification_display(prompt, message):
+    """Keep the complete model input. Display only free text after a valid selection."""
+    selection, _, comment = message.partition("\n\n추가 의견: ")
+    options = prompt["options"]
+    if selection in options or all(label in options for label in selection.split("\n")):
+        return comment.strip() or None
+    return message
 
 
 def assistant_message(output):

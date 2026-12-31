@@ -173,3 +173,7 @@ GitHub Actions(`.github/workflows/pr-check.yml`, `.github/workflows/windows-buil
 ### Skill access to memory
 
 In private general chat, installed skills can use declared memory operations across this key’s ordinary memory folders, including folders excluded from search. This includes file creation, reading, appending, editing and deletion. Previous path restrictions no longer apply. No separate memory approval is required on first use or after edits. Review network-enabled tools before connecting them because they can send documents externally.
+
+### Choice cards in private chat
+
+Select an option, add a comment or enter a comment alone, then press **답변 보내기**. The card closes on acceptance. The assistant receives the full answer. Only your comment appears in your bubble, including after reopening the chat. The original response remains in the model history. Earlier submissions keep their existing display.

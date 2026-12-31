@@ -2416,6 +2416,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             (SELECT model FROM sessions WHERE session_id=?) AS model""",
             (result["turn_id"], result["turn_id"], result["turn_id"], result["session_id"]))
         item = view_turn(result, json.loads(metric["timings"]) if metric["timings"] else None)
+        if (item["message"] or {}).get("clarification") and await db.one("""
+                SELECT 1 FROM turns WHERE session_id=? AND ordinal>? AND archived=0
+                AND superseded_by_turn_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id) LIMIT 1""",
+                (result["session_id"], result["ordinal"])):
+            item["message"].pop("clarification")
         if metric["resumed"]:
             parent = await secure_actions.resume_parent(db, result["session_id"], result["turn_id"])
             if parent:
@@ -3278,13 +3284,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     row = await turn_row(session_id, tid)
                     human_only_turn = dict(await current_turn(row, viewer_owner=owner), input=turn_input_payload(session_id, row))
                 elif not tid:
+                    prompt = None
                     if body.reply_to_clarification is not None:
                         latest = await db.one("""SELECT turn_id, status, output FROM turns
                             WHERE session_id=? AND superseded_by_turn_id IS NULL AND archived=0
                               AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id)
                             ORDER BY ordinal DESC LIMIT 1""", (session_id,))
+                        prompt = latest and chat_plan.clarification(latest["output"])
                         if (not latest or latest["turn_id"] != body.reply_to_clarification
-                                or latest["status"] != "completed" or not chat_plan.clarification(latest["output"])):
+                                or latest["status"] != "completed" or not prompt):
                             raise ApiError("clarification_outdated", 409, "이미 이어진 대화입니다. 최신 메시지를 확인해 주세요.")
                     if session["status"] not in {"active", "idle"}:
                         if shared_meta:
@@ -3324,6 +3332,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             "UPDATE turns SET sender_owner_id=?, sender_name=?, display_input=? WHERE turn_id=?",
                             (owner, shared_meta["my_name"], display_input_encoded, tid),
                         )
+                    elif prompt and isinstance(message, str):
+                        # JSON null suppresses just the bubble. SQL NULL would fall back to raw input.
+                        visible = chat_plan.clarification_display(prompt, message)
+                        await db.run("UPDATE turns SET display_input=? WHERE turn_id=?", (encoded(visible), tid))
                     if intent_enabled:
                         retry_source = getattr(request.state, "retry_source", None)
                         if retry_source and retry_source.get("topic_no"):

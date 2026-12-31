@@ -1140,3 +1140,7 @@ In private general chat, installed skills can use declared memory operations acr
 In 설정 → 대화 세션 → 개인화 Rule → 장기기억 검색 폴더, turn off a folder to exclude it and future descendants from automatic recall and model discovery. Turning it back on preserves prior choices for its subfolders. Each key shares this setting across web, Android and Windows. Direct document opening and editing still work. This preference does not erase chat history or revoke SDK permissions.
 
 See [Knowledge SDK](docs/GUIDEBOOK/gatewaySDK.md) for card submission, version checks and retry behavior.
+
+### Choice cards in private chat
+
+Select an option, add a comment or enter a comment alone, then press **답변 보내기**. The card closes on acceptance. The assistant receives the full answer. Only your comment appears in your bubble, including after reopening the chat. The original response remains in the model history. Earlier submissions keep their existing display.

@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Keep the selected answer out of private chat bubbles and show only the comment. Remove separate skill memory approval prompts.
+
 - Open 30 turns or complete topics and prepend older pages on upward scroll. Keep the visible row anchored.
 
 - Prefer GitHub Releases, retain the Gateway as a fallback, and verify APK identity, version, size, SHA-256 and release certificate before installation.

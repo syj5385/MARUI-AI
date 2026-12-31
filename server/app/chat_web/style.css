@@ -635,6 +635,16 @@ body.chat-viewport-lock:has(.pwa-update-banner:not([hidden])) > #app {
 .clarification fieldset { display: grid; gap: .45rem; border: 0; min-width: 0; margin: 0; padding: 0; }
 .clarification legend { padding: 0 0 .55rem; overflow-wrap: anywhere; }
 .clarification-option { display: flex; align-items: center; gap: .55rem; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.clarification-option input[type="radio"] {
+  appearance: none; flex: none; width: 1.25rem; height: 1.25rem; margin: 0;
+  border: 2px solid currentColor; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; color: var(--accent);
+}
+.clarification-option input:checked::before {
+  content: ""; width: .65rem; height: .65rem; border-radius: 50%; background: currentColor;
+}
+.clarification-option input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (forced-colors:active) { .clarification-option input[type="radio"] { appearance: auto; } }
 .clarification-note { display: grid; gap: .35rem; }
 .clarification-note textarea { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; resize: vertical; }
 .clarification button {

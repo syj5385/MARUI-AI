@@ -205,6 +205,7 @@ public class ConversationTest {
             assertEquals(2, Collections.frequency(f.calls, "POST " + Gateway.S + "/" + second + "/chat"));
             assertEquals("source", str(f.clarificationReply, "reply_to_clarification"));
             assertEquals("승인\n\n추가 의견: 확인했어요", str(f.clarificationReply, "message"));
+            assertTrue(c.transcript.items.get(1).isNull("input"));
             assertEquals("초안 유지", c.prompt.getText().toString());
             await(() -> CardTest.find(c.list, "답변 보내기") == null);
         }

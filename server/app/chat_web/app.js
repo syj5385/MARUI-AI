@@ -3165,8 +3165,9 @@ function showClarification(text, turn) {
     group.disabled = true;
     void run(async () => {
       try {
-        await sendMessage(reply, { clarificationTurn: turn.turn_id,
+        const accepted = await sendMessage(reply, { clarificationTurn: turn.turn_id,
           topicParent: intentTimeline.enabled(selected) ? turn.intent_parent || turn.turn_id : null });
+        if (accepted) form.remove();
       } finally {
         group.disabled = false;
       }
@@ -5366,6 +5367,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       drawAttachments();
       keepOpen = true;
     }
+    const visibleMessage = clarificationTurn ? (turn.input?.content || "") : message;
     const sentFiles = turn.input?.attachments?.length ? turn.input.attachments : files;
     if (turn.human_only) {
       if (token === viewToken && selected?.session_id === targetSession.session_id) {
@@ -5383,7 +5385,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     const isFollowupQueued = activeTurnsFor(targetSession.session_id).some((item) => !item.superseded);
     if (token === viewToken && selected?.session_id === targetSession.session_id) {
       if (!isFollowupQueued) {
-        userEl = appendMessage("user", message, sentFiles, turn.created_at).parentElement;
+        if (visibleMessage) userEl = appendMessage("user", visibleMessage, sentFiles, turn.created_at).parentElement;
         textEl = appendMessage("assistant", "");
         if (!topicParent) scrollToEnd();
         else followLatest = false;
@@ -5392,7 +5394,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     }
     sending = false;
     void startBackgroundTurn(targetSession.session_id, turn.turn_id, turn.status,
-      { content: message, attachments: files, intent_parent:payload.intent_parent }, { userEl, textEl, createdAt: turn.created_at });
+      { content: visibleMessage, attachments: files, intent_parent:payload.intent_parent }, { userEl, textEl, createdAt: turn.created_at });
     return true;
   } finally {
     sending = false;

@@ -188,28 +188,27 @@ public sealed class ApprovalCardControl : Border
 public sealed class ClarificationControl : Border
 {
     public ClarificationControl(
-        ThemeManager theme,
         JsonObject clarification,
-        Action<string> submitReply)
+        Func<string, Task> submitReply)
     {
-        var t = theme.Current;
         CornerRadius = new CornerRadius(14);
-        BorderBrush = ThemeManager.ToBrush(t.Border);
+        SetResourceReference(BorderBrushProperty, "BorderBrush");
         BorderThickness = new Thickness(1);
-        Background = ThemeManager.ToBrush(t.BgSurface);
+        SetResourceReference(BackgroundProperty, "BgSurfaceBrush");
         Padding = new Thickness(12);
         Margin = new Thickness(0, 6, 0, 8);
 
         var stack = new StackPanel();
         var question = Str(clarification, "question", "추가 확인이 필요합니다.");
-        stack.Children.Add(new TextBlock
+        var heading = new TextBlock
         {
             Text = question,
             FontWeight = FontWeights.SemiBold,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = ThemeManager.ToBrush(t.TextMain),
             Margin = new Thickness(0, 0, 0, 8)
-        });
+        };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "TextMainBrush");
+        stack.Children.Add(heading);
 
         var checkBoxes = new List<CheckBox>();
         foreach (var opt in Strings(clarification, "options"))
@@ -217,7 +216,7 @@ public sealed class ClarificationControl : Border
             var cb = new CheckBox
             {
                 Content = opt,
-                Foreground = ThemeManager.ToBrush(t.TextMain),
+                Style = (Style)Application.Current.FindResource("ClarificationChoice"),
                 Margin = new Thickness(0, 2, 0, 4)
             };
             checkBoxes.Add(cb);
@@ -230,6 +229,9 @@ public sealed class ClarificationControl : Border
             Padding = new Thickness(8, 6, 8, 6),
             AcceptsReturn = false
         };
+        var label = new Label { Content = "추가 의견", Target = commentBox };
+        label.SetResourceReference(Label.ForegroundProperty, "TextMutedBrush");
+        stack.Children.Add(label);
         stack.Children.Add(commentBox);
 
         var sendBtn = new Button
@@ -238,14 +240,25 @@ public sealed class ClarificationControl : Border
             Style = (Style)Application.Current.FindResource("PlainTextButtonStyle"),
             HorizontalAlignment = HorizontalAlignment.Right
         };
-        sendBtn.Click += (_, _) =>
+        void Update() => sendBtn.IsEnabled = checkBoxes.Any(c => c.IsChecked == true)
+            || !string.IsNullOrWhiteSpace(commentBox.Text);
+        foreach (var option in checkBoxes)
+        {
+            option.Checked += (_, _) => Update();
+            option.Unchecked += (_, _) => Update();
+        }
+        commentBox.TextChanged += (_, _) => Update();
+        Update();
+        sendBtn.Click += async (_, _) =>
         {
             var picked = checkBoxes.Where(c => c.IsChecked == true).Select(c => c.Content?.ToString() ?? "").Where(s => s.Length > 0).ToList();
             var comment = commentBox.Text.Trim();
             if (picked.Count == 0 && string.IsNullOrEmpty(comment)) return;
-            var parts = new List<string>(picked);
-            if (!string.IsNullOrEmpty(comment)) parts.Add(comment);
-            submitReply(string.Join("\n", parts));
+            var answer = string.Join("\n", picked);
+            if (comment.Length > 0) answer += (picked.Count > 0 ? "\n\n추가 의견: " : "") + comment;
+            IsEnabled = false;
+            try { await submitReply(answer); }
+            finally { IsEnabled = true; }
         };
         stack.Children.Add(sendBtn);
         Child = stack;
